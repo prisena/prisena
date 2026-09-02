@@ -26,6 +26,7 @@ pub mod application_settings;
 mod avro_query;
 pub mod connection_registry;
 mod csv_query;
+mod hudi_local;
 pub mod open_budget_config;
 mod orc_query;
 mod paimon_lifecycle;
@@ -76,6 +77,80 @@ pub mod csv_inspection {
     pub use prisena_csv::{CsvOverview, CsvReadContract};
 }
 
+pub mod iceberg_table {
+    pub use prisena_iceberg::{IcebergPage, IcebergRetainedValueWindow, IcebergRevisionRoot};
+
+    #[derive(Clone, Debug, serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum IcebergAccountPageKind {
+        SnapshotSummary,
+        SchemaFields,
+        PartitionSpecs,
+        SortOrders,
+        ManifestOccurrences,
+        ManifestArtifacts,
+        ManifestEntries,
+        FileIdentities,
+        RetainedValues,
+    }
+
+    #[derive(Clone, Debug, serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct IcebergAccountPageRequest {
+        pub kind: IcebergAccountPageKind,
+        pub parent_ref: Option<String>,
+        pub offset: usize,
+        pub limit: usize,
+    }
+
+    impl From<IcebergAccountPageKind> for prisena_iceberg::IcebergPageKind {
+        fn from(value: IcebergAccountPageKind) -> Self {
+            match value {
+                IcebergAccountPageKind::SnapshotSummary => Self::SnapshotSummary,
+                IcebergAccountPageKind::SchemaFields => Self::SchemaFields,
+                IcebergAccountPageKind::PartitionSpecs => Self::PartitionSpecs,
+                IcebergAccountPageKind::SortOrders => Self::SortOrders,
+                IcebergAccountPageKind::ManifestOccurrences => Self::ManifestOccurrences,
+                IcebergAccountPageKind::ManifestArtifacts => Self::ManifestArtifacts,
+                IcebergAccountPageKind::ManifestEntries => Self::ManifestEntries,
+                IcebergAccountPageKind::FileIdentities => Self::FileIdentities,
+                IcebergAccountPageKind::RetainedValues => Self::RetainedValues,
+            }
+        }
+    }
+}
+
+pub mod delta_table {
+    pub use prisena_delta::{DeltaArenaRoot, DeltaPage, DeltaRetainedRawWindow};
+
+    #[derive(Clone, Debug, serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct DeltaAccountPageRequest {
+        pub parent_ref: String,
+        pub cursor: Option<String>,
+        /// Where the window starts when the caller addresses it by position
+        /// rather than by an arena-minted cursor. See `DeltaPageRequest`.
+        #[serde(default)]
+        pub offset: Option<usize>,
+        pub limit: usize,
+    }
+
+    #[derive(Clone, Debug, serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct DeltaRetainedRawRequest {
+        pub artifact_ref: String,
+        pub offset: usize,
+        pub length: usize,
+    }
+}
+
+pub mod hudi_table {
+    pub use prisena_hudi::{
+        HudiAccountPage, HudiArenaRoot, HudiPageKind, HudiPageRequest, HudiQueryAvailability,
+        HudiRetainedRawRequest, HudiRetainedRawWindow,
+    };
+}
+
 pub mod execution_run {
     pub use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 }
@@ -85,6 +160,9 @@ pub use paimon_lifecycle::{
     PaimonRunEvidenceLeaseReference, QueryScanAccountAvailability, QueryScanNotImplementedReason,
 };
 
+use delta_table::{DeltaAccountPageRequest, DeltaRetainedRawRequest};
+use hudi_local::HudiLocalObjectStore;
+use iceberg_table::IcebergAccountPageRequest;
 use prisena_avro::{
     AvroBlockDetail, AvroBlockEvidence, AvroHeaderEvidence, AvroOverview, AvroPage, AvroSchemaNode,
     AvroSubject, LocalAvroInput, checked_arrow_reader as checked_avro_reader,
@@ -92,7 +170,8 @@ use prisena_avro::{
     introspect_avro_block as read_avro_block_detail, stage_avro_open,
 };
 use prisena_capture::{
-    CaptureCheckpoint, CaptureLimits, CapturePhase, CaptureProgress, CaptureRuntime,
+    CaptureCheckpoint, CaptureFailure, CaptureLimits, CapturePhase, CaptureProgress,
+    CaptureRuntime, DeltaCaptureLimits, HudiCaptureLimits, IcebergCaptureLimits,
     OptionalCaptureSection, OptionalSectionAccount, PaimonCaptureLimits,
     PreparedOptionalCaptureSection, ResourceAxis, ResourceDelta, RetainedAccount, RetainedAudit,
 };
@@ -100,10 +179,26 @@ use prisena_csv::{
     CsvOverview, CsvSubject, checked_arrow_reader as checked_csv_reader, csv_bom, stage_csv_open,
     stage_csv_reader,
 };
+use prisena_delta::{
+    DeltaArenaRoot, DeltaBoundObjectStoreTable, DeltaBoundTable, DeltaCurrentLocalOpen,
+    DeltaCurrentObjectStoreOpen, DeltaExactObjectStoreOpen, DeltaMemberRole, DeltaOpenLimits,
+    DeltaPage, DeltaPageRequest,
+};
+use prisena_hudi::{
+    HudiAccountPage, HudiArena, HudiArenaRoot, HudiOpenPolicy, HudiPageRequest,
+    HudiQueryAvailability, HudiRetainedRawRequest, HudiRetainedRawWindow,
+    HudiWorkbench as HudiFormatWorkbench,
+};
+use prisena_iceberg::{
+    IcebergCurrentLocalOpen, IcebergMemberFormat, IcebergNumericResourceVector, IcebergPage,
+    IcebergQueryAvailability, IcebergRemoteStageOpen, IcebergRetainedValueRequest,
+    IcebergRetainedValueWindow, IcebergRevisionRoot, IcebergTable,
+};
 pub use prisena_model::CommandResult;
 use prisena_model::{
-    FileStamp, OpenBudgetPolicy, PaimonResourceVector, ParquetOpenBudget, elapsed_millis,
-    file_stamp, make_scoped_id, page_bounds, source_revision, truncate_chars,
+    DeltaResourceVector, FileStamp, HudiResourceVector, IcebergResourceVector, OpenBudgetPolicy,
+    PaimonResourceVector, ParquetOpenBudget, elapsed_millis, file_stamp, make_scoped_id,
+    page_bounds, source_revision, truncate_chars,
 };
 use prisena_orc::{
     LocalOrcInput, OrcColumnEvidence, OrcOpenPolicy, OrcOverview, OrcPage, OrcSchemaNode,
@@ -127,11 +222,13 @@ use connection_registry::{
     AccessLease, ConnectionAuthorityError, ConnectionAvailability, SessionAccessIntent,
 };
 use remote_access::{
-    BoundS3Object, BoundS3ParquetReader, PaimonOptionalCapacityAxis, PaimonOptionalClosureStage,
-    PaimonOptionalFailureSource, PaimonTableClosure, PreparedPaimonOptionalClosureStage,
-    RemoteAccessErrorCode, RemoteParquetOverviewErrorCode, RemoteReadBudgetPolicy,
-    RemoteReadCancellation, RemoteReadProgress, RemoteReadProgressHandle, RemoteReadPurpose,
-    RemoteReadSummary, RemoteSourceAccessProjection, S3ConnectionClient, S3ObjectScope,
+    BoundS3Object, BoundS3ParquetReader, DeltaTableCapture, DeltaTableClosure, HudiTableCapture,
+    HudiTableClosure, IcebergTableCapture, IcebergTableClosure, PaimonOptionalCapacityAxis,
+    PaimonOptionalClosureStage, PaimonOptionalFailureSource, PaimonTableClosure,
+    PreparedPaimonOptionalClosureStage, RemoteAccessErrorCode, RemoteParquetOverviewErrorCode,
+    RemoteReadBudgetPolicy, RemoteReadCancellation, RemoteReadProgress, RemoteReadProgressHandle,
+    RemoteReadPurpose, RemoteReadSummary, RemoteSourceAccessProjection, S3ConnectionClient,
+    S3ObjectScope,
 };
 use remote_format_io::{RemoteBlockingReader, RemoteRangeInput};
 
@@ -331,14 +428,65 @@ async fn begin_open_attempt(
     open_request_id: String,
     policy: OpenBudgetPolicy,
 ) -> CommandResult<OpenAttempt> {
-    validate_open_request_id(&open_request_id)?;
-    policy.validate()?;
     let runtime = CaptureRuntime::new_with_paimon(
         policy.policy_version.clone(),
         capture_limits(&policy),
         PaimonCaptureLimits::from_open_policy(&policy),
     )
     .map_err(|error| error.to_string())?;
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+}
+
+async fn begin_iceberg_open_attempt(
+    state: &Workbench,
+    open_request_id: String,
+    policy: OpenBudgetPolicy,
+) -> CommandResult<OpenAttempt> {
+    let runtime = CaptureRuntime::new_with_iceberg(
+        policy.policy_version.clone(),
+        capture_limits(&policy),
+        IcebergCaptureLimits::from_open_policy(&policy),
+    )
+    .map_err(|error| error.to_string())?;
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+}
+
+async fn begin_delta_open_attempt(
+    state: &Workbench,
+    open_request_id: String,
+    policy: OpenBudgetPolicy,
+) -> CommandResult<OpenAttempt> {
+    let runtime = CaptureRuntime::new_with_delta(
+        policy.policy_version.clone(),
+        capture_limits(&policy),
+        DeltaCaptureLimits::from_open_policy(&policy),
+    )
+    .map_err(|error| error.to_string())?;
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+}
+
+async fn begin_hudi_open_attempt(
+    state: &Workbench,
+    open_request_id: String,
+    policy: OpenBudgetPolicy,
+) -> CommandResult<OpenAttempt> {
+    let runtime = CaptureRuntime::new_with_hudi(
+        policy.policy_version.clone(),
+        capture_limits(&policy),
+        HudiCaptureLimits::from_open_policy(&policy),
+    )
+    .map_err(|error| error.to_string())?;
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+}
+
+async fn begin_open_attempt_with_runtime(
+    state: &Workbench,
+    open_request_id: String,
+    policy: OpenBudgetPolicy,
+    runtime: CaptureRuntime,
+) -> CommandResult<OpenAttempt> {
+    validate_open_request_id(&open_request_id)?;
+    policy.validate()?;
     let remote_cancellation = RemoteReadCancellation::default();
     let remote_progress = Arc::new(std::sync::Mutex::new(None));
     let mut current = state.open_attempt.lock().await;
@@ -787,6 +935,583 @@ struct PaimonInspectionSession {
     avro_children: BTreeMap<String, Arc<AvroSession>>,
 }
 
+#[derive(Clone)]
+struct IcebergInspectionSession {
+    format: Arc<IcebergTable>,
+    source: IcebergSessionSource,
+    overview: IcebergFileOverview,
+    parquet_children: BTreeMap<String, Arc<ParquetSession>>,
+    orc_children: BTreeMap<String, Arc<OrcSession>>,
+    avro_children: BTreeMap<String, Arc<AvroSession>>,
+}
+
+#[derive(Clone)]
+enum IcebergSessionSource {
+    Local {
+        authorized_root: PathBuf,
+        metadata_json: PathBuf,
+        metadata_stamp: FileStamp,
+    },
+    Remote {
+        metadata_relative_key: String,
+        closure: IcebergTableClosure,
+        cancellation: RemoteReadCancellation,
+        live_read_failure: Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+        open_summary: Box<RemoteReadSummary>,
+    },
+}
+
+impl IcebergSessionSource {
+    fn local_source(&self) -> CommandResult<(PathBuf, PathBuf, FileStamp)> {
+        match self {
+            Self::Local {
+                authorized_root,
+                metadata_json,
+                metadata_stamp,
+            } => Ok((
+                authorized_root.clone(),
+                metadata_json.clone(),
+                *metadata_stamp,
+            )),
+            Self::Remote { .. } => {
+                Err("Remote Open Latest requires a fresh Session-bound Access Lease".to_owned())
+            }
+        }
+    }
+
+    fn reacquire_intent(&self) -> Option<SessionAccessIntent> {
+        match self {
+            Self::Local { .. } => None,
+            Self::Remote { closure, .. } => Some(closure.scope().session_reacquire_intent()),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct DeltaInspectionSession {
+    format: DeltaSessionFormat,
+    source: DeltaSessionSource,
+    open_limits: DeltaOpenLimits,
+    overview: DeltaFileOverview,
+    parquet_children: BTreeMap<String, Arc<ParquetSession>>,
+}
+
+#[derive(Clone)]
+enum DeltaSessionFormat {
+    Local(Arc<DeltaBoundTable>),
+    Remote(Arc<DeltaBoundObjectStoreTable>),
+}
+
+impl DeltaSessionFormat {
+    fn root(&self) -> DeltaArenaRoot {
+        match self {
+            Self::Local(table) => table.root(),
+            Self::Remote(table) => table.root(),
+        }
+    }
+
+    fn page(
+        &self,
+        request: DeltaPageRequest,
+    ) -> Result<DeltaPage, prisena_delta::DeltaReferenceError> {
+        match self {
+            Self::Local(table) => table.page(request),
+            Self::Remote(table) => table.page(request),
+        }
+    }
+
+    fn retained_raw(
+        &self,
+        artifact_reference: &str,
+        offset: usize,
+        length: usize,
+    ) -> Result<prisena_delta::DeltaRetainedRawWindow, prisena_delta::DeltaReferenceError> {
+        match self {
+            Self::Local(table) => table.retained_raw(artifact_reference, offset, length),
+            Self::Remote(table) => table.retained_raw(artifact_reference, offset, length),
+        }
+    }
+
+    fn remeasure_retained_audit(
+        &self,
+    ) -> Result<prisena_delta::DeltaNumericRetainedAudit, prisena_delta::DeltaOpenError> {
+        match self {
+            Self::Local(table) => table.remeasure_retained_audit(),
+            Self::Remote(table) => table.remeasure_retained_audit(),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum DeltaSessionSource {
+    Local {
+        table_root: PathBuf,
+    },
+    Remote {
+        table_relative_prefix: String,
+        closure: DeltaTableClosure,
+        cancellation: RemoteReadCancellation,
+        live_read_failure: Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+        open_summary: Box<RemoteReadSummary>,
+    },
+}
+
+impl DeltaSessionSource {
+    fn local_root(&self) -> CommandResult<PathBuf> {
+        match self {
+            Self::Local { table_root } => Ok(table_root.clone()),
+            Self::Remote { .. } => {
+                Err("Remote Open Latest requires a fresh Session-bound Access Lease".to_owned())
+            }
+        }
+    }
+
+    fn reacquire_intent(&self) -> Option<SessionAccessIntent> {
+        match self {
+            Self::Local { .. } => None,
+            Self::Remote { closure, .. } => Some(closure.scope().session_reacquire_intent()),
+        }
+    }
+}
+
+struct HudiInspectionSession {
+    format: Arc<HudiArena>,
+    source: HudiSessionSource,
+    overview: HudiFileOverview,
+    parquet_children: BTreeMap<String, Arc<ParquetSession>>,
+}
+
+#[derive(Clone)]
+enum HudiSessionSource {
+    Local {
+        table_root: PathBuf,
+    },
+    Remote {
+        table_relative_prefix: String,
+        closure: HudiTableClosure,
+        cancellation: RemoteReadCancellation,
+        live_read_failure: Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+        open_summary: Box<RemoteReadSummary>,
+    },
+}
+
+impl HudiSessionSource {
+    fn local_root(&self) -> CommandResult<PathBuf> {
+        match self {
+            Self::Local { table_root } => Ok(table_root.clone()),
+            Self::Remote { .. } => {
+                Err("Remote Open Latest requires a fresh Session-bound Access Lease".to_owned())
+            }
+        }
+    }
+
+    fn reacquire_intent(&self) -> Option<SessionAccessIntent> {
+        match self {
+            Self::Local { .. } => None,
+            Self::Remote { closure, .. } => Some(closure.scope().session_reacquire_intent()),
+        }
+    }
+}
+
+impl HudiInspectionSession {
+    async fn ensure_query_sources_unchanged(&self) -> CommandResult<()> {
+        match &self.source {
+            HudiSessionSource::Local { .. } => self
+                .format
+                .validate_provider_inventory_revisions()
+                .await
+                .map_err(|error| error.to_string()),
+            HudiSessionSource::Remote { .. } => {
+                Err("Remote Hudi Query requires a freshly reacquired Access Generation".to_owned())
+            }
+        }
+    }
+
+    fn remeasure_publication_audit(&self) -> CommandResult<PublicationAudit> {
+        let measured = self
+            .format
+            .remeasure_resource_account()
+            .map_err(|error| error.to_string())?;
+        if measured != self.format.resource_account.numeric {
+            return Err(
+                "Hudi retained-resource audit disagrees with its recorded arena".to_owned(),
+            );
+        }
+        let mut hudi_resources = hudi_resource_vector(measured);
+        let mut retained = RetainedAudit {
+            retained_bytes: hudi_resources.retained_bytes,
+            witnessed_subjects: hudi_resources.witnessed_subjects,
+            provider_paths: hudi_resources.provider_paths,
+            opaque_handles: hudi_resources.opaque_handles,
+        };
+        for child in self.parquet_children.values() {
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(child.subject.retained_bytes())
+                .ok_or_else(|| "Hudi Parquet child retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = retained
+                .witnessed_subjects
+                .checked_add(1)
+                .ok_or_else(|| "Hudi Parquet child subject audit overflowed".to_owned())?;
+            retained.provider_paths = retained
+                .provider_paths
+                .checked_add(1)
+                .ok_or_else(|| "Hudi Parquet child path audit overflowed".to_owned())?;
+        }
+        if let HudiSessionSource::Remote { closure, .. } = &self.source {
+            let closure_audit = closure.retained_audit();
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(closure_audit.retained_bytes)
+                .ok_or_else(|| "Remote Hudi retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = retained
+                .witnessed_subjects
+                .checked_add(closure_audit.members)
+                .ok_or_else(|| "Remote Hudi witness audit overflowed".to_owned())?;
+            hudi_resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
+            hudi_resources.positive_object_revisions = closure_audit.positive_object_revisions;
+            hudi_resources.negative_observations = closure_audit.negative_absence_observations;
+            hudi_resources.closure_members = closure_audit.members;
+        }
+        Ok(PublicationAudit {
+            retained,
+            paimon_resources: PaimonResourceVector::default(),
+            iceberg_resources: IcebergResourceVector::default(),
+            delta_resources: DeltaResourceVector::default(),
+            hudi_resources,
+        })
+    }
+
+    fn parquet_subject(&self, file_reference: &str) -> CommandResult<ParquetSubject> {
+        self.parquet_children
+            .get(file_reference)
+            .map(|child| child.subject.clone())
+            .ok_or_else(|| {
+                "That File Reference is not a retained active Parquet base file of this Hudi Session"
+                    .to_owned()
+            })
+    }
+}
+
+fn hudi_resource_vector(vector: prisena_hudi::HudiNumericResourceVector) -> HudiResourceVector {
+    HudiResourceVector {
+        retained_bytes: vector.retained_bytes,
+        retained_string_bytes: vector.retained_string_bytes,
+        collection_allocation_bytes: vector.collection_allocation_bytes,
+        raw_value_bytes: vector.raw_value_bytes,
+        witnessed_subjects: vector.witnessed_subjects,
+        provider_paths: vector.provider_paths,
+        opaque_handles: vector.opaque_handles,
+        timeline_occurrences: vector.timeline_occurrences,
+        file_slices: vector.file_slices,
+        log_blocks: vector.log_blocks,
+        active_base_files: vector.active_base_files,
+        remote_closure_retained_bytes: 0,
+        positive_object_revisions: 0,
+        negative_observations: 0,
+        closure_members: 0,
+    }
+}
+
+impl DeltaInspectionSession {
+    async fn ensure_query_sources_unchanged(&self) -> CommandResult<()> {
+        match (&self.format, &self.source) {
+            (DeltaSessionFormat::Local(table), DeltaSessionSource::Local { .. }) => {
+                table.validate_provider_inventory()
+            }
+            (DeltaSessionFormat::Remote(_), DeltaSessionSource::Remote { .. }) => {
+                Err("Remote Delta Query requires a freshly reacquired Access Generation".to_owned())
+            }
+            _ => Err("Delta Session format/source binding is inconsistent".to_owned()),
+        }
+    }
+
+    fn remeasure_publication_audit(&self) -> CommandResult<PublicationAudit> {
+        let format = self
+            .format
+            .remeasure_retained_audit()
+            .map_err(|error| error.to_string())?;
+        if !format.agrees {
+            return Err(
+                "Delta retained-resource audit disagrees with its recorded arena".to_owned(),
+            );
+        }
+        let mut measured = delta_resource_vector(format.measured);
+        let mut retained = RetainedAudit {
+            retained_bytes: format.retained_bytes,
+            witnessed_subjects: format.witnessed_subjects,
+            provider_paths: format.provider_paths,
+            opaque_handles: format.opaque_handles,
+        };
+        for child in self.parquet_children.values() {
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(child.subject.retained_bytes())
+                .ok_or_else(|| "Delta Parquet child retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = retained
+                .witnessed_subjects
+                .checked_add(1)
+                .ok_or_else(|| "Delta Parquet child subject audit overflowed".to_owned())?;
+            retained.provider_paths = retained
+                .provider_paths
+                .checked_add(1)
+                .ok_or_else(|| "Delta Parquet child provider-path audit overflowed".to_owned())?;
+        }
+        if let DeltaSessionSource::Remote { closure, .. } = &self.source {
+            let closure_audit = closure
+                .retained_audit()
+                .map_err(|error| error.to_string())?;
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(closure_audit.retained_bytes)
+                .ok_or_else(|| "Remote Delta retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = retained
+                .witnessed_subjects
+                .checked_add(closure_audit.members)
+                .ok_or_else(|| "Remote Delta witness audit overflowed".to_owned())?;
+            measured.remote_closure_retained_bytes = closure_audit.retained_bytes;
+            measured.positive_object_revisions = closure_audit.positive_object_revisions;
+            measured.negative_observations = closure_audit.negative_absence_observations;
+            measured.closure_members = closure_audit.members;
+        }
+        Ok(PublicationAudit {
+            retained,
+            paimon_resources: PaimonResourceVector::default(),
+            iceberg_resources: IcebergResourceVector::default(),
+            delta_resources: measured,
+            hudi_resources: HudiResourceVector::default(),
+        })
+    }
+
+    fn parquet_subject(&self, file_reference: &str) -> CommandResult<ParquetSubject> {
+        self.parquet_children
+            .get(file_reference)
+            .map(|child| child.subject.clone())
+            .ok_or_else(|| {
+                "That File Reference is not a retained Parquet child of this Delta Session"
+                    .to_owned()
+            })
+    }
+
+    fn local_member_path(&self, file_reference: &str) -> CommandResult<PathBuf> {
+        let DeltaSessionFormat::Local(format) = &self.format else {
+            return Err("Remote Delta members have no local canonical path".to_owned());
+        };
+        format
+            .resolve_member(file_reference)
+            .map(|member| member.canonical_path)
+            .map_err(|error| error.to_string())
+    }
+
+    fn remote_member_path(&self, file_reference: &str) -> CommandResult<String> {
+        let DeltaSessionFormat::Remote(format) = &self.format else {
+            return Err("Local Delta members have no remote object path".to_owned());
+        };
+        format
+            .resolve_member(file_reference)
+            .map(|member| member.object_path)
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn delta_resource_vector(audit: prisena_delta::DeltaNumericResourceVector) -> DeltaResourceVector {
+    DeltaResourceVector {
+        retained_bytes: audit.retained_bytes,
+        log_artifacts: audit.log_artifacts,
+        action_occurrences: audit.action_occurrences,
+        active_files: audit.active_files,
+        tombstones: audit.tombstones,
+        deletion_vectors: audit.deletion_vectors,
+        provider_inventory_entries: audit.provider_inventory_entries,
+        provider_inventory_bytes: audit.provider_inventory_bytes,
+        remote_closure_retained_bytes: 0,
+        positive_object_revisions: 0,
+        negative_observations: 0,
+        closure_members: 0,
+    }
+}
+
+impl IcebergInspectionSession {
+    fn remeasure_publication_audit(&self) -> CommandResult<PublicationAudit> {
+        let format = self
+            .format
+            .remeasure_retained_audit()
+            .map_err(|error| error.to_string())?;
+        if !format.agrees {
+            return Err(
+                "Iceberg retained-resource audit disagrees with its recorded arena".to_owned(),
+            );
+        }
+        let mut retained = RetainedAudit {
+            retained_bytes: format.retained_bytes,
+            witnessed_subjects: format.witnessed_subjects,
+            provider_paths: format.provider_paths,
+            opaque_handles: format.opaque_handles,
+        };
+        for child in self.parquet_children.values() {
+            add_iceberg_child_audit(&mut retained, child.subject.retained_bytes(), "Parquet")?;
+        }
+        for child in self.orc_children.values() {
+            add_iceberg_child_audit(&mut retained, child.subject.retained_bytes(), "ORC")?;
+        }
+        for child in self.avro_children.values() {
+            add_iceberg_child_audit(&mut retained, child.subject.retained_bytes(), "Avro")?;
+        }
+        let mut iceberg_resources = iceberg_resource_vector(format.measured);
+        if let IcebergSessionSource::Remote { closure, .. } = &self.source {
+            let closure_audit = closure
+                .retained_audit()
+                .map_err(|error| error.to_string())?;
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(closure_audit.retained_bytes)
+                .ok_or_else(|| "Remote Iceberg retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = retained
+                .witnessed_subjects
+                .checked_add(closure_audit.members)
+                .ok_or_else(|| "Remote Iceberg witness audit overflowed".to_owned())?;
+            iceberg_resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
+            iceberg_resources.positive_object_revisions = closure_audit.positive_object_revisions;
+            iceberg_resources.negative_observations = closure_audit.negative_absence_observations;
+            iceberg_resources.closure_members = closure_audit.members;
+        }
+        Ok(PublicationAudit {
+            retained,
+            paimon_resources: PaimonResourceVector::default(),
+            iceberg_resources,
+            delta_resources: DeltaResourceVector::default(),
+            hudi_resources: HudiResourceVector::default(),
+        })
+    }
+
+    fn ensure_member_live(&self, file_reference: &str) -> CommandResult<()> {
+        let member_format = match &self.source {
+            IcebergSessionSource::Local { .. } => self
+                .format
+                .resolve_member(file_reference)
+                .map(|member| member.format)
+                .map_err(|error| error.to_string())?,
+            IcebergSessionSource::Remote {
+                live_read_failure, ..
+            } => {
+                if let Some(code) = *live_read_failure
+                    .lock()
+                    .expect("remote Iceberg Live Read failure lock poisoned")
+                {
+                    return Err(format!("Remote Iceberg Live Read is unavailable: {code:?}"));
+                }
+                self.format
+                    .resolve_remote_member(file_reference)
+                    .map(|member| member.format)
+                    .map_err(|error| error.to_string())?
+            }
+        };
+        match member_format {
+            IcebergMemberFormat::Parquet => self
+                .parquet_children
+                .get(file_reference)
+                .ok_or_else(|| "Iceberg Parquet member has no retained child arena".to_owned())
+                .and_then(|child| match &self.source {
+                    IcebergSessionSource::Local { .. } => ensure_unchanged(&child.subject),
+                    IcebergSessionSource::Remote { .. } => {
+                        child.subject.ensure_live_reads_available()
+                    }
+                }),
+            IcebergMemberFormat::Orc => self
+                .orc_children
+                .get(file_reference)
+                .ok_or_else(|| "Iceberg ORC member has no retained child arena".to_owned())
+                .and_then(|child| match &self.source {
+                    IcebergSessionSource::Local { .. } => ensure_orc_unchanged(child),
+                    IcebergSessionSource::Remote { .. } => Ok(()),
+                }),
+            IcebergMemberFormat::Avro => self
+                .avro_children
+                .get(file_reference)
+                .ok_or_else(|| "Iceberg Avro member has no retained child arena".to_owned())
+                .and_then(|child| match &self.source {
+                    IcebergSessionSource::Local { .. } => ensure_avro_unchanged(child),
+                    IcebergSessionSource::Remote { .. } => Ok(()),
+                }),
+            IcebergMemberFormat::Puffin => {
+                Err("Iceberg Puffin members are not admitted by this local slice".to_owned())
+            }
+        }
+    }
+
+    fn ensure_query_sources_unchanged(&self) -> CommandResult<()> {
+        let IcebergSessionSource::Local {
+            metadata_json,
+            metadata_stamp,
+            ..
+        } = &self.source
+        else {
+            return Err(
+                "Remote Iceberg Query requires a freshly reacquired Access Generation".to_owned(),
+            );
+        };
+        let metadata = std::fs::metadata(metadata_json)
+            .map_err(|error| format!("Could not restat Iceberg metadata JSON: {error}"))?;
+        if !metadata.is_file() || file_stamp(&metadata)? != *metadata_stamp {
+            return Err("The Iceberg metadata JSON changed after this Session opened".to_owned());
+        }
+        for child in self.parquet_children.values() {
+            ensure_unchanged(&child.subject)?;
+        }
+        for child in self.orc_children.values() {
+            ensure_orc_unchanged(child)?;
+        }
+        for child in self.avro_children.values() {
+            ensure_avro_unchanged(child)?;
+        }
+        Ok(())
+    }
+}
+
+fn add_iceberg_child_audit(
+    retained: &mut RetainedAudit,
+    child_bytes: u64,
+    family: &str,
+) -> CommandResult<()> {
+    retained.retained_bytes = retained
+        .retained_bytes
+        .checked_add(child_bytes)
+        .ok_or_else(|| format!("Iceberg {family} child retained-byte audit overflowed"))?;
+    retained.witnessed_subjects = retained
+        .witnessed_subjects
+        .checked_add(1)
+        .ok_or_else(|| format!("Iceberg {family} child subject audit overflowed"))?;
+    retained.provider_paths = retained
+        .provider_paths
+        .checked_add(1)
+        .ok_or_else(|| format!("Iceberg {family} child path audit overflowed"))?;
+    Ok(())
+}
+
+fn iceberg_resource_vector(vector: IcebergNumericResourceVector) -> IcebergResourceVector {
+    IcebergResourceVector {
+        metadata_bytes: vector.metadata_bytes,
+        manifest_list_bytes: vector.manifest_list_bytes,
+        manifest_bytes: vector.manifest_bytes,
+        manifest_occurrences: vector.manifest_occurrences,
+        manifest_artifacts: vector.manifest_artifacts,
+        manifest_entries: vector.manifest_entries,
+        file_identities: vector.file_identities,
+        active_file_references: vector.active_file_references,
+        retained_values: vector.retained_values,
+        snapshot_summary_entries: vector.snapshot_summary_entries,
+        schema_fields: vector.schema_fields,
+        partition_specs: vector.partition_specs,
+        partition_spec_fields: vector.partition_spec_fields,
+        sort_orders: vector.sort_orders,
+        sort_fields: vector.sort_fields,
+        remote_closure_retained_bytes: 0,
+        positive_object_revisions: 0,
+        negative_observations: 0,
+        closure_members: 0,
+    }
+}
+
 impl PaimonInspectionSession {
     fn ensure_external_child_live(&self, file_reference: &str) -> CommandResult<()> {
         match &self.source {
@@ -807,6 +1532,9 @@ impl PaimonInspectionSession {
 struct PublicationAudit {
     retained: RetainedAudit,
     paimon_resources: PaimonResourceVector,
+    iceberg_resources: IcebergResourceVector,
+    delta_resources: DeltaResourceVector,
+    hudi_resources: HudiResourceVector,
 }
 
 impl PublicationAudit {
@@ -814,6 +1542,9 @@ impl PublicationAudit {
         Self {
             retained,
             paimon_resources: PaimonResourceVector::default(),
+            iceberg_resources: IcebergResourceVector::default(),
+            delta_resources: DeltaResourceVector::default(),
+            hudi_resources: HudiResourceVector::default(),
         }
     }
 }
@@ -885,6 +1616,9 @@ impl PaimonInspectionSession {
         Ok(PublicationAudit {
             retained,
             paimon_resources,
+            iceberg_resources: IcebergResourceVector::default(),
+            delta_resources: DeltaResourceVector::default(),
+            hudi_resources: HudiResourceVector::default(),
         })
     }
 }
@@ -899,6 +1633,9 @@ enum InspectionSession {
     Avro(Arc<AvroSession>),
     Csv(Arc<CsvSession>),
     Paimon(Arc<PaimonInspectionSession>),
+    Iceberg(Arc<IcebergInspectionSession>),
+    Delta(Arc<DeltaInspectionSession>),
+    Hudi(Arc<HudiInspectionSession>),
 }
 
 impl InspectionSession {
@@ -945,6 +1682,57 @@ impl InspectionSession {
                     }
                 },
             },
+            Self::Iceberg(session) => FileOverview::IcebergTable {
+                overview: Box::new(session.overview.clone()),
+                source_access: match &session.source {
+                    IcebergSessionSource::Local { .. } => SourceAccess::Local,
+                    IcebergSessionSource::Remote { closure, .. } => SourceAccess::Remote {
+                        access: closure
+                            .source_access_projection(session.overview.source_revision.clone())
+                            .expect("published remote Iceberg Session retains a closure"),
+                    },
+                },
+                remote_read_summary: match &session.source {
+                    IcebergSessionSource::Local { .. } => None,
+                    IcebergSessionSource::Remote { open_summary, .. } => {
+                        Some(open_summary.as_ref().clone())
+                    }
+                },
+            },
+            Self::Delta(session) => FileOverview::DeltaTable {
+                overview: Box::new(session.overview.clone()),
+                source_access: match &session.source {
+                    DeltaSessionSource::Local { .. } => SourceAccess::Local,
+                    DeltaSessionSource::Remote { closure, .. } => SourceAccess::Remote {
+                        access: closure
+                            .source_access_projection(session.overview.source_revision.clone())
+                            .expect("published remote Delta Session retains a closure"),
+                    },
+                },
+                remote_read_summary: match &session.source {
+                    DeltaSessionSource::Local { .. } => None,
+                    DeltaSessionSource::Remote { open_summary, .. } => {
+                        Some(open_summary.as_ref().clone())
+                    }
+                },
+            },
+            Self::Hudi(session) => FileOverview::HudiTable {
+                overview: Box::new(session.overview.clone()),
+                source_access: match &session.source {
+                    HudiSessionSource::Local { .. } => SourceAccess::Local,
+                    HudiSessionSource::Remote { closure, .. } => SourceAccess::Remote {
+                        access: closure
+                            .source_access_projection(session.overview.source_revision.clone())
+                            .expect("published remote Hudi Session retains a closure"),
+                    },
+                },
+                remote_read_summary: match &session.source {
+                    HudiSessionSource::Local { .. } => None,
+                    HudiSessionSource::Remote { open_summary, .. } => {
+                        Some(open_summary.as_ref().clone())
+                    }
+                },
+            },
         }
     }
 
@@ -955,6 +1743,9 @@ impl InspectionSession {
             Self::Avro(session) => &session.overview.session_id,
             Self::Csv(session) => &session.overview.session_id,
             Self::Paimon(session) => &session.format.overview().session_id,
+            Self::Iceberg(session) => &session.overview.session_id,
+            Self::Delta(session) => &session.overview.session_id,
+            Self::Hudi(session) => &session.overview.session_id,
         }
     }
 
@@ -970,6 +1761,21 @@ impl InspectionSession {
             Self::Csv(session) => session.source.cancel(),
             Self::Paimon(session) => {
                 if let PaimonSessionSource::Remote { cancellation, .. } = &session.source {
+                    cancellation.cancel();
+                }
+            }
+            Self::Iceberg(session) => {
+                if let IcebergSessionSource::Remote { cancellation, .. } = &session.source {
+                    cancellation.cancel();
+                }
+            }
+            Self::Delta(session) => {
+                if let DeltaSessionSource::Remote { cancellation, .. } = &session.source {
+                    cancellation.cancel();
+                }
+            }
+            Self::Hudi(session) => {
+                if let HudiSessionSource::Remote { cancellation, .. } = &session.source {
                     cancellation.cancel();
                 }
             }
@@ -1000,6 +1806,28 @@ impl InspectionSession {
             (Self::Paimon(_), None) => Err(
                 "This session is a Paimon table, so Parquet structure needs the data file to read"
                     .to_string(),
+            ),
+            (Self::Iceberg(session), Some(reference)) => session
+                .parquet_children
+                .get(reference)
+                .map(|child| child.subject.clone())
+                .ok_or_else(|| {
+                    "That File Reference is not a retained Parquet child of this Iceberg Session"
+                        .to_owned()
+                }),
+            (Self::Iceberg(_), None) => Err(
+                "This session is an Iceberg table, so Parquet structure needs the member file to read"
+                    .to_owned(),
+            ),
+            (Self::Delta(session), Some(reference)) => session.parquet_subject(reference),
+            (Self::Delta(_), None) => Err(
+                "This session is a Delta table, so Parquet structure needs the member file to read"
+                    .to_owned(),
+            ),
+            (Self::Hudi(session), Some(reference)) => session.parquet_subject(reference),
+            (Self::Hudi(_), None) => Err(
+                "This session is a Hudi table, so Parquet structure needs the active base file to read"
+                    .to_owned(),
             ),
         }
     }
@@ -1074,6 +1902,66 @@ pub enum FileOverview {
         #[serde(skip_serializing_if = "Option::is_none")]
         remote_read_summary: Option<RemoteReadSummary>,
     },
+    IcebergTable {
+        #[serde(flatten)]
+        overview: Box<IcebergFileOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
+    DeltaTable {
+        #[serde(flatten)]
+        overview: Box<DeltaFileOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
+    HudiTable {
+        #[serde(flatten)]
+        overview: Box<HudiFileOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IcebergFileOverview {
+    pub session_id: String,
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
+    pub file_size: u64,
+    pub modified_at: String,
+    #[serde(flatten)]
+    pub format: prisena_iceberg::IcebergOverview,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeltaFileOverview {
+    pub session_id: String,
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
+    pub file_size: u64,
+    pub modified_at: String,
+    #[serde(flatten)]
+    pub format: DeltaArenaRoot,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HudiFileOverview {
+    pub session_id: String,
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
+    pub file_size: u64,
+    pub modified_at: String,
+    #[serde(flatten)]
+    pub format: HudiArenaRoot,
 }
 
 #[derive(Clone, Serialize)]
@@ -1169,6 +2057,9 @@ impl FileOverview {
             Self::AvroFile { overview, .. } => &overview.session_id,
             Self::CsvFile { overview, .. } => &overview.session_id,
             Self::PaimonTable { overview, .. } => &overview.session_id,
+            Self::IcebergTable { overview, .. } => &overview.session_id,
+            Self::DeltaTable { overview, .. } => &overview.session_id,
+            Self::HudiTable { overview, .. } => &overview.session_id,
         }
     }
 
@@ -1180,6 +2071,9 @@ impl FileOverview {
             Self::AvroFile { overview, .. } => &overview.source_path,
             Self::CsvFile { overview, .. } => &overview.source_path,
             Self::PaimonTable { overview, .. } => &overview.source_path,
+            Self::IcebergTable { overview, .. } => &overview.source_path,
+            Self::DeltaTable { overview, .. } => &overview.source_path,
+            Self::HudiTable { overview, .. } => &overview.source_path,
         }
     }
 
@@ -1190,6 +2084,9 @@ impl FileOverview {
             Self::AvroFile { overview, .. } => &overview.source_revision,
             Self::CsvFile { overview, .. } => &overview.source_revision,
             Self::PaimonTable { overview, .. } => &overview.source_revision,
+            Self::IcebergTable { overview, .. } => &overview.source_revision,
+            Self::DeltaTable { overview, .. } => &overview.source_revision,
+            Self::HudiTable { overview, .. } => &overview.source_revision,
         }
     }
 
@@ -1200,6 +2097,9 @@ impl FileOverview {
             | Self::AvroFile { source_access, .. }
             | Self::CsvFile { source_access, .. }
             | Self::PaimonTable { source_access, .. } => source_access,
+            Self::IcebergTable { source_access, .. } => source_access,
+            Self::DeltaTable { source_access, .. } => source_access,
+            Self::HudiTable { source_access, .. } => source_access,
         }
     }
 }
@@ -1245,6 +2145,40 @@ pub enum RunTargetBinding {
         branch: String,
         snapshot_id: i64,
         schema_id: i64,
+        source_access: SourceAccess,
+    },
+    #[serde(rename_all = "camelCase")]
+    IcebergTable {
+        source_name: String,
+        source_revision: String,
+        metadata_sha256: String,
+        reference: String,
+        snapshot_id: String,
+        sequence_number: String,
+        schema_id: i32,
+        source_access: SourceAccess,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeltaTable {
+        source_name: String,
+        source_revision: String,
+        version: String,
+        log_fingerprint: String,
+        table_id: String,
+        source_access: SourceAccess,
+    },
+    #[serde(rename_all = "camelCase")]
+    HudiTable {
+        source_name: String,
+        source_revision: String,
+        requested_time: String,
+        completion_time: Option<String>,
+        action: String,
+        table_type: String,
+        table_version: String,
+        timeline_layout_version: String,
+        closure_sha256: String,
+        provider_revision: String,
         source_access: SourceAccess,
     },
 }
@@ -1663,6 +2597,265 @@ pub(crate) async fn open_remote_paimon_table_with_scope(
 }
 
 #[cfg(test)]
+pub(crate) async fn open_remote_hudi_table_with_scope(
+    state: &Workbench,
+    scope: S3ObjectScope,
+    table_relative_prefix: String,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_hudi_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) = stage_remote_hudi_session_with_typed_error(RemoteHudiStageRequest {
+            scope,
+            table_relative_prefix,
+            session_number,
+            policy: &attempt.policy,
+            runtime: &attempt.runtime,
+            cancellation: attempt.remote_cancellation.clone(),
+            remote_progress: &attempt.remote_progress,
+            error_scope: "pending-hudi-open".to_owned(),
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Hudi(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+#[cfg(test)]
+pub(crate) async fn open_remote_delta_table_with_scope(
+    state: &Workbench,
+    scope: S3ObjectScope,
+    table_relative_prefix: String,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_delta_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) =
+            stage_remote_delta_session_with_typed_error(RemoteDeltaStageRequest {
+                scope,
+                table_relative_prefix,
+                session_number,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: "pending-delta-open".to_owned(),
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Delta(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+#[cfg(test)]
+pub(crate) async fn open_remote_iceberg_table_with_scope(
+    state: &Workbench,
+    scope: S3ObjectScope,
+    metadata_relative_key: String,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_iceberg_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) =
+            stage_remote_iceberg_session_with_typed_error(RemoteIcebergStageRequest {
+                scope,
+                metadata_relative_key,
+                session_number,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: "pending-iceberg-open".to_owned(),
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Iceberg(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+#[cfg(test)]
+pub(crate) async fn open_latest_remote_iceberg_with_scope(
+    state: &Workbench,
+    session_id: &str,
+    fresh_scope: S3ObjectScope,
+) -> CommandResult<FileOverview> {
+    let source = inspection_session(state, session_id).await?;
+    let InspectionSession::Iceberg(source) = source else {
+        return Err("Session is not Iceberg".to_owned());
+    };
+    let IcebergSessionSource::Remote {
+        metadata_relative_key,
+        closure,
+        ..
+    } = &source.source
+    else {
+        return Err("Iceberg Session is not remote".to_owned());
+    };
+    if !closure.scope().same_binding(&fresh_scope) {
+        return Err("Fresh Iceberg scope does not match retained binding".to_owned());
+    }
+    let policy = state.open_budget_policy().await;
+    let attempt =
+        begin_iceberg_open_attempt(state, next_internal_open_request_id(state), policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (opened, audit) =
+            stage_remote_iceberg_session_with_typed_error(RemoteIcebergStageRequest {
+                scope: fresh_scope,
+                metadata_relative_key: metadata_relative_key.clone(),
+                session_number,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: session_id.to_owned(),
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Iceberg(Arc::new(opened)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+#[cfg(test)]
+pub(crate) async fn open_latest_remote_hudi_with_scope(
+    state: &Workbench,
+    session_id: &str,
+    fresh_scope: S3ObjectScope,
+) -> CommandResult<FileOverview> {
+    let source = inspection_session(state, session_id).await?;
+    let InspectionSession::Hudi(source) = source else {
+        return Err("Session is not Hudi".to_owned());
+    };
+    let HudiSessionSource::Remote {
+        table_relative_prefix,
+        closure,
+        ..
+    } = &source.source
+    else {
+        return Err("Hudi Session is not remote".to_owned());
+    };
+    if !closure.scope().same_binding(&fresh_scope) {
+        return Err("Fresh Hudi scope does not match retained binding".to_owned());
+    }
+    let policy = state.open_budget_policy().await;
+    let attempt =
+        begin_hudi_open_attempt(state, next_internal_open_request_id(state), policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (opened, audit) = stage_remote_hudi_session_with_typed_error(RemoteHudiStageRequest {
+            scope: fresh_scope,
+            table_relative_prefix: table_relative_prefix.clone(),
+            session_number,
+            policy: &attempt.policy,
+            runtime: &attempt.runtime,
+            cancellation: attempt.remote_cancellation.clone(),
+            remote_progress: &attempt.remote_progress,
+            error_scope: session_id.to_owned(),
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Hudi(Arc::new(opened)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+#[cfg(test)]
+pub(crate) async fn open_latest_remote_delta_with_scope(
+    state: &Workbench,
+    session_id: &str,
+    fresh_scope: S3ObjectScope,
+) -> CommandResult<FileOverview> {
+    let source = inspection_session(state, session_id).await?;
+    let InspectionSession::Delta(source) = source else {
+        return Err("Session is not Delta".to_owned());
+    };
+    let DeltaSessionSource::Remote {
+        table_relative_prefix,
+        closure,
+        ..
+    } = &source.source
+    else {
+        return Err("Delta Session is not remote".to_owned());
+    };
+    if !closure.scope().same_binding(&fresh_scope) {
+        return Err("Fresh Delta scope does not match retained binding".to_owned());
+    }
+    let policy = state.open_budget_policy().await;
+    let attempt =
+        begin_delta_open_attempt(state, next_internal_open_request_id(state), policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (opened, audit) =
+            stage_remote_delta_session_with_typed_error(RemoteDeltaStageRequest {
+                scope: fresh_scope,
+                table_relative_prefix: table_relative_prefix.clone(),
+                session_number,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: session_id.to_owned(),
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Delta(Arc::new(opened)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+#[cfg(test)]
 pub(crate) async fn open_remote_format_file_with_scope(
     state: &Workbench,
     scope: S3ObjectScope,
@@ -1731,6 +2924,123 @@ pub async fn open_paimon_table_directory_with_request(
     settle_open_result(state, &attempt, result).await
 }
 
+/// Open one explicitly selected Iceberg metadata JSON under one separately
+/// user-authorized local root. This function never enumerates the metadata
+/// directory and never guesses which metadata revision is latest.
+pub async fn open_iceberg_metadata_json(
+    state: &Workbench,
+    authorized_root: PathBuf,
+    metadata_json: PathBuf,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_iceberg_metadata_json_with_request(state, authorized_root, metadata_json, open_request_id)
+        .await
+}
+
+pub async fn open_iceberg_metadata_json_with_request(
+    state: &Workbench,
+    authorized_root: PathBuf,
+    metadata_json: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_iceberg_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) = stage_iceberg_session(
+            authorized_root,
+            metadata_json,
+            session_number,
+            &attempt.policy,
+            &attempt.runtime,
+        )
+        .await?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Iceberg(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+/// Open one native-picker or Workspace-authorized local Delta table directory.
+pub async fn open_delta_table_directory(
+    state: &Workbench,
+    table_root: PathBuf,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_delta_table_directory_with_request(state, table_root, open_request_id).await
+}
+
+pub async fn open_delta_table_directory_with_request(
+    state: &Workbench,
+    table_root: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_delta_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) = stage_delta_session(
+            table_root,
+            session_number,
+            &attempt.policy,
+            &attempt.runtime,
+        )
+        .await?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Delta(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+/// Open one native-picker or Workspace-authorized local Hudi table directory.
+pub async fn open_hudi_table_directory(
+    state: &Workbench,
+    table_root: PathBuf,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_hudi_table_directory_with_request(state, table_root, open_request_id).await
+}
+
+pub async fn open_hudi_table_directory_with_request(
+    state: &Workbench,
+    table_root: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_hudi_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) = stage_hudi_session(
+            table_root,
+            session_number,
+            &attempt.policy,
+            &attempt.runtime,
+        )
+        .await?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Hudi(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
 pub async fn open_latest_revision(
     state: &Workbench,
     session_id: &str,
@@ -1748,7 +3058,18 @@ pub async fn open_latest_revision_with_request(
     // represent an older revision and remains available until it is closed.
     let source = inspection_session(state, session_id).await?;
     let policy = state.open_budget_policy().await;
-    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let attempt = match &source {
+        InspectionSession::Iceberg(_) => {
+            begin_iceberg_open_attempt(state, open_request_id, policy).await?
+        }
+        InspectionSession::Delta(_) => {
+            begin_delta_open_attempt(state, open_request_id, policy).await?
+        }
+        InspectionSession::Hudi(_) => {
+            begin_hudi_open_attempt(state, open_request_id, policy).await?
+        }
+        _ => begin_open_attempt(state, open_request_id, policy).await?,
+    };
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
     let result = async {
         let (opened, audit) = match source {
@@ -1837,6 +3158,40 @@ pub async fn open_latest_revision_with_request(
                 .await?;
                 (InspectionSession::Paimon(Arc::new(opened)), audit)
             }
+            InspectionSession::Iceberg(session) => {
+                // The exact same metadata JSON is selected again. No sibling
+                // metadata file is listed or adopted by Open Latest.
+                let (authorized_root, metadata_json, _) = session.source.local_source()?;
+                let (opened, audit) = stage_iceberg_session(
+                    authorized_root,
+                    metadata_json,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                (InspectionSession::Iceberg(Arc::new(opened)), audit)
+            }
+            InspectionSession::Delta(session) => {
+                let (opened, audit) = stage_delta_session(
+                    session.source.local_root()?,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                (InspectionSession::Delta(Arc::new(opened)), audit)
+            }
+            InspectionSession::Hudi(session) => {
+                let (opened, audit) = stage_hudi_session(
+                    session.source.local_root()?,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                (InspectionSession::Hudi(Arc::new(opened)), audit)
+            }
         };
         publish_open(state, &attempt, opened, audit).await
     }
@@ -1867,7 +3222,40 @@ pub async fn remote_session_access_intent(
             }
             PaimonSessionSource::Local => None,
         },
+        InspectionSession::Iceberg(session) => session.source.reacquire_intent(),
+        InspectionSession::Delta(session) => session.source.reacquire_intent(),
+        InspectionSession::Hudi(session) => session.source.reacquire_intent(),
     })
+}
+
+pub async fn remote_hudi_query_access_intent(
+    state: &Workbench,
+    session_id: &str,
+) -> CommandResult<Option<SessionAccessIntent>> {
+    match inspection_session(state, session_id).await? {
+        InspectionSession::Hudi(session) => Ok(session.source.reacquire_intent()),
+        _ => Ok(None),
+    }
+}
+
+pub async fn remote_iceberg_query_access_intent(
+    state: &Workbench,
+    session_id: &str,
+) -> CommandResult<Option<SessionAccessIntent>> {
+    match inspection_session(state, session_id).await? {
+        InspectionSession::Iceberg(session) => Ok(session.source.reacquire_intent()),
+        _ => Ok(None),
+    }
+}
+
+pub async fn remote_delta_query_access_intent(
+    state: &Workbench,
+    session_id: &str,
+) -> CommandResult<Option<SessionAccessIntent>> {
+    match inspection_session(state, session_id).await? {
+        InspectionSession::Delta(session) => Ok(session.source.reacquire_intent()),
+        _ => Ok(None),
+    }
 }
 
 /// Reopens one remote Parquet Session's exact source through a newly
@@ -1880,6 +3268,18 @@ enum RemoteLatestSource {
         relative_key: String,
     },
     Paimon {
+        scope: S3ObjectScope,
+        table_relative_prefix: String,
+    },
+    Hudi {
+        scope: S3ObjectScope,
+        table_relative_prefix: String,
+    },
+    Iceberg {
+        scope: S3ObjectScope,
+        metadata_relative_key: String,
+    },
+    Delta {
         scope: S3ObjectScope,
         table_relative_prefix: String,
     },
@@ -1978,6 +3378,60 @@ pub async fn open_latest_remote_revision_with_typed_error(
                 ));
             }
         },
+        InspectionSession::Iceberg(session) => match &session.source {
+            IcebergSessionSource::Remote {
+                metadata_relative_key,
+                closure,
+                ..
+            } => RemoteLatestSource::Iceberg {
+                scope: closure.scope(),
+                metadata_relative_key: metadata_relative_key.clone(),
+            },
+            IcebergSessionSource::Local { .. } => {
+                return Err(remote_operation_error(
+                    operation,
+                    error_scope,
+                    RemoteOperationErrorCode::InvalidScope,
+                    None,
+                ));
+            }
+        },
+        InspectionSession::Delta(session) => match &session.source {
+            DeltaSessionSource::Remote {
+                table_relative_prefix,
+                closure,
+                ..
+            } => RemoteLatestSource::Delta {
+                scope: closure.scope(),
+                table_relative_prefix: table_relative_prefix.clone(),
+            },
+            DeltaSessionSource::Local { .. } => {
+                return Err(remote_operation_error(
+                    operation,
+                    error_scope,
+                    RemoteOperationErrorCode::InvalidScope,
+                    None,
+                ));
+            }
+        },
+        InspectionSession::Hudi(session) => match &session.source {
+            HudiSessionSource::Remote {
+                table_relative_prefix,
+                closure,
+                ..
+            } => RemoteLatestSource::Hudi {
+                scope: closure.scope(),
+                table_relative_prefix: table_relative_prefix.clone(),
+            },
+            HudiSessionSource::Local { .. } => {
+                return Err(remote_operation_error(
+                    operation,
+                    error_scope,
+                    RemoteOperationErrorCode::InvalidScope,
+                    None,
+                ));
+            }
+        },
         InspectionSession::Orc(session) => remote_latest_format_source(
             session.source.clone(),
             RemoteStandaloneFormat::Orc,
@@ -2024,6 +3478,9 @@ pub async fn open_latest_remote_revision_with_typed_error(
     let retained_scope = match &retained {
         RemoteLatestSource::Parquet { scope, .. }
         | RemoteLatestSource::Paimon { scope, .. }
+        | RemoteLatestSource::Hudi { scope, .. }
+        | RemoteLatestSource::Iceberg { scope, .. }
+        | RemoteLatestSource::Delta { scope, .. }
         | RemoteLatestSource::Format { scope, .. } => scope,
     };
     if !retained_scope.same_binding(&fresh_scope) {
@@ -2037,16 +3494,51 @@ pub async fn open_latest_remote_revision_with_typed_error(
 
     let policy = state.open_budget_policy().await;
     let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
-    let attempt = begin_open_attempt(state, request_id, policy)
-        .await
-        .map_err(|_| {
-            remote_operation_error(
-                operation,
-                error_scope.clone(),
-                RemoteOperationErrorCode::AdmissionFailed,
-                None,
-            )
-        })?;
+    let attempt = if matches!(&retained, RemoteLatestSource::Hudi { .. }) {
+        begin_hudi_open_attempt(state, request_id, policy)
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })?
+    } else if matches!(&retained, RemoteLatestSource::Iceberg { .. }) {
+        begin_iceberg_open_attempt(state, request_id, policy)
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })?
+    } else if matches!(&retained, RemoteLatestSource::Delta { .. }) {
+        begin_delta_open_attempt(state, request_id, policy)
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })?
+    } else {
+        begin_open_attempt(state, request_id, policy)
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })?
+    };
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
     let result = async {
         let (opened, audit) = match retained {
@@ -2085,6 +3577,60 @@ pub async fn open_latest_remote_revision_with_typed_error(
                     })
                     .await?;
                 (InspectionSession::Paimon(Arc::new(opened)), audit)
+            }
+            RemoteLatestSource::Hudi {
+                table_relative_prefix,
+                ..
+            } => {
+                let (opened, audit) =
+                    stage_remote_hudi_session_with_typed_error(RemoteHudiStageRequest {
+                        scope: fresh_scope,
+                        table_relative_prefix,
+                        session_number,
+                        policy: &attempt.policy,
+                        runtime: &attempt.runtime,
+                        cancellation: attempt.remote_cancellation.clone(),
+                        remote_progress: &attempt.remote_progress,
+                        error_scope: error_scope.clone(),
+                    })
+                    .await?;
+                (InspectionSession::Hudi(Arc::new(opened)), audit)
+            }
+            RemoteLatestSource::Iceberg {
+                metadata_relative_key,
+                ..
+            } => {
+                let (opened, audit) =
+                    stage_remote_iceberg_session_with_typed_error(RemoteIcebergStageRequest {
+                        scope: fresh_scope,
+                        metadata_relative_key,
+                        session_number,
+                        policy: &attempt.policy,
+                        runtime: &attempt.runtime,
+                        cancellation: attempt.remote_cancellation.clone(),
+                        remote_progress: &attempt.remote_progress,
+                        error_scope: error_scope.clone(),
+                    })
+                    .await?;
+                (InspectionSession::Iceberg(Arc::new(opened)), audit)
+            }
+            RemoteLatestSource::Delta {
+                table_relative_prefix,
+                ..
+            } => {
+                let (opened, audit) =
+                    stage_remote_delta_session_with_typed_error(RemoteDeltaStageRequest {
+                        scope: fresh_scope,
+                        table_relative_prefix,
+                        session_number,
+                        policy: &attempt.policy,
+                        runtime: &attempt.runtime,
+                        cancellation: attempt.remote_cancellation.clone(),
+                        remote_progress: &attempt.remote_progress,
+                        error_scope: error_scope.clone(),
+                    })
+                    .await?;
+                (InspectionSession::Delta(Arc::new(opened)), audit)
             }
             RemoteLatestSource::Format {
                 relative_key,
@@ -2146,6 +3692,21 @@ pub fn remote_open_reacquisition_error(
     session_id: String,
     error: ConnectionAuthorityError,
 ) -> SessionCommandError {
+    remote_reacquisition_error(RemoteSessionOperation::Open, session_id, error)
+}
+
+pub fn remote_query_reacquisition_error(
+    session_id: String,
+    error: ConnectionAuthorityError,
+) -> SessionCommandError {
+    remote_reacquisition_error(RemoteSessionOperation::Query, session_id, error)
+}
+
+fn remote_reacquisition_error(
+    operation: RemoteSessionOperation,
+    session_id: String,
+    error: ConnectionAuthorityError,
+) -> SessionCommandError {
     let code = match error {
         ConnectionAuthorityError::CredentialResolutionUnavailable { availability } => {
             match availability {
@@ -2177,7 +3738,7 @@ pub fn remote_open_reacquisition_error(
         | ConnectionAuthorityError::PortableSettings(_)
         | ConnectionAuthorityError::Settings(_) => RemoteOperationErrorCode::AdmissionFailed,
     };
-    remote_operation_error(RemoteSessionOperation::Open, session_id, code, None)
+    remote_operation_error(operation, session_id, code, None)
 }
 
 pub async fn close_inspection_session(state: &Workbench, session_id: &str) -> bool {
@@ -2204,6 +3765,28 @@ pub async fn get_orc_schema(
         .session
         .subject
         .schema_page(offset, limit))
+}
+
+/// The decoder's own file-level reading for one already-staged ORC subject.
+///
+/// A Paimon data file is not an Inspection Target, so nothing had ever asked a
+/// child session for its overview and the level between a file's Manifest
+/// evidence and its Stripe listing had no page. The reading was never missing:
+/// every external ORC file is staged whole at table open (`stage_orc_session`)
+/// and admitted against the physical structure policy before the Session
+/// exists, so this hands back what has been in hand since — it decodes nothing
+/// and reads no bytes.
+pub async fn get_orc_file_overview(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<OrcOverview> {
+    Ok(orc_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .overview()
+        .clone())
 }
 
 pub async fn get_orc_stripes(
@@ -2551,6 +4134,22 @@ pub async fn get_avro_schema(
         .session
         .subject
         .schema_page(offset, limit))
+}
+
+/// The Avro half of `get_orc_file_overview`, on the same terms: every external
+/// Avro file is staged at table open, so its Header and Block totals are held
+/// rather than read here.
+pub async fn get_avro_file_overview(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<AvroOverview> {
+    Ok(avro_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .overview()
+        .clone())
 }
 
 pub async fn get_avro_blocks(
@@ -3018,7 +4617,7 @@ pub async fn get_parquet_page_detail_with_typed_error(
     .map_err(|error| {
         SessionCommandError::Local(format!("Parquet Page detail worker failed: {error}"))
     })?;
-    live.validate().map_err(SessionCommandError::Local)?;
+    live.validate().await.map_err(SessionCommandError::Local)?;
     outcome
         .map(ParquetLiveReadResult::local)
         .map_err(SessionCommandError::Local)
@@ -3112,7 +4711,7 @@ pub async fn preview_parquet_data_with_typed_error(
     .map_err(|error| {
         SessionCommandError::Local(format!("Parquet data preview worker failed: {error}"))
     })?;
-    live.validate().map_err(SessionCommandError::Local)?;
+    live.validate().await.map_err(SessionCommandError::Local)?;
     outcome
         .map(ParquetLiveReadResult::local)
         .map_err(SessionCommandError::Local)
@@ -3132,6 +4731,246 @@ pub async fn open_paimon_data_file_as_target(
     let open_request_id = next_internal_open_request_id(state);
     open_paimon_data_file_as_target_with_request(state, session_id, file_reference, open_request_id)
         .await
+}
+
+/// Format-neutral member lifecycle seam. The parent format still owns File
+/// Reference resolution and membership semantics; core only composes the
+/// already-authorized physical file as an independent Target.
+pub async fn open_table_member_as_target(
+    state: &Workbench,
+    session_id: String,
+    file_reference: String,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_table_member_as_target_with_request(state, session_id, file_reference, open_request_id)
+        .await
+}
+
+pub async fn open_table_member_as_target_with_request(
+    state: &Workbench,
+    session_id: String,
+    file_reference: String,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    match inspection_session(state, &session_id).await? {
+        InspectionSession::Paimon(_) => {
+            open_paimon_data_file_as_target_with_request(
+                state,
+                session_id,
+                file_reference,
+                open_request_id,
+            )
+            .await
+        }
+        InspectionSession::Iceberg(parent) => {
+            parent.ensure_member_live(&file_reference)?;
+            let policy = state.open_budget_policy().await;
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let result = async {
+                let (opened, audit) = match &parent.source {
+                    IcebergSessionSource::Local { .. } => {
+                        let member = parent
+                            .format
+                            .resolve_member(&file_reference)
+                            .map_err(|error| error.to_string())?;
+                        match member.format {
+                            IcebergMemberFormat::Parquet => {
+                                let (opened, audit) = stage_parquet_session(
+                                    member.canonical_path,
+                                    session_number,
+                                    &attempt.policy,
+                                    &attempt.runtime,
+                                )
+                                .await?;
+                                (InspectionSession::Parquet(Box::new(opened)), audit)
+                            }
+                            IcebergMemberFormat::Orc => {
+                                let (opened, audit) = stage_orc_session(
+                                    member.canonical_path,
+                                    session_number,
+                                    &attempt.policy,
+                                    &attempt.runtime,
+                                )
+                                .await?;
+                                (InspectionSession::Orc(Arc::new(opened)), audit)
+                            }
+                            IcebergMemberFormat::Avro => {
+                                let (opened, audit) = stage_avro_session(
+                                    member.canonical_path,
+                                    session_number,
+                                    &attempt.policy,
+                                    &attempt.runtime,
+                                )
+                                .await?;
+                                (InspectionSession::Avro(Arc::new(opened)), audit)
+                            }
+                            IcebergMemberFormat::Puffin => {
+                                return Err(
+                                    "Iceberg Puffin members cannot open as independent Targets"
+                                        .to_owned(),
+                                );
+                            }
+                        }
+                    }
+                    IcebergSessionSource::Remote {
+                        closure,
+                        cancellation,
+                        ..
+                    } => {
+                        let member = parent
+                            .format
+                            .resolve_remote_member(&file_reference)
+                            .map_err(|error| error.to_string())?;
+                        match member.format {
+                            IcebergMemberFormat::Parquet => {
+                                let (opened, audit) = stage_remote_iceberg_child_as_parquet(
+                                    closure.clone(),
+                                    member.location,
+                                    session_number,
+                                    &attempt.policy,
+                                    &attempt.runtime,
+                                    cancellation.clone(),
+                                    &attempt.remote_progress,
+                                )
+                                .await?;
+                                (InspectionSession::Parquet(Box::new(opened)), audit)
+                            }
+                            IcebergMemberFormat::Orc => {
+                                stage_remote_iceberg_child_as_format(
+                                    closure.clone(),
+                                    member.location,
+                                    PaimonExternalDataFormat::Orc,
+                                    session_number,
+                                    &attempt.policy,
+                                    &attempt.runtime,
+                                    cancellation.clone(),
+                                )
+                                .await?
+                            }
+                            IcebergMemberFormat::Avro => {
+                                stage_remote_iceberg_child_as_format(
+                                    closure.clone(),
+                                    member.location,
+                                    PaimonExternalDataFormat::Avro,
+                                    session_number,
+                                    &attempt.policy,
+                                    &attempt.runtime,
+                                    cancellation.clone(),
+                                )
+                                .await?
+                            }
+                            IcebergMemberFormat::Puffin => {
+                                return Err(
+                                    "Iceberg Puffin members cannot open as independent Targets"
+                                        .to_owned(),
+                                );
+                            }
+                        }
+                    }
+                };
+                parent.ensure_member_live(&file_reference)?;
+                publish_open(state, &attempt, opened, PublicationAudit::parquet(audit)).await
+            }
+            .await;
+            settle_open_result(state, &attempt, result).await
+        }
+        InspectionSession::Delta(parent) => {
+            let policy = state.open_budget_policy().await;
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let result = async {
+                let (opened, audit) = match &parent.source {
+                    DeltaSessionSource::Local { .. } => {
+                        parent.ensure_query_sources_unchanged().await?;
+                        stage_parquet_session(
+                            parent.local_member_path(&file_reference)?,
+                            session_number,
+                            &attempt.policy,
+                            &attempt.runtime,
+                        )
+                        .await?
+                    }
+                    DeltaSessionSource::Remote {
+                        closure,
+                        cancellation,
+                        ..
+                    } => {
+                        stage_remote_delta_child_as_parquet(
+                            closure.clone(),
+                            parent.remote_member_path(&file_reference)?,
+                            session_number,
+                            &attempt.policy,
+                            &attempt.runtime,
+                            cancellation.clone(),
+                            &attempt.remote_progress,
+                        )
+                        .await?
+                    }
+                };
+                publish_open(
+                    state,
+                    &attempt,
+                    InspectionSession::Parquet(Box::new(opened)),
+                    PublicationAudit::parquet(audit),
+                )
+                .await
+            }
+            .await;
+            settle_open_result(state, &attempt, result).await
+        }
+        InspectionSession::Hudi(parent) => {
+            let member = parent
+                .format
+                .active_base_file(&file_reference)
+                .map_err(|error| error.to_string())?;
+            let policy = state.open_budget_policy().await;
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let result = async {
+                let (opened, audit) = match &parent.source {
+                    HudiSessionSource::Local { table_root } => {
+                        parent.ensure_query_sources_unchanged().await?;
+                        stage_parquet_session(
+                            table_root.join(&member.relative_path),
+                            session_number,
+                            &attempt.policy,
+                            &attempt.runtime,
+                        )
+                        .await?
+                    }
+                    HudiSessionSource::Remote {
+                        closure,
+                        cancellation,
+                        ..
+                    } => {
+                        stage_remote_hudi_child_as_parquet(
+                            closure.clone(),
+                            member.relative_path.clone(),
+                            session_number,
+                            &attempt.policy,
+                            &attempt.runtime,
+                            cancellation.clone(),
+                            &attempt.remote_progress,
+                        )
+                        .await?
+                    }
+                };
+                publish_open(
+                    state,
+                    &attempt,
+                    InspectionSession::Parquet(Box::new(opened)),
+                    PublicationAudit::parquet(audit),
+                )
+                .await
+            }
+            .await;
+            settle_open_result(state, &attempt, result).await
+        }
+        _ => Err(format!(
+            "Inspection session `{session_id}` is not a table-format target"
+        )),
+    }
 }
 
 pub async fn open_paimon_data_file_as_target_with_request(
@@ -3246,8 +5085,7 @@ pub async fn open_paimon_data_file_as_target_with_request(
                 .await
             }
         };
-        let post_validation = live.validate();
-        post_validation?;
+        live.validate().await?;
         let (opened, audit) = staged?;
         if !remote_child && !live.subject.same_revision(&opened.subject) {
             if let Some((session, reference)) = &live.paimon {
@@ -3325,6 +5163,110 @@ pub async fn get_paimon_retained_value(
     session.retained_value_window(&retained_value_reference, offset, limit)
 }
 
+pub async fn get_iceberg_revision_account(
+    state: &Workbench,
+    session_id: String,
+) -> CommandResult<IcebergRevisionRoot> {
+    Ok(iceberg_session(state, &session_id).await?.revision_root())
+}
+
+pub async fn get_iceberg_account_page(
+    state: &Workbench,
+    session_id: String,
+    request: IcebergAccountPageRequest,
+) -> CommandResult<IcebergPage> {
+    let request = prisena_iceberg::IcebergPageRequest {
+        kind: request.kind.into(),
+        parent_ref: request.parent_ref,
+        offset: request.offset,
+        limit: request.limit,
+    };
+    iceberg_session(state, &session_id)
+        .await?
+        .page(request)
+        .map_err(|error| error.to_string())
+}
+
+pub async fn get_iceberg_retained_value(
+    state: &Workbench,
+    session_id: String,
+    value_ref: String,
+    offset: usize,
+    length: usize,
+) -> CommandResult<IcebergRetainedValueWindow> {
+    iceberg_session(state, &session_id)
+        .await?
+        .retained_value(IcebergRetainedValueRequest {
+            value_ref,
+            offset,
+            length,
+        })
+        .map_err(|error| error.to_string())
+}
+
+pub async fn get_delta_revision_account(
+    state: &Workbench,
+    session_id: String,
+) -> CommandResult<DeltaArenaRoot> {
+    Ok(delta_session(state, &session_id).await?.root())
+}
+
+pub async fn get_delta_account_page(
+    state: &Workbench,
+    session_id: String,
+    request: DeltaAccountPageRequest,
+) -> CommandResult<DeltaPage> {
+    delta_session(state, &session_id)
+        .await?
+        .page(DeltaPageRequest {
+            parent_reference: request.parent_ref,
+            cursor: request.cursor,
+            offset: request.offset,
+            limit: request.limit,
+        })
+        .map_err(|error| error.to_string())
+}
+
+pub async fn get_delta_retained_raw(
+    state: &Workbench,
+    session_id: String,
+    request: DeltaRetainedRawRequest,
+) -> CommandResult<prisena_delta::DeltaRetainedRawWindow> {
+    delta_session(state, &session_id)
+        .await?
+        .retained_raw(&request.artifact_ref, request.offset, request.length)
+        .map_err(|error| error.to_string())
+}
+
+pub async fn get_hudi_revision_account(
+    state: &Workbench,
+    session_id: String,
+) -> CommandResult<HudiArenaRoot> {
+    Ok(hudi_session(state, &session_id).await?.root())
+}
+
+pub async fn get_hudi_account_page(
+    state: &Workbench,
+    session_id: String,
+    request: HudiPageRequest,
+) -> CommandResult<HudiAccountPage> {
+    hudi_session(state, &session_id)
+        .await?
+        .account_page(request)
+        .map_err(|error| error.to_string())
+}
+
+pub async fn get_hudi_retained_raw(
+    state: &Workbench,
+    session_id: String,
+    request: HudiRetainedRawRequest,
+) -> CommandResult<HudiRetainedRawWindow> {
+    hudi_session(state, &session_id)
+        .await?
+        .retained_raw(request)
+        .map_err(|error| error.to_string())
+}
+
 /// Physical File Rows for one data file, addressed by File Reference.
 pub async fn preview_paimon_file_rows(
     state: &Workbench,
@@ -3398,7 +5340,7 @@ pub async fn preview_paimon_file_rows(
     })
     .await
     .map_err(|error| format!("Paimon file row preview worker failed: {error}"))?;
-    live.validate()?;
+    live.validate().await?;
     outcome.map(ParquetLiveReadResult::local)
 }
 
@@ -3439,6 +5381,166 @@ pub async fn run_query_with_settings(
     preview_rows: usize,
     query_engine: application_preferences::EffectiveQueryEngine,
 ) -> Result<QueryResult, SessionCommandError> {
+    run_query_with_settings_and_remote_table_scope(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        query_engine,
+        None,
+    )
+    .await
+}
+
+pub async fn run_remote_hudi_query_with_settings(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    query_engine: application_preferences::EffectiveQueryEngine,
+    fresh_lease: AccessLease,
+) -> Result<QueryResult, SessionCommandError> {
+    let client = S3ConnectionClient::from_lease(fresh_lease, RemoteReadBudgetPolicy::default())
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                RemoteSessionOperation::Query,
+                session_id.to_owned(),
+                error.code(),
+                None,
+            )
+        })?;
+    run_query_with_settings_and_remote_table_scope(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        query_engine,
+        Some(client.mounted_scope()),
+    )
+    .await
+}
+
+pub async fn run_remote_iceberg_query_with_settings(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    query_engine: application_preferences::EffectiveQueryEngine,
+    fresh_lease: AccessLease,
+) -> Result<QueryResult, SessionCommandError> {
+    let client = S3ConnectionClient::from_lease(fresh_lease, RemoteReadBudgetPolicy::default())
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                RemoteSessionOperation::Query,
+                session_id.to_owned(),
+                error.code(),
+                None,
+            )
+        })?;
+    run_query_with_settings_and_remote_table_scope(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        query_engine,
+        Some(client.mounted_scope()),
+    )
+    .await
+}
+
+pub async fn run_remote_delta_query_with_settings(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    query_engine: application_preferences::EffectiveQueryEngine,
+    fresh_lease: AccessLease,
+) -> Result<QueryResult, SessionCommandError> {
+    let client = S3ConnectionClient::from_lease(fresh_lease, RemoteReadBudgetPolicy::default())
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                RemoteSessionOperation::Query,
+                session_id.to_owned(),
+                error.code(),
+                None,
+            )
+        })?;
+    run_query_with_settings_and_remote_table_scope(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        query_engine,
+        Some(client.mounted_scope()),
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(crate) async fn run_remote_hudi_query_with_scope(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    fresh_scope: S3ObjectScope,
+) -> Result<QueryResult, SessionCommandError> {
+    run_query_with_settings_and_remote_table_scope(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        application_preferences::QueryEngineSection::default().effective(),
+        Some(fresh_scope),
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(crate) async fn run_remote_iceberg_query_with_scope(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    fresh_scope: S3ObjectScope,
+) -> Result<QueryResult, SessionCommandError> {
+    run_query_with_settings_and_remote_table_scope(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        application_preferences::QueryEngineSection::default().effective(),
+        Some(fresh_scope),
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(crate) async fn run_remote_delta_query_with_scope(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    fresh_scope: S3ObjectScope,
+) -> Result<QueryResult, SessionCommandError> {
+    run_query_with_settings_and_remote_table_scope(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        application_preferences::QueryEngineSection::default().effective(),
+        Some(fresh_scope),
+    )
+    .await
+}
+
+async fn run_query_with_settings_and_remote_table_scope(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    query_engine: application_preferences::EffectiveQueryEngine,
+    fresh_table_scope: Option<S3ObjectScope>,
+) -> Result<QueryResult, SessionCommandError> {
     let sql = sql.trim().to_string();
     if sql.is_empty() {
         return Err(SessionCommandError::Local("SQL is empty".to_string()));
@@ -3449,6 +5551,17 @@ pub async fn run_query_with_settings(
     let session = inspection_session(state, session_id)
         .await
         .map_err(SessionCommandError::Local)?;
+    if let InspectionSession::Iceberg(iceberg) = &session
+        && let IcebergQueryAvailability::Disabled { reason, .. } =
+            iceberg.format.query_availability()
+    {
+        return Err(SessionCommandError::Local(reason));
+    }
+    if let InspectionSession::Hudi(hudi) = &session
+        && let HudiQueryAvailability::Disabled { reason, .. } = hudi.format.query_availability()
+    {
+        return Err(SessionCommandError::Local(reason));
+    }
     let operation_kind = RemoteSessionOperation::Query;
     let operation_scope = session_id.to_owned();
     let run_number = state.run_sequence.fetch_add(1, Ordering::Relaxed) + 1;
@@ -3460,6 +5573,10 @@ pub async fn run_query_with_settings(
     let mut remote_query_guard = None;
     let mut remote_format_query_guard = None;
     let mut remote_paimon_query_guard = None;
+    let mut iceberg_query_guard = None;
+    let mut iceberg_remote_query_guard = None;
+    let mut delta_query_guard = None;
+    let mut hudi_query_guard = None;
     // Taken where the target is registered, so the Run records the Revision it
     // actually read rather than whatever the Session says later.
     let target_binding = match session.overview() {
@@ -3517,12 +5634,72 @@ pub async fn run_query_with_settings(
             schema_id: overview.schema_id,
             source_access,
         },
+        FileOverview::IcebergTable {
+            overview,
+            source_access,
+            ..
+        } => RunTargetBinding::IcebergTable {
+            source_name: overview.source_name.clone(),
+            source_revision: overview.source_revision.clone(),
+            metadata_sha256: overview.format.bound_snapshot.metadata_sha256.clone(),
+            reference: overview.format.bound_snapshot.reference.clone(),
+            snapshot_id: overview.format.bound_snapshot.snapshot_id.clone(),
+            sequence_number: overview.format.bound_snapshot.sequence_number.clone(),
+            schema_id: overview.format.bound_snapshot.schema_id,
+            source_access,
+        },
+        FileOverview::DeltaTable {
+            overview,
+            source_access,
+            ..
+        } => RunTargetBinding::DeltaTable {
+            source_name: overview.source_name.clone(),
+            source_revision: overview.source_revision.clone(),
+            version: overview.format.bound_version.version.as_str().to_owned(),
+            log_fingerprint: overview.format.bound_version.log_fingerprint.clone(),
+            table_id: overview.format.bound_version.table_id.clone(),
+            source_access,
+        },
+        FileOverview::HudiTable {
+            overview,
+            source_access,
+            ..
+        } => {
+            let HudiQueryAvailability::Available {
+                provider_revision, ..
+            } = &overview.format.query
+            else {
+                return Err(SessionCommandError::Local(
+                    "This Hudi completed Instant is not queryable".to_owned(),
+                ));
+            };
+            RunTargetBinding::HudiTable {
+                source_name: overview.source_name.clone(),
+                source_revision: overview.source_revision.clone(),
+                requested_time: overview.format.bound_instant.requested_time.clone(),
+                completion_time: overview.format.bound_instant.completion_time.clone(),
+                action: overview.format.bound_instant.action.clone(),
+                table_type: overview.format.table_contract.table_type.clone(),
+                table_version: overview.format.table_contract.table_version.clone(),
+                timeline_layout_version: overview
+                    .format
+                    .table_contract
+                    .timeline_layout_version
+                    .clone(),
+                closure_sha256: overview.format.fingerprints.closure_sha256.clone(),
+                provider_revision: provider_revision.clone(),
+                source_access,
+            }
+        }
     };
     let query_scan_account_availability = match &target_binding {
         RunTargetBinding::ParquetFile { .. }
         | RunTargetBinding::OrcFile { .. }
         | RunTargetBinding::AvroFile { .. }
-        | RunTargetBinding::CsvFile { .. } => QueryScanAccountAvailability::no_paimon_scan(),
+        | RunTargetBinding::CsvFile { .. }
+        | RunTargetBinding::IcebergTable { .. }
+        | RunTargetBinding::DeltaTable { .. } => QueryScanAccountAvailability::no_paimon_scan(),
+        RunTargetBinding::HudiTable { .. } => QueryScanAccountAvailability::no_paimon_scan(),
         RunTargetBinding::PaimonTable { .. } => {
             QueryScanAccountAvailability::dependency_observer_unavailable()
         }
@@ -3830,11 +6007,315 @@ pub async fn run_query_with_settings(
                     ))
                 })?;
         }
+        InspectionSession::Iceberg(iceberg) => {
+            let provider = match &iceberg.source {
+                IcebergSessionSource::Local { .. } => {
+                    iceberg
+                        .ensure_query_sources_unchanged()
+                        .map_err(SessionCommandError::Local)?;
+                    iceberg
+                        .format
+                        .query_provider()
+                        .await
+                        .map_err(|error| SessionCommandError::Local(error.to_string()))?
+                }
+                IcebergSessionSource::Remote {
+                    closure,
+                    cancellation,
+                    live_read_failure,
+                    ..
+                } => {
+                    reject_latched_remote_format_failure(
+                        operation_kind,
+                        &operation_scope,
+                        live_read_failure,
+                    )?;
+                    let scope = fresh_table_scope.as_ref().ok_or_else(|| {
+                        remote_operation_error(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteOperationErrorCode::InvalidScope,
+                            None,
+                        )
+                    })?;
+                    let (store, operation) = closure
+                        .store_with_scope(
+                            scope,
+                            RemoteReadPurpose::Query,
+                            Some(cancellation.clone()),
+                        )
+                        .await
+                        .map_err(|error| {
+                            remote_operation_error_from_access(
+                                operation_kind,
+                                operation_scope.clone(),
+                                error.code(),
+                                None,
+                            )
+                        })?;
+                    let provider = iceberg
+                        .format
+                        .query_provider_with_remote_store(store)
+                        .await
+                        .map_err(|_| {
+                            if let Some(code) = operation.last_error_code() {
+                                apply_remote_iceberg_live_read_failure(
+                                    iceberg,
+                                    live_read_failure,
+                                    code,
+                                );
+                                remote_operation_error_from_access(
+                                    operation_kind,
+                                    operation_scope.clone(),
+                                    code,
+                                    Some(operation.failed_summary()),
+                                )
+                            } else {
+                                remote_operation_error(
+                                    operation_kind,
+                                    operation_scope.clone(),
+                                    RemoteOperationErrorCode::QueryFailed,
+                                    Some(operation.failed_summary()),
+                                )
+                            }
+                        })?;
+                    iceberg_remote_query_guard =
+                        Some((closure.clone(), operation, Arc::clone(live_read_failure)));
+                    provider
+                }
+            };
+            context
+                .register_table(TABLE_NAME, provider.table_provider())
+                .map_err(|error| {
+                    SessionCommandError::Local(format!(
+                        "Could not register this Iceberg Snapshot as `{TABLE_NAME}`: {error}"
+                    ))
+                })?;
+            iceberg_query_guard = Some(provider);
+        }
+        InspectionSession::Delta(delta) => {
+            let provider = match (&delta.format, &delta.source) {
+                (DeltaSessionFormat::Local(format), DeltaSessionSource::Local { .. }) => {
+                    delta
+                        .ensure_query_sources_unchanged()
+                        .await
+                        .map_err(SessionCommandError::Local)?;
+                    format
+                        .provider()
+                        .await
+                        .map_err(|error| SessionCommandError::Local(error.to_string()))?
+                }
+                (
+                    DeltaSessionFormat::Remote(_),
+                    DeltaSessionSource::Remote {
+                        closure,
+                        cancellation,
+                        live_read_failure,
+                        ..
+                    },
+                ) => {
+                    reject_latched_remote_format_failure(
+                        operation_kind,
+                        &operation_scope,
+                        live_read_failure,
+                    )?;
+                    let scope = fresh_table_scope.as_ref().ok_or_else(|| {
+                        remote_operation_error(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteOperationErrorCode::InvalidScope,
+                            None,
+                        )
+                    })?;
+                    let (store, operation) = closure
+                        .object_store_with_scope(
+                            scope,
+                            RemoteReadPurpose::Query,
+                            Some(cancellation.clone()),
+                        )
+                        .await
+                        .map_err(|error| {
+                            remote_operation_error_from_access(
+                                operation_kind,
+                                operation_scope.clone(),
+                                error.code(),
+                                None,
+                            )
+                        })?;
+                    let version = delta
+                        .overview
+                        .format
+                        .bound_version
+                        .version
+                        .as_str()
+                        .parse::<u64>()
+                        .map_err(|_| {
+                            SessionCommandError::Local("Delta Version is not u64".to_owned())
+                        })?;
+                    let mut open = DeltaExactObjectStoreOpen::new(
+                        store,
+                        url::Url::parse("memory:///table").expect("static contained Delta URL"),
+                        object_store::path::Path::from("table"),
+                        version,
+                    );
+                    open.limits = delta.open_limits;
+                    let query_table =
+                        prisena_delta::open_exact_object_store(open)
+                            .await
+                            .map_err(|_| {
+                                let code = operation
+                                    .last_error_code()
+                                    .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
+                                apply_remote_delta_live_read_failure(
+                                    delta,
+                                    live_read_failure,
+                                    code,
+                                );
+                                remote_operation_error_from_access(
+                                    operation_kind,
+                                    operation_scope.clone(),
+                                    code,
+                                    Some(operation.failed_summary()),
+                                )
+                            })?;
+                    let query_root = query_table.root();
+                    if query_root.bound_version != delta.overview.format.bound_version {
+                        apply_remote_delta_live_read_failure(
+                            delta,
+                            live_read_failure,
+                            RemoteAccessErrorCode::ObjectChanged,
+                        );
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteAccessErrorCode::ObjectChanged,
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                    let query_table = Arc::new(query_table);
+                    let provider = query_table.provider().await.map_err(|_| {
+                        let code = operation
+                            .last_error_code()
+                            .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
+                        apply_remote_delta_live_read_failure(delta, live_read_failure, code);
+                        remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            Some(operation.failed_summary()),
+                        )
+                    })?;
+                    delta_query_guard = Some((
+                        closure.clone(),
+                        operation,
+                        Arc::clone(&query_table),
+                        Arc::clone(live_read_failure),
+                    ));
+                    provider
+                }
+                _ => {
+                    return Err(SessionCommandError::Local(
+                        "Delta Session format/source binding is inconsistent".to_owned(),
+                    ));
+                }
+            };
+            context
+                .register_table(TABLE_NAME, provider)
+                .map_err(|error| {
+                    SessionCommandError::Local(format!(
+                        "Could not register this Delta Log Version as `{TABLE_NAME}`: {error}"
+                    ))
+                })?;
+        }
+        InspectionSession::Hudi(hudi) => {
+            let provider = match &hudi.source {
+                HudiSessionSource::Local { .. } => {
+                    hudi.ensure_query_sources_unchanged()
+                        .await
+                        .map_err(SessionCommandError::Local)?;
+                    hudi.format
+                        .table_provider()
+                        .map_err(|error| SessionCommandError::Local(error.to_string()))?
+                }
+                HudiSessionSource::Remote {
+                    closure,
+                    cancellation,
+                    live_read_failure,
+                    ..
+                } => {
+                    reject_latched_remote_format_failure(
+                        operation_kind,
+                        &operation_scope,
+                        live_read_failure,
+                    )?;
+                    let scope = fresh_table_scope.as_ref().ok_or_else(|| {
+                        remote_operation_error(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteOperationErrorCode::InvalidScope,
+                            None,
+                        )
+                    })?;
+                    let (store, operation) = closure
+                        .object_store_with_scope(
+                            scope,
+                            RemoteReadPurpose::Query,
+                            Some(cancellation.clone()),
+                        )
+                        .await
+                        .map_err(|error| {
+                            apply_remote_hudi_live_read_failure(
+                                hudi,
+                                live_read_failure,
+                                error.code(),
+                            );
+                            remote_operation_error_from_access(
+                                operation_kind,
+                                operation_scope.clone(),
+                                error.code(),
+                                None,
+                            )
+                        })?;
+                    let provider = hudi
+                        .format
+                        .table_provider_with_object_store(store)
+                        .await
+                        .map_err(|_| {
+                            if let Some(code) = operation.last_error_code() {
+                                apply_remote_hudi_live_read_failure(hudi, live_read_failure, code);
+                                remote_operation_error_from_access(
+                                    operation_kind,
+                                    operation_scope.clone(),
+                                    code,
+                                    Some(operation.failed_summary()),
+                                )
+                            } else {
+                                remote_operation_error(
+                                    operation_kind,
+                                    operation_scope.clone(),
+                                    RemoteOperationErrorCode::FormatFailure,
+                                    Some(operation.failed_summary()),
+                                )
+                            }
+                        })?;
+                    hudi_query_guard =
+                        Some((closure.clone(), operation, Arc::clone(live_read_failure)));
+                    provider
+                }
+            };
+            context
+                .register_table(TABLE_NAME, provider)
+                .map_err(|error| {
+                    SessionCommandError::Local(format!(
+                        "Could not register this Hudi completed Instant as `{TABLE_NAME}`: {error}"
+                    ))
+                })?;
+        }
     }
 
-    // The registered Paimon provider implements `insert_into`. This statement
-    // level policy is the only thing standing between a query and that write
-    // path; relaxing it touches that guarantee (ADR-0027).
+    // Some registered table-format providers expose `insert_into` even when a
+    // particular static adapter rejects it. This statement-level policy is the
+    // process-wide read-only boundary; relaxing it touches ADR-0027.
     let sql_options = SQLOptions::new()
         .with_allow_ddl(false)
         .with_allow_dml(false)
@@ -3916,6 +6397,58 @@ pub async fn run_query_with_settings(
                 if let Some((operation, _, failure)) = &remote_format_query_guard {
                     if let Some(code) = operation.last_error_code() {
                         apply_remote_format_failure(failure, code);
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                    return Err(remote_operation_error(
+                        operation_kind,
+                        operation_scope.clone(),
+                        RemoteOperationErrorCode::QueryFailed,
+                        Some(operation.failed_summary()),
+                    ));
+                }
+                if let (InspectionSession::Iceberg(iceberg), Some((_, operation, failure))) =
+                    (&session, &iceberg_remote_query_guard)
+                {
+                    if let Some(code) = operation.last_error_code() {
+                        apply_remote_iceberg_live_read_failure(iceberg, failure, code);
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                    return Err(remote_operation_error(
+                        operation_kind,
+                        operation_scope.clone(),
+                        RemoteOperationErrorCode::QueryFailed,
+                        Some(operation.failed_summary()),
+                    ));
+                }
+                if let (InspectionSession::Delta(delta), Some((_, operation, _, failure))) =
+                    (&session, &delta_query_guard)
+                {
+                    let code = operation
+                        .last_error_code()
+                        .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
+                    apply_remote_delta_live_read_failure(delta, failure, code);
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        operation_scope.clone(),
+                        code,
+                        Some(operation.failed_summary()),
+                    ));
+                }
+                if let (InspectionSession::Hudi(hudi), Some((_, operation, live_read_failure))) =
+                    (&session, &hudi_query_guard)
+                {
+                    if let Some(code) = operation.last_error_code() {
+                        apply_remote_hudi_live_read_failure(hudi, live_read_failure, code);
                         return Err(remote_operation_error_from_access(
                             operation_kind,
                             operation_scope.clone(),
@@ -4024,6 +6557,118 @@ pub async fn run_query_with_settings(
                 }
             }
         },
+        InspectionSession::Iceberg(iceberg) => {
+            let provider = iceberg_query_guard.as_ref().ok_or_else(|| {
+                SessionCommandError::Local("Iceberg Query provider guard is missing".to_owned())
+            })?;
+            match &iceberg.source {
+                IcebergSessionSource::Local { .. } => {
+                    iceberg
+                        .ensure_query_sources_unchanged()
+                        .map_err(SessionCommandError::Local)?;
+                    provider
+                        .validate_after_query()
+                        .await
+                        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+                }
+                IcebergSessionSource::Remote { .. } => {
+                    let (closure, operation, failure) =
+                        iceberg_remote_query_guard.as_ref().ok_or_else(|| {
+                            remote_operation_error(
+                                operation_kind,
+                                operation_scope.clone(),
+                                RemoteOperationErrorCode::AdmissionFailed,
+                                None,
+                            )
+                        })?;
+                    if provider.validate_after_query().await.is_err() {
+                        let code = operation
+                            .last_error_code()
+                            .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
+                        apply_remote_iceberg_live_read_failure(iceberg, failure, code);
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                    if let Err(error) = closure.validate_with_operation(operation).await {
+                        apply_remote_iceberg_live_read_failure(iceberg, failure, error.code());
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            error.code(),
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                }
+            }
+        }
+        InspectionSession::Delta(delta) => match &delta.source {
+            DeltaSessionSource::Local { .. } => delta
+                .ensure_query_sources_unchanged()
+                .await
+                .map_err(SessionCommandError::Local)?,
+            DeltaSessionSource::Remote { .. } => {
+                let (closure, operation, query_table, failure) =
+                    delta_query_guard.as_ref().ok_or_else(|| {
+                        remote_operation_error(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteOperationErrorCode::AdmissionFailed,
+                            None,
+                        )
+                    })?;
+                if query_table.validate_provider_inventory().await.is_err() {
+                    let code = operation
+                        .last_error_code()
+                        .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
+                    apply_remote_delta_live_read_failure(delta, failure, code);
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        operation_scope.clone(),
+                        code,
+                        Some(operation.failed_summary()),
+                    ));
+                }
+                if let Err(error) = closure.validate_with_operation(operation).await {
+                    apply_remote_delta_live_read_failure(delta, failure, error.code());
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        operation_scope.clone(),
+                        error.code(),
+                        Some(operation.failed_summary()),
+                    ));
+                }
+            }
+        },
+        InspectionSession::Hudi(hudi) => match &hudi.source {
+            HudiSessionSource::Local { .. } => hudi
+                .ensure_query_sources_unchanged()
+                .await
+                .map_err(SessionCommandError::Local)?,
+            HudiSessionSource::Remote { .. } => {
+                let (closure, operation, live_read_failure) =
+                    hudi_query_guard.as_ref().ok_or_else(|| {
+                        remote_operation_error(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteOperationErrorCode::AdmissionFailed,
+                            None,
+                        )
+                    })?;
+                if let Err(error) = closure.validate_with_operation(operation).await {
+                    apply_remote_hudi_live_read_failure(hudi, live_read_failure, error.code());
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        operation_scope.clone(),
+                        error.code(),
+                        Some(operation.failed_summary()),
+                    ));
+                }
+            }
+        },
     }
 
     let remote_read_summary = remote_query_guard
@@ -4038,7 +6683,22 @@ pub async fn run_query_with_settings(
             remote_paimon_query_guard
                 .as_ref()
                 .map(|(_, operation, _)| operation.successful_summary())
+        })
+        .or_else(|| {
+            iceberg_remote_query_guard
+                .as_ref()
+                .map(|(_, operation, _)| operation.successful_summary())
         });
+    let remote_read_summary = remote_read_summary.or_else(|| {
+        delta_query_guard
+            .as_ref()
+            .map(|(_, operation, _, _)| operation.successful_summary())
+    });
+    let remote_read_summary = remote_read_summary.or_else(|| {
+        hudi_query_guard
+            .as_ref()
+            .map(|(_, operation, _)| operation.successful_summary())
+    });
     Ok(QueryResult {
         run_id,
         status: RunStatus::Completed,
@@ -4080,11 +6740,49 @@ async fn publish_open(
             verify_paimon_publication_audits(staged_audit, final_audit)?;
             final_audit
         }
+        InspectionSession::Iceberg(session) => {
+            let final_audit = session.remeasure_publication_audit()?;
+            if staged_audit != final_audit {
+                return Err(format!(
+                    "Iceberg retained evidence changed between admission reservation and final seal: admission {staged_audit:?}, final {final_audit:?}"
+                ));
+            }
+            final_audit
+        }
+        InspectionSession::Delta(session) => {
+            let final_audit = session.remeasure_publication_audit()?;
+            if staged_audit != final_audit {
+                return Err(format!(
+                    "Delta retained evidence changed between admission reservation and final seal: admission {staged_audit:?}, final {final_audit:?}"
+                ));
+            }
+            final_audit
+        }
+        InspectionSession::Hudi(session) => {
+            let final_audit = session.remeasure_publication_audit()?;
+            if staged_audit != final_audit {
+                return Err(format!(
+                    "Hudi retained evidence changed between admission reservation and final seal: admission {staged_audit:?}, final {final_audit:?}"
+                ));
+            }
+            final_audit
+        }
     };
-    let account = attempt
-        .runtime
-        .seal_with_paimon(final_audit.retained, final_audit.paimon_resources)
-        .map_err(|error| error.to_string())?;
+    let account = match &session {
+        InspectionSession::Iceberg(_) => attempt
+            .runtime
+            .seal_with_iceberg(final_audit.retained, final_audit.iceberg_resources),
+        InspectionSession::Delta(_) => attempt
+            .runtime
+            .seal_with_delta(final_audit.retained, final_audit.delta_resources),
+        InspectionSession::Hudi(_) => attempt
+            .runtime
+            .seal_with_hudi(final_audit.retained, final_audit.hudi_resources),
+        _ => attempt
+            .runtime
+            .seal_with_paimon(final_audit.retained, final_audit.paimon_resources),
+    }
+    .map_err(|error| error.to_string())?;
     let overview = session.overview();
     let session_id = session.session_id().to_string();
 
@@ -4211,18 +6909,69 @@ async fn paimon_session(state: &Workbench, session_id: &str) -> CommandResult<Ar
         InspectionSession::Csv(_) => Err(format!(
             "Inspection session `{session_id}` is not a Paimon table"
         )),
+        InspectionSession::Iceberg(_) => Err(format!(
+            "Inspection session `{session_id}` is not a Paimon table"
+        )),
+        InspectionSession::Delta(_) => Err(format!(
+            "Inspection session `{session_id}` is not a Paimon table"
+        )),
+        InspectionSession::Hudi(_) => Err(format!(
+            "Inspection session `{session_id}` is not a Paimon table"
+        )),
+    }
+}
+
+async fn iceberg_session(state: &Workbench, session_id: &str) -> CommandResult<Arc<IcebergTable>> {
+    match inspection_session(state, session_id).await? {
+        InspectionSession::Iceberg(session) => Ok(Arc::clone(&session.format)),
+        _ => Err(format!(
+            "Inspection session `{session_id}` is not an Iceberg table"
+        )),
+    }
+}
+
+async fn delta_session(state: &Workbench, session_id: &str) -> CommandResult<DeltaSessionFormat> {
+    match inspection_session(state, session_id).await? {
+        InspectionSession::Delta(session) => Ok(session.format.clone()),
+        _ => Err(format!(
+            "Inspection session `{session_id}` is not a Delta table"
+        )),
+    }
+}
+
+async fn hudi_session(state: &Workbench, session_id: &str) -> CommandResult<Arc<HudiArena>> {
+    match inspection_session(state, session_id).await? {
+        InspectionSession::Hudi(session) => Ok(Arc::clone(&session.format)),
+        _ => Err(format!(
+            "Inspection session `{session_id}` is not a Hudi table"
+        )),
     }
 }
 
 struct OrcTarget {
     session: Arc<OrcSession>,
-    paimon: Option<(Arc<PaimonInspectionSession>, String)>,
+    parent: Option<(TableMemberParent, String)>,
+}
+
+#[derive(Clone)]
+enum TableMemberParent {
+    Paimon(Arc<PaimonInspectionSession>),
+    Iceberg(Arc<IcebergInspectionSession>),
+}
+
+impl TableMemberParent {
+    fn ensure_live(&self, reference: &str) -> CommandResult<()> {
+        match self {
+            Self::Paimon(parent) => parent.ensure_external_child_live(reference),
+            Self::Iceberg(parent) => parent.ensure_member_live(reference),
+        }
+    }
 }
 
 impl OrcTarget {
     fn validate_live(&self) -> CommandResult<()> {
-        if let Some((parent, reference)) = &self.paimon {
-            parent.ensure_external_child_live(reference)
+        if let Some((parent, reference)) = &self.parent {
+            parent.ensure_live(reference)
         } else {
             ensure_orc_unchanged(&self.session)
         }
@@ -4237,7 +6986,7 @@ async fn orc_target(
     match (inspection_session(state, session_id).await?, file_reference) {
         (InspectionSession::Orc(session), None) => Ok(OrcTarget {
             session,
-            paimon: None,
+            parent: None,
         }),
         (InspectionSession::Paimon(parent), Some(reference)) => {
             let session = parent.orc_children.get(reference).cloned().ok_or_else(|| {
@@ -4245,7 +6994,16 @@ async fn orc_target(
             })?;
             Ok(OrcTarget {
                 session,
-                paimon: Some((parent, reference.to_owned())),
+                parent: Some((TableMemberParent::Paimon(parent), reference.to_owned())),
+            })
+        }
+        (InspectionSession::Iceberg(parent), Some(reference)) => {
+            let session = parent.orc_children.get(reference).cloned().ok_or_else(|| {
+                "That File Reference is not a retained ORC child of this Iceberg Session".to_owned()
+            })?;
+            Ok(OrcTarget {
+                session,
+                parent: Some((TableMemberParent::Iceberg(parent), reference.to_owned())),
             })
         }
         (InspectionSession::Orc(_), Some(_)) => {
@@ -4253,6 +7011,9 @@ async fn orc_target(
         }
         (InspectionSession::Paimon(_), None) => {
             Err("A Paimon ORC operation requires its File Reference".to_owned())
+        }
+        (InspectionSession::Iceberg(_), None) => {
+            Err("An Iceberg ORC operation requires its File Reference".to_owned())
         }
         _ => Err(format!(
             "Inspection session `{session_id}` has no ORC target"
@@ -4262,13 +7023,13 @@ async fn orc_target(
 
 struct AvroTarget {
     session: Arc<AvroSession>,
-    paimon: Option<(Arc<PaimonInspectionSession>, String)>,
+    parent: Option<(TableMemberParent, String)>,
 }
 
 impl AvroTarget {
     fn validate_live(&self) -> CommandResult<()> {
-        if let Some((parent, reference)) = &self.paimon {
-            parent.ensure_external_child_live(reference)
+        if let Some((parent, reference)) = &self.parent {
+            parent.ensure_live(reference)
         } else {
             ensure_avro_unchanged(&self.session)
         }
@@ -4283,7 +7044,7 @@ async fn avro_target(
     match (inspection_session(state, session_id).await?, file_reference) {
         (InspectionSession::Avro(session), None) => Ok(AvroTarget {
             session,
-            paimon: None,
+            parent: None,
         }),
         (InspectionSession::Paimon(parent), Some(reference)) => {
             let session = parent
@@ -4296,7 +7057,21 @@ async fn avro_target(
                 })?;
             Ok(AvroTarget {
                 session,
-                paimon: Some((parent, reference.to_owned())),
+                parent: Some((TableMemberParent::Paimon(parent), reference.to_owned())),
+            })
+        }
+        (InspectionSession::Iceberg(parent), Some(reference)) => {
+            let session = parent
+                .avro_children
+                .get(reference)
+                .cloned()
+                .ok_or_else(|| {
+                    "That File Reference is not a retained Avro child of this Iceberg Session"
+                        .to_owned()
+                })?;
+            Ok(AvroTarget {
+                session,
+                parent: Some((TableMemberParent::Iceberg(parent), reference.to_owned())),
             })
         }
         (InspectionSession::Avro(_), Some(_)) => {
@@ -4304,6 +7079,9 @@ async fn avro_target(
         }
         (InspectionSession::Paimon(_), None) => {
             Err("A Paimon Avro operation requires its File Reference".to_owned())
+        }
+        (InspectionSession::Iceberg(_), None) => {
+            Err("An Iceberg Avro operation requires its File Reference".to_owned())
         }
         _ => Err(format!(
             "Inspection session `{session_id}` has no Avro target"
@@ -4317,7 +7095,10 @@ async fn csv_session(state: &Workbench, session_id: &str) -> CommandResult<Arc<C
         InspectionSession::Parquet(_)
         | InspectionSession::Orc(_)
         | InspectionSession::Avro(_)
-        | InspectionSession::Paimon(_) => Err(format!(
+        | InspectionSession::Paimon(_)
+        | InspectionSession::Iceberg(_)
+        | InspectionSession::Delta(_)
+        | InspectionSession::Hudi(_) => Err(format!(
             "Inspection session `{session_id}` is not a CSV file"
         )),
     }
@@ -4336,6 +7117,9 @@ async fn parquet_subject(
 struct LiveParquetRead {
     subject: ParquetSubject,
     paimon: Option<(Arc<PaimonInspectionSession>, String)>,
+    iceberg: Option<(Arc<IcebergInspectionSession>, String)>,
+    delta: Option<(Arc<DeltaInspectionSession>, String)>,
+    hudi: Option<(Arc<HudiInspectionSession>, String)>,
     remote: Option<RemoteParquetLiveSource>,
     remote_failure: Option<Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>>,
 }
@@ -4349,6 +7133,21 @@ enum RemoteParquetLiveSource {
         closure: PaimonTableClosure,
         relative_path: String,
         mount_relative_key: String,
+        cancellation: RemoteReadCancellation,
+    },
+    Hudi {
+        closure: HudiTableClosure,
+        relative_path: String,
+        cancellation: RemoteReadCancellation,
+    },
+    Iceberg {
+        closure: IcebergTableClosure,
+        location: String,
+        cancellation: RemoteReadCancellation,
+    },
+    Delta {
+        closure: DeltaTableClosure,
+        relative_path: String,
         cancellation: RemoteReadCancellation,
     },
 }
@@ -4375,18 +7174,57 @@ impl RemoteParquetLiveSource {
                     Some(cancellation.clone()),
                 )
                 .map_err(|error| error.code()),
+            Self::Hudi {
+                closure,
+                relative_path,
+                cancellation,
+            } => closure
+                .parquet_reader_with_cancellation(
+                    relative_path,
+                    RemoteReadPurpose::LiveRead,
+                    cancellation.clone(),
+                )
+                .map_err(|error| error.code()),
+            Self::Iceberg {
+                closure,
+                location,
+                cancellation,
+            } => closure
+                .parquet_reader_with_cancellation(
+                    location,
+                    RemoteReadPurpose::LiveRead,
+                    cancellation.clone(),
+                )
+                .map_err(|error| error.code()),
+            Self::Delta {
+                closure,
+                relative_path,
+                cancellation,
+            } => closure
+                .parquet_reader_with_cancellation(
+                    relative_path,
+                    RemoteReadPurpose::LiveRead,
+                    cancellation.clone(),
+                )
+                .map_err(|error| error.code()),
         }
     }
 }
 
 impl LiveParquetRead {
-    fn validate(&self) -> CommandResult<()> {
+    async fn validate(&self) -> CommandResult<()> {
         if self.remote.is_some() {
             return self.subject.ensure_live_reads_available();
         }
         match &self.paimon {
             Some((session, reference)) => session.format.ensure_child_live(reference),
-            None => ensure_unchanged(&self.subject),
+            None => match &self.iceberg {
+                Some((session, reference)) => session.ensure_member_live(reference),
+                None => match &self.delta {
+                    Some((session, _)) => session.ensure_query_sources_unchanged().await,
+                    None => ensure_unchanged(&self.subject),
+                },
+            },
         }
     }
 
@@ -4397,6 +7235,27 @@ impl LiveParquetRead {
         apply_remote_live_read_failure(&self.subject, failure, code);
         if let Some((paimon, _)) = &self.paimon {
             apply_remote_paimon_live_read_failure(&paimon.format, failure, code);
+        }
+        if let Some((hudi, _)) = &self.hudi
+            && let HudiSessionSource::Remote {
+                live_read_failure, ..
+            } = &hudi.source
+        {
+            apply_remote_hudi_live_read_failure(hudi, live_read_failure, code);
+        }
+        if let Some((iceberg, _)) = &self.iceberg
+            && let IcebergSessionSource::Remote {
+                live_read_failure, ..
+            } = &iceberg.source
+        {
+            apply_remote_iceberg_live_read_failure(iceberg, live_read_failure, code);
+        }
+        if let Some((delta, _)) = &self.delta
+            && let DeltaSessionSource::Remote {
+                live_read_failure, ..
+            } = &delta.source
+        {
+            apply_remote_delta_live_read_failure(delta, live_read_failure, code);
         }
     }
 }
@@ -4694,6 +7553,60 @@ fn apply_remote_paimon_live_read_failure(
     }
 }
 
+fn apply_remote_iceberg_live_read_failure(
+    session: &IcebergInspectionSession,
+    retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+    code: RemoteAccessErrorCode,
+) {
+    if remote_failure_disables_live_reads(code) {
+        let mut retained = retained_failure
+            .lock()
+            .expect("remote Iceberg Live Read failure lock poisoned");
+        if retained.is_none() {
+            *retained = Some(code);
+        }
+        for child in session.parquet_children.values() {
+            child.subject.invalidate_live_reads();
+        }
+    }
+}
+
+fn apply_remote_delta_live_read_failure(
+    session: &DeltaInspectionSession,
+    retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+    code: RemoteAccessErrorCode,
+) {
+    if remote_failure_disables_live_reads(code) {
+        let mut retained = retained_failure
+            .lock()
+            .expect("remote Delta Live Read failure lock poisoned");
+        if retained.is_none() {
+            *retained = Some(code);
+        }
+        for child in session.parquet_children.values() {
+            child.subject.invalidate_live_reads();
+        }
+    }
+}
+
+fn apply_remote_hudi_live_read_failure(
+    session: &HudiInspectionSession,
+    retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+    code: RemoteAccessErrorCode,
+) {
+    if remote_failure_disables_live_reads(code) {
+        let mut retained = retained_failure
+            .lock()
+            .expect("remote Hudi Live Read failure lock poisoned");
+        if retained.is_none() {
+            *retained = Some(code);
+        }
+        for child in session.parquet_children.values() {
+            child.subject.invalidate_live_reads();
+        }
+    }
+}
+
 async fn live_parquet_read(
     state: &Workbench,
     session_id: &str,
@@ -4728,6 +7641,18 @@ async fn live_parquet_read_with_typed_error(
         &session,
         InspectionSession::Paimon(session)
             if matches!(&session.source, PaimonSessionSource::Remote { .. })
+    ) || matches!(
+        &session,
+        InspectionSession::Hudi(session)
+            if matches!(&session.source, HudiSessionSource::Remote { .. })
+    ) || matches!(
+        &session,
+        InspectionSession::Iceberg(session)
+            if matches!(&session.source, IcebergSessionSource::Remote { .. })
+    ) || matches!(
+        &session,
+        InspectionSession::Delta(session)
+            if matches!(&session.source, DeltaSessionSource::Remote { .. })
     );
     let subject = session.parquet_subject(file_reference).map_err(|message| {
         if is_remote {
@@ -4744,6 +7669,24 @@ async fn live_parquet_read_with_typed_error(
     let paimon = match (&session, file_reference) {
         (InspectionSession::Paimon(session), Some(reference)) => {
             Some((Arc::clone(session), reference.to_string()))
+        }
+        _ => None,
+    };
+    let iceberg = match (&session, file_reference) {
+        (InspectionSession::Iceberg(session), Some(reference)) => {
+            Some((Arc::clone(session), reference.to_string()))
+        }
+        _ => None,
+    };
+    let delta = match (&session, file_reference) {
+        (InspectionSession::Delta(session), Some(reference)) => {
+            Some((Arc::clone(session), reference.to_string()))
+        }
+        _ => None,
+    };
+    let hudi = match (&session, file_reference) {
+        (InspectionSession::Hudi(session), Some(reference)) => {
+            Some((Arc::clone(session), reference.to_owned()))
         }
         _ => None,
     };
@@ -4795,15 +7738,96 @@ async fn live_parquet_read_with_typed_error(
             }
             PaimonSessionSource::Local => (None, None),
         },
+        (InspectionSession::Hudi(session), Some(reference)) => match &session.source {
+            HudiSessionSource::Remote {
+                closure,
+                cancellation,
+                live_read_failure,
+                ..
+            } => {
+                let member = session.format.active_base_file(reference).map_err(|_| {
+                    remote_operation_error(
+                        operation,
+                        scope.to_owned(),
+                        RemoteOperationErrorCode::NotInValidatedClosure,
+                        None,
+                    )
+                })?;
+                (
+                    Some(RemoteParquetLiveSource::Hudi {
+                        closure: closure.clone(),
+                        relative_path: member.relative_path,
+                        cancellation: cancellation.clone(),
+                    }),
+                    Some(Arc::clone(live_read_failure)),
+                )
+            }
+            HudiSessionSource::Local { .. } => (None, None),
+        },
+        (InspectionSession::Iceberg(session), Some(reference)) => match &session.source {
+            IcebergSessionSource::Remote {
+                closure,
+                cancellation,
+                live_read_failure,
+                ..
+            } => {
+                let member = session
+                    .format
+                    .resolve_remote_member(reference)
+                    .map_err(|_| {
+                        remote_operation_error(
+                            operation,
+                            scope.to_owned(),
+                            RemoteOperationErrorCode::NotInValidatedClosure,
+                            None,
+                        )
+                    })?;
+                (
+                    Some(RemoteParquetLiveSource::Iceberg {
+                        closure: closure.clone(),
+                        location: member.location,
+                        cancellation: cancellation.clone(),
+                    }),
+                    Some(Arc::clone(live_read_failure)),
+                )
+            }
+            IcebergSessionSource::Local { .. } => (None, None),
+        },
+        (InspectionSession::Delta(session), Some(reference)) => match &session.source {
+            DeltaSessionSource::Remote {
+                closure,
+                cancellation,
+                live_read_failure,
+                ..
+            } => (
+                Some(RemoteParquetLiveSource::Delta {
+                    closure: closure.clone(),
+                    relative_path: session.remote_member_path(reference).map_err(|_| {
+                        remote_operation_error(
+                            operation,
+                            scope.to_owned(),
+                            RemoteOperationErrorCode::NotInValidatedClosure,
+                            None,
+                        )
+                    })?,
+                    cancellation: cancellation.clone(),
+                }),
+                Some(Arc::clone(live_read_failure)),
+            ),
+            DeltaSessionSource::Local { .. } => (None, None),
+        },
         _ => (None, None),
     };
     let live = LiveParquetRead {
         subject,
         paimon,
+        iceberg,
+        delta,
+        hudi,
         remote,
         remote_failure,
     };
-    if let Err(message) = live.validate() {
+    if let Err(message) = live.validate().await {
         if let Some(retained_failure) = &live.remote_failure {
             let code = retained_failure
                 .lock()
@@ -5463,15 +8487,14 @@ async fn stage_remote_parquet_session_with_typed_error(
         retained_bytes: retained,
         witnessed_subjects: 1,
         provider_paths: 1,
-        opaque_handles: 1,
+        opaque_handles: 0,
     };
     let reservation = runtime
         .reserve(
             ResourceDelta::default()
                 .retained_bytes(retained)
                 .witnessed_subjects(1)
-                .provider_paths(1)
-                .opaque_handles(1),
+                .provider_paths(1),
         )
         .map_err(|_| {
             remote_operation_error(
@@ -5547,13 +8570,22 @@ async fn stage_remote_format_session_with_typed_error(
             completed_units: 0,
             total_units: None,
         })
-        .map_err(|_| {
-            remote_operation_error(
-                operation_kind,
-                request.error_scope.clone(),
-                RemoteOperationErrorCode::AdmissionFailed,
-                None,
-            )
+        .map_err(|error| {
+            if error == CaptureFailure::Canceled {
+                remote_operation_error_from_access(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteAccessErrorCode::Canceled,
+                    None,
+                )
+            } else {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            }
         })?;
     let permit = request.runtime.open_subject().await.map_err(|_| {
         remote_operation_error(
@@ -6010,6 +9042,210 @@ async fn stage_remote_paimon_child_as_parquet(
 }
 
 #[allow(clippy::too_many_arguments)]
+async fn stage_remote_hudi_child_as_parquet(
+    closure: HudiTableClosure,
+    table_relative_path: String,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+) -> CommandResult<(ParquetSession, RetainedAudit)> {
+    let object = closure
+        .bound_object(&table_relative_path)
+        .map_err(|error| error.to_string())?;
+    let scope = closure.scope();
+    let operation = scope.begin_open_read(cancellation.clone(), runtime.clone());
+    *remote_progress
+        .lock()
+        .expect("Hudi child Open progress lock poisoned") = Some(operation.progress_handle());
+    let (subject, overview) = operation
+        .inspect_parquet(&object, session_number, &policy.parquet)
+        .await
+        .map_err(|error| format!("Could not capture remote Hudi base: {:?}", error.code()))?;
+    runtime
+        .charge_metadata_source_read(subject.metadata_source_read_bytes())
+        .map_err(|error| error.to_string())?;
+    let source_access = SourceAccess::Remote {
+        access: scope
+            .source_access_projection(&object, overview.source_revision.clone())
+            .map_err(|error| error.to_string())?,
+    };
+    let remote_read_summary = operation.successful_summary();
+    let retained = subject.retained_bytes();
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        ParquetSession {
+            subject,
+            overview: FileOverview::ParquetFile {
+                overview: Box::new(overview),
+                source_access,
+                remote_read_summary: Some(remote_read_summary),
+            },
+            source: ParquetSessionSource::Remote {
+                scope,
+                relative_key: closure.mount_relative_key(&table_relative_path),
+                object,
+                cancellation,
+                live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+            },
+        },
+        audit,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn stage_remote_delta_child_as_parquet(
+    closure: DeltaTableClosure,
+    table_relative_path: String,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+) -> CommandResult<(ParquetSession, RetainedAudit)> {
+    let object = closure
+        .bound_object(&table_relative_path)
+        .map_err(|error| error.to_string())?;
+    let scope = closure.scope();
+    let operation = scope.begin_open_read(cancellation.clone(), runtime.clone());
+    *remote_progress
+        .lock()
+        .expect("Delta child Open progress lock poisoned") = Some(operation.progress_handle());
+    let (subject, overview) = operation
+        .inspect_parquet(&object, session_number, &policy.parquet)
+        .await
+        .map_err(|error| format!("Could not capture remote Delta child: {:?}", error.code()))?;
+    runtime
+        .charge_metadata_source_read(subject.metadata_source_read_bytes())
+        .map_err(|error| error.to_string())?;
+    let source_access = SourceAccess::Remote {
+        access: scope
+            .source_access_projection(&object, overview.source_revision.clone())
+            .map_err(|error| error.to_string())?,
+    };
+    let remote_read_summary = operation.successful_summary();
+    let retained = subject.retained_bytes();
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        ParquetSession {
+            subject,
+            overview: FileOverview::ParquetFile {
+                overview: Box::new(overview),
+                source_access,
+                remote_read_summary: Some(remote_read_summary),
+            },
+            source: ParquetSessionSource::Remote {
+                scope,
+                relative_key: closure.mount_relative_key(&table_relative_path),
+                object,
+                cancellation,
+                live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+            },
+        },
+        audit,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn stage_remote_iceberg_child_as_parquet(
+    closure: IcebergTableClosure,
+    location: String,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+) -> CommandResult<(ParquetSession, RetainedAudit)> {
+    let (relative_key, object) = closure
+        .bound_object_for_location(&location)
+        .map_err(|error| error.to_string())?;
+    let scope = closure.scope();
+    let operation = scope.begin_open_read(cancellation.clone(), runtime.clone());
+    *remote_progress
+        .lock()
+        .expect("Iceberg child Open progress lock poisoned") = Some(operation.progress_handle());
+    let (subject, overview) = operation
+        .inspect_parquet(&object, session_number, &policy.parquet)
+        .await
+        .map_err(|error| format!("Could not capture remote Iceberg child: {:?}", error.code()))?;
+    runtime
+        .charge_metadata_source_read(subject.metadata_source_read_bytes())
+        .map_err(|error| error.to_string())?;
+    let source_access = SourceAccess::Remote {
+        access: scope
+            .source_access_projection(&object, overview.source_revision.clone())
+            .map_err(|error| error.to_string())?,
+    };
+    let remote_read_summary = operation.successful_summary();
+    let retained = subject.retained_bytes();
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        ParquetSession {
+            subject,
+            overview: FileOverview::ParquetFile {
+                overview: Box::new(overview),
+                source_access,
+                remote_read_summary: Some(remote_read_summary),
+            },
+            source: ParquetSessionSource::Remote {
+                scope,
+                relative_key,
+                object,
+                cancellation,
+                live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+            },
+        },
+        audit,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn stage_remote_paimon_child_as_format(
     closure: PaimonTableClosure,
     table_relative_path: String,
@@ -6199,6 +9435,173 @@ async fn stage_remote_paimon_child_as_format(
     Ok((session, audit))
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn stage_remote_iceberg_child_as_format(
+    closure: IcebergTableClosure,
+    location: String,
+    format: PaimonExternalDataFormat,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+) -> CommandResult<(InspectionSession, RetainedAudit)> {
+    policy.validate()?;
+    let subject_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let (relative_key, object) = closure
+        .bound_object_for_location(&location)
+        .map_err(|error| error.to_string())?;
+    let scope = closure.scope();
+    let operation = scope.begin_format_open_read(cancellation.clone(), runtime.clone());
+    let session_id = make_scoped_id("session", session_number);
+    let source_name = object.source_name(match format {
+        PaimonExternalDataFormat::Orc => "remote.orc",
+        PaimonExternalDataFormat::Avro => "remote.avro",
+    });
+    let source_path = format!("Mounted object · {source_name}");
+    let source_revision = make_scoped_id("remote-revision", session_number);
+    let modified_at = object.modified_at();
+    let (mut session, retained) = match format {
+        PaimonExternalDataFormat::Orc => {
+            let open_policy = OrcOpenPolicy::from_budget(&policy.orc)?;
+            let staged = stage_orc_open(
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                &session_id,
+                open_policy,
+                runtime,
+            )
+            .await?;
+            let schema = checked_arrow_reader(
+                &staged.subject,
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                runtime.clone(),
+            )
+            .await?
+            .schema();
+            let retained = staged.subject.retained_bytes();
+            (
+                InspectionSession::Orc(Arc::new(OrcSession {
+                    overview: OrcFileOverview {
+                        session_id,
+                        source_name,
+                        source_path,
+                        source_revision,
+                        modified_at,
+                        format: staged.subject.overview().clone(),
+                    },
+                    subject: staged.subject,
+                    source: FormatFileSessionSource::Remote {
+                        scope,
+                        relative_key,
+                        object: object.clone(),
+                        cancellation,
+                        live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                        open_summary: Box::new(operation.successful_summary()),
+                    },
+                    schema,
+                    query_limits: capture_limits(policy),
+                    open_policy,
+                })),
+                retained,
+            )
+        }
+        PaimonExternalDataFormat::Avro => {
+            let staged = stage_avro_open(
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                &session_id,
+                &policy.avro,
+                runtime,
+            )
+            .await?;
+            let blocking_object = object.clone();
+            let blocking_operation = operation.clone();
+            let avro_policy = policy.avro.clone();
+            let handle = tokio::runtime::Handle::current();
+            let schema = runtime
+                .run_blocking(move || {
+                    checked_avro_reader_from_bufread(
+                        RemoteBlockingReader::new(blocking_object, blocking_operation, handle),
+                        &avro_policy,
+                    )
+                    .map(|reader| reader.schema())
+                })
+                .await
+                .map_err(|error| error.to_string())?;
+            let retained = staged.subject.retained_bytes();
+            (
+                InspectionSession::Avro(Arc::new(AvroSession {
+                    overview: AvroFileOverview {
+                        session_id,
+                        source_name,
+                        source_path,
+                        source_revision,
+                        modified_at,
+                        format: staged.subject.overview().clone(),
+                    },
+                    subject: staged.subject,
+                    source: FormatFileSessionSource::Remote {
+                        scope,
+                        relative_key,
+                        object: object.clone(),
+                        cancellation,
+                        live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                        open_summary: Box::new(operation.successful_summary()),
+                    },
+                    schema,
+                    policy: policy.avro.clone(),
+                    query_limits: capture_limits(policy),
+                })),
+                retained,
+            )
+        }
+    };
+    operation
+        .validate_current_revision(&object)
+        .await
+        .map_err(|error| error.to_string())?;
+    let open_summary = operation.successful_summary();
+    let source = match &mut session {
+        InspectionSession::Orc(session) => {
+            &mut Arc::get_mut(session)
+                .expect("new ORC child Session is not shared before publication")
+                .source
+        }
+        InspectionSession::Avro(session) => {
+            &mut Arc::get_mut(session)
+                .expect("new Avro child Session is not shared before publication")
+                .source
+        }
+        _ => unreachable!("external Iceberg child is ORC or Avro"),
+    };
+    if let FormatFileSessionSource::Remote {
+        open_summary: current,
+        ..
+    } = source
+    {
+        **current = open_summary;
+    }
+    drop(subject_permit);
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    Ok((session, audit))
+}
+
 #[derive(Default)]
 struct PaimonPhysicalFamilyAdmission {
     orc_normalized_records: u64,
@@ -6294,6 +9697,635 @@ impl PaimonPhysicalFamilyAdmission {
         }
         Ok(())
     }
+}
+
+async fn stage_delta_session(
+    table_root: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(DeltaInspectionSession, PublicationAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let canonical_root = tokio::fs::canonicalize(&table_root)
+        .await
+        .map_err(|error| format!("Could not resolve Delta table root: {error}"))?;
+    if !tokio::fs::metadata(&canonical_root)
+        .await
+        .map_err(|error| format!("Could not inspect Delta table root: {error}"))?
+        .is_dir()
+    {
+        return Err("The selected Delta table root is not a directory".to_owned());
+    }
+    let limits = delta_open_limits(policy)?;
+    let selection_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let selection = prisena_delta::select_current_local(DeltaCurrentLocalOpen {
+        table_root: canonical_root.clone(),
+        limits,
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    drop(selection_permit);
+    let selected_version = selection.version().as_str().to_owned();
+    let selected_fingerprint = selection.log_fingerprint().to_owned();
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let open_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let table = prisena_delta::open_selected_local(selection)
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(open_permit);
+    let root = table.root();
+    if root.bound_version.version.as_str() != selected_version
+        || root.bound_version.log_fingerprint != selected_fingerprint
+    {
+        return Err("Delta selected and opened Log Versions disagree".to_owned());
+    }
+    let format_audit = table
+        .remeasure_retained_audit()
+        .map_err(|error| error.to_string())?;
+    if !format_audit.agrees {
+        return Err("Delta retained-resource audit disagrees before child capture".to_owned());
+    }
+    let delta_resources = delta_resource_vector(format_audit.measured);
+    runtime
+        .charge_metadata_source_read(delta_resources.provider_inventory_bytes)
+        .map_err(|error| error.to_string())?;
+    let members = table.member_subjects().cloned().collect::<Vec<_>>();
+    let member_total = u64::try_from(members.len()).unwrap_or(u64::MAX);
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 0,
+            total_units: Some(member_total),
+        })
+        .map_err(|error| error.to_string())?;
+    let mut parquet_children = BTreeMap::new();
+    for (ordinal, member) in members.into_iter().enumerate() {
+        if !matches!(
+            member.role,
+            DeltaMemberRole::Data | DeltaMemberRole::ChangeDataFeed
+        ) {
+            return Err("Delta member role is not admitted as a Parquet child".to_owned());
+        }
+        let child_sequence = session_number
+            .checked_mul(1_000_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| "Delta child Session sequence overflowed".to_owned())?;
+        let (child, _) =
+            stage_parquet_session(member.canonical_path, child_sequence, policy, runtime).await?;
+        parquet_children.insert(member.file_reference, Arc::new(child));
+        runtime
+            .checkpoint(CaptureCheckpoint {
+                phase: CapturePhase::CapturingChildren,
+                completed_units: u64::try_from(ordinal + 1).unwrap_or(u64::MAX),
+                total_units: Some(member_total),
+            })
+            .map_err(|error| error.to_string())?;
+    }
+    table.validate_provider_inventory()?;
+    let source_name = canonical_root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| canonical_root.display().to_string());
+    let log_metadata = tokio::fs::metadata(canonical_root.join("_delta_log"))
+        .await
+        .map_err(|error| format!("Could not inspect Delta log directory: {error}"))?;
+    let modified_at = log_metadata
+        .modified()
+        .map(chrono::DateTime::<chrono::Utc>::from)
+        .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .map_err(|error| format!("Could not read Delta log modification time: {error}"))?;
+    let overview = DeltaFileOverview {
+        session_id: make_scoped_id("session", session_number),
+        source_name,
+        source_path: canonical_root.display().to_string(),
+        source_revision: format!(
+            "delta·{}·version·{}",
+            root.bound_version
+                .log_fingerprint
+                .trim_start_matches("sha256:")
+                .chars()
+                .take(12)
+                .collect::<String>(),
+            root.bound_version.version.as_str()
+        ),
+        file_size: delta_resources.provider_inventory_bytes,
+        modified_at,
+        format: root,
+    };
+    let session = DeltaInspectionSession {
+        format: DeltaSessionFormat::Local(Arc::new(table)),
+        source: DeltaSessionSource::Local {
+            table_root: canonical_root,
+        },
+        open_limits: limits,
+        overview,
+        parquet_children,
+    };
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let format_retained = RetainedAudit {
+        retained_bytes: format_audit.retained_bytes,
+        witnessed_subjects: format_audit.witnessed_subjects,
+        provider_paths: format_audit.provider_paths,
+        opaque_handles: format_audit.opaque_handles,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(format_retained.retained_bytes)
+                .witnessed_subjects(format_retained.witnessed_subjects)
+                .provider_paths(format_retained.provider_paths)
+                .opaque_handles(format_retained.opaque_handles)
+                .delta(delta_resources),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    let audit = session.remeasure_publication_audit()?;
+    Ok((session, audit))
+}
+
+fn delta_open_limits(policy: &OpenBudgetPolicy) -> CommandResult<DeltaOpenLimits> {
+    let delta = &policy.delta;
+    let usize_limit = |name: &str, value: u64| {
+        usize::try_from(value).map_err(|_| format!("Delta Open limit `{name}` does not fit usize"))
+    };
+    Ok(DeltaOpenLimits {
+        log_artifacts: usize_limit("logArtifacts", delta.log_artifacts)?,
+        log_bytes: delta.log_bytes,
+        raw_artifact_bytes_each: delta.raw_artifact_bytes_each,
+        action_occurrences: usize_limit("actionOccurrences", delta.action_occurrences)?,
+        active_files: usize_limit("activeFiles", delta.active_files)?,
+        tombstones: usize_limit("tombstones", delta.tombstones)?,
+        deletion_vectors: usize_limit("deletionVectors", delta.deletion_vectors)?,
+        provider_inventory_entries: usize_limit(
+            "providerInventoryEntries",
+            delta.provider_inventory_entries,
+        )?,
+        provider_inventory_bytes: delta.provider_inventory_bytes,
+        retained_bytes: delta.retained_bytes,
+        page_size: usize_limit("pageSize", delta.page_size)?,
+    })
+}
+
+async fn stage_hudi_session(
+    table_root: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(HudiInspectionSession, PublicationAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let canonical_root = tokio::fs::canonicalize(&table_root)
+        .await
+        .map_err(|error| format!("Could not resolve Hudi table root: {error}"))?;
+    if !tokio::fs::metadata(&canonical_root)
+        .await
+        .map_err(|error| format!("Could not inspect Hudi table root: {error}"))?
+        .is_dir()
+    {
+        return Err("The selected Hudi table root is not a directory".to_owned());
+    }
+    let properties = canonical_root.join(".hoodie/hoodie.properties");
+    if !tokio::fs::metadata(&properties)
+        .await
+        .map_err(|error| format!("Could not inspect Hudi hoodie.properties: {error}"))?
+        .is_file()
+    {
+        return Err("The selected directory is not a Hudi table".to_owned());
+    }
+    let local_entry_limit = usize::try_from(policy.hudi.provider_paths)
+        .map_err(|_| "Hudi providerPaths limit does not fit usize".to_owned())?;
+    let store = Arc::new(HudiLocalObjectStore::new(
+        canonical_root.clone(),
+        local_entry_limit,
+    )?);
+    let object_store: Arc<dyn object_store::ObjectStore> = store;
+    let base_uri = url::Url::from_directory_path(&canonical_root)
+        .map_err(|_| "Could not map the Hudi table root to a file URI".to_owned())?
+        .to_string();
+    let format_workbench =
+        HudiFormatWorkbench::new(base_uri, object_store, hudi_open_policy(policy)?)
+            .map_err(|error| error.to_string())?;
+    let selection_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let selection = format_workbench
+        .select_current()
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(selection_permit);
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let open_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let arena = format_workbench
+        .open_selected(selection.as_str())
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(open_permit);
+    runtime
+        .charge_metadata_source_read(arena.metadata_source_read_bytes)
+        .map_err(|error| error.to_string())?;
+    let hudi_resources = hudi_resource_vector(arena.resource_account.numeric.clone());
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 0,
+            total_units: Some(hudi_resources.active_base_files),
+        })
+        .map_err(|error| error.to_string())?;
+    let mut parquet_children = BTreeMap::new();
+    for (ordinal, member) in arena.active_base_files.iter().cloned().enumerate() {
+        if !member.format.eq_ignore_ascii_case("parquet") {
+            return Err("Hudi active base-file member is not Parquet".to_owned());
+        }
+        let path = canonical_root.join(&member.relative_path);
+        let canonical_member = tokio::fs::canonicalize(&path)
+            .await
+            .map_err(|error| format!("Could not resolve Hudi base member: {error}"))?;
+        if !canonical_member.starts_with(&canonical_root) {
+            return Err("Hudi active base member escapes the authorized root".to_owned());
+        }
+        let child_sequence = session_number
+            .checked_mul(1_000_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| "Hudi child Session sequence overflowed".to_owned())?;
+        let (child, _) =
+            stage_parquet_session(canonical_member, child_sequence, policy, runtime).await?;
+        parquet_children.insert(member.file_ref, Arc::new(child));
+        runtime
+            .checkpoint(CaptureCheckpoint {
+                phase: CapturePhase::CapturingChildren,
+                completed_units: u64::try_from(ordinal + 1).unwrap_or(u64::MAX),
+                total_units: Some(hudi_resources.active_base_files),
+            })
+            .map_err(|error| error.to_string())?;
+    }
+    arena
+        .validate_provider_inventory_revisions()
+        .await
+        .map_err(|error| error.to_string())?;
+    let root = arena.root();
+    let source_name = canonical_root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| canonical_root.display().to_string());
+    let root_metadata = tokio::fs::metadata(canonical_root.join(".hoodie"))
+        .await
+        .map_err(|error| format!("Could not inspect Hudi metadata directory: {error}"))?;
+    let modified_at = root_metadata
+        .modified()
+        .map(chrono::DateTime::<chrono::Utc>::from)
+        .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .map_err(|error| format!("Could not read Hudi metadata modification time: {error}"))?;
+    let file_size = root
+        .provider_inventory
+        .entries
+        .iter()
+        .try_fold(0_u64, |total, entry| {
+            let bytes = entry.bytes.parse::<u64>().ok()?;
+            total.checked_add(bytes)
+        })
+        .ok_or_else(|| "Hudi provider inventory byte count overflowed".to_owned())?;
+    let overview = HudiFileOverview {
+        session_id: make_scoped_id("session", session_number),
+        source_name,
+        source_path: canonical_root.display().to_string(),
+        source_revision: format!(
+            "hudi·{}·instant·{}",
+            root.fingerprints
+                .closure_sha256
+                .chars()
+                .take(12)
+                .collect::<String>(),
+            root.bound_instant.requested_time
+        ),
+        file_size,
+        modified_at,
+        format: root,
+    };
+    let session = HudiInspectionSession {
+        format: arena,
+        source: HudiSessionSource::Local {
+            table_root: canonical_root,
+        },
+        overview,
+        parquet_children,
+    };
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(hudi_resources.retained_bytes)
+                .witnessed_subjects(hudi_resources.witnessed_subjects)
+                .provider_paths(hudi_resources.provider_paths)
+                .opaque_handles(hudi_resources.opaque_handles)
+                .hudi(hudi_resources),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    let audit = session.remeasure_publication_audit()?;
+    Ok((session, audit))
+}
+
+fn hudi_open_policy(policy: &OpenBudgetPolicy) -> CommandResult<HudiOpenPolicy> {
+    let hudi = &policy.hudi;
+    Ok(HudiOpenPolicy {
+        max_objects: hudi.provider_paths,
+        max_evidence_bytes: hudi.evidence_bytes,
+        max_single_evidence_object_bytes: hudi.single_evidence_object_bytes,
+        max_timeline_occurrences: hudi.timeline_occurrences,
+        max_file_slices: hudi.file_slices,
+        max_log_files: hudi.log_files,
+        max_log_blocks: hudi.log_blocks,
+        max_log_metadata_entries: hudi.log_metadata_entries,
+        max_log_metadata_value_bytes: hudi.log_metadata_value_bytes,
+        max_log_metadata_bytes: hudi.log_metadata_bytes,
+        max_compacted_block_times: hudi.compacted_block_times,
+        max_raw_value_bytes: hudi.raw_value_bytes,
+        max_page_size: hudi.page_size,
+    })
+}
+
+async fn stage_iceberg_session(
+    authorized_root: PathBuf,
+    metadata_json: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(IcebergInspectionSession, PublicationAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let canonical_root = tokio::fs::canonicalize(&authorized_root)
+        .await
+        .map_err(|error| format!("Could not resolve Iceberg authorized root: {error}"))?;
+    let canonical_metadata = tokio::fs::canonicalize(&metadata_json)
+        .await
+        .map_err(|error| format!("Could not resolve Iceberg metadata JSON: {error}"))?;
+    let metadata = tokio::fs::metadata(&canonical_metadata)
+        .await
+        .map_err(|error| format!("Could not inspect Iceberg metadata JSON: {error}"))?;
+    if !metadata.is_file() {
+        return Err("The selected Iceberg metadata JSON is not a regular file".to_owned());
+    }
+    let metadata_stamp = file_stamp(&metadata)?;
+    let limits = iceberg_open_limits(policy)?;
+    let selection_request = IcebergCurrentLocalOpen {
+        authorized_root: canonical_root.clone(),
+        metadata_json: canonical_metadata.clone(),
+        limits,
+    };
+    let selection_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let selection_runtime = runtime.clone();
+    let selection = selection_runtime
+        .run_blocking(move || {
+            IcebergTable::select_current_local(selection_request).map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(selection_permit);
+    let selected_snapshot_id = selection.selected_snapshot_id();
+    let selected_metadata_sha256 = selection.metadata_sha256().to_owned();
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let open_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let open_runtime = runtime.clone();
+    let table = open_runtime
+        .run_blocking(move || {
+            IcebergTable::open_selected_local(selection).map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(open_permit);
+    let format_audit = table
+        .remeasure_retained_audit()
+        .map_err(|error| error.to_string())?;
+    if !format_audit.agrees {
+        return Err("Iceberg retained-resource audit disagrees before child capture".to_owned());
+    }
+    runtime
+        .charge_metadata_source_read(
+            format_audit
+                .measured
+                .metadata_bytes
+                .checked_add(format_audit.measured.manifest_list_bytes)
+                .and_then(|value| value.checked_add(format_audit.measured.manifest_bytes))
+                .ok_or_else(|| "Iceberg metadata source-read accounting overflowed".to_owned())?,
+        )
+        .map_err(|error| error.to_string())?;
+
+    let members = table.active_member_subjects().cloned().collect::<Vec<_>>();
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 0,
+            total_units: Some(u64::try_from(members.len()).unwrap_or(u64::MAX)),
+        })
+        .map_err(|error| error.to_string())?;
+    let mut parquet_children = BTreeMap::new();
+    let mut orc_children = BTreeMap::new();
+    let mut avro_children = BTreeMap::new();
+    for (ordinal, member) in members.into_iter().enumerate() {
+        let child_sequence = session_number
+            .checked_mul(1_000_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| "Iceberg child Session sequence overflowed".to_owned())?;
+        match member.member.format {
+            IcebergMemberFormat::Parquet => {
+                let (child, _) = stage_parquet_session(
+                    member.member.canonical_path,
+                    child_sequence,
+                    policy,
+                    runtime,
+                )
+                .await?;
+                parquet_children.insert(member.file_ref, Arc::new(child));
+            }
+            IcebergMemberFormat::Orc => {
+                let (child, _) = stage_orc_session(
+                    member.member.canonical_path,
+                    child_sequence,
+                    policy,
+                    runtime,
+                )
+                .await?;
+                orc_children.insert(member.file_ref, Arc::new(child));
+            }
+            IcebergMemberFormat::Avro => {
+                let (child, _) = stage_avro_session(
+                    member.member.canonical_path,
+                    child_sequence,
+                    policy,
+                    runtime,
+                )
+                .await?;
+                avro_children.insert(member.file_ref, Arc::new(child));
+            }
+            IcebergMemberFormat::Puffin => {
+                return Err(
+                    "Iceberg Puffin members are not admitted by this local slice".to_owned(),
+                );
+            }
+        }
+        runtime
+            .checkpoint(CaptureCheckpoint {
+                phase: CapturePhase::CapturingChildren,
+                completed_units: u64::try_from(ordinal + 1).unwrap_or(u64::MAX),
+                total_units: Some(format_audit.measured.active_file_references),
+            })
+            .map_err(|error| error.to_string())?;
+    }
+
+    let source_name = canonical_root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| canonical_root.display().to_string());
+    let modified_at = metadata
+        .modified()
+        .map(chrono::DateTime::<chrono::Utc>::from)
+        .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .map_err(|error| format!("Could not read Iceberg metadata modification time: {error}"))?;
+    let format_overview = table.overview();
+    if format_overview.bound_snapshot.snapshot_id != selected_snapshot_id.to_string()
+        || format_overview.bound_snapshot.metadata_sha256 != selected_metadata_sha256
+    {
+        return Err("Iceberg selected and opened metadata revisions disagree".to_owned());
+    }
+    let overview = IcebergFileOverview {
+        session_id: make_scoped_id("session", session_number),
+        source_name,
+        source_path: canonical_metadata.display().to_string(),
+        source_revision: format!(
+            "iceberg·{}·snapshot·{}",
+            &selected_metadata_sha256[..12],
+            selected_snapshot_id
+        ),
+        file_size: metadata.len(),
+        modified_at,
+        format: format_overview,
+    };
+    let session = IcebergInspectionSession {
+        format: Arc::new(table),
+        source: IcebergSessionSource::Local {
+            authorized_root: canonical_root,
+            metadata_json: canonical_metadata,
+            metadata_stamp,
+        },
+        overview,
+        parquet_children,
+        orc_children,
+        avro_children,
+    };
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let audit = session.remeasure_publication_audit()?;
+    let reservation = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(format_audit.retained_bytes)
+                .witnessed_subjects(format_audit.witnessed_subjects)
+                .provider_paths(format_audit.provider_paths)
+                .opaque_handles(format_audit.opaque_handles)
+                .iceberg(iceberg_resource_vector(format_audit.measured)),
+        )
+        .map_err(|error| error.to_string())?;
+    reservation.commit().map_err(|error| error.to_string())?;
+    Ok((session, audit))
+}
+
+fn iceberg_open_limits(
+    policy: &OpenBudgetPolicy,
+) -> CommandResult<prisena_iceberg::IcebergOpenLimits> {
+    let iceberg = &policy.iceberg;
+    let usize_limit = |name: &str, value: u64| {
+        usize::try_from(value)
+            .map_err(|_| format!("Iceberg Open limit `{name}` does not fit usize"))
+    };
+    Ok(prisena_iceberg::IcebergOpenLimits {
+        metadata_bytes: iceberg.metadata_bytes,
+        manifest_list_bytes: iceberg.manifest_list_bytes,
+        manifest_bytes_each: iceberg.manifest_bytes_each,
+        total_manifest_bytes: iceberg.total_manifest_bytes,
+        manifest_count: usize_limit("manifestOccurrences", iceberg.manifest_occurrences)?,
+        entry_count: usize_limit("manifestEntries", iceberg.manifest_entries)?,
+        schema_fields: usize_limit("schemaFields", iceberg.schema_fields)?,
+        partition_specs: usize_limit("partitionSpecs", iceberg.partition_specs)?,
+        partition_spec_fields: usize_limit("partitionFields", iceberg.partition_fields)?,
+        sort_orders: usize_limit("sortOrders", iceberg.sort_orders)?,
+        sort_fields: usize_limit("sortFields", iceberg.sort_fields)?,
+        snapshot_summary_entries: usize_limit(
+            "snapshotSummaryEntries",
+            iceberg.snapshot_summary_entries,
+        )?,
+    })
 }
 
 async fn stage_paimon_session(
@@ -6411,6 +10443,9 @@ async fn stage_paimon_session(
             opaque_handles: format_retained.opaque_handles,
         },
         paimon_resources: measurement.paimon_resources,
+        iceberg_resources: IcebergResourceVector::default(),
+        delta_resources: DeltaResourceVector::default(),
+        hudi_resources: HudiResourceVector::default(),
     };
     let paimon_resources = audit.paimon_resources;
     let current_revision_bytes = paimon_resources.current_revision_retained_bytes;
@@ -6608,6 +10643,895 @@ struct RemotePaimonStageRequest<'a> {
     cancellation: RemoteReadCancellation,
     remote_progress: &'a Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
     error_scope: String,
+}
+
+struct RemoteHudiStageRequest<'a> {
+    scope: S3ObjectScope,
+    table_relative_prefix: String,
+    session_number: u64,
+    policy: &'a OpenBudgetPolicy,
+    runtime: &'a CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &'a Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+    error_scope: String,
+}
+
+struct RemoteDeltaStageRequest<'a> {
+    scope: S3ObjectScope,
+    table_relative_prefix: String,
+    session_number: u64,
+    policy: &'a OpenBudgetPolicy,
+    runtime: &'a CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &'a Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+    error_scope: String,
+}
+
+struct RemoteIcebergStageRequest<'a> {
+    scope: S3ObjectScope,
+    metadata_relative_key: String,
+    session_number: u64,
+    policy: &'a OpenBudgetPolicy,
+    runtime: &'a CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &'a Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+    error_scope: String,
+}
+
+fn remote_iceberg_stage_error(capture: &IcebergTableCapture, scope: String) -> SessionCommandError {
+    match capture.last_error_code() {
+        Some(code) => remote_operation_error_from_access(
+            RemoteSessionOperation::Open,
+            scope,
+            code,
+            Some(capture.failed_summary()),
+        ),
+        None => remote_operation_error(
+            RemoteSessionOperation::Open,
+            scope,
+            RemoteOperationErrorCode::FormatFailure,
+            Some(capture.failed_summary()),
+        ),
+    }
+}
+
+async fn stage_remote_iceberg_session_with_typed_error(
+    request: RemoteIcebergStageRequest<'_>,
+) -> Result<(IcebergInspectionSession, PublicationAudit), SessionCommandError> {
+    let operation_kind = RemoteSessionOperation::Open;
+    request
+        .policy
+        .validate()
+        .map_err(SessionCommandError::Local)?;
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| {
+            if error == CaptureFailure::Canceled {
+                remote_operation_error_from_access(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteAccessErrorCode::Canceled,
+                    None,
+                )
+            } else {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            }
+        })?;
+    let closure_budget = prisena_model::PaimonRemoteClosureBudget {
+        positive_object_revisions: request.policy.iceberg.positive_object_revisions,
+        negative_observations: request.policy.iceberg.negative_observations,
+        closure_members: request.policy.iceberg.closure_members,
+        retained_bytes: request.policy.iceberg.remote_closure_retained_bytes,
+    };
+    let capture = request
+        .scope
+        .begin_iceberg_table_capture(
+            &request.metadata_relative_key,
+            request.cancellation.clone(),
+            request.runtime.clone(),
+            closure_budget,
+            request.policy.common.deadline_millis,
+            request.policy.common.deadline_millis / 4,
+        )
+        .await
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                request.error_scope.clone(),
+                error.code(),
+                None,
+            )
+        })?;
+    *request
+        .remote_progress
+        .lock()
+        .expect("Open remote Iceberg progress lock poisoned") = Some(capture.progress_handle());
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                request.error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(capture.failed_summary()),
+            )
+        })?;
+    let mut stage_request = IcebergRemoteStageOpen::new(
+        capture.authorized_prefix(),
+        capture.metadata_object(),
+        capture.metadata_bytes(),
+        capture.remote_store(),
+    );
+    stage_request.limits =
+        iceberg_open_limits(request.policy).map_err(SessionCommandError::Local)?;
+    let selection = IcebergTable::select_current_remote_stage(stage_request)
+        .map_err(|_| remote_iceberg_stage_error(&capture, request.error_scope.clone()))?;
+    let staged = IcebergTable::stage_remote_open(selection)
+        .await
+        .map_err(|_| remote_iceberg_stage_error(&capture, request.error_scope.clone()))?;
+    let capture_summary = capture.clone();
+    let closure = capture.freeze().await.map_err(|error| {
+        remote_operation_error_from_access(
+            operation_kind,
+            request.error_scope.clone(),
+            error.code(),
+            Some(capture_summary.failed_summary()),
+        )
+    })?;
+    let table = IcebergTable::seal_staged_remote(staged)
+        .await
+        .map_err(|_| remote_iceberg_stage_error(&capture_summary, request.error_scope.clone()))?;
+    let format_audit = table
+        .remeasure_retained_audit()
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+    if !format_audit.agrees {
+        return Err(SessionCommandError::Local(
+            "Iceberg retained-resource audit disagrees before remote child capture".to_owned(),
+        ));
+    }
+
+    let mut parquet_children = BTreeMap::new();
+    let mut orc_children = BTreeMap::new();
+    let mut avro_children = BTreeMap::new();
+    let members = table
+        .active_remote_member_subjects()
+        .cloned()
+        .collect::<Vec<_>>();
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 0,
+            total_units: Some(u64::try_from(members.len()).unwrap_or(u64::MAX)),
+        })
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+    for (ordinal, member) in members.into_iter().enumerate() {
+        let child_sequence = request
+            .session_number
+            .checked_mul(1_000_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| {
+                SessionCommandError::Local("Iceberg remote child sequence overflowed".to_owned())
+            })?;
+        match member.member.format {
+            IcebergMemberFormat::Parquet => {
+                let (child, _) = stage_remote_iceberg_child_as_parquet(
+                    closure.clone(),
+                    member.member.location,
+                    child_sequence,
+                    request.policy,
+                    request.runtime,
+                    request.cancellation.clone(),
+                    request.remote_progress,
+                )
+                .await
+                .map_err(SessionCommandError::Local)?;
+                parquet_children.insert(member.file_ref, Arc::new(child));
+            }
+            IcebergMemberFormat::Orc => {
+                let (child, _) = stage_remote_iceberg_child_as_format(
+                    closure.clone(),
+                    member.member.location,
+                    PaimonExternalDataFormat::Orc,
+                    child_sequence,
+                    request.policy,
+                    request.runtime,
+                    request.cancellation.clone(),
+                )
+                .await
+                .map_err(SessionCommandError::Local)?;
+                let InspectionSession::Orc(child) = child else {
+                    unreachable!("Iceberg ORC child staging returns ORC")
+                };
+                orc_children.insert(member.file_ref, child);
+            }
+            IcebergMemberFormat::Avro => {
+                let (child, _) = stage_remote_iceberg_child_as_format(
+                    closure.clone(),
+                    member.member.location,
+                    PaimonExternalDataFormat::Avro,
+                    child_sequence,
+                    request.policy,
+                    request.runtime,
+                    request.cancellation.clone(),
+                )
+                .await
+                .map_err(SessionCommandError::Local)?;
+                let InspectionSession::Avro(child) = child else {
+                    unreachable!("Iceberg Avro child staging returns Avro")
+                };
+                avro_children.insert(member.file_ref, child);
+            }
+            IcebergMemberFormat::Puffin => {
+                return Err(SessionCommandError::Local(
+                    "Iceberg Puffin members are not admitted".to_owned(),
+                ));
+            }
+        }
+    }
+
+    let metadata = closure
+        .bound_object_for_location(&table.overview().metadata_location)
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                request.error_scope.clone(),
+                error.code(),
+                Some(capture_summary.successful_summary()),
+            )
+        })?
+        .1;
+    let format_overview = table.overview();
+    let metadata_sha = &format_overview.bound_snapshot.metadata_sha256;
+    let overview = IcebergFileOverview {
+        session_id: make_scoped_id("session", request.session_number),
+        source_name: metadata.source_name("metadata.json"),
+        source_path: format_overview.metadata_location.clone(),
+        source_revision: format!(
+            "iceberg·{}·snapshot·{}",
+            &metadata_sha[..12],
+            format_overview.bound_snapshot.snapshot_id
+        ),
+        file_size: metadata.len(),
+        modified_at: metadata.modified_at(),
+        format: format_overview,
+    };
+    let open_summary = capture_summary.successful_summary();
+    let session = IcebergInspectionSession {
+        format: Arc::new(table),
+        source: IcebergSessionSource::Remote {
+            metadata_relative_key: request.metadata_relative_key,
+            closure,
+            cancellation: request.cancellation,
+            live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+            open_summary: Box::new(open_summary),
+        },
+        overview,
+        parquet_children,
+        orc_children,
+        avro_children,
+    };
+    let closure_audit = match &session.source {
+        IcebergSessionSource::Remote { closure, .. } => closure
+            .retained_audit()
+            .map_err(|error| SessionCommandError::Local(error.to_string()))?,
+        IcebergSessionSource::Local { .. } => unreachable!(),
+    };
+    let format_closure = session
+        .format
+        .remeasure_remote_closure_audit()
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?
+        .ok_or_else(|| {
+            SessionCommandError::Local("Remote Iceberg arena has no closure audit".to_owned())
+        })?;
+    if !format_closure.agrees
+        || format_closure.measured.positive_object_revisions
+            != closure_audit.positive_object_revisions
+        || format_closure.measured.negative_absence_observations
+            != closure_audit.negative_absence_observations
+    {
+        return Err(SessionCommandError::Local(
+            "Iceberg format and native authority closure accounts disagree".to_owned(),
+        ));
+    }
+    let mut resources = iceberg_resource_vector(format_audit.measured);
+    resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
+    resources.positive_object_revisions = closure_audit.positive_object_revisions;
+    resources.negative_observations = closure_audit.negative_absence_observations;
+    resources.closure_members = closure_audit.members;
+    request
+        .runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(
+                    format_audit
+                        .retained_bytes
+                        .checked_add(closure_audit.retained_bytes)
+                        .ok_or_else(|| {
+                            SessionCommandError::Local(
+                                "Iceberg remote retained-byte overflow".to_owned(),
+                            )
+                        })?,
+                )
+                .witnessed_subjects(
+                    format_audit
+                        .witnessed_subjects
+                        .checked_add(closure_audit.members)
+                        .ok_or_else(|| {
+                            SessionCommandError::Local(
+                                "Iceberg remote witnessed-subject overflow".to_owned(),
+                            )
+                        })?,
+                )
+                .provider_paths(format_audit.provider_paths)
+                .opaque_handles(format_audit.opaque_handles)
+                .iceberg(resources),
+        )
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?
+        .commit()
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+    let audit = session
+        .remeasure_publication_audit()
+        .map_err(SessionCommandError::Local)?;
+    Ok((session, audit))
+}
+
+fn remote_delta_stage_error(capture: &DeltaTableCapture, scope: String) -> SessionCommandError {
+    match capture.last_error_code() {
+        Some(code) => remote_operation_error_from_access(
+            RemoteSessionOperation::Open,
+            scope,
+            code,
+            Some(capture.failed_summary()),
+        ),
+        None => remote_operation_error(
+            RemoteSessionOperation::Open,
+            scope,
+            RemoteOperationErrorCode::FormatFailure,
+            Some(capture.failed_summary()),
+        ),
+    }
+}
+
+fn remote_hudi_stage_error(capture: &HudiTableCapture, scope: String) -> SessionCommandError {
+    match capture.last_error_code() {
+        Some(code) => remote_operation_error_from_access(
+            RemoteSessionOperation::Open,
+            scope,
+            code,
+            Some(capture.failed_summary()),
+        ),
+        None => remote_operation_error(
+            RemoteSessionOperation::Open,
+            scope,
+            RemoteOperationErrorCode::FormatFailure,
+            Some(capture.failed_summary()),
+        ),
+    }
+}
+
+async fn stage_remote_delta_session_with_typed_error(
+    request: RemoteDeltaStageRequest<'_>,
+) -> Result<(DeltaInspectionSession, PublicationAudit), SessionCommandError> {
+    let operation_kind = RemoteSessionOperation::Open;
+    request
+        .policy
+        .validate()
+        .map_err(SessionCommandError::Local)?;
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| {
+            if error == CaptureFailure::Canceled {
+                remote_operation_error_from_access(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteAccessErrorCode::Canceled,
+                    None,
+                )
+            } else {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            }
+        })?;
+    let closure_budget = prisena_model::PaimonRemoteClosureBudget {
+        positive_object_revisions: request.policy.delta.positive_object_revisions,
+        negative_observations: request.policy.delta.negative_observations,
+        closure_members: request.policy.delta.closure_members,
+        retained_bytes: request.policy.delta.remote_closure_retained_bytes,
+    };
+    let max_entries = request
+        .policy
+        .delta
+        .log_artifacts
+        .min(request.policy.delta.closure_members)
+        .min(10_000);
+    let capture = request
+        .scope
+        .begin_delta_table_capture(
+            &request.table_relative_prefix,
+            request.cancellation.clone(),
+            request.runtime.clone(),
+            closure_budget,
+            request.policy.common.deadline_millis,
+            request.policy.common.deadline_millis / 4,
+            usize::try_from(max_entries).map_err(|_| {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })?,
+        )
+        .await
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                request.error_scope.clone(),
+                error.code(),
+                None,
+            )
+        })?;
+    *request
+        .remote_progress
+        .lock()
+        .expect("Open remote Delta progress lock poisoned") = Some(capture.progress_handle());
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| remote_delta_stage_error(&capture, request.error_scope.clone()))?;
+
+    let mut select = DeltaCurrentObjectStoreOpen::new(
+        capture.object_store(),
+        url::Url::parse("memory:///table").expect("static contained Delta URL"),
+        object_store::path::Path::from("table"),
+    );
+    let limits = delta_open_limits(request.policy).map_err(SessionCommandError::Local)?;
+    select.limits = limits;
+    let selected = prisena_delta::select_current_object_store(select)
+        .await
+        .map_err(|_| remote_delta_stage_error(&capture, request.error_scope.clone()))?;
+    let selected_version = selected.version().as_str().to_owned();
+    let selected_fingerprint = selected.log_fingerprint().to_owned();
+    let table = prisena_delta::open_selected_object_store(selected)
+        .await
+        .map_err(|_| remote_delta_stage_error(&capture, request.error_scope.clone()))?;
+    let root = table.root();
+    if root.bound_version.version.as_str() != selected_version
+        || root.bound_version.log_fingerprint != selected_fingerprint
+    {
+        return Err(remote_operation_error(
+            operation_kind,
+            request.error_scope.clone(),
+            RemoteOperationErrorCode::FormatFailure,
+            Some(capture.failed_summary()),
+        ));
+    }
+    let format_audit = table
+        .remeasure_retained_audit()
+        .map_err(|_| remote_delta_stage_error(&capture, request.error_scope.clone()))?;
+    if !format_audit.agrees {
+        return Err(remote_operation_error(
+            operation_kind,
+            request.error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            Some(capture.failed_summary()),
+        ));
+    }
+
+    let members = table.member_subjects().cloned().collect::<Vec<_>>();
+    let capture_summary = capture.clone();
+    let closure = capture.freeze().await.map_err(|error| {
+        remote_operation_error_from_access(
+            operation_kind,
+            request.error_scope.clone(),
+            error.code(),
+            Some(capture_summary.failed_summary()),
+        )
+    })?;
+    table
+        .validate_provider_inventory()
+        .await
+        .map_err(|_| remote_delta_stage_error(&capture_summary, request.error_scope.clone()))?;
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 0,
+            total_units: Some(u64::try_from(members.len()).unwrap_or(u64::MAX)),
+        })
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+    let mut parquet_children = BTreeMap::new();
+    for (ordinal, member) in members.into_iter().enumerate() {
+        if !matches!(
+            member.role,
+            DeltaMemberRole::Data | DeltaMemberRole::ChangeDataFeed
+        ) {
+            return Err(SessionCommandError::Local(
+                "Delta member role is not admitted as a Parquet child".to_owned(),
+            ));
+        }
+        let child_sequence = request
+            .session_number
+            .checked_mul(1_000_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| {
+                SessionCommandError::Local("Delta remote child sequence overflowed".to_owned())
+            })?;
+        let (child, _) = stage_remote_delta_child_as_parquet(
+            closure.clone(),
+            member.object_path,
+            child_sequence,
+            request.policy,
+            request.runtime,
+            request.cancellation.clone(),
+            request.remote_progress,
+        )
+        .await
+        .map_err(SessionCommandError::Local)?;
+        parquet_children.insert(member.file_reference, Arc::new(child));
+    }
+
+    let commit_relative = format!(
+        "_delta_log/{:020}.json",
+        root.bound_version
+            .version
+            .as_str()
+            .parse::<u64>()
+            .map_err(|_| SessionCommandError::Local("Delta Version is not u64".to_owned()))?
+    );
+    let commit = closure.bound_object(&commit_relative).map_err(|error| {
+        remote_operation_error_from_access(
+            operation_kind,
+            request.error_scope.clone(),
+            error.code(),
+            Some(capture_summary.successful_summary()),
+        )
+    })?;
+    let overview = DeltaFileOverview {
+        session_id: make_scoped_id("session", request.session_number),
+        source_name: closure.source_name().to_owned(),
+        source_path: closure.source_path().to_owned(),
+        source_revision: format!(
+            "delta·{}·version·{}",
+            root.bound_version
+                .log_fingerprint
+                .trim_start_matches("sha256:")
+                .chars()
+                .take(12)
+                .collect::<String>(),
+            root.bound_version.version.as_str()
+        ),
+        file_size: format_audit.measured.provider_inventory_bytes,
+        modified_at: commit.modified_at(),
+        format: root,
+    };
+    let open_summary = capture_summary.successful_summary();
+    let session = DeltaInspectionSession {
+        format: DeltaSessionFormat::Remote(Arc::new(table)),
+        source: DeltaSessionSource::Remote {
+            table_relative_prefix: request.table_relative_prefix,
+            closure,
+            cancellation: request.cancellation,
+            live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+            open_summary: Box::new(open_summary),
+        },
+        open_limits: limits,
+        overview,
+        parquet_children,
+    };
+    let closure_audit = match &session.source {
+        DeltaSessionSource::Remote { closure, .. } => closure
+            .retained_audit()
+            .map_err(|error| SessionCommandError::Local(error.to_string()))?,
+        DeltaSessionSource::Local { .. } => unreachable!(),
+    };
+    let mut resources = delta_resource_vector(format_audit.measured);
+    resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
+    resources.positive_object_revisions = closure_audit.positive_object_revisions;
+    resources.negative_observations = closure_audit.negative_absence_observations;
+    resources.closure_members = closure_audit.members;
+    request
+        .runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(
+                    format_audit
+                        .retained_bytes
+                        .checked_add(closure_audit.retained_bytes)
+                        .ok_or_else(|| {
+                            SessionCommandError::Local(
+                                "Delta remote retained-byte overflow".to_owned(),
+                            )
+                        })?,
+                )
+                .witnessed_subjects(
+                    format_audit
+                        .witnessed_subjects
+                        .checked_add(closure_audit.members)
+                        .ok_or_else(|| {
+                            SessionCommandError::Local(
+                                "Delta remote witnessed-subject overflow".to_owned(),
+                            )
+                        })?,
+                )
+                .provider_paths(format_audit.provider_paths)
+                .opaque_handles(format_audit.opaque_handles)
+                .delta(resources),
+        )
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?
+        .commit()
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+    let audit = session
+        .remeasure_publication_audit()
+        .map_err(SessionCommandError::Local)?;
+    Ok((session, audit))
+}
+
+async fn stage_remote_hudi_session_with_typed_error(
+    request: RemoteHudiStageRequest<'_>,
+) -> Result<(HudiInspectionSession, PublicationAudit), SessionCommandError> {
+    let RemoteHudiStageRequest {
+        scope,
+        table_relative_prefix,
+        session_number,
+        policy,
+        runtime,
+        cancellation,
+        remote_progress,
+        error_scope,
+    } = request;
+    let operation_kind = RemoteSessionOperation::Open;
+    policy.validate().map_err(SessionCommandError::Local)?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                None,
+            )
+        })?;
+    let closure_budget = prisena_model::PaimonRemoteClosureBudget {
+        positive_object_revisions: policy.hudi.positive_object_revisions,
+        negative_observations: policy.hudi.negative_observations,
+        closure_members: policy.hudi.closure_members,
+        retained_bytes: policy.hudi.remote_closure_retained_bytes,
+    };
+    let capture = scope
+        .begin_hudi_table_capture(
+            &table_relative_prefix,
+            cancellation.clone(),
+            runtime.clone(),
+            closure_budget,
+            policy.common.deadline_millis,
+            policy.common.deadline_millis / 4,
+            usize::try_from(policy.hudi.provider_paths.min(10_000)).map_err(|_| {
+                remote_operation_error(
+                    operation_kind,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })?,
+        )
+        .await
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                error_scope.clone(),
+                error.code(),
+                None,
+            )
+        })?;
+    *remote_progress
+        .lock()
+        .expect("Open remote Hudi progress lock poisoned") = Some(capture.progress_handle());
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(capture.failed_summary()),
+            )
+        })?;
+    let format_workbench = HudiFormatWorkbench::new(
+        "memory:///table",
+        capture.object_store(),
+        hudi_open_policy(policy).map_err(SessionCommandError::Local)?,
+    )
+    .map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope.clone(),
+            RemoteOperationErrorCode::FormatFailure,
+            Some(capture.failed_summary()),
+        )
+    })?;
+    let selection = format_workbench
+        .select_current()
+        .await
+        .map_err(|_| remote_hudi_stage_error(&capture, error_scope.clone()))?;
+    let arena = format_workbench
+        .open_selected(selection.as_str())
+        .await
+        .map_err(|_| remote_hudi_stage_error(&capture, error_scope.clone()))?;
+    runtime
+        .charge_metadata_source_read(arena.metadata_source_read_bytes)
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(capture.failed_summary()),
+            )
+        })?;
+    let capture_summary = capture.clone();
+    let closure = capture.freeze().await.map_err(|error| {
+        remote_operation_error_from_access(
+            operation_kind,
+            error_scope.clone(),
+            error.code(),
+            Some(capture_summary.failed_summary()),
+        )
+    })?;
+    let mut parquet_children = BTreeMap::new();
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 0,
+            total_units: Some(u64::try_from(arena.active_base_files.len()).unwrap_or(u64::MAX)),
+        })
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+    for (ordinal, member) in arena.active_base_files.iter().cloned().enumerate() {
+        let child_sequence = session_number
+            .checked_mul(1_000_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| {
+                SessionCommandError::Local("Hudi child sequence overflowed".to_owned())
+            })?;
+        let (child, _) = stage_remote_hudi_child_as_parquet(
+            closure.clone(),
+            member.relative_path,
+            child_sequence,
+            policy,
+            runtime,
+            cancellation.clone(),
+            remote_progress,
+        )
+        .await
+        .map_err(SessionCommandError::Local)?;
+        parquet_children.insert(member.file_ref, Arc::new(child));
+    }
+    let root = arena.root();
+    let properties = closure
+        .bound_object(".hoodie/hoodie.properties")
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                error_scope.clone(),
+                error.code(),
+                Some(capture_summary.successful_summary()),
+            )
+        })?;
+    let modified_at = properties.modified_at();
+    let overview = HudiFileOverview {
+        session_id: make_scoped_id("session", session_number),
+        source_name: closure.source_name().to_owned(),
+        source_path: closure.source_path().to_owned(),
+        source_revision: format!(
+            "hudi·{}·instant·{}",
+            root.fingerprints
+                .closure_sha256
+                .chars()
+                .take(12)
+                .collect::<String>(),
+            root.bound_instant.requested_time
+        ),
+        file_size: root
+            .provider_inventory
+            .entries
+            .iter()
+            .try_fold(0_u64, |total, entry| {
+                total.checked_add(entry.bytes.parse().ok()?)
+            })
+            .ok_or_else(|| SessionCommandError::Local("Hudi byte count overflowed".to_owned()))?,
+        modified_at,
+        format: root,
+    };
+    let live_read_failure = Arc::new(std::sync::Mutex::new(None));
+    let open_summary = capture_summary.successful_summary();
+    let session = HudiInspectionSession {
+        format: arena,
+        source: HudiSessionSource::Remote {
+            table_relative_prefix,
+            closure,
+            cancellation,
+            live_read_failure,
+            open_summary: Box::new(open_summary),
+        },
+        overview,
+        parquet_children,
+    };
+    let base_resources = hudi_resource_vector(session.format.resource_account.numeric.clone());
+    let closure_audit = match &session.source {
+        HudiSessionSource::Remote { closure, .. } => closure.retained_audit(),
+        HudiSessionSource::Local { .. } => unreachable!(),
+    };
+    let mut resources = base_resources;
+    resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
+    resources.positive_object_revisions = closure_audit.positive_object_revisions;
+    resources.negative_observations = closure_audit.negative_absence_observations;
+    resources.closure_members = closure_audit.members;
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(
+                    base_resources
+                        .retained_bytes
+                        .checked_add(closure_audit.retained_bytes)
+                        .ok_or_else(|| {
+                            SessionCommandError::Local("Hudi retained overflow".to_owned())
+                        })?,
+                )
+                .witnessed_subjects(
+                    base_resources
+                        .witnessed_subjects
+                        .checked_add(closure_audit.members)
+                        .ok_or_else(|| {
+                            SessionCommandError::Local("Hudi witness overflow".to_owned())
+                        })?,
+                )
+                .provider_paths(base_resources.provider_paths)
+                .opaque_handles(base_resources.opaque_handles)
+                .hudi(resources),
+        )
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?
+        .commit()
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
+    let audit = session
+        .remeasure_publication_audit()
+        .map_err(SessionCommandError::Local)?;
+    Ok((session, audit))
 }
 
 async fn stage_remote_paimon_session_with_typed_error(
@@ -7058,6 +11982,9 @@ async fn stage_remote_paimon_session_with_typed_error(
             opaque_handles: format_audit.opaque_handles,
         },
         paimon_resources: format_audit.paimon_resources,
+        iceberg_resources: IcebergResourceVector::default(),
+        delta_resources: DeltaResourceVector::default(),
+        hudi_resources: HudiResourceVector::default(),
     };
     let mut paimon_resources = audit.paimon_resources;
     paimon_resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
@@ -7188,6 +12115,9 @@ mod tests {
                 data_file_identity_references: 2,
                 ..PaimonResourceVector::default()
             },
+            iceberg_resources: IcebergResourceVector::default(),
+            delta_resources: DeltaResourceVector::default(),
+            hudi_resources: HudiResourceVector::default(),
         };
         assert!(verify_paimon_publication_audits(admission, admission).is_ok());
 
@@ -7213,6 +12143,9 @@ mod tests {
                 opaque_handles: 1,
             },
             paimon_resources: PaimonResourceVector::default(),
+            iceberg_resources: IcebergResourceVector::default(),
+            delta_resources: DeltaResourceVector::default(),
+            hudi_resources: HudiResourceVector::default(),
         };
         let changed = PublicationAudit {
             retained: RetainedAudit {
@@ -7910,6 +12843,29 @@ mod tests {
         .await
         .expect("Paimon-owned ORC structure should project through its File Reference");
         assert_eq!(nested.total, 1);
+
+        // The level between the data file's Manifest evidence and its Stripe
+        // listing. The child was staged whole at table open, so its overview
+        // reads the file's own totals rather than the Manifest's declaration —
+        // and the two disagreeing is the finding that level exists to carry.
+        let file_overview = get_orc_file_overview(
+            &state,
+            overview.session_id().to_owned(),
+            Some(file_reference.clone()),
+        )
+        .await
+        .expect("a staged ORC child should hand back the overview it was admitted on");
+        assert_eq!(file_overview.stripe_count, nested.total);
+        assert!(file_overview.rows > 0);
+        assert!(!file_overview.compression.is_empty());
+        // A File Reference is required: this is a child of the table, and the
+        // Paimon Session itself has no ORC overview to hand back.
+        assert!(
+            get_orc_file_overview(&state, overview.session_id().to_owned(), None)
+                .await
+                .is_err(),
+            "a Paimon ORC overview must name the child it is about"
+        );
         let nested_preview = preview_orc_data(
             &state,
             overview.session_id().to_owned(),
@@ -7955,6 +12911,25 @@ mod tests {
         .await
         .expect("Paimon-owned Avro Block directory should project through its File Reference");
         assert_eq!(nested.total, 1);
+
+        // Same level, same terms: the Block directory's parent page.
+        let file_overview = get_avro_file_overview(
+            &state,
+            overview.session_id().to_owned(),
+            Some(file_reference.clone()),
+        )
+        .await
+        .expect("a staged Avro child should hand back the overview it was admitted on");
+        assert_eq!(file_overview.block_count, nested.total);
+        assert!(!file_overview.codec.is_empty());
+        // Same guard the ORC half pins: this is a child of the table, so the
+        // overview must name which child it is about.
+        assert!(
+            get_avro_file_overview(&state, overview.session_id().to_owned(), None)
+                .await
+                .is_err(),
+            "a Paimon Avro overview must name the child it is about"
+        );
         let child = open_paimon_data_file_as_target(
             &state,
             overview.session_id().to_owned(),

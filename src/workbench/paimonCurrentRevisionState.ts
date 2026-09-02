@@ -1,3 +1,4 @@
+import { evidenceWindowRows } from "../evidenceWindow";
 import type {
   PaimonAccountPage,
   PaimonAccountPageRequest,
@@ -60,7 +61,15 @@ export interface PaimonCurrentRevisionState {
   rawValueError: string | null;
 }
 
-export const PAIMON_ACCOUNT_PAGE_LIMIT = 100;
+/**
+ * The window a Paimon Account page asks for.
+ *
+ * A function rather than a constant so a committed Evidence window length is
+ * read when the request is built, not once when this module loads.
+ */
+export function paimonAccountPageLimit(): number {
+  return evidenceWindowRows();
+}
 export const PAIMON_ACCOUNT_PAGE_MAX_LIMIT = 500;
 export const OUTLINE_ACCOUNT_PAGE_WINDOW_LIMIT = 32;
 const RAW_VALUE_WINDOW_CACHE_LIMIT = 8;

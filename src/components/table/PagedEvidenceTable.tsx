@@ -7,6 +7,7 @@ import {
   type ViewportHeight,
   type VirtualColumn,
 } from "./VirtualTable";
+import { structureWindowRows } from "../../workbench/inspectionPaging";
 
 /**
  * One bounded page of evidence, framed and paged.
@@ -21,10 +22,10 @@ import {
  * `page` is nullable because a route renders before its page arrives, and the
  * frame has to stand while it does: reading a "0 of 0" range and then watching
  * it settle tells the reader the window is still opening, where an absent panel
- * would say the evidence is not there. `onPageChange` is optional for the same
- * honesty in the other direction — a caller holding a page it cannot advance
- * still shows the pager, greyed, so the range on screen reads as a window
- * rather than as the whole.
+ * would say the evidence is not there. Unlike `AccountCollection` this panel
+ * states its own range in the subtitle, so a caller with no offset action still
+ * shows the reader a window rather than a whole — which is why omitting
+ * `onPageChange` here drops only the control, not the reading.
  */
 export function PagedEvidenceTable<T>({
   title,
@@ -34,8 +35,6 @@ export function PagedEvidenceTable<T>({
   rowKey,
   onSelect,
   emptyLabel,
-  previousLabel,
-  nextLabel,
   onPageChange,
   height,
   scrollTop,
@@ -49,8 +48,6 @@ export function PagedEvidenceTable<T>({
   rowKey(item: T): string | number;
   onSelect?(item: T): void | Promise<void>;
   emptyLabel: string;
-  previousLabel: string;
-  nextLabel: string;
   onPageChange?(offset: number): void | Promise<void>;
   height: ViewportHeight;
   scrollTop?: number;
@@ -60,7 +57,7 @@ export function PagedEvidenceTable<T>({
 }) {
   const window = pageWindow({
     offset: page?.offset ?? 0,
-    limit: page?.limit ?? 100,
+    limit: page?.limit ?? structureWindowRows(),
     total: page?.total ?? 0,
     itemCount: page?.items.length ?? 0,
   });
@@ -71,18 +68,6 @@ export function PagedEvidenceTable<T>({
       flush
       surface="metadata"
       className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={(
-        <Pager
-          offset={page?.offset ?? 0}
-          limit={page?.limit ?? 100}
-          total={page?.total ?? 0}
-          itemCount={page?.items.length ?? 0}
-          disabled={page === null || !onPageChange}
-          previousLabel={previousLabel}
-          nextLabel={nextLabel}
-          onPageChange={(offset) => void onPageChange?.(offset)}
-        />
-      )}
     >
       <VirtualTable
         ariaLabel={ariaLabel}
@@ -94,6 +79,17 @@ export function PagedEvidenceTable<T>({
         height={height}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
+        windowControls={onPageChange && (
+          <Pager
+            offset={page?.offset ?? 0}
+            limit={page?.limit ?? structureWindowRows()}
+            total={page?.total ?? 0}
+            itemCount={page?.items.length ?? 0}
+            disabled={page === null}
+            subject={ariaLabel}
+            onPageChange={(offset) => void onPageChange(offset)}
+          />
+        )}
       />
     </Panel>
   );

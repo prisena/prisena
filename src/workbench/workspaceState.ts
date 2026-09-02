@@ -1,4 +1,6 @@
 import type {
+  AvroFileEvidence,
+  OrcFileEvidence,
   AvroBlock,
   AvroBlockDetail,
   AvroHeaderEvidence,
@@ -32,6 +34,9 @@ import type {
 } from "../types";
 import type { PaimonCurrentRevisionState } from "./paimonCurrentRevisionState";
 import type { PaimonOutlineStructureState } from "./paimonOutlineStructureState";
+import type { IcebergRevisionState } from "./icebergRevisionState";
+import type { DeltaRevisionState } from "./deltaRevisionState";
+import type { HudiRevisionState } from "./hudiRevisionState";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -65,11 +70,20 @@ export interface InspectionSessionMetadataState {
   manifests: PaimonManifestPage | null;
   manifestEntries: Record<string, PaimonManifestEntryPage>;
   orcSchema: BoundedPage<OrcSchemaNode> | null;
+  /**
+   * The decoder's own file-level reading for the addressed subject.
+   *
+   * Held beside the listings rather than folded into an overview, because the
+   * subject may be a Paimon data file — not a Target, so it has no Target
+   * overview to fold into.
+   */
+  orcFileEvidence: OrcFileEvidence | null;
   orcStripes: BoundedPage<OrcStripe> | null;
   orcColumns: Record<number, BoundedPage<OrcColumn>>;
   orcStreams: Record<string, BoundedPage<OrcStream>>;
   orcStreamDetails: Record<string, OrcStreamDetail>;
   orcStreamDetail: InspectionOrcStreamDetailState | null;
+  avroFileEvidence: AvroFileEvidence | null;
   avroHeader: AvroHeaderEvidence | null;
   avroSchema: BoundedPage<AvroSchemaNode> | null;
   avroBlocks: BoundedPage<AvroBlock> | null;
@@ -155,6 +169,10 @@ export interface InspectionSessionState {
   paimonCurrentRevision: PaimonCurrentRevisionState;
   /** Route-independent, Session-owned child structure windows for Tab Outline. */
   paimonOutlineStructure: PaimonOutlineStructureState;
+  /** Immutable Session-owned Iceberg revision account and bounded projections. */
+  icebergRevision: IcebergRevisionState;
+  deltaRevision: DeltaRevisionState;
+  hudiRevision: HudiRevisionState;
   /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
   /** Independent from route-owned metadata so disclosure cannot swallow navigation. */

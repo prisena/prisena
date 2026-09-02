@@ -7,8 +7,8 @@
 use crate::macos_credential_sheet::native_static_credential_presenter;
 use crate::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, OpenBudgetSetting,
-    QueryEngineSetting, SettingsDomain,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, EvidenceSetting,
+    OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
 };
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, RecoverableSettings,
@@ -848,6 +848,7 @@ pub(crate) enum PreferenceMutationRequest {
     SetProcessRetainedMib { value: Option<u64> },
     SetProcessSessions { value: Option<u32> },
     SetOpenDeadlineSeconds { value: Option<u64> },
+    SetEvidenceWindowRows { value: Option<u32> },
     ResetDomain { domain: SettingsDomain },
 }
 
@@ -895,6 +896,11 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             PreferenceMutationRequest::SetOpenDeadlineSeconds { value } => {
                 Self::SetOpenBudgetSetting {
                     setting: OpenBudgetSetting::OpenDeadlineSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetEvidenceWindowRows { value } => {
+                Self::SetEvidenceSetting {
+                    setting: EvidenceSetting::WindowRows(value),
                 }
             }
             PreferenceMutationRequest::ResetDomain { domain } => {
@@ -1886,7 +1892,7 @@ mod tests {
     #[test]
     fn a_committed_settings_change_reaches_a_second_window() {
         use prisena_core::application_preferences::{
-            AppearanceSection, OpenBudgetSection, QueryEngineSection,
+            AppearanceSection, EvidenceSection, OpenBudgetSection, QueryEngineSection,
         };
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tauri::Listener;
@@ -1912,6 +1918,7 @@ mod tests {
             appearance: AppearanceSection::default().project(),
             query_engine: QueryEngineSection::default().project(),
             open_budget: OpenBudgetSection::default().project(),
+            evidence: EvidenceSection::default().project(),
         };
         emit_application_settings_changed(&owner, &view);
 

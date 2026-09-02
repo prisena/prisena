@@ -12,16 +12,20 @@ import {
 } from "../src/mockData";
 import type {
   ColumnChunkPage,
+  ParquetPagePage,
   FileOverview,
   InspectionRoute,
   OpenAttemptSnapshot,
+  ParquetFileOverview,
   QueryResult,
+  RowGroup,
   WorkspaceEntryPage,
   WorkspaceRoot,
   WorkspaceSplitNode,
 } from "../src/types";
 import {
   createInspectorWorkspaceState,
+  emptyMetadata,
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
@@ -55,10 +59,12 @@ import {
 import type {
   InspectionSessionSeed,
   InspectorWorkspaceState,
+  SessionOpenPlacement,
 } from "../src/workbench/workspaceState";
 
 const firstChunks = makeMockColumnChunks(0);
 const firstColumnPage: ColumnChunkPage = {
+  status: "available",
   offset: 0,
   limit: 100,
   total: firstChunks.length,
@@ -750,7 +756,7 @@ describe("Inspector Workspace state", () => {
           rowGroups: [],
           rowGroupTotal: 0,
           columnChunks: {},
-          manifests: { offset: 0, limit: 100, total: 0, items: [] },
+          manifests: { status: "available", offset: 0, limit: 100, total: 0, items: [] },
         },
       })),
       {
@@ -926,6 +932,7 @@ describe("Inspector Workspace state", () => {
         overview: { ...mockPaimonOverview, sessionId: "session-a" },
         route: routeFor(entries[0].ordinal, firstReference),
         metadata: {
+          ...emptyMetadata(),
           parquetSubjectKey: `file:${firstReference}`,
           rowGroups: mockRowGroups.slice(0, 1),
           rowGroupOffset: 0,
@@ -939,18 +946,14 @@ describe("Inspector Workspace state", () => {
         },
       })),
     );
-    expect(projectSessionState(state, "session-a")?.data.targetKind === "paimonTable"
-      ? projectSessionState(state, "session-a")?.data.nested?.rowGroups
-      : null).toHaveLength(1);
+    expect(nestedRowGroups(state)).toHaveLength(1);
 
     state = reduce(state, {
       type: "tab/navigate",
       sourceTabId: "session-a",
       route: routeFor(entries[0].ordinal, firstReference, null),
     });
-    expect(projectSessionState(state, "session-a")?.data.targetKind === "paimonTable"
-      ? projectSessionState(state, "session-a")?.data.nested?.rowGroups
-      : null).toHaveLength(1);
+    expect(nestedRowGroups(state)).toHaveLength(1);
 
     const previewScope = { kind: "file" as const };
     const previewScopeKey = parquetPreviewScopeKey(
@@ -1061,6 +1064,7 @@ describe("Inspector Workspace state", () => {
       path: "late_column",
     };
     const laterPage: ColumnChunkPage = {
+      status: "available",
       offset: 100,
       limit: 100,
       total: 101,
@@ -1123,6 +1127,7 @@ describe("Inspector Workspace state", () => {
 
   test("keeps an Outline Column projection across same-subject Row Group paging", () => {
     const laterPage: ColumnChunkPage = {
+      status: "available",
       offset: 100,
       limit: 100,
       total: 101,
@@ -1210,7 +1215,8 @@ describe("Inspector Workspace state", () => {
 
   test("keeps physical Page windows and inline preview paging Session-local", () => {
     const items = makeMockParquetPages(0, 0);
-    const page = {
+    const page: ParquetPagePage = {
+      status: "available",
       rowGroup: 0,
       column: 0,
       offset: 0,
@@ -1614,6 +1620,7 @@ describe("Inspector Workspace state", () => {
         route: pageRoute,
         requestId: "pages-for-physical-page",
         page: {
+          status: "available",
           rowGroup: 0,
           column: 1,
           offset: 0,
@@ -1647,7 +1654,8 @@ describe("Inspector Workspace state", () => {
   test("loads Outline Page windows without occupying route metadata state", () => {
     const outlineItems = makeMockParquetPages(0, 0);
     const routeItems = makeMockParquetPages(0, 1);
-    const outlinePage = {
+    const outlinePage: ParquetPagePage = {
+      status: "available",
       rowGroup: 0,
       column: 0,
       offset: 0,
@@ -1656,7 +1664,8 @@ describe("Inspector Workspace state", () => {
       items: outlineItems,
       warnings: [],
     };
-    const routePage = {
+    const routePage: ParquetPagePage = {
+      status: "available",
       rowGroup: 0,
       column: 1,
       offset: 0,
@@ -1763,6 +1772,7 @@ describe("Inspector Workspace state", () => {
           requestId,
           subjectKey: "session",
           page: {
+            status: "available",
             rowGroup: 0,
             column,
             offset: 0,
@@ -1833,6 +1843,7 @@ describe("Inspector Workspace state", () => {
       requestId: "outline-stale-subject",
       subjectKey: "session",
       page: {
+        status: "available",
         rowGroup: 1,
         column: 0,
         offset: 0,
@@ -1847,7 +1858,8 @@ describe("Inspector Workspace state", () => {
 
   test("drops Page request evidence after the File Tab navigates away", () => {
     const items = makeMockParquetPages(0, 0);
-    const page = {
+    const page: ParquetPagePage = {
+      status: "available",
       rowGroup: 0,
       column: 0,
       offset: 0,
@@ -1906,7 +1918,8 @@ describe("Inspector Workspace state", () => {
   test("keeps only the newest Page request completion for a Session", () => {
     const oldItems = makeMockParquetPages(0, 0);
     const newItems = makeMockParquetPages(0, 1);
-    const oldPage = {
+    const oldPage: ParquetPagePage = {
+      status: "available",
       rowGroup: 0,
       column: 0,
       offset: 0,
@@ -1915,7 +1928,8 @@ describe("Inspector Workspace state", () => {
       items: oldItems,
       warnings: [],
     };
-    const newPage = {
+    const newPage: ParquetPagePage = {
+      status: "available",
       rowGroup: 0,
       column: 1,
       offset: 0,
@@ -2621,10 +2635,10 @@ describe("Inspector Workspace state", () => {
     expect(projectedA?.data.overview?.sessionId).toBe("session-a");
     expect(projectedA?.tab.fileSize).toBe(mockOverview.fileSize);
     expect(projectedA?.data.query).toBeNull();
-    expect(projectedA?.data.rowGroups).toHaveLength(mockRowGroups.slice(0, 100).length);
+    expect(retainedRowGroups(projectedA)).toHaveLength(mockRowGroups.slice(0, 100).length);
     expect(projectedB?.data.overview?.sessionId).toBe("session-b");
     expect(projectedB?.data.query).toBeNull();
-    expect(projectedB?.data.rowGroups).toEqual([]);
+    expect(retainedRowGroups(projectedB)).toEqual([]);
   });
 
   test("keeps the admitted Workspace entry request completion", () => {
@@ -3328,10 +3342,10 @@ describe("Inspector Workspace state", () => {
         direction: "right",
       },
       { type: "pane/activate", paneId: "pane-2" },
-      {
-        ...opened(seed("session-c", "2026-08-01T10:02:00Z")),
-        placement: { kind: "pane", paneId: "pane-1" },
-      },
+      opened(
+        seed("session-c", "2026-08-01T10:02:00Z"),
+        { kind: "pane", paneId: "pane-1" },
+      ),
     );
 
     expect(findSessionPaneId(state, "session-c")).toBe("pane-1");
@@ -3340,10 +3354,10 @@ describe("Inspector Workspace state", () => {
     state = reduce(
       state,
       ...closeFinal("session-b", "session-b", "close-session-b"),
-      {
-        ...opened(seed("session-d", "2026-08-01T10:03:00Z")),
-        placement: { kind: "pane", paneId: "pane-2" },
-      },
+      opened(
+        seed("session-d", "2026-08-01T10:03:00Z"),
+        { kind: "pane", paneId: "pane-2" },
+      ),
     );
     expect(findSessionPaneId(state, "session-d")).toBe("pane-1");
   });
@@ -3368,7 +3382,10 @@ describe("Inspector Workspace state", () => {
 
 function opened(
   session: InspectionSessionSeed,
-  placement: "current" | "other-column" = "current",
+  // The whole placement vocabulary, so a caller that wants a specific Pane can
+  // say so rather than spreading the action and overriding a field the other
+  // hundred action shapes do not have.
+  placement: SessionOpenPlacement = "current",
   copyFromSessionId?: string,
 ): InspectorWorkspaceAction {
   return {
@@ -3394,7 +3411,7 @@ function seed(
   sessionId: string,
   openedAt: string,
   overrides: {
-    overview?: Partial<FileOverview>;
+    overview?: SeedOverview;
     metadata?: InspectionSessionSeed["metadata"];
     latestRun?: QueryResult | null;
     route?: InspectionRoute;
@@ -3411,19 +3428,53 @@ function seed(
   };
 }
 
-function overviewFor(
-  sessionId: string,
-  overrides: Partial<FileOverview> = {},
-): FileOverview {
-  return {
-    ...mockOverview,
-    sessionId,
-    ...overrides,
-  };
+/**
+ * The Parquet Row Group window a projection retained.
+ *
+ * `data` is a union across every target kind, so reaching straight for
+ * `rowGroups` asserts a member the projection may not be. Naming the narrowing
+ * once keeps the assertions short and keeps the mistake impossible.
+ */
+function retainedRowGroups(
+  projected: ReturnType<typeof projectSessionState>,
+): RowGroup[] | undefined {
+  return projected?.data.targetKind === "parquetFile"
+    ? projected.data.rowGroups
+    : undefined;
+}
+
+/** The nested Parquet window a Paimon projection reached through a data file. */
+function nestedRowGroups(state: InspectorWorkspaceState): RowGroup[] | undefined {
+  const projected = projectSessionState(state, "session-a");
+  return projected?.data.targetKind === "paimonTable"
+    ? projected.data.nested?.rowGroups
+    : undefined;
+}
+
+/**
+ * A seed overview.
+ *
+ * The base is Parquet, so a partial override is a partial *Parquet* overview:
+ * spreading an arbitrary `Partial<FileOverview>` over it can build a shape no
+ * member of the union describes — half a Paimon table over a whole Parquet
+ * file. A seed for another target kind hands over a complete overview instead,
+ * which is what every such caller already does.
+ */
+function overviewFor(sessionId: string, overrides: SeedOverview = {}): FileOverview {
+  return isCompleteOverview(overrides)
+    ? { ...overrides, sessionId }
+    : { ...mockOverview, ...overrides, sessionId };
+}
+
+type SeedOverview = Partial<ParquetFileOverview> | FileOverview;
+
+function isCompleteOverview(overview: SeedOverview): overview is FileOverview {
+  return "sourceRevision" in overview && overview.sourceRevision !== undefined;
 }
 
 function metadata(): NonNullable<InspectionSessionSeed["metadata"]> {
   return {
+    ...emptyMetadata(),
     parquetSubjectKey: "session",
     rowGroups: mockRowGroups.slice(0, 100),
     rowGroupOffset: 0,

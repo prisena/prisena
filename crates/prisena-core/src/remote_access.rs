@@ -58,6 +58,10 @@ use tokio::time::{Instant as TokioInstant, sleep, timeout};
 use url::Url;
 
 use prisena_capture::{CaptureFailure, CaptureReservation, CaptureRuntime, ResourceDelta};
+use prisena_iceberg::{
+    IcebergRemoteObject, IcebergRemoteObservation, IcebergRemoteRead, IcebergRemoteStore,
+    IcebergRemoteStoreError,
+};
 pub use prisena_model::RemoteReadBudgetPolicy;
 use prisena_model::{
     PaimonRemoteClosureBudget, ParquetOpenBudget, RemoteOperationBudget, RemoteTransportBudget,
@@ -293,6 +297,9 @@ pub enum RemoteReadPurpose {
     ParquetOpen,
     FileOpen,
     PaimonOpen,
+    IcebergOpen,
+    DeltaOpen,
+    HudiOpen,
     LiveRead,
     Query,
 }
@@ -303,6 +310,9 @@ pub enum RemoteReadSummaryOperation {
     ParquetOpen,
     FileOpen,
     PaimonOpen,
+    IcebergOpen,
+    DeltaOpen,
+    HudiOpen,
     LiveRead,
     Query,
     MountedRootCheck,
@@ -316,6 +326,9 @@ impl From<RemoteReadPurpose> for RemoteReadSummaryOperation {
             RemoteReadPurpose::ParquetOpen => Self::ParquetOpen,
             RemoteReadPurpose::FileOpen => Self::FileOpen,
             RemoteReadPurpose::PaimonOpen => Self::PaimonOpen,
+            RemoteReadPurpose::IcebergOpen => Self::IcebergOpen,
+            RemoteReadPurpose::DeltaOpen => Self::DeltaOpen,
+            RemoteReadPurpose::HudiOpen => Self::HudiOpen,
             RemoteReadPurpose::LiveRead => Self::LiveRead,
             RemoteReadPurpose::Query => Self::Query,
         }
@@ -988,6 +1001,183 @@ pub(crate) struct PreparedPaimonOptionalClosureStage {
 pub(crate) struct PaimonTableClosure {
     objects: Arc<PaimonTableObjectSet>,
     optional_discarded: Option<RemoteAccessErrorCode>,
+}
+
+#[derive(Clone)]
+pub(crate) struct HudiTableCapture {
+    inner: PaimonTableCapture,
+    store: Arc<HudiRemoteObjectStore>,
+    listed_paths: Arc<[String]>,
+    table_prefix: String,
+    max_entries: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct DeltaTableCapture {
+    inner: PaimonTableCapture,
+    store: Arc<DeltaRemoteObjectStore>,
+    listed_paths: Arc<[String]>,
+    table_prefix: String,
+    max_entries: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct IcebergTableCapture {
+    inner: PaimonTableCapture,
+    store: Arc<IcebergRemoteS3Store>,
+    metadata_object: IcebergRemoteObject,
+    metadata_bytes: Bytes,
+    authorized_prefix: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct IcebergTableClosure {
+    inner: PaimonTableClosure,
+}
+
+#[derive(Clone)]
+pub(crate) struct DeltaTableClosure {
+    inner: PaimonTableClosure,
+    listed_paths: Arc<[String]>,
+    table_prefix: String,
+    max_entries: usize,
+}
+
+#[derive(Clone)]
+enum DeltaRemoteStoreMode {
+    Capture(PaimonTableCapture),
+    Frozen {
+        closure: PaimonTableClosure,
+        operation: RemoteReadOperation,
+    },
+}
+
+struct DeltaRemoteObjectStore {
+    root: ObjectPath,
+    listed: Arc<BTreeMap<ObjectPath, ObjectMeta>>,
+    mode: Mutex<DeltaRemoteStoreMode>,
+}
+
+#[derive(Clone)]
+enum IcebergRemoteStoreMode {
+    Capture(PaimonTableCapture),
+    Frozen {
+        closure: PaimonTableClosure,
+        operation: RemoteReadOperation,
+    },
+}
+
+struct IcebergRemoteS3Store {
+    scope: S3ObjectScope,
+    mode: Mutex<IcebergRemoteStoreMode>,
+}
+
+#[derive(Clone)]
+pub(crate) struct HudiTableClosure {
+    scope: S3ObjectScope,
+    table_prefix: String,
+    source_name: String,
+    source_path: String,
+    records: Arc<[HudiFrozenRecord]>,
+    listed_paths: Arc<[String]>,
+    audit: PaimonClosureRetainedAudit,
+    max_entries: usize,
+}
+
+#[derive(Clone)]
+struct HudiFrozenRecord {
+    relative_path: String,
+    observation: HudiFrozenObservation,
+}
+
+#[derive(Clone)]
+enum HudiFrozenObservation {
+    Present {
+        path: ObjectPath,
+        revision: ObjectRevision,
+    },
+    Missing,
+}
+
+#[derive(Clone)]
+enum HudiRemoteStoreMode {
+    Capture(PaimonTableCapture),
+    Frozen {
+        records: Arc<[HudiFrozenRecord]>,
+        operation: RemoteReadOperation,
+    },
+}
+
+struct HudiRemoteObjectStore {
+    root: ObjectPath,
+    listed: Arc<BTreeMap<ObjectPath, ObjectMeta>>,
+    mode: Mutex<HudiRemoteStoreMode>,
+}
+
+impl fmt::Debug for HudiTableCapture {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("HudiTableCapture([contained remote table])")
+    }
+}
+
+impl fmt::Debug for DeltaTableCapture {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DeltaTableCapture([contained remote table])")
+    }
+}
+
+impl fmt::Debug for IcebergTableCapture {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("IcebergTableCapture([contained remote table])")
+    }
+}
+
+impl fmt::Debug for IcebergTableClosure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("IcebergTableClosure([contained object revisions])")
+    }
+}
+
+impl fmt::Debug for DeltaTableClosure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DeltaTableClosure([contained object revisions])")
+    }
+}
+
+impl fmt::Debug for DeltaRemoteObjectStore {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DeltaRemoteObjectStore([contained read-only])")
+    }
+}
+
+impl fmt::Display for DeltaRemoteObjectStore {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("prisena-delta-remote")
+    }
+}
+
+impl fmt::Debug for IcebergRemoteS3Store {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("IcebergRemoteS3Store([contained read-only])")
+    }
+}
+
+impl fmt::Debug for HudiTableClosure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("HudiTableClosure([contained object revisions])")
+    }
+}
+
+impl fmt::Debug for HudiRemoteObjectStore {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("HudiRemoteObjectStore([contained read-only])")
+    }
+}
+
+impl fmt::Display for HudiRemoteObjectStore {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("prisena-hudi-remote")
+    }
 }
 
 struct PaimonTableObjectSet {
@@ -2441,6 +2631,630 @@ impl PaimonTableClosure {
     }
 }
 
+impl HudiTableCapture {
+    pub(crate) fn object_store(&self) -> Arc<dyn object_store::ObjectStore> {
+        self.store.clone()
+    }
+
+    pub(crate) fn progress_handle(&self) -> RemoteReadProgressHandle {
+        self.inner.progress_handle()
+    }
+
+    pub(crate) fn successful_summary(&self) -> RemoteReadSummary {
+        self.inner.successful_summary()
+    }
+
+    pub(crate) fn failed_summary(&self) -> RemoteReadSummary {
+        self.inner.failed_summary()
+    }
+
+    pub(crate) fn last_error_code(&self) -> Option<RemoteAccessErrorCode> {
+        self.inner.last_error_code()
+    }
+
+    pub(crate) async fn freeze(self) -> Result<HudiTableClosure, RemoteAccessError> {
+        let current_paths = self
+            .inner
+            .objects
+            .scope()
+            .list_hudi_table_paths(&self.table_prefix, self.max_entries)
+            .await?;
+        if current_paths.as_slice() != self.listed_paths.as_ref() {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged));
+        }
+        let closure = self.inner.freeze().await?;
+        let frozen = closure.objects.frozen_objects()?;
+        let records = frozen
+            .records
+            .iter()
+            .map(|record| HudiFrozenRecord {
+                relative_path: record.relative_path.to_string(),
+                observation: match &record.observation {
+                    PaimonCapturedObject::Present(object) => HudiFrozenObservation::Present {
+                        path: object.path.clone(),
+                        revision: object.revision.clone(),
+                    },
+                    PaimonCapturedObject::Missing => HudiFrozenObservation::Missing,
+                },
+            })
+            .collect::<Vec<_>>();
+        let records: Arc<[HudiFrozenRecord]> = records.into();
+        let scope = closure.objects.scope();
+        let operation = scope.begin_read(RemoteReadPurpose::LiveRead);
+        *self
+            .store
+            .mode
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))? =
+            HudiRemoteStoreMode::Frozen {
+                records: Arc::clone(&records),
+                operation,
+            };
+        Ok(HudiTableClosure {
+            scope,
+            table_prefix: self.table_prefix,
+            source_name: closure.objects.source_name.clone(),
+            source_path: closure.objects.source_path.clone(),
+            records,
+            listed_paths: self.listed_paths,
+            audit: frozen.audit,
+            max_entries: self.max_entries,
+        })
+    }
+}
+
+impl DeltaTableCapture {
+    pub(crate) fn object_store(&self) -> Arc<dyn object_store::ObjectStore> {
+        self.store.clone()
+    }
+
+    pub(crate) fn progress_handle(&self) -> RemoteReadProgressHandle {
+        self.inner.progress_handle()
+    }
+
+    pub(crate) fn successful_summary(&self) -> RemoteReadSummary {
+        self.inner.successful_summary()
+    }
+
+    pub(crate) fn failed_summary(&self) -> RemoteReadSummary {
+        self.inner.failed_summary()
+    }
+
+    pub(crate) fn last_error_code(&self) -> Option<RemoteAccessErrorCode> {
+        self.inner.last_error_code()
+    }
+
+    pub(crate) async fn freeze(self) -> Result<DeltaTableClosure, RemoteAccessError> {
+        let current_paths = self
+            .inner
+            .objects
+            .scope()
+            .list_delta_log_paths(&self.table_prefix, self.max_entries)
+            .await?;
+        if current_paths.as_slice() != self.listed_paths.as_ref() {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged));
+        }
+        let open_operation = self.inner.operation.clone();
+        let closure = self.inner.freeze().await?;
+        *self
+            .store
+            .mode
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))? =
+            DeltaRemoteStoreMode::Frozen {
+                closure: closure.clone(),
+                operation: open_operation,
+            };
+        Ok(DeltaTableClosure {
+            inner: closure,
+            listed_paths: self.listed_paths,
+            table_prefix: self.table_prefix,
+            max_entries: self.max_entries,
+        })
+    }
+}
+
+impl DeltaTableClosure {
+    pub(crate) fn scope(&self) -> S3ObjectScope {
+        self.inner.scope()
+    }
+
+    pub(crate) fn source_name(&self) -> &str {
+        &self.inner.objects.source_name
+    }
+
+    pub(crate) fn source_path(&self) -> &str {
+        &self.inner.objects.source_path
+    }
+
+    pub(crate) fn retained_audit(&self) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        self.inner.retained_audit()
+    }
+
+    pub(crate) fn source_access_projection(
+        &self,
+        target_revision_id: String,
+    ) -> Result<RemoteSourceAccessProjection, RemoteAccessError> {
+        self.inner.source_access_projection(target_revision_id)
+    }
+
+    pub(crate) async fn object_store_with_scope(
+        &self,
+        scope: &S3ObjectScope,
+        purpose: RemoteReadPurpose,
+        cancellation: Option<RemoteReadCancellation>,
+    ) -> Result<(Arc<dyn object_store::ObjectStore>, RemoteReadOperation), RemoteAccessError> {
+        if !self.scope().same_binding(scope)
+            || !matches!(
+                purpose,
+                RemoteReadPurpose::Query | RemoteReadPurpose::LiveRead
+            )
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::InvalidObjectKey,
+            ));
+        }
+        let operation = match cancellation {
+            Some(cancellation) => scope.begin_read_inner(purpose, Some(cancellation)),
+            None => scope.begin_read(purpose),
+        };
+        self.validate_with_operation(&operation).await?;
+        let root = ObjectPath::from("table");
+        let mut listed = BTreeMap::new();
+        for relative_path in self.listed_paths.iter() {
+            let object = self.inner.bound_object(relative_path)?;
+            let rebound = BoundS3Object {
+                owner: Arc::clone(&operation.scope),
+                path: object.path,
+                revision: object.revision,
+            };
+            let location = ObjectPath::parse(format!("table/{relative_path}"))
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?;
+            listed.insert(location.clone(), hudi_object_meta(location, &rebound));
+        }
+        let store = Arc::new(DeltaRemoteObjectStore {
+            root,
+            listed: Arc::new(listed),
+            mode: Mutex::new(DeltaRemoteStoreMode::Frozen {
+                closure: self.inner.clone(),
+                operation: operation.clone(),
+            }),
+        });
+        Ok((store, operation))
+    }
+
+    pub(crate) async fn validate_with_operation(
+        &self,
+        operation: &RemoteReadOperation,
+    ) -> Result<(), RemoteAccessError> {
+        let operation_scope = S3ObjectScope {
+            inner: Arc::clone(&operation.scope),
+        };
+        if !self.scope().same_binding(&operation_scope) {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::InvalidObjectKey,
+            ));
+        }
+        let current_paths = operation_scope
+            .list_delta_log_paths(&self.table_prefix, self.max_entries)
+            .await?;
+        if current_paths.as_slice() != self.listed_paths.as_ref() {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged));
+        }
+        let frozen = self.inner.objects.frozen_objects()?;
+        for (relative_path, observation) in frozen.iter() {
+            match observation {
+                PaimonCapturedObject::Present(object) => {
+                    operation
+                        .validate_current_revision(&BoundS3Object {
+                            owner: Arc::clone(&operation.scope),
+                            path: object.path.clone(),
+                            revision: object.revision.clone(),
+                        })
+                        .await?;
+                }
+                PaimonCapturedObject::Missing => {
+                    let key = self.inner.objects.object_key(relative_path)?;
+                    match operation.observe_inner(&key).await {
+                        Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {}
+                        Ok(_) => {
+                            return Err(RemoteAccessError::new(
+                                RemoteAccessErrorCode::ObjectChanged,
+                            ));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn bound_object(
+        &self,
+        relative_path: &str,
+    ) -> Result<BoundS3Object, RemoteAccessError> {
+        self.inner.bound_object(relative_path)
+    }
+
+    pub(crate) fn mount_relative_key(&self, relative_path: &str) -> String {
+        if self.table_prefix.is_empty() {
+            relative_path.to_owned()
+        } else {
+            format!("{}/{}", self.table_prefix, relative_path)
+        }
+    }
+
+    pub(crate) fn parquet_reader_with_cancellation(
+        &self,
+        relative_path: &str,
+        purpose: RemoteReadPurpose,
+        cancellation: RemoteReadCancellation,
+    ) -> Result<BoundS3ParquetReader, RemoteAccessError> {
+        let object = self.bound_object(relative_path)?;
+        Ok(BoundS3ParquetReader {
+            operation: self.scope().begin_read_inner(purpose, Some(cancellation)),
+            object,
+        })
+    }
+}
+
+impl IcebergTableCapture {
+    pub(crate) fn remote_store(&self) -> Arc<dyn IcebergRemoteStore> {
+        self.store.clone()
+    }
+
+    pub(crate) fn metadata_object(&self) -> IcebergRemoteObject {
+        self.metadata_object.clone()
+    }
+
+    pub(crate) fn metadata_bytes(&self) -> Bytes {
+        self.metadata_bytes.clone()
+    }
+
+    pub(crate) fn authorized_prefix(&self) -> &str {
+        &self.authorized_prefix
+    }
+
+    pub(crate) fn progress_handle(&self) -> RemoteReadProgressHandle {
+        self.inner.progress_handle()
+    }
+
+    pub(crate) fn successful_summary(&self) -> RemoteReadSummary {
+        self.inner.successful_summary()
+    }
+
+    pub(crate) fn failed_summary(&self) -> RemoteReadSummary {
+        self.inner.failed_summary()
+    }
+
+    pub(crate) fn last_error_code(&self) -> Option<RemoteAccessErrorCode> {
+        self.inner.operation.last_error_code()
+    }
+
+    pub(crate) async fn freeze(self) -> Result<IcebergTableClosure, RemoteAccessError> {
+        let open_operation = self.inner.operation.clone();
+        let closure = self.inner.freeze().await?;
+        *self
+            .store
+            .mode
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))? =
+            IcebergRemoteStoreMode::Frozen {
+                closure: closure.clone(),
+                operation: open_operation,
+            };
+        Ok(IcebergTableClosure { inner: closure })
+    }
+}
+
+impl IcebergTableClosure {
+    pub(crate) fn scope(&self) -> S3ObjectScope {
+        self.inner.scope()
+    }
+
+    pub(crate) fn retained_audit(&self) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        self.inner.retained_audit()
+    }
+
+    pub(crate) fn source_access_projection(
+        &self,
+        target_revision_id: String,
+    ) -> Result<RemoteSourceAccessProjection, RemoteAccessError> {
+        self.inner.source_access_projection(target_revision_id)
+    }
+
+    pub(crate) async fn store_with_scope(
+        &self,
+        scope: &S3ObjectScope,
+        purpose: RemoteReadPurpose,
+        cancellation: Option<RemoteReadCancellation>,
+    ) -> Result<(Arc<dyn IcebergRemoteStore>, RemoteReadOperation), RemoteAccessError> {
+        if !self.scope().same_binding(scope)
+            || !matches!(
+                purpose,
+                RemoteReadPurpose::Query | RemoteReadPurpose::LiveRead
+            )
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::InvalidObjectKey,
+            ));
+        }
+        let operation = match cancellation {
+            Some(cancellation) => scope.begin_read_inner(purpose, Some(cancellation)),
+            None => scope.begin_read(purpose),
+        };
+        self.validate_with_operation(&operation).await?;
+        let store = Arc::new(IcebergRemoteS3Store {
+            scope: scope.clone(),
+            mode: Mutex::new(IcebergRemoteStoreMode::Frozen {
+                closure: self.inner.clone(),
+                operation: operation.clone(),
+            }),
+        });
+        Ok((store, operation))
+    }
+
+    pub(crate) async fn validate_with_operation(
+        &self,
+        operation: &RemoteReadOperation,
+    ) -> Result<(), RemoteAccessError> {
+        if !self.scope().same_binding(&S3ObjectScope {
+            inner: Arc::clone(&operation.scope),
+        }) {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::InvalidObjectKey,
+            ));
+        }
+        let frozen = self.inner.objects.frozen_objects()?;
+        for (relative_path, observation) in frozen.iter() {
+            match observation {
+                PaimonCapturedObject::Present(object) => {
+                    operation
+                        .validate_current_revision(&BoundS3Object {
+                            owner: Arc::clone(&operation.scope),
+                            path: object.path.clone(),
+                            revision: object.revision.clone(),
+                        })
+                        .await?;
+                }
+                PaimonCapturedObject::Missing => {
+                    match operation.observe_inner(relative_path).await {
+                        Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {}
+                        Ok(_) => {
+                            return Err(RemoteAccessError::new(
+                                RemoteAccessErrorCode::ObjectChanged,
+                            ));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn bound_object_for_location(
+        &self,
+        location: &str,
+    ) -> Result<(String, BoundS3Object), RemoteAccessError> {
+        let relative = iceberg_location_relative(&self.scope(), location)?;
+        let object = self.inner.bound_object(&relative)?;
+        Ok((relative, object))
+    }
+
+    pub(crate) fn parquet_reader_with_cancellation(
+        &self,
+        location: &str,
+        purpose: RemoteReadPurpose,
+        cancellation: RemoteReadCancellation,
+    ) -> Result<BoundS3ParquetReader, RemoteAccessError> {
+        let (_, object) = self.bound_object_for_location(location)?;
+        Ok(object.parquet_reader_with_cancellation(purpose, cancellation))
+    }
+}
+
+impl HudiTableClosure {
+    pub(crate) fn scope(&self) -> S3ObjectScope {
+        self.scope.clone()
+    }
+
+    pub(crate) fn source_name(&self) -> &str {
+        &self.source_name
+    }
+
+    pub(crate) fn source_path(&self) -> &str {
+        &self.source_path
+    }
+
+    pub(crate) fn retained_audit(&self) -> PaimonClosureRetainedAudit {
+        self.audit
+    }
+
+    pub(crate) fn source_access_projection(
+        &self,
+        target_revision_id: String,
+    ) -> Result<RemoteSourceAccessProjection, RemoteAccessError> {
+        let mut digest = Sha256::new();
+        let mut etag_conditioned = false;
+        for record in self.records.iter() {
+            digest.update(record.relative_path.as_bytes());
+            digest.update([0]);
+            match &record.observation {
+                HudiFrozenObservation::Present { revision, .. } => {
+                    etag_conditioned |= matches!(revision, ObjectRevision::EtagConditioned { .. });
+                    digest.update(revision.fingerprint().as_bytes());
+                }
+                HudiFrozenObservation::Missing => digest.update(b"missing"),
+            }
+            digest.update([0xff]);
+        }
+        let digest = digest.finalize();
+        let suffix = digest[..6]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let (guard_strength, label) = if etag_conditioned {
+            (ObjectRevisionGuarantee::EtagConditioned, "etag")
+        } else {
+            (ObjectRevisionGuarantee::VersionQualified, "version")
+        };
+        Ok(RemoteSourceAccessProjection {
+            connection_id: self.scope.inner.connection_id.clone(),
+            connection_name: self.scope.inner.connection_display_name.clone(),
+            connection_revision: self.scope.inner.connection_revision.clone(),
+            transport: self.scope.inner.transport,
+            guard_strength,
+            revision_fingerprint: format!("{label}·{suffix}"),
+            http_warning: self.scope.inner.transport == TransportSecurity::HttpCleartext,
+            target_revision_id,
+        })
+    }
+
+    pub(crate) async fn object_store_with_scope(
+        &self,
+        scope: &S3ObjectScope,
+        purpose: RemoteReadPurpose,
+        cancellation: Option<RemoteReadCancellation>,
+    ) -> Result<(Arc<dyn object_store::ObjectStore>, RemoteReadOperation), RemoteAccessError> {
+        if !self.scope.same_binding(scope)
+            || !matches!(
+                purpose,
+                RemoteReadPurpose::Query | RemoteReadPurpose::LiveRead
+            )
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::InvalidObjectKey,
+            ));
+        }
+        let operation = match cancellation {
+            Some(cancellation) => scope.begin_read_inner(purpose, Some(cancellation)),
+            None => scope.begin_read(purpose),
+        };
+        self.validate_with_operation(&operation).await?;
+        let root = ObjectPath::from("table");
+        let mut listed = BTreeMap::new();
+        for record in self.records.iter() {
+            let HudiFrozenObservation::Present { path, revision } = &record.observation else {
+                continue;
+            };
+            let object = BoundS3Object {
+                owner: Arc::clone(&operation.scope),
+                path: path.clone(),
+                revision: revision.clone(),
+            };
+            let location = ObjectPath::parse(format!("table/{}", record.relative_path))
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?;
+            listed.insert(location.clone(), hudi_object_meta(location, &object));
+        }
+        let store = Arc::new(HudiRemoteObjectStore {
+            root,
+            listed: Arc::new(listed),
+            mode: Mutex::new(HudiRemoteStoreMode::Frozen {
+                records: Arc::clone(&self.records),
+                operation: operation.clone(),
+            }),
+        });
+        Ok((store, operation))
+    }
+
+    pub(crate) async fn validate_with_operation(
+        &self,
+        operation: &RemoteReadOperation,
+    ) -> Result<(), RemoteAccessError> {
+        if !Arc::ptr_eq(&operation.scope, &self.scope.inner)
+            && !self.scope.same_binding(&S3ObjectScope {
+                inner: Arc::clone(&operation.scope),
+            })
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::InvalidObjectKey,
+            ));
+        }
+        let current_scope = S3ObjectScope {
+            inner: Arc::clone(&operation.scope),
+        };
+        let current_paths = current_scope
+            .list_hudi_table_paths(&self.table_prefix, self.max_entries)
+            .await?;
+        if current_paths.as_slice() != self.listed_paths.as_ref() {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged));
+        }
+        for record in self.records.iter() {
+            let relative_key = if self.table_prefix.is_empty() {
+                record.relative_path.clone()
+            } else {
+                format!("{}/{}", self.table_prefix, record.relative_path)
+            };
+            match &record.observation {
+                HudiFrozenObservation::Present { path, revision } => {
+                    operation
+                        .validate_current_revision(&BoundS3Object {
+                            owner: Arc::clone(&operation.scope),
+                            path: path.clone(),
+                            revision: revision.clone(),
+                        })
+                        .await?;
+                }
+                HudiFrozenObservation::Missing => {
+                    match operation.observe_inner(&relative_key).await {
+                        Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {}
+                        Ok(_) => {
+                            return Err(RemoteAccessError::new(
+                                RemoteAccessErrorCode::ObjectChanged,
+                            ));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn bound_object(
+        &self,
+        relative_path: &str,
+    ) -> Result<BoundS3Object, RemoteAccessError> {
+        let record = self
+            .records
+            .iter()
+            .find(|record| record.relative_path == relative_path)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?;
+        match &record.observation {
+            HudiFrozenObservation::Present { path, revision } => Ok(BoundS3Object {
+                owner: Arc::clone(&self.scope.inner),
+                path: path.clone(),
+                revision: revision.clone(),
+            }),
+            HudiFrozenObservation::Missing => Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::ObjectNotFound,
+            )),
+        }
+    }
+
+    pub(crate) fn mount_relative_key(&self, relative_path: &str) -> String {
+        if self.table_prefix.is_empty() {
+            relative_path.to_owned()
+        } else {
+            format!("{}/{}", self.table_prefix, relative_path)
+        }
+    }
+
+    pub(crate) fn parquet_reader_with_cancellation(
+        &self,
+        relative_path: &str,
+        purpose: RemoteReadPurpose,
+        cancellation: RemoteReadCancellation,
+    ) -> Result<BoundS3ParquetReader, RemoteAccessError> {
+        let object = self.bound_object(relative_path)?;
+        Ok(BoundS3ParquetReader {
+            operation: self.scope.begin_read_inner(purpose, Some(cancellation)),
+            object,
+        })
+    }
+}
+
 impl PaimonOpendalMode {
     async fn resolve_object(
         &self,
@@ -2502,6 +3316,16 @@ fn validate_paimon_relative_path(path: &str) -> Result<(), RemoteAccessError> {
         ));
     }
     Ok(())
+}
+
+fn is_delta_json_commit(path: &str) -> bool {
+    let Some(name) = path.strip_prefix("_delta_log/") else {
+        return false;
+    };
+    let Some(version) = name.strip_suffix(".json") else {
+        return false;
+    };
+    version.len() == 20 && version.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn paimon_opendal_error(error: RemoteAccessError) -> OpendalError {
@@ -2745,6 +3569,803 @@ impl oio::Read for PaimonOpendalReader {
             RpRead::new(metadata),
             OpendalBuffer::from(assembled.freeze()),
         ))
+    }
+}
+
+enum IcebergResolvedObservation {
+    Present {
+        object: BoundS3Object,
+        operation: RemoteReadOperation,
+    },
+    Missing {
+        observation: String,
+    },
+}
+
+impl IcebergRemoteS3Store {
+    async fn resolve(
+        &self,
+        location: &str,
+    ) -> Result<IcebergResolvedObservation, RemoteAccessError> {
+        let relative = iceberg_location_relative(&self.scope, location)?;
+        let mode = self
+            .mode
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .clone();
+        match mode {
+            IcebergRemoteStoreMode::Capture(capture) => {
+                let operation = capture.operation.clone();
+                match capture.resolve_object(&operation, &relative, None).await {
+                    Ok(object) => Ok(IcebergResolvedObservation::Present { object, operation }),
+                    Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                        Ok(IcebergResolvedObservation::Missing {
+                            observation: iceberg_absence_token(&self.scope, &relative),
+                        })
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            IcebergRemoteStoreMode::Frozen { closure, operation } => {
+                let frozen = closure.objects.frozen_objects()?;
+                match frozen.get(&relative) {
+                    Some(PaimonCapturedObject::Present(object)) => {
+                        let rebound = BoundS3Object {
+                            owner: Arc::clone(&operation.scope),
+                            path: object.path.clone(),
+                            revision: object.revision.clone(),
+                        };
+                        operation.validate_current_revision(&rebound).await?;
+                        Ok(IcebergResolvedObservation::Present {
+                            object: rebound,
+                            operation,
+                        })
+                    }
+                    Some(PaimonCapturedObject::Missing) => {
+                        match operation.observe_inner(&relative).await {
+                            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                                Ok(IcebergResolvedObservation::Missing {
+                                    observation: iceberg_absence_token(&self.scope, &relative),
+                                })
+                            }
+                            Ok(_) => {
+                                Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged))
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                    None => Err(RemoteAccessError::new(
+                        RemoteAccessErrorCode::InvalidObjectKey,
+                    )),
+                }
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl IcebergRemoteStore for IcebergRemoteS3Store {
+    async fn observe(
+        &self,
+        location: &str,
+    ) -> Result<IcebergRemoteObservation, IcebergRemoteStoreError> {
+        match self.resolve(location).await.map_err(iceberg_store_error)? {
+            IcebergResolvedObservation::Present { object, .. } => {
+                Ok(IcebergRemoteObservation::Present {
+                    revision: iceberg_revision_token(&object.revision),
+                    size: object.len(),
+                })
+            }
+            IcebergResolvedObservation::Missing { observation } => {
+                Ok(IcebergRemoteObservation::Missing { observation })
+            }
+        }
+    }
+
+    async fn read_range(
+        &self,
+        expected: &IcebergRemoteObject,
+        range: Range<u64>,
+    ) -> Result<IcebergRemoteRead, IcebergRemoteStoreError> {
+        let IcebergResolvedObservation::Present { object, operation } = self
+            .resolve(&expected.location)
+            .await
+            .map_err(iceberg_store_error)?
+        else {
+            return Err(IcebergRemoteStoreError::new("objectNotFound"));
+        };
+        let revision = iceberg_revision_token(&object.revision);
+        if revision != expected.revision || object.len() != expected.size {
+            return Err(IcebergRemoteStoreError::new("objectChanged"));
+        }
+        if range.start > range.end || range.end > object.len() {
+            return Err(IcebergRemoteStoreError::new("invalidRange"));
+        }
+        let mut bytes = BytesMut::new();
+        let mut cursor = range.start;
+        while cursor < range.end {
+            let end = cursor
+                .saturating_add(operation.scope.policy.maximum_range_bytes)
+                .min(range.end);
+            bytes.extend_from_slice(
+                &operation
+                    .read_range(&object, cursor..end)
+                    .await
+                    .map_err(iceberg_store_error)?,
+            );
+            cursor = end;
+        }
+        let expected_length = usize::try_from(range.end - range.start)
+            .map_err(|_| IcebergRemoteStoreError::new("invalidRange"))?;
+        if bytes.len() != expected_length {
+            return Err(IcebergRemoteStoreError::new("rangeLengthMismatch"));
+        }
+        Ok(IcebergRemoteRead {
+            bytes: bytes.freeze(),
+            revision,
+            size: object.len(),
+        })
+    }
+}
+
+fn iceberg_store_error(error: RemoteAccessError) -> IcebergRemoteStoreError {
+    IcebergRemoteStoreError::new(format!("{:?}", error.code()))
+}
+
+async fn iceberg_read_bound_range(
+    operation: &RemoteReadOperation,
+    object: &BoundS3Object,
+    range: Range<u64>,
+) -> Result<Bytes, RemoteAccessError> {
+    if range.start > range.end || range.end > object.len() {
+        return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidRange));
+    }
+    let mut bytes = BytesMut::new();
+    let mut cursor = range.start;
+    while cursor < range.end {
+        let end = cursor
+            .saturating_add(operation.scope.policy.maximum_range_bytes)
+            .min(range.end);
+        bytes.extend_from_slice(&operation.read_range(object, cursor..end).await?);
+        cursor = end;
+    }
+    if bytes.len()
+        != usize::try_from(range.end - range.start)
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidRange))?
+    {
+        return Err(RemoteAccessError::new(
+            RemoteAccessErrorCode::RangeUnsupported,
+        ));
+    }
+    Ok(bytes.freeze())
+}
+
+fn iceberg_authorized_prefix(scope: &S3ObjectScope) -> String {
+    if scope.inner.prefix.is_empty() {
+        format!("s3://{}", scope.inner.bucket)
+    } else {
+        format!("s3://{}/{}", scope.inner.bucket, scope.inner.prefix)
+    }
+}
+
+fn iceberg_location_for_relative(
+    scope: &S3ObjectScope,
+    relative: &str,
+) -> Result<String, RemoteAccessError> {
+    validate_paimon_relative_path(relative)?;
+    let key = if scope.inner.prefix.is_empty() {
+        relative.to_owned()
+    } else {
+        format!("{}/{}", scope.inner.prefix, relative)
+    };
+    Ok(format!("s3://{}/{key}", scope.inner.bucket))
+}
+
+fn iceberg_location_relative(
+    scope: &S3ObjectScope,
+    location: &str,
+) -> Result<String, RemoteAccessError> {
+    let url = Url::parse(location)
+        .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?;
+    let lower_path = url.path().to_ascii_lowercase();
+    if url.scheme() != "s3"
+        || url.host_str() != Some(scope.inner.bucket.as_str())
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path().contains('\\')
+        || lower_path.contains("%2e")
+        || lower_path.contains("%2f")
+        || lower_path.contains("%5c")
+    {
+        return Err(RemoteAccessError::new(
+            RemoteAccessErrorCode::InvalidObjectKey,
+        ));
+    }
+    let key = url.path().trim_start_matches('/');
+    let relative = if scope.inner.prefix.is_empty() {
+        key
+    } else {
+        key.strip_prefix(&scope.inner.prefix)
+            .and_then(|suffix| suffix.strip_prefix('/'))
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?
+    };
+    validate_paimon_relative_path(relative)?;
+    Ok(relative.to_owned())
+}
+
+fn iceberg_revision_token(revision: &ObjectRevision) -> String {
+    let mut digest = Sha256::new();
+    match revision {
+        ObjectRevision::VersionQualified {
+            version,
+            etag,
+            size,
+            last_modified,
+        } => {
+            digest.update(b"version\0");
+            digest.update(version.as_bytes());
+            digest.update([0]);
+            digest.update(etag.as_bytes());
+            digest.update(size.to_be_bytes());
+            digest.update(last_modified.timestamp_millis().to_be_bytes());
+        }
+        ObjectRevision::EtagConditioned {
+            etag,
+            size,
+            last_modified,
+        } => {
+            digest.update(b"etag\0");
+            digest.update(etag.as_bytes());
+            digest.update(size.to_be_bytes());
+            digest.update(last_modified.timestamp_millis().to_be_bytes());
+        }
+    }
+    format!("iceberg-object-v1:{}", hex_digest(&digest.finalize()))
+}
+
+fn iceberg_absence_token(scope: &S3ObjectScope, relative: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"iceberg-absence-v1\0");
+    digest.update(
+        scope
+            .inner
+            .cache_namespace
+            .connection_revision
+            .connection_id
+            .as_bytes(),
+    );
+    digest.update([0]);
+    digest.update(
+        scope
+            .inner
+            .cache_namespace
+            .connection_revision
+            .connection_revision
+            .as_bytes(),
+    );
+    digest.update([0]);
+    if let Some(endpoint) = &scope.inner.cache_namespace.endpoint {
+        digest.update(endpoint.as_bytes());
+    }
+    digest.update([0]);
+    digest.update(scope.inner.cache_namespace.region.as_bytes());
+    digest.update([u8::from(scope.inner.cache_namespace.virtual_hosted_style)]);
+    digest.update(scope.inner.cache_namespace.bucket.as_bytes());
+    digest.update([0]);
+    digest.update(scope.inner.mount_id.as_bytes());
+    digest.update([0]);
+    digest.update(scope.inner.prefix.as_bytes());
+    digest.update([0]);
+    digest.update(relative.as_bytes());
+    format!("iceberg-absence-v1:{}", hex_digest(&digest.finalize()))
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        output.push(HEX[usize::from(byte >> 4)] as char);
+        output.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    output
+}
+
+impl DeltaRemoteObjectStore {
+    fn relative_path(&self, location: &ObjectPath) -> object_store::Result<String> {
+        let suffix = location.prefix_match(&self.root).ok_or_else(|| {
+            delta_object_store_error("Delta object path escaped its contained root")
+        })?;
+        let relative = suffix
+            .map(|part| part.as_ref().to_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        validate_paimon_relative_path(&relative)
+            .map_err(|_| delta_object_store_error("Delta object path is invalid"))?;
+        Ok(relative)
+    }
+
+    async fn resolve(
+        &self,
+        relative_path: &str,
+    ) -> Result<(BoundS3Object, RemoteReadOperation), RemoteAccessError> {
+        let mode = self
+            .mode
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .clone();
+        match mode {
+            DeltaRemoteStoreMode::Capture(capture) => {
+                let operation = capture.operation.clone();
+                let object = capture
+                    .resolve_object(&operation, relative_path, None)
+                    .await?;
+                Ok((object, operation))
+            }
+            DeltaRemoteStoreMode::Frozen { closure, operation } => {
+                let frozen = closure.objects.frozen_objects()?;
+                match frozen.get(relative_path) {
+                    Some(PaimonCapturedObject::Present(object)) => {
+                        let rebound = BoundS3Object {
+                            owner: Arc::clone(&operation.scope),
+                            path: object.path.clone(),
+                            revision: object.revision.clone(),
+                        };
+                        operation.validate_current_revision(&rebound).await?;
+                        Ok((rebound, operation))
+                    }
+                    Some(PaimonCapturedObject::Missing) => {
+                        let key = closure.objects.object_key(relative_path)?;
+                        match operation.observe_inner(&key).await {
+                            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                                Err(error)
+                            }
+                            Ok(_) => {
+                                Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged))
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                    None => Err(RemoteAccessError::new(
+                        RemoteAccessErrorCode::InvalidObjectKey,
+                    )),
+                }
+            }
+        }
+    }
+
+    fn deny<T>(&self, operation: &str) -> object_store::Result<T> {
+        Err(object_store::Error::NotImplemented {
+            operation: operation.to_owned(),
+            implementer: "Prisena contained remote Delta adapter".to_owned(),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl object_store::ObjectStore for DeltaRemoteObjectStore {
+    async fn put_opts(
+        &self,
+        _location: &ObjectPath,
+        _payload: object_store::PutPayload,
+        _options: object_store::PutOptions,
+    ) -> object_store::Result<object_store::PutResult> {
+        self.deny("put_opts")
+    }
+
+    async fn put_multipart_opts(
+        &self,
+        _location: &ObjectPath,
+        _options: object_store::PutMultipartOptions,
+    ) -> object_store::Result<Box<dyn object_store::MultipartUpload>> {
+        self.deny("put_multipart_opts")
+    }
+
+    async fn get_opts(
+        &self,
+        location: &ObjectPath,
+        options: object_store::GetOptions,
+    ) -> object_store::Result<object_store::GetResult> {
+        let relative = self.relative_path(location)?;
+        let (object, operation) = self
+            .resolve(&relative)
+            .await
+            .map_err(|error| delta_remote_object_error(location, error))?;
+        let meta = hudi_object_meta(location.clone(), &object);
+        if let Some(version) = &options.version
+            && meta.version.as_ref() != Some(version)
+        {
+            return Err(object_store::Error::Precondition {
+                path: location.to_string(),
+                source: "Delta object version condition did not match".into(),
+            });
+        }
+        options.check_preconditions(&meta)?;
+        if options.head {
+            return Ok(object_store::GetResult {
+                payload: object_store::GetResultPayload::Stream(Box::pin(
+                    futures_util::stream::empty(),
+                )),
+                meta,
+                range: 0..0,
+                attributes: object_store::Attributes::default(),
+            });
+        }
+        let range = options
+            .range
+            .as_ref()
+            .map(|range| range.as_range(meta.size))
+            .transpose()
+            .map_err(|error| delta_object_store_error(error.to_string()))?
+            .unwrap_or(0..meta.size);
+        let expected = usize::try_from(range.end.saturating_sub(range.start))
+            .map_err(|_| delta_object_store_error("Delta range does not fit this platform"))?;
+        let mut bytes = BytesMut::with_capacity(expected);
+        let mut cursor = range.start;
+        while cursor < range.end {
+            let end = cursor
+                .saturating_add(operation.scope.policy.maximum_range_bytes)
+                .min(range.end);
+            bytes.extend_from_slice(&operation.read_range(&object, cursor..end).await.map_err(
+                |error| {
+                    delta_object_store_error(format!(
+                        "contained Delta range failed ({:?})",
+                        error.code()
+                    ))
+                },
+            )?);
+            cursor = end;
+        }
+        if bytes.len() != expected {
+            return Err(delta_object_store_error(
+                "Delta range assembly length mismatch",
+            ));
+        }
+        Ok(object_store::GetResult {
+            payload: object_store::GetResultPayload::Stream(Box::pin(futures_util::stream::once(
+                async move { Ok(bytes.freeze()) },
+            ))),
+            meta,
+            range,
+            attributes: object_store::Attributes::default(),
+        })
+    }
+
+    fn delete_stream(
+        &self,
+        _locations: futures_util::stream::BoxStream<'static, object_store::Result<ObjectPath>>,
+    ) -> futures_util::stream::BoxStream<'static, object_store::Result<ObjectPath>> {
+        Box::pin(futures_util::stream::once(async {
+            Err(object_store::Error::NotImplemented {
+                operation: "delete_stream".to_owned(),
+                implementer: "Prisena contained remote Delta adapter".to_owned(),
+            })
+        }))
+    }
+
+    fn list(
+        &self,
+        prefix: Option<&ObjectPath>,
+    ) -> futures_util::stream::BoxStream<'static, object_store::Result<ObjectMeta>> {
+        let effective = prefix.cloned().unwrap_or_else(|| self.root.clone());
+        if !effective.prefix_matches(&self.root) && !self.root.prefix_matches(&effective) {
+            return Box::pin(futures_util::stream::once(async {
+                Err(delta_object_store_error("Delta listing escaped its root"))
+            }));
+        }
+        let values = self
+            .listed
+            .values()
+            .filter(|meta| meta.location.prefix_matches(&effective))
+            .cloned()
+            .map(Ok)
+            .collect::<Vec<_>>();
+        Box::pin(futures_util::stream::iter(values))
+    }
+
+    async fn list_with_delimiter(
+        &self,
+        prefix: Option<&ObjectPath>,
+    ) -> object_store::Result<object_store::ListResult> {
+        let effective = prefix.cloned().unwrap_or_else(|| self.root.clone());
+        let listed = self.list(Some(&effective)).collect::<Vec<_>>().await;
+        let mut objects = Vec::new();
+        let mut prefixes = BTreeSet::new();
+        for meta in listed {
+            let meta = meta?;
+            let Some(mut suffix) = meta.location.prefix_match(&effective) else {
+                return Err(delta_object_store_error("Delta delimiter listing escaped"));
+            };
+            let Some(first) = suffix.next() else {
+                continue;
+            };
+            let nested = suffix.next().is_some();
+            drop(suffix);
+            if nested {
+                prefixes.insert(effective.clone().join(first));
+            } else {
+                objects.push(meta);
+            }
+        }
+        Ok(object_store::ListResult {
+            common_prefixes: prefixes.into_iter().collect(),
+            objects,
+        })
+    }
+
+    async fn copy_opts(
+        &self,
+        _from: &ObjectPath,
+        _to: &ObjectPath,
+        _options: object_store::CopyOptions,
+    ) -> object_store::Result<()> {
+        self.deny("copy_opts")
+    }
+}
+
+fn delta_object_store_error(message: impl Into<String>) -> object_store::Error {
+    object_store::Error::Generic {
+        store: "prisena-delta-remote",
+        source: Box::new(std::io::Error::other(message.into())),
+    }
+}
+
+fn delta_remote_object_error(
+    location: &ObjectPath,
+    error: RemoteAccessError,
+) -> object_store::Error {
+    if error.code() == RemoteAccessErrorCode::ObjectNotFound {
+        object_store::Error::NotFound {
+            path: location.to_string(),
+            source: Box::new(std::io::Error::other(
+                "contained Delta object was not found",
+            )),
+        }
+    } else {
+        delta_object_store_error(format!("contained Delta read failed ({:?})", error.code()))
+    }
+}
+
+impl HudiRemoteObjectStore {
+    fn relative_path(&self, location: &ObjectPath) -> object_store::Result<String> {
+        let suffix = location.prefix_match(&self.root).ok_or_else(|| {
+            hudi_object_store_error("Hudi object path escaped its contained root")
+        })?;
+        let relative = suffix
+            .map(|part| part.as_ref().to_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        validate_paimon_relative_path(&relative)
+            .map_err(|_| hudi_object_store_error("Hudi object path is invalid"))?;
+        Ok(relative)
+    }
+
+    async fn resolve(
+        &self,
+        relative_path: &str,
+    ) -> Result<(BoundS3Object, RemoteReadOperation), RemoteAccessError> {
+        let mode = self
+            .mode
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .clone();
+        match mode {
+            HudiRemoteStoreMode::Capture(capture) => {
+                let operation = capture.operation.clone();
+                let object = capture
+                    .resolve_object(&operation, relative_path, None)
+                    .await?;
+                Ok((object, operation))
+            }
+            HudiRemoteStoreMode::Frozen { records, operation } => {
+                let record = records
+                    .iter()
+                    .find(|record| record.relative_path == relative_path)
+                    .ok_or_else(|| {
+                        RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey)
+                    })?;
+                match &record.observation {
+                    HudiFrozenObservation::Present { path, revision } => Ok((
+                        BoundS3Object {
+                            owner: Arc::clone(&operation.scope),
+                            path: path.clone(),
+                            revision: revision.clone(),
+                        },
+                        operation,
+                    )),
+                    HudiFrozenObservation::Missing => Err(RemoteAccessError::new(
+                        RemoteAccessErrorCode::ObjectNotFound,
+                    )),
+                }
+            }
+        }
+    }
+
+    fn deny<T>(&self, operation: &str) -> object_store::Result<T> {
+        Err(object_store::Error::NotImplemented {
+            operation: operation.to_owned(),
+            implementer: "Prisena contained remote Hudi adapter".to_owned(),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl object_store::ObjectStore for HudiRemoteObjectStore {
+    async fn put_opts(
+        &self,
+        _location: &ObjectPath,
+        _payload: object_store::PutPayload,
+        _options: object_store::PutOptions,
+    ) -> object_store::Result<object_store::PutResult> {
+        self.deny("put_opts")
+    }
+
+    async fn put_multipart_opts(
+        &self,
+        _location: &ObjectPath,
+        _options: object_store::PutMultipartOptions,
+    ) -> object_store::Result<Box<dyn object_store::MultipartUpload>> {
+        self.deny("put_multipart_opts")
+    }
+
+    async fn get_opts(
+        &self,
+        location: &ObjectPath,
+        options: object_store::GetOptions,
+    ) -> object_store::Result<object_store::GetResult> {
+        let relative = self.relative_path(location)?;
+        let (object, operation) = self.resolve(&relative).await.map_err(|error| {
+            hudi_object_store_error(format!("contained Hudi read failed ({:?})", error.code()))
+        })?;
+        let meta = hudi_object_meta(location.clone(), &object);
+        if let Some(version) = &options.version
+            && meta.version.as_ref() != Some(version)
+        {
+            return Err(object_store::Error::Precondition {
+                path: location.to_string(),
+                source: "Hudi object version condition did not match".into(),
+            });
+        }
+        options.check_preconditions(&meta)?;
+        if options.head {
+            return Ok(object_store::GetResult {
+                payload: object_store::GetResultPayload::Stream(Box::pin(
+                    futures_util::stream::empty(),
+                )),
+                meta,
+                range: 0..0,
+                attributes: object_store::Attributes::default(),
+            });
+        }
+        let range = options
+            .range
+            .as_ref()
+            .map(|range| range.as_range(meta.size))
+            .transpose()
+            .map_err(|error| hudi_object_store_error(error.to_string()))?
+            .unwrap_or(0..meta.size);
+        let expected = usize::try_from(range.end.saturating_sub(range.start))
+            .map_err(|_| hudi_object_store_error("Hudi range does not fit this platform"))?;
+        let mut bytes = BytesMut::with_capacity(expected);
+        let mut cursor = range.start;
+        while cursor < range.end {
+            let end = cursor
+                .saturating_add(operation.scope.policy.maximum_range_bytes)
+                .min(range.end);
+            bytes.extend_from_slice(&operation.read_range(&object, cursor..end).await.map_err(
+                |error| {
+                    hudi_object_store_error(format!(
+                        "contained Hudi range failed ({:?})",
+                        error.code()
+                    ))
+                },
+            )?);
+            cursor = end;
+        }
+        if bytes.len() != expected {
+            return Err(hudi_object_store_error(
+                "Hudi range assembly length mismatch",
+            ));
+        }
+        Ok(object_store::GetResult {
+            payload: object_store::GetResultPayload::Stream(Box::pin(futures_util::stream::once(
+                async move { Ok(bytes.freeze()) },
+            ))),
+            meta,
+            range,
+            attributes: object_store::Attributes::default(),
+        })
+    }
+
+    fn delete_stream(
+        &self,
+        _locations: futures_util::stream::BoxStream<'static, object_store::Result<ObjectPath>>,
+    ) -> futures_util::stream::BoxStream<'static, object_store::Result<ObjectPath>> {
+        Box::pin(futures_util::stream::once(async {
+            Err(object_store::Error::NotImplemented {
+                operation: "delete_stream".to_owned(),
+                implementer: "Prisena contained remote Hudi adapter".to_owned(),
+            })
+        }))
+    }
+
+    fn list(
+        &self,
+        prefix: Option<&ObjectPath>,
+    ) -> futures_util::stream::BoxStream<'static, object_store::Result<ObjectMeta>> {
+        let effective = prefix.cloned().unwrap_or_else(|| self.root.clone());
+        if !effective.prefix_matches(&self.root) && !self.root.prefix_matches(&effective) {
+            return Box::pin(futures_util::stream::once(async {
+                Err(hudi_object_store_error("Hudi listing escaped its root"))
+            }));
+        }
+        let values = self
+            .listed
+            .values()
+            .filter(|meta| meta.location.prefix_matches(&effective))
+            .cloned()
+            .map(Ok)
+            .collect::<Vec<_>>();
+        Box::pin(futures_util::stream::iter(values))
+    }
+
+    async fn list_with_delimiter(
+        &self,
+        prefix: Option<&ObjectPath>,
+    ) -> object_store::Result<object_store::ListResult> {
+        let effective = prefix.cloned().unwrap_or_else(|| self.root.clone());
+        let listed = self.list(Some(&effective)).collect::<Vec<_>>().await;
+        let mut objects = Vec::new();
+        let mut prefixes = BTreeSet::new();
+        for meta in listed {
+            let meta = meta?;
+            let Some(mut suffix) = meta.location.prefix_match(&effective) else {
+                return Err(hudi_object_store_error("Hudi delimiter listing escaped"));
+            };
+            let Some(first) = suffix.next() else {
+                continue;
+            };
+            let nested = suffix.next().is_some();
+            drop(suffix);
+            if nested {
+                prefixes.insert(effective.clone().join(first));
+            } else {
+                objects.push(meta);
+            }
+        }
+        Ok(object_store::ListResult {
+            common_prefixes: prefixes.into_iter().collect(),
+            objects,
+        })
+    }
+
+    async fn copy_opts(
+        &self,
+        _from: &ObjectPath,
+        _to: &ObjectPath,
+        _options: object_store::CopyOptions,
+    ) -> object_store::Result<()> {
+        self.deny("copy_opts")
+    }
+}
+
+fn hudi_object_meta(location: ObjectPath, object: &BoundS3Object) -> ObjectMeta {
+    let fingerprint = object.revision.fingerprint();
+    ObjectMeta {
+        location,
+        last_modified: *object.revision.last_modified(),
+        size: object.len(),
+        e_tag: Some(fingerprint.clone()),
+        version: Some(fingerprint),
+    }
+}
+
+fn hudi_object_store_error(message: impl Into<String>) -> object_store::Error {
+    object_store::Error::Generic {
+        store: "prisena-hudi-remote",
+        source: Box::new(std::io::Error::other(message.into())),
     }
 }
 
@@ -3357,6 +4978,11 @@ impl S3ConnectionClient {
 }
 
 impl S3ObjectScope {
+    #[cfg(test)]
+    fn revoke_for_test(&self) -> bool {
+        self.inner.lease.revoke_for_test()
+    }
+
     pub(crate) fn matches_mount_id(&self, mount_id: &str) -> bool {
         self.inner.mount_id == mount_id
     }
@@ -3450,7 +5076,30 @@ impl S3ObjectScope {
         optional_capture_deadline_millis: u64,
         final_validation_reserve_millis: u64,
     ) -> Result<PaimonTableCapture, RemoteAccessError> {
-        if closure_budget.closure_members > self.inner.policy.operations.paimon_open.unique_objects
+        self.begin_table_capture(
+            table_relative_prefix,
+            cancellation,
+            capture_runtime,
+            closure_budget,
+            optional_capture_deadline_millis,
+            final_validation_reserve_millis,
+            RemoteReadPurpose::PaimonOpen,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn begin_table_capture(
+        &self,
+        table_relative_prefix: &str,
+        cancellation: RemoteReadCancellation,
+        capture_runtime: CaptureRuntime,
+        closure_budget: PaimonRemoteClosureBudget,
+        optional_capture_deadline_millis: u64,
+        final_validation_reserve_millis: u64,
+        purpose: RemoteReadPurpose,
+    ) -> Result<PaimonTableCapture, RemoteAccessError> {
+        if closure_budget.closure_members
+            > operation_budget(&self.inner.policy, purpose).unique_objects
         {
             return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy));
         }
@@ -3478,9 +5127,9 @@ impl S3ObjectScope {
         let operation = RemoteReadOperation {
             scope: Arc::clone(&self.inner),
             budget: Arc::new(OperationBudget::new_with_cancellation(
-                RemoteReadPurpose::PaimonOpen,
+                purpose,
                 Arc::clone(&self.inner.runtime),
-                operation_limits(&self.inner.policy, RemoteReadPurpose::PaimonOpen),
+                operation_limits(&self.inner.policy, purpose),
                 Some(cancellation),
                 Some(capture_runtime),
             )),
@@ -3504,6 +5153,291 @@ impl S3ObjectScope {
             }),
             operation,
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn begin_hudi_table_capture(
+        &self,
+        table_relative_prefix: &str,
+        cancellation: RemoteReadCancellation,
+        capture_runtime: CaptureRuntime,
+        closure_budget: PaimonRemoteClosureBudget,
+        optional_capture_deadline_millis: u64,
+        final_validation_reserve_millis: u64,
+        max_entries: usize,
+    ) -> Result<HudiTableCapture, RemoteAccessError> {
+        let inner = self.begin_table_capture(
+            table_relative_prefix,
+            cancellation,
+            capture_runtime,
+            closure_budget,
+            optional_capture_deadline_millis,
+            final_validation_reserve_millis,
+            RemoteReadPurpose::HudiOpen,
+        )?;
+        let listed_paths = self
+            .list_hudi_table_paths(table_relative_prefix, max_entries)
+            .await?;
+        let mut listed = BTreeMap::new();
+        let root = ObjectPath::from("table");
+        for relative_path in &listed_paths {
+            let object = inner
+                .resolve_object(&inner.operation, relative_path, None)
+                .await?;
+            let location = ObjectPath::parse(format!("table/{relative_path}"))
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?;
+            listed.insert(location.clone(), hudi_object_meta(location, &object));
+        }
+        for absence in [
+            ".hoodie/timeline/history/_version_",
+            ".hoodie/metadata/.hoodie/hoodie.properties",
+        ] {
+            if listed_paths
+                .binary_search_by(|path| path.as_str().cmp(absence))
+                .is_ok()
+            {
+                continue;
+            }
+            match inner.resolve_object(&inner.operation, absence, None).await {
+                Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {}
+                Ok(_) => {
+                    return Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let listed_paths: Arc<[String]> = listed_paths.into();
+        let store = Arc::new(HudiRemoteObjectStore {
+            root,
+            listed: Arc::new(listed),
+            mode: Mutex::new(HudiRemoteStoreMode::Capture(inner.clone())),
+        });
+        Ok(HudiTableCapture {
+            inner,
+            store,
+            listed_paths,
+            table_prefix: table_relative_prefix.to_owned(),
+            max_entries,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn begin_delta_table_capture(
+        &self,
+        table_relative_prefix: &str,
+        cancellation: RemoteReadCancellation,
+        capture_runtime: CaptureRuntime,
+        closure_budget: PaimonRemoteClosureBudget,
+        optional_capture_deadline_millis: u64,
+        final_validation_reserve_millis: u64,
+        max_entries: usize,
+    ) -> Result<DeltaTableCapture, RemoteAccessError> {
+        let inner = self.begin_table_capture(
+            table_relative_prefix,
+            cancellation,
+            capture_runtime,
+            closure_budget,
+            optional_capture_deadline_millis,
+            final_validation_reserve_millis,
+            RemoteReadPurpose::DeltaOpen,
+        )?;
+        let listed_paths = self
+            .list_delta_log_paths(table_relative_prefix, max_entries)
+            .await?;
+        let mut listed = BTreeMap::new();
+        let root = ObjectPath::from("table");
+        for relative_path in &listed_paths {
+            let object = inner
+                .resolve_object(&inner.operation, relative_path, None)
+                .await?;
+            let location = ObjectPath::parse(format!("table/{relative_path}"))
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?;
+            listed.insert(location.clone(), hudi_object_meta(location, &object));
+        }
+        let listed_paths: Arc<[String]> = listed_paths.into();
+        let store = Arc::new(DeltaRemoteObjectStore {
+            root,
+            listed: Arc::new(listed),
+            mode: Mutex::new(DeltaRemoteStoreMode::Capture(inner.clone())),
+        });
+        Ok(DeltaTableCapture {
+            inner,
+            store,
+            listed_paths,
+            table_prefix: table_relative_prefix.to_owned(),
+            max_entries,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn begin_iceberg_table_capture(
+        &self,
+        metadata_relative_key: &str,
+        cancellation: RemoteReadCancellation,
+        capture_runtime: CaptureRuntime,
+        closure_budget: PaimonRemoteClosureBudget,
+        optional_capture_deadline_millis: u64,
+        final_validation_reserve_millis: u64,
+    ) -> Result<IcebergTableCapture, RemoteAccessError> {
+        validate_paimon_relative_path(metadata_relative_key)?;
+        let inner = self.begin_table_capture(
+            "",
+            cancellation,
+            capture_runtime,
+            closure_budget,
+            optional_capture_deadline_millis,
+            final_validation_reserve_millis,
+            RemoteReadPurpose::IcebergOpen,
+        )?;
+        let object = inner
+            .resolve_object(&inner.operation, metadata_relative_key, None)
+            .await?;
+        let metadata_location = iceberg_location_for_relative(self, metadata_relative_key)?;
+        let metadata_object = IcebergRemoteObject {
+            location: metadata_location,
+            revision: iceberg_revision_token(&object.revision),
+            size: object.len(),
+        };
+        let metadata_bytes =
+            iceberg_read_bound_range(&inner.operation, &object, 0..object.len()).await?;
+        let store = Arc::new(IcebergRemoteS3Store {
+            scope: self.clone(),
+            mode: Mutex::new(IcebergRemoteStoreMode::Capture(inner.clone())),
+        });
+        Ok(IcebergTableCapture {
+            inner,
+            store,
+            metadata_object,
+            metadata_bytes,
+            authorized_prefix: iceberg_authorized_prefix(self),
+        })
+    }
+
+    async fn list_hudi_table_paths(
+        &self,
+        table_relative_prefix: &str,
+        max_entries: usize,
+    ) -> Result<Vec<String>, RemoteAccessError> {
+        if max_entries == 0 || max_entries > MAX_DIRECTORY_LIST_ITEMS {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy));
+        }
+        let mut pending = vec![table_relative_prefix.to_owned()];
+        let mut files = Vec::new();
+        let mut observed = 0_usize;
+        while let Some(directory) = pending.pop() {
+            let mut page = self
+                .list_directory(&directory, MAX_WORKSPACE_LIST_PAGE_SIZE)
+                .await?;
+            loop {
+                for entry in page.entries {
+                    observed = observed.checked_add(1).ok_or_else(|| {
+                        RemoteAccessError::new(RemoteAccessErrorCode::LogicalRequestLimit)
+                    })?;
+                    if observed > max_entries {
+                        return Err(RemoteAccessError::new(
+                            RemoteAccessErrorCode::UniqueObjectLimit,
+                        ));
+                    }
+                    match entry.kind {
+                        RemoteDirectoryEntryKind::Directory
+                        | RemoteDirectoryEntryKind::PaimonTableCandidate => {
+                            pending.push(entry.relative_path)
+                        }
+                        RemoteDirectoryEntryKind::File
+                        | RemoteDirectoryEntryKind::ParquetCandidate => {
+                            let relative = entry
+                                .relative_path
+                                .strip_prefix(table_relative_prefix)
+                                .and_then(|path| path.strip_prefix('/'))
+                                .unwrap_or(&entry.relative_path)
+                                .to_owned();
+                            validate_paimon_relative_path(&relative)?;
+                            files.push(relative);
+                        }
+                    }
+                }
+                let Some(continuation) = page.continuation else {
+                    break;
+                };
+                page = continuation.next_page().await?;
+            }
+        }
+        files.sort();
+        files.dedup();
+        if files
+            .binary_search_by(|path| path.as_str().cmp(".hoodie/hoodie.properties"))
+            .is_err()
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::ObjectNotFound,
+            ));
+        }
+        Ok(files)
+    }
+
+    async fn list_delta_log_paths(
+        &self,
+        table_relative_prefix: &str,
+        max_entries: usize,
+    ) -> Result<Vec<String>, RemoteAccessError> {
+        if max_entries == 0 || max_entries > MAX_DIRECTORY_LIST_ITEMS {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy));
+        }
+        let log_prefix = if table_relative_prefix.is_empty() {
+            "_delta_log".to_owned()
+        } else {
+            contained_directory_prefix("", table_relative_prefix)?;
+            format!("{table_relative_prefix}/_delta_log")
+        };
+        let mut pending = vec![log_prefix];
+        let mut files = Vec::new();
+        let mut observed = 0_usize;
+        while let Some(directory) = pending.pop() {
+            let mut page = self
+                .list_directory(&directory, MAX_WORKSPACE_LIST_PAGE_SIZE)
+                .await?;
+            loop {
+                for entry in page.entries {
+                    observed = observed.checked_add(1).ok_or_else(|| {
+                        RemoteAccessError::new(RemoteAccessErrorCode::LogicalRequestLimit)
+                    })?;
+                    if observed > max_entries {
+                        return Err(RemoteAccessError::new(
+                            RemoteAccessErrorCode::UniqueObjectLimit,
+                        ));
+                    }
+                    match entry.kind {
+                        RemoteDirectoryEntryKind::Directory
+                        | RemoteDirectoryEntryKind::PaimonTableCandidate => {
+                            pending.push(entry.relative_path)
+                        }
+                        RemoteDirectoryEntryKind::File
+                        | RemoteDirectoryEntryKind::ParquetCandidate => {
+                            let relative = entry
+                                .relative_path
+                                .strip_prefix(table_relative_prefix)
+                                .and_then(|path| path.strip_prefix('/'))
+                                .unwrap_or(&entry.relative_path)
+                                .to_owned();
+                            validate_paimon_relative_path(&relative)?;
+                            files.push(relative);
+                        }
+                    }
+                }
+                let Some(continuation) = page.continuation else {
+                    break;
+                };
+                page = continuation.next_page().await?;
+            }
+        }
+        files.sort();
+        files.dedup();
+        if !files.iter().any(|path| is_delta_json_commit(path)) {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::ObjectNotFound,
+            ));
+        }
+        Ok(files)
     }
 
     fn begin_read_inner(
@@ -3597,9 +5531,100 @@ impl S3ObjectScope {
         }
     }
 
+    pub(crate) async fn is_hudi_table(
+        &self,
+        relative_prefix: &str,
+    ) -> Result<bool, RemoteAccessError> {
+        let properties = if relative_prefix.is_empty() {
+            ".hoodie/hoodie.properties".to_owned()
+        } else {
+            contained_directory_prefix("", relative_prefix)?;
+            format!("{relative_prefix}/.hoodie/hoodie.properties")
+        };
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        let object = match operation.observe(&properties).await {
+            Ok(object) if !object.is_empty() && object.len() <= 8 * 1024 * 1024 => object,
+            Ok(_) => return Ok(false),
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        let bytes = operation.read_range(&object, 0..object.len()).await?;
+        operation.validate_current_revision(&object).await?;
+        let text = match std::str::from_utf8(&bytes) {
+            Ok(text) => text,
+            Err(_) => return Ok(false),
+        };
+        let values = text
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .collect::<BTreeMap<_, _>>();
+        Ok(values.contains_key("hoodie.table.name")
+            && values.contains_key("hoodie.table.type")
+            && (values.contains_key("hoodie.table.version")
+                || values.contains_key("hoodie.table.initial.version")))
+    }
+
+    pub(crate) async fn is_delta_table(
+        &self,
+        relative_prefix: &str,
+    ) -> Result<bool, RemoteAccessError> {
+        let version_zero = if relative_prefix.is_empty() {
+            "_delta_log/00000000000000000000.json".to_owned()
+        } else {
+            contained_directory_prefix("", relative_prefix)?;
+            format!("{relative_prefix}/_delta_log/00000000000000000000.json")
+        };
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        match operation.observe(&version_zero).await {
+            Ok(object) => Ok(!object.is_empty()
+                && object.len()
+                    <= prisena_delta::DeltaOpenLimits::default().raw_artifact_bytes_each),
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Performs the bounded discovery-only signature check for one listed
     /// object. The exact Open still binds and validates its own immutable
     /// revision; this result only controls whether Explorer offers activation.
+    pub(crate) async fn is_iceberg_metadata_file(
+        &self,
+        relative_key: &str,
+    ) -> Result<bool, RemoteAccessError> {
+        if !relative_key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("json"))
+        {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        let object = match operation.observe(relative_key).await {
+            Ok(object) => object,
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        let limit = prisena_iceberg::IcebergOpenLimits::default().metadata_bytes;
+        if object.is_empty() || object.len() > limit {
+            return Ok(false);
+        }
+        let bytes = iceberg_read_bound_range(&operation, &object, 0..object.len()).await?;
+        operation.validate_current_revision(&object).await?;
+        let metadata = IcebergRemoteObject {
+            location: iceberg_location_for_relative(self, relative_key)?,
+            revision: iceberg_revision_token(&object.revision),
+            size: object.len(),
+        };
+        Ok(prisena_iceberg::is_remote_iceberg_metadata_candidate(
+            &iceberg_authorized_prefix(self),
+            &metadata,
+            &bytes,
+        ))
+    }
+
     pub(crate) async fn is_parquet_file(
         &self,
         relative_key: &str,
@@ -8068,6 +10093,9 @@ fn operation_budget(
         RemoteReadPurpose::ParquetOpen => &policy.operations.parquet_open,
         RemoteReadPurpose::FileOpen => &policy.operations.parquet_open,
         RemoteReadPurpose::PaimonOpen => &policy.operations.paimon_open,
+        RemoteReadPurpose::IcebergOpen => &policy.operations.iceberg_open,
+        RemoteReadPurpose::DeltaOpen => &policy.operations.delta_open,
+        RemoteReadPurpose::HudiOpen => &policy.operations.hudi_open,
         RemoteReadPurpose::LiveRead => &policy.operations.live_read,
         RemoteReadPurpose::Query => &policy.operations.query,
     }
@@ -8428,7 +10456,7 @@ fn parse_bucket_response(body: &[u8]) -> Result<ParsedBucketResponse, BucketDisc
                 }
             }
             Ok(Event::Text(text)) => {
-                if text.as_ref().len() > MAX_BUCKET_DISCOVERY_XML_TEXT_NODE_BYTES {
+                if text.len() > MAX_BUCKET_DISCOVERY_XML_TEXT_NODE_BYTES {
                     return Err(BucketDiscoveryError::new(
                         BucketDiscoveryErrorCode::InvalidResponse,
                     ));
@@ -8460,7 +10488,7 @@ fn parse_bucket_response(body: &[u8]) -> Result<ParsedBucketResponse, BucketDisc
                 }
             }
             Ok(Event::CData(text)) => {
-                if text.as_ref().len() > MAX_BUCKET_DISCOVERY_XML_TEXT_NODE_BYTES {
+                if text.len() > MAX_BUCKET_DISCOVERY_XML_TEXT_NODE_BYTES {
                     return Err(BucketDiscoveryError::new(
                         BucketDiscoveryErrorCode::InvalidResponse,
                     ));
@@ -9544,9 +11572,11 @@ fn map_capture_failure(error: CaptureFailure) -> RemoteAccessError {
         | CaptureFailure::WorkerFailed { .. }
         | CaptureFailure::NotDrained { .. }
         | CaptureFailure::RetainedAuditMismatch { .. }
-        | CaptureFailure::PaimonRetainedAuditMismatch { .. } => {
-            RemoteAccessErrorCode::ProtocolViolation
-        }
+        | CaptureFailure::PaimonRetainedAuditMismatch { .. }
+        | CaptureFailure::IcebergRetainedAuditMismatch { .. }
+        | CaptureFailure::DeltaRetainedAuditMismatch { .. }
+        | CaptureFailure::HudiRetainedAuditMismatch { .. }
+        | CaptureFailure::TableFormatKindMismatch => RemoteAccessErrorCode::ProtocolViolation,
     })
 }
 
@@ -9828,6 +11858,48 @@ mod tests {
                 list_pages: Some(64),
                 list_items: Some(32_768),
             }
+        );
+        assert_eq!(
+            operation_limits(&policy, RemoteReadPurpose::IcebergOpen),
+            operation_limits(&policy, RemoteReadPurpose::PaimonOpen),
+            "Iceberg owns an explicit policy field even while the accepted defaults match Paimon"
+        );
+        let mut independently_tuned = policy.clone();
+        independently_tuned.operations.iceberg_open.logical_requests = 19_999;
+        independently_tuned
+            .validate()
+            .expect("valid Iceberg override");
+        assert_eq!(
+            operation_limits(&independently_tuned, RemoteReadPurpose::IcebergOpen).logical_requests,
+            19_999
+        );
+        assert_eq!(
+            operation_limits(&independently_tuned, RemoteReadPurpose::PaimonOpen).logical_requests,
+            20_000
+        );
+        assert_eq!(
+            operation_limits(&policy, RemoteReadPurpose::HudiOpen),
+            operation_limits(&policy, RemoteReadPurpose::PaimonOpen),
+            "Hudi owns an explicit policy field even while the accepted defaults match Paimon"
+        );
+        assert_eq!(
+            operation_limits(&policy, RemoteReadPurpose::DeltaOpen),
+            operation_limits(&policy, RemoteReadPurpose::PaimonOpen),
+            "Delta owns an explicit policy field even while the accepted defaults match Paimon"
+        );
+        assert_eq!(
+            serde_json::to_value(RemoteReadSummaryOperation::from(
+                RemoteReadPurpose::IcebergOpen
+            ))
+            .unwrap(),
+            "icebergOpen"
+        );
+        assert_eq!(
+            serde_json::to_value(RemoteReadSummaryOperation::from(
+                RemoteReadPurpose::DeltaOpen
+            ))
+            .unwrap(),
+            "deltaOpen"
         );
     }
 
@@ -11362,6 +13434,87 @@ mod tests {
             .await
             .expect("acquire retry lease");
         (directory, lease)
+    }
+
+    async fn test_access_leases(
+        endpoint: &str,
+        count: usize,
+    ) -> (tempfile::TempDir, Vec<AccessLease>) {
+        let (directory, mut authority, connection_id, connection_revision) =
+            test_authority(endpoint).await;
+        let mounted = authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: connection_id.clone(),
+                display_name: "Hudi root".to_owned(),
+                bucket: "warehouse".to_owned(),
+                prefix: "tables".to_owned(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .unwrap();
+        let ConnectionMutationOutcome::Applied(mounted) = mounted else {
+            panic!("Mount mutation completes")
+        };
+        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
+            panic!("Mount identity")
+        };
+        let mut leases = Vec::new();
+        for _ in 0..count {
+            leases.push(
+                authority
+                    .acquire(AccessIntent {
+                        connection_id: connection_id.clone(),
+                        connection_revision: connection_revision.clone(),
+                        target: RegistryDerivedTarget::MountedRoot {
+                            mount_id: mount_id.clone(),
+                        },
+                    })
+                    .await
+                    .unwrap(),
+            );
+        }
+        (directory, leases)
+    }
+
+    async fn test_access_leases_with_prefix(
+        endpoint: &str,
+        prefix: &str,
+        count: usize,
+    ) -> (tempfile::TempDir, Vec<AccessLease>) {
+        let (directory, mut authority, connection_id, connection_revision) =
+            test_authority(endpoint).await;
+        let mounted = authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: connection_id.clone(),
+                display_name: "Exact table root".to_owned(),
+                bucket: "warehouse".to_owned(),
+                prefix: prefix.to_owned(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .unwrap();
+        let ConnectionMutationOutcome::Applied(mounted) = mounted else {
+            panic!("Mount mutation completes")
+        };
+        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
+            panic!("Mount identity")
+        };
+        let mut leases = Vec::new();
+        for _ in 0..count {
+            leases.push(
+                authority
+                    .acquire(AccessIntent {
+                        connection_id: connection_id.clone(),
+                        connection_revision: connection_revision.clone(),
+                        target: RegistryDerivedTarget::MountedRoot {
+                            mount_id: mount_id.clone(),
+                        },
+                    })
+                    .await
+                    .unwrap(),
+            );
+        }
+        (directory, leases)
     }
 
     async fn test_access_lease_for_connection(
@@ -14529,6 +16682,906 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
+    struct HudiFixtureHttpService {
+        objects: Arc<Mutex<BTreeMap<String, Bytes>>>,
+        generation: Arc<AtomicU8>,
+        replaced_paths: Arc<Mutex<BTreeSet<String>>>,
+        denied_paths: Arc<Mutex<BTreeSet<String>>>,
+        drift_on_second_head_path: Arc<Mutex<Option<String>>>,
+        drift_first_head_seen: Arc<AtomicBool>,
+        drift_on_second_head_fired: Arc<AtomicBool>,
+        stopped: Arc<AtomicBool>,
+    }
+
+    impl fmt::Debug for HudiFixtureHttpService {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("HudiFixtureHttpService([fixture objects])")
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl object_store::client::HttpService for HudiFixtureHttpService {
+        async fn call(
+            &self,
+            request: HttpRequest,
+        ) -> Result<object_store::client::HttpResponse, object_store::client::HttpError> {
+            if self.stopped.load(Ordering::Acquire) {
+                return Ok(http::Response::builder()
+                    .status(StatusCode::SERVICE_UNAVAILABLE)
+                    .header(http::header::CONTENT_LENGTH, "0")
+                    .body(Bytes::new().into())
+                    .unwrap());
+            }
+            if request.method() == Method::GET
+                && request
+                    .uri()
+                    .query()
+                    .is_some_and(|query| query.contains("list-type=2"))
+            {
+                let prefix = request
+                    .uri()
+                    .query()
+                    .and_then(|query| {
+                        url::form_urlencoded::parse(query.as_bytes())
+                            .find(|(key, _)| key == "prefix")
+                            .map(|(_, value)| value.into_owned())
+                    })
+                    .unwrap_or_default();
+                let absolute_prefix = format!("/warehouse/{prefix}");
+                let objects = self.objects.lock().unwrap();
+                let mut files = BTreeSet::new();
+                let mut directories = BTreeSet::new();
+                for (path, bytes) in objects.iter() {
+                    let Some(relative) = path.strip_prefix(&absolute_prefix) else {
+                        continue;
+                    };
+                    let relative = relative.trim_start_matches('/');
+                    if relative.is_empty() {
+                        continue;
+                    }
+                    if let Some((first, _)) = relative.split_once('/') {
+                        directories.insert(format!("{prefix}{first}/"));
+                    } else {
+                        files.insert((format!("{prefix}{relative}"), bytes.len()));
+                    }
+                }
+                let common = directories
+                    .into_iter()
+                    .map(|path| format!("<CommonPrefixes><Prefix>{path}</Prefix></CommonPrefixes>"))
+                    .collect::<String>();
+                let contents = files
+                    .into_iter()
+                    .map(|(path, size)| {
+                        format!("<Contents><Key>{path}</Key><LastModified>2015-10-21T07:28:00Z</LastModified><ETag>&quot;hudi-list&quot;</ETag><Size>{size}</Size></Contents>")
+                    })
+                    .collect::<String>();
+                let body = format!(
+                    "<ListBucketResult>{common}{contents}<IsTruncated>false</IsTruncated></ListBucketResult>"
+                );
+                return Ok(http::Response::builder()
+                    .status(StatusCode::OK)
+                    .header(http::header::CONTENT_TYPE, "application/xml")
+                    .header(http::header::CONTENT_LENGTH, body.len().to_string())
+                    .body(body.into())
+                    .unwrap());
+            }
+            let path = request.uri().path();
+            if self.denied_paths.lock().unwrap().contains(path) {
+                return Ok(http::Response::builder()
+                    .status(StatusCode::FORBIDDEN)
+                    .header(http::header::CONTENT_LENGTH, "0")
+                    .body(Bytes::new().into())
+                    .unwrap());
+            }
+            let drift_path = self.drift_on_second_head_path.lock().unwrap().clone();
+            if request.method() == Method::HEAD
+                && drift_path.as_deref() == Some(path)
+                && self.drift_first_head_seen.swap(true, Ordering::AcqRel)
+            {
+                self.replaced_paths.lock().unwrap().insert(path.to_owned());
+                self.drift_on_second_head_fired
+                    .store(true, Ordering::Release);
+            }
+            let objects = self.objects.lock().unwrap();
+            let Some(bytes) = objects.get(path) else {
+                return Ok(http::Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .header(http::header::CONTENT_LENGTH, "0")
+                    .body(Bytes::new().into())
+                    .unwrap());
+            };
+            let generation = self.generation.load(Ordering::Acquire)
+                + u8::from(self.replaced_paths.lock().unwrap().contains(path));
+            let etag = format!("\"hudi-etag-{generation}-{path}\"");
+            let version = format!("hudi-version-{generation}-{path}");
+            let common = |builder: http::response::Builder| {
+                builder
+                    .header(http::header::LAST_MODIFIED, "Wed, 21 Oct 2015 07:28:00 GMT")
+                    .header(http::header::ETAG, &etag)
+                    .header("x-amz-version-id", &version)
+            };
+            if request.method() == Method::HEAD {
+                return Ok(common(http::Response::builder().status(StatusCode::OK))
+                    .header(http::header::CONTENT_LENGTH, bytes.len().to_string())
+                    .body(Bytes::new().into())
+                    .unwrap());
+            }
+            let range = request
+                .headers()
+                .get(http::header::RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("bytes="))
+                .and_then(|value| value.split_once('-'))
+                .and_then(|(start, end)| {
+                    Some((start.parse::<usize>().ok()?, end.parse::<usize>().ok()?))
+                })
+                .expect("Hudi fixture read is ranged");
+            let selected = bytes.slice(range.0..=range.1);
+            Ok(
+                common(http::Response::builder().status(StatusCode::PARTIAL_CONTENT))
+                    .header(http::header::CONTENT_LENGTH, selected.len().to_string())
+                    .header(
+                        http::header::CONTENT_RANGE,
+                        format!("bytes {}-{}/{}", range.0, range.1, bytes.len()),
+                    )
+                    .body(selected.into())
+                    .unwrap(),
+            )
+        }
+    }
+
+    impl HudiFixtureHttpService {
+        fn from_fixture(name: &str) -> Self {
+            use std::io::Read;
+
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../test-data/hudi")
+                .join(format!("{name}.zip.fixture"));
+            let bytes = std::fs::read(path).unwrap();
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let prefix = format!("{name}/");
+            let mut objects = BTreeMap::new();
+            for index in 0..archive.len() {
+                let mut entry = archive.by_index(index).unwrap();
+                if entry.is_dir() || !entry.name().starts_with(&prefix) {
+                    continue;
+                }
+                let relative = entry.name()[prefix.len()..].to_owned();
+                if relative.is_empty() {
+                    continue;
+                }
+                let mut payload = Vec::new();
+                entry.read_to_end(&mut payload).unwrap();
+                objects.insert(
+                    format!("/warehouse/tables/remote-table/{relative}"),
+                    Bytes::from(payload),
+                );
+            }
+            Self {
+                objects: Arc::new(Mutex::new(objects)),
+                generation: Arc::new(AtomicU8::new(0)),
+                replaced_paths: Arc::new(Mutex::new(BTreeSet::new())),
+                denied_paths: Arc::new(Mutex::new(BTreeSet::new())),
+                drift_on_second_head_path: Arc::new(Mutex::new(None)),
+                drift_first_head_seen: Arc::new(AtomicBool::new(false)),
+                drift_on_second_head_fired: Arc::new(AtomicBool::new(false)),
+                stopped: Arc::new(AtomicBool::new(false)),
+            }
+        }
+
+        fn from_delta_fixture(name: &str) -> Self {
+            fn visit(
+                root: &std::path::Path,
+                directory: &std::path::Path,
+                objects: &mut BTreeMap<String, Bytes>,
+            ) {
+                for entry in std::fs::read_dir(directory).unwrap() {
+                    let entry = entry.unwrap();
+                    if entry.file_type().unwrap().is_dir() {
+                        visit(root, &entry.path(), objects);
+                    } else {
+                        let relative = entry
+                            .path()
+                            .strip_prefix(root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        objects.insert(
+                            format!("/warehouse/tables/remote-table/{relative}"),
+                            Bytes::from(std::fs::read(entry.path()).unwrap()),
+                        );
+                    }
+                }
+            }
+
+            let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../test-data/delta")
+                .join(name);
+            let mut objects = BTreeMap::new();
+            visit(&root, &root, &mut objects);
+            Self {
+                objects: Arc::new(Mutex::new(objects)),
+                generation: Arc::new(AtomicU8::new(0)),
+                replaced_paths: Arc::new(Mutex::new(BTreeSet::new())),
+                denied_paths: Arc::new(Mutex::new(BTreeSet::new())),
+                drift_on_second_head_path: Arc::new(Mutex::new(None)),
+                drift_first_head_seen: Arc::new(AtomicBool::new(false)),
+                drift_on_second_head_fired: Arc::new(AtomicBool::new(false)),
+                stopped: Arc::new(AtomicBool::new(false)),
+            }
+        }
+
+        fn client(&self) -> HttpClient {
+            HttpClient::new(self.clone())
+        }
+
+        fn replace_matching(&self, needle: &str) {
+            let path = self
+                .objects
+                .lock()
+                .unwrap()
+                .keys()
+                .find(|path| path.contains(needle))
+                .cloned()
+                .unwrap();
+            self.replaced_paths.lock().unwrap().insert(path);
+        }
+
+        fn clear_replacements(&self) {
+            self.replaced_paths.lock().unwrap().clear();
+            *self.drift_on_second_head_path.lock().unwrap() = None;
+            self.drift_first_head_seen.store(false, Ordering::Release);
+        }
+
+        fn deny_matching(&self, needle: &str) {
+            let path = self
+                .objects
+                .lock()
+                .unwrap()
+                .keys()
+                .find(|path| path.contains(needle))
+                .cloned()
+                .unwrap();
+            self.denied_paths.lock().unwrap().insert(path);
+        }
+
+        fn drift_on_second_head_matching(&self, needle: &str) {
+            let path = self
+                .objects
+                .lock()
+                .unwrap()
+                .keys()
+                .find(|path| path.contains(needle))
+                .cloned()
+                .unwrap();
+            *self.drift_on_second_head_path.lock().unwrap() = Some(path);
+            self.drift_first_head_seen.store(false, Ordering::Release);
+            self.drift_on_second_head_fired
+                .store(false, Ordering::Release);
+        }
+
+        fn remove_matching(&self, needle: &str) {
+            let path = self
+                .objects
+                .lock()
+                .unwrap()
+                .keys()
+                .find(|path| path.contains(needle))
+                .cloned()
+                .unwrap();
+            self.objects.lock().unwrap().remove(&path);
+        }
+
+        fn add_late(&self) {
+            self.objects.lock().unwrap().insert(
+                "/warehouse/tables/remote-table/late.parquet".to_owned(),
+                Bytes::from_static(b"late"),
+            );
+        }
+
+        fn add_delta_commit(&self, version: u64) {
+            self.objects.lock().unwrap().insert(
+                format!("/warehouse/tables/remote-table/_delta_log/{version:020}.json"),
+                Bytes::from_static(b"{\"commitInfo\":{\"timestamp\":1}}\n"),
+            );
+        }
+
+        fn add_delta_sidecar(&self) {
+            self.objects.lock().unwrap().insert(
+                "/warehouse/tables/remote-table/_delta_log/_sidecars/retained.bin".to_owned(),
+                Bytes::from_static(b"bounded-sidecar-evidence"),
+            );
+        }
+
+        fn add_delta_cdf(&self) {
+            let mut objects = self.objects.lock().unwrap();
+            let data = objects
+                .iter()
+                .find(|(path, _)| path.ends_with(".snappy.parquet"))
+                .map(|(_, bytes)| bytes.clone())
+                .expect("Delta fixture data Parquet");
+            let size = data.len();
+            objects.insert(
+                "/warehouse/tables/remote-table/cdf/change.parquet".to_owned(),
+                data,
+            );
+            objects.insert(
+                "/warehouse/tables/remote-table/_delta_log/00000000000000000002.json"
+                    .to_owned(),
+                Bytes::from(format!(
+                    "{{\"cdc\":{{\"path\":\"cdf/change.parquet\",\"partitionValues\":{{}},\"size\":{size},\"dataChange\":false}}}}\n"
+                )),
+            );
+        }
+
+        fn make_delta_dv_external(&self) {
+            let mut objects = self.objects.lock().unwrap();
+            let (_, bytes) = objects
+                .iter_mut()
+                .find(|(path, _)| path.ends_with("00000000000000000001.json"))
+                .expect("Delta Version 1 JSON");
+            let mut output = String::new();
+            for line in std::str::from_utf8(bytes).unwrap().lines() {
+                let mut action: serde_json::Value = serde_json::from_str(line).unwrap();
+                if let Some(vector) = action
+                    .pointer_mut("/add/deletionVector")
+                    .and_then(serde_json::Value::as_object_mut)
+                {
+                    vector.insert("storageType".to_owned(), serde_json::json!("p"));
+                    vector.insert(
+                        "pathOrInlineDv".to_owned(),
+                        serde_json::json!("memory:///outside/foreign.bin"),
+                    );
+                    vector.insert("offset".to_owned(), serde_json::Value::Null);
+                }
+                output.push_str(&serde_json::to_string(&action).unwrap());
+                output.push('\n');
+            }
+            *bytes = Bytes::from(output);
+        }
+    }
+
+    fn parquet_fixture_bytes(
+        schema: Arc<arrow_schema::Schema>,
+        columns: Vec<Arc<dyn arrow_array::Array>>,
+    ) -> Bytes {
+        let batch = arrow_array::RecordBatch::try_new(Arc::clone(&schema), columns).unwrap();
+        let mut writer = parquet::arrow::ArrowWriter::try_new(Vec::new(), schema, None).unwrap();
+        writer.write(&batch).unwrap();
+        Bytes::from(writer.into_inner().unwrap())
+    }
+
+    async fn iceberg_fixture_service() -> HudiFixtureHttpService {
+        use iceberg::io::FileIO;
+        use iceberg::spec::{
+            DataContentType, DataFileBuilder, DataFileFormat, ManifestListWriter,
+            ManifestWriterBuilder, NestedField, PartitionSpec, PrimitiveType, Schema, Struct, Type,
+        };
+
+        const SNAPSHOT: i64 = 41;
+        let staging = tempfile::TempDir::new().unwrap();
+        let schema = Arc::new(
+            Schema::builder()
+                .with_schema_id(7)
+                .with_identifier_field_ids([1])
+                .with_fields([Arc::new(NestedField::required(
+                    1,
+                    "id",
+                    Type::Primitive(PrimitiveType::Long),
+                ))])
+                .build()
+                .unwrap(),
+        );
+        let partition = PartitionSpec::unpartition_spec();
+        let data_location = "s3://warehouse/tables/remote-table/data/rows.parquet";
+        let equality_location = "s3://warehouse/tables/remote-table/data/equality-deletes.parquet";
+        let position_location = "s3://warehouse/tables/remote-table/data/position-deletes.parquet";
+        let expired_location = "s3://warehouse/tables/remote-table/data/expired.parquet";
+        let data_arrow_schema = Arc::new(arrow_schema::Schema::new([Arc::new(
+            arrow_schema::Field::new("id", arrow_schema::DataType::Int64, false).with_metadata(
+                HashMap::from([(
+                    parquet::arrow::PARQUET_FIELD_ID_META_KEY.to_owned(),
+                    "1".to_owned(),
+                )]),
+            ),
+        )]));
+        let data_bytes = parquet_fixture_bytes(
+            Arc::clone(&data_arrow_schema),
+            vec![Arc::new(arrow_array::Int64Array::from(vec![1_i64, 2, 3]))],
+        );
+        let equality_bytes = parquet_fixture_bytes(
+            data_arrow_schema,
+            vec![Arc::new(arrow_array::Int64Array::from(vec![2_i64]))],
+        );
+        let position_schema = Arc::new(arrow_schema::Schema::new([
+            Arc::new(
+                arrow_schema::Field::new("file_path", arrow_schema::DataType::Utf8, false)
+                    .with_metadata(HashMap::from([(
+                        parquet::arrow::PARQUET_FIELD_ID_META_KEY.to_owned(),
+                        "2147483546".to_owned(),
+                    )])),
+            ),
+            Arc::new(
+                arrow_schema::Field::new("pos", arrow_schema::DataType::Int64, false)
+                    .with_metadata(HashMap::from([(
+                        parquet::arrow::PARQUET_FIELD_ID_META_KEY.to_owned(),
+                        "2147483545".to_owned(),
+                    )])),
+            ),
+        ]));
+        let position_bytes = parquet_fixture_bytes(
+            position_schema,
+            vec![
+                Arc::new(arrow_array::StringArray::from(vec![data_location])),
+                Arc::new(arrow_array::Int64Array::from(vec![0_i64])),
+            ],
+        );
+        let io = FileIO::new_with_fs();
+        let data_manifest_path = staging.path().join("data-manifest.avro");
+        let mut data_writer = ManifestWriterBuilder::new(
+            io.new_output(data_manifest_path.to_string_lossy()).unwrap(),
+            Some(SNAPSHOT),
+            Arc::clone(&schema),
+            partition.clone(),
+        )
+        .build_v2_data();
+        data_writer
+            .add_file(
+                DataFileBuilder::default()
+                    .content(DataContentType::Data)
+                    .file_path(data_location.to_owned())
+                    .file_format(DataFileFormat::Parquet)
+                    .partition(Struct::empty())
+                    .record_count(3)
+                    .file_size_in_bytes(data_bytes.len() as u64)
+                    .partition_spec_id(0)
+                    .build()
+                    .unwrap(),
+                4,
+            )
+            .unwrap();
+        data_writer
+            .add_delete_file(
+                DataFileBuilder::default()
+                    .content(DataContentType::Data)
+                    .file_path(expired_location.to_owned())
+                    .file_format(DataFileFormat::Parquet)
+                    .partition(Struct::empty())
+                    .record_count(1)
+                    .file_size_in_bytes(17)
+                    .partition_spec_id(0)
+                    .build()
+                    .unwrap(),
+                2,
+                Some(2),
+            )
+            .unwrap();
+        let mut data_manifest = data_writer.write_manifest_file().await.unwrap();
+        let data_manifest_bytes = Bytes::from(std::fs::read(&data_manifest_path).unwrap());
+        data_manifest.manifest_path =
+            "s3://warehouse/tables/remote-table/metadata/data-manifest.avro".to_owned();
+
+        let delete_manifest_path = staging.path().join("delete-manifest.avro");
+        let mut delete_writer = ManifestWriterBuilder::new(
+            io.new_output(delete_manifest_path.to_string_lossy())
+                .unwrap(),
+            Some(SNAPSHOT),
+            schema,
+            partition,
+        )
+        .build_v2_deletes();
+        delete_writer
+            .add_file(
+                DataFileBuilder::default()
+                    .content(DataContentType::EqualityDeletes)
+                    .file_path(equality_location.to_owned())
+                    .file_format(DataFileFormat::Parquet)
+                    .partition(Struct::empty())
+                    .record_count(1)
+                    .file_size_in_bytes(equality_bytes.len() as u64)
+                    .equality_ids(Some(vec![1]))
+                    .partition_spec_id(0)
+                    .build()
+                    .unwrap(),
+                5,
+            )
+            .unwrap();
+        delete_writer
+            .add_file(
+                DataFileBuilder::default()
+                    .content(DataContentType::PositionDeletes)
+                    .file_path(position_location.to_owned())
+                    .file_format(DataFileFormat::Parquet)
+                    .partition(Struct::empty())
+                    .record_count(1)
+                    .file_size_in_bytes(position_bytes.len() as u64)
+                    .referenced_data_file(Some(data_location.to_owned()))
+                    .partition_spec_id(0)
+                    .build()
+                    .unwrap(),
+                5,
+            )
+            .unwrap();
+        let mut delete_manifest = delete_writer.write_manifest_file().await.unwrap();
+        let delete_manifest_bytes = Bytes::from(std::fs::read(&delete_manifest_path).unwrap());
+        delete_manifest.manifest_path =
+            "s3://warehouse/tables/remote-table/metadata/delete-manifest.avro".to_owned();
+
+        let list_path = staging.path().join("snapshot.avro");
+        let output = io
+            .new_output(list_path.to_string_lossy())
+            .unwrap()
+            .writer()
+            .await
+            .unwrap();
+        let mut list_writer = ManifestListWriter::v2(output, SNAPSHOT, None, 7);
+        list_writer
+            .add_manifests([data_manifest, delete_manifest].into_iter())
+            .unwrap();
+        list_writer.close().await.unwrap();
+        let list_bytes = Bytes::from(std::fs::read(&list_path).unwrap());
+        let metadata_bytes = Bytes::from(
+            serde_json::to_vec(&serde_json::json!({
+                "format-version": 2,
+                "table-uuid": "2fca6d88-3f5c-4c6e-93f7-57fa7f26ba93",
+                "location": "s3://warehouse/tables/remote-table",
+                "last-sequence-number": 7,
+                "last-updated-ms": 1720000000000_i64,
+                "last-column-id": 1,
+                "schemas": [{"type":"struct","schema-id":7,"fields":[{"id":1,"name":"id","required":true,"type":"long"}],"identifier-field-ids":[1]}],
+                "current-schema-id": 7,
+                "partition-specs": [{"spec-id":0,"fields":[]}],
+                "default-spec-id": 0,
+                "last-partition-id": 999,
+                "properties": {},
+                "current-snapshot-id": SNAPSHOT,
+                "snapshots": [{"snapshot-id":SNAPSHOT,"sequence-number":7,"timestamp-ms":1720000000000_i64,"manifest-list":"s3://warehouse/tables/remote-table/metadata/snapshot.avro","summary":{"operation":"append"},"schema-id":7}],
+                "snapshot-log": [{"timestamp-ms":1720000000000_i64,"snapshot-id":SNAPSHOT}],
+                "metadata-log": [],
+                "sort-orders": [{"order-id":0,"fields":[]}],
+                "default-sort-order-id": 0,
+                "refs": {"main":{"snapshot-id":SNAPSHOT,"type":"branch"}}
+            }))
+            .unwrap(),
+        );
+        let objects = BTreeMap::from([
+            (
+                "/warehouse/tables/remote-table/metadata/00001.metadata.json".to_owned(),
+                metadata_bytes,
+            ),
+            (
+                "/warehouse/tables/remote-table/metadata/snapshot.avro".to_owned(),
+                list_bytes,
+            ),
+            (
+                "/warehouse/tables/remote-table/metadata/data-manifest.avro".to_owned(),
+                data_manifest_bytes,
+            ),
+            (
+                "/warehouse/tables/remote-table/metadata/delete-manifest.avro".to_owned(),
+                delete_manifest_bytes,
+            ),
+            (
+                "/warehouse/tables/remote-table/data/rows.parquet".to_owned(),
+                data_bytes,
+            ),
+            (
+                "/warehouse/tables/remote-table/data/equality-deletes.parquet".to_owned(),
+                equality_bytes,
+            ),
+            (
+                "/warehouse/tables/remote-table/data/position-deletes.parquet".to_owned(),
+                position_bytes,
+            ),
+        ]);
+        HudiFixtureHttpService {
+            objects: Arc::new(Mutex::new(objects)),
+            generation: Arc::new(AtomicU8::new(0)),
+            replaced_paths: Arc::new(Mutex::new(BTreeSet::new())),
+            denied_paths: Arc::new(Mutex::new(BTreeSet::new())),
+            drift_on_second_head_path: Arc::new(Mutex::new(None)),
+            drift_first_head_seen: Arc::new(AtomicBool::new(false)),
+            drift_on_second_head_fired: Arc::new(AtomicBool::new(false)),
+            stopped: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    async fn iceberg_physical_fixture_service(
+        format: iceberg::spec::DataFileFormat,
+        checked_in_path: &str,
+    ) -> HudiFixtureHttpService {
+        use iceberg::io::FileIO;
+        use iceberg::spec::{
+            DataContentType, DataFileBuilder, ManifestListWriter, ManifestWriterBuilder,
+            NestedField, PartitionSpec, PrimitiveType, Schema, Struct, Type,
+        };
+
+        let staging = tempfile::TempDir::new().unwrap();
+        let schema = Arc::new(
+            Schema::builder()
+                .with_schema_id(7)
+                .with_fields([Arc::new(NestedField::required(
+                    1,
+                    "id",
+                    Type::Primitive(PrimitiveType::Long),
+                ))])
+                .build()
+                .unwrap(),
+        );
+        let payload = Bytes::from(
+            std::fs::read(
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../test-data/paimon")
+                    .join(checked_in_path),
+            )
+            .unwrap(),
+        );
+        let extension = match format {
+            iceberg::spec::DataFileFormat::Orc => "orc",
+            iceberg::spec::DataFileFormat::Avro => "avro",
+            iceberg::spec::DataFileFormat::Puffin => "puffin",
+            _ => unreachable!("physical fixture is ORC, Avro, or rejected Puffin"),
+        };
+        let data_location = format!("s3://warehouse/tables/remote-table/data/physical.{extension}");
+        let io = FileIO::new_with_fs();
+        let manifest_path = staging.path().join("data-manifest.avro");
+        let mut writer = ManifestWriterBuilder::new(
+            io.new_output(manifest_path.to_string_lossy()).unwrap(),
+            Some(51),
+            schema,
+            PartitionSpec::unpartition_spec(),
+        )
+        .build_v2_data();
+        writer
+            .add_file(
+                DataFileBuilder::default()
+                    .content(DataContentType::Data)
+                    .file_path(data_location)
+                    .file_format(format)
+                    .partition(Struct::empty())
+                    .record_count(1)
+                    .file_size_in_bytes(payload.len() as u64)
+                    .partition_spec_id(0)
+                    .build()
+                    .unwrap(),
+                1,
+            )
+            .unwrap();
+        let mut manifest = writer.write_manifest_file().await.unwrap();
+        let manifest_bytes = Bytes::from(std::fs::read(&manifest_path).unwrap());
+        manifest.manifest_path =
+            "s3://warehouse/tables/remote-table/metadata/data-manifest.avro".to_owned();
+        let list_path = staging.path().join("snapshot.avro");
+        let output = io
+            .new_output(list_path.to_string_lossy())
+            .unwrap()
+            .writer()
+            .await
+            .unwrap();
+        let mut list_writer = ManifestListWriter::v2(output, 51, None, 1);
+        list_writer.add_manifests([manifest].into_iter()).unwrap();
+        list_writer.close().await.unwrap();
+        let list_bytes = Bytes::from(std::fs::read(&list_path).unwrap());
+        let metadata_bytes = Bytes::from(
+            serde_json::to_vec(&serde_json::json!({
+                "format-version": 2,
+                "table-uuid": "e37669b1-70b7-4fe8-9ea2-6ef04c08da9d",
+                "location": "s3://warehouse/tables/remote-table",
+                "last-sequence-number": 1,
+                "last-updated-ms": 1720000000000_i64,
+                "last-column-id": 1,
+                "schemas": [{"type":"struct","schema-id":7,"fields":[{"id":1,"name":"id","required":true,"type":"long"}]}],
+                "current-schema-id": 7,
+                "partition-specs": [{"spec-id":0,"fields":[]}],
+                "default-spec-id": 0,
+                "last-partition-id": 999,
+                "properties": {},
+                "current-snapshot-id": 51,
+                "snapshots": [{"snapshot-id":51,"sequence-number":1,"timestamp-ms":1720000000000_i64,"manifest-list":"s3://warehouse/tables/remote-table/metadata/snapshot.avro","summary":{"operation":"append"},"schema-id":7}],
+                "snapshot-log": [{"timestamp-ms":1720000000000_i64,"snapshot-id":51}],
+                "metadata-log": [],
+                "sort-orders": [{"order-id":0,"fields":[]}],
+                "default-sort-order-id": 0,
+                "refs": {"main":{"snapshot-id":51,"type":"branch"}}
+            }))
+            .unwrap(),
+        );
+        HudiFixtureHttpService {
+            objects: Arc::new(Mutex::new(BTreeMap::from([
+                (
+                    "/warehouse/tables/remote-table/metadata/00001.metadata.json".to_owned(),
+                    metadata_bytes,
+                ),
+                (
+                    "/warehouse/tables/remote-table/metadata/snapshot.avro".to_owned(),
+                    list_bytes,
+                ),
+                (
+                    "/warehouse/tables/remote-table/metadata/data-manifest.avro".to_owned(),
+                    manifest_bytes,
+                ),
+                (
+                    format!("/warehouse/tables/remote-table/data/physical.{extension}"),
+                    payload,
+                ),
+            ]))),
+            generation: Arc::new(AtomicU8::new(0)),
+            replaced_paths: Arc::new(Mutex::new(BTreeSet::new())),
+            denied_paths: Arc::new(Mutex::new(BTreeSet::new())),
+            drift_on_second_head_path: Arc::new(Mutex::new(None)),
+            drift_first_head_seen: Arc::new(AtomicBool::new(false)),
+            drift_on_second_head_fired: Arc::new(AtomicBool::new(false)),
+            stopped: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    async fn iceberg_v1_fixture_service() -> HudiFixtureHttpService {
+        use iceberg::io::FileIO;
+        use iceberg::spec::{
+            DataContentType, DataFileBuilder, DataFileFormat, ManifestListWriter,
+            ManifestWriterBuilder, NestedField, PartitionSpec, PrimitiveType, Schema, Struct, Type,
+        };
+
+        let staging = tempfile::TempDir::new().unwrap();
+        let schema = Arc::new(
+            Schema::builder()
+                .with_schema_id(0)
+                .with_fields([Arc::new(NestedField::required(
+                    1,
+                    "id",
+                    Type::Primitive(PrimitiveType::Long),
+                ))])
+                .build()
+                .unwrap(),
+        );
+        let arrow_schema = Arc::new(arrow_schema::Schema::new([Arc::new(
+            arrow_schema::Field::new("id", arrow_schema::DataType::Int64, false).with_metadata(
+                HashMap::from([(
+                    parquet::arrow::PARQUET_FIELD_ID_META_KEY.to_owned(),
+                    "1".to_owned(),
+                )]),
+            ),
+        )]));
+        let data = parquet_fixture_bytes(
+            arrow_schema,
+            vec![Arc::new(arrow_array::Int64Array::from(vec![4_i64, 5]))],
+        );
+        let io = FileIO::new_with_fs();
+        let manifest_path = staging.path().join("manifest.avro");
+        let mut writer = ManifestWriterBuilder::new(
+            io.new_output(manifest_path.to_string_lossy()).unwrap(),
+            Some(61),
+            schema,
+            PartitionSpec::unpartition_spec(),
+        )
+        .build_v1();
+        writer
+            .add_file(
+                DataFileBuilder::default()
+                    .content(DataContentType::Data)
+                    .file_path("s3://warehouse/tables/remote-table/data/rows.parquet".to_owned())
+                    .file_format(DataFileFormat::Parquet)
+                    .partition(Struct::empty())
+                    .record_count(2)
+                    .file_size_in_bytes(data.len() as u64)
+                    .partition_spec_id(0)
+                    .build()
+                    .unwrap(),
+                0,
+            )
+            .unwrap();
+        let mut manifest = writer.write_manifest_file().await.unwrap();
+        let manifest_bytes = Bytes::from(std::fs::read(&manifest_path).unwrap());
+        manifest.manifest_path =
+            "s3://warehouse/tables/remote-table/metadata/manifest.avro".to_owned();
+        let list_path = staging.path().join("snapshot.avro");
+        let output = io
+            .new_output(list_path.to_string_lossy())
+            .unwrap()
+            .writer()
+            .await
+            .unwrap();
+        let mut list_writer = ManifestListWriter::v1(output, 61, None);
+        list_writer.add_manifests([manifest].into_iter()).unwrap();
+        list_writer.close().await.unwrap();
+        let list = Bytes::from(std::fs::read(&list_path).unwrap());
+        let metadata = Bytes::from(
+            serde_json::to_vec(&serde_json::json!({
+                "format-version": 1,
+                "table-uuid": "4aebcd8f-7110-4c93-bf99-4c14c70eb4ae",
+                "location": "s3://warehouse/tables/remote-table",
+                "last-updated-ms": 1720000000000_i64,
+                "last-column-id": 1,
+                "schema": {"type":"struct","fields":[{"id":1,"name":"id","required":true,"type":"long"}]},
+                "partition-spec": [],
+                "properties": {},
+                "current-snapshot-id": 61,
+                "snapshots": [{"snapshot-id":61,"timestamp-ms":1720000000000_i64,"manifest-list":"s3://warehouse/tables/remote-table/metadata/snapshot.avro","summary":{"operation":"append"}}],
+                "snapshot-log": [{"timestamp-ms":1720000000000_i64,"snapshot-id":61}],
+                "metadata-log": []
+            }))
+            .unwrap(),
+        );
+        HudiFixtureHttpService {
+            objects: Arc::new(Mutex::new(BTreeMap::from([
+                (
+                    "/warehouse/tables/remote-table/metadata/00001.metadata.json".to_owned(),
+                    metadata,
+                ),
+                (
+                    "/warehouse/tables/remote-table/metadata/snapshot.avro".to_owned(),
+                    list,
+                ),
+                (
+                    "/warehouse/tables/remote-table/metadata/manifest.avro".to_owned(),
+                    manifest_bytes,
+                ),
+                (
+                    "/warehouse/tables/remote-table/data/rows.parquet".to_owned(),
+                    data,
+                ),
+            ]))),
+            generation: Arc::new(AtomicU8::new(0)),
+            replaced_paths: Arc::new(Mutex::new(BTreeSet::new())),
+            denied_paths: Arc::new(Mutex::new(BTreeSet::new())),
+            drift_on_second_head_path: Arc::new(Mutex::new(None)),
+            drift_first_head_seen: Arc::new(AtomicBool::new(false)),
+            drift_on_second_head_fired: Arc::new(AtomicBool::new(false)),
+            stopped: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    async fn iceberg_scopes(
+        endpoint: &str,
+        service: &HudiFixtureHttpService,
+        count: usize,
+    ) -> (tempfile::TempDir, Vec<S3ObjectScope>) {
+        let (directory, leases) = test_access_leases(endpoint, count).await;
+        let scopes = leases
+            .into_iter()
+            .map(|lease| {
+                S3ConnectionClient::from_lease_with_runtime_and_http(
+                    lease,
+                    RemoteReadBudgetPolicy::default(),
+                    Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                        Duration::ZERO,
+                        64,
+                    ))),
+                    Some(service.client()),
+                )
+                .unwrap()
+                .mounted_scope()
+            })
+            .collect();
+        (directory, scopes)
+    }
+
+    async fn encrypt_first_iceberg_manifest(service: &HudiFixtureHttpService) {
+        use iceberg::io::FileIO;
+        use iceberg::spec::{FormatVersion, ManifestList, ManifestListWriter};
+
+        let key = "/warehouse/tables/remote-table/metadata/snapshot.avro";
+        let current = service.objects.lock().unwrap().get(key).unwrap().clone();
+        let parsed = ManifestList::parse_with_version(&current, FormatVersion::V2).unwrap();
+        let mut manifests = parsed.entries().to_vec();
+        manifests[0].key_metadata = Some(vec![1, 2, 3]);
+        let staging = tempfile::TempDir::new().unwrap();
+        let output = FileIO::new_with_fs()
+            .new_output(staging.path().join("encrypted.avro").to_string_lossy())
+            .unwrap()
+            .writer()
+            .await
+            .unwrap();
+        let mut writer = ManifestListWriter::v2(output, 41, None, 7);
+        writer.add_manifests(manifests.into_iter()).unwrap();
+        writer.close().await.unwrap();
+        service.objects.lock().unwrap().insert(
+            key.to_owned(),
+            Bytes::from(std::fs::read(staging.path().join("encrypted.avro")).unwrap()),
+        );
+    }
+
     #[tokio::test]
     async fn optional_history_subdeadline_is_not_retained_but_common_cancel_is_hard() {
         let service = PaimonFixtureHttpService::from_checked_in_table();
@@ -15387,7 +18440,7 @@ mod tests {
         let error = match crate::run_query_with_typed_error(
             &state,
             overview.session_id(),
-            "SELECT COUNT(*) FROM data".to_owned(),
+            "SELECT id FROM data ORDER BY id".to_owned(),
             5,
         )
         .await
@@ -15399,6 +18452,1710 @@ mod tests {
         assert_eq!(error["code"], "objectChanged");
         assert_eq!(error["availabilityEffect"], "sessionLiveReadsUnavailable");
         assert_eq!(error["nextAction"], "openLatestRevision");
+    }
+
+    async fn hudi_scopes(
+        endpoint: &str,
+        service: &HudiFixtureHttpService,
+        count: usize,
+    ) -> (tempfile::TempDir, Vec<S3ObjectScope>) {
+        let (directory, leases) = test_access_leases(endpoint, count).await;
+        let scopes = leases
+            .into_iter()
+            .map(|lease| {
+                S3ConnectionClient::from_lease_with_runtime_and_http(
+                    lease,
+                    RemoteReadBudgetPolicy::default(),
+                    Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                        Duration::ZERO,
+                        32,
+                    ))),
+                    Some(service.client()),
+                )
+                .unwrap()
+                .mounted_scope()
+            })
+            .collect();
+        (directory, scopes)
+    }
+
+    async fn delta_scopes(
+        endpoint: &str,
+        service: &HudiFixtureHttpService,
+        count: usize,
+    ) -> (tempfile::TempDir, Vec<S3ObjectScope>) {
+        let (directory, leases) = test_access_leases(endpoint, count).await;
+        let scopes = leases
+            .into_iter()
+            .map(|lease| {
+                S3ConnectionClient::from_lease_with_runtime_and_http(
+                    lease,
+                    RemoteReadBudgetPolicy::default(),
+                    Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                        Duration::ZERO,
+                        64,
+                    ))),
+                    Some(service.client()),
+                )
+                .unwrap()
+                .mounted_scope()
+            })
+            .collect();
+        (directory, scopes)
+    }
+
+    #[tokio::test]
+    async fn remote_delta_dv_uses_fresh_query_latest_and_physical_child_seams() {
+        let service = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
+        let (_directory, mut scopes) =
+            delta_scopes("http://delta-dv.example.test:9443", &service, 4).await;
+        let open_scope = scopes.remove(0);
+        let query_scope = scopes.remove(0);
+        let latest_scope = scopes.remove(0);
+        let historical_scope = scopes.remove(0);
+        let state = crate::Workbench::default();
+        let overview = crate::open_remote_delta_table_with_scope(
+            &state,
+            open_scope,
+            "remote-table".to_owned(),
+        )
+        .await
+        .expect("remote Delta Open");
+        let overview_json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(overview_json["targetKind"], "deltaTable");
+        assert_eq!(overview_json["sourceAccess"]["kind"], "remote");
+        assert_eq!(overview_json["remoteReadSummary"]["operation"], "deltaOpen");
+        assert_eq!(overview_json["boundVersion"]["version"], "1");
+
+        let root = crate::get_delta_revision_account(&state, overview.session_id().to_owned())
+            .await
+            .unwrap();
+        let page = crate::get_delta_account_page(
+            &state,
+            overview.session_id().to_owned(),
+            crate::delta_table::DeltaAccountPageRequest {
+                parent_ref: root.sections.active_files,
+                cursor: None,
+                offset: None,
+                limit: 10,
+            },
+        )
+        .await
+        .unwrap();
+        let prisena_delta::DeltaPageItem::ActiveFile(member) = &page.items[0] else {
+            panic!("active Delta file")
+        };
+        let preview = crate::preview_parquet_data(
+            &state,
+            overview.session_id().to_owned(),
+            Some(member.file_reference.clone()),
+            crate::parquet_inspection::ParquetPreviewScope::File,
+            0,
+            3,
+        )
+        .await
+        .expect("remote Delta physical Preview");
+        assert_eq!(
+            serde_json::to_value(preview).unwrap()["remoteReadSummary"]["operation"],
+            "liveRead"
+        );
+        let child = crate::open_table_member_as_target(
+            &state,
+            overview.session_id().to_owned(),
+            member.file_reference.clone(),
+        )
+        .await
+        .expect("remote Delta independent member Target");
+        assert_eq!(
+            serde_json::to_value(child).unwrap()["sourceAccess"]["kind"],
+            "remote"
+        );
+
+        let run = crate::run_remote_delta_query_with_scope(
+            &state,
+            overview.session_id(),
+            "SELECT CAST(SUM(value) AS BIGINT) FROM data".to_owned(),
+            10,
+            query_scope,
+        )
+        .await
+        .expect("fresh-generation remote Delta Query");
+        let run = serde_json::to_value(run).unwrap();
+        assert_eq!(run["targetBinding"]["targetKind"], "deltaTable");
+        assert_eq!(run["remoteReadSummary"]["operation"], "query");
+        assert_eq!(run["rows"], serde_json::json!([["36"]]));
+
+        let latest =
+            crate::open_latest_remote_delta_with_scope(&state, overview.session_id(), latest_scope)
+                .await
+                .expect("fresh-generation remote Delta Open Latest");
+        assert_eq!(latest.source_revision(), overview.source_revision());
+
+        let (_other_directory, mut other_scopes) =
+            delta_scopes("http://delta-other-binding.example.test:9443", &service, 1).await;
+        assert!(
+            crate::run_remote_delta_query_with_scope(
+                &state,
+                overview.session_id(),
+                "SELECT COUNT(*) FROM data".to_owned(),
+                5,
+                other_scopes.remove(0),
+            )
+            .await
+            .is_err(),
+            "an unrelated Connection/Mount binding cannot be adopted"
+        );
+
+        let session = crate::inspection_session(&state, overview.session_id())
+            .await
+            .unwrap();
+        let crate::InspectionSession::Delta(session) = session else {
+            unreachable!()
+        };
+        let crate::DeltaSessionSource::Remote {
+            closure,
+            cancellation,
+            ..
+        } = &session.source
+        else {
+            unreachable!()
+        };
+        let closure_audit = closure.retained_audit().unwrap();
+        assert!(closure_audit.negative_absence_observations >= 1);
+        let (store, operation) = closure
+            .object_store_with_scope(&historical_scope, RemoteReadPurpose::Query, None)
+            .await
+            .unwrap();
+        assert!(
+            object_store::ObjectStore::put_opts(
+                store.as_ref(),
+                &ObjectPath::from("table/forbidden"),
+                Bytes::from_static(b"write").into(),
+                object_store::PutOptions::default(),
+            )
+            .await
+            .is_err(),
+            "the Delta adapter remains read-only"
+        );
+        let mut exact = prisena_delta::DeltaExactObjectStoreOpen::new(
+            store,
+            url::Url::parse("memory:///table").unwrap(),
+            ObjectPath::from("table"),
+            0,
+        );
+        exact.limits = session.open_limits;
+        let historical = prisena_delta::open_exact_object_store(exact)
+            .await
+            .expect("historical exact Delta Version");
+        let provider = historical.provider().await.unwrap();
+        let context = datafusion::prelude::SessionContext::new();
+        context.register_table("data", provider).unwrap();
+        let rows = context
+            .sql("SELECT CAST(SUM(value) AS BIGINT) FROM data")
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap();
+        assert_eq!(
+            rows[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow_array::Int64Array>()
+                .unwrap()
+                .value(0),
+            45
+        );
+        historical.validate_provider_inventory().await.unwrap();
+        closure.validate_with_operation(&operation).await.unwrap();
+        assert!(crate::close_inspection_session(&state, overview.session_id()).await);
+        assert!(cancellation.is_canceled());
+    }
+
+    #[tokio::test]
+    async fn remote_delta_rejects_changed_missing_late_endpoint_stop_and_revocation() {
+        for (ordinal, mutation) in [
+            "change-data",
+            "missing-data",
+            "change-dv",
+            "missing-dv",
+            "late-log",
+            "stop",
+            "revoke",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let service = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
+            let endpoint = format!("http://delta-failure-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = delta_scopes(&endpoint, &service, 2).await;
+            let state = crate::Workbench::default();
+            let overview = crate::open_remote_delta_table_with_scope(
+                &state,
+                scopes.remove(0),
+                "remote-table".to_owned(),
+            )
+            .await
+            .expect("remote Delta Open before mutation");
+            let query_scope = scopes.remove(0);
+            match mutation {
+                "change-data" => service.replace_matching(".snappy.parquet"),
+                "missing-data" => service.remove_matching(".snappy.parquet"),
+                "change-dv" => service.replace_matching("deletion_vector_"),
+                "missing-dv" => service.remove_matching("deletion_vector_"),
+                "late-log" => service.add_delta_commit(2),
+                "stop" => service.stopped.store(true, Ordering::Release),
+                "revoke" => assert!(query_scope.revoke_for_test()),
+                _ => unreachable!(),
+            }
+            let error = match crate::run_remote_delta_query_with_scope(
+                &state,
+                overview.session_id(),
+                "SELECT COUNT(*) FROM data".to_owned(),
+                5,
+                query_scope,
+            )
+            .await
+            {
+                Err(error) => error,
+                Ok(_) => panic!("{mutation} must fail closed"),
+            };
+            let error = serde_json::to_value(error).unwrap();
+            assert!(error["code"].as_str().is_some(), "{mutation}: {error}");
+            crate::get_delta_revision_account(&state, overview.session_id().to_owned())
+                .await
+                .expect("retained Delta Structure survives Live source failure");
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_delta_external_reference_publishes_no_session() {
+        let service = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
+        service.make_delta_dv_external();
+        let (_directory, mut scopes) =
+            delta_scopes("http://delta-external.example.test:9443", &service, 1).await;
+        let state = crate::Workbench::default();
+        assert!(
+            crate::open_remote_delta_table_with_scope(
+                &state,
+                scopes.remove(0),
+                "remote-table".to_owned(),
+            )
+            .await
+            .is_err()
+        );
+        assert!(state.sessions.read().await.is_empty());
+        assert!(state.session_accounts.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn remote_delta_name_mapping_checkpoint_sidecar_and_cdf_matrix() {
+        let mapping = HudiFixtureHttpService::from_delta_fixture("table_with_column_mapping");
+        let (_mapping_directory, mut mapping_scopes) =
+            delta_scopes("http://delta-mapping.example.test:9443", &mapping, 2).await;
+        let state = crate::Workbench::default();
+        let overview = crate::open_remote_delta_table_with_scope(
+            &state,
+            mapping_scopes.remove(0),
+            "remote-table".to_owned(),
+        )
+        .await
+        .expect("remote column-mapped Delta Open");
+        let run = crate::run_remote_delta_query_with_scope(
+            &state,
+            overview.session_id(),
+            r#"SELECT CAST(SUM(LENGTH("Super Name")) AS BIGINT)
+               FROM data WHERE "Company Very Short" = 'BME'"#
+                .to_owned(),
+            10,
+            mapping_scopes.remove(0),
+        )
+        .await
+        .expect("remote column-mapped Delta Query");
+        assert_eq!(
+            serde_json::to_value(run).unwrap()["rows"],
+            serde_json::json!([["12"]])
+        );
+
+        let checkpoint = HudiFixtureHttpService::from_delta_fixture("simple_table_with_checkpoint");
+        checkpoint.add_delta_sidecar();
+        let (_checkpoint_directory, mut checkpoint_scopes) =
+            delta_scopes("http://delta-checkpoint.example.test:9443", &checkpoint, 2).await;
+        let checkpoint_state = crate::Workbench::default();
+        let checkpoint_overview = crate::open_remote_delta_table_with_scope(
+            &checkpoint_state,
+            checkpoint_scopes.remove(0),
+            "remote-table".to_owned(),
+        )
+        .await
+        .expect("remote checkpoint Delta Open");
+        let root = crate::get_delta_revision_account(
+            &checkpoint_state,
+            checkpoint_overview.session_id().to_owned(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(root.bound_version.version.as_str(), "10");
+        let artifacts = crate::get_delta_account_page(
+            &checkpoint_state,
+            checkpoint_overview.session_id().to_owned(),
+            crate::delta_table::DeltaAccountPageRequest {
+                parent_ref: root.sections.log_artifacts,
+                cursor: None,
+                offset: None,
+                limit: 500,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(artifacts.items.iter().any(|item| matches!(
+            item,
+            prisena_delta::DeltaPageItem::LogArtifact(artifact)
+                if artifact.path == "_delta_log/_sidecars/retained.bin"
+        )));
+        let run = crate::run_remote_delta_query_with_scope(
+            &checkpoint_state,
+            checkpoint_overview.session_id(),
+            "SELECT COUNT(*) FROM data".to_owned(),
+            20,
+            checkpoint_scopes.remove(0),
+        )
+        .await
+        .expect("remote checkpoint Delta Query");
+        assert_eq!(
+            serde_json::to_value(run).unwrap()["rows"],
+            serde_json::json!([["11"]])
+        );
+
+        let cdf = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
+        cdf.add_delta_cdf();
+        let (_cdf_directory, mut cdf_scopes) =
+            delta_scopes("http://delta-cdf.example.test:9443", &cdf, 1).await;
+        let cdf_state = crate::Workbench::default();
+        let cdf_overview = crate::open_remote_delta_table_with_scope(
+            &cdf_state,
+            cdf_scopes.remove(0),
+            "remote-table".to_owned(),
+        )
+        .await
+        .expect("remote CDF Delta Open");
+        let session = crate::inspection_session(&cdf_state, cdf_overview.session_id())
+            .await
+            .unwrap();
+        let crate::InspectionSession::Delta(session) = session else {
+            unreachable!()
+        };
+        assert!(session.parquet_children.len() >= 2);
+        assert_eq!(session.overview.format.bound_version.version.as_str(), "2");
+    }
+
+    #[tokio::test]
+    async fn remote_delta_cancellation_drains_without_publication() {
+        let service = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
+        let (_directory, mut scopes) =
+            delta_scopes("http://delta-cancel.example.test:9443", &service, 1).await;
+        let state = crate::Workbench::default();
+        let policy = state.open_budget_policy().await;
+        let attempt =
+            crate::begin_delta_open_attempt(&state, "remote-delta-canceled".to_owned(), policy)
+                .await
+                .unwrap();
+        attempt.runtime.request_cancel();
+        let result =
+            crate::stage_remote_delta_session_with_typed_error(crate::RemoteDeltaStageRequest {
+                scope: scopes.remove(0),
+                table_relative_prefix: "remote-table".to_owned(),
+                session_number: 1,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: "canceled".to_owned(),
+            })
+            .await;
+        let error = match result {
+            Err(error) => serde_json::to_value(error).unwrap(),
+            Ok(_) => panic!("canceled Delta Open must not stage a Session"),
+        };
+        assert_eq!(error["code"], "canceled");
+        assert_eq!(error["operation"], "open");
+        let drained = attempt.runtime.cancel_and_drain().await;
+        assert_eq!(drained.outstanding_reservations, 0);
+        assert_eq!(drained.open_subjects, 0);
+    }
+
+    #[tokio::test]
+    async fn remote_iceberg_v2_closes_deletes_and_uses_fresh_query_and_latest_generations() {
+        let service = iceberg_fixture_service().await;
+        let (_directory, mut scopes) =
+            iceberg_scopes("http://iceberg-v2.example.test:9443", &service, 3).await;
+        let open_scope = scopes.remove(0);
+        let query_scope = scopes.remove(0);
+        let latest_scope = scopes.remove(0);
+        let state = crate::Workbench::default();
+        let overview = crate::open_remote_iceberg_table_with_scope(
+            &state,
+            open_scope,
+            "remote-table/metadata/00001.metadata.json".to_owned(),
+        )
+        .await
+        .expect("remote Iceberg Open");
+        let overview_json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(overview_json["targetKind"], "icebergTable");
+        assert_eq!(overview_json["sourceAccess"]["kind"], "remote");
+        assert!(
+            overview_json["sourceAccess"]["revisionFingerprint"]
+                .as_str()
+                .is_some_and(|value| {
+                    value.starts_with("version·") || value.starts_with("etag·")
+                })
+        );
+        assert_eq!(
+            overview_json["remoteReadSummary"]["operation"],
+            "icebergOpen"
+        );
+        assert_eq!(overview_json["activeDataFiles"], "1");
+        assert_eq!(overview_json["activeDeleteFiles"], "2");
+
+        let session = crate::inspection_session(&state, overview.session_id())
+            .await
+            .unwrap();
+        let crate::InspectionSession::Iceberg(session) = session else {
+            unreachable!()
+        };
+        let data_member = session
+            .format
+            .active_remote_member_subjects()
+            .find(|member| member.member.content == prisena_iceberg::IcebergMemberContent::Data)
+            .cloned()
+            .expect("active data member");
+        let crate::IcebergSessionSource::Remote { closure, .. } = &session.source else {
+            unreachable!()
+        };
+        let crate::IcebergSessionSource::Remote { cancellation, .. } = &session.source else {
+            unreachable!()
+        };
+        let session_cancellation = cancellation.clone();
+        let closure_audit = closure.retained_audit().unwrap();
+        assert_eq!(closure_audit.positive_object_revisions, 7);
+        assert_eq!(closure_audit.negative_absence_observations, 1);
+        assert!(
+            closure.scope().same_binding(&query_scope),
+            "fresh Query scope must retain the exact Connection Revision and Mount binding"
+        );
+        service.objects.lock().unwrap().insert(
+            "/warehouse/tables/remote-table/metadata/00002.metadata.json".to_owned(),
+            Bytes::from_static(b"later metadata must not be discovered"),
+        );
+
+        let preview = crate::preview_parquet_data(
+            &state,
+            overview.session_id().to_owned(),
+            Some(data_member.file_ref.clone()),
+            crate::parquet_inspection::ParquetPreviewScope::File,
+            0,
+            3,
+        )
+        .await
+        .expect("remote Iceberg physical Preview");
+        assert_eq!(
+            serde_json::to_value(preview).unwrap()["remoteReadSummary"]["operation"],
+            "liveRead"
+        );
+        let child = crate::open_table_member_as_target(
+            &state,
+            overview.session_id().to_owned(),
+            data_member.file_ref,
+        )
+        .await
+        .expect("remote Iceberg independent member Target");
+        assert_eq!(
+            serde_json::to_value(child).unwrap()["sourceAccess"]["kind"],
+            "remote"
+        );
+
+        let run = crate::run_remote_iceberg_query_with_scope(
+            &state,
+            overview.session_id(),
+            "SELECT id FROM data ORDER BY id".to_owned(),
+            10,
+            query_scope,
+        )
+        .await
+        .expect("fresh-generation remote Iceberg Query");
+        let run = serde_json::to_value(run).unwrap();
+        assert_eq!(run["targetBinding"]["targetKind"], "icebergTable");
+        assert_eq!(run["remoteReadSummary"]["operation"], "query");
+        assert_eq!(run["remoteReadSummary"]["listPages"], 0);
+        assert_eq!(run["remoteReadSummary"]["listItems"], 0);
+        assert_eq!(run["rows"], serde_json::json!([["3"]]));
+
+        let latest = crate::open_latest_remote_iceberg_with_scope(
+            &state,
+            overview.session_id(),
+            latest_scope,
+        )
+        .await
+        .expect("fresh-generation remote Iceberg Open Latest");
+        assert_eq!(latest.source_revision(), overview.source_revision());
+
+        let (_other_directory, mut other) = iceberg_scopes(
+            "http://iceberg-other-binding.example.test:9443",
+            &service,
+            1,
+        )
+        .await;
+        assert!(
+            crate::run_remote_iceberg_query_with_scope(
+                &state,
+                overview.session_id(),
+                "SELECT COUNT(*) FROM data".to_owned(),
+                5,
+                other.remove(0),
+            )
+            .await
+            .is_err(),
+            "unrelated binding cannot be adopted"
+        );
+        assert!(crate::close_inspection_session(&state, overview.session_id()).await);
+        assert!(session_cancellation.is_canceled());
+    }
+
+    #[tokio::test]
+    async fn remote_iceberg_v1_uses_the_same_cache_disabled_exact_provider() {
+        let service = iceberg_v1_fixture_service().await;
+        let (_directory, mut scopes) =
+            iceberg_scopes("http://iceberg-v1.example.test:9443", &service, 2).await;
+        let state = crate::Workbench::default();
+        let overview = crate::open_remote_iceberg_table_with_scope(
+            &state,
+            scopes.remove(0),
+            "remote-table/metadata/00001.metadata.json".to_owned(),
+        )
+        .await
+        .expect("remote Iceberg v1 Open");
+        let overview_json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(overview_json["formatVersion"], 1);
+        assert_eq!(overview_json["query"]["status"], "available");
+        let run = crate::run_remote_iceberg_query_with_scope(
+            &state,
+            overview.session_id(),
+            "SELECT id FROM data ORDER BY id".to_owned(),
+            5,
+            scopes.remove(0),
+        )
+        .await
+        .expect("remote Iceberg v1 Query");
+        assert_eq!(
+            serde_json::to_value(run).unwrap()["rows"],
+            serde_json::json!([["4"], ["5"]])
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_iceberg_rejects_changed_missing_negative_late_endpoint_stop_and_revocation() {
+        for (ordinal, mutation) in ["change", "missing", "negative", "stop", "revoke"]
+            .into_iter()
+            .enumerate()
+        {
+            let service = iceberg_fixture_service().await;
+            let endpoint = format!("http://iceberg-failure-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = iceberg_scopes(&endpoint, &service, 2).await;
+            let state = crate::Workbench::default();
+            let overview = crate::open_remote_iceberg_table_with_scope(
+                &state,
+                scopes.remove(0),
+                "remote-table/metadata/00001.metadata.json".to_owned(),
+            )
+            .await
+            .expect("remote Iceberg Open before mutation");
+            let query_scope = scopes.remove(0);
+            match mutation {
+                "change" => service.replace_matching("rows.parquet"),
+                "missing" => service.remove_matching("rows.parquet"),
+                "negative" => {
+                    service.objects.lock().unwrap().insert(
+                        "/warehouse/tables/remote-table/data/expired.parquet".to_owned(),
+                        Bytes::from_static(b"late negative member"),
+                    );
+                }
+                "stop" => service.stopped.store(true, Ordering::Release),
+                "revoke" => assert!(query_scope.revoke_for_test()),
+                _ => unreachable!(),
+            }
+            assert!(
+                crate::run_remote_iceberg_query_with_scope(
+                    &state,
+                    overview.session_id(),
+                    "SELECT COUNT(*) FROM data".to_owned(),
+                    5,
+                    query_scope,
+                )
+                .await
+                .is_err(),
+                "{mutation} must fail closed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_iceberg_cancellation_drains_without_publication() {
+        let service = iceberg_fixture_service().await;
+        let (_directory, mut scopes) =
+            iceberg_scopes("http://iceberg-cancel.example.test:9443", &service, 1).await;
+        let state = crate::Workbench::default();
+        let policy = state.open_budget_policy().await;
+        let attempt =
+            crate::begin_iceberg_open_attempt(&state, "remote-iceberg-canceled".to_owned(), policy)
+                .await
+                .unwrap();
+        attempt.runtime.request_cancel();
+        let error = match crate::stage_remote_iceberg_session_with_typed_error(
+            crate::RemoteIcebergStageRequest {
+                scope: scopes.remove(0),
+                metadata_relative_key: "remote-table/metadata/00001.metadata.json".to_owned(),
+                session_number: 1,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: "canceled".to_owned(),
+            },
+        )
+        .await
+        {
+            Err(error) => error,
+            Ok(_) => panic!("canceled Iceberg Open must not stage a Session"),
+        };
+        let error = serde_json::to_value(error).unwrap();
+        assert_eq!(error["code"], "canceled");
+        assert_eq!(error["operation"], "open");
+        let drained = attempt.runtime.cancel_and_drain().await;
+        assert_eq!(drained.outstanding_reservations, 0);
+        assert_eq!(drained.open_subjects, 0);
+    }
+
+    #[tokio::test]
+    async fn remote_workspace_recognizes_and_activates_only_the_explicit_iceberg_metadata_entry() {
+        let service = iceberg_fixture_service().await;
+        service.objects.lock().unwrap().insert(
+            "/warehouse/tables/remote-table/metadata/not-a-table.json".to_owned(),
+            Bytes::from_static(br#"{"hello":"world"}"#),
+        );
+        let (_directory, mut leases) =
+            test_access_leases("http://iceberg-workspace.example.test:9443", 1).await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            leases.remove(0),
+            RemoteReadBudgetPolicy::default(),
+            Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                Duration::ZERO,
+                64,
+            ))),
+            Some(service.client()),
+        )
+        .unwrap();
+        let mounted = crate::connection_registry::MountedRootProjection {
+            mount_id: client.inner.mount_id.clone(),
+            connection_id: client.inner.connection_id.clone(),
+            display_name: "Remote Iceberg fixture".to_owned(),
+            bucket: "warehouse".to_owned(),
+            prefix: "tables".to_owned(),
+            region_binding: RegionBinding::ConnectionDefault,
+        };
+        let prepared =
+            crate::workspace_root::prepare_mounted_workspace_root(mounted, client.mounted_scope())
+                .unwrap();
+        let state = crate::Workbench::default();
+        let root = crate::bind_prepared_mounted_workspace_root_if_blank(&state, &prepared)
+            .await
+            .unwrap()
+            .unwrap();
+        let root_page =
+            crate::list_workspace_entries(&state, root.root_id.clone(), None, None, Some(100))
+                .await
+                .unwrap();
+        let root_page = serde_json::to_value(root_page).unwrap();
+        let table_id = root_page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "remote-table")
+            .and_then(|entry| entry["entryId"].as_str())
+            .unwrap()
+            .to_owned();
+        let table_page = crate::list_workspace_entries(
+            &state,
+            root.root_id.clone(),
+            Some(table_id),
+            None,
+            Some(100),
+        )
+        .await
+        .unwrap();
+        let table_page = serde_json::to_value(table_page).unwrap();
+        let metadata_id = table_page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "metadata")
+            .and_then(|entry| entry["entryId"].as_str())
+            .unwrap()
+            .to_owned();
+        let metadata_page = crate::list_workspace_entries(
+            &state,
+            root.root_id.clone(),
+            Some(metadata_id),
+            None,
+            Some(100),
+        )
+        .await
+        .unwrap();
+        let metadata_page = serde_json::to_value(metadata_page).unwrap();
+        let metadata_entry = metadata_page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "00001.metadata.json")
+            .unwrap();
+        let metadata_entry_id = metadata_entry["entryId"].as_str().unwrap().to_owned();
+        let ordinary_json_id = metadata_page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "not-a-table.json")
+            .and_then(|entry| entry["entryId"].as_str())
+            .unwrap()
+            .to_owned();
+        let generation = metadata_page["generation"].as_u64().unwrap();
+        let recognized =
+            crate::recognize_workspace_entries(&state, root.root_id.clone(), generation, Some(64))
+                .await
+                .unwrap();
+        let recognized = serde_json::to_value(recognized).unwrap();
+        assert!(recognized["items"].as_array().unwrap().iter().any(|entry| {
+            entry["entryId"] == metadata_entry_id && entry["recognition"]["targetKind"] == "iceberg"
+        }));
+        assert!(recognized["items"].as_array().unwrap().iter().any(|entry| {
+            entry["entryId"] == ordinary_json_id && entry["recognition"]["status"] == "notTarget"
+        }));
+        let activated = crate::activate_workspace_entry_with_typed_error(
+            &state,
+            root.root_id,
+            metadata_entry_id,
+            crate::workspace_root::WorkspaceActivationMode::FocusOrOpen,
+            None,
+        )
+        .await
+        .expect("activate Iceberg only by opaque Root/Entry IDs");
+        let activated = serde_json::to_value(activated).unwrap();
+        assert_eq!(activated["kind"], "opened");
+        assert_eq!(activated["overview"]["targetKind"], "icebergTable");
+        assert_eq!(
+            activated["overview"]["sourcePath"],
+            "s3://warehouse/tables/remote-table/metadata/00001.metadata.json"
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_iceberg_orc_and_avro_retain_physical_children_and_gate_query() {
+        for (ordinal, format, path, expected_kind) in [
+            (
+                0,
+                iceberg::spec::DataFileFormat::Orc,
+                "orc_append/bucket-0/data-dff4b32a-7b18-4a97-8313-af9ace31e1ff-0.orc",
+                "orcFile",
+            ),
+            (
+                1,
+                iceberg::spec::DataFileFormat::Avro,
+                "avro_append/bucket-0/data-2e266fb3-7fcd-4f01-82c9-4e8cfeb446a2-0.avro",
+                "avroFile",
+            ),
+        ] {
+            let service = iceberg_physical_fixture_service(format, path).await;
+            let endpoint = format!("http://iceberg-physical-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = iceberg_scopes(&endpoint, &service, 1).await;
+            let state = crate::Workbench::default();
+            let overview = crate::open_remote_iceberg_table_with_scope(
+                &state,
+                scopes.remove(0),
+                "remote-table/metadata/00001.metadata.json".to_owned(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{expected_kind} Open: {error}"));
+            let session = crate::inspection_session(&state, overview.session_id())
+                .await
+                .unwrap();
+            let crate::InspectionSession::Iceberg(session) = session else {
+                unreachable!()
+            };
+            assert!(matches!(
+                session.format.query_availability(),
+                prisena_iceberg::IcebergQueryAvailability::Disabled { .. }
+            ));
+            let member = session
+                .format
+                .active_remote_member_subjects()
+                .next()
+                .cloned()
+                .unwrap();
+            match format {
+                iceberg::spec::DataFileFormat::Orc => {
+                    assert!(session.orc_children.contains_key(&member.file_ref));
+                }
+                iceberg::spec::DataFileFormat::Avro => {
+                    assert!(session.avro_children.contains_key(&member.file_ref));
+                }
+                _ => unreachable!(),
+            }
+            let before = state.run_sequence.load(Ordering::Relaxed);
+            assert!(
+                crate::run_query_with_typed_error(
+                    &state,
+                    overview.session_id(),
+                    "SELECT COUNT(*) FROM data".to_owned(),
+                    5,
+                )
+                .await
+                .is_err()
+            );
+            assert_eq!(state.run_sequence.load(Ordering::Relaxed), before);
+            let child = crate::open_table_member_as_target(
+                &state,
+                overview.session_id().to_owned(),
+                member.file_ref,
+            )
+            .await
+            .expect("open remote physical child independently");
+            assert_eq!(
+                serde_json::to_value(child).unwrap()["targetKind"],
+                expected_kind
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_iceberg_v3_encryption_and_puffin_are_typed_terminal_opens() {
+        let v3 = iceberg_fixture_service().await;
+        {
+            let key = "/warehouse/tables/remote-table/metadata/00001.metadata.json";
+            let current = v3.objects.lock().unwrap().get(key).unwrap().clone();
+            let mut metadata: serde_json::Value = serde_json::from_slice(&current).unwrap();
+            metadata["format-version"] = serde_json::json!(3);
+            metadata["next-row-id"] = serde_json::json!(0);
+            v3.objects.lock().unwrap().insert(
+                key.to_owned(),
+                Bytes::from(serde_json::to_vec(&metadata).unwrap()),
+            );
+        }
+        let encrypted = iceberg_fixture_service().await;
+        encrypt_first_iceberg_manifest(&encrypted).await;
+        let external = iceberg_fixture_service().await;
+        {
+            let key = "/warehouse/tables/remote-table/metadata/00001.metadata.json";
+            let current = external.objects.lock().unwrap().get(key).unwrap().clone();
+            let mut metadata: serde_json::Value = serde_json::from_slice(&current).unwrap();
+            metadata["snapshots"][0]["manifest-list"] =
+                serde_json::json!("s3://other-bucket/table/snapshot.avro");
+            external.objects.lock().unwrap().insert(
+                key.to_owned(),
+                Bytes::from(serde_json::to_vec(&metadata).unwrap()),
+            );
+        }
+        let puffin = iceberg_physical_fixture_service(
+            iceberg::spec::DataFileFormat::Puffin,
+            "avro_append/bucket-0/data-2e266fb3-7fcd-4f01-82c9-4e8cfeb446a2-0.avro",
+        )
+        .await;
+        for (ordinal, service) in [v3, encrypted, puffin, external].into_iter().enumerate() {
+            let endpoint = format!("http://iceberg-terminal-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = iceberg_scopes(&endpoint, &service, 1).await;
+            let state = crate::Workbench::default();
+            let policy = state.open_budget_policy().await;
+            let attempt =
+                crate::begin_iceberg_open_attempt(&state, format!("terminal-{ordinal}"), policy)
+                    .await
+                    .unwrap();
+            let error = match crate::stage_remote_iceberg_session_with_typed_error(
+                crate::RemoteIcebergStageRequest {
+                    scope: scopes.remove(0),
+                    metadata_relative_key: "remote-table/metadata/00001.metadata.json".to_owned(),
+                    session_number: ordinal as u64 + 1,
+                    policy: &attempt.policy,
+                    runtime: &attempt.runtime,
+                    cancellation: attempt.remote_cancellation.clone(),
+                    remote_progress: &attempt.remote_progress,
+                    error_scope: format!("terminal-{ordinal}"),
+                },
+            )
+            .await
+            {
+                Err(error) => error,
+                Ok(_) => panic!("unsupported Iceberg surface must be terminal"),
+            };
+            let error = serde_json::to_value(error).unwrap();
+            assert_eq!(error["code"], "formatFailure");
+            assert_eq!(error["operation"], "open");
+            let drained = attempt.runtime.cancel_and_drain().await;
+            assert_eq!(drained.outstanding_reservations, 0);
+            assert_eq!(drained.open_subjects, 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_hudi_cow_uses_fresh_query_generation_and_physical_base_seam() {
+        let service = HudiFixtureHttpService::from_fixture("v6_nonpartitioned");
+        let (_directory, mut scopes) =
+            hudi_scopes("http://hudi-cow.example.test:9443", &service, 3).await;
+        let open_scope = scopes.remove(0);
+        let query_scope = scopes.remove(0);
+        let latest_scope = scopes.remove(0);
+        let state = crate::Workbench::default();
+        let overview =
+            crate::open_remote_hudi_table_with_scope(&state, open_scope, "remote-table".to_owned())
+                .await
+                .expect("remote COW Open");
+        let overview_json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(overview_json["targetKind"], "hudiTable");
+        assert_eq!(overview_json["sourceAccess"]["kind"], "remote");
+        assert!(
+            overview_json["sourceAccess"]["revisionFingerprint"]
+                .as_str()
+                .is_some_and(|value| {
+                    value.starts_with("version·") || value.starts_with("etag·")
+                })
+        );
+        assert_eq!(overview_json["remoteReadSummary"]["operation"], "hudiOpen");
+
+        let page = crate::get_hudi_account_page(
+            &state,
+            overview.session_id().to_owned(),
+            prisena_hudi::HudiPageRequest {
+                kind: prisena_hudi::HudiPageKind::ActiveBaseFiles,
+                parent_ref: None,
+                offset: 0,
+                limit: 1,
+            },
+        )
+        .await
+        .unwrap();
+        let prisena_hudi::HudiPageItem::ActiveBaseFile(member) = &page.items[0] else {
+            panic!("active base")
+        };
+        let preview = crate::preview_parquet_data(
+            &state,
+            overview.session_id().to_owned(),
+            Some(member.file_ref.clone()),
+            crate::parquet_inspection::ParquetPreviewScope::File,
+            0,
+            2,
+        )
+        .await
+        .expect("remote Hudi physical Preview");
+        assert_eq!(
+            serde_json::to_value(preview).unwrap()["remoteReadSummary"]["operation"],
+            "liveRead"
+        );
+        let run = crate::run_remote_hudi_query_with_scope(
+            &state,
+            overview.session_id(),
+            "SELECT id FROM data ORDER BY id".to_owned(),
+            10,
+            query_scope,
+        )
+        .await
+        .expect("fresh-generation remote Hudi Query");
+        let run = serde_json::to_value(run).unwrap();
+        assert_eq!(run["targetBinding"]["targetKind"], "hudiTable");
+        assert_eq!(run["remoteReadSummary"]["operation"], "query");
+        assert_eq!(run["rows"].as_array().unwrap().len(), 4);
+        let (_other_directory, mut other_scopes) =
+            hudi_scopes("http://hudi-other-binding.example.test:9443", &service, 1).await;
+        assert!(
+            crate::run_remote_hudi_query_with_scope(
+                &state,
+                overview.session_id(),
+                "SELECT COUNT(*) FROM data".to_owned(),
+                5,
+                other_scopes.remove(0),
+            )
+            .await
+            .is_err(),
+            "mutable or unrelated current registry binding cannot be adopted"
+        );
+
+        let latest =
+            crate::open_latest_remote_hudi_with_scope(&state, overview.session_id(), latest_scope)
+                .await
+                .expect("fresh-generation remote Hudi Open Latest");
+        assert_eq!(latest.source_revision(), overview.source_revision());
+
+        let session = crate::inspection_session(&state, overview.session_id())
+            .await
+            .unwrap();
+        let crate::InspectionSession::Hudi(session) = session else {
+            unreachable!()
+        };
+        let crate::HudiSessionSource::Remote { closure, .. } = &session.source else {
+            unreachable!()
+        };
+        assert!(closure.retained_audit().negative_absence_observations >= 2);
+        let (store, _) = closure
+            .object_store_with_scope(&closure.scope(), RemoteReadPurpose::LiveRead, None)
+            .await
+            .unwrap();
+        assert!(
+            object_store::ObjectStore::put_opts(
+                store.as_ref(),
+                &ObjectPath::from("table/forbidden"),
+                Bytes::from_static(b"write").into(),
+                object_store::PutOptions::default(),
+            )
+            .await
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_hudi_admitted_mor_matrix_matches_expected_rows() {
+        for (ordinal, fixture, sql, expected_rows) in [
+            (
+                0,
+                "v6_trips_8i1u",
+                "SELECT rider, fare FROM data WHERE city='san_francisco' AND rider='rider-D'",
+                serde_json::json!([["rider-D", "25.0"]]),
+            ),
+            (
+                1,
+                "v6_trips_8i3d",
+                "SELECT rider FROM data WHERE city='san_francisco' ORDER BY rider",
+                serde_json::json!([["rider-E"]]),
+            ),
+            (
+                2,
+                "v6_nonpartitioned_rollback",
+                r#"SELECT id, name, "isActive" FROM data ORDER BY id"#,
+                serde_json::json!([
+                    ["1", "Alice", "true"],
+                    ["2", "Bob", "true"],
+                    ["3", "Carol", "true"]
+                ]),
+            ),
+            (
+                3,
+                "table_log_only",
+                "SELECT key, level FROM data WHERE severity >= 1 ORDER BY key",
+                serde_json::json!([["k1", "UPD"], ["k2", "WARN"]]),
+            ),
+            (
+                4,
+                "table_log_compaction",
+                "SELECT key, level, severity, round FROM data ORDER BY key",
+                serde_json::json!([
+                    ["k1", "U1", "1", "2"],
+                    ["k2", "U2", "2", "3"],
+                    ["k3", "ERROR", "99", "4"]
+                ]),
+            ),
+        ] {
+            let service = HudiFixtureHttpService::from_fixture(fixture);
+            let endpoint = format!("http://hudi-mor-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = hudi_scopes(&endpoint, &service, 2).await;
+            let state = crate::Workbench::default();
+            let overview = crate::open_remote_hudi_table_with_scope(
+                &state,
+                scopes.remove(0),
+                "remote-table".to_owned(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{fixture} Open: {error}"));
+            let run = crate::run_remote_hudi_query_with_scope(
+                &state,
+                overview.session_id(),
+                sql.to_owned(),
+                20,
+                scopes.remove(0),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{fixture} Query: {error}"));
+            assert_eq!(serde_json::to_value(run).unwrap()["rows"], expected_rows);
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_hudi_rejects_change_missing_late_and_endpoint_stop() {
+        for (ordinal, mutation) in ["change", "missing", "late", "stop", "revoke"]
+            .into_iter()
+            .enumerate()
+        {
+            let service = HudiFixtureHttpService::from_fixture("v6_nonpartitioned");
+            let endpoint = format!("http://hudi-failure-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = hudi_scopes(&endpoint, &service, 2).await;
+            let state = crate::Workbench::default();
+            let overview = crate::open_remote_hudi_table_with_scope(
+                &state,
+                scopes.remove(0),
+                "remote-table".to_owned(),
+            )
+            .await
+            .unwrap();
+            let query_scope = scopes.remove(0);
+            match mutation {
+                "change" => service.replace_matching(".parquet"),
+                "missing" => service.remove_matching(".parquet"),
+                "late" => service.add_late(),
+                "stop" => service.stopped.store(true, Ordering::Release),
+                "revoke" => assert!(query_scope.revoke_for_test()),
+                _ => unreachable!(),
+            }
+            assert!(
+                crate::run_remote_hudi_query_with_scope(
+                    &state,
+                    overview.session_id(),
+                    "SELECT COUNT(*) FROM data".to_owned(),
+                    5,
+                    query_scope,
+                )
+                .await
+                .is_err(),
+                "{mutation} must fail closed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_hudi_construction_preserves_transport_revision_and_permission_codes() {
+        for (ordinal, fault, expected, expected_wire) in [
+            (
+                0,
+                "revision",
+                RemoteAccessErrorCode::ObjectChanged,
+                "objectChanged",
+            ),
+            (
+                1,
+                "permission",
+                RemoteAccessErrorCode::PermissionDenied,
+                "permissionDenied",
+            ),
+            (
+                2,
+                "endpoint",
+                RemoteAccessErrorCode::EndpointUnavailable,
+                "endpointUnavailable",
+            ),
+        ] {
+            let service = HudiFixtureHttpService::from_fixture("v6_trips_8i1u");
+            let endpoint = format!("http://hudi-construction-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = hudi_scopes(&endpoint, &service, 1).await;
+            let state = crate::Workbench::default();
+            let policy = state.open_budget_policy().await;
+            let attempt = crate::begin_hudi_open_attempt(
+                &state,
+                format!("hudi-construction-{ordinal}"),
+                policy,
+            )
+            .await
+            .unwrap();
+            let closure_budget = prisena_model::PaimonRemoteClosureBudget {
+                positive_object_revisions: attempt.policy.hudi.positive_object_revisions,
+                negative_observations: attempt.policy.hudi.negative_observations,
+                closure_members: attempt.policy.hudi.closure_members,
+                retained_bytes: attempt.policy.hudi.remote_closure_retained_bytes,
+            };
+            let capture = scopes
+                .remove(0)
+                .begin_hudi_table_capture(
+                    "remote-table",
+                    attempt.remote_cancellation.clone(),
+                    attempt.runtime.clone(),
+                    closure_budget,
+                    attempt.policy.common.deadline_millis,
+                    attempt.policy.common.deadline_millis / 4,
+                    usize::try_from(attempt.policy.hudi.provider_paths.min(10_000)).unwrap(),
+                )
+                .await
+                .expect("healthy capture precedes the construction-stage fault");
+            let workbench = prisena_hudi::HudiWorkbench::new(
+                "memory:///table",
+                capture.object_store(),
+                prisena_hudi::HudiOpenPolicy::default(),
+            )
+            .unwrap();
+            let selection = workbench
+                .select_current()
+                .await
+                .expect("the first Hudi selection is healthy");
+            match fault {
+                "revision" => service.replace_matching(".log."),
+                "permission" => service.deny_matching(".log."),
+                "endpoint" => service.stopped.store(true, Ordering::Release),
+                _ => unreachable!(),
+            }
+            assert!(
+                workbench.open_selected(selection.as_str()).await.is_err(),
+                "{fault} must fail during the authoritative Hudi construction Open"
+            );
+            assert_eq!(capture.last_error_code(), Some(expected), "{fault}");
+            let envelope = serde_json::to_value(crate::remote_hudi_stage_error(
+                &capture,
+                format!("construction-{ordinal}"),
+            ))
+            .unwrap();
+            assert_eq!(envelope["code"], expected_wire, "{fault}");
+            assert_eq!(envelope["operation"], "open", "{fault}");
+            drop(workbench);
+            drop(capture);
+            let drained = attempt.runtime.cancel_and_drain().await;
+            assert_eq!(drained.outstanding_reservations, 0);
+            assert_eq!(drained.open_subjects, 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_hudi_preview_and_query_failures_remain_latched_after_source_reversion() {
+        let preview_service = HudiFixtureHttpService::from_fixture("v6_nonpartitioned");
+        let (_directory, mut scopes) = hudi_scopes(
+            "http://hudi-preview-latch.example.test:9443",
+            &preview_service,
+            1,
+        )
+        .await;
+        let state = crate::Workbench::default();
+        let overview = crate::open_remote_hudi_table_with_scope(
+            &state,
+            scopes.remove(0),
+            "remote-table".to_owned(),
+        )
+        .await
+        .expect("remote Hudi Open before Preview drift");
+        let session = crate::inspection_session(&state, overview.session_id())
+            .await
+            .unwrap();
+        let crate::InspectionSession::Hudi(session) = session else {
+            unreachable!()
+        };
+        let member = session.format.active_base_files[0].clone();
+        let crate::HudiSessionSource::Remote {
+            live_read_failure, ..
+        } = &session.source
+        else {
+            unreachable!()
+        };
+        preview_service.replace_matching(&member.relative_path);
+        let first = crate::preview_parquet_data_with_typed_error(
+            &state,
+            overview.session_id().to_owned(),
+            Some(member.file_ref.clone()),
+            crate::parquet_inspection::ParquetPreviewScope::File,
+            0,
+            1,
+        )
+        .await
+        .expect_err("drifted Hudi Preview must fail");
+        assert_eq!(
+            serde_json::to_value(first).unwrap()["code"],
+            "objectChanged"
+        );
+        assert_eq!(
+            *live_read_failure.lock().unwrap(),
+            Some(RemoteAccessErrorCode::ObjectChanged)
+        );
+        preview_service.clear_replacements();
+        let second = crate::preview_parquet_data_with_typed_error(
+            &state,
+            overview.session_id().to_owned(),
+            Some(member.file_ref),
+            crate::parquet_inspection::ParquetPreviewScope::File,
+            0,
+            1,
+        )
+        .await
+        .expect_err("restoring bytes must not clear the Hudi Preview latch");
+        assert_eq!(
+            serde_json::to_value(second).unwrap()["code"],
+            "objectChanged"
+        );
+
+        let query_service = HudiFixtureHttpService::from_fixture("v6_nonpartitioned");
+        let (_directory, mut scopes) = hudi_scopes(
+            "http://hudi-query-latch.example.test:9443",
+            &query_service,
+            3,
+        )
+        .await;
+        let state = crate::Workbench::default();
+        let overview = crate::open_remote_hudi_table_with_scope(
+            &state,
+            scopes.remove(0),
+            "remote-table".to_owned(),
+        )
+        .await
+        .expect("remote Hudi Open before Query drift");
+        let session = crate::inspection_session(&state, overview.session_id())
+            .await
+            .unwrap();
+        let crate::InspectionSession::Hudi(session) = session else {
+            unreachable!()
+        };
+        query_service
+            .drift_on_second_head_matching(&session.format.active_base_files[0].relative_path);
+        let first = match crate::run_remote_hudi_query_with_scope(
+            &state,
+            overview.session_id(),
+            "SELECT id FROM data ORDER BY id".to_owned(),
+            5,
+            scopes.remove(0),
+        )
+        .await
+        {
+            Err(error) => error,
+            Ok(_) => panic!("postflight Hudi drift must discard the Run"),
+        };
+        assert!(
+            query_service
+                .drift_on_second_head_fired
+                .load(Ordering::Acquire),
+            "the injected revision changed only on the postflight HEAD"
+        );
+        assert_eq!(
+            serde_json::to_value(first).unwrap()["code"],
+            "objectChanged"
+        );
+        let session = crate::inspection_session(&state, overview.session_id())
+            .await
+            .unwrap();
+        let crate::InspectionSession::Hudi(session) = session else {
+            unreachable!()
+        };
+        let crate::HudiSessionSource::Remote {
+            live_read_failure, ..
+        } = &session.source
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            *live_read_failure.lock().unwrap(),
+            Some(RemoteAccessErrorCode::ObjectChanged)
+        );
+        query_service.clear_replacements();
+        let second = match crate::run_remote_hudi_query_with_scope(
+            &state,
+            overview.session_id(),
+            "SELECT COUNT(*) FROM data".to_owned(),
+            5,
+            scopes.remove(0),
+        )
+        .await
+        {
+            Err(error) => error,
+            Ok(_) => panic!("restoring the remote source must not clear the Query latch"),
+        };
+        assert_eq!(
+            serde_json::to_value(second).unwrap()["code"],
+            "objectChanged"
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_hudi_v8_v9_open_query_gates_and_cancellation_are_typed() {
+        for (ordinal, fixture, version) in [
+            (0, "v8_nonpartitioned", "8"),
+            (1, "v9_txns_nonpart_nometa", "9"),
+        ] {
+            let service = HudiFixtureHttpService::from_fixture(fixture);
+            let endpoint = format!("http://hudi-version-{ordinal}.example.test:9443");
+            let (_directory, mut scopes) = hudi_scopes(&endpoint, &service, 2).await;
+            let state = crate::Workbench::default();
+            let overview = crate::open_remote_hudi_table_with_scope(
+                &state,
+                scopes.remove(0),
+                "remote-table".to_owned(),
+            )
+            .await
+            .unwrap();
+            let overview_json = serde_json::to_value(&overview).unwrap();
+            assert_eq!(overview_json["tableContract"]["tableVersion"], version);
+            assert_eq!(overview_json["query"]["status"], "available");
+            crate::run_remote_hudi_query_with_scope(
+                &state,
+                overview.session_id(),
+                "SELECT COUNT(*) FROM data".to_owned(),
+                5,
+                scopes.remove(0),
+            )
+            .await
+            .expect("V8/V9 COW Query");
+        }
+
+        let service = HudiFixtureHttpService::from_fixture("v6_nonpartitioned");
+        let (_directory, mut scopes) =
+            hudi_scopes("http://hudi-cancel.example.test:9443", &service, 1).await;
+        let state = crate::Workbench::default();
+        let policy = state.open_budget_policy().await;
+        let attempt =
+            crate::begin_hudi_open_attempt(&state, "remote-hudi-canceled".to_owned(), policy)
+                .await
+                .unwrap();
+        attempt.runtime.request_cancel();
+        let result =
+            crate::stage_remote_hudi_session_with_typed_error(crate::RemoteHudiStageRequest {
+                scope: scopes.remove(0),
+                table_relative_prefix: "remote-table".to_owned(),
+                session_number: 1,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: "canceled".to_owned(),
+            })
+            .await;
+        assert!(result.is_err());
+        let drained = attempt.runtime.cancel_and_drain().await;
+        assert_eq!(drained.outstanding_reservations, 0);
+        assert_eq!(drained.open_subjects, 0);
+    }
+
+    #[tokio::test]
+    async fn remote_workspace_recognizes_and_activates_hudi_by_opaque_ids() {
+        let service = HudiFixtureHttpService::from_fixture("v6_nonpartitioned");
+        let (_directory, mut leases) =
+            test_access_leases("http://hudi-workspace.example.test:9443", 1).await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            leases.remove(0),
+            RemoteReadBudgetPolicy::default(),
+            Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                Duration::ZERO,
+                32,
+            ))),
+            Some(service.client()),
+        )
+        .unwrap();
+        let mounted = crate::connection_registry::MountedRootProjection {
+            mount_id: client.inner.mount_id.clone(),
+            connection_id: client.inner.connection_id.clone(),
+            display_name: "Remote Hudi fixture".to_owned(),
+            bucket: "warehouse".to_owned(),
+            prefix: "tables".to_owned(),
+            region_binding: RegionBinding::ConnectionDefault,
+        };
+        let prepared =
+            crate::workspace_root::prepare_mounted_workspace_root(mounted, client.mounted_scope())
+                .unwrap();
+        let state = crate::Workbench::default();
+        let root = crate::bind_prepared_mounted_workspace_root_if_blank(&state, &prepared)
+            .await
+            .unwrap()
+            .unwrap();
+        let page =
+            crate::list_workspace_entries(&state, root.root_id.clone(), None, None, Some(100))
+                .await
+                .unwrap();
+        let page = serde_json::to_value(page).unwrap();
+        let candidate = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "remote-table")
+            .unwrap();
+        let entry_id = candidate["entryId"].as_str().unwrap().to_owned();
+        let recognized = crate::recognize_workspace_entries(
+            &state,
+            root.root_id.clone(),
+            page["generation"].as_u64().unwrap(),
+            Some(16),
+        )
+        .await
+        .unwrap();
+        let recognized = serde_json::to_value(recognized).unwrap();
+        assert!(recognized["items"].as_array().unwrap().iter().any(|entry| {
+            entry["entryId"] == entry_id && entry["recognition"]["targetKind"] == "hudi"
+        }));
+        let activated = crate::activate_workspace_entry_with_typed_error(
+            &state,
+            root.root_id,
+            entry_id,
+            crate::workspace_root::WorkspaceActivationMode::Fresh,
+            None,
+        )
+        .await
+        .expect("remote Hudi activation");
+        assert_eq!(
+            serde_json::to_value(activated).unwrap()["overview"]["targetKind"],
+            "hudiTable"
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_workspace_recognizes_and_activates_exact_delta_revision_by_opaque_ids() {
+        let service = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
+        let (_directory, mut leases) =
+            test_access_leases("http://delta-workspace.example.test:9443", 1).await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            leases.remove(0),
+            RemoteReadBudgetPolicy::default(),
+            Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                Duration::ZERO,
+                64,
+            ))),
+            Some(service.client()),
+        )
+        .unwrap();
+        let mounted = crate::connection_registry::MountedRootProjection {
+            mount_id: client.inner.mount_id.clone(),
+            connection_id: client.inner.connection_id.clone(),
+            display_name: "Remote Delta fixture".to_owned(),
+            bucket: "warehouse".to_owned(),
+            prefix: "tables".to_owned(),
+            region_binding: RegionBinding::ConnectionDefault,
+        };
+        let prepared =
+            crate::workspace_root::prepare_mounted_workspace_root(mounted, client.mounted_scope())
+                .unwrap();
+        let state = crate::Workbench::default();
+        let root = crate::bind_prepared_mounted_workspace_root_if_blank(&state, &prepared)
+            .await
+            .unwrap()
+            .unwrap();
+        let page =
+            crate::list_workspace_entries(&state, root.root_id.clone(), None, None, Some(100))
+                .await
+                .unwrap();
+        let page = serde_json::to_value(page).unwrap();
+        let entry_id = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "remote-table")
+            .and_then(|entry| entry["entryId"].as_str())
+            .unwrap()
+            .to_owned();
+        let recognized = crate::recognize_workspace_entries(
+            &state,
+            root.root_id.clone(),
+            page["generation"].as_u64().unwrap(),
+            Some(16),
+        )
+        .await
+        .unwrap();
+        let recognized = serde_json::to_value(recognized).unwrap();
+        assert!(recognized["items"].as_array().unwrap().iter().any(|entry| {
+            entry["entryId"] == entry_id && entry["recognition"]["targetKind"] == "delta"
+        }));
+        let first = crate::activate_workspace_entry_with_typed_error(
+            &state,
+            root.root_id.clone(),
+            entry_id.clone(),
+            crate::workspace_root::WorkspaceActivationMode::FocusOrOpen,
+            None,
+        )
+        .await
+        .expect("remote Delta activation");
+        let first = serde_json::to_value(first).unwrap();
+        assert_eq!(first["kind"], "opened");
+        assert_eq!(first["overview"]["boundVersion"]["version"], "1");
+        let focused = crate::activate_workspace_entry_with_typed_error(
+            &state,
+            root.root_id.clone(),
+            entry_id.clone(),
+            crate::workspace_root::WorkspaceActivationMode::FocusOrOpen,
+            None,
+        )
+        .await
+        .expect("unchanged Delta revision focuses");
+        assert_eq!(serde_json::to_value(focused).unwrap()["kind"], "existing");
+
+        service.add_delta_commit(2);
+        let changed = crate::activate_workspace_entry_with_typed_error(
+            &state,
+            root.root_id,
+            entry_id,
+            crate::workspace_root::WorkspaceActivationMode::FocusOrOpen,
+            None,
+        )
+        .await
+        .expect("new Delta Version opens a new Session");
+        let changed = serde_json::to_value(changed).unwrap();
+        assert_eq!(changed["kind"], "opened");
+        assert_eq!(changed["overview"]["boundVersion"]["version"], "2");
+    }
+
+    #[tokio::test]
+    async fn mounted_prefix_equal_to_delta_table_exposes_one_opaque_root_target() {
+        let service = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
+        let (_directory, mut leases) = test_access_leases_with_prefix(
+            "http://delta-root-target.example.test:9443",
+            "tables/remote-table",
+            1,
+        )
+        .await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            leases.remove(0),
+            RemoteReadBudgetPolicy::default(),
+            Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                Duration::ZERO,
+                64,
+            ))),
+            Some(service.client()),
+        )
+        .unwrap();
+        let mounted = crate::connection_registry::MountedRootProjection {
+            mount_id: client.inner.mount_id.clone(),
+            connection_id: client.inner.connection_id.clone(),
+            display_name: "Exact Delta table".to_owned(),
+            bucket: "warehouse".to_owned(),
+            prefix: "tables/remote-table".to_owned(),
+            region_binding: RegionBinding::ConnectionDefault,
+        };
+        let prepared =
+            crate::workspace_root::prepare_mounted_workspace_root(mounted, client.mounted_scope())
+                .unwrap();
+        let state = crate::Workbench::default();
+        let root = crate::bind_prepared_mounted_workspace_root_if_blank(&state, &prepared)
+            .await
+            .unwrap()
+            .unwrap();
+        let page =
+            crate::list_workspace_entries(&state, root.root_id.clone(), None, None, Some(100))
+                .await
+                .unwrap();
+        let page = serde_json::to_value(page).unwrap();
+        let target = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["relativeDisplayPath"] == "")
+            .expect("root Target row");
+        let entry_id = target["entryId"].as_str().unwrap().to_owned();
+        let recognized = crate::recognize_workspace_entries(
+            &state,
+            root.root_id.clone(),
+            page["generation"].as_u64().unwrap(),
+            Some(16),
+        )
+        .await
+        .unwrap();
+        assert!(
+            serde_json::to_value(recognized).unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["entryId"] == entry_id
+                    && entry["recognition"]["targetKind"] == "delta")
+        );
+        let activated = crate::activate_workspace_entry_with_typed_error(
+            &state,
+            root.root_id,
+            entry_id,
+            crate::workspace_root::WorkspaceActivationMode::Fresh,
+            None,
+        )
+        .await
+        .expect("activate exact mounted Delta table");
+        assert_eq!(
+            serde_json::to_value(activated).unwrap()["overview"]["targetKind"],
+            "deltaTable"
+        );
     }
 
     #[tokio::test]

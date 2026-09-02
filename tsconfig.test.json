@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "types": ["bun"]
+  },
+  // `src` comes along because the tests import it and this project cannot
+  // reference the app one — a project reference requires `composite`, which
+  // requires emit, and the app project is `noEmit`. Re-checking `src` here is
+  // the cheaper half of that trade.
+  "include": ["src", "tests"]
+}

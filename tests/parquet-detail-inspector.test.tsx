@@ -10,10 +10,6 @@ import {
   parquetPageDetailIdentity,
 } from "../src/components/parquet/ParquetDetailInspector";
 import { ByteSampleView } from "../src/components/parquet/ByteSampleView";
-import {
-  ColumnChunkTable,
-  RowGroupTable,
-} from "../src/components/parquet/ParquetStructureViews";
 import { ParquetPageTable } from "../src/components/parquet/ParquetPageViews";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -59,6 +55,7 @@ const data: ParquetInspectorData = {
   columnPaths: {},
   columnChunks: {
     0: {
+      status: "available",
       offset: 0,
       limit: 100,
       total: chunks.length,
@@ -80,24 +77,13 @@ describe("ParquetDetailInspector", () => {
             subject: "On-disk Page payload",
             hex: "50 72 69 73 65 6e 61 00 20 64 61 74 61 20 70 61 67 65",
             retainedBytes: 18,
-            totalBytes: 64,
-            sampleTruncated: true,
             codec: "ZSTD",
           }}
-          returnFocusId="page-bytes-trigger"
-          onBack={() => {}}
         />
       </I18nProvider>,
     );
 
     expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');
-    expect(markup).toContain("Stored payload");
-    expect(markup).toContain("HEX + ASCII");
-    expect(markup).toContain("16 bytes / row");
-    expect(markup).toContain("18 retained of 64 bytes");
-    expect(markup).toContain("Bounded prefix only");
-    expect(markup).toContain("Back to Page");
-    expect(markup).toContain('autofocus=""');
     expect(markup.match(/aria-label="Select byte \+[0-9A-F]+:/g)).toHaveLength(18);
     expect(markup).toContain("+0000");
     expect(markup).toContain("+0010");
@@ -105,13 +91,60 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("<dd><code>0x50</code></dd>");
     expect(markup).toContain("<dd>80</dd>");
     expect(markup).toContain("<dd><code>01010000</code></dd>");
-    // The codec is a declared value, so it wears storage semantics; the
-    // truncation judgement beside it is the only warning-toned Tag in the row.
+    // The codec is the one reading here that the card above cannot state, so it
+    // is all the legend carries — and it wears storage semantics rather than
+    // borrowing the shape of the badges it used to sit among.
     expect(markup).toContain(
       '<code class="storage-codec-tag storage-codec-tag--zstd" title="ZSTD">ZSTD</code>',
     );
     expect(markup).not.toContain('<span class="tag tag--neutral">ZSTD</span>');
-    expect(markup.match(/class="tag tag--warning"/g)).toHaveLength(1);
+  });
+
+  test("leaves the card and the shell to say what they have already said", () => {
+    // Everything below was on screen twice. The subject and the retained count
+    // are the card's title and coverage chip; the representation and the row
+    // width are the columns the reader is looking at; the truncation is in the
+    // same coverage chip with a figure attached; and the way back is the
+    // breadcrumb and the Outline, both of which outlive any card.
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ByteSampleView
+          evidence={{
+            subject: "On-disk Page payload",
+            hex: "50 72 69 73 65 6e 61",
+            retainedBytes: 7,
+            codec: "ZSTD",
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).not.toContain(">On-disk Page payload<");
+    expect(markup).not.toContain("retained of");
+    expect(markup).not.toContain("HEX + ASCII");
+    expect(markup).not.toContain("16 bytes / row");
+    expect(markup).not.toContain("Bounded prefix only");
+    expect(markup).not.toContain("Back to Page");
+    expect(markup).not.toContain("autofocus");
+    // The badge row is gone rather than emptied, so no `Tag` survives it.
+    expect(markup).not.toContain('class="tag');
+  });
+
+  test("keeps the legend to readings a card can hold, so a codecless sample has none", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ByteSampleView
+          evidence={{
+            subject: "Encoded value stream",
+            hex: "50 72 69 73",
+            retainedBytes: 4,
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).not.toContain("byte-sample-view__legend");
+    expect(markup).toContain("byte-sample-view__table");
   });
 
   test("keeps duplicate evidence surfaces local to their full Page owner", () => {
@@ -208,33 +241,6 @@ describe("ParquetDetailInspector", () => {
     expect(evidencePath(markup)).not.toContain("<button");
   });
 
-  test("drills into a Row Group only through its ordinal button", () => {
-    const ui: InspectorUiState = {
-      activeSection: "row-groups",
-      selectedRowGroup: null,
-      selectedColumn: null,
-      queryDraft: "SELECT * FROM data",
-      busy: null,
-      error: null,
-      errorCategory: null,
-    };
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <RowGroupTable data={data} ui={ui} actions={actions} height={96} />
-      </I18nProvider>,
-    );
-
-    expect(markup).toContain('role="table" aria-label="Parquet row groups"');
-    expect(markup).not.toContain('role="grid" aria-label="Parquet row groups"');
-    expect(markup).not.toContain("aria-activedescendant");
-    expect(markup).not.toContain("aria-selected");
-    expect(markup.match(/aria-label="Open Row Group #[0-9]+"/g))
-      .toHaveLength(data.rowGroups.length);
-    expect(markup).toContain('class="table-drill-link"');
-    expect(markup).toContain('aria-label="Sort current window by RG"');
-    expect(markup).toContain('aria-label="Resize RG column"');
-  });
-
   test("shows Column Chunk statistics and each auxiliary-structure state", () => {
     const markup = renderInspector({
       activeSection: "columns",
@@ -257,8 +263,14 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Column index");
     expect(markup).toContain("Offset index");
     expect(markup).toContain("Bloom filter");
-    expect(markup.match(/availability--notloaded/g)).toHaveLength(2);
-    expect(markup.match(/availability--notpresent/g)).toHaveLength(1);
+    // Availability is evidence about what the writer wrote and what this
+    // Session has read, not a health check: a structure that was never written
+    // reads as an absent value, and a bound this Session has not crossed reads
+    // as plain text. Neither borrows a warning.
+    expect(markup.match(/Not loaded/g)).toHaveLength(2);
+    expect(markup).toContain('<span class="structure-ledger__missing">Not present</span>');
+    expect(markup).not.toContain("availability--");
+    expect(markup).not.toContain("tag--warning");
     expect(markup).toContain("compression-ratio-indicator");
     expect(markup).not.toContain("Back to Row Group");
     expect(evidencePath(markup)).not.toContain("<button");
@@ -362,31 +374,6 @@ describe("ParquetDetailInspector", () => {
     );
   });
 
-  test("marks full storage type pairs for overflow-aware scrolling in bounded Column cards", () => {
-    const ui: InspectorUiState = {
-      activeSection: "columns",
-      selectedRowGroup: 0,
-      selectedColumn: null,
-      queryDraft: "SELECT * FROM data",
-      busy: null,
-      error: null,
-      errorCategory: null,
-    };
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <ColumnChunkTable data={data} ui={ui} actions={actions} height={220} />
-      </I18nProvider>,
-    );
-
-    expect(markup).toContain("storage-type-pair is-scrollable");
-    expect(markup).not.toContain('role="region"');
-    expect(markup).not.toContain('tabindex="0"');
-    expect(markup).toContain(
-      'aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"',
-    );
-    expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
-  });
-
   test("shows an explicit empty row range without inventing first–first", () => {
     const page = {
       ...makeMockParquetPages(0, 6)[1],
@@ -413,6 +400,7 @@ describe("ParquetDetailInspector", () => {
         />
         <ParquetPageTable
           page={{
+            status: "available",
             rowGroup: 0,
             column: 6,
             offset: 0,
@@ -622,17 +610,20 @@ describe("ParquetDetailInspector", () => {
           detail={{
             ...detail,
             maxDefinitionLevel: 0,
-            decodedEntries: {
-              ...detail.decodedEntries,
-              items: detail.decodedEntries.status === "available"
-                ? detail.decodedEntries.items.map((entry) => ({
+            // Only an available reading holds entries, so the flattening is
+            // narrowed rather than spread across a union whose other member has
+            // no `items` at all.
+            decodedEntries: detail.decodedEntries.status === "available"
+              ? {
+                  ...detail.decodedEntries,
+                  items: detail.decodedEntries.items.map((entry) => ({
                     ...entry,
                     definitionLevel: undefined,
                     repetitionLevel: undefined,
                     physicalValuePresent: true,
-                  }))
-                : [],
-            },
+                  })),
+                }
+              : detail.decodedEntries,
           }}
         />
       </I18nProvider>,

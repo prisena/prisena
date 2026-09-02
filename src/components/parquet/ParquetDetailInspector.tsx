@@ -23,11 +23,9 @@ import {
   CompressionRatioIndicator,
   SortingDirectionLabel,
 } from "../primitives/StorageEvidenceSemantics";
-import type {
-  EvidenceGroup,
-  EvidenceRow,
-} from "../primitives/structureEvidence";
+import type { EvidenceRow } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   VirtualTable,
   type VirtualColumn,
@@ -111,49 +109,7 @@ export function ColumnChunkDetails({
           tone: "column",
           title: t("inspector.identityEncoding"),
           subtitle: t("inspector.nativeColumnChunk"),
-          rows: [
-            {
-              term: t("inspector.physical"),
-              value: {
-                kind: "rendered",
-                label: chunk.physicalType,
-                content: <StorageTypeTag value={chunk.physicalType} layer="physical" />,
-              },
-            },
-            {
-              term: t("inspector.logical"),
-              rank: "lead",
-              value: {
-                kind: "rendered",
-                label: chunk.logicalType,
-                content: <StorageTypeTag value={chunk.logicalType} layer="logical" />,
-              },
-            },
-            {
-              term: t("inspector.codec"),
-              value: {
-                kind: "rendered",
-                label: chunk.codec,
-                content: <StorageCodecTag codec={chunk.codec} />,
-              },
-            },
-            {
-              term: t("inspector.encodings"),
-              value: chunk.encodings.length
-                ? {
-                    kind: "rendered",
-                    label: chunk.encodings.join(", "),
-                    content: (
-                      <span className="storage-encoding-list">
-                        {chunk.encodings.map((encoding) => (
-                          <StorageEncodingTag key={encoding} encoding={encoding} />
-                        ))}
-                      </span>
-                    ),
-                  }
-                : { kind: "missing", label: t("inspector.notReported") },
-            },
-          ],
+          rows: columnChunkIdentityRows(chunk, t),
         },
         {
           id: "chunk-statistics",
@@ -161,63 +117,23 @@ export function ColumnChunkDetails({
           tone: "data",
           title: t("inspector.statistics"),
           subtitle: t("inspector.footerStatistics"),
-          rows: [
-            {
-              term: t("inspector.values"),
-              rank: "lead",
-              value: { kind: "count", value: chunk.values },
-            },
-            {
-              term: t("inspector.nulls"),
-              value: chunk.nullCount === null
-                ? { kind: "missing", label: t("inspector.notReported") }
-                : { kind: "count", value: chunk.nullCount, of: chunk.values },
-            },
-            {
-              term: t("inspector.minimum"),
-              value: {
-                kind: "rendered",
-                label: chunk.min,
-                content: <ReportedEvidence value={chunk.min} />,
-              },
-            },
-            {
-              term: t("inspector.maximum"),
-              value: {
-                kind: "rendered",
-                label: chunk.max,
-                content: <ReportedEvidence value={chunk.max} />,
-              },
-            },
-          ],
+          rows: columnChunkStatisticRows(chunk, t),
         },
-        byteLayoutGroup({
+        {
           id: "chunk-layout",
+          icon: "dataFile",
+          tone: "file",
           title: t("inspector.physicalLayout"),
           subtitle: t("overview.distinctByteSemantics"),
-          compressed: chunk.compressedBytes,
-          uncompressed: chunk.uncompressedBytes,
-          t,
-          formats,
-          trailing: [
-            {
-              term: t("inspector.dataOffset"),
-              rank: "trace",
-              value: { kind: "bytes", value: chunk.dataOffset },
-            },
-          ],
-        }),
+          rows: columnChunkLayoutRows(chunk, t, formats),
+        },
         {
           id: "chunk-auxiliary",
           icon: "schema",
           tone: "schema",
           title: t("inspector.auxiliaryStructures"),
           subtitle: t("overview.availabilityNotLoadState"),
-          rows: [
-            availabilityRow(t("overview.columnIndex"), chunk.columnIndex, t),
-            availabilityRow(t("overview.offsetIndex"), chunk.offsetIndex, t),
-            availabilityRow(t("overview.bloomFilter"), chunk.bloomFilter, t),
-          ],
+          rows: columnChunkIndexRows(chunk, t),
         },
       ]}
       evidence={(
@@ -261,59 +177,23 @@ export function RowGroupDetails({
           tone: "row-group",
           title: t("inspector.structure"),
           subtitle: t("inspector.nativeRowGroup"),
-          rows: [
-            { term: t("inspector.rows"), rank: "lead", value: { kind: "count", value: group.rows } },
-            { term: t("inspector.columns"), value: { kind: "count", value: group.columns } },
-            {
-              term: t("inspector.sorting"),
-              value: group.sortKey
-                ? {
-                    kind: "rendered",
-                    label: group.sortKey,
-                    content: <SortingDirectionLabel value={group.sortKey} />,
-                  }
-                : { kind: "missing", label: t("inspector.notReported") },
-            },
-          ],
+          rows: rowGroupStructureRows(group, t),
         },
-        byteLayoutGroup({
+        {
           id: "group-layout",
+          icon: "dataFile",
+          tone: "file",
           title: t("inspector.physicalLayout"),
           subtitle: t("overview.distinctByteSemantics"),
-          compressed: group.compressedBytes,
-          uncompressed: group.uncompressedBytes,
-          t,
-          formats,
-          trailing: [
-            {
-              term: t("inspector.totalByteSize"),
-              rank: "trace",
-              value: { kind: "bytes", value: group.totalByteSize },
-            },
-            {
-              term: t("inspector.fileOffset"),
-              rank: "trace",
-              value: { kind: "bytes", value: group.offset },
-            },
-          ],
-        }),
+          rows: rowGroupLayoutRows(group, t, formats),
+        },
         {
           id: "group-auxiliary",
           icon: "schema",
           tone: "schema",
           title: t("inspector.auxiliaryStructures"),
           subtitle: t("inspector.rowGroupCoverage"),
-          rows: [
-            {
-              term: t("inspector.indexCoverage"),
-              rank: "lead",
-              value: { kind: "coverage", value: group.indexCoverage },
-            },
-            {
-              term: t("inspector.bloomCoverage"),
-              value: { kind: "coverage", value: group.bloomCoverage },
-            },
-          ],
+          rows: rowGroupIndexCoverageRows(group, t),
         },
       ]}
       actions={showColumnsAction
@@ -405,14 +285,6 @@ function ParquetPageOverview({
 }) {
   const { formats, t } = useI18n();
   const pageKind = parquetPageKindLabel(page.kind, t);
-  const rowRange = page.rowCount === 0
-    ? t("pages.zeroRows")
-    : page.firstRowIndex !== undefined && page.rowCount !== undefined
-    ? t("pages.rowRangeValue", {
-        first: formats.number(page.firstRowIndex),
-        last: formats.number(page.firstRowIndex + page.rowCount - 1),
-      })
-    : t("pages.notApplicable");
 
   return (
     <ParquetDetailSurface
@@ -436,102 +308,23 @@ function ParquetPageOverview({
           tone: "page",
           title: t("pages.identity"),
           subtitle: t("pages.physicalOrdinalNote"),
-          rows: [
-            {
-              term: t("pages.columnPath"),
-              rank: "lead",
-              value: {
-                kind: "rendered",
-                label: columnPath ?? t("pages.columnOrdinal", { column: page.column }),
-                content: (
-                  <EvidenceCode
-                    value={columnPath ?? t("pages.columnOrdinal", { column: page.column })}
-                  />
-                ),
-              },
-            },
-            { term: t("pages.physicalOrdinal"), value: { kind: "count", value: page.ordinal } },
-            {
-              term: t("pages.dataPageOrdinal"),
-              value: page.dataPageOrdinal === undefined
-                ? { kind: "missing", label: t("pages.notApplicable") }
-                : { kind: "count", value: page.dataPageOrdinal },
-            },
-            {
-              term: t("pages.kind"),
-              value: {
-                kind: "rendered",
-                label: pageKind,
-                content: <ParquetPageKindBadge kind={page.kind} />,
-              },
-            },
-            {
-              term: t("pages.encoding"),
-              value: page.encoding
-                ? {
-                    kind: "rendered",
-                    label: page.encoding,
-                    content: <StorageEncodingTag encoding={page.encoding} />,
-                  }
-                : { kind: "missing", label: t("inspector.notReported") },
-            },
-          ],
+          rows: parquetPageIdentityRows(page, columnPath, t),
         },
-        byteLayoutGroup({
+        {
           id: "page-layout",
+          icon: "dataFile",
+          tone: "file",
           title: t("pages.physicalLayout"),
           subtitle: t("pages.pageHeaderEvidence"),
-          compressed: page.compressedBytes,
-          uncompressed: page.uncompressedBytes,
-          t,
-          formats,
-          compressedTerm: t("pages.compressedBytes"),
-          uncompressedTerm: t("pages.uncompressedBytes"),
-          ratioTerm: t("overview.compressionRatio"),
-          leading: [
-            { term: t("pages.headerBytes"), value: { kind: "bytes", value: page.headerBytes } },
-          ],
-          trailing: [
-            {
-              term: t("pages.fileOffset"),
-              rank: "trace",
-              value: { kind: "bytes", value: page.offset },
-            },
-          ],
-        }),
+          rows: parquetPageLayoutRows(page, t, formats),
+        },
         {
           id: "page-rows",
           icon: "results",
           tone: "data",
           title: t("pages.rowEvidence"),
           subtitle: t("pages.rowEvidenceNote"),
-          rows: [
-            {
-              term: t("pages.values"),
-              rank: "lead",
-              value: page.numValues === undefined
-                ? { kind: "missing", label: t("inspector.notReported") }
-                : { kind: "count", value: page.numValues },
-            },
-            {
-              term: t("pages.rows"),
-              value: page.numRows === undefined
-                ? { kind: "missing", label: t("inspector.notReported") }
-                : { kind: "count", value: page.numRows },
-            },
-            {
-              term: t("pages.nulls"),
-              value: page.numNulls === undefined
-                ? { kind: "missing", label: t("inspector.notReported") }
-                : { kind: "count", value: page.numNulls, of: page.numValues },
-            },
-            { term: t("pages.logicalRowRange"), value: { kind: "text", value: rowRange } },
-            {
-              term: t("pages.rowRangeSource"),
-              rank: "trace",
-              value: { kind: "text", value: parquetRowRangeSourceLabel(page.rowRangeSource, t) },
-            },
-          ],
+          rows: parquetPageRowRows(page, t, formats),
         },
         {
           id: "page-preview",
@@ -573,7 +366,7 @@ function ParquetPageOverview({
   );
 }
 
-function pagePayloadLayoutColumns(
+export function pagePayloadLayoutColumns(
   formats: ReturnType<typeof useI18n>["formats"],
   t: ReturnType<typeof useI18n>["t"],
 ): VirtualColumn<ParquetPageLayoutSection>[] {
@@ -941,15 +734,9 @@ function ParquetPageDetailEvidenceForIdentity({
   const { formats, t } = useI18n();
   const byteTriggerId = pageStoredBytesTriggerId(pageIdentity);
   const header = detail.header;
-  const storage = detail.storage;
   const layoutColumns = pagePayloadLayoutColumns(formats, t);
   const decodedColumns = decodedEntryColumns(detail, formats, t);
   const decoded = detail.decodedEntries;
-  const detailRatio = storage.compressionRatio
-    ?? compressionRatio(header.uncompressedBytes, header.compressedBytes);
-  const ratioValue = detailRatio === null || detailRatio === undefined
-    ? t("inspector.notReported")
-    : formats.ratio(header.uncompressedBytes, header.compressedBytes);
 
   return (
     <ParquetDetailSurface
@@ -1025,46 +812,7 @@ function ParquetPageDetailEvidenceForIdentity({
           tone: "file",
           title: t("pages.detailStorage"),
           subtitle: t("pages.detailStorageNote"),
-          rows: [
-            {
-              term: t("inspector.codec"),
-              rank: "lead",
-              value: {
-                kind: "rendered",
-                label: storage.codec,
-                content: <StorageCodecTag codec={storage.codec} />,
-              },
-            },
-            {
-              term: t("pages.detailCompressionApplied"),
-              value: {
-                kind: "text",
-                value: t(storage.compressionApplied ? "pages.detailYes" : "pages.detailNo"),
-              },
-            },
-            {
-              term: t("overview.compressionRatio"),
-              value: {
-                kind: "rendered",
-                label: ratioValue,
-                content: <CompressionRatioIndicator ratio={detailRatio} value={ratioValue} />,
-              },
-            },
-            {
-              term: t("pages.detailSampledBytes"),
-              value: { kind: "bytes", value: storage.sampledBytes },
-            },
-            {
-              term: t("pages.detailSampleStatus"),
-              rank: "trace",
-              value: {
-                kind: "text",
-                value: t(storage.sampleTruncated
-                  ? "pages.detailSampleTruncated"
-                  : "pages.detailSampleComplete"),
-              },
-            },
-          ],
+          rows: parquetPageStorageRows(detail, t, formats),
         },
       ]}
       cards={(
@@ -1173,7 +921,7 @@ function ParquetPageDetailEvidenceForIdentity({
  * is omitted rather than shown as empty, because the header not carrying a field
  * is different evidence from the field being blank.
  */
-function pageHeaderRows(
+export function pageHeaderRows(
   detail: ParquetPageDetail,
   formats: ReturnType<typeof useI18n>["formats"],
   t: ReturnType<typeof useI18n>["t"],
@@ -1245,8 +993,6 @@ export function storedByteSample(
     subject: t("pages.detailOnDiskPayload"),
     hex: detail.storage.onDiskPrefixHex,
     retainedBytes: detail.storage.sampledBytes,
-    totalBytes: detail.header.compressedBytes,
-    sampleTruncated: detail.storage.sampleTruncated,
     codec: detail.storage.codec,
   };
 }
@@ -1258,14 +1004,19 @@ interface PagePayloadHexSegment {
   value: string;
 }
 
-function PagePayloadHexEvidence({
+export function PagePayloadHexEvidence({
   detail,
   inspectButtonId,
   onInspect,
 }: {
   detail: ParquetPageDetail;
   inspectButtonId: string;
-  onInspect(): void;
+  /**
+   * Where the full byte viewer lives. Optional because the retained hex IS the
+   * evidence: a caller with no child route to offer still shows the sample it
+   * declared, rather than withholding a body its coverage chip promised.
+   */
+  onInspect?(): void;
 }) {
   const { t } = useI18n();
   const segments = pagePayloadHexSegments(detail);
@@ -1280,10 +1031,12 @@ function PagePayloadHexEvidence({
           <strong>{t("pages.byteViewerStoredLayer")}</strong>
           <small>{t("pages.byteViewerRepresentation")}</small>
         </span>
-        <button id={inspectButtonId} type="button" onClick={onInspect}>
-          {t("pages.byteViewerInspect")}
-          <span aria-hidden="true">›</span>
-        </button>
+        {onInspect && (
+          <button id={inspectButtonId} type="button" onClick={onInspect}>
+            {t("pages.byteViewerInspect")}
+            <WorkbenchIcon name="chevron" />
+          </button>
+        )}
       </div>
       <pre
         className="parquet-page-detail__hex"
@@ -1490,10 +1243,7 @@ const availabilityKey: Record<ColumnChunk["columnIndex"], MessageKey> = {
  * compressed scalar, so a bar against an invented ceiling would encode the
  * ceiling rather than the evidence.
  */
-function byteLayoutGroup({
-  id,
-  title,
-  subtitle,
+function byteLayoutRows({
   compressed,
   uncompressed,
   t,
@@ -1504,9 +1254,6 @@ function byteLayoutGroup({
   leading = [],
   trailing = [],
 }: {
-  id: string;
-  title: string;
-  subtitle: string;
   compressed: number;
   uncompressed: number;
   t: ReturnType<typeof useI18n>["t"];
@@ -1517,67 +1264,409 @@ function byteLayoutGroup({
   ratioTerm?: string;
   leading?: EvidenceRow[];
   trailing?: EvidenceRow[];
-}): EvidenceGroup {
+}): EvidenceRow[] {
   const ratioValue = formats.ratio(uncompressed, compressed);
-  return {
-    id,
-    icon: "dataFile",
-    tone: "file",
-    title,
-    subtitle,
-    rows: [
-      ...leading,
-      {
-        term: compressedTerm ?? t("inspector.compressed"),
-        rank: "lead",
-        value: { kind: "bytes", value: compressed, of: uncompressed },
+  return [
+    ...leading,
+    {
+      term: compressedTerm ?? t("inspector.compressed"),
+      rank: "lead",
+      value: { kind: "bytes", value: compressed, of: uncompressed },
+    },
+    {
+      term: uncompressedTerm ?? t("inspector.uncompressed"),
+      value: { kind: "bytes", value: uncompressed, of: uncompressed },
+    },
+    {
+      term: ratioTerm ?? t("inspector.compression"),
+      value: {
+        kind: "rendered",
+        label: ratioValue,
+        content: (
+          <CompressionRatioIndicator
+            ratio={compressionRatio(uncompressed, compressed)}
+            value={ratioValue}
+          />
+        ),
       },
-      {
-        term: uncompressedTerm ?? t("inspector.uncompressed"),
-        value: { kind: "bytes", value: uncompressed, of: uncompressed },
-      },
-      {
-        term: ratioTerm ?? t("inspector.compression"),
-        value: {
-          kind: "rendered",
-          label: ratioValue,
-          content: (
-            <CompressionRatioIndicator
-              ratio={compressionRatio(uncompressed, compressed)}
-              value={ratioValue}
-            />
-          ),
-        },
-      },
-      ...trailing,
-    ],
-  };
+    },
+    ...trailing,
+  ];
 }
 
+/**
+ * Every Parquet level's readings, declared once for both presentations.
+ *
+ * The Account Grid pages and the legacy detail surface report the same footer,
+ * so each level's rows live here rather than being written twice. Splitting
+ * them by scope — identity, statistics, layout — is not incidental: a card is
+ * one declared scope, so these are the units a page groups.
+ */
+export function rowGroupStructureRows(
+  group: RowGroup,
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow[] {
+  return [
+    { term: t("inspector.rows"), rank: "lead", value: { kind: "count", value: group.rows } },
+    { term: t("inspector.columns"), value: { kind: "count", value: group.columns } },
+    {
+      term: t("inspector.sorting"),
+      value: group.sortKey
+        ? {
+            kind: "rendered",
+            label: group.sortKey,
+            content: <SortingDirectionLabel value={group.sortKey} />,
+          }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+  ];
+}
+
+export function rowGroupLayoutRows(
+  group: RowGroup,
+  t: ReturnType<typeof useI18n>["t"],
+  formats: ReturnType<typeof useI18n>["formats"],
+): EvidenceRow[] {
+  return byteLayoutRows({
+    compressed: group.compressedBytes,
+    uncompressed: group.uncompressedBytes,
+    t,
+    formats,
+    trailing: [
+      {
+        term: t("inspector.totalByteSize"),
+        rank: "trace",
+        value: { kind: "bytes", value: group.totalByteSize },
+      },
+      {
+        term: t("inspector.fileOffset"),
+        rank: "trace",
+        value: { kind: "bytes", value: group.offset },
+      },
+    ],
+  });
+}
+
+export function rowGroupIndexCoverageRows(
+  group: RowGroup,
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow[] {
+  return [
+    {
+      term: t("inspector.indexCoverage"),
+      rank: "lead",
+      value: { kind: "coverage", value: group.indexCoverage },
+    },
+    {
+      term: t("inspector.bloomCoverage"),
+      value: { kind: "coverage", value: group.bloomCoverage },
+    },
+  ];
+}
+
+export function columnChunkIdentityRows(
+  chunk: ColumnChunk,
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow[] {
+  return [
+    {
+      term: t("inspector.physical"),
+      value: {
+        kind: "rendered",
+        label: chunk.physicalType,
+        content: <StorageTypeTag value={chunk.physicalType} layer="physical" />,
+      },
+    },
+    {
+      term: t("inspector.logical"),
+      rank: "lead",
+      value: {
+        kind: "rendered",
+        label: chunk.logicalType,
+        content: <StorageTypeTag value={chunk.logicalType} layer="logical" />,
+      },
+    },
+    {
+      term: t("inspector.codec"),
+      value: {
+        kind: "rendered",
+        label: chunk.codec,
+        content: <StorageCodecTag codec={chunk.codec} />,
+      },
+    },
+    {
+      term: t("inspector.encodings"),
+      value: chunk.encodings.length
+        ? {
+            kind: "rendered",
+            label: chunk.encodings.join(", "),
+            content: (
+              <span className="storage-encoding-list">
+                {chunk.encodings.map((encoding) => (
+                  <StorageEncodingTag key={encoding} encoding={encoding} />
+                ))}
+              </span>
+            ),
+          }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+  ];
+}
+
+export function columnChunkStatisticRows(
+  chunk: ColumnChunk,
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow[] {
+  return [
+    {
+      term: t("inspector.values"),
+      rank: "lead",
+      value: { kind: "count", value: chunk.values },
+    },
+    {
+      term: t("inspector.nulls"),
+      value: chunk.nullCount === null
+        ? { kind: "missing", label: t("inspector.notReported") }
+        : { kind: "count", value: chunk.nullCount, of: chunk.values },
+    },
+    {
+      term: t("inspector.minimum"),
+      value: {
+        kind: "rendered",
+        label: chunk.min,
+        content: <ReportedEvidence value={chunk.min} />,
+      },
+    },
+    {
+      term: t("inspector.maximum"),
+      value: {
+        kind: "rendered",
+        label: chunk.max,
+        content: <ReportedEvidence value={chunk.max} />,
+      },
+    },
+  ];
+}
+
+export function columnChunkLayoutRows(
+  chunk: ColumnChunk,
+  t: ReturnType<typeof useI18n>["t"],
+  formats: ReturnType<typeof useI18n>["formats"],
+): EvidenceRow[] {
+  return byteLayoutRows({
+    compressed: chunk.compressedBytes,
+    uncompressed: chunk.uncompressedBytes,
+    t,
+    formats,
+    trailing: [
+      {
+        term: t("inspector.dataOffset"),
+        rank: "trace",
+        value: { kind: "bytes", value: chunk.dataOffset },
+      },
+    ],
+  });
+}
+
+export function columnChunkIndexRows(
+  chunk: ColumnChunk,
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow[] {
+  return [
+    availabilityRow(t("overview.columnIndex"), chunk.columnIndex, t),
+    availabilityRow(t("overview.offsetIndex"), chunk.offsetIndex, t),
+    availabilityRow(t("overview.bloomFilter"), chunk.bloomFilter, t),
+  ];
+}
+
+export function parquetPageIdentityRows(
+  page: ParquetPage,
+  columnPath: string | undefined,
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow[] {
+  const path = columnPath ?? t("pages.columnOrdinal", { column: page.column });
+  return [
+    {
+      term: t("pages.columnPath"),
+      rank: "lead",
+      value: { kind: "rendered", label: path, content: <EvidenceCode value={path} /> },
+    },
+    { term: t("pages.physicalOrdinal"), value: { kind: "count", value: page.ordinal } },
+    {
+      term: t("pages.dataPageOrdinal"),
+      value: page.dataPageOrdinal === undefined
+        ? { kind: "missing", label: t("pages.notApplicable") }
+        : { kind: "count", value: page.dataPageOrdinal },
+    },
+    {
+      term: t("pages.kind"),
+      value: {
+        kind: "rendered",
+        label: parquetPageKindLabel(page.kind, t),
+        content: <ParquetPageKindBadge kind={page.kind} />,
+      },
+    },
+    {
+      term: t("pages.encoding"),
+      value: page.encoding
+        ? {
+            kind: "rendered",
+            label: page.encoding,
+            content: <StorageEncodingTag encoding={page.encoding} />,
+          }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+  ];
+}
+
+export function parquetPageLayoutRows(
+  page: ParquetPage,
+  t: ReturnType<typeof useI18n>["t"],
+  formats: ReturnType<typeof useI18n>["formats"],
+): EvidenceRow[] {
+  return byteLayoutRows({
+    compressed: page.compressedBytes,
+    uncompressed: page.uncompressedBytes,
+    t,
+    formats,
+    compressedTerm: t("pages.compressedBytes"),
+    uncompressedTerm: t("pages.uncompressedBytes"),
+    ratioTerm: t("overview.compressionRatio"),
+    leading: [
+      { term: t("pages.headerBytes"), value: { kind: "bytes", value: page.headerBytes } },
+    ],
+    trailing: [
+      {
+        term: t("pages.fileOffset"),
+        rank: "trace",
+        value: { kind: "bytes", value: page.offset },
+      },
+    ],
+  });
+}
+
+export function parquetPageRowRows(
+  page: ParquetPage,
+  t: ReturnType<typeof useI18n>["t"],
+  formats: ReturnType<typeof useI18n>["formats"],
+): EvidenceRow[] {
+  // An empty Page has no last row to name, and "100–100" would claim one row
+  // where the header declared none.
+  const rowRange = page.rowCount === 0
+    ? t("pages.zeroRows")
+    : page.firstRowIndex !== undefined && page.rowCount !== undefined
+      ? t("pages.rowRangeValue", {
+          first: formats.number(page.firstRowIndex),
+          last: formats.number(page.firstRowIndex + page.rowCount - 1),
+        })
+      : t("pages.notApplicable");
+  return [
+    {
+      term: t("pages.values"),
+      rank: "lead",
+      value: page.numValues === undefined
+        ? { kind: "missing", label: t("inspector.notReported") }
+        : { kind: "count", value: page.numValues },
+    },
+    {
+      term: t("pages.rows"),
+      value: page.numRows === undefined
+        ? { kind: "missing", label: t("inspector.notReported") }
+        : { kind: "count", value: page.numRows },
+    },
+    {
+      term: t("pages.nulls"),
+      value: page.numNulls === undefined
+        ? { kind: "missing", label: t("inspector.notReported") }
+        : { kind: "count", value: page.numNulls, of: page.numValues },
+    },
+    { term: t("pages.logicalRowRange"), value: { kind: "text", value: rowRange } },
+    {
+      term: t("pages.rowRangeSource"),
+      rank: "trace",
+      value: { kind: "text", value: parquetRowRangeSourceLabel(page.rowRangeSource, t) },
+    },
+  ];
+}
+
+export function parquetPageStorageRows(
+  detail: ParquetPageDetail,
+  t: ReturnType<typeof useI18n>["t"],
+  formats: ReturnType<typeof useI18n>["formats"],
+): EvidenceRow[] {
+  const storage = detail.storage;
+  const header = detail.header;
+  const detailRatio = storage.compressionRatio
+    ?? compressionRatio(header.uncompressedBytes, header.compressedBytes);
+  const ratioValue = detailRatio === null || detailRatio === undefined
+    ? t("inspector.notReported")
+    : formats.ratio(header.uncompressedBytes, header.compressedBytes);
+  return [
+    {
+      term: t("inspector.codec"),
+      rank: "lead",
+      value: {
+        kind: "rendered",
+        label: storage.codec,
+        content: <StorageCodecTag codec={storage.codec} />,
+      },
+    },
+    {
+      term: t("pages.detailCompressionApplied"),
+      value: {
+        kind: "text",
+        value: t(storage.compressionApplied ? "pages.detailYes" : "pages.detailNo"),
+      },
+    },
+    {
+      term: t("overview.compressionRatio"),
+      value: {
+        kind: "rendered",
+        label: ratioValue,
+        content: <CompressionRatioIndicator ratio={detailRatio} value={ratioValue} />,
+      },
+    },
+    {
+      term: t("pages.detailSampledBytes"),
+      value: { kind: "bytes", value: storage.sampledBytes },
+    },
+    {
+      term: t("pages.detailSampleStatus"),
+      rank: "trace",
+      value: {
+        kind: "text",
+        value: t(storage.sampleTruncated
+          ? "pages.detailSampleTruncated"
+          : "pages.detailSampleComplete"),
+      },
+    },
+  ];
+}
+
+/**
+ * One auxiliary structure's availability, read as evidence rather than as an
+ * alarm.
+ *
+ * `NotPresent` is the format saying it wrote no such structure — nothing was
+ * refused, lost, or left unread — so it renders as an absent reading. Only
+ * `Loaded` is a positive state; `NotLoaded` is a bound this Session has not
+ * crossed, which is the system working and therefore plain text.
+ */
 function availabilityRow(
   term: string,
   state: ColumnChunk["columnIndex"],
   t: ReturnType<typeof useI18n>["t"],
 ): EvidenceRow {
-  return {
-    term,
-    value: {
-      kind: "rendered",
-      label: t(availabilityKey[state]),
-      content: <AvailabilityState value={state} />,
-    },
-  };
-}
-
-function AvailabilityState({ value }: { value: ColumnChunk["columnIndex"] }) {
-  const { t } = useI18n();
-  const key = availabilityKey;
-  return (
-    <span className={`availability availability--${value.toLowerCase()}`}>
-      <i aria-hidden="true" />
-      {t(key[value])}
-    </span>
-  );
+  if (state === "NotPresent") {
+    return { term, value: { kind: "missing", label: t(availabilityKey[state]) } };
+  }
+  if (state === "Loaded") {
+    return {
+      term,
+      value: { kind: "status", tone: "positive", label: t(availabilityKey[state]) },
+    };
+  }
+  return { term, value: { kind: "text", value: t(availabilityKey[state]) } };
 }
 
 function EvidencePath({ items }: { items: string[] }) {

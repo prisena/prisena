@@ -4,6 +4,9 @@ import { pageWindow } from "../../shared/paging";
 import type {
   AvroInspectorActions,
   CsvInspectorActions,
+  IcebergInspectorActions,
+  DeltaInspectorActions,
+  HudiInspectorActions,
   InspectionPreviewState,
   OrcInspectorActions,
   ParquetInspectorActions,
@@ -48,7 +51,7 @@ export function ParquetPageTable({
   page: ParquetPagePage | undefined;
   selectedOrdinal?: number | null;
   ui: InspectorUiState;
-  actions: ParquetInspectorActions | PaimonInspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions;
   height?: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
@@ -73,17 +76,15 @@ export function ParquetPageTable({
       maxWidth: 180,
       sortValue: (item) => item.ordinal,
       render: (item) => (
-        <button
-          type="button"
-          className="parquet-page-link"
+        <DrillLink
           aria-label={t("pages.openPage", { ordinal: item.ordinal })}
           onClick={(event) => {
             event.stopPropagation();
             actions.selectParquetPage(item);
           }}
         >
-          #{item.ordinal} <span aria-hidden="true">›</span>
-        </button>
+          <code>#{item.ordinal}</code>
+        </DrillLink>
       ),
     },
     {
@@ -180,29 +181,9 @@ export function ParquetPageTable({
       flush
       surface="metadata"
       className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={
-        <Fragment>
-          {ui.busy === "pages" && (
-            <span className="loading-label" role="status"><Spinner /> {t("pages.reading")}</span>
-          )}
-          {page && page.total > page.limit && (
-            <Pager
-              offset={page.offset}
-              limit={page.limit}
-              total={page.total}
-              itemCount={page.items.length}
-              disabled={ui.busy === "pages"}
-              previousLabel={t("pages.previousPage")}
-              nextLabel={t("pages.nextPage")}
-              onPageChange={(offset) => void actions.loadParquetPagePage(
-                page.rowGroup,
-                page.column,
-                offset,
-              )}
-            />
-          )}
-        </Fragment>
-      }
+      actions={ui.busy === "pages"
+        ? <span className="loading-label" role="status"><Spinner /> {t("pages.reading")}</span>
+        : undefined}
     >
       <VirtualTable
         ariaLabel={t("pages.ariaLabel", {
@@ -220,6 +201,21 @@ export function ParquetPageTable({
         onScrollTopChange={onScrollTopChange}
         height={height}
         emptyLabel={ui.busy === "pages" ? t("pages.reading") : t("pages.empty")}
+        windowControls={page && (
+          <Pager
+            offset={page.offset}
+            limit={page.limit}
+            total={page.total}
+            itemCount={page.items.length}
+            disabled={ui.busy === "pages"}
+            subject={t("pages.title")}
+            onPageChange={(offset) => void actions.loadParquetPagePage(
+              page.rowGroup,
+              page.column,
+              offset,
+            )}
+          />
+        )}
       />
       {page && page.warnings.length > 0 && (
         <EvidenceWarnings warnings={page.warnings} />
@@ -237,18 +233,56 @@ export function ParquetPageTable({
  * the prefix was load-bearing CSS rather than namespacing. Scope-specific
  * columns are opted into by the caller instead of being inferred from a format.
  */
+const PHYSICAL_ROWS_NOTICE_DISMISS_ID = "physical-rows-notice-dismiss";
+const PHYSICAL_ROWS_NOTICE_RESTORE_ID = "physical-rows-notice-restore";
+
+/**
+ * The notice and its collapsed label swap in one commit, so the control that
+ * replaces the clicked one is found by id on the next frame — the same hand-off
+ * the metadata rail's own hide/restore pair makes.
+ */
+function focusPhysicalRowsNoticeControl(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.focus());
+}
+
 export function DataInlinePreview({
   state,
   actions,
   height = TABLE_HEIGHT.inlinePreview,
   showRowGroupColumn = false,
   showMetadataColumns = true,
+  physicalRowsNoticeDismissed = false,
+  onTogglePhysicalRowsNotice,
+  onPageChange,
 }: {
   state: InspectionPreviewState;
-  actions: ParquetInspectorActions | PaimonInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions;
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
   showMetadataColumns?: boolean;
+  /**
+   * Collapses the Physical File Rows explainer to its bare label.
+   *
+   * ADR-0025 makes the *label* unavoidable, not the paragraph beside it — the
+   * danger it guards against is a reader taking pre-merge rows for the table's
+   * rows, and the noun is what prevents that. So dismissing takes the prose and
+   * leaves the name, still clickable to bring the prose back. Only a host that
+   * can toggle it back may pass this, so the collapsed label is never a dead
+   * end.
+   */
+  physicalRowsNoticeDismissed?: boolean;
+  onTogglePhysicalRowsNotice?(): void;
+  /**
+   * Supplied only by a host that has stopped declaring this window itself.
+   *
+   * This section states no window of its own — no title, no subtitle, no
+   * coverage chip — because the metadata rail beside it always did. The rail is
+   * hideable, and when it goes it takes both the reading and the control with
+   * it, which is the one place the Pager's premise that every host declares its
+   * own window is false. The compact form is the exception the Pager documents
+   * for exactly this: a surface with no declaration and no room for marks.
+   */
+  onPageChange?(offset: number): void;
 }) {
   const { formats, t } = useI18n();
   const column = evidenceColumns(formats);
@@ -257,7 +291,7 @@ export function DataInlinePreview({
 
   if (state.loading) {
     return (
-      <section className="data-inline-preview data-inline-preview--tool is-state">
+      <section className="data-inline-preview data-inline-preview--tool">
         <div className="data-inline-preview__state" role="status">
           <Spinner /> <span>{t("preview.loading")}</span>
         </div>
@@ -267,7 +301,7 @@ export function DataInlinePreview({
 
   if (state.error) {
     return (
-      <section className="data-inline-preview data-inline-preview--tool is-state">
+      <section className="data-inline-preview data-inline-preview--tool">
         <div
           className="data-inline-preview__state is-error"
           role="alert"
@@ -283,7 +317,7 @@ export function DataInlinePreview({
   if (!data) return null;
   if (data.kind === "unavailable") {
     return (
-      <section className="data-inline-preview data-inline-preview--tool is-state">
+      <section className="data-inline-preview data-inline-preview--tool">
         <div className="data-inline-preview__state is-unavailable" role="status">
           <span aria-hidden="true">∅</span>
           <div>
@@ -418,10 +452,45 @@ export function DataInlinePreview({
     <section className="data-inline-preview data-inline-preview--tool">
       {data.semantics === "physicalFileRows" && (
         <div className="data-inline-preview__bands">
-          <div className="physical-rows-notice">
-            <strong>{t("paimon.physicalFileRows")}</strong>
-            <span>{t("paimon.physicalFileRowsDetail")}</span>
-          </div>
+          {physicalRowsNoticeDismissed && onTogglePhysicalRowsNotice ? (
+            <button
+              id={PHYSICAL_ROWS_NOTICE_RESTORE_ID}
+              type="button"
+              className="physical-rows-label"
+              aria-label={t("paimon.showPhysicalFileRowsNotice")}
+              title={t("paimon.showPhysicalFileRowsNotice")}
+              onClick={() => {
+                onTogglePhysicalRowsNotice();
+                focusPhysicalRowsNoticeControl(PHYSICAL_ROWS_NOTICE_DISMISS_ID);
+              }}
+            >
+              <strong>{t("paimon.physicalFileRows")}</strong>
+            </button>
+          ) : (
+            <div className="physical-rows-notice">
+              <div>
+                <strong>{t("paimon.physicalFileRows")}</strong>
+                <span>{t("paimon.physicalFileRowsDetail")}</span>
+              </div>
+              {onTogglePhysicalRowsNotice && (
+                <button
+                  id={PHYSICAL_ROWS_NOTICE_DISMISS_ID}
+                  type="button"
+                  className="physical-rows-notice__dismiss"
+                  aria-label={t("paimon.dismissPhysicalFileRowsNotice")}
+                  title={t("paimon.dismissPhysicalFileRowsNotice")}
+                  onClick={() => {
+                    onTogglePhysicalRowsNotice();
+                    focusPhysicalRowsNoticeControl(
+                      PHYSICAL_ROWS_NOTICE_RESTORE_ID,
+                    );
+                  }}
+                >
+                  <WorkbenchIcon name="close" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       <div className="data-inline-preview__data">
@@ -432,6 +501,18 @@ export function DataInlinePreview({
           rowKey={(row) => row.scopeOffset}
           height={height}
           emptyLabel={t("preview.empty")}
+          windowControls={onPageChange && (
+            <Pager
+              offset={data.offset}
+              limit={data.limit}
+              total={data.total}
+              itemCount={data.rows.length}
+              nextOffset={data.offset + data.rows.length}
+              subject={t("preview.title")}
+              compact
+              onPageChange={onPageChange}
+            />
+          )}
         />
       </div>
       {data.warnings.length > 0 && <EvidenceWarnings warnings={data.warnings} />}
@@ -465,7 +546,7 @@ function PreviewStructuralColumnLabel({
 function openRowGroupMetadata(
   event: MouseEvent<HTMLButtonElement>,
   rowGroup: number,
-  actions: ParquetInspectorActions | PaimonInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions,
+  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions,
 ) {
   if (!("selectRowGroup" in actions)) return;
   const scrollOwner = event.currentTarget.closest<HTMLElement>(".session-page-scroll");
@@ -474,7 +555,14 @@ function openRowGroupMetadata(
   requestAnimationFrame(() => scrollOwner?.scrollTo({ top: 0 }));
 }
 
-function PageRowRange({ page }: { page: ParquetPage }) {
+/**
+ * One Page's logical row range, with the evidence that established it.
+ *
+ * Shared by the Page collection in the Account Grid and the legacy table a
+ * Paimon-nested Parquet file still renders, because a row range that reads two
+ * ways in one window is how a Page's provenance quietly stops meaning anything.
+ */
+export function PageRowRange({ page }: { page: ParquetPage }) {
   const { formats, t } = useI18n();
   if (page.rowCount === 0) {
     return <span className="muted">{t("pages.zeroRows")}</span>;

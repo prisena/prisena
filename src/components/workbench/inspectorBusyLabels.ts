@@ -4,10 +4,12 @@ import type { InspectorUiState } from "../../types";
 export type InspectorBusyToken = NonNullable<InspectorUiState["busy"]>;
 
 /**
- * `busy` is an internal token, and two surfaces report it: the route body a
- * structure read replaces, and the Evidence rail that names the Session's
- * current state. Holding the copy in one place is what stops the rail from
- * printing the raw slug the route already had a sentence for.
+ * `busy` is an internal token, and the Evidence rail is the one surface that
+ * reports it as a sentence — a Session-wide state belongs beside the Session's
+ * other facts. The route body used to be the second: a structure read replaced
+ * the whole page with this copy, which ADR-0075 ended in favour of the waiting
+ * account declaring `pending` on its own card. Holding the copy here is what
+ * stops the rail from printing the raw slug.
  */
 export function inspectorBusyMessageKey(busy: InspectorBusyToken): MessageKey {
   switch (busy) {

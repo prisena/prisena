@@ -1,10 +1,27 @@
 import type {
+  AvroFileEvidence,
+  OrcFileEvidence,
   AvroBlock,
   AvroBlockDetail,
   AvroHeaderEvidence,
   AvroSchemaNode,
   ColumnChunkPage,
   InspectionRoute,
+  IcebergPage,
+  IcebergPageRequest,
+  IcebergRetainedValueRequest,
+  IcebergRetainedValueWindow,
+  IcebergRevisionRoot,
+  DeltaArenaRoot,
+  DeltaPage,
+  DeltaPageRequest,
+  DeltaRetainedRawRequest,
+  DeltaRetainedRawWindow,
+  HudiArenaRoot,
+  HudiAccountPage,
+  HudiPageRequest,
+  HudiRawRequest,
+  HudiRawWindow,
   InspectorErrorCategory,
   OrcColumn,
   BoundedPage,
@@ -153,6 +170,15 @@ export type InspectorWorkspaceAction =
       subjectKey: string;
       key: string;
       page: BoundedPage<OrcStream>;
+    }
+  | {
+      /** The decoder's own file-level reading, for a subject that is not a Target. */
+      type: "format/file-evidence-loaded";
+      sessionId: string;
+      subjectKey: string;
+      evidence:
+        | { kind: "orcFile"; value: OrcFileEvidence }
+        | { kind: "avroFile"; value: AvroFileEvidence };
     }
   | { type: "orc/metadata-failed"; sessionId: string; error: string }
   | {
@@ -431,6 +457,85 @@ export type InspectorWorkspaceAction =
       request: PaimonOutlineStructureRequest;
       error: string;
     }
+  | {
+      type: "iceberg/root-started";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+    }
+  | {
+      type: "iceberg/root-loaded";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      root: IcebergRevisionRoot;
+    }
+  | {
+      type: "iceberg/root-failed";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "iceberg/page-started";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: IcebergPageRequest;
+    }
+  | {
+      type: "iceberg/page-loaded";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: IcebergPageRequest;
+      page: IcebergPage;
+    }
+  | {
+      type: "iceberg/page-failed";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: IcebergPageRequest;
+      error: string;
+    }
+  | {
+      type: "iceberg/raw-started";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      request: IcebergRetainedValueRequest;
+    }
+  | {
+      type: "iceberg/raw-loaded";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      request: IcebergRetainedValueRequest;
+      window: IcebergRetainedValueWindow;
+    }
+  | {
+      type: "iceberg/raw-failed";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      request: IcebergRetainedValueRequest;
+      error: string;
+    }
+  | { type: "delta/root-started"; sessionId: string; targetRevision: string; requestId: string }
+  | { type: "delta/root-loaded"; sessionId: string; targetRevision: string; requestId: string; root: DeltaArenaRoot }
+  | { type: "delta/root-failed"; sessionId: string; targetRevision: string; requestId: string; error: string }
+  | { type: "delta/page-started"; sessionId: string; targetRevision: string; owner: "route" | "outline"; requestId: string; request: DeltaPageRequest }
+  | { type: "delta/page-loaded"; sessionId: string; targetRevision: string; owner: "route" | "outline"; requestId: string; request: DeltaPageRequest; page: DeltaPage }
+  | { type: "delta/page-failed"; sessionId: string; targetRevision: string; owner: "route" | "outline"; requestId: string; request: DeltaPageRequest; error: string }
+  | { type: "delta/raw-started"; sessionId: string; targetRevision: string; requestId: string; request: DeltaRetainedRawRequest }
+  | { type: "delta/raw-loaded"; sessionId: string; targetRevision: string; requestId: string; request: DeltaRetainedRawRequest; window: DeltaRetainedRawWindow }
+  | { type: "delta/raw-failed"; sessionId: string; targetRevision: string; requestId: string; request: DeltaRetainedRawRequest; error: string }
+  | {type:"hudi/root-started";sessionId:string;targetRevision:string;requestId:string}|{type:"hudi/root-loaded";sessionId:string;targetRevision:string;requestId:string;root:HudiArenaRoot}|{type:"hudi/root-failed";sessionId:string;targetRevision:string;requestId:string;error:string}|{type:"hudi/page-started";sessionId:string;targetRevision:string;owner:"route"|"outline";requestId:string;request:HudiPageRequest}|{type:"hudi/page-loaded";sessionId:string;targetRevision:string;owner:"route"|"outline";requestId:string;request:HudiPageRequest;page:HudiAccountPage}|{type:"hudi/page-failed";sessionId:string;targetRevision:string;owner:"route"|"outline";requestId:string;request:HudiPageRequest;error:string}|{type:"hudi/raw-started";sessionId:string;targetRevision:string;requestId:string;request:HudiRawRequest}|{type:"hudi/raw-loaded";sessionId:string;targetRevision:string;requestId:string;request:HudiRawRequest;window:HudiRawWindow}|{type:"hudi/raw-failed";sessionId:string;targetRevision:string;requestId:string;request:HudiRawRequest;error:string}
   | {
       type: "session/set-scroll";
       sessionId: string;

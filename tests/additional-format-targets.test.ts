@@ -9,8 +9,10 @@ import {
   orcRoute,
   paimonRoute,
 } from "../src/workbench/inspectionRoute";
+import type { PaimonTableRoute } from "../src/types";
 import { parquetPreviewScopeForRoute } from "../src/workbench/previewScope";
 import { evidenceTargetLabelKey } from "../src/components/workbench/ActiveEvidenceView";
+import { fixtureReference } from "./paimonFixtureReferences";
 
 const identity = {
   sessionId: "session-format",
@@ -160,19 +162,20 @@ describe("additional format target contracts", () => {
   });
 
   test("keeps a Paimon-owned ORC route distinct while preserving its File Reference", () => {
-    const route = {
-      root: "file",
-      file: paimonRoute({
-        page: "data-file",
-        dataFileIdentityReference: "paimon-data-file-identity-format-0" as never,
-        fileReference: "paimon-file-format-0",
-        within: null,
-        physical: {
-          kind: "orcFile",
-          page: { page: "stream", stripe: 2, stream: 7 },
-        },
-      }),
-    } as const;
+    // Held narrowed, because the Stored payload Route below is this page with
+    // one field replaced: spreading it back out of the `PaimonTableRoute` union
+    // loses the discriminant and produces a page no member describes.
+    const dataFile: Extract<PaimonTableRoute, { page: "data-file" }> = {
+      page: "data-file",
+      dataFileIdentityReference: fixtureReference("paimon-data-file-identity-format-0"),
+      fileReference: "paimon-file-format-0",
+      within: null,
+      physical: {
+        kind: "orcFile",
+        page: { page: "stream", stripe: 2, stream: 7 },
+      },
+    };
+    const route = { root: "file", file: paimonRoute(dataFile) } as const;
     expect(inspectionRouteKey(route)).toBe(
       "file/current-revision/data-files/paimon-data-file-identity-format-0/orc/stripes/2/streams/7",
     );
@@ -180,7 +183,7 @@ describe("additional format target contracts", () => {
     const stored = {
       root: "file",
       file: paimonRoute({
-        ...route.file.page,
+        ...dataFile,
         physical: {
           kind: "orcFile",
           page: { page: "stream-stored-payload", stripe: 2, stream: 7 },

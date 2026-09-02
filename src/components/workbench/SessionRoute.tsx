@@ -5,12 +5,25 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
+import { AccountCard } from "../primitives/AccountCard";
 import type {
+  IcebergFileIdentityItem,
   AvroFileRoute,
   InspectionRoute,
   InspectionPageDetailState,
   InspectionSessionBinding,
+  IcebergInspectorActions,
+  IcebergInspectorData,
+  IcebergTableRoute,
+  DeltaInspectorActions,
+  DeltaInspectorData,
+  DeltaTableRoute,
+  HudiInspectorActions,
+  HudiInspectorData,
+  HudiTableRoute,
+  AvroFileEvidence,
+  OrcFileEvidence,
   OrcInspectorData,
   AvroInspectorData,
   PaimonAccountDrills,
@@ -26,12 +39,14 @@ import type {
   ParquetPreviewScope,
   QueryResult,
   RunRoutePage,
-  SchemaField,
 } from "../../types";
 import {
   addressedParquetPage,
   addressedParquetSubjectKey,
   avroRoute,
+  icebergRoute,
+  deltaRoute,
+  hudiRoute,
   inspectionRouteKey,
   orcRoute,
   paimonAccountRequestForPage,
@@ -55,44 +70,35 @@ import {
 } from "../../workbench/inspectionRoute";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
 } from "../../workbench/paimonCurrentRevisionState";
 import { paimonDataFileRevealPathForRoute } from "../paimon/paimonInformationArchitecture";
 import {
   parquetPageCollectionKey,
   parquetPreviewScopeForFileRoute,
 } from "../../workbench/previewScope";
-import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
-  ColumnChunkTable,
-  OverviewPanel,
-  RowGroupTable,
-  SchemaTree,
-} from "../parquet/ParquetStructureViews";
+  ParquetStructureView,
+  type ParquetArenaReads,
+} from "../parquet/ParquetAccountPages";
 import {
-  ArrowPanel,
+  readCoverage,
+  type AccountClaim,
+  type AccountRead,
+} from "../primitives/accountEvidence";
+import {
   QueryEditor,
 } from "../query/QueryViews";
-import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
-import { DrillLink } from "../primitives/DrillLink";
-import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
-import { StructureLedger } from "../primitives/StructureLedger";
-import type { EvidenceRow } from "../primitives/structureEvidence";
-import { Tag } from "../primitives/Tag";
+import { RouteActionScope } from "../primitives/AccountGridPage";
 import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor";
-import { StorageTypeTag } from "../primitives/StorageSemantics";
 import {
   ColumnChunkDetails,
   matchingParquetPageDetailState,
-  parquetPageDetailIdentity,
-  pageStoredBytesTriggerId,
   ParquetPageDetailEvidence,
   ParquetPageDetails,
   RowGroupDetails,
-  storedByteSample,
 } from "../parquet/ParquetDetailInspector";
-import { ByteSampleView } from "../parquet/ByteSampleView";
 import { ParquetPageTable } from "../parquet/ParquetPageViews";
 import {
   PaimonOverviewPanel,
@@ -101,32 +107,47 @@ import {
   type PaimonOverviewRevisionDestination,
 } from "../paimon/PaimonStructureViews";
 import {
+  OrcFileAccounts,
   OrcStoredPayloadView,
   OrcStructureView,
+  orcFileEvidenceClaims,
 } from "../orc/OrcStructureViews";
 import {
+  AvroFileAccounts,
   AvroStoredPayloadView,
   AvroStructureView,
+  avroFileEvidenceClaims,
 } from "../avro/AvroStructureViews";
 import { CsvStructureView } from "../csv/CsvStructureViews";
 import {
+  PaimonAbsentSubjectPage,
   PaimonAccountPageView,
   PaimonCapabilitiesView,
   PaimonCurrentRevisionView,
   PaimonDataFileIdentityPanel,
   PaimonRawValueWindowView,
+  paimonDataFileClaims,
 } from "../paimon/PaimonCurrentRevisionViews";
+import {
+  IcebergAccountRoutePage,
+  IcebergFileIdentityPage,
+  icebergMemberClaims,
+  IcebergOverviewPage,
+} from "../iceberg/IcebergStructureViews";
+import { DeltaAccountRoutePage, DeltaActiveFilePage, deltaMemberClaims, DeltaOverviewPage } from "../delta/DeltaStructureViews";
+import { HudiActiveBaseFilePage, hudiMemberClaims, HudiOverviewPage, HudiRoutePage } from "../hudi/HudiStructureViews";
 import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
+import {
+  ArrowAccountPage,
+  QueryScanAccountPage,
+  RunResultsPage,
+  RunSummaryPage,
+} from "../run/RunAccountPages";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
-import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
-import {
-  inspectorBusyMessageKey,
-  type InspectorBusyToken,
-} from "./inspectorBusyLabels";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -187,135 +208,51 @@ function ScrollablePage({
   );
 }
 
-type RouteHeightMode = "flow" | "fill" | "stack-fill";
+/**
+ * Whether a route hands its body a definite height to measure against.
+ *
+ * Every File and Run page is an Account Grid now, and an Account Grid flows:
+ * a collection measures against its own card, which is what replaced the
+ * per-format oracle this used to be — 110 lines that guessed which single
+ * table on each route wanted to fill, and rendered it at zero height when the
+ * guess was wrong. Only the two surfaces ADR-0075 exempts still fill, because
+ * a code editor and a plan canvas are instruments rather than accounts and
+ * both own their whole track.
+ */
+type RouteHeightMode = "flow" | "fill";
 
-function routeHeightMode(
-  route: InspectionRoute,
-): RouteHeightMode {
+function routeHeightMode(route: InspectionRoute): RouteHeightMode {
   if (route.root === "query") return "fill";
-  if (route.root === "run") return runRouteHeightMode(route.page);
-  if (route.file.kind === "paimonTable") {
-    return paimonRouteHeightMode(route.file.page);
-  }
-  if (route.file.kind === "orcFile") return orcRouteHeightMode(route.file.page);
-  if (route.file.kind === "avroFile") return avroRouteHeightMode(route.file.page);
-  if (route.file.kind === "csvFile") return "flow";
-  return parquetLevelHeightMode(parquetRoutePage(route.file));
-}
-
-function runRouteHeightMode(page: RunRoutePage): RouteHeightMode {
-  switch (page) {
-    case "summary":
-    case "query-scan-account":
-      return "flow";
-    case "plans":
-    case "results":
-    case "arrow":
-      return "fill";
-  }
-}
-
-/**
- * A route that fills gives its collection a definite height to measure against.
- * A route that flows does not, so a collection inside it must size to its own
- * content — getting this wrong renders the collection at zero height rather
- * than failing visibly.
- */
-function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
-  switch (page.page) {
-    case "overview":
-    case "snapshot":
-    // The Schema table sizes to its own row count rather than filling the
-    // page, so the route must not hand it a height to stretch into.
-    case "schema":
-      return "flow";
-    case "current-revision":
-      return "flow";
-    case "capabilities":
-      return "flow";
-    case "data-files":
-    case "manifests":
-    case "manifest":
-    case "manifest-entry":
-    case "layout":
-    case "changelog":
-    case "index":
-    case "deletion-vector":
-      // Phase 1 Account pages own bounded ordinary rows rather than a
-      // height-measured VirtualTable. Let them wrap their evidence and raw
-      // inspector instead of stretching a short ledger across the Editor.
-      return "flow";
-    case "data-file":
-      if (page.within) return parquetLevelHeightMode(page.within);
-      if (page.physical?.kind === "orcFile") {
-        return withPaimonIdentityPanel(orcRouteHeightMode(page.physical.page));
-      }
-      if (page.physical?.kind === "avroFile") {
-        return withPaimonIdentityPanel(avroRouteHeightMode(page.physical.page));
-      }
-      return "stack-fill";
-  }
-}
-
-/**
- * A format-native `fill` collection owns a standalone file's whole Editor.
- * Inside Paimon it follows the retained Data File Identity panel, so the
- * Session scroll owner must be allowed to carry the composed stack instead of
- * clipping everything beyond the viewport-sized fill track.
- */
-function withPaimonIdentityPanel(mode: RouteHeightMode): RouteHeightMode {
-  return mode === "fill" ? "stack-fill" : mode;
-}
-
-function parquetLevelHeightMode(
-  page: ParquetFileRoute | null,
-): RouteHeightMode {
-  if (!page) return "flow";
-  if (page.page === "schema" || page.page === "row-groups") return "fill";
-  if (page.page === "row-group" || page.page === "column-chunk") {
-    return "stack-fill";
-  }
+  if (route.root === "run") return route.page === "plans" ? "fill" : "flow";
   return "flow";
 }
 
-function orcRouteHeightMode(page: import("../../types").OrcFileRoute): RouteHeightMode {
-  if (page.page === "schema" || page.page === "stripes") return "fill";
-  if (page.page === "stripe" || page.page === "column") return "stack-fill";
-  return "flow";
-}
-
-function orcCollectionHeight(page: import("../../types").OrcFileRoute): ViewportHeight {
-  return page.page === "schema" || page.page === "stripes"
-    ? "fill"
-    : 354;
-}
-
-function avroRouteHeightMode(page: import("../../types").AvroFileRoute): RouteHeightMode {
-  return page.page === "schema" || page.page === "blocks" ? "fill" : "flow";
-}
-
-function avroCollectionHeight(page: import("../../types").AvroFileRoute): ViewportHeight {
-  return page.page === "schema" || page.page === "blocks" ? "fill" : 354;
-}
-
 /**
- * Which reads replace the route body rather than run beside it. A structure
- * read has nothing to show until it lands; Preview and Query own surfaces that
- * report their own progress, so taking the page away from them would hide
- * evidence the reader still has.
+ * Which busy tokens are a structure read, so the accounts waiting on one can
+ * declare `pending` instead of a bound they never reached.
+ *
+ * This used to answer a different question — which reads replace the route
+ * body — and the answer was every one of them: an in-flight read took the
+ * whole page away, identity band and all. That was defensible while a waiting
+ * arena could only render an empty table, and wrong from the moment cards
+ * began declaring their own coverage, which is why ADR-0075 states that the
+ * identity bar and boundary never vanish during hydration. Preview and Query
+ * never qualified either way: both own surfaces that report their own
+ * progress. `opening` is absent because it is a Workspace state that no
+ * Session projection reports — before a Session exists there is no page to put
+ * a pending card on, and the Workbench shows its own open-attempt status.
  */
-function structureReadInProgress(
+function structureReadInFlight(
   busy: InspectionSessionBinding["ui"]["busy"],
-): InspectorBusyToken | null {
+): boolean {
   switch (busy) {
-    case "opening":
     case "row-groups":
     case "columns":
     case "pages":
     case "manifests":
-      return busy;
+      return true;
     default:
-      return null;
+      return false;
   }
 }
 
@@ -330,21 +267,10 @@ function SessionRouteView({
   queryBlocked?: boolean;
   onNavigate(route: InspectionRoute): void;
 }) {
-  const { t } = useI18n();
   const { route, data, ui, actions, tab: sessionReference } = session;
   const tableKey = `${sessionReference.sessionId}:${inspectionRouteKey(route)}:table`;
   const tableScroll = scrollMemory.read(tableKey);
   const rememberTableScroll = (value: number) => scrollMemory.write(tableKey, value);
-  const structureRead = route.root === "file" ? structureReadInProgress(ui.busy) : null;
-  if (structureRead !== null) {
-    return (
-      <WorkbenchLoadingState
-        className="is-structure"
-        title={t("route.loadingTitle")}
-        message={t(inspectorBusyMessageKey(structureRead))}
-      />
-    );
-  }
   if (route.root === "query") {
     return (
       <QueryEditor
@@ -357,9 +283,14 @@ function SessionRouteView({
         completionFields={queryCompletionFields(data)}
         error={ui.error}
         errorCategory={ui.errorCategory}
-        unavailableReason={data.targetKind === "paimonTable"
-          && data.overview?.query.status === "disabled"
+        unavailableReason={(
+          data.targetKind === "paimonTable" || data.targetKind === "icebergTable"
+        ) && data.overview?.query.status === "disabled"
           ? data.overview.query.reason
+          : data.targetKind === "deltaTable"
+            && data.overview?.capabilities.query !== "available"
+            ? `Delta Query is ${data.overview?.capabilities.query ?? "unavailable"}.`
+          : data.targetKind==="hudiTable"&&data.overview?.query.status==="disabled"?data.overview.query.reason
           : null}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
@@ -368,24 +299,18 @@ function SessionRouteView({
   }
   if (route.root === "run") {
     if (route.page === "summary") {
-      return <RunSummary query={data.query} onNavigate={onNavigate} />;
+      return <RunSummaryPage query={data.query} onNavigate={onNavigate} />;
     }
     if (route.page === "plans") {
       return <PlanPane query={data.query} height="fill" tabId={session.tab.tabId} />;
     }
     if (route.page === "query-scan-account") {
-      return <QueryScanAccountPanel query={data.query} />;
+      return <QueryScanAccountPage query={data.query} />;
     }
     if (route.page === "results") {
-      return (
-        <div className="run-result-tool-bridge" role="status">
-          <WorkbenchIcon name="results" />
-          <strong>{t("results.title")}</strong>
-          <p>{t("results.openInTool")}</p>
-        </div>
-      );
+      return <RunResultsPage query={data.query} />;
     }
-    return <ArrowPanel query={data.query} height="fill" />;
+    return <ArrowAccountPage query={data.query} />;
   }
 
   if (data.targetKind === "paimonTable" && actions.targetKind === "paimonTable") {
@@ -401,6 +326,27 @@ function SessionRouteView({
     );
   }
   if (
+    data.targetKind === "icebergTable"
+    && actions.targetKind === "icebergTable"
+    && route.file.kind === "icebergTable"
+  ) {
+    return (
+      <IcebergRouteView
+        session={session}
+        data={data}
+        actions={actions}
+        route={route.file.page}
+        tableScroll={tableScroll}
+        rememberTableScroll={rememberTableScroll}
+        onNavigate={onNavigate}
+      />
+    );
+  }
+  if (data.targetKind === "deltaTable" && actions.targetKind === "deltaTable" && route.file.kind === "deltaTable") {
+    return <DeltaRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate} />;
+  }
+  if(data.targetKind==="hudiTable"&&actions.targetKind==="hudiTable"&&route.file.kind==="hudiTable")return <HudiRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate}/>;
+  if (
     data.targetKind === "orcFile"
     && actions.targetKind === "orcFile"
     && route.file.kind === "orcFile"
@@ -412,43 +358,20 @@ function SessionRouteView({
           data={data}
           stripe={orcPage.stripe}
           stream={orcPage.stream}
-          onBack={() => onNavigate({
-            root: "file",
-            file: orcRoute({
-              page: "stream",
-              stripe: orcPage.stripe,
-              stream: orcPage.stream,
-            }),
-          })}
         />
       );
     }
     return (
       <StructureRoutePage
         scope={{ kind: "file" }}
-        previewKind="wholeOrc"
         ui={ui}
         actions={actions}
-        introspect={orcPage.page === "stream"
-          ? {
-              kind: "orcStream",
-              busy: Boolean(
-                data.streamDetail?.loading
-                && data.streamDetail.stripe === orcPage.stripe
-                && data.streamDetail.stream === orcPage.stream
-              ),
-              onInvoke: () => void actions.introspectOrcStream(
-                orcPage.stripe,
-                orcPage.stream,
-              ),
-            }
-          : undefined}
       >
         <OrcStructureView
           data={data}
+          read={sessionStructureRead(ui)}
           actions={actions}
           route={orcPage}
-          height={orcCollectionHeight(orcPage)}
           scrollTop={tableScroll}
           onScrollTopChange={rememberTableScroll}
           onOpenSchema={() => onNavigate({
@@ -469,6 +392,23 @@ function SessionRouteView({
                 }),
               })
             : undefined}
+          onOpenStripeStreams={orcPage.page === "stripe"
+            ? () => onNavigate({
+                root: "file",
+                file: orcRoute({ page: "stripe-streams", stripe: orcPage.stripe }),
+              })
+            : undefined}
+          onOpenStreamEntries={orcPage.page === "stream"
+            ? (family) => onNavigate({
+                root: "file",
+                file: orcRoute({
+                  page: "stream-entries",
+                  stripe: orcPage.stripe,
+                  stream: orcPage.stream,
+                  family,
+                }),
+              })
+            : undefined}
         />
       </StructureRoutePage>
     );
@@ -484,35 +424,20 @@ function SessionRouteView({
         <AvroStoredPayloadView
           data={data}
           block={avroPage.block}
-          onBack={() => onNavigate({
-            root: "file",
-            file: avroRoute({ page: "block", block: avroPage.block }),
-          })}
         />
       );
     }
     return (
       <StructureRoutePage
         scope={{ kind: "file" }}
-        previewKind="wholeFile"
         ui={ui}
         actions={actions}
-        introspect={avroPage.page === "block"
-          ? {
-              kind: "avroBlock",
-              busy: Boolean(
-                data.blockDetail?.loading
-                && data.blockDetail.block === avroPage.block
-              ),
-              onInvoke: () => void actions.introspectAvroBlock(avroPage.block),
-            }
-          : undefined}
       >
         <AvroStructureView
           data={data}
+          read={sessionStructureRead(ui)}
           actions={actions}
           route={avroPage}
-          height={avroCollectionHeight(avroPage)}
           scrollTop={tableScroll}
           onScrollTopChange={rememberTableScroll}
           onOpenSchema={() => onNavigate({
@@ -546,7 +471,6 @@ function SessionRouteView({
     return (
       <StructureRoutePage
         scope={{ kind: "file" }}
-        previewKind="wholeFile"
         ui={ui}
         actions={actions}
       >
@@ -557,171 +481,46 @@ function SessionRouteView({
   if (data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") return null;
   const page = parquetRoutePage(route.file);
   if (!page) return null;
-  const overview = data.overview;
-  if (!overview) return null;
   const subjectKey = addressedParquetSubjectKey(route);
   if (!subjectKey) return null;
-  const tableHeight = "fill";
   const previewScope = page.page === "page-stored-payload"
     ? null
     : parquetPreviewScopeForFileRoute(page);
-  let routeContent: ReactNode;
-  if (page.page === "overview") {
-    routeContent = (
-      // No separate row of entry cards: the Row groups and Leaf columns metrics
-      // already carry those counts, so they carry the way in too.
-      <div className="file-overview-page">
-        <OverviewPanel
-          overview={overview}
-          onOpenSchema={() => onNavigate({
-            root: "file",
-            file: parquetRoute({ page: "schema" }),
-          })}
-          onOpenRowGroups={() => onNavigate({
-            root: "file",
-            file: parquetRoute({ page: "row-groups" }),
-          })}
-        />
-      </div>
-    );
-  } else if (page.page === "schema") {
-    routeContent = (
-      <SchemaTree
-        schema={overview.schema}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-        onOpenField={(field) => onNavigate({
-          root: "file",
-          file: parquetRoute({ page: "schema-field", fieldId: field.id }),
-        })}
-      />
-    );
-  } else if (page.page === "schema-field") {
-    const trace = findSchemaTrace(overview.schema, page.fieldId);
-    routeContent = trace
-      ? <SchemaFieldPage trace={trace} onNavigate={onNavigate} />
-      : (
-          <AbsentRoute
-            icon="schema"
-            title={t("route.fieldMissingTitle")}
-            message={t("route.fieldMissing")}
-          />
-        );
-  } else if (page.page === "row-groups") {
-    routeContent = (
-      <RowGroupTable
-        data={data}
-        ui={ui}
-        actions={actions}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-      />
-    );
-  } else {
-    const group = data.rowGroups.find((item) => item.ordinal === page.rowGroup);
-    if (!group) {
-      routeContent = <MissingRoute title={t("route.loadingTitle")} message={t("route.readingRowGroup")} />;
-    } else if (page.page === "row-group") {
-      routeContent = (
-        <div className="native-detail-page is-table-stack">
-          <RowGroupDetails
-            group={group}
-            showColumnsAction={false}
-            actions={actions}
-            embedded
-          />
-          <ColumnChunkTable
-            data={data}
-            ui={ui}
-            actions={actions}
-            height={tableHeight}
-            scrollTop={tableScroll}
-            onScrollTopChange={rememberTableScroll}
-          />
-        </div>
-      );
-    } else {
-      const column = data.columnChunks[page.rowGroup]?.items.find(
-        (item) => item.ordinal === page.column,
-      );
-      if (!column) {
-        routeContent = <MissingRoute title={t("route.loadingTitle")} message={t("route.readingColumnChunk")} />;
-      } else {
-        const pages = data.pages[parquetPageCollectionKey(
-          page.rowGroup,
-          page.column,
-        )];
-        if (page.page === "column-chunk") {
-          routeContent = (
-            <div className="native-detail-page is-column-page-stack">
-              <ColumnChunkDetails chunk={column} embedded />
-              <ParquetPageTable
-                page={pages}
-                ui={ui}
-                actions={actions}
-                height={tableHeight}
-                scrollTop={tableScroll}
-                onScrollTopChange={rememberTableScroll}
-              />
-            </div>
-          );
-        } else {
-          const parquetPage = pages?.items.find(
-            (item) => item.ordinal === page.parquetPage,
-          );
-          if (!parquetPage) {
-            routeContent = <MissingRoute title={t("route.loadingTitle")} message={t("route.readingPage")} />;
-          } else if (page.page === "page-stored-payload") {
-            routeContent = (
-              <StoredPayloadRoute
-                ownerKey={session.tab.tabId}
-                subjectKey={subjectKey}
-                page={parquetPage}
-                detailState={data.pageDetail}
-                onBack={() => onNavigate(routeToParquetLevel(route, {
-                  page: "page",
-                  rowGroup: page.rowGroup,
-                  column: page.column,
-                  parquetPage: page.parquetPage,
-                }))}
-              />
-            );
-          } else {
-            routeContent = (
-              <div className="native-detail-page">
-                <ParquetPageDetails
-                  ownerKey={session.tab.tabId}
-                  subjectKey={subjectKey}
-                  page={parquetPage}
-                  columnPath={column.path}
-                  embedded
-                />
-                <InlineParquetPageDetail
-                  ownerKey={session.tab.tabId}
-                  subjectKey={subjectKey}
-                  page={parquetPage}
-                  detailState={data.pageDetail}
-                  onOpenStoredPayload={() => onNavigate(routeToParquetLevel(route, {
-                    page: "page-stored-payload",
-                    rowGroup: page.rowGroup,
-                    column: page.column,
-                    parquetPage: page.parquetPage,
-                  }))}
-                  onRetry={() => void actions.loadParquetPageDetail(
-                    page.rowGroup,
-                    page.column,
-                    page.parquetPage,
-                  )}
-                />
-              </div>
-            );
-          }
-        }
-      }
-    }
-  }
+  // Composition belongs to the format module, the way it does for every other
+  // format: this branch owns only the Route vocabulary — which level is
+  // addressed, and where each drill leads.
+  const routeContent = (
+    <ParquetStructureView
+      data={data}
+      route={page}
+      actions={actions}
+      ownerKey={session.tab.tabId}
+      subjectKey={subjectKey}
+      reads={parquetArenaReads(ui, actions, page)}
+      scrollTop={tableScroll}
+      onScrollTopChange={rememberTableScroll}
+      onOpenSchema={() => onNavigate({
+        root: "file",
+        file: parquetRoute({ page: "schema" }),
+      })}
+      onOpenRowGroups={() => onNavigate({
+        root: "file",
+        file: parquetRoute({ page: "row-groups" }),
+      })}
+      onOpenSchemaField={(fieldId) => onNavigate({
+        root: "file",
+        file: parquetRoute({ page: "schema-field", fieldId }),
+      })}
+      onOpenStoredPayload={page.page === "page"
+        ? () => onNavigate(routeToParquetLevel(route, {
+            page: "page-stored-payload",
+            rowGroup: page.rowGroup,
+            column: page.column,
+            parquetPage: page.parquetPage,
+          }))
+        : undefined}
+    />
+  );
 
   // Every Parquet level has readable rows, so the scope is never absent here.
   if (!previewScope) return routeContent;
@@ -732,7 +531,6 @@ function SessionRouteView({
       actions={actions}
       introspect={page.page === "page"
         ? {
-            kind: "parquetPage",
             busy: pageDetailIsLoading(
               data.pageDetail,
               subjectKey,
@@ -754,6 +552,385 @@ function SessionRouteView({
 }
 
 
+function HudiRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: {
+  session: InspectionSessionBinding;
+  data: HudiInspectorData;
+  actions: HudiInspectorActions;
+  route: HudiTableRoute;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
+}) {
+    const { formats, t } = useI18n();
+  if (route.page === "overview") return <HudiOverviewPage data={data} onNavigate={onNavigate} />;
+  if (route.page !== "active-base-file") return <HudiRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
+  if (!route.within || !data.nested) {
+    return (
+      <HudiActiveBaseFilePage
+        data={data}
+        route={route}
+        onNavigate={onNavigate}
+        onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}
+      >
+        {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
+      </HudiActiveBaseFilePage>
+    );
+  }
+  const page = route.within;
+  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
+  const subjectKey = addressedParquetSubjectKey({ root: "file", file: hudiRoute(route) });
+  if (!subjectKey) return null;
+  const member = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: hudiRoute({ ...route, within }) });
+  // The member file's own declared size, which is the denominator of every row
+  // group inside it. The Instant's File Slice count is not.
+  const memberClaims = hudiMemberClaims({
+    item: data.currentPage?.items.find((item) => (
+      item.kind === "activeBaseFile" && item.fileRef === route.fileRef
+    )) ?? null,
+    formats,
+    t,
+  });
+  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(member({ page: "schema" }))} onOpenRowGroups={() => onNavigate(member({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(member({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(member({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
+  const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
+  const wrapped = scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content;
+  return <HudiActiveBaseFilePage data={data} route={route} onNavigate={onNavigate} onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}>{wrapped}</HudiActiveBaseFilePage>;
+}
+function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: { session: InspectionSessionBinding; data: DeltaInspectorData; actions: DeltaInspectorActions; route: DeltaTableRoute; tableScroll: number; rememberTableScroll(value: number): void; onNavigate(route: InspectionRoute): void }) {
+    const { formats, t } = useI18n();
+  if (route.page === "overview") return <DeltaOverviewPage data={data} onNavigate={onNavigate} />;
+  if (route.page !== "active-file" && route.page !== "cdf-file") return <DeltaAccountRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
+  if (!route.within || !data.nested) {
+    return (
+      <DeltaActiveFilePage
+        data={data}
+        route={route}
+        onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)}
+        onNavigate={onNavigate}
+      >
+        {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
+      </DeltaActiveFilePage>
+    );
+  }
+  const page = route.within;
+  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
+  const deltaFileRoute = { root: "file" as const, file: deltaRoute(route) };
+  const subjectKey = addressedParquetSubjectKey(deltaFileRoute);
+  if (!subjectKey) return <DeltaActiveFilePage data={data} route={route} onNavigate={onNavigate} />;
+  const memberRoute = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: deltaRoute({ ...route, within }) });
+  const memberClaims = deltaMemberClaims({
+    item: data.currentPage?.items.find((item) => (
+      item.kind === "activeFile" && item.value.fileReference === route.fileReference
+    )) ?? null,
+    formats,
+    t,
+  });
+  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
+  const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
+  return <DeltaActiveFilePage data={data} route={route} onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
+}
+
+function IcebergRouteView({
+  session,
+  data,
+  actions,
+  route,
+  tableScroll,
+  rememberTableScroll,
+  onNavigate,
+}: {
+  session: InspectionSessionBinding;
+  data: IcebergInspectorData;
+  actions: IcebergInspectorActions;
+  route: IcebergTableRoute;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  const { formats, t } = useI18n();
+  if (route.page === "overview") {
+    return <IcebergOverviewPage data={data} onNavigate={onNavigate} />;
+  }
+  if (route.page !== "file-identity") {
+    return (
+      <IcebergAccountRoutePage
+        data={data}
+        actions={actions}
+        route={route}
+        onNavigate={onNavigate}
+      />
+    );
+  }
+  const memberRoute = (next: Partial<Extract<IcebergTableRoute, { page: "file-identity" }>>): InspectionRoute => ({
+    root: "file",
+    file: icebergRoute({ ...route, ...next, page: "file-identity" }),
+  });
+  // The member file's own declared totals, which are the denominators of every
+  // physical listing below it. Absent when the identity is outside the retained
+  // window, because a claims band is the wrong place to report an absence.
+  const addressedIdentity = data.currentPage?.kind === "fileIdentities"
+    ? data.currentPage.items.find((item): item is IcebergFileIdentityItem => (
+        item.kind === "fileIdentity" && item.fileIdentityRef === route.identityRef
+      )) ?? null
+    : null;
+  const memberClaims = icebergMemberClaims({ identity: addressedIdentity, formats, t });
+  const inspectMember = route.fileFormat === "orc"
+    ? () => onNavigate(memberRoute({
+        within: null,
+        physical: { kind: "orcFile", page: { page: "overview" } },
+      }))
+    : route.fileFormat === "avro"
+      ? () => onNavigate(memberRoute({
+          within: null,
+          physical: { kind: "avroFile", page: { page: "overview" } },
+        }))
+      : route.fileFormat === "parquet"
+        ? () => onNavigate(memberRoute({
+            within: { page: "row-groups" },
+            physical: null,
+          }))
+        : undefined;
+  if (!route.within && !route.physical) {
+    return (
+      <IcebergFileIdentityPage
+        data={data}
+        route={route}
+        onInspectMember={inspectMember}
+        onOpenMember={route.fileRef
+          ? () => void actions.openMemberAsTarget(route.fileRef!)
+          : undefined}
+      />
+    );
+  }
+  if (route.physical?.kind === "orcFile") {
+    const page = route.physical.page;
+    const nested = data.nestedOrc;
+    if (!nested) {
+      return (
+        <IcebergFileIdentityPage data={data} route={route}>
+          <MemberStructurePendingCard ui={session.ui} t={t} />
+        </IcebergFileIdentityPage>
+      );
+    }
+    const orcData: OrcInspectorData & { fileEvidence: OrcFileEvidence | null } = {
+      targetKind: "orcFile",
+      overview: null,
+      ...nested,
+      query: data.query,
+    };
+    if (page.page === "stream-stored-payload") {
+      return <OrcStoredPayloadView data={orcData} stripe={page.stripe} stream={page.stream} />;
+    }
+    // No `read` on the member view below, on purpose. `sessionStructureRead`
+    // answers for the Session's one busy token, which no Iceberg member loader
+    // ever sets — handing it over would make this member claim to be loading
+    // whenever some unrelated read held the token.
+    return (
+      <StructureRoutePage
+        scope={{ kind: "file" }}
+        ui={session.ui}
+        actions={actions}
+        introspect={page.page === "stream"
+          ? {
+              busy: orcData.streamDetail?.loading === true,
+              onInvoke: () => void actions.introspectOrcStream(page.stripe, page.stream),
+            }
+          : undefined}
+      >
+        <OrcStructureView
+          hostClaims={memberClaims}
+          data={orcData}
+          actions={actions}
+          route={page}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+          onOpenSchema={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "orcFile", page: { page: "schema" } },
+          }))}
+          onOpenStripes={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "orcFile", page: { page: "stripes" } },
+          }))}
+          onOpenStoredPayload={page.page === "stream"
+            ? () => onNavigate(memberRoute({
+                within: null,
+                physical: {
+                  kind: "orcFile",
+                  page: {
+                    page: "stream-stored-payload",
+                    stripe: page.stripe,
+                    stream: page.stream,
+                  },
+                },
+              }))
+            : undefined}
+        />
+      </StructureRoutePage>
+    );
+  }
+  if (route.physical?.kind === "avroFile") {
+    const page = route.physical.page;
+    const nested = data.nestedAvro;
+    if (!nested) {
+      return (
+        <IcebergFileIdentityPage data={data} route={route}>
+          <MemberStructurePendingCard ui={session.ui} t={t} />
+        </IcebergFileIdentityPage>
+      );
+    }
+    const avroData: AvroInspectorData & { fileEvidence: AvroFileEvidence | null } = {
+      targetKind: "avroFile",
+      overview: null,
+      ...nested,
+      query: data.query,
+    };
+    if (page.page === "block-stored-payload") {
+      return <AvroStoredPayloadView data={avroData} block={page.block} />;
+    }
+    return (
+      <StructureRoutePage scope={{ kind: "file" }} ui={session.ui} actions={actions}>
+        <AvroStructureView
+          hostClaims={memberClaims}
+          data={avroData}
+          actions={actions}
+          route={page}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+          onOpenSchema={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "avroFile", page: { page: "schema" } },
+          }))}
+          onOpenBlocks={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "avroFile", page: { page: "blocks" } },
+          }))}
+          onOpenStoredPayload={page.page === "block"
+            ? () => onNavigate(memberRoute({
+                within: null,
+                physical: {
+                  kind: "avroFile",
+                  page: { page: "block-stored-payload", block: page.block },
+                },
+              }))
+            : undefined}
+          onSchemaPageChange={actions.loadAvroSchemaPage}
+          onBlockPageChange={actions.loadAvroBlockPage}
+        />
+      </StructureRoutePage>
+    );
+  }
+  const page = route.within;
+  if (!page || !data.nested) {
+    return <IcebergFileIdentityPage data={data} route={route} />;
+  }
+  const nested: ParquetInspectorData = {
+    targetKind: "parquetFile",
+    overview: null,
+    ...data.nested,
+    preview: data.preview,
+    pageDetail: data.pageDetail,
+    query: data.query,
+  };
+  const subjectKey = addressedParquetSubjectKey({
+    root: "file",
+    file: icebergRoute(route),
+  });
+  if (!subjectKey) {
+    return (
+      <IcebergFileIdentityPage data={data} route={route}>
+        <MemberStructurePendingCard ui={session.ui} t={t} />
+      </IcebergFileIdentityPage>
+    );
+  }
+  const previewScope = page.page === "page-stored-payload"
+    ? null
+    : parquetPreviewScopeForFileRoute(page);
+  const content = (
+    <ParquetStructureView
+      hostClaims={memberClaims}
+      data={nested}
+      route={page}
+      actions={actions}
+      ownerKey={session.tab.tabId}
+      subjectKey={subjectKey}
+      reads={parquetArenaReads(session.ui, actions, page)}
+      scrollTop={tableScroll}
+      onScrollTopChange={rememberTableScroll}
+      onOpenSchema={() => onNavigate(memberRoute({ within: { page: "schema" }, physical: null }))}
+      onOpenRowGroups={() => onNavigate(memberRoute({ within: { page: "row-groups" }, physical: null }))}
+      onOpenSchemaField={(fieldId) => onNavigate(memberRoute({
+        within: { page: "schema-field", fieldId },
+        physical: null,
+      }))}
+      onOpenStoredPayload={page.page === "page"
+        ? () => onNavigate(routeToParquetLevel({
+            root: "file",
+            file: icebergRoute(route),
+          }, {
+            page: "page-stored-payload",
+            rowGroup: page.rowGroup,
+            column: page.column,
+            parquetPage: page.parquetPage,
+          }))
+        : undefined}
+    />
+  );
+  return previewScope ? (
+    <StructureRoutePage
+      scope={previewScope}
+      ui={session.ui}
+      actions={actions}
+      introspect={page.page === "page"
+        ? {
+            busy: pageDetailIsLoading(
+              data.pageDetail,
+              subjectKey,
+              page.rowGroup,
+              page.column,
+              page.parquetPage,
+            ),
+            onInvoke: () => void actions.loadParquetPageDetail(
+              page.rowGroup,
+              page.column,
+              page.parquetPage,
+            ),
+          }
+        : undefined}
+    >
+      {content}
+    </StructureRoutePage>
+  ) : content;
+}
+
+/**
+ * The member file's structure, while the read that would fill it is in flight.
+ *
+ * A card rather than a bare div, because "still reading" is a coverage state
+ * and a page that simply re-rendered its host without one told the reader the
+ * member had nothing to show (ADR-0075). Rendered as a child of the format's
+ * own file page, so the identity band above it still names the member.
+ */
+function MemberStructurePendingCard({
+  ui,
+  t,
+}: {
+  ui: InspectionSessionBinding["ui"];
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  return (
+    <AccountCard
+      id="member-structure-pending"
+      wide
+      icon="dataFile"
+      tone="data"
+      title={t("route.memberStructureTitle")}
+      bodyKind="none"
+      question={t("route.readingFile")}
+      coverage={readCoverage(sessionStructureRead(ui), { kind: "pending" })}
+    />
+  );
+}
+
 /**
  * The Paimon-native chain: overview, snapshot, schema, manifests, one manifest,
  * one data file, and — when the validated walk authorized that file — the
@@ -774,19 +951,21 @@ function PaimonRouteView({
   rememberTableScroll(value: number): void;
   onNavigate(route: InspectionRoute): void;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   const { route, ui } = session;
   if (route.root !== "file") return null;
   const page = route.file.kind === "paimonTable" ? route.file.page : null;
   const overview = data.overview;
   if (!page || !overview) return null;
-  const sessionProjection = (data as PaimonInspectorData & {
-    sessionProjection?: PaimonInspectorData["sessionProjection"];
-  }).sessionProjection;
+  // Every Paimon Session carries a projection — the type says so and the only
+  // producer builds one unconditionally. This used to be read through a cast
+  // that widened the field to optional so three routes could guard on it,
+  // which bought three unreachable loading pages and hid the fact that the
+  // absences worth stating are inside the projection, not around it.
+  const sessionProjection = data.sessionProjection;
   const tableHeight = "fill";
   const retainedJson = (kind: "snapshotJson" | "schemaJson") => {
     const projection = data.sessionProjection;
-    if (!projection) return undefined;
     const summary = kind === "snapshotJson"
       ? projection.currentRevision?.targetRevision.snapshotValue
       : projection.currentRevision?.targetRevision.schemaValue;
@@ -834,7 +1013,7 @@ function PaimonRouteView({
         manifestArtifactReference: item.manifestArtifactReference,
       },
       offset: 0,
-      limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      limit: paimonAccountPageLimit(),
     }),
     openManifestEntry: (item) => {
       const revealPath = paimonDataFileRevealPathForRoute(
@@ -914,13 +1093,13 @@ function PaimonRouteView({
       // Same merge as the Parquet overview. Schema and Query keep their Outline
       // and Breadcrumb routes: no metric here names either of them, and giving
       // one a destination it does not describe would be worse than no shortcut.
-      <div className="file-overview-page">
-        <PaimonOverviewPanel
-          overview={overview}
-          currentRevision={sessionProjection?.currentRevision}
-          onOpenRevisionDestination={openOverviewRevisionDestination}
-        />
-      </div>,
+      <PaimonOverviewPanel
+        overview={overview}
+        currentRevision={sessionProjection?.currentRevision}
+        rootPending={sessionProjection?.currentRevisionRootPending ?? false}
+        rootError={sessionProjection?.currentRevisionRootError ?? null}
+        onOpenRevisionDestination={openOverviewRevisionDestination}
+      />,
     );
   }
   if (page.page === "snapshot") {
@@ -940,7 +1119,6 @@ function PaimonRouteView({
     );
   }
   if (page.page === "current-revision") {
-    if (!sessionProjection) return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.currentRevisionUnavailable")} />;
     return atTableLevel(
       <PaimonCurrentRevisionView
         data={data}
@@ -962,26 +1140,24 @@ function PaimonRouteView({
     );
   }
   if (page.page === "capabilities") {
-    if (!sessionProjection) return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.currentRevisionUnavailable")} />;
     return atTableLevel(
       <PaimonCapabilitiesView data={data} actions={actions} />,
     );
   }
   if (page.page !== "data-file") {
-    if (!sessionProjection) return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.currentRevisionUnavailable")} />;
     const accountPage = sessionProjection.currentRevisionPage;
-    if (
-      accountPage
-      && paimonAccountRequestForRoute(route)
-      && !paimonRouteMatchesAccountPage(route, accountPage)
-    ) {
-      return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.accountPageLoading")} />;
-    }
     return atTableLevel(
       <PaimonAccountPageView
         data={data}
         actions={actions}
         drills={drills}
+        // Whether the retained page answers this Route is a Route question, and
+        // the page view already knows how to say "not yet" without leaving.
+        routePageStale={Boolean(
+          accountPage
+          && paimonAccountRequestForRoute(route)
+          && !paimonRouteMatchesAccountPage(route, accountPage),
+        )}
         selectedManifestEntryReference={page.page === "manifest-entry"
           ? page.manifestEntryReference
           : null}
@@ -995,14 +1171,42 @@ function PaimonRouteView({
     );
   }
 
-  const identityPage = sessionProjection?.currentRevisionPage;
+  const identityPage = sessionProjection.currentRevisionPage;
   const identity = identityPage?.kind === "dataFileIdentities"
     ? identityPage.items.find((item) => (
         item.dataFileIdentityReference === page.dataFileIdentityReference
       ))
     : undefined;
   if (!identity) {
-    return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.accountPageLoading")} />;
+    // Three different absences wore one loading page here. The identity lives
+    // in the account page, so an identity the Session cannot resolve means
+    // that page is in flight, failed, or landed without this file in it — and
+    // the last of those is a settled reading about a window, not a wait.
+    return (
+      <PaimonAbsentSubjectPage
+        className="paimon-data-file-page"
+        icon="dataFile"
+        tone="data"
+        kind={t("paimon.dataFileKind")}
+        // Both labels are optional on this Route, and a Route with neither
+        // genuinely has no name to give — saying so beats inventing one.
+        name={page.dataFileName
+          ?? page.dataFileIdentityReference
+          ?? t("inspector.notReported")}
+        title={t("paimon.dataFileKind")}
+        question={sessionProjection.currentRevisionPagePending
+          ? t("paimon.accountPageLoading")
+          : undefined}
+        coverage={sessionProjection.currentRevisionPagePending
+          ? { kind: "pending" }
+          : sessionProjection.currentRevisionPageError
+            ? {
+                kind: "unavailable",
+                reason: sessionProjection.currentRevisionPageError,
+              }
+            : { kind: "notRetained", reason: t("paimon.dataFileOutsidePage") }}
+      />
+    );
   }
 
   // The nested levels genuinely are Parquet levels; there is no Parquet
@@ -1018,7 +1222,7 @@ function PaimonRouteView({
         query: data.query,
       }
     : null;
-  const nestedOrc: OrcInspectorData | null = data.nestedOrc
+  const nestedOrc: (OrcInspectorData & { fileEvidence: OrcFileEvidence | null }) | null = data.nestedOrc
     ? {
         targetKind: "orcFile",
         overview: null,
@@ -1026,7 +1230,7 @@ function PaimonRouteView({
         query: data.query,
       }
     : null;
-  const nestedAvro: AvroInspectorData | null = data.nestedAvro
+  const nestedAvro: (AvroInspectorData & { fileEvidence: AvroFileEvidence | null }) | null = data.nestedAvro
     ? {
         targetKind: "avroFile",
         overview: null,
@@ -1066,6 +1270,8 @@ function PaimonRouteView({
     : null;
   const content = dataFileRouteContent({
     identity,
+    formats,
+    dataFilePage: page,
     rawValueView: (
       <PaimonRawValueWindowView
         data={data}
@@ -1096,16 +1302,10 @@ function PaimonRouteView({
   return (
     <StructureRoutePage
       scope={scope}
-      previewKind={physical?.kind === "orcFile"
-        ? "wholeOrc"
-        : physical?.kind === "avroFile"
-          ? "wholeFile"
-          : "scope"}
       ui={ui}
       actions={actions}
       introspect={within?.page === "page"
         ? {
-            kind: "parquetPage",
             busy: Boolean(nested && subjectKey && pageDetailIsLoading(
               nested.pageDetail,
               subjectKey,
@@ -1119,30 +1319,6 @@ function PaimonRouteView({
               within.parquetPage,
             ),
           }
-          : orcStreamPage
-          ? {
-              kind: "orcStream",
-              busy: Boolean(
-                nestedOrc?.streamDetail?.loading
-                && nestedOrc.streamDetail.stripe === orcStreamPage.stripe
-                && nestedOrc.streamDetail.stream === orcStreamPage.stream
-              ),
-              onInvoke: () => void actions.introspectOrcStream(
-                orcStreamPage.stripe,
-                orcStreamPage.stream,
-              ),
-            }
-          : avroBlockPage
-            ? {
-                kind: "avroBlock",
-                busy: Boolean(
-                  nestedAvro?.blockDetail?.loading
-                  && nestedAvro.blockDetail.block === avroBlockPage.block
-                ),
-                onInvoke: () => void actions.introspectAvroBlock(
-                  avroBlockPage.block,
-                ),
-              }
           : undefined}
     >
       {content}
@@ -1151,8 +1327,73 @@ function PaimonRouteView({
 }
 
 /** The structural content at a data file, before the preview shell wraps it. */
+/**
+ * What the decoder read out of a nested data file, shaped for the two places
+ * it shows.
+ *
+ * One discriminant. This used to be two parallel conditionals repeating the
+ * same nestedOrc-then-nestedAvro cascade — one building the accounts, one the
+ * claims — and an edit to one arm silently desynchronized the other.
+ *
+ * `pageClaims` carries the drills (the file's own page offers "Browse N native
+ * Stripes", the same affordance a standalone Target's overview has); `claims`
+ * is the identical readings undrilled, because a listing that states its own
+ * denominator must not offer a drill to itself.
+ */
+function decodedFileEvidence({
+  nestedOrc,
+  nestedAvro,
+  formats,
+  t,
+  openPhysical,
+}: {
+  nestedOrc: (OrcInspectorData & { fileEvidence: OrcFileEvidence | null }) | null;
+  nestedAvro: (AvroInspectorData & { fileEvidence: AvroFileEvidence | null }) | null;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+  openPhysical(physicalRoute: NonNullable<
+    Extract<PaimonTableRoute, { page: "data-file" }>["physical"]
+  >): void;
+}): {
+  accounts: ReactNode;
+  pageClaims: readonly AccountClaim[];
+  claims: readonly AccountClaim[];
+} | null {
+  if (nestedOrc?.fileEvidence) {
+    const evidence = nestedOrc.fileEvidence;
+    return {
+      accounts: <OrcFileAccounts evidence={evidence} />,
+      pageClaims: orcFileEvidenceClaims({
+        evidence,
+        formats,
+        t,
+        onOpenSchema: () => openPhysical({ kind: "orcFile", page: { page: "schema" } }),
+        onOpenStripes: () => openPhysical({ kind: "orcFile", page: { page: "stripes" } }),
+      }),
+      claims: orcFileEvidenceClaims({ evidence, formats, t }),
+    };
+  }
+  if (nestedAvro?.fileEvidence) {
+    const evidence = nestedAvro.fileEvidence;
+    return {
+      accounts: <AvroFileAccounts evidence={evidence} />,
+      pageClaims: avroFileEvidenceClaims({
+        evidence,
+        formats,
+        t,
+        onOpenSchema: () => openPhysical({ kind: "avroFile", page: { page: "schema" } }),
+        onOpenBlocks: () => openPhysical({ kind: "avroFile", page: { page: "blocks" } }),
+      }),
+      claims: avroFileEvidenceClaims({ evidence, formats, t }),
+    };
+  }
+  return null;
+}
+
 function dataFileRouteContent({
   identity,
+  formats,
+  dataFilePage,
   rawValueView,
   nested,
   nestedOrc,
@@ -1171,10 +1412,17 @@ function dataFileRouteContent({
   onNavigate,
 }: {
   identity: PaimonDataFileIdentityItem;
+  /**
+   * The data file level this content is for. It arrives narrowed rather than
+   * re-derived from the Route, because re-deriving it produced a `null` the
+   * caller had already ruled out — and two loading pages guarding against it.
+   */
+  formats: ReturnType<typeof useI18n>["formats"];
+  dataFilePage: Extract<PaimonTableRoute, { page: "data-file" }>;
   rawValueView: ReactNode;
   nested: ParquetInspectorData | null;
-  nestedOrc: OrcInspectorData | null;
-  nestedAvro: AvroInspectorData | null;
+  nestedOrc: (OrcInspectorData & { fileEvidence: OrcFileEvidence | null }) | null;
+  nestedAvro: (AvroInspectorData & { fileEvidence: AvroFileEvidence | null }) | null;
   physical: Extract<PaimonTableRoute, { page: "data-file" }>["physical"];
   within: ParquetFileRoute | null;
   ownerKey: string;
@@ -1188,27 +1436,33 @@ function dataFileRouteContent({
   route: InspectionRoute;
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
-  const currentDataFilePage = route.root === "file"
-    && route.file.kind === "paimonTable"
-    && route.file.page.page === "data-file"
-    ? route.file.page
-    : null;
   const standaloneReference = identity.structureAvailability.status === "available"
-    ? currentDataFilePage?.fileReference ?? identity.fileReference
+    ? dataFilePage.fileReference ?? identity.fileReference
     : null;
-  const identityPanel = (
-    <PaimonDataFileIdentityPanel
-      identity={identity}
-      actions={standaloneReference ? actions : undefined}
-    />
-  );
-  if (physical?.kind === "orcFile") {
+  // The two provenances about this one file, derived beside each other so a
+  // page cannot show one without the other being in scope. `declared` is what
+  // the Revision's Manifest records; `decoded` is what the file's own decoder
+  // read, present once the staged child's evidence has arrived.
+  const declaredClaims = paimonDataFileClaims({ identity, formats, t });
+  const openPhysical = (physicalRoute: NonNullable<
+    Extract<PaimonTableRoute, { page: "data-file" }>["physical"]
+  >) => onNavigate({
+    root: "file",
+    file: paimonRoute({ ...dataFilePage, within: null, physical: physicalRoute }),
+  });
+  const decoded = decodedFileEvidence({ nestedOrc, nestedAvro, formats, t, openPhysical });
+  // The way out of a nested file, on the level whose subject it acts on. The
+  // Manifest's identity record is a different subject: it says what the
+  // Revision claims about this file, not what the file is.
+  const openStandalone = standaloneReference !== null
+    && identity.membership === "active"
+    ? () => void actions.openDataFileReferenceAsTarget(standaloneReference)
+    : undefined;
+  if (physical?.kind === "orcFile" && physical.page.page !== "overview") {
     if (physical.page.page === "stream-stored-payload") {
       const storedPage = physical.page;
-      if (!currentDataFilePage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />;
       return (
-        <div className="native-detail-page is-table-stack">
-          {identityPanel}
+        <>
           <OrcStoredPayloadView
             data={nestedOrc ?? {
               targetKind: "orcFile",
@@ -1225,43 +1479,34 @@ function dataFileRouteContent({
             }}
             stripe={storedPage.stripe}
             stream={storedPage.stream}
-            onBack={() => onNavigate({
-              root: "file",
-              file: paimonRoute({
-                ...currentDataFilePage,
-                within: null,
-                physical: {
-                  kind: "orcFile",
-                  page: {
-                    page: "stream",
-                    stripe: storedPage.stripe,
-                    stream: storedPage.stream,
-                  },
-                },
-              }),
-            })}
           />
-        </div>
+        </>
       );
     }
     const streamPage = physical.page.page === "stream" ? physical.page : null;
     return (
-      <div className="native-detail-page is-table-stack">
-        {identityPanel}
+      <>
+        {/* No `read` here on purpose. `sessionStructureRead` answers for the
+          * Session's one busy token, and on a Paimon Route that token can be
+          * `manifests` — an Outline fetch with nothing to do with this file's
+          * arena. Handing it to the format view would make an out-of-window
+          * Stripe claim to be loading whenever the reader expands a manifest
+          * node. A walk that genuinely failed is reported one level up, where
+          * the arena itself is absent. */}
         {nestedOrc
           ? (
               <OrcStructureView
+                hostClaims={decoded?.claims ?? declaredClaims}
                 data={nestedOrc}
                 actions={actions}
                 route={physical.page}
-                height={orcCollectionHeight(physical.page)}
                 scrollTop={tableScroll}
                 onScrollTopChange={rememberTableScroll}
-                onOpenStoredPayload={streamPage && currentDataFilePage
+                onOpenStoredPayload={streamPage
                   ? () => onNavigate({
                       root: "file",
                       file: paimonRoute({
-                        ...currentDataFilePage,
+                        ...dataFilePage,
                         within: null,
                         physical: {
                           kind: "orcFile",
@@ -1276,17 +1521,15 @@ function dataFileRouteContent({
                   : undefined}
               />
             )
-          : <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />}
-      </div>
+          : nestedStructurePending(identity, ui, t)}
+      </>
     );
   }
-  if (physical?.kind === "avroFile") {
+  if (physical?.kind === "avroFile" && physical.page.page !== "overview") {
     if (physical.page.page === "block-stored-payload") {
-      if (!currentDataFilePage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />;
       const storedPage = physical.page;
       return (
-        <div className="native-detail-page is-table-stack">
-          {identityPanel}
+        <>
           <AvroStoredPayloadView
             data={nestedAvro ?? {
               targetKind: "avroFile",
@@ -1301,43 +1544,37 @@ function dataFileRouteContent({
               query: null,
             }}
             block={storedPage.block}
-            onBack={() => onNavigate({
-              root: "file",
-              file: paimonRoute({
-                ...currentDataFilePage,
-                within: null,
-                physical: {
-                  kind: "avroFile",
-                  page: { page: "block", block: storedPage.block },
-                },
-              }),
-            })}
           />
-        </div>
+        </>
       );
     }
     const blockPage = physical.page.page === "block" ? physical.page : null;
     const navigateAvroPhysical = (page: AvroFileRoute) => {
-      if (!currentDataFilePage) return;
       onNavigate({
         root: "file",
         file: paimonRoute({
-          ...currentDataFilePage,
+          ...dataFilePage,
           within: null,
           physical: { kind: "avroFile", page },
         }),
       });
     };
     return (
-      <div className="native-detail-page is-table-stack">
-        {identityPanel}
+      <>
+        {/* No `read` here on purpose. `sessionStructureRead` answers for the
+          * Session's one busy token, and on a Paimon Route that token can be
+          * `manifests` — an Outline fetch with nothing to do with this file's
+          * arena. Handing it to the format view would make an out-of-window
+          * Block claim to be loading whenever the reader expands a manifest
+          * node. A walk that genuinely failed is reported one level up, where
+          * the arena itself is absent. */}
         {nestedAvro
           ? (
               <AvroStructureView
+                hostClaims={decoded?.claims ?? declaredClaims}
                 data={nestedAvro}
                 actions={actions}
                 route={physical.page}
-                height={avroCollectionHeight(physical.page)}
                 scrollTop={tableScroll}
                 onScrollTopChange={rememberTableScroll}
                 onOpenSchema={() => navigateAvroPhysical({ page: "schema" })}
@@ -1352,149 +1589,60 @@ function dataFileRouteContent({
                 onBlockPageChange={actions.loadAvroBlockPage}
               />
             )
-          : <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />}
-      </div>
+          : nestedStructurePending(identity, ui, t)}
+      </>
     );
   }
   if (!within || !nested) {
-    if (identity.fileFormat !== "parquet") return identityPanel;
+    // `nested` is null on this path by construction, so there is no retained
+    // Row Group window to show — only the file's own identity and statistics.
+    // The retained raw value goes inside the panel's own page rather than
+    // beside it: a card composed outside the shell has no identity band and
+    // falls into whatever grid the caller happens to provide.
+    const parquetRoot = identity.fileFormat === "parquet";
     return (
-      <div className="native-detail-page">
-        <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
-        {rawValueView}
-        {nested && (
-          <RowGroupTable
-            data={nested}
-            ui={ui}
-            actions={actions}
-            height={tableHeight}
-            scrollTop={tableScroll}
-            onScrollTopChange={rememberTableScroll}
-          />
-        )}
-      </div>
+      <PaimonDataFileIdentityPanel
+        identity={identity}
+        // Opening the file standalone needs an admitted structure walk; the
+        // Parquet root also carries the retained-value drills.
+        actions={standaloneReference || parquetRoot ? actions : undefined}
+        decodedAccounts={decoded?.accounts}
+        decodedClaims={decoded?.pageClaims}
+        onOpenStandalone={openStandalone}
+      >
+        {parquetRoot ? rawValueView : null}
+      </PaimonDataFileIdentityPanel>
     );
   }
 
-  if (within.page === "row-groups" || within.page === "overview") {
-    return (
-      <RowGroupTable
-        data={nested}
-        ui={ui}
-        actions={actions}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-      />
-    );
-  }
-  const group = nested.rowGroups.find(
-    (item) => item.ordinal === rowGroupOf(within),
-  );
-  if (!group) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingRowGroup")} />;
-  if (within.page === "row-group") {
-    return (
-      <div className="native-detail-page is-table-stack">
-        <RowGroupDetails
-          group={group}
-          showColumnsAction={false}
-          actions={actions}
-          embedded
-        />
-        <ColumnChunkTable
-          data={nested}
-          ui={ui}
-          actions={actions}
-          height={tableHeight}
-          scrollTop={tableScroll}
-          onScrollTopChange={rememberTableScroll}
-        />
-      </div>
-    );
-  }
-  if (
-    within.page === "column-chunk"
-    || within.page === "page"
-    || within.page === "page-stored-payload"
-  ) {
-    const column = nested.columnChunks[within.rowGroup]?.items.find(
-      (item) => item.ordinal === within.column,
-    );
-    if (!column) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingColumnChunk")} />;
-    const pages = nested.pages[parquetPageCollectionKey(
-      within.rowGroup,
-      within.column,
-    )];
-    if (within.page === "column-chunk") {
-      return (
-        <div className="native-detail-page is-column-page-stack">
-          <ColumnChunkDetails chunk={column} embedded />
-          <ParquetPageTable
-            page={pages}
-            ui={ui}
-            actions={actions}
-            height={tableHeight}
-            scrollTop={tableScroll}
-            onScrollTopChange={rememberTableScroll}
-          />
-        </div>
-      );
-    }
-    const parquetPage = pages?.items.find(
-      (item) => item.ordinal === within.parquetPage,
-    );
-    if (!subjectKey) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingPage")} />;
-    if (!parquetPage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingPage")} />;
-    if (within.page === "page-stored-payload") {
-      return (
-        <StoredPayloadRoute
-          ownerKey={ownerKey}
-          subjectKey={subjectKey}
-          page={parquetPage}
-          detailState={nested.pageDetail}
-          onBack={() => onNavigate(routeToParquetLevel(route, {
-            page: "page",
-            rowGroup: within.rowGroup,
-            column: within.column,
-            parquetPage: within.parquetPage,
-          }))}
-        />
-      );
-    }
-    return (
-      <div className="native-detail-page">
-        <ParquetPageDetails
-          ownerKey={ownerKey}
-          subjectKey={subjectKey}
-          page={parquetPage}
-          columnPath={column.path}
-          embedded
-        />
-        <InlineParquetPageDetail
-          ownerKey={ownerKey}
-          subjectKey={subjectKey}
-          page={parquetPage}
-          detailState={nested.pageDetail}
-          onOpenStoredPayload={() => onNavigate(routeToParquetLevel(route, {
+  // The nested Parquet levels are the same Parquet, so they are the same
+  // pages. Composing them a second time here is what let the standalone and
+  // in-Paimon readings of one row group drift apart, and it is also what made
+  // every level restate the parent identity the Breadcrumb already carries.
+  return (
+    <ParquetStructureView
+      hostClaims={declaredClaims}
+      data={nested}
+      route={within}
+      actions={actions}
+      ownerKey={ownerKey}
+      subjectKey={subjectKey ?? identity.dataFileIdentityReference}
+      reads={parquetArenaReads(ui, actions, within)}
+      scrollTop={tableScroll}
+      onScrollTopChange={rememberTableScroll}
+      onOpenSchemaField={(fieldId) => onNavigate(routeToParquetLevel(route, {
+        page: "schema-field",
+        fieldId,
+      }))}
+      onOpenStoredPayload={within.page === "page"
+        ? () => onNavigate(routeToParquetLevel(route, {
             page: "page-stored-payload",
             rowGroup: within.rowGroup,
             column: within.column,
             parquetPage: within.parquetPage,
-          }))}
-          onRetry={() => void actions.loadParquetPageDetail(
-            within.rowGroup,
-            within.column,
-            within.parquetPage,
-          )}
-        />
-      </div>
-    );
-  }
-  return (
-    <>
-      <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
-      {rawValueView}
-    </>
+          }))
+        : undefined}
+    />
   );
 }
 
@@ -1507,6 +1655,11 @@ function rowGroupOf(page: ParquetFileRoute): number {
     : -1;
 }
 
+/**
+ * Whether the one Page Detail request in flight is for this exact Page. The
+ * state is Session-wide and a Page's coordinates repeat across data files, so
+ * the subject key is what keeps two Tabs from sharing a spinner.
+ */
 function pageDetailIsLoading(
   state: InspectionPageDetailState | null,
   subjectKey: string,
@@ -1524,141 +1677,89 @@ function pageDetailIsLoading(
 }
 
 /**
- * Page Detail is a lazy local section of the current physical Page. The
- * toolbar action admits its request; rendering this section never starts I/O.
- * Stored payload is the one typed child route and reuses the retained sample.
+ * What each bounded Parquet arena is actually doing, for the views that must
+ * distinguish a read in flight from a read that failed from a settled absence.
+ *
+ * The Session carries one busy token and one error at a time, so at most one
+ * arena is ever non-settled. Everything else is settled by construction, which
+ * is the honest default: an arena that is not being read and did not fail holds
+ * whatever it holds.
  */
-function InlineParquetPageDetail({
-  ownerKey,
-  subjectKey,
-  page,
-  detailState,
-  onOpenStoredPayload,
-  onRetry,
-}: {
-  ownerKey: string;
-  subjectKey: string;
-  page: ParquetPage;
-  detailState: InspectionPageDetailState | null;
-  onOpenStoredPayload(): void;
-  onRetry(): void;
-}) {
-  const { t } = useI18n();
-  const matchingDetail = matchingParquetPageDetailState(
-    detailState,
-    page,
-    subjectKey,
-  );
-
-  if (matchingDetail?.loading) {
-    return (
-      <WorkbenchLoadingState
-        className="is-page-detail"
-        title={t("introspect.loadingTitle")}
-        message={t("introspect.loadingMessage")}
-      />
-    );
+function parquetArenaReads(
+  ui: InspectionSessionBinding["ui"],
+  actions: InspectionSessionBinding["actions"],
+  route: ParquetFileRoute | null,
+): ParquetArenaReads {
+  const settled = { kind: "settled" } as const;
+  const reads: ParquetArenaReads = {
+    rowGroups: settled,
+    columnChunks: settled,
+    pages: settled,
+  };
+  const arena = ui.busy === "row-groups"
+    ? "rowGroups" as const
+    : ui.busy === "columns"
+      ? "columnChunks" as const
+      : ui.busy === "pages"
+        ? "pages" as const
+        : null;
+  if (arena) return { ...reads, [arena]: { kind: "reading" } };
+  if (ui.error && ui.errorCategory === "metadata") {
+    // The error names no arena, so it belongs to the one this Route is asking
+    // for. Retrying is re-asking for exactly that window.
+    const failed = {
+      kind: "failed" as const,
+      error: ui.error,
+      retry: () => void retryParquetArena(actions, route),
+    };
+    if (route?.page === "row-groups" || route?.page === "overview") {
+      return { ...reads, rowGroups: failed };
+    }
+    if (route?.page === "row-group") return { ...reads, columnChunks: failed };
+    if (route?.page === "column-chunk") return { ...reads, pages: failed };
   }
-  if (!matchingDetail) return null;
-  if (matchingDetail.error) {
-    return (
-      <div className="page-detail-state is-error" role="alert">
-        <WorkbenchIcon name="error" />
-        <strong>{t("pages.detailFailed")}</strong>
-        <p>{matchingDetail.error}</p>
-        <DataActionButton
-          kind="introspect"
-          busy={false}
-          onInvoke={onRetry}
-        />
-      </div>
-    );
-  }
-  if (!matchingDetail.data) {
-    return (
-      <div className="page-detail-state" role="status">
-        <WorkbenchIcon name="introspect" />
-        <strong>{t("introspect.unavailableTitle")}</strong>
-        <p>{t("introspect.unavailableMessage")}</p>
-        <DataActionButton
-          kind="introspect"
-          busy={false}
-          onInvoke={onRetry}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <section
-      className="parquet-page-inline-detail"
-      aria-label={t("pages.detailTitle", {
-        ordinal: page.ordinal,
-        kind: matchingDetail.data.header.kind,
-      })}
-    >
-      <ParquetPageDetailEvidence
-        ownerKey={ownerKey}
-        subjectKey={subjectKey}
-        detail={matchingDetail.data}
-        page={page}
-        onInspectStoredBytes={onOpenStoredPayload}
-        showDecodedEntries={false}
-        embedded
-      />
-    </section>
-  );
+  return reads;
 }
 
-function StoredPayloadRoute({
-  ownerKey,
-  subjectKey,
-  page,
-  detailState,
-  onBack,
-}: {
-  ownerKey: string;
-  subjectKey: string;
-  page: ParquetPage;
-  detailState: InspectionPageDetailState | null;
-  onBack(): void;
-}) {
-  const { t } = useI18n();
-  const matchingDetail = matchingParquetPageDetailState(
-    detailState,
-    page,
-    subjectKey,
-  );
-  if (!matchingDetail?.data) {
-    return (
-      <div className="page-detail-state" role="status">
-        <WorkbenchIcon name="pageData" />
-        <strong>{t("introspect.bytesUnavailableTitle")}</strong>
-        <p>{t("introspect.bytesUnavailableMessage")}</p>
-        {/* The state this falls back from is the byte viewer, so its way back
-          * is the byte viewer's own back control rather than a second grammar
-          * for the same hop. */}
-        <button
-          type="button"
-          className="byte-sample-view__back"
-          onClick={onBack}
-        >
-          {t("pages.byteViewerBack")}
-        </button>
-      </div>
-    );
+function retryParquetArena(
+  actions: InspectionSessionBinding["actions"],
+  route: ParquetFileRoute | null,
+): void {
+  if (
+    actions.targetKind !== "parquetFile"
+    && actions.targetKind !== "paimonTable"
+    && actions.targetKind !== "icebergTable"
+    && actions.targetKind !== "deltaTable"
+    && actions.targetKind !== "hudiTable"
+  ) return;
+  if (!route) return;
+  if (route.page === "row-groups" || route.page === "overview") {
+    void actions.loadRowGroupPage(0);
+    return;
   }
-  return (
-    <ByteSampleView
-      evidence={storedByteSample(matchingDetail.data, t)}
-      returnFocusId={pageStoredBytesTriggerId(parquetPageDetailIdentity(
-        ownerKey,
-        subjectKey,
-        page,
-      ))}
-      onBack={onBack}
-    />
-  );
+  if (route.page === "row-group") {
+    void actions.loadColumnChunkPage(route.rowGroup, 0);
+    return;
+  }
+  if (route.page === "column-chunk") {
+    void actions.loadParquetPagePage(route.rowGroup, route.column, 0);
+  }
+}
+
+/**
+ * What the Session's structure read is doing, for the views whose absences
+ * would otherwise all read the same.
+ *
+ * The Session carries one busy token and one error at a time, so this is one
+ * answer per route rather than per arena — which is all ORC and Avro need,
+ * since each of their routes reads one window.
+ */
+function sessionStructureRead(ui: InspectionSessionBinding["ui"]): AccountRead {
+  if (structureReadInFlight(ui.busy)) return { kind: "reading" };
+  if (ui.error && ui.errorCategory === "metadata") {
+    return { kind: "failed", error: ui.error };
+  }
+  return { kind: "settled" };
 }
 
 /** The column paths a target's query surface exposes, for SQL completion. */
@@ -1669,69 +1770,66 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   if (data.targetKind === "paimonTable") {
     return data.overview?.fields.map((field) => field.name) ?? [];
   }
+  if (data.targetKind === "icebergTable") {
+    return data.currentPage?.kind === "schemaFields"
+      ? data.currentPage.items
+        .filter((item) => item.kind === "schemaField")
+        .map((field) => field.name)
+      : [];
+  }
   if (data.targetKind === "avroFile") return [];
   if (data.targetKind === "csvFile") return data.overview?.fields ?? [];
-  return data.schema?.items
+  return data.targetKind === "orcFile" ? data.schema?.items
     .map((field) => field.fieldName)
-    .filter((name): name is string => Boolean(name)) ?? [];
+    .filter((name): name is string => Boolean(name)) ?? [] : [];
 }
 
 /**
- * The route shell, shown only where this page's own data can be read.
+ * The route's page-scoped actions, offered to the shell's identity bar.
  *
- * A control that cannot do what it says is worse than no control, so a route
- * with no readable rows renders its content without one rather than offering a
- * dead button or redirecting somewhere else.
+ * Wrapped only where this page's own data can be read: a control that cannot do
+ * what it says is worse than no control, so a route with no readable rows
+ * renders its content bare rather than offering a dead button or redirecting
+ * somewhere else.
+ *
+ * Preview is frame, not evidence: it reads rows into a Tool View for the whole
+ * subject this bar names, and no single card holds that reading, so it belongs
+ * here. An Introspect is not the same case. It admits several cards at once,
+ * but ADR-0080 sites it on the one account that holds what the read returns —
+ * hosting a control declares no coverage, so no card is made to speak for a
+ * reading it does not hold. ORC's Stream Introspect now sits on that page's
+ * Stored payload card, and this bar carries Preview alone where this route once
+ * drew a whole strip above the shell for the same kind of control.
+ *
+ * That strip is gone. It spent a band of every File route on one right-aligned
+ * button, stacked directly over the identity bar's right-aligned readiness tag
+ * and revision, so the page opened on three trailing items of three widths
+ * before it said anything. The prose went earlier for a related reason: an
+ * eyebrow and a paragraph put a second header above the band, and the two
+ * disagreed about what the page was. The band names the subject, and the
+ * buttons name themselves.
  */
 function StructureRoutePage({
   scope,
-  previewKind = "scope",
   ui,
   actions,
   introspect,
   children,
 }: {
   scope: ParquetPreviewScope;
-  previewKind?: "scope" | "wholeOrc" | "wholeFile";
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
   introspect?: {
-    kind: "parquetPage" | "orcStream" | "avroBlock";
     busy: boolean;
     onInvoke(): void;
   };
   children: ReactNode;
 }) {
-  const { t } = useI18n();
   const loading = ui.busy === "preview";
   return (
-    <div className="data-route-page">
-      <div className="data-route-page__toolbar">
-        <div className="data-route-page__copy">
-          <span className="eyebrow">{t(
-            introspect?.kind === "orcStream"
-              ? "orc.streamActionsKicker"
-              : introspect?.kind === "avroBlock"
-                ? "avro.blockActionsKicker"
-                : introspect
-                  ? "pages.actionsKicker"
-                  : "preview.routeKicker",
-          )}</span>
-          <p>{t(
-            introspect?.kind === "orcStream"
-              ? "orc.streamActionsHelp"
-              : introspect?.kind === "avroBlock"
-                ? "avro.blockActionsHelp"
-                : previewKind === "wholeOrc"
-                  ? "orc.previewRouteHelp"
-                  : previewKind === "wholeFile"
-                    ? "preview.wholeFileHelp"
-                    : introspect
-                      ? "pages.actionsHelp"
-                      : "preview.routeHelp",
-          )}</p>
-        </div>
-        <div className="data-route-page__actions">
+    <RouteActionScope
+      actions={(
+        <>
           <DataActionButton
             kind="preview"
             busy={loading}
@@ -1746,385 +1844,42 @@ function StructureRoutePage({
               onInvoke={introspect.onInvoke}
             />
           )}
-        </div>
-      </div>
-      <div className="data-route-page__content">{children}</div>
-    </div>
-  );
-}
-
-function SchemaFieldPage({
-  trace,
-  onNavigate,
-}: {
-  trace: SchemaField[];
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  const field = trace.at(-1)!;
-  const path = trace.map((item) => item.name).join(".");
-  return (
-    <div className="native-detail-page">
-      <StructureLedger
-        label={t("schema.fieldLedger", { path })}
-        groups={[{
-          id: "schema-field",
-          icon: "schema",
-          tone: "schema",
-          title: field.name,
-          subtitle: t("file.schemaFieldNative"),
-          rows: [
-            {
-              term: t("schema.fieldPath"),
-              rank: "lead",
-              value: { kind: "code", value: path },
-            },
-            {
-              term: t("schema.logicalType"),
-              value: {
-                kind: "rendered",
-                label: field.logicalType,
-                content: <StorageTypeTag value={field.logicalType} layer="logical" />,
-              },
-            },
-            {
-              term: t("schema.physicalType"),
-              value: {
-                kind: "rendered",
-                label: field.physicalType,
-                content: <StorageTypeTag value={field.physicalType} layer="physical" />,
-              },
-            },
-            // Repetition is a declared property of the field, not a judgement
-            // about it, so it reads as text — here and in the schema table,
-            // which used to tone a raw Tag off the value and so implied
-            // REQUIRED and OPTIONAL differ in standing.
-            { term: t("schema.repetition"), value: { kind: "text", value: field.repetition } },
-            {
-              term: t("schema.fieldId"),
-              rank: "trace",
-              value: field.fieldId === undefined
-                ? { kind: "missing", label: t("schema.fieldIdNotReported") }
-                : { kind: "code", value: String(field.fieldId) },
-            },
-          ],
-        }]}
-      />
-      {Boolean(field.children?.length) && (
-        <Panel
-          title={t("file.childFields")}
-          subtitle={t("file.childFieldsSummary", {
-            count: formats.number(field.children?.length ?? 0),
-          })}
-          surface="metadata"
-        >
-          <div className="child-field-list">
-            {field.children?.map((child) => (
-              <DrillLink
-                key={child.id}
-                aria-label={t("schema.openField", { path: `${path}.${child.name}` })}
-                onClick={() => onNavigate({
-                  root: "file",
-                  file: parquetRoute({ page: "schema-field", fieldId: child.id }),
-                })}
-              >
-                <span>{child.name}</span>
-                <StorageTypeTag value={child.logicalType} layer="logical" />
-              </DrillLink>
-            ))}
-          </div>
-        </Panel>
+        </>
       )}
-    </div>
-  );
-}
-
-function RunSummary({
-  query,
-  onNavigate,
-}: {
-  query: QueryResult | null;
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  if (!query) {
-    return (
-      <Panel title={t("run.emptyTitle")}>
-        <div className="run-empty-state">
-          <span aria-hidden="true"><WorkbenchIcon name="run" /></span>
-          <p>{t("run.emptyMessage")}</p>
-          <button type="button" onClick={() => onNavigate({ root: "query" })}>
-            {t("run.openQuery")}
-          </button>
-        </div>
-      </Panel>
-    );
-  }
-  const artifacts = query.planEvidence.artifacts.length;
-  return (
-    <div className="run-overview-page">
-      <Panel
-        title={t("run.summaryTitle")}
-        subtitle={query.runId}
-        presentation="editorSection"
-        actions={(
-          <Tag tone="positive">
-            {t("nav.completed", { duration: formats.duration(query.durationMs) })}
-          </Tag>
-        )}
-      >
-        {/* The Run's own readings carry the way in: a separate row of entry
-          * cards restated the artifact and batch counts these metrics already
-          * hold. Results has no metric here because the Run Result Tool owns
-          * it, and the Outline still reaches every Run page. */}
-        <OverviewMetricStrip
-          metrics={[
-            {
-              id: "rows",
-              icon: "results",
-              tone: "data",
-              label: t("run.rows"),
-              value: formats.compact(query.totalRows),
-              detail: t("run.rowsDetail", { count: formats.number(query.totalRows) }),
-            },
-            {
-              id: "batches",
-              icon: "arrow",
-              tone: "data-file",
-              label: t("run.batches"),
-              value: formats.compact(query.totalBatches),
-              detail: t("run.arrowSummary", {
-                captured: formats.number(query.batches.length),
-                total: formats.number(query.totalBatches),
-              }),
-              action: {
-                label: t("run.openArrow", { count: formats.number(query.batches.length) }),
-                onActivate: () => onNavigate({ root: "run", page: "arrow" }),
-              },
-            },
-            {
-              id: "artifacts",
-              icon: "plan",
-              tone: "manifest",
-              label: t("run.artifacts"),
-              value: formats.compact(artifacts),
-              detail: t("run.planSummary", { count: formats.number(artifacts) }),
-              action: {
-                label: t("run.openPlans", { count: formats.number(artifacts) }),
-                onActivate: () => onNavigate({ root: "run", page: "plans" }),
-              },
-            },
-            {
-              id: "query-scan-account",
-              icon: "evidence",
-              tone: "snapshot",
-              label: t("nav.queryScanAccount"),
-              value: t(queryScanAccountStateKey(query)),
-              detail: queryScanAccountSummary(query, t),
-              action: {
-                label: t("run.openQueryScanAccount"),
-                onActivate: () => onNavigate({ root: "run", page: "query-scan-account" }),
-              },
-            },
-          ]}
-        />
-        <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
-      </Panel>
-    </div>
-  );
-}
-
-function QueryScanAccountPanel({ query }: { query: QueryResult | null }) {
-  const { formats, t } = useI18n();
-  if (!query) {
-    return (
-      <Panel title={t("run.queryScanTitle")}>
-        <div className="run-empty-state">
-          <p>{t("run.queryScanNoRun")}</p>
-        </div>
-      </Panel>
-    );
-  }
-  const availability = query.queryScanAccountAvailability;
-  const accountLedger = (rows: readonly EvidenceRow[]) => (
-    <StructureLedger
-      label={t("run.queryScanLedger", { runId: query.runId })}
-      groups={[{
-        id: "query-scan-account",
-        icon: "evidence",
-        tone: "data",
-        title: t("run.queryScanTitle"),
-        subtitle: queryScanAccountSummary(query, t),
-        rows,
-      }]}
-    />
-  );
-  if (availability.status === "noPaimonScan") {
-    return (
-      <Panel
-        title={t("run.queryScanTitle")}
-        subtitle={query.runId}
-        actions={<Tag tone="neutral">{t("run.queryScanNoPaimonBadge")}</Tag>}
-      >
-        <p>{t("run.queryScanNoPaimon")}</p>
-      </Panel>
-    );
-  }
-  if (availability.status === "notImplemented") {
-    return (
-      <Panel
-        title={t("run.queryScanTitle")}
-        subtitle={query.runId}
-        actions={<Tag tone="warning">{t("run.queryScanNotImplementedBadge")}</Tag>}
-      >
-        <div className="native-detail-page">
-          <strong>{t("run.queryScanObserverUnavailable")}</strong>
-          <p>{t("run.queryScanObserverDetail")}</p>
-          {accountLedger([
-            {
-              term: t("run.queryScanDependencyRevision"),
-              rank: "lead",
-              value: { kind: "code", value: availability.dependencyRevision },
-            },
-          ])}
-        </div>
-      </Panel>
-    );
-  }
-  if (availability.status === "notRetained") {
-    const capacityUnit = t(availability.unit === "bytes"
-      ? "run.queryScanUnitBytes"
-      : "run.queryScanUnitItems");
-    return (
-      <Panel
-        title={t("run.queryScanTitle")}
-        subtitle={query.runId}
-        actions={<Tag tone="warning">{t("run.queryScanNotRetainedBadge")}</Tag>}
-      >
-        <p>{t("run.queryScanNotRetained")}</p>
-        {accountLedger([
-          {
-            term: t("run.queryScanPolicy"),
-            value: { kind: "code", value: availability.policyVersion },
-          },
-          {
-            term: t("run.queryScanPhase"),
-            value: { kind: "code", value: availability.phase },
-          },
-          {
-            term: t("run.queryScanAxis"),
-            value: { kind: "code", value: availability.axis },
-          },
-          {
-            // The refusal is about how the attempt stood against the declared
-            // limit, so the attempt carries `of` and the limit is its own row:
-            // the pair earns the mark instead of a composed "a / b" string, and
-            // the unit rides on the terms because a count has no unit of its own.
-            term: t("run.queryScanAttempted", { unit: capacityUnit }),
-            rank: "lead",
-            value: {
-              kind: "count",
-              value: availability.attempted,
-              of: availability.limit,
-            },
-          },
-          {
-            term: t("run.queryScanLimit", { unit: capacityUnit }),
-            value: {
-              kind: "count",
-              value: availability.limit,
-              of: availability.limit,
-            },
-          },
-        ])}
-      </Panel>
-    );
-  }
-  return (
-    <Panel
-      title={t("run.queryScanTitle")}
-      subtitle={query.runId}
-      actions={<Tag tone="positive">{t("run.queryScanAvailableBadge")}</Tag>}
     >
-      <p>{t("run.queryScanAvailable")}</p>
-      {accountLedger([
-        {
-          term: t("run.queryScanAccountSchema"),
-          value: { kind: "count", value: availability.accountSchemaVersion },
-        },
-        {
-          term: t("run.queryScanPolicy"),
-          rank: "lead",
-          value: { kind: "code", value: availability.policyVersion },
-        },
-        {
-          term: t("run.queryScanClaimWindow"),
-          value: {
-            kind: "text",
-            value: formats.duration(availability.claimDeadlineMillis),
-          },
-        },
-      ])}
-    </Panel>
+      <div className="data-route-page">{children}</div>
+    </RouteActionScope>
   );
 }
 
-function queryScanAccountSummary(
-  query: QueryResult,
+/**
+ * A Paimon data file whose format-native arena has not answered yet.
+ *
+ * The arena is projected from the Session's own format metadata and appears
+ * the moment the first reading for this file lands, so on this route its
+ * absence has only two causes: the walk failed, or it has not answered. There
+ * is no third — a settled walk that found nothing would still have flipped the
+ * subject key — which is why a bare absence reads `pending` here and would be
+ * a lie almost anywhere else.
+ */
+function nestedStructurePending(
+  identity: PaimonDataFileIdentityItem,
+  ui: InspectionSessionBinding["ui"],
   t: ReturnType<typeof useI18n>["t"],
-): string {
-  switch (query.queryScanAccountAvailability.status) {
-    case "noPaimonScan": return t("run.queryScanNoPaimonSummary");
-    case "notImplemented": return t("run.queryScanNotImplementedSummary");
-    case "notRetained": return t("run.queryScanNotRetainedSummary");
-    case "available": return t("run.queryScanAvailableSummary");
-  }
-}
-
-/** The Account's state in the few words a metric can hold. */
-function queryScanAccountStateKey(query: QueryResult): MessageKey {
-  switch (query.queryScanAccountAvailability.status) {
-    case "noPaimonScan": return "run.queryScanNoPaimonBadge";
-    case "notImplemented": return "run.queryScanNotImplementedBadge";
-    case "notRetained": return "run.queryScanNotRetainedBadge";
-    case "available": return "run.queryScanAvailableBadge";
-  }
-}
-
-/**
- * A level the route addresses while its bounded window is still arriving. The
- * title comes from the caller because the same wait happens under Paimon,
- * Parquet, and Run routes, and only the caller knows which one is waiting.
- */
-function MissingRoute({ title, message }: { title: string; message: string }) {
+) {
   return (
-    <WorkbenchLoadingState
-      className="is-structure"
-      title={title}
-      message={message}
+    <PaimonAbsentSubjectPage
+      className="paimon-nested-structure-page"
+      icon="dataFile"
+      tone="data"
+      kind={t("paimon.dataFileKind")}
+      name={identity.fileName}
+      address={t("paimon.dataFileAddress", {
+        format: identity.fileFormat.toUpperCase(),
+      })}
+      title={t("paimon.nestedStructureTitle")}
+      question={t("route.readingFile")}
+      coverage={readCoverage(sessionStructureRead(ui), { kind: "pending" })}
     />
-  );
-}
-
-/**
- * A level the route addresses that the captured Revision does not contain.
- * Distinct from {@link MissingRoute}: nothing is on its way, so announcing a
- * wait would promise evidence that is never going to arrive.
- */
-function AbsentRoute({
-  icon,
-  title,
-  message,
-}: {
-  icon: WorkbenchIconName;
-  title: string;
-  message: string;
-}) {
-  return (
-    <div className="page-detail-state" role="status">
-      <WorkbenchIcon name={icon} />
-      <strong>{title}</strong>
-      <p>{message}</p>
-    </div>
   );
 }

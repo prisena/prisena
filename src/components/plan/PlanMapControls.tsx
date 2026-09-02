@@ -5,7 +5,7 @@ import {
   ExpandGlyph,
   FitGlyph,
   SearchGlyph,
-} from "./PlanMapGlyphs";
+} from "../primitives/Glyphs";
 import {
   PLAN_MAP_MAXIMUM_SCALE,
   PLAN_MAP_MINIMUM_SCALE,

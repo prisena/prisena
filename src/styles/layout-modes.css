@@ -15,12 +15,30 @@
 .run-empty-state > span { font-size: 24px; }
 .run-empty-state p { max-width: 390px; margin: 0; line-height: 1.5; }
 .run-empty-state button { height: 29px; padding: 0 10px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
-.data-route-page { min-width: 0; min-height: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; gap: 10px; }
-.data-route-page.has-inline-preview { height: auto; grid-template-rows: auto auto auto; align-content: start; }
-.data-route-page__toolbar { min-width: 0; min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 7px 9px 7px 11px; color: var(--text-secondary); background: color-mix(in srgb, var(--surface-panel) 88%, var(--surface-code)); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
-.data-route-page__copy { min-width: 0; display: grid; gap: 3px; }
-.data-route-page__actions { min-width: 0; display: flex; align-items: center; gap: 7px; }
-.data-route-page__toolbar p { margin: 0; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+/* A pass-through track. It was two rows — a control strip above the page — until
+ * the controls moved into the shell's identity bar, which is the page's own
+ * frame and was already carrying ORC's Introspect.
+ *
+ * It carries no height of its own, and that is the whole point. It used to say
+ * `min-height: 100%; height: 100%`, which is a percentage height on a grid item
+ * — the one place engines disagree. Chromium calls a percentage against an
+ * auto-sized row indefinite and resolves it to `auto`, so the page stayed its
+ * content. WebKit resolves it against the grid area, so the page stretched to
+ * the pane and the shell's `align-content: start` turned the surplus into
+ * trailing void the reader could scroll into. The bug was only ever reachable
+ * in the app, and no measurement in the browser pane could see it. */
+.data-route-page { min-width: 0; display: grid; grid-template-rows: auto; }
+.data-route-page > * { min-width: 0; min-height: 0; }
+
+/* The one body that measures against the pane rather than flowing. This track
+ * sits between two `:has()` rules that each already handle themselves — the
+ * scroll owner above and the page below — so without this link the chain has a
+ * hole in the middle exactly where the definite height has to pass through. */
+.data-route-page:has(> .account-page > .account-page__grid
+  > .account-card.is-wide:only-child > .account-card__body > .byte-sample-view) {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
 .data-action-button { min-width: 142px; height: 30px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; color: var(--semantic-data-fg); background: var(--semantic-data-soft); border: 1px solid var(--semantic-data-border); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; }
 .data-action-button:hover:not(:disabled) { color: var(--semantic-data-fg); background: color-mix(in srgb, var(--semantic-data-soft) 68%, var(--surface-hover)); border-color: var(--semantic-data); }
 .data-action-button.is-introspect { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 8%, var(--surface-panel)); border-color: color-mix(in srgb, var(--level-page) 40%, var(--border-subtle)); }
@@ -28,11 +46,6 @@
 .data-action-button > .workbench-icon,
 .data-action-button > svg { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
 .data-action-button > svg path { fill: currentColor; stroke: none; }
-.data-route-page__content { min-width: 0; min-height: 0; }
-.data-route-page__content > * { min-height: 0; }
-.data-route-page__preview { min-width: 0; scroll-margin-block: 12px; }
-.parquet-page-link { width: 100%; height: 24px; display: flex; align-items: center; justify-content: space-between; padding: 0 5px; color: var(--accent-muted); background: transparent; border-radius: var(--radius-control); font:  11px var(--font-mono); text-align: left; }
-.parquet-page-link:hover { color: var(--accent-fg); background: var(--accent-soft); }
 .parquet-page-row-range { color: var(--text-code); font-family: var(--font-mono); font-size: 11px; }
 .evidence-kind-badge { --evidence-kind-tone: var(--level-page); min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; color: var(--evidence-kind-tone); }
 .evidence-kind-badge > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
@@ -41,11 +54,6 @@
 .evidence-kind-badge.is-index { --evidence-kind-tone: var(--semantic-metadata); }
 .evidence-kind-badge.is-unknown { --evidence-kind-tone: var(--text-muted); }
 .parquet-page-local-view { min-width: 0; min-height: 0; display: grid; align-content: start; }
-.parquet-page-detail-state { min-height: 190px; display: flex; align-items: center; justify-content: center; gap: 9px; padding: 18px; color: var(--text-muted); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); font-size: 11px; }
-.parquet-page-detail-state.is-inline { min-height: 72px; margin-top: var(--space-3); }
-.parquet-page-detail-state.is-error { flex-direction: column; color: var(--status-danger-fg); background: var(--status-danger-soft); border-color: var(--status-danger-border); }
-.parquet-page-detail-state.is-error > button { min-height: 26px; padding: 0 9px; color: var(--status-danger-fg); background: var(--control-bottom); border: 1px solid var(--status-danger-border); border-radius: var(--radius-control); font-size: 11px; }
-.parquet-page-detail-state.is-error > button:hover { background: var(--surface-hover); }
 .parquet-page-detail__tables { min-width: 0; grid-column: 1 / -1; display: grid; gap: var(--space-3); margin-top: var(--space-3); }
 .parquet-page-detail__tables > .panel { min-width: 0; }
 .parquet-page-detail__hex-evidence { min-width: 0; display: grid; gap: 6px; padding: 8px 9px; background: var(--surface-code); }
@@ -55,6 +63,7 @@
 .parquet-page-detail__hex-toolbar small { color: var(--text-faint); font-size: var(--font-size-xs); }
 .parquet-page-detail__hex-toolbar > button { min-height: 25px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
 .parquet-page-detail__hex-toolbar > button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
+.parquet-page-detail__hex-toolbar > button > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
 .parquet-page-detail__hex { max-height: 150px; margin: 0; padding: 9px 10px; overflow: auto; color: var(--text-code); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font: 11px/1.55 var(--font-mono); overflow-wrap: anywhere; white-space: pre-wrap; scrollbar-width: thin; }
 .parquet-page-detail__hex-segment { --page-payload-tone: var(--text-code); color: color-mix(in srgb, var(--page-payload-tone) 88%, var(--text-primary)); background: color-mix(in srgb, var(--page-payload-tone) 11%, transparent); box-shadow: inset 0 -2px color-mix(in srgb, var(--page-payload-tone) 64%, transparent); }
 .parquet-page-detail__hex-inline { --page-payload-tone: var(--text-code); display: block; min-width: 0; max-width: 100%; overflow: hidden; color: color-mix(in srgb, var(--page-payload-tone) 88%, var(--text-primary)); background: color-mix(in srgb, var(--page-payload-tone) 8%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--page-payload-tone) 52%, transparent); font: 11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
@@ -76,13 +85,6 @@
 .parquet-page-detail__encoded-source:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-border); }
 .parquet-page-detail__decoded-editor-evidence { min-width: 0; display: grid; gap: 0; }
 .parquet-page-inline-detail { min-width: 0; padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
-.page-detail-state { min-height: 180px; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 28px; color: var(--text-muted); text-align: center; border-top: 1px solid var(--border-subtle); }
-.page-detail-state > .workbench-icon { width: 25px; height: 25px; color: var(--level-page); font-size: 25px; }
-.page-detail-state strong { color: var(--text-primary); font-size: 13px; }
-.page-detail-state p { max-width: 420px; margin: 0; font-size: 11px; line-height: 1.5; }
-.page-detail-state > button:not(.data-action-button) { min-height: 28px; padding: 0 10px; color: var(--level-page); background: color-mix(in srgb, var(--level-page) 8%, var(--surface-panel)); border: 1px solid color-mix(in srgb, var(--level-page) 40%, var(--border-subtle)); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
-.page-detail-state.is-error { color: var(--status-danger-fg); }
-.page-detail-state.is-error > .workbench-icon { color: var(--status-danger-fg); }
 .parquet-scope-trail { width: 100%; min-width: 0; container-name: structural-scope; container-type: inline-size; }
 .parquet-scope-trail__list { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 2px; margin: 0; padding: 0; list-style: none; }
 .parquet-scope-trail__part { min-width: 0; display: inline-flex; align-items: center; gap: 2px; }
@@ -109,23 +111,36 @@
 .parquet-page-detail__unavailable { min-height: 96px; display: grid; align-content: center; justify-items: start; gap: 5px; padding: 14px; color: var(--text-secondary); }
 .parquet-page-detail__unavailable strong { color: var(--text-primary); font-size: 11px; }
 .parquet-page-detail__unavailable code { color: var(--text-muted); font-size: var(--font-size-xs); }
-.byte-sample-view { width: 100%; min-width: 0; min-height: 340px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; overflow: hidden; color: var(--text-secondary); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); box-shadow: inset 3px 0 var(--type-binary); }
-.byte-sample-view__header { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 11px; background: color-mix(in srgb, var(--type-binary) 7%, var(--surface-header)); border-bottom: 1px solid var(--border-subtle); }
-.byte-sample-view__back { min-height: 27px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; color: var(--text-secondary); background: var(--control-bottom); border: 1px solid var(--control-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
-.byte-sample-view__back:hover { color: var(--text-primary); background: var(--control-hover); }
-.byte-sample-view__back > span { color: var(--accent-fg); font-size: 17px; line-height: 1; }
-.byte-sample-view__heading { min-width: 0; display: grid; gap: 2px; }
-.byte-sample-view__heading > span { color: var(--type-binary); font-size: var(--font-size-xs); font-weight: 760; letter-spacing: .1em; text-transform: uppercase; }
-.byte-sample-view__heading > strong { overflow: hidden; color: var(--text-primary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.byte-sample-view__heading > small { color: var(--text-muted); font-size: var(--font-size-xs); }
-.byte-sample-view__tags { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 5px; }
-@container workspace-pane (max-width: 680px) {
-  .byte-sample-view__header { grid-template-columns: auto minmax(0, 1fr); }
-  .byte-sample-view__tags { grid-column: 1 / -1; justify-content: flex-start; }
-}
-.byte-sample-view__table-scroll { min-width: 0; min-height: 0; overflow: auto; background: var(--surface-code); scrollbar-gutter: stable; }
+/*
+ * The viewer draws no frame, because it is never anything but a card's body.
+ *
+ * It used to bring a border, an 8px radius and an inset rail of its own into a
+ * body that was itself inset 11px from a card that already had all three — so
+ * a reader crossed three edges to reach the first byte, and the innermost two
+ * described a scope the card had already declared. `--card-inset` for the
+ * bands and the outer columns, the same number the card's header and footer
+ * spend, so the whole card reads as one left edge and one right edge.
+ *
+ * Flex rather than the fixed `auto minmax(0, 1fr) auto` grid it had: the legend
+ * only exists when the format declared a codec, and a template that names its
+ * rows hands the hex table the wrong one the moment a sample arrives without.
+ */
+.byte-sample-view { width: 100%; min-width: 0; min-height: 340px; display: flex; flex-direction: column; overflow: hidden; color: var(--text-secondary); }
+/* The one reading the card above cannot state, sitting where a table caption
+ * would: on the card's own surface rather than in a band of its own, so it
+ * reads as a note before the table instead of a second header over it. */
+.byte-sample-view__legend { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; padding: 7px var(--card-inset, 11px); border-bottom: 1px solid var(--border-subtle); }
+/* No stable gutter. It was free while the viewer had a border to hide it
+ * behind; flush against the card it reserves 8px of the card's own right edge,
+ * so the sticky header band stops short of it and the ASCII column ends where
+ * nothing else on the page does. `.virtual-table__horizontal` — the other flush
+ * body in this shell — has never reserved one either. */
+.byte-sample-view__table-scroll { min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; background: var(--surface-code); }
 .byte-sample-view__table { width: max-content; min-width: 100%; border-collapse: collapse; font: 11px/1.4 var(--font-mono); }
 .byte-sample-view__table th, .byte-sample-view__table td { height: 31px; padding: 4px 9px; border-right: 1px solid var(--border-cell); border-bottom: 1px solid var(--border-cell); }
+.byte-sample-view__table :is(th, td):first-child { padding-inline-start: var(--card-inset, 9px); }
+/* The last column rule would land on the card's own right border. */
+.byte-sample-view__table :is(th, td):last-child { padding-inline-end: var(--card-inset, 9px); border-right: 0; }
 .byte-sample-view__table thead th { position: sticky; z-index: 1; top: 0; color: var(--text-muted); text-align: left; background: var(--surface-table-header); font-family: inherit; font-size: var(--font-size-xs); font-weight: 650; line-height: 1.3; }
 .byte-sample-view__table tbody th { color: var(--text-faint); text-align: right; background: color-mix(in srgb, var(--type-binary) 4%, var(--surface-code)); font-weight: 500; }
 .byte-sample-view__table tbody td:last-child { min-width: 150px; color: var(--text-code); letter-spacing: .12em; }
@@ -134,19 +149,27 @@
 .byte-sample-view__hex-row > button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
 .byte-sample-view__hex-row > button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent-strong); border-color: var(--accent-border); }
 .byte-sample-view__hex-row > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.byte-sample-view__selection { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px 11px; background: color-mix(in srgb, var(--type-binary) 6%, var(--surface-header)); border-top: 1px solid var(--border-subtle); }
+.byte-sample-view__selection { min-width: 0; flex: 0 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px var(--card-inset, 11px); background: color-mix(in srgb, var(--type-binary) 6%, var(--surface-header)); border-top: 1px solid var(--border-subtle); }
 .byte-sample-view__selection > strong { color: var(--text-primary); font-size: 11px; }
 .byte-sample-view__selection dl { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 18px; margin: 0; }
 .byte-sample-view__selection dl > div { display: inline-flex; align-items: baseline; gap: 6px; }
 .byte-sample-view__selection dt { color: var(--text-faint); font-size: var(--font-size-xs); }
 .byte-sample-view__selection dd { margin: 0; color: var(--text-code); font-size: 11px; }
-.byte-sample-view__empty { min-height: 180px; display: grid; place-items: center; padding: 18px; color: var(--text-muted); }
+.byte-sample-view__empty { min-height: 180px; flex: 1 1 auto; display: grid; place-items: center; padding: 18px; color: var(--text-muted); }
 .page-detail-capture-tags { display: flex; align-items: center; gap: 5px; }
 .preview-structural-column-label { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
 .preview-structural-column-label > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; color: var(--virtual-column-tone); font-size: 13px; }
 .preview-structural-column-label > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.data-inline-preview--tool { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; background: var(--surface-workbench); }
-.data-inline-preview--tool.is-state { grid-template-rows: minmax(0, 1fr) auto; }
+/* Two tracks: the body, then whatever trails it. The template used to declare a
+ * third leading track for the bands notice, which only the physicalFileRows
+ * semantics renders. Without that child, auto-placement dropped the body into
+ * the leading `auto` track and the warnings into the flexible one — so the
+ * table shrank to its rows, its `height: 100%` had no definite parent left to
+ * resolve against, and the warnings stretched a tinted void beneath them. The
+ * leading track now appears only when the bands do, which is also why the state
+ * variants no longer need a marker class to say the track is absent. */
+.data-inline-preview--tool { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; background: var(--surface-workbench); }
+.data-inline-preview--tool:has(> .data-inline-preview__bands) { grid-template-rows: auto minmax(0, 1fr) auto; }
 .data-inline-preview__bands { min-width: 0; display: grid; }
 .data-inline-preview__data { min-width: 0; min-height: 0; overflow: hidden; }
 .data-inline-preview__data > .virtual-table { height: 100%; min-height: 0; }
@@ -162,7 +185,7 @@
  * preview section, so only the top edge is drawn. */
 .evidence-warnings { padding: 7px 10px; color: var(--status-warning-fg); background: var(--status-warning-soft); border-top: 1px solid var(--status-warning-border); font-size: var(--font-size-xs); }
 /* Standing alone in a gapped page grid there is nothing above to seam against,
- * so it closes into a card in the same vocabulary as `.notice-row`. */
+ * so it closes into a card of its own. */
 .evidence-warnings.is-standalone { border: 1px solid var(--status-warning-border); border-radius: var(--radius-inner); }
 .evidence-warnings summary { width: max-content; max-width: 100%; font-weight: 650; }
 .evidence-warnings ul { display: grid; gap: var(--space-1); margin: 7px 0 0; padding-left: 18px; line-height: 1.45; }
@@ -235,12 +258,12 @@
 .query-error { margin-top: 8px; padding: 7px 9px; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: var(--radius-control); font-size: 11px; line-height: 1.45; }
 .schema-field { width: 100%; height: 100%; display: flex; align-items: center; gap: 6px; color: inherit; }
 .schema-field .disclosure { width: 17px; height: 20px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: 3px; }
+.schema-field .disclosure > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
 .schema-field button.disclosure:hover { color: var(--text-primary); background: var(--surface-hover); }
 
 @container workspace-pane (max-width: 680px) {
   .pane-local-tabs .workbench-tab { min-width: 64px; max-width: 142px; flex-basis: 128px; }
   .session-navigation { grid-column: auto; grid-row: auto; }
-  .data-route-page__toolbar { gap: var(--space-2); }
   .data-action-button { min-width: 132px; }
   .parquet-page-detail__tables .panel__header { align-items: flex-start; }
   .page-detail-capture-tags { flex-wrap: wrap; justify-content: flex-end; }
@@ -252,9 +275,10 @@
 @container workspace-pane (max-width: 500px) {
   .session-revision-badge { display: none; }
   .query-source-binding__target small { display: none; }
-  .data-route-page__toolbar p { display: none; }
   .data-action-button { min-width: 30px; width: 30px; padding: 0; overflow: hidden; white-space: nowrap; gap: 0; }
-  .data-action-button > span:last-child { display: none; }
+  /* Clipped rather than `display: none`, which took the button's accessible
+   * name with the label and left a screen reader announcing "button". */
+  .data-action-button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .data-action-button > .workbench-icon,
   .data-action-button > svg { color: var(--semantic-data-fg); }
 }

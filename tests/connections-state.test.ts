@@ -23,13 +23,14 @@ function connection(
     connectionId,
     connectionRevision,
     displayName: connectionId,
-    endpoint: { kind: "awsS3" },
+    presentationOrder: 0,
+    endpoint: { kind: "awsRegional", region: "us-east-1" },
     addressing: "virtualHostedStyle",
     transport: "httpsSystemTrust",
-    region: "us-east-1",
-    credentialSource: { kind: "environment" },
-    availability: "unknown",
-  } as ConnectionProjection;
+    credentialBindingId: `${connectionId}-binding`,
+    credentialSource: { kind: "environmentOnly" },
+    availability: "unchecked",
+  };
 }
 
 function mount(mountId: string, connectionId: string): MountedRootProjection {
@@ -142,7 +143,7 @@ describe("connections reducer", () => {
   test("replacing the registry drops every reachability reading taken against the old one", () => {
     const observed: ConnectionsState = {
       ...ready(snapshot([connection("c1")], [mount("m1", "c1")])),
-      checks: { c1: { revision: "rev-1", availability: "reachable" } },
+      checks: { c1: { revision: "rev-1", availability: "ready" } },
       rootChecks: { m1: "Available" },
       discovery: {
         kind: "available",

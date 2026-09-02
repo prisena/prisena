@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { acceptCompletion } from "@codemirror/autocomplete";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -116,10 +116,12 @@ describe("SQL editor", () => {
       get state() {
         return state;
       },
-      dispatch(transaction) {
+      // `dispatch` also accepts specs and arrays; this stub only ever receives
+      // the single Transaction a completion binding commits.
+      dispatch(transaction: Transaction) {
         state = transaction.state;
       },
-    } as EditorView;
+    } as unknown as EditorView;
 
     const tabHandled = sqlCompletionAcceptanceKeymap.some((binding) => (
       binding.run?.(view) ?? false

@@ -1,0 +1,5 @@
+/target/
+/spark-warehouse/
+/derby.log
+/metastore_db/
+

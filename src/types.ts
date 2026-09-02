@@ -34,7 +34,15 @@ export interface SchemaField {
  * describe more than one kind carries it, and consumers switch on it. Never
  * infer a target's kind from which fields happen to be present.
  */
-export type TargetKind = "parquetFile" | "orcFile" | "avroFile" | "csvFile" | "paimonTable";
+export type TargetKind =
+  | "parquetFile"
+  | "orcFile"
+  | "avroFile"
+  | "csvFile"
+  | "paimonTable"
+  | "icebergTable"
+  | "deltaTable"
+  | "hudiTable";
 
 export type RemoteGuardStrength = "versionQualified" | "etagConditioned";
 
@@ -56,6 +64,9 @@ export type RemoteReadOperation =
   | "parquetOpen"
   | "fileOpen"
   | "paimonOpen"
+  | "deltaOpen"
+  | "icebergOpen"
+  | "hudiOpen"
   | "liveRead"
   | "query"
   | "mountedRootCheck"
@@ -192,8 +203,20 @@ export interface ParquetFileOverview extends InspectionTargetIdentity {
   schema: SchemaField[];
 }
 
-export interface OrcFileOverview extends InspectionTargetIdentity {
-  targetKind: "orcFile";
+/**
+ * What an ORC decoder read from one file, with no Target identity attached.
+ *
+ * A data file inside a Paimon table is not an Inspection Target — it has no
+ * session, no revision, and no path of its own — but the decoder's reading of
+ * it is the same reading either way. Splitting the two lets one set of cards
+ * serve both, and stops a nested file having to borrow a Target's identity in
+ * order to be shown at all.
+ *
+ * Byte size is deliberately absent. It is a stat of the file rather than
+ * anything the postscript records, so it belongs to whoever holds the file —
+ * the Target above, or the Revision's Manifest.
+ */
+export interface OrcFileEvidence {
   rowCount: number;
   compression: string;
   compressionBlockSize: number;
@@ -211,8 +234,12 @@ export interface OrcFileOverview extends InspectionTargetIdentity {
   formatVersion: number[];
 }
 
-export interface AvroFileOverview extends InspectionTargetIdentity {
-  targetKind: "avroFile";
+export interface OrcFileOverview extends InspectionTargetIdentity, OrcFileEvidence {
+  targetKind: "orcFile";
+}
+
+/** The Avro half of `OrcFileEvidence`, on the same terms. */
+export interface AvroFileEvidence {
   headerBytes: number;
   codec: string;
   metadataEntryCount: number;
@@ -220,6 +247,10 @@ export interface AvroFileOverview extends InspectionTargetIdentity {
   blockCount: number;
   objectCount: number;
   ownedStringBytes: number;
+}
+
+export interface AvroFileOverview extends InspectionTargetIdentity, AvroFileEvidence {
+  targetKind: "avroFile";
 }
 
 export interface AvroHeaderEvidence {
@@ -458,7 +489,207 @@ export interface PaimonTableOverview extends InspectionTargetIdentity {
   query: QueryAvailability;
 }
 
-export type FileOverview = ParquetFileOverview | OrcFileOverview | AvroFileOverview | CsvFileOverview | PaimonTableOverview;
+export interface IcebergTableOverview extends InspectionTargetIdentity {
+  targetKind: "icebergTable";
+  formatVersion: 1 | 2;
+  metadataLocation: string;
+  tableLocation: string;
+  boundSnapshot: IcebergBoundSnapshot;
+  manifestOccurrences: string;
+  manifestArtifacts: string;
+  manifestEntries: string;
+  fileIdentities: string;
+  activeDataFiles: string;
+  activeDeleteFiles: string;
+  query: IcebergQueryAvailability;
+}
+
+export type DeltaCapabilityStatus = "available" | "notPresent" | "unsupported";
+export type DeltaLogArtifactKind = "jsonCommit" | "checkpoint" | "logCompaction" | "lastCheckpoint" | "checksum" | "other";
+export type DeltaActionKind = "protocol" | "metadata" | "add" | "remove" | "addCdcFile"
+  | "transaction" | "commitInfo" | "domainMetadata" | "unknown";
+export type DeltaInventoryRole = "log" | "data" | "changeDataFeed" | "deletionVector";
+export interface DeltaBoundVersion { version: string; logFingerprint: string; tableId: string; tableName: string | null; createdTimeMs: string | null }
+export interface DeltaProtocolEvidence { minReaderVersion: string; minWriterVersion: string; readerFeatures: string[]; writerFeatures: string[]; raw: unknown }
+export interface DeltaKeyValue { key: string; value: string }
+export interface DeltaMetadataEvidence { description: string | null; partitionColumns: string[]; configuration: DeltaKeyValue[]; schema: unknown; raw: unknown }
+export interface DeltaCapabilities { query: DeltaCapabilityStatus; deletionVectors: DeltaCapabilityStatus; columnMapping: DeltaCapabilityStatus; changeDataFeed: DeltaCapabilityStatus; catalogManaged: DeltaCapabilityStatus }
+export interface DeltaActionCoverage { status: "jsonComplete" | "checkpointOccurrencesUnavailable" | "logCompactionOccurrencesUnavailable"; jsonVersions: string; checkpointArtifacts: string; reason: string | null }
+export interface DeltaArenaSections { logArtifacts: string; actionOccurrences: string; activeFiles: string; tombstones: string; providerInventory: string }
+export interface DeltaRetainedAudit { retainedBytes: string; logArtifacts: string; actionOccurrences: string; activeFiles: string; tombstones: string; deletionVectors: string; providerInventoryEntries: string; providerInventoryBytes: string; readOperations: string; distinctReadPaths: string; observedReadBytes: string; deniedMutations: string; deniedUnadmittedReads: string; deniedRevisionDrifts: string }
+export interface DeltaArenaRoot { boundVersion: DeltaBoundVersion; protocol: DeltaProtocolEvidence; metadata: DeltaMetadataEvidence; capabilities: DeltaCapabilities; actionCoverage: DeltaActionCoverage; sections: DeltaArenaSections; audit: DeltaRetainedAudit }
+export interface DeltaLogArtifact { reference: string; path: string; kind: DeltaLogArtifactKind; version: string | null; observedBytes: string; sha256: string; rawEncoding: string }
+export interface DeltaRetainedRawRequest { artifactRef: string; offset: number; length: number }
+export interface DeltaRetainedRawWindow { artifactReference: string; sourceEncoding: string; offset: string; length: string; totalBytes: string; dataBase64: string }
+export interface DeltaActionOccurrence { reference: string; version: string; ordinal: string; kind: DeltaActionKind; path: string | null; logicalFileReference: string | null; raw: unknown }
+export interface DeltaDeletionVectorEvidence { storageType: string; pathOrInlineDv: string; offset: string | null; sizeInBytes: string; cardinality: string; inventoryPath: string | null }
+export interface DeltaLogicalFile { fileReference: string; path: string; declaredBytes: string; modificationTimeMs: string; numRecords: string | null; partitionValues: unknown; statistics: unknown | null; deletionVector: DeltaDeletionVectorEvidence | null }
+export interface DeltaTombstone { reference: string; path: string; deletionTimestampMs: string | null; dataChange: boolean; declaredBytes: string | null }
+export type DeltaProviderRevision =
+  | { kind: "contentSha256"; sha256: string }
+  | { kind: "localFileStamp"; modifiedNanos: string }
+  | { kind: "objectMeta"; eTag: string | null; version: string | null; contentSha256: string | null };
+export interface DeltaProviderInventoryEntry { reference: string; path: string; role: DeltaInventoryRole; observedBytes: string; revision: DeltaProviderRevision }
+export type DeltaPageKind = "logArtifacts" | "actionOccurrences" | "activeFiles" | "tombstones" | "providerInventory";
+/**
+ * One bounded window of a Delta arena section.
+ *
+ * `cursor` is arena-minted and checksum-guarded, so the frontend can only ever
+ * replay one it was handed; `offset` is a plain index into a vector the arena
+ * already retained, which is what lets a Pager step backwards. A request that
+ * carries both is answered by the cursor.
+ */
+export interface DeltaPageRequest {
+  parentRef: string;
+  cursor: string | null;
+  offset?: number;
+  limit: number;
+}
+export type DeltaPageItem = { kind: "logArtifact"; value: DeltaLogArtifact } | { kind: "actionOccurrence"; value: DeltaActionOccurrence } | { kind: "activeFile"; value: DeltaLogicalFile } | { kind: "tombstone"; value: DeltaTombstone } | { kind: "providerInventory"; value: DeltaProviderInventoryEntry };
+export interface DeltaPage {
+  kind: DeltaPageKind;
+  items: DeltaPageItem[];
+  /** Where the window landed, which is not the requested offset past the end. */
+  offset: string;
+  nextCursor: string | null;
+  totalItems: string;
+}
+export interface DeltaTableOverview extends InspectionTargetIdentity, DeltaArenaRoot { targetKind: "deltaTable" }
+
+export type HudiQueryAvailability =
+  | { status: "available"; providerRevision: string; workspaceDatafusion: string; tableType: string; readerVersion: string; exactInstant: boolean; morExecution: boolean }
+  | { status: "disabled"; code: string; reason: string };
+export type HudiPageKind =
+  | "timelineOccurrences" | "instantMetadata" | "partitions"
+  | "fileGroups" | "fileSlices" | "artifacts" | "logBlocks"
+  | "activeBaseFiles" | "rawValues";
+export interface HudiBoundInstant {
+  requestedTime: string;
+  completionTime: string | null;
+  action: string;
+  tableVersion: string;
+  timelineLayoutVersion: string;
+}
+export interface HudiFingerprints {
+  propertiesSha256: string;
+  timelineSha256: string;
+  logSha256: string;
+  closureSha256: string;
+}
+export interface HudiTableContract {
+  tableName: string;
+  databaseName: string | null;
+  tableType: string;
+  tableVersion: string;
+  timelineLayoutVersion: string;
+  baseFileFormat: string;
+  recordKeys: string[];
+  partitionFields: string[];
+  precombineField: string | null;
+  recordMergeMode: string | null;
+  keyGenerator: string | null;
+  createSchemaSha256: string | null;
+}
+export type HudiOperationEvidence = Record<string, string>;
+export interface HudiCapability {
+  family: string;
+  disposition: "supported" | "conditional" | "unsupported" | "notApplicable";
+  reason: string;
+}
+export interface HudiProviderInventoryEntry {
+  relativePath: string;
+  bytes: string;
+  revision: string;
+}
+export interface HudiProviderInventory {
+  closureSha256: string;
+  entries: HudiProviderInventoryEntry[];
+}
+export interface HudiResourceAccount {
+  numeric: Record<
+    | "retainedBytes" | "retainedStringBytes" | "collectionAllocationBytes"
+    | "rawValueBytes" | "witnessedSubjects" | "providerPaths"
+    | "opaqueHandles" | "timelineOccurrences" | "fileSlices"
+    | "logBlocks" | "activeBaseFiles",
+    number
+  >;
+  agrees: boolean;
+  values: Record<string, string>;
+  vectorSha256: string;
+}
+export interface HudiSectionSummary { kind: HudiPageKind; count: string }
+export interface HudiArenaRoot {
+  arenaId: string;
+  boundInstant: HudiBoundInstant;
+  fingerprints: HudiFingerprints;
+  tableContract: HudiTableContract;
+  operations: HudiOperationEvidence;
+  capabilities: HudiCapability[];
+  providerInventory: HudiProviderInventory;
+  resourceAccount: HudiResourceAccount;
+  metadataSourceReadBytes: string;
+  sections: HudiSectionSummary[];
+  query: HudiQueryAvailability;
+}
+export interface HudiTimelineOccurrence { nodeRef: string; relativePath: string; requestedTime: string; completionTime: string | null; action: string; state: "requested" | "inflight" | "completed"; source: "active" | "history"; bytes: string; sha256: string }
+export interface HudiInstantMetadata { occurrenceRef: string; operationType: string | null; totalRecordsWritten: string | null; totalRecordsDeleted: string | null; partitionWriteStatGroups: string; rawValueRef: string | null }
+export interface HudiPartition { nodeRef: string; path: string; fileGroupCount: string }
+export interface HudiFileGroup { nodeRef: string; partitionPath: string; fileId: string; activeSliceRef: string }
+export interface HudiFileSlice { nodeRef: string; partitionPath: string; fileId: string; creationInstant: string; baseArtifactRef: string | null; logArtifactRefs: string[] }
+export interface HudiArtifact { nodeRef: string; artifactKind: "baseFile" | "logFile"; relativePath: string; fileId: string; extension: string; bytes: string; revision: string }
+export interface HudiLogBlock { nodeRef: string; logArtifactRef: string; ordinal: string; fileFormatVersion: string; blockType: string; instantTime: string | null; targetInstantTime: string | null; compactedBlockTimes: string[]; blockIdentifier: string | null; isPartial: string | null; contentBytes: string; headerEntries: string; footerEntries: string }
+export interface HudiActiveBaseFile { fileRef: string; artifactRef: string; relativePath: string; bytes: string; format: string }
+export interface HudiRawValue { valueRef: string; label: string; utf8Prefix: string; retainedBytes: string; sourceBytes: string; truncated: boolean; sha256: string }
+export type HudiPageItem =
+  | ({ kind: "timelineOccurrence" } & HudiTimelineOccurrence)
+  | ({ kind: "instantMetadata" } & HudiInstantMetadata)
+  | ({ kind: "partition" } & HudiPartition)
+  | ({ kind: "fileGroup" } & HudiFileGroup)
+  | ({ kind: "fileSlice" } & HudiFileSlice)
+  | ({ kind: "artifact" } & HudiArtifact)
+  | ({ kind: "logBlock" } & HudiLogBlock)
+  | ({ kind: "activeBaseFile" } & HudiActiveBaseFile)
+  | ({ kind: "rawValue" } & HudiRawValue);
+export interface HudiPageRequest {
+  kind: HudiPageKind;
+  parentRef: null;
+  offset: number;
+  limit: number;
+}
+export interface HudiAccountPage {
+  kind: HudiPageKind;
+  parentRef: null;
+  offset: string;
+  nextOffset: string | null;
+  total: string;
+  items: HudiPageItem[];
+}
+export interface HudiRawRequest { valueRef: string; offset: number; length: number }
+export interface HudiRawWindow {
+  valueRef: string;
+  label: string;
+  offset: string;
+  returnedBytes: string;
+  retainedBytes: string;
+  sourceBytes: string;
+  nextOffset: string | null;
+  truncated: boolean;
+  utf8: string;
+  sha256: string;
+}
+export interface HudiTableOverview extends InspectionTargetIdentity, HudiArenaRoot {
+  targetKind: "hudiTable";
+}
+
+export type FileOverview =
+  | ParquetFileOverview
+  | OrcFileOverview
+  | AvroFileOverview
+  | CsvFileOverview
+  | PaimonTableOverview
+  | IcebergTableOverview
+  | DeltaTableOverview
+  | HudiTableOverview;
 
 export type PaimonManifestRole = "base" | "delta" | "changelog" | "index";
 
@@ -1099,6 +1330,279 @@ export type PaimonAccountPage = {
   };
 }[PaimonAccountPageKind];
 
+export type IcebergQueryAvailability =
+  | {
+      status: "available";
+      providerRevision: "1203f2c43166fbc3c0b28114aaec8a927e2a706e";
+      workspaceDatafusion: "54.1.0";
+      exactSnapshot: true;
+      positionDeletes: true;
+      equalityDeletes: true;
+    }
+  | {
+      status: "disabled";
+      code: "icebergNonParquetQueryUnsupported";
+      reason: string;
+    };
+
+export interface IcebergBoundSnapshot {
+  metadataSha256: string;
+  tableUuid: string;
+  reference: "main";
+  snapshotId: string;
+  parentSnapshotId: string | null;
+  sequenceNumber: string;
+  timestampMs: string;
+  schemaId: number;
+  manifestListLocation: string;
+  operation: string;
+  summaryEntries: string;
+}
+
+export interface IcebergSchemaSummary {
+  schemaId: number;
+  fieldCount: string;
+  identifierFieldCount: string;
+}
+
+export type IcebergPageKind =
+  | "snapshotSummary"
+  | "schemaFields"
+  | "partitionSpecs"
+  | "sortOrders"
+  | "manifestOccurrences"
+  | "manifestArtifacts"
+  | "manifestEntries"
+  | "fileIdentities"
+  | "retainedValues";
+
+export interface IcebergSectionSummary {
+  kind: IcebergPageKind;
+  count: string;
+}
+
+export interface IcebergRevisionRoot {
+  boundSnapshot: IcebergBoundSnapshot;
+  selectedSchema: IcebergSchemaSummary;
+  partitionSpecCount: string;
+  sortOrderCount: string;
+  sections: IcebergSectionSummary[];
+  retainedValueCount: string;
+  query: IcebergQueryAvailability;
+}
+
+export interface IcebergPageRequest {
+  kind: IcebergPageKind;
+  parentRef: string | null;
+  offset: number;
+  limit: number;
+}
+
+export interface IcebergManifestPartitionSummary {
+  ordinal: string;
+  containsNull: boolean;
+  containsNan: boolean | null;
+  lowerBoundBase64: string | null;
+  upperBoundBase64: string | null;
+}
+
+export interface IcebergManifestOccurrence {
+  kind: "manifestOccurrence";
+  occurrenceRef: string;
+  ordinal: string;
+  manifestRef: string;
+  manifestLocation: string;
+  manifestLength: string;
+  partitionSpecId: number;
+  content: "data" | "deletes";
+  sequenceNumber: string;
+  minSequenceNumber: string;
+  addedSnapshotId: string;
+  addedFilesCount: string | null;
+  existingFilesCount: string | null;
+  deletedFilesCount: string | null;
+  addedRowsCount: string | null;
+  existingRowsCount: string | null;
+  deletedRowsCount: string | null;
+  partitions: IcebergManifestPartitionSummary[];
+}
+
+export interface IcebergSnapshotSummaryItem {
+  kind: "snapshotSummary";
+  key: string;
+  value: string;
+}
+
+export interface IcebergSchemaFieldItem {
+  kind: "schemaField";
+  fieldId: number;
+  name: string;
+  required: boolean;
+  fieldType: unknown;
+  doc: string | null;
+  identifier: boolean;
+}
+
+export interface IcebergPartitionField {
+  sourceId: number;
+  fieldId: number;
+  name: string;
+  transform: string;
+}
+
+export interface IcebergPartitionSpecItem {
+  kind: "partitionSpec";
+  specId: number;
+  isDefault: boolean;
+  fields: IcebergPartitionField[];
+}
+
+export interface IcebergSortField {
+  sourceId: number;
+  transform: string;
+  direction: string;
+  nullOrder: string;
+}
+
+export interface IcebergSortOrderItem {
+  kind: "sortOrder";
+  orderId: string;
+  isDefault: boolean;
+  fields: IcebergSortField[];
+}
+
+export interface IcebergManifestArtifactItem {
+  kind: "manifestArtifact";
+  manifestRef: string;
+  manifestLocation: string;
+  sha256: string;
+  byteLength: string;
+  schemaId: number;
+  partitionSpecId: number;
+  content: "data" | "deletes";
+  entryCount: string;
+  retainedValueRef: string;
+}
+
+export type IcebergTypedValue =
+  | { kind: "null" }
+  | { kind: "boolean"; value: boolean }
+  | { kind: "decimal"; value: string }
+  | { kind: "float"; value: string }
+  | { kind: "text"; value: string }
+  | { kind: "binaryBase64"; value: string }
+  | { kind: "aboveMax" }
+  | { kind: "belowMin" }
+  | { kind: "unsupported"; value: string };
+
+export interface IcebergPartitionValue {
+  fieldId: number;
+  name: string;
+  value: IcebergTypedValue;
+}
+
+export interface IcebergColumnCount {
+  fieldId: number;
+  count: string;
+}
+
+export interface IcebergColumnBound {
+  fieldId: number;
+  bytesBase64: string;
+}
+
+export interface IcebergMetricSummary {
+  columnSizes: IcebergColumnCount[];
+  valueCounts: IcebergColumnCount[];
+  nullValueCounts: IcebergColumnCount[];
+  nanValueCounts: IcebergColumnCount[];
+  lowerBounds: IcebergColumnBound[];
+  upperBounds: IcebergColumnBound[];
+  splitOffsets: string[];
+  equalityIds: number[];
+  sortOrderId: number | null;
+}
+
+export interface IcebergManifestEntryItem {
+  kind: "manifestEntry";
+  entryRef: string;
+  manifestRef: string;
+  ordinal: string;
+  status: "added" | "existing" | "deleted";
+  snapshotId: string | null;
+  sequenceNumber: string | null;
+  fileSequenceNumber: string | null;
+  fileIdentityRef: string;
+  content: "data" | "positionDeletes" | "equalityDeletes";
+  fileFormat: "parquet" | "orc" | "avro" | "puffin";
+  recordCount: string;
+  fileSizeInBytes: string;
+  partition: IcebergPartitionValue[];
+  metrics: IcebergMetricSummary;
+}
+
+export interface IcebergFileIdentityItem {
+  kind: "fileIdentity";
+  fileIdentityRef: string;
+  fileRef: string | null;
+  location: string;
+  content: "data" | "positionDeletes" | "equalityDeletes";
+  fileFormat: "parquet" | "orc" | "avro" | "puffin";
+  membership: "active" | "deletedOnly" | "conflict";
+  liveOccurrences: string;
+  deletedOccurrences: string;
+  recordCount: string;
+  fileSizeInBytes: string;
+  referencedDataFile: string | null;
+  contentOffset: string | null;
+  contentSizeInBytes: string | null;
+}
+
+export interface IcebergRetainedValueSummaryItem {
+  kind: "retainedValue";
+  valueRef: string;
+  label: string;
+  mediaType: string;
+  byteLength: string;
+  sha256: string;
+}
+
+export type IcebergPageItem =
+  | IcebergSnapshotSummaryItem
+  | IcebergSchemaFieldItem
+  | IcebergPartitionSpecItem
+  | IcebergSortOrderItem
+  | IcebergManifestOccurrence
+  | IcebergManifestArtifactItem
+  | IcebergManifestEntryItem
+  | IcebergFileIdentityItem
+  | IcebergRetainedValueSummaryItem;
+
+export interface IcebergPage {
+  kind: IcebergPageKind;
+  parentRef: string | null;
+  offset: string;
+  nextOffset: string | null;
+  total: string;
+  items: IcebergPageItem[];
+}
+
+export interface IcebergRetainedValueRequest {
+  valueRef: string;
+  offset: number;
+  length: number;
+}
+
+export interface IcebergRetainedValueWindow {
+  valueRef: string;
+  label: string;
+  mediaType: string;
+  offset: string;
+  nextOffset: string | null;
+  totalBytes: string;
+  bytesBase64: string;
+}
+
 export type OpenAttemptPhase =
   | "bindingRevision"
   | "capturingMetadata"
@@ -1675,6 +2179,28 @@ export type RunTargetBinding =
       snapshotId: number;
       schemaId: number;
       sourceAccess?: SourceAccess;
+    }
+  | {
+      targetKind: "icebergTable";
+      sourceName: string;
+      sourceRevision: string;
+      metadataSha256: string;
+      reference: string;
+      snapshotId: string;
+      sequenceNumber: string;
+      schemaId: number;
+      sourceAccess?: SourceAccess;
+    }
+  | {
+      targetKind: "deltaTable";
+      sourceName: string;
+      sourceRevision: string;
+      version: string;
+      logFingerprint: string;
+      tableId: string;
+      sourceAccess?: SourceAccess;
+    }
+  | {targetKind:"hudiTable";sourceName:string;sourceRevision:string;requestedTime:string;completionTime:string|null;action:string;tableType:string;tableVersion:string;timelineLayoutVersion:string;closureSha256:string;providerRevision:string;sourceAccess?:SourceAccess
     };
 
 export type QueryScanAccountCapacityLimit =
@@ -1949,16 +2475,87 @@ export interface PaimonInspectorData {
   manifestEntries: Record<string, PaimonManifestEntryPage>;
   /** The nested Parquet windows for the data file currently drilled into. */
   nested: ParquetLevels | null;
-  /** One currently addressed Paimon-owned ORC subject's retained native arena. */
-  nestedOrc: Omit<OrcInspectorData, "targetKind" | "overview" | "query"> | null;
+  /**
+   * One currently addressed Paimon-owned ORC subject's retained native arena.
+   *
+   * `overview` stays omitted because that type carries Target identity and a
+   * nested file is not a Target. What the decoder read about the file is not
+   * Target identity, and it arrives beside the arena as `fileEvidence`.
+   */
+  nestedOrc:
+    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query"> & {
+        fileEvidence: OrcFileEvidence | null;
+      })
+    | null;
   /** One currently addressed Paimon-owned Avro subject's retained native arena. */
-  nestedAvro: Omit<AvroInspectorData, "targetKind" | "overview" | "query"> | null;
+  nestedAvro:
+    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query"> & {
+        fileEvidence: AvroFileEvidence | null;
+      })
+    | null;
   preview: InspectionPreviewState | null;
   pageDetail: InspectionPageDetailState | null;
   query: QueryResult | null;
 }
 
-export type InspectorData = ParquetInspectorData | OrcInspectorData | AvroInspectorData | CsvInspectorData | PaimonInspectorData;
+export interface IcebergInspectorData {
+  targetKind: "icebergTable";
+  overview: IcebergTableOverview | null;
+  revisionRoot: IcebergRevisionRoot | null;
+  revisionRootPending: boolean;
+  revisionRootError: string | null;
+  currentPage: IcebergPage | null;
+  currentPagePending: { requestId: string; request: IcebergPageRequest } | null;
+  currentPageError: string | null;
+  outlinePages: Readonly<Record<string, IcebergPage>>;
+  retainedValue: IcebergRetainedValueWindow | null;
+  retainedValuePending: boolean;
+  retainedValueError: string | null;
+  nested: ParquetLevels | null;
+  nestedOrc:
+    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query"> & {
+        fileEvidence: OrcFileEvidence | null;
+      })
+    | null;
+  nestedAvro:
+    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query"> & {
+        fileEvidence: AvroFileEvidence | null;
+      })
+    | null;
+  preview: InspectionPreviewState | null;
+  pageDetail: InspectionPageDetailState | null;
+  query: QueryResult | null;
+}
+export interface DeltaInspectorData {
+  targetKind: "deltaTable";
+  overview: DeltaTableOverview | null;
+  revisionRoot: DeltaArenaRoot | null;
+  revisionRootPending: boolean;
+  revisionRootError: string | null;
+  currentPage: DeltaPage | null;
+  currentPageRequest: DeltaPageRequest | null;
+  currentPagePending: { requestId: string; request: DeltaPageRequest } | null;
+  currentPageError: string | null;
+  outlinePages: Readonly<Record<string, DeltaPage>>;
+  retainedRaw?: DeltaRetainedRawWindow | null;
+  retainedRawPending?: boolean;
+  retainedRawError?: string | null;
+  nested: ParquetLevels | null;
+  preview: InspectionPreviewState | null;
+  pageDetail: InspectionPageDetailState | null;
+  query: QueryResult | null;
+}
+export interface HudiInspectorData { targetKind:"hudiTable";overview:HudiTableOverview|null;revisionRoot:HudiArenaRoot|null;revisionRootPending:boolean;revisionRootError:string|null;currentPage:HudiAccountPage|null;currentPageRequest:HudiPageRequest|null;currentPagePending:{requestId:string;request:HudiPageRequest}|null;currentPageError:string|null;outlinePages:Readonly<Record<string,HudiAccountPage>>;retainedRaw:HudiRawWindow|null;retainedRawPending:boolean;retainedRawError:string|null;nested:ParquetLevels|null;preview:InspectionPreviewState|null;pageDetail:InspectionPageDetailState|null;query:QueryResult|null}
+
+export type InspectorData =
+  | ParquetInspectorData
+  | OrcInspectorData
+  | AvroInspectorData
+  | CsvInspectorData
+  | PaimonInspectorData
+  | IcebergInspectorData
+  | DeltaInspectorData
+  | HudiInspectorData;
 
 /** What every target's inspector can do, whatever its kind. */
 export interface SharedInspectorActions {
@@ -2006,6 +2603,15 @@ export interface OrcInspectorActions extends SharedInspectorActions {
   targetKind: "orcFile";
   loadSchemaPage(offset: number): Promise<void>;
   loadStripePage(offset: number): Promise<void>;
+  /**
+   * One Stripe's Column window, and one Column's Stream window, without moving.
+   *
+   * `selectStripe` and `selectOrcColumn` navigate. The Outline needs the same
+   * windows filled while the reader stays where they are — the address tree is
+   * the format's, and it expands wherever the file is being read from.
+   */
+  loadOrcColumnPage(stripe: number, offset: number): Promise<void>;
+  loadOrcStreamPage(stripe: number, column: number): Promise<void>;
   selectStripe(stripe: OrcStripe): Promise<void>;
   selectOrcColumn(column: OrcColumn): Promise<void>;
   selectOrcStream(stream: OrcStream): void;
@@ -2061,6 +2667,34 @@ export interface PaimonInspectorActions
   openDataFileReferenceAsTarget(fileReference: string): Promise<void>;
 }
 
+export interface IcebergInspectorActions
+  extends SharedInspectorActions, ParquetLevelActions {
+  targetKind: "icebergTable";
+  loadRevisionRoot(): Promise<void>;
+  loadRevisionPage(request: IcebergPageRequest, owner?: "route" | "outline"): Promise<void>;
+  loadRetainedValue(request: IcebergRetainedValueRequest): Promise<void>;
+  loadSchemaPage(offset: number): Promise<void>;
+  loadStripePage(offset: number): Promise<void>;
+  selectStripe(stripe: OrcStripe): Promise<void>;
+  selectOrcColumn(column: OrcColumn): Promise<void>;
+  selectOrcStream(stream: OrcStream): void;
+  introspectOrcStream(stripe: number, stream: number, offset?: number): Promise<void>;
+  dismissOrcStreamDetail(): void;
+  selectAvroBlock(block: AvroBlock): void;
+  loadAvroSchemaPage(offset: number): Promise<void>;
+  loadAvroBlockPage(offset: number): Promise<void>;
+  introspectAvroBlock(block: number): Promise<void>;
+  openMemberAsTarget(fileReference: string): Promise<void>;
+}
+export interface DeltaInspectorActions extends SharedInspectorActions, ParquetLevelActions {
+  targetKind: "deltaTable";
+  loadRevisionRoot(): Promise<void>;
+  loadRevisionPage(request: DeltaPageRequest, owner?: "route" | "outline"): Promise<void>;
+  loadRetainedRaw(request: DeltaRetainedRawRequest): Promise<void>;
+  openMemberAsTarget(fileReference: string): Promise<void>;
+}
+export interface HudiInspectorActions extends SharedInspectorActions,ParquetLevelActions{targetKind:"hudiTable";loadRevisionRoot():Promise<void>;loadRevisionPage(request:HudiPageRequest,owner?:"route"|"outline"):Promise<void>;loadRetainedRaw(request:HudiRawRequest):Promise<void>;openMemberAsTarget(fileRef:string):Promise<void>}
+
 /**
  * Where one retained Current Revision reading leads.
  *
@@ -2098,7 +2732,10 @@ export type InspectorActions =
   | OrcInspectorActions
   | AvroInspectorActions
   | CsvInspectorActions
-  | PaimonInspectorActions;
+  | PaimonInspectorActions
+  | IcebergInspectorActions
+  | DeltaInspectorActions
+  | HudiInspectorActions;
 
 export interface InspectorUiState {
   activeSection: SectionKey;
@@ -2132,7 +2769,15 @@ export interface WorkspaceRoot {
 }
 
 export type WorkspaceStructuralKind = "directory" | "file";
-export type WorkspaceCandidateKind = "parquet" | "orc" | "avro" | "csv" | "paimon";
+export type WorkspaceCandidateKind =
+  | "parquet"
+  | "orc"
+  | "avro"
+  | "csv"
+  | "paimon"
+  | "iceberg"
+  | "delta"
+  | "hudi";
 export type WorkspaceEntryRecognition =
   | { status: "checking" }
   | { status: "candidate"; targetKind: WorkspaceCandidateKind }
@@ -2312,21 +2957,96 @@ export type PaimonTableRoute =
       accountRequest?: PaimonAccountPageRequest;
     };
 
+export type IcebergTableRoute =
+  | { page: "overview" }
+  | { page: "bound-snapshot" }
+  | { page: "schema" }
+  | { page: "partition-specs" }
+  | { page: "sort-orders" }
+  | { page: "manifest-occurrences" }
+  | { page: "manifest-artifacts" }
+  | {
+      page: "manifest-occurrence";
+      occurrenceRef: string;
+      manifestRef: string;
+      accountRequest?: IcebergPageRequest;
+    }
+  | { page: "manifest"; manifestRef: string; accountRequest?: IcebergPageRequest }
+  | {
+      page: "manifest-entry";
+      entryRef: string;
+      manifestRef: string;
+      accountRequest?: IcebergPageRequest;
+    }
+  | { page: "file-identities" }
+  | {
+      page: "file-identity";
+      identityRef: string;
+      fileRef: string | null;
+      fileName?: string;
+      fileFormat?: IcebergFileIdentityItem["fileFormat"];
+      content?: IcebergFileIdentityItem["content"];
+      within: ParquetFileRoute | null;
+      physical:
+        | { kind: "orcFile"; page: OrcFileRoute }
+        | { kind: "avroFile"; page: AvroFileRoute }
+        | null;
+      accountRequest?: IcebergPageRequest;
+    }
+  | { page: "retained-value"; valueRef: string; accountRequest?: IcebergPageRequest };
+
+export type DeltaTableRoute =
+  | { page: "overview" }
+  | { page: "bound-version" }
+  | { page: "protocol" }
+  | { page: "metadata" }
+  | { page: "capabilities" }
+  | { page: "log-artifacts"; request?: DeltaPageRequest }
+  | { page: "log-artifact"; artifactRef: string; request: DeltaPageRequest }
+  | { page: "retained-raw"; artifactRef: string; request: DeltaPageRequest }
+  | { page: "action-occurrences"; request?: DeltaPageRequest }
+  | { page: "action-occurrence"; actionRef: string; request: DeltaPageRequest }
+  | { page: "cdf"; request?: DeltaPageRequest }
+  | { page: "cdf-file"; actionRef: string; fileReference: string; fileName?: string; within: ParquetFileRoute | null; request: DeltaPageRequest }
+  | { page: "active-files"; request?: DeltaPageRequest }
+  | { page: "active-file"; fileReference: string; fileName?: string; within: ParquetFileRoute | null; request: DeltaPageRequest }
+  | { page: "partition-values"; fileReference: string; request: DeltaPageRequest }
+  | { page: "statistics"; fileReference: string; request: DeltaPageRequest }
+  | { page: "deletion-vector"; fileReference: string; request: DeltaPageRequest }
+  | { page: "tombstones"; request?: DeltaPageRequest }
+  | { page: "tombstone"; tombstoneRef: string; request: DeltaPageRequest }
+  | { page: "provider-inventory"; request?: DeltaPageRequest };
+export type HudiTableRoute={page:"overview"}|{page:"bound-instant"}|{page:"table-contract"}|{page:"operations"}|{page:"capabilities"}|{page:"provider-inventory"}|{page:"resource-account"}|{page:"timeline";request?:HudiPageRequest}|{page:"instant-metadata";request?:HudiPageRequest}|{page:"partitions";request?:HudiPageRequest}|{page:"file-groups";request?:HudiPageRequest}|{page:"file-slices";request?:HudiPageRequest}|{page:"artifacts";request?:HudiPageRequest}|{page:"artifact";artifactRef:string;request:HudiPageRequest}|{page:"log-blocks";request?:HudiPageRequest}|{page:"active-base-files";request?:HudiPageRequest}|{page:"active-base-file";fileRef:string;fileName?:string;within:ParquetFileRoute|null;request:HudiPageRequest}|{page:"raw-values";request?:HudiPageRequest}|{page:"raw-value";valueRef:string;request:HudiPageRequest};
+
 
 export type FileRoute =
   | { kind: "parquetFile"; page: ParquetFileRoute }
   | { kind: "orcFile"; page: OrcFileRoute }
   | { kind: "avroFile"; page: AvroFileRoute }
   | { kind: "csvFile"; page: CsvFileRoute }
-  | { kind: "paimonTable"; page: PaimonTableRoute };
+  | { kind: "paimonTable"; page: PaimonTableRoute }
+  | { kind: "icebergTable"; page: IcebergTableRoute }
+  | { kind: "deltaTable"; page: DeltaTableRoute }
+  | { kind: "hudiTable"; page: HudiTableRoute };
+
+/**
+ * Which family of per-entry framing a Stream entries page accounts for.
+ *
+ * Storage framing stays on the Stream page itself as its one deepest account;
+ * these two are the families that had to leave it, because a page states one
+ * most-detailed account and states it last (ADR-0077).
+ */
+export type OrcStreamEntryFamily = "rowIndex" | "bloom";
 
 export type OrcFileRoute =
   | { page: "overview" }
   | { page: "schema" }
   | { page: "stripes" }
   | { page: "stripe"; stripe: number }
+  | { page: "stripe-streams"; stripe: number }
   | { page: "column"; stripe: number; column: number }
   | { page: "stream"; stripe: number; stream: number }
+  | { page: "stream-entries"; stripe: number; stream: number; family: OrcStreamEntryFamily }
   | { page: "stream-stored-payload"; stripe: number; stream: number };
 
 export type AvroFileRoute =
@@ -2433,6 +3153,9 @@ export interface InspectorWorkspaceActions {
   openCsv(): Promise<void>;
   /** The picker entry point; the Explorer's is `activateWorkspaceEntry`. */
   openPaimonTable(): Promise<void>;
+  openIcebergTable(): Promise<void>;
+  openDeltaTable(): Promise<void>;
+  openHudiTable():Promise<void>;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(
     rootId: string,

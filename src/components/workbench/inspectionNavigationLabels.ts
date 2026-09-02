@@ -15,9 +15,15 @@ export function inspectionNavigationLabels(
       name: workbenchTabTitle(session.tab, t),
     }),
     fileOverview: t("workspace.rootFile"),
+    // The table's own schema at the bound Revision. Resolved by session kind,
+    // which is right for the Paimon node and wrong for anything nested: an ORC
+    // file's type tree is not the table's bound schema, and the two wearing one
+    // name is why `formatSchema` exists beside this.
     schema: session.data.targetKind === "paimonTable"
       ? t("paimon.boundSchemaTitle")
       : t("nav.schema"),
+    /** A format's own type tree, whoever holds the file. */
+    formatSchema: t("nav.schema"),
     rowGroups: t("nav.rowGroups"),
     query: t("workspace.rootQuery"),
     run: t("workspace.rootRun"),
@@ -70,5 +76,49 @@ export function inspectionNavigationLabels(
     deletionVectors: t("paimon.deletionVectorsTitle"),
     manifestRange: (start, end) => t("workspace.outlineManifestRange", { start, end }),
     entryRange: (start, end) => t("workspace.outlineEntryRange", { start, end }),
+    hudi: {
+      boundInstant: t("hudi.boundInstantTitle"),
+      contract: t("hudi.contractTitle"),
+      timeline: t("hudi.timelineTitle"),
+      instantMetadata: t("hudi.instantMetadataTitle"),
+      partitions: t("hudi.partitionsTitle"),
+      fileGroups: t("hudi.fileGroupsTitle"),
+      fileSlices: t("hudi.fileSlicesTitle"),
+      artifacts: t("hudi.artifactsTitle"),
+      logBlocks: t("hudi.logBlocksTitle"),
+      activeBaseFiles: t("hudi.activeBaseFilesTitle"),
+      operations: t("hudi.operationsTitle"),
+      capabilities: t("hudi.capabilitiesTitle"),
+      providerInventory: t("hudi.providerInventoryTitle"),
+      resourceAccount: t("hudi.resourceAccountTitle"),
+      rawValues: t("hudi.rawValuesTitle"),
+    },
+    delta: {
+      boundVersion: t("delta.boundVersionTitle"),
+      protocol: t("delta.protocolTitle"),
+      metadata: t("delta.metadataTitle"),
+      capabilities: t("delta.capabilitiesTitle"),
+      logArtifacts: t("delta.logArtifactsTitle"),
+      actionOccurrences: t("delta.actionOccurrencesTitle"),
+      cdf: t("delta.cdfTitle"),
+      activeFiles: t("delta.activeFilesTitle"),
+      tombstones: t("delta.tombstonesTitle"),
+      providerInventory: t("delta.providerInventoryTitle"),
+    },
+    avroHeader: t("avro.header"),
+    avroBlocks: t("avro.dataBlocks"),
+    avroBlock: (block) => t("avro.blockLabel", { block }),
+    iceberg: {
+      boundSnapshot: t("iceberg.boundSnapshotTitle"),
+      schema: t("iceberg.schemaTitle"),
+      partitionSpecs: t("iceberg.partitionSpecsTitle"),
+      sortOrders: t("iceberg.sortOrdersTitle"),
+      manifestOccurrences: t("iceberg.manifestOccurrencesTitle"),
+      manifestArtifacts: t("iceberg.manifestArtifactsTitle"),
+      fileIdentities: t("iceberg.fileIdentitiesTitle"),
+      retainedValues: t("iceberg.retainedValuesTitle"),
+      occurrence: (ordinal) => t("iceberg.occurrenceLabel", { ordinal }),
+      entry: (ordinal) => t("iceberg.entryLabel", { ordinal }),
+    },
   };
 }

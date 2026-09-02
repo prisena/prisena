@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_SETTINGS_VIEW, type SettingsDomain } from "../src/applicationSettings";
+import {
+  DEFAULT_SETTINGS_VIEW,
+  SETTING_RANGES,
+  type SettingsDomain,
+} from "../src/applicationSettings";
+import {
+  evidenceWindowRows,
+  resetEvidenceWindowRows,
+  MAX_EVIDENCE_WINDOW_ROWS,
+} from "../src/evidenceWindow";
+import { paimonAccountPageLimit } from "../src/workbench/paimonCurrentRevisionState";
 import {
   formatSettingValue,
   SETTINGS_CATALOG,
@@ -35,6 +45,7 @@ describe("Settings catalog", () => {
       "openBudget.processRetainedMib",
       "openBudget.processSessions",
       "openBudget.openDeadlineSeconds",
+      "evidence.windowRows",
     ]);
   });
 
@@ -247,5 +258,42 @@ describe("Settings shortcut", () => {
     expect(isSettingsShortcut({ ...base, ctrlKey: true })).toBe(false);
     expect(isSettingsShortcut({ ...base, metaKey: false })).toBe(false);
     expect(isSettingsShortcut({ ...base, key: "." })).toBe(false);
+  });
+});
+
+describe("Evidence window length", () => {
+  test("defaults to fifty rows and is offered as an editable setting", () => {
+    const projection = DEFAULT_SETTINGS_VIEW.evidence.windowRows;
+    expect(projection.value).toBe(50);
+    expect(projection.default).toBe(50);
+    expect(projection.modified).toBe(false);
+
+    const descriptor = SETTINGS_CATALOG.find(
+      (item) => item.id === "evidence.windowRows",
+    );
+    expect(descriptor?.control).toEqual({
+      kind: "number",
+      min: SETTING_RANGES.windowRows.min,
+      max: SETTING_RANGES.windowRows.max,
+      unit: "settings.unit.rows",
+    });
+  });
+
+  test("the readers' window follows the registered default, not a second copy of it", () => {
+    // Three modules used to hard-code 100 apiece. The point of the setting is
+    // that there is now one answer, so the guard is that they agree rather than
+    // that any of them says a particular number.
+    resetEvidenceWindowRows();
+    expect(evidenceWindowRows()).toBe(
+      DEFAULT_SETTINGS_VIEW.evidence.windowRows.value,
+    );
+    expect(paimonAccountPageLimit()).toBe(evidenceWindowRows());
+  });
+
+  test("a window may not be committed outside what the readers accept", () => {
+    // The floor stops a window that pages more than it shows; the ceiling is
+    // the bound the bounded readers already refuse to exceed per request.
+    expect(SETTING_RANGES.windowRows.min).toBe(10);
+    expect(SETTING_RANGES.windowRows.max).toBe(MAX_EVIDENCE_WINDOW_ROWS);
   });
 });

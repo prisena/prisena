@@ -1,8 +1,16 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
+import { deltaPageKindFromParentReference } from "../api/deltaDecode";
 import { errorMessage } from "../shared/errors";
+import { windowOffsetFor } from "../shared/paging";
 import type {
   InspectionRoute,
+  IcebergPageRequest,
+  IcebergRetainedValueRequest,
+  DeltaPageRequest,
+  DeltaRetainedRawRequest,
+  HudiPageRequest,
+  HudiRawRequest,
   PaimonAccountPageRequest,
   PaimonOutlineStructureRequest,
   ParquetPreviewScope,
@@ -10,6 +18,9 @@ import type {
 import {
   addressedFileReference,
   addressedParquetPage,
+  icebergPageRequestForRoute,
+  deltaPageRequestForRoute,
+  hudiPageRequestForRoute,
   inspectionRouteKey,
   paimonAccountRequestForRoute,
   parquetRoutePage,
@@ -18,6 +29,9 @@ import {
   PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
   samePaimonAccountPageRequest,
 } from "./paimonCurrentRevisionState";
+import { sameIcebergPageRequest } from "./icebergRevisionState";
+import { sameDeltaPageRequest } from "./deltaRevisionState";
+import { sameHudiPageRequest } from "./hudiRevisionState";
 import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
 import {
   parquetPageCollectionKey,
@@ -27,17 +41,12 @@ import { getSessionState, getTabState } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import {
-  COLUMN_CHUNK_PAGE_SIZE,
   INLINE_PREVIEW_PAGE_SIZE,
-  PARQUET_PAGE_SIZE,
-  ROW_GROUP_PAGE_SIZE,
 } from "./inspectionPaging";
 import { paimonOutlineStructureRequestKey } from "./paimonOutlineStructureState";
+import { structureWindowRows } from "./inspectionPaging";
 
 /** Matches the backend's own manifest and entry page defaults. */
-const MANIFEST_PAGE_SIZE = 100;
-const ORC_STRUCTURE_PAGE_SIZE = 100;
-const AVRO_STRUCTURE_PAGE_SIZE = 100;
 
 function metadataRequestKey(
   ...parts: readonly (string | number | undefined)[]
@@ -129,6 +138,218 @@ function createInspectionSessionIOCallbacks({
   metadataRequests,
   sequences,
 }: InspectionSessionIOCallbackDependencies) {
+
+  const loadIcebergRevisionRoot = (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "icebergTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    return metadataRequests.run(
+      `${sessionId}:iceberg-root`,
+      metadataRequestKey("icebergRoot", sessionId, targetRevision),
+      () => getSessionState(workspaceRef.current, sessionId)
+        ?.icebergRevision.rootPending !== null,
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `iceberg-root-${sequences.metadata}`;
+        if (!dispatch({
+          type: "iceberg/root-started",
+          sessionId,
+          targetRevision,
+          requestId,
+        })) return;
+        try {
+          const root = await inspectorApi.getIcebergRevisionAccount(sessionId);
+          dispatch({
+            type: "iceberg/root-loaded",
+            sessionId,
+            targetRevision,
+            requestId,
+            root,
+          });
+        } catch (error) {
+          dispatch({
+            type: "iceberg/root-failed",
+            sessionId,
+            targetRevision,
+            requestId,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const loadIcebergPage = (
+    sessionId: string,
+    request: IcebergPageRequest,
+    owner: "route" | "outline" = "route",
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "icebergTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    return metadataRequests.run(
+      `${sessionId}:iceberg-page:${owner}`,
+      metadataRequestKey(
+        "icebergPage",
+        sessionId,
+        targetRevision,
+        owner,
+        request.kind,
+        request.parentRef ?? undefined,
+        request.offset,
+        request.limit,
+      ),
+      () => {
+        const current = getSessionState(workspaceRef.current, sessionId)?.icebergRevision;
+        const pending = owner === "route" ? current?.routePage.pending : current?.outlinePending;
+        return pending != null && sameIcebergPageRequest(pending.request, request);
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `iceberg-page-${owner}-${sequences.metadata}`;
+        if (!dispatch({
+          type: "iceberg/page-started",
+          sessionId,
+          targetRevision,
+          owner,
+          requestId,
+          request,
+        })) return;
+        try {
+          const page = await inspectorApi.getIcebergAccountPage(sessionId, request);
+          dispatch({
+            type: "iceberg/page-loaded",
+            sessionId,
+            targetRevision,
+            owner,
+            requestId,
+            request,
+            page,
+          });
+        } catch (error) {
+          dispatch({
+            type: "iceberg/page-failed",
+            sessionId,
+            targetRevision,
+            owner,
+            requestId,
+            request,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const loadDeltaRevisionRoot = (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "deltaTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    return metadataRequests.run(`${sessionId}:delta-root`, metadataRequestKey("deltaRoot", sessionId, targetRevision), () => getSessionState(workspaceRef.current, sessionId)?.deltaRevision.rootPending !== null, async () => {
+      sequences.metadata += 1; const requestId = `delta-root-${sequences.metadata}`;
+      if (!dispatch({ type: "delta/root-started", sessionId, targetRevision, requestId })) return;
+      try { dispatch({ type: "delta/root-loaded", sessionId, targetRevision, requestId, root: await inspectorApi.getDeltaRevisionAccount(sessionId) }); }
+      catch (error) { dispatch({ type: "delta/root-failed", sessionId, targetRevision, requestId, error: errorMessage(error) }); }
+    });
+  };
+
+  const loadDeltaPage = (sessionId: string, request: DeltaPageRequest, owner: "route" | "outline" = "route") => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "deltaTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    return metadataRequests.run(`${sessionId}:delta-page:${owner}`, metadataRequestKey("deltaPage", sessionId, targetRevision, owner, request.parentRef, request.cursor ?? undefined, request.limit), () => {
+      const current = getSessionState(workspaceRef.current, sessionId)?.deltaRevision;
+      const pending = owner === "route" ? current?.routePage.pending : current?.outlinePending;
+      return pending != null && sameDeltaPageRequest(pending.request, request);
+    }, async () => {
+      sequences.metadata += 1; const requestId = `delta-page-${owner}-${sequences.metadata}`;
+      if (!dispatch({ type: "delta/page-started", sessionId, targetRevision, owner, requestId, request })) return;
+      try { dispatch({ type: "delta/page-loaded", sessionId, targetRevision, owner, requestId, request, page: await inspectorApi.getDeltaAccountPage(sessionId, request) }); }
+      catch (error) { dispatch({ type: "delta/page-failed", sessionId, targetRevision, owner, requestId, request, error: errorMessage(error) }); }
+    });
+  };
+  const loadDeltaRetainedRaw = async (sessionId: string, request: DeltaRetainedRawRequest) => { const session = getSessionState(workspaceRef.current, sessionId); if (session?.overview.targetKind !== "deltaTable" || session.closeRequest) return; const targetRevision = session.overview.sourceRevision; sequences.metadata += 1; const requestId = `delta-raw-${sequences.metadata}`; if (!dispatch({ type: "delta/raw-started", sessionId, targetRevision, requestId, request })) return; try { dispatch({ type: "delta/raw-loaded", sessionId, targetRevision, requestId, request, window: await inspectorApi.getDeltaRetainedRaw(sessionId, request) }); } catch (error) { dispatch({ type: "delta/raw-failed", sessionId, targetRevision, requestId, request, error: errorMessage(error) }); } };
+  const loadHudiRevisionRoot = async (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "hudiTable") return;
+    const targetRevision = session.overview.sourceRevision;
+    sequences.metadata += 1;
+    const requestId = `hudi-root-${sequences.metadata}`;
+    if (!dispatch({ type: "hudi/root-started", sessionId, targetRevision, requestId })) return;
+    try {
+      dispatch({ type: "hudi/root-loaded", sessionId, targetRevision, requestId, root: await inspectorApi.getHudiRevisionAccount(sessionId) });
+    } catch (error) {
+      dispatch({ type: "hudi/root-failed", sessionId, targetRevision, requestId, error: errorMessage(error) });
+    }
+  };
+  const loadHudiPage = async (
+    sessionId: string,
+    request: HudiPageRequest,
+    owner: "route" | "outline" = "route",
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "hudiTable") return;
+    const targetRevision = session.overview.sourceRevision;
+    sequences.metadata += 1;
+    const requestId = `hudi-page-${sequences.metadata}`;
+    if (!dispatch({ type: "hudi/page-started", sessionId, targetRevision, owner, requestId, request })) return;
+    try {
+      dispatch({ type: "hudi/page-loaded", sessionId, targetRevision, owner, requestId, request, page: await inspectorApi.getHudiAccountPage(sessionId, request) });
+    } catch (error) {
+      dispatch({ type: "hudi/page-failed", sessionId, targetRevision, owner, requestId, request, error: errorMessage(error) });
+    }
+  };
+  const loadHudiRaw = async (sessionId: string, request: HudiRawRequest) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "hudiTable") return;
+    const targetRevision = session.overview.sourceRevision;
+    sequences.metadata += 1;
+    const requestId = `hudi-raw-${sequences.metadata}`;
+    if (!dispatch({ type: "hudi/raw-started", sessionId, targetRevision, requestId, request })) return;
+    try {
+      dispatch({ type: "hudi/raw-loaded", sessionId, targetRevision, requestId, request, window: await inspectorApi.getHudiRetainedRaw(sessionId, request) });
+    } catch (error) {
+      dispatch({ type: "hudi/raw-failed", sessionId, targetRevision, requestId, request, error: errorMessage(error) });
+    }
+  };
+
+  const loadIcebergRetainedValue = async (
+    sessionId: string,
+    request: IcebergRetainedValueRequest,
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "icebergTable" || session.closeRequest) return;
+    const targetRevision = session.overview.sourceRevision;
+    sequences.metadata += 1;
+    const requestId = `iceberg-raw-${sequences.metadata}`;
+    if (!dispatch({
+      type: "iceberg/raw-started",
+      sessionId,
+      targetRevision,
+      requestId,
+      request,
+    })) return;
+    try {
+      const window = await inspectorApi.getIcebergRetainedValue(sessionId, request);
+      dispatch({
+        type: "iceberg/raw-loaded",
+        sessionId,
+        targetRevision,
+        requestId,
+        request,
+        window,
+      });
+    } catch (error) {
+      dispatch({
+        type: "iceberg/raw-failed",
+        sessionId,
+        targetRevision,
+        requestId,
+        request,
+        error: errorMessage(error),
+      });
+    }
+  };
 
   const loadPaimonCurrentRevisionRoot = (sessionId: string) => {
     const session = getSessionState(workspaceRef.current, sessionId);
@@ -428,7 +649,7 @@ function createInspectionSessionIOCallbacks({
       const page = await inspectorApi.getOrcSchema(
         sessionId,
         offset,
-        ORC_STRUCTURE_PAGE_SIZE,
+        structureWindowRows(),
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
@@ -461,7 +682,7 @@ function createInspectionSessionIOCallbacks({
       const page = await inspectorApi.getOrcStripes(
         sessionId,
         offset,
-        ORC_STRUCTURE_PAGE_SIZE,
+        structureWindowRows(),
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
@@ -485,6 +706,69 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
+  /**
+   * One Stripe's Columns, and one Column's Streams, without moving the Route.
+   *
+   * The Outline expands an address tree in place; `selectStripe` navigates. The
+   * standalone Target had neither, so its Stripes node listed nothing at all.
+   */
+  const loadOrcColumnPage = async (
+    sessionId: string,
+    stripe: number,
+    offset: number,
+    fileReference?: string,
+  ) => {
+    try {
+      const page = await inspectorApi.getOrcStripeColumns(
+        sessionId,
+        stripe,
+        offset,
+        structureWindowRows(),
+        fileReference,
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      dispatch({
+        type: "orc/columns-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(fileReference),
+        stripe,
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
+
+  const loadOrcStreamPage = async (
+    sessionId: string,
+    stripe: number,
+    column: number,
+    fileReference?: string,
+  ) => {
+    try {
+      const page = await inspectorApi.getOrcStreams(
+        sessionId,
+        stripe,
+        column,
+        0,
+        structureWindowRows(),
+        fileReference,
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      dispatch({
+        type: "orc/streams-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(fileReference),
+        key: `${stripe}:${column}`,
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
+
   const loadAvroSchemaPage = async (
     sessionId: string,
     offset: number,
@@ -494,7 +778,7 @@ function createInspectionSessionIOCallbacks({
       const page = await inspectorApi.getAvroSchema(
         sessionId,
         offset,
-        AVRO_STRUCTURE_PAGE_SIZE,
+        structureWindowRows(),
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
@@ -527,7 +811,7 @@ function createInspectionSessionIOCallbacks({
       const page = await inspectorApi.getAvroBlocks(
         sessionId,
         offset,
-        AVRO_STRUCTURE_PAGE_SIZE,
+        structureWindowRows(),
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
@@ -620,7 +904,7 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       subjectKey,
       offset,
-      ROW_GROUP_PAGE_SIZE,
+      structureWindowRows(),
     );
     return metadataRequests.run(
       sessionId,
@@ -631,7 +915,7 @@ function createInspectionSessionIOCallbacks({
         return pending?.kind === "rowGroups"
           && pending.subjectKey === subjectKey
           && pending.offset === offset
-          && pending.limit === ROW_GROUP_PAGE_SIZE;
+          && pending.limit === structureWindowRows();
       },
       async () => {
         sequences.metadata += 1;
@@ -642,13 +926,13 @@ function createInspectionSessionIOCallbacks({
           requestId,
           subjectKey,
           offset,
-          limit: ROW_GROUP_PAGE_SIZE,
+          limit: structureWindowRows(),
         })) return;
         try {
           const page = await inspectorApi.getRowGroups(
             sessionId,
             offset,
-            ROW_GROUP_PAGE_SIZE,
+            structureWindowRows(),
             fileReference,
           );
           dispatch({
@@ -665,7 +949,7 @@ function createInspectionSessionIOCallbacks({
             requestId,
             subjectKey,
             offset,
-            limit: ROW_GROUP_PAGE_SIZE,
+            limit: structureWindowRows(),
             error: errorMessage(error),
           });
         }
@@ -714,7 +998,7 @@ function createInspectionSessionIOCallbacks({
                   page: await inspectorApi.getRowGroups(
                     sessionId,
                     request.offset,
-                    ROW_GROUP_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -725,7 +1009,7 @@ function createInspectionSessionIOCallbacks({
                     sessionId,
                     request.rowGroup,
                     request.offset,
-                    COLUMN_CHUNK_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -737,7 +1021,7 @@ function createInspectionSessionIOCallbacks({
                     request.rowGroup,
                     request.column,
                     request.offset,
-                    PARQUET_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -747,7 +1031,7 @@ function createInspectionSessionIOCallbacks({
                   page: await inspectorApi.getOrcSchema(
                     sessionId,
                     request.offset,
-                    ORC_STRUCTURE_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -757,7 +1041,7 @@ function createInspectionSessionIOCallbacks({
                   page: await inspectorApi.getOrcStripes(
                     sessionId,
                     request.offset,
-                    ORC_STRUCTURE_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -768,7 +1052,7 @@ function createInspectionSessionIOCallbacks({
                     sessionId,
                     request.stripe,
                     request.offset,
-                    ORC_STRUCTURE_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -780,7 +1064,7 @@ function createInspectionSessionIOCallbacks({
                     request.stripe,
                     request.column,
                     request.offset,
-                    ORC_STRUCTURE_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -790,7 +1074,7 @@ function createInspectionSessionIOCallbacks({
                   page: await inspectorApi.getAvroSchema(
                     sessionId,
                     request.offset,
-                    AVRO_STRUCTURE_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -800,7 +1084,7 @@ function createInspectionSessionIOCallbacks({
                   page: await inspectorApi.getAvroBlocks(
                     sessionId,
                     request.offset,
-                    AVRO_STRUCTURE_PAGE_SIZE,
+                    structureWindowRows(),
                     fileReference,
                   ),
                 };
@@ -835,7 +1119,7 @@ function createInspectionSessionIOCallbacks({
     const key = metadataRequestKey(
       "manifests",
       offset,
-      MANIFEST_PAGE_SIZE,
+      structureWindowRows(),
     );
     return metadataRequests.run(
       sessionId,
@@ -845,7 +1129,7 @@ function createInspectionSessionIOCallbacks({
           ?.pendingMetadata;
         return pending?.kind === "manifests"
           && pending.offset === offset
-          && pending.limit === MANIFEST_PAGE_SIZE;
+          && pending.limit === structureWindowRows();
       },
       async () => {
         sequences.metadata += 1;
@@ -855,13 +1139,13 @@ function createInspectionSessionIOCallbacks({
           sessionId,
           requestId,
           offset,
-          limit: MANIFEST_PAGE_SIZE,
+          limit: structureWindowRows(),
         })) return;
         try {
           const page = await inspectorApi.getPaimonManifests(
             sessionId,
             offset,
-            MANIFEST_PAGE_SIZE,
+            structureWindowRows(),
           );
           dispatch({
             type: "metadata/manifests-loaded",
@@ -875,7 +1159,7 @@ function createInspectionSessionIOCallbacks({
             sessionId,
             requestId,
             offset,
-            limit: MANIFEST_PAGE_SIZE,
+            limit: structureWindowRows(),
             error: errorMessage(error),
           });
         }
@@ -892,7 +1176,7 @@ function createInspectionSessionIOCallbacks({
       "manifestEntries",
       manifest,
       offset,
-      MANIFEST_PAGE_SIZE,
+      structureWindowRows(),
     );
     return metadataRequests.run(
       sessionId,
@@ -903,7 +1187,7 @@ function createInspectionSessionIOCallbacks({
         return pending?.kind === "manifestEntries"
           && pending.manifest === manifest
           && pending.offset === offset
-          && pending.limit === MANIFEST_PAGE_SIZE;
+          && pending.limit === structureWindowRows();
       },
       async () => {
         sequences.metadata += 1;
@@ -914,14 +1198,14 @@ function createInspectionSessionIOCallbacks({
           requestId,
           manifest,
           offset,
-          limit: MANIFEST_PAGE_SIZE,
+          limit: structureWindowRows(),
         })) return;
         try {
           const page = await inspectorApi.getPaimonManifestEntries(
             sessionId,
             manifest,
             offset,
-            MANIFEST_PAGE_SIZE,
+            structureWindowRows(),
           );
           dispatch({
             type: "metadata/manifest-entries-loaded",
@@ -937,7 +1221,7 @@ function createInspectionSessionIOCallbacks({
             requestId,
             manifest,
             offset,
-            limit: MANIFEST_PAGE_SIZE,
+            limit: structureWindowRows(),
             error: errorMessage(error),
           });
         }
@@ -965,7 +1249,7 @@ function createInspectionSessionIOCallbacks({
       subjectKey,
       rowGroup,
       offset,
-      COLUMN_CHUNK_PAGE_SIZE,
+      structureWindowRows(),
     );
     return metadataRequests.run(
       routeOwned ? sessionId : `${sessionId}:outline-columns`,
@@ -978,13 +1262,13 @@ function createInspectionSessionIOCallbacks({
             && pending.subjectKey === subjectKey
             && pending.rowGroup === rowGroup
             && pending.offset === offset
-            && pending.limit === COLUMN_CHUNK_PAGE_SIZE;
+            && pending.limit === structureWindowRows();
         }
         const pending = session?.pendingOutlineColumn;
         return pending?.subjectKey === subjectKey
           && pending.rowGroup === rowGroup
           && pending.offset === offset
-          && pending.limit === COLUMN_CHUNK_PAGE_SIZE;
+          && pending.limit === structureWindowRows();
       },
       async () => {
         if (
@@ -1002,7 +1286,7 @@ function createInspectionSessionIOCallbacks({
               subjectKey,
               rowGroup,
               offset,
-              limit: COLUMN_CHUNK_PAGE_SIZE,
+              limit: structureWindowRows(),
             }
           : {
               type: "metadata/outline-column-chunks-started",
@@ -1011,7 +1295,7 @@ function createInspectionSessionIOCallbacks({
               subjectKey,
               rowGroup,
               offset,
-              limit: COLUMN_CHUNK_PAGE_SIZE,
+              limit: structureWindowRows(),
             });
         if (!started) return;
         try {
@@ -1019,7 +1303,7 @@ function createInspectionSessionIOCallbacks({
             sessionId,
             rowGroup,
             offset,
-            COLUMN_CHUNK_PAGE_SIZE,
+            structureWindowRows(),
             fileReference,
           );
           dispatch(routeOwned
@@ -1048,7 +1332,7 @@ function createInspectionSessionIOCallbacks({
                 subjectKey,
                 rowGroup,
                 offset,
-                limit: COLUMN_CHUNK_PAGE_SIZE,
+                limit: structureWindowRows(),
                 error: errorMessage(error),
               }
             : {
@@ -1058,7 +1342,7 @@ function createInspectionSessionIOCallbacks({
                 subjectKey,
                 rowGroup,
                 offset,
-                limit: COLUMN_CHUNK_PAGE_SIZE,
+                limit: structureWindowRows(),
                 error: errorMessage(error),
               });
         }
@@ -1093,7 +1377,7 @@ function createInspectionSessionIOCallbacks({
       rowGroup,
       column,
       offset,
-      PARQUET_PAGE_SIZE,
+      structureWindowRows(),
     );
     const routeKey = inspectionRouteKey(route);
     return metadataRequests.run(
@@ -1108,14 +1392,14 @@ function createInspectionSessionIOCallbacks({
             && pending.rowGroup === rowGroup
             && pending.column === column
             && pending.offset === offset
-            && pending.limit === PARQUET_PAGE_SIZE;
+            && pending.limit === structureWindowRows();
         }
         const pending = session?.pendingOutlinePage;
         return pending?.subjectKey === subjectKey
           && pending.rowGroup === rowGroup
           && pending.column === column
           && pending.offset === offset
-          && pending.limit === PARQUET_PAGE_SIZE;
+          && pending.limit === structureWindowRows();
       },
       async () => {
         if (
@@ -1135,7 +1419,7 @@ function createInspectionSessionIOCallbacks({
               rowGroup,
               column,
               offset,
-              limit: PARQUET_PAGE_SIZE,
+              limit: structureWindowRows(),
             })
           : dispatch({
               type: "metadata/outline-pages-started",
@@ -1145,7 +1429,7 @@ function createInspectionSessionIOCallbacks({
               rowGroup,
               column,
               offset,
-              limit: PARQUET_PAGE_SIZE,
+              limit: structureWindowRows(),
             });
         if (!started) return;
         try {
@@ -1154,7 +1438,7 @@ function createInspectionSessionIOCallbacks({
             rowGroup,
             column,
             offset,
-            PARQUET_PAGE_SIZE,
+            structureWindowRows(),
             fileReference,
           );
           if (routeOwned) {
@@ -1184,7 +1468,7 @@ function createInspectionSessionIOCallbacks({
               rowGroup,
               column,
               offset,
-              limit: PARQUET_PAGE_SIZE,
+              limit: structureWindowRows(),
               error: errorMessage(error),
             });
           } else {
@@ -1196,7 +1480,7 @@ function createInspectionSessionIOCallbacks({
               rowGroup,
               column,
               offset,
-              limit: PARQUET_PAGE_SIZE,
+              limit: structureWindowRows(),
               error: errorMessage(error),
             });
           }
@@ -1236,14 +1520,20 @@ function createInspectionSessionIOCallbacks({
         && route.file.page.page === "data-file"
         ? route.file.page.physical
         : null;
-      const data = targetKind === "orcFile" || paimonPhysical?.kind === "orcFile"
+      const icebergPhysical = route?.root === "file"
+        && route.file.kind === "icebergTable"
+        && route.file.page.page === "file-identity"
+        ? route.file.page.physical
+        : null;
+      const tablePhysical = paimonPhysical ?? icebergPhysical;
+      const data = targetKind === "orcFile" || tablePhysical?.kind === "orcFile"
         ? await inspectorApi.previewOrcData(
             sessionId,
             offset,
             INLINE_PREVIEW_PAGE_SIZE,
             fileReference,
           )
-        : targetKind === "avroFile" || paimonPhysical?.kind === "avroFile"
+        : targetKind === "avroFile" || tablePhysical?.kind === "avroFile"
           ? await inspectorApi.previewAvroData(
               sessionId,
               offset,
@@ -1256,7 +1546,7 @@ function createInspectionSessionIOCallbacks({
                 offset,
                 INLINE_PREVIEW_PAGE_SIZE,
               )
-            : fileReference && scope.kind === "file"
+            : fileReference && scope.kind === "file" && targetKind === "paimonTable"
               ? await inspectorApi.previewPaimonFileRows(
                   sessionId,
                   fileReference,
@@ -1398,6 +1688,51 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
+  /**
+   * The decoder's own file-level reading for a nested subject, fetched once.
+   *
+   * It costs an IPC round trip and no I/O — the child was staged whole at table
+   * open — but a nested Route changes on every drill, so this is guarded on the
+   * metadata already held for that subject rather than re-asked per page.
+   */
+  const ensureNestedFileEvidence = async (
+    sessionId: string,
+    subjectKey: string,
+    fileReference: string,
+    kind: "orcFile" | "avroFile",
+  ) => {
+    const metadata = getSessionState(workspaceRef.current, sessionId)?.metadata;
+    if (metadata?.formatSubjectKey === subjectKey) {
+      const held = kind === "orcFile" ? metadata.orcFileEvidence : metadata.avroFileEvidence;
+      if (held) return;
+    }
+    const value = kind === "orcFile"
+      ? await inspectorApi.getOrcFileEvidence(sessionId, fileReference)
+      : await inspectorApi.getAvroFileEvidence(sessionId, fileReference);
+    // The same staleness guard every loader in this file applies after its
+    // await, and here it is load-bearing twice over: the reducer keys a
+    // `formatMetadataForSubject` reset on this subjectKey, so a response
+    // landing after the reader moved to another data file would not merely be
+    // ignored — it would wipe the newer subject's evidence and windows, and
+    // nothing refetches them until the next navigation.
+    const current = getSessionState(workspaceRef.current, sessionId);
+    if (!current || current.closeRequest) return;
+    const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
+      tab.kind === "file"
+      && tab.sessionId === sessionId
+      && addressedFileReference(tab.route) === fileReference
+    ));
+    if (!stillAddressed) return;
+    dispatch({
+      type: "format/file-evidence-loaded",
+      sessionId,
+      subjectKey,
+      evidence: kind === "orcFile"
+        ? { kind: "orcFile", value: value as Awaited<ReturnType<typeof inspectorApi.getOrcFileEvidence>> }
+        : { kind: "avroFile", value: value as Awaited<ReturnType<typeof inspectorApi.getAvroFileEvidence>> },
+    });
+  };
+
   const ensureRouteData = async (
     sessionId: string,
     route: InspectionRoute,
@@ -1409,8 +1744,8 @@ function createInspectionSessionIOCallbacks({
       try {
         const [header, schema, blocks] = await Promise.all([
           inspectorApi.getAvroHeader(sessionId),
-          inspectorApi.getAvroSchema(sessionId, 0, AVRO_STRUCTURE_PAGE_SIZE),
-          inspectorApi.getAvroBlocks(sessionId, 0, AVRO_STRUCTURE_PAGE_SIZE),
+          inspectorApi.getAvroSchema(sessionId, 0, structureWindowRows()),
+          inspectorApi.getAvroBlocks(sessionId, 0, structureWindowRows()),
         ]);
         dispatch({
           type: "avro/structure-loaded",
@@ -1435,8 +1770,8 @@ function createInspectionSessionIOCallbacks({
           await loadOrcStripePage(sessionId, 0);
         } else if (page.page === "stripe") {
           const [columns, streams] = await Promise.all([
-            inspectorApi.getOrcStripeColumns(sessionId, page.stripe, 0, ORC_STRUCTURE_PAGE_SIZE),
-            inspectorApi.getOrcStreams(sessionId, page.stripe, undefined, 0, ORC_STRUCTURE_PAGE_SIZE),
+            inspectorApi.getOrcStripeColumns(sessionId, page.stripe, 0, structureWindowRows()),
+            inspectorApi.getOrcStreams(sessionId, page.stripe, undefined, 0, structureWindowRows()),
           ]);
           dispatch({ type: "orc/columns-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, stripe: page.stripe, page: columns });
           dispatch({ type: "orc/streams-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, key: `${page.stripe}:all`, page: streams });
@@ -1446,7 +1781,7 @@ function createInspectionSessionIOCallbacks({
             page.stripe,
             page.column,
             0,
-            ORC_STRUCTURE_PAGE_SIZE,
+            structureWindowRows(),
           );
           dispatch({ type: "orc/streams-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, key: `${page.stripe}:${page.column}`, page: streams });
         } else if (page.page === "stream" || page.page === "stream-stored-payload") {
@@ -1455,7 +1790,7 @@ function createInspectionSessionIOCallbacks({
             page.stripe,
             undefined,
             0,
-            ORC_STRUCTURE_PAGE_SIZE,
+            structureWindowRows(),
           );
           dispatch({ type: "orc/streams-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, key: `${page.stripe}:all`, page: streams });
         }
@@ -1463,6 +1798,221 @@ function createInspectionSessionIOCallbacks({
         dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
       }
       return;
+    }
+    const deltaPage = route.file.kind === "deltaTable" ? route.file.page : null;
+    const hudiPage=route.file.kind==="hudiTable"?route.file.page:null;if(hudiPage){const s=getSessionState(workspaceRef.current,sessionId);if(!s?.hudiRevision.root)await loadHudiRevisionRoot(sessionId);const request=hudiPageRequestForRoute(route),current=getSessionState(workspaceRef.current,sessionId)?.hudiRevision.routePage;if(request&&(!current?.committedRequest||!sameHudiPageRequest(current.committedRequest,request)))await loadHudiPage(sessionId,request);if(hudiPage.page==="raw-value")await loadHudiRaw(sessionId,{valueRef:hudiPage.valueRef,offset:0,length:65536});if(hudiPage.page!=="active-base-file")return;
+      if (
+        !hudiPage.within
+        || hudiPage.within.page === "schema"
+        || hudiPage.within.page === "schema-field"
+        || hudiPage.within.page === "row-groups"
+      ) {
+        const held = getSessionState(workspaceRef.current, sessionId);
+        if (
+          held?.metadata.parquetSubjectKey !== parquetSubjectKey(hudiPage.fileRef)
+          || held.metadata.rowGroups.length === 0
+        ) await loadRowGroupPage(sessionId, 0, hudiPage.fileRef);
+        return;
+      }
+    }
+    if (deltaPage) {
+      const session = getSessionState(workspaceRef.current, sessionId);
+      if (!session?.deltaRevision.root) await loadDeltaRevisionRoot(sessionId);
+      const deltaSections = getSessionState(workspaceRef.current, sessionId)
+        ?.deltaRevision.root?.sections;
+      // The arena's own section references, which only the Session holds. A
+      // Route with no window of its own resolves against them rather than
+      // silently loading nothing.
+      const request = deltaPageRequestForRoute(route, deltaSections);
+      const deltaRevision = getSessionState(workspaceRef.current, sessionId)?.deltaRevision;
+      const current = deltaRevision?.routePage.committed;
+      if (request && (current?.kind !== deltaPageKindFromParentReference(request.parentRef) || !deltaRevision?.routePage.committedRequest || !sameDeltaPageRequest(deltaRevision.routePage.committedRequest, request))) {
+        await loadDeltaPage(sessionId, request);
+      }
+      if (deltaPage.page === "retained-raw") await loadDeltaRetainedRaw(sessionId, { artifactRef: deltaPage.artifactRef, offset: 0, length: 65_536 });
+      if (deltaPage.page !== "active-file" && deltaPage.page !== "cdf-file") return;
+      // The member file's own Parquet metadata. Without this the shared nested
+      // tail below bails for a Schema or Row Groups Route and the member page
+      // states zero row groups — which reads as an empty file rather than as a
+      // file nothing has read.
+      if (
+        !deltaPage.within
+        || deltaPage.within.page === "schema"
+        || deltaPage.within.page === "schema-field"
+        || deltaPage.within.page === "row-groups"
+      ) {
+        const held = getSessionState(workspaceRef.current, sessionId);
+        if (
+          held?.metadata.parquetSubjectKey !== parquetSubjectKey(deltaPage.fileReference)
+          || held.metadata.rowGroups.length === 0
+        ) await loadRowGroupPage(sessionId, 0, deltaPage.fileReference);
+        return;
+      }
+    }
+    const icebergPage = route.file.kind === "icebergTable" ? route.file.page : null;
+    if (icebergPage) {
+      const session = getSessionState(workspaceRef.current, sessionId);
+      if (!session?.icebergRevision.root) await loadIcebergRevisionRoot(sessionId);
+      const request = icebergPageRequestForRoute(route);
+      const current = getSessionState(workspaceRef.current, sessionId)
+        ?.icebergRevision.routePage.committed;
+      if (
+        request
+        && (
+          !current
+          || current.kind !== request.kind
+          || current.parentRef !== request.parentRef
+          || BigInt(current.offset) !== (
+            BigInt(request.offset) > BigInt(current.total)
+              ? BigInt(current.total)
+              : BigInt(request.offset)
+          )
+        )
+      ) await loadIcebergPage(sessionId, request);
+      if (icebergPage.page === "retained-value") {
+        await loadIcebergRetainedValue(sessionId, {
+          valueRef: icebergPage.valueRef,
+          offset: 0,
+          length: 65_536,
+        });
+        return;
+      }
+      if (icebergPage.page !== "file-identity") return;
+      if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+      const fileReference = icebergPage.fileRef ?? undefined;
+      if (!fileReference) return;
+      const identityPage = getSessionState(workspaceRef.current, sessionId)
+        ?.icebergRevision.routePage.committed;
+      const identity = identityPage?.kind === "fileIdentities"
+        ? identityPage.items.find((item) => (
+            item.kind === "fileIdentity" && item.fileIdentityRef === icebergPage.identityRef
+          ))
+        : null;
+      const fileFormat = icebergPage.fileFormat
+        ?? (identity?.kind === "fileIdentity" ? identity.fileFormat : undefined);
+      const physical = icebergPage.physical;
+      if (physical?.kind === "avroFile") {
+        try {
+          await ensureNestedFileEvidence(
+            sessionId,
+            parquetSubjectKey(fileReference),
+            fileReference,
+            "avroFile",
+          );
+          if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+          const [header, schema, blocks] = await Promise.all([
+            inspectorApi.getAvroHeader(sessionId, fileReference),
+            inspectorApi.getAvroSchema(sessionId, 0, structureWindowRows(), fileReference),
+            inspectorApi.getAvroBlocks(sessionId, 0, structureWindowRows(), fileReference),
+          ]);
+          if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+          dispatch({
+            type: "avro/structure-loaded",
+            sessionId,
+            subjectKey: parquetSubjectKey(fileReference),
+            header,
+            schema,
+            blocks,
+          });
+        } catch (error) {
+          dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
+      if (physical?.kind === "orcFile") {
+        const page = physical.page;
+        const subjectKey = parquetSubjectKey(fileReference);
+        try {
+          await ensureNestedFileEvidence(sessionId, subjectKey, fileReference, "orcFile");
+          if (page.page === "overview" || page.page === "schema") {
+            await loadOrcSchemaPage(sessionId, 0, fileReference);
+          }
+          if (page.page === "overview" || page.page === "stripes") {
+            await loadOrcStripePage(sessionId, 0, fileReference);
+          } else if (page.page === "stripe") {
+            const [columns, streams] = await Promise.all([
+              inspectorApi.getOrcStripeColumns(
+                sessionId,
+                page.stripe,
+                0,
+                structureWindowRows(),
+                fileReference,
+              ),
+              inspectorApi.getOrcStreams(
+                sessionId,
+                page.stripe,
+                undefined,
+                0,
+                structureWindowRows(),
+                fileReference,
+              ),
+            ]);
+            if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+            dispatch({
+              type: "orc/columns-loaded",
+              sessionId,
+              subjectKey,
+              stripe: page.stripe,
+              page: columns,
+            });
+            dispatch({
+              type: "orc/streams-loaded",
+              sessionId,
+              subjectKey,
+              key: `${page.stripe}:all`,
+              page: streams,
+            });
+          } else if (page.page === "column") {
+            await loadOrcStreamPage(
+              sessionId,
+              page.stripe,
+              page.column,
+              fileReference,
+            );
+          } else if (page.page === "stream" || page.page === "stream-stored-payload") {
+            const streams = await inspectorApi.getOrcStreams(
+              sessionId,
+              page.stripe,
+              undefined,
+              0,
+              structureWindowRows(),
+              fileReference,
+            );
+            if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+            dispatch({
+              type: "orc/streams-loaded",
+              sessionId,
+              subjectKey,
+              key: `${page.stripe}:all`,
+              page: streams,
+            });
+          }
+        } catch (error) {
+          dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
+      if (!physical && (fileFormat === "orc" || fileFormat === "avro")) {
+        try {
+          await ensureNestedFileEvidence(
+            sessionId,
+            parquetSubjectKey(fileReference),
+            fileReference,
+            fileFormat === "orc" ? "orcFile" : "avroFile",
+          );
+        } catch (error) {
+          dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
+      if (!physical && fileFormat === "parquet" && icebergPage.within === null) {
+        const currentSession = getSessionState(workspaceRef.current, sessionId);
+        if (
+          currentSession?.metadata.parquetSubjectKey !== parquetSubjectKey(fileReference)
+          || currentSession.metadata.rowGroups.length === 0
+        ) await loadRowGroupPage(sessionId, 0, fileReference);
+        return;
+      }
     }
     const paimonPage = route.file.kind === "paimonTable" ? route.file.page : null;
     if (paimonPage) {
@@ -1496,10 +2046,17 @@ function createInspectionSessionIOCallbacks({
       const physical = paimonPage.physical;
       if (fileReference && physical?.kind === "avroFile") {
         try {
+          await ensureNestedFileEvidence(
+            sessionId,
+            parquetSubjectKey(fileReference),
+            fileReference,
+            "avroFile",
+          );
+          if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
           const [header, schema, blocks] = await Promise.all([
             inspectorApi.getAvroHeader(sessionId, fileReference),
-            inspectorApi.getAvroSchema(sessionId, 0, AVRO_STRUCTURE_PAGE_SIZE, fileReference),
-            inspectorApi.getAvroBlocks(sessionId, 0, AVRO_STRUCTURE_PAGE_SIZE, fileReference),
+            inspectorApi.getAvroSchema(sessionId, 0, structureWindowRows(), fileReference),
+            inspectorApi.getAvroBlocks(sessionId, 0, structureWindowRows(), fileReference),
           ]);
           if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
           dispatch({
@@ -1519,6 +2076,8 @@ function createInspectionSessionIOCallbacks({
         const page = physical.page;
         const subjectKey = parquetSubjectKey(fileReference);
         try {
+          await ensureNestedFileEvidence(sessionId, subjectKey, fileReference, "orcFile");
+          if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
           if (page.page === "overview" || page.page === "schema") {
             await loadOrcSchemaPage(sessionId, 0, fileReference);
           }
@@ -1526,8 +2085,8 @@ function createInspectionSessionIOCallbacks({
             await loadOrcStripePage(sessionId, 0, fileReference);
           } else if (page.page === "stripe") {
             const [columns, streams] = await Promise.all([
-              inspectorApi.getOrcStripeColumns(sessionId, page.stripe, 0, ORC_STRUCTURE_PAGE_SIZE, fileReference),
-              inspectorApi.getOrcStreams(sessionId, page.stripe, undefined, 0, ORC_STRUCTURE_PAGE_SIZE, fileReference),
+              inspectorApi.getOrcStripeColumns(sessionId, page.stripe, 0, structureWindowRows(), fileReference),
+              inspectorApi.getOrcStreams(sessionId, page.stripe, undefined, 0, structureWindowRows(), fileReference),
             ]);
             if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
             dispatch({ type: "orc/columns-loaded", sessionId, subjectKey, stripe: page.stripe, page: columns });
@@ -1538,7 +2097,7 @@ function createInspectionSessionIOCallbacks({
               page.stripe,
               page.column,
               0,
-              ORC_STRUCTURE_PAGE_SIZE,
+              structureWindowRows(),
               fileReference,
             );
             if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
@@ -1549,7 +2108,7 @@ function createInspectionSessionIOCallbacks({
               page.stripe,
               undefined,
               0,
-              ORC_STRUCTURE_PAGE_SIZE,
+              structureWindowRows(),
               fileReference,
             );
             if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
@@ -1567,6 +2126,27 @@ function createInspectionSessionIOCallbacks({
             item.dataFileIdentityReference === paimonPage.dataFileIdentityReference
           ))
         : undefined;
+      // The data file page IS the file's page, so it states what the decoder
+      // read beside what the Revision declares — and that needs fetching on
+      // this Route, not only on the listings inside it.
+      if (
+        fileReference
+        && !physical
+        && (identity?.fileFormat === "orc" || identity?.fileFormat === "avro")
+        && identity.structureAvailability.status === "available"
+      ) {
+        try {
+          await ensureNestedFileEvidence(
+            sessionId,
+            parquetSubjectKey(fileReference),
+            fileReference,
+            identity.fileFormat === "orc" ? "orcFile" : "avroFile",
+          );
+        } catch (error) {
+          dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
       if (
         fileReference
         && !physical
@@ -1600,8 +2180,8 @@ function createInspectionSessionIOCallbacks({
     let session = getSessionState(workspaceRef.current, sessionId);
     if (!session) return;
     const subjectKey = parquetSubjectKey(fileReference);
-    const offset = Math.floor(fileRoute.rowGroup / ROW_GROUP_PAGE_SIZE)
-      * ROW_GROUP_PAGE_SIZE;
+    const offset = Math.floor(fileRoute.rowGroup / structureWindowRows())
+      * structureWindowRows();
     const groupLoaded = session.metadata.parquetSubjectKey === subjectKey
       && session.metadata.rowGroups.some(
         (group) => group.ordinal === fileRoute.rowGroup,
@@ -1633,8 +2213,8 @@ function createInspectionSessionIOCallbacks({
     if (!columnLoaded) {
       const columnOffset = requestedColumn === null
         ? 0
-        : Math.floor(requestedColumn / COLUMN_CHUNK_PAGE_SIZE)
-          * COLUMN_CHUNK_PAGE_SIZE;
+        : Math.floor(requestedColumn / structureWindowRows())
+          * structureWindowRows();
       await loadColumnChunkPage(
         sessionId,
         fileRoute.rowGroup,
@@ -1678,7 +2258,7 @@ function createInspectionSessionIOCallbacks({
           route,
           fileRoute.rowGroup,
           fileRoute.column,
-          Math.floor(requestedPage / PARQUET_PAGE_SIZE) * PARQUET_PAGE_SIZE,
+          windowOffsetFor(requestedPage, structureWindowRows()),
         );
       }
     }
@@ -1698,6 +2278,17 @@ function createInspectionSessionIOCallbacks({
       await ensureRouteData(sessionId, route);
       return;
     }
+    if (targetKind === "icebergTable") {
+      await loadIcebergRevisionRoot(sessionId);
+      await ensureRouteData(sessionId, route);
+      return;
+    }
+    if (targetKind === "deltaTable") {
+      await loadDeltaRevisionRoot(sessionId);
+      await ensureRouteData(sessionId, route);
+      return;
+    }
+    if(targetKind==="hudiTable"){await loadHudiRevisionRoot(sessionId);await ensureRouteData(sessionId,route);return}
     if (targetKind === "orcFile") {
       await ensureRouteData(sessionId, route);
       return;
@@ -1717,8 +2308,8 @@ function createInspectionSessionIOCallbacks({
       )
       ? filePage.rowGroup
       : 0;
-    const offset = Math.floor(rowGroup / ROW_GROUP_PAGE_SIZE)
-      * ROW_GROUP_PAGE_SIZE;
+    const offset = Math.floor(rowGroup / structureWindowRows())
+      * structureWindowRows();
     await loadRowGroupPage(sessionId, offset);
     if (
       !filePage
@@ -1732,8 +2323,8 @@ function createInspectionSessionIOCallbacks({
     const columnOffset = filePage.page === "column-chunk"
       || filePage.page === "page"
       || filePage.page === "page-stored-payload"
-      ? Math.floor(filePage.column / COLUMN_CHUNK_PAGE_SIZE)
-        * COLUMN_CHUNK_PAGE_SIZE
+      ? Math.floor(filePage.column / structureWindowRows())
+        * structureWindowRows()
       : 0;
     await loadColumnChunkPage(sessionId, filePage.rowGroup, columnOffset);
     if (
@@ -1743,8 +2334,8 @@ function createInspectionSessionIOCallbacks({
     ) {
       const pageOffset = filePage.page === "page"
         || filePage.page === "page-stored-payload"
-        ? Math.floor(filePage.parquetPage / PARQUET_PAGE_SIZE)
-          * PARQUET_PAGE_SIZE
+        ? Math.floor(filePage.parquetPage / structureWindowRows())
+          * structureWindowRows()
         : 0;
       await loadParquetPagePage(
         sessionId,
@@ -1781,7 +2372,7 @@ function createInspectionSessionIOCallbacks({
       stripe,
       stream,
       offset,
-      limit: ORC_STRUCTURE_PAGE_SIZE,
+      limit: structureWindowRows(),
     });
     if (!started) return;
     if (retainedDetail) {
@@ -1803,7 +2394,7 @@ function createInspectionSessionIOCallbacks({
         stream,
         fileReference,
         offset,
-        ORC_STRUCTURE_PAGE_SIZE,
+        structureWindowRows(),
       );
       dispatch({
         type: "orc/stream-detail-loaded",
@@ -1824,7 +2415,7 @@ function createInspectionSessionIOCallbacks({
         stripe,
         stream,
         offset,
-        limit: ORC_STRUCTURE_PAGE_SIZE,
+        limit: structureWindowRows(),
         error: errorMessage(error),
       });
     }
@@ -1907,8 +2498,17 @@ function createInspectionSessionIOCallbacks({
     loadPaimonCurrentRevisionRawValue,
     loadPaimonCurrentRevisionText,
     loadPaimonOutlineStructure,
+    loadIcebergRevisionRoot,
+    loadIcebergPage,
+    loadIcebergRetainedValue,
+    loadDeltaRevisionRoot,
+    loadDeltaPage,
+    loadDeltaRetainedRaw,
+    loadHudiRevisionRoot,loadHudiPage,loadHudiRaw,
     loadOrcSchemaPage,
     loadOrcStripePage,
+    loadOrcColumnPage,
+    loadOrcStreamPage,
     loadAvroSchemaPage,
     loadAvroBlockPage,
     initializeSession,

@@ -1,0 +1,28 @@
+use std::sync::Arc;
+
+use datafusion::catalog::TableProvider;
+use iceberg::table::Table;
+use iceberg_datafusion::IcebergStaticTableProvider;
+
+/// Compile-time proof that the exact official Iceberg revision exposes a
+/// snapshot-pinned provider in Prisena's DataFusion 54 trait family.
+pub async fn exact_snapshot_provider(
+    table: Table,
+    snapshot_id: i64,
+) -> iceberg::Result<Arc<dyn TableProvider>> {
+    let provider =
+        IcebergStaticTableProvider::try_new_from_table_snapshot(table, snapshot_id).await?;
+    Ok(Arc::new(provider))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_df54_provider<T: TableProvider>() {}
+
+    #[test]
+    fn exact_revision_implements_the_workspace_provider_trait() {
+        assert_df54_provider::<IcebergStaticTableProvider>();
+    }
+}

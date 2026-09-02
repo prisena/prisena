@@ -39,6 +39,9 @@ import {
   addressedParquetPage,
   avroRoute,
   csvRoute,
+  icebergRoute,
+  deltaRoute,
+  hudiRoute,
   inspectionRouteKey,
   orcRoute,
   paimonRoute,
@@ -55,15 +58,14 @@ import {
 import type { InspectionSessionState } from "./workbench/workspaceState";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
 import {
-  COLUMN_CHUNK_PAGE_SIZE,
-  PARQUET_PAGE_SIZE,
-  ROW_GROUP_PAGE_SIZE,
 } from "./workbench/inspectionPaging";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
 import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
 import { connectNativeFileMenu } from "./nativeFileMenu";
+import { structureWindowRows } from "./workbench/inspectionPaging";
+import { evidenceWindowRows } from "./evidenceWindow";
 
 const browser = !isTauri();
 const initialMockChunks = makeMockColumnChunks(0);
@@ -72,9 +74,9 @@ const initialMockPages = makeMockParquetPages(0, 0);
 const initialData: InspectorData = {
   targetKind: "parquetFile",
   overview: browser ? mockOverview : null,
-  rowGroups: browser ? mockRowGroups.slice(0, ROW_GROUP_PAGE_SIZE) : [],
+  rowGroups: browser ? mockRowGroups.slice(0, structureWindowRows()) : [],
   rowGroupOffset: 0,
-  rowGroupLimit: ROW_GROUP_PAGE_SIZE,
+  rowGroupLimit: structureWindowRows(),
   rowGroupTotal: browser ? mockRowGroups.length : 0,
   columnPaths: browser
     ? Object.fromEntries(initialMockChunks.map((column) => [
@@ -87,9 +89,9 @@ const initialData: InspectorData = {
         0: {
           status: "available" as const,
           offset: 0,
-          limit: COLUMN_CHUNK_PAGE_SIZE,
+          limit: structureWindowRows(),
           total: initialMockChunks.length,
-          items: initialMockChunks.slice(0, COLUMN_CHUNK_PAGE_SIZE),
+          items: initialMockChunks.slice(0, structureWindowRows()),
         },
       }
     : {},
@@ -100,9 +102,9 @@ const initialData: InspectorData = {
           rowGroup: 0,
           column: 0,
           offset: 0,
-          limit: PARQUET_PAGE_SIZE,
+          limit: structureWindowRows(),
           total: initialMockPages.length,
-          items: initialMockPages.slice(0, PARQUET_PAGE_SIZE),
+          items: initialMockPages.slice(0, structureWindowRows()),
           warnings: ["Browser preview uses illustrative Page headers."],
         },
       }
@@ -141,8 +143,17 @@ export function App() {
     loadPaimonCurrentRevisionRawValue,
     loadPaimonCurrentRevisionText,
     loadPaimonOutlineStructure,
+    loadIcebergRevisionRoot,
+    loadIcebergPage,
+    loadIcebergRetainedValue,
+    loadDeltaRevisionRoot,
+    loadDeltaPage,
+    loadDeltaRetainedRaw,
+    loadHudiRevisionRoot,loadHudiPage,loadHudiRaw,
     loadOrcSchemaPage,
     loadOrcStripePage,
+    loadOrcColumnPage,
+    loadOrcStreamPage,
     loadAvroSchemaPage,
     loadAvroBlockPage,
     loadPreview,
@@ -166,6 +177,9 @@ export function App() {
     openAvro,
     openCsv,
     openPaimonTable,
+    openIcebergTable,
+    openDeltaTable,
+    openHudiTable,
     openDataFileAsTarget,
     openLatestRevision,
     closeTab,
@@ -258,9 +272,15 @@ export function App() {
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session || session.closeRequest) return;
+    const icebergQuery = session.overview.targetKind === "icebergTable"
+      ? session.overview.query
+      : undefined;
+    if (icebergQuery?.status === "disabled") return;
+    if (session.overview.targetKind === "deltaTable" && session.overview.capabilities.query !== "available") return;
+    if(session.overview.targetKind==="hudiTable"&&session.overview.query.status!=="available")return;
     if (!dispatch({ type: "run/started", sessionId, tabId })) return;
     try {
-      const query = await inspectorApi.runQuery(sessionId, sql);
+      const query = await inspectorApi.runQuery(sessionId, sql, icebergQuery, session.overview.targetKind === "deltaTable" ? session.overview.capabilities.query : undefined,session.overview.targetKind==="hudiTable"?session.overview.query:undefined);
       dispatch({
         type: "run/succeeded",
         sessionId,
@@ -390,6 +410,12 @@ export function App() {
         loadStripePage(offset: number) {
           return loadOrcStripePage(sessionId, offset);
         },
+        loadOrcColumnPage(stripe: number, offset: number) {
+          return loadOrcColumnPage(sessionId, stripe, offset);
+        },
+        loadOrcStreamPage(stripe: number, column: number) {
+          return loadOrcStreamPage(sessionId, stripe, column);
+        },
         selectStripe(stripe: OrcStripe) {
           navigate(tabId, {
             root: "file",
@@ -451,6 +477,119 @@ export function App() {
         ...shared,
       };
     }
+    if (targetKind === "icebergTable") {
+      const navigatePhysical = (
+        physical:
+          | { kind: "orcFile"; page: OrcFileRoute }
+          | { kind: "avroFile"; page: AvroFileRoute },
+      ) => {
+        const route = routeOf();
+        if (
+          route?.root !== "file"
+          || route.file.kind !== "icebergTable"
+          || route.file.page.page !== "file-identity"
+        ) return;
+        navigate(tabId, {
+          root: "file",
+          file: icebergRoute({ ...route.file.page, within: null, physical }),
+        });
+      };
+      return {
+        targetKind,
+        ...shared,
+        loadRevisionRoot: () => loadIcebergRevisionRoot(sessionId),
+        loadRevisionPage: (request, owner = "route") => (
+          loadIcebergPage(sessionId, request, owner)
+        ),
+        loadRetainedValue: (request) => loadIcebergRetainedValue(sessionId, request),
+        loadSchemaPage(offset) {
+          const fileReference = reference();
+          return fileReference
+            ? loadOrcSchemaPage(sessionId, offset, fileReference)
+            : Promise.resolve();
+        },
+        loadStripePage(offset) {
+          const fileReference = reference();
+          return fileReference
+            ? loadOrcStripePage(sessionId, offset, fileReference)
+            : Promise.resolve();
+        },
+        selectStripe(stripe) {
+          navigatePhysical({
+            kind: "orcFile",
+            page: { page: "stripe", stripe: stripe.ordinal },
+          });
+          return Promise.resolve();
+        },
+        selectOrcColumn(column) {
+          navigatePhysical({
+            kind: "orcFile",
+            page: {
+              page: "column",
+              stripe: column.stripeOrdinal,
+              column: column.columnId,
+            },
+          });
+          return Promise.resolve();
+        },
+        selectOrcStream(stream) {
+          navigatePhysical({
+            kind: "orcFile",
+            page: {
+              page: "stream",
+              stripe: stream.stripeOrdinal,
+              stream: stream.streamOrdinal,
+            },
+          });
+        },
+        introspectOrcStream(stripe, stream, offset = 0) {
+          return introspectOrcStream(
+            sessionId,
+            tabId,
+            stripe,
+            stream,
+            reference(),
+            offset,
+          );
+        },
+        dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
+        selectAvroBlock(block) {
+          navigatePhysical({
+            kind: "avroFile",
+            page: { page: "block", block: block.ordinal },
+          });
+        },
+        loadAvroSchemaPage(offset) {
+          const fileReference = reference();
+          return fileReference
+            ? loadAvroSchemaPage(sessionId, offset, fileReference)
+            : Promise.resolve();
+        },
+        loadAvroBlockPage(offset) {
+          const fileReference = reference();
+          return fileReference
+            ? loadAvroBlockPage(sessionId, offset, fileReference)
+            : Promise.resolve();
+        },
+        introspectAvroBlock(block) {
+          return introspectAvroBlock(sessionId, tabId, block, reference());
+        },
+        openMemberAsTarget(fileReference) {
+          return openDataFileAsTarget(sessionId, fileReference);
+        },
+      };
+    }
+    if (targetKind === "deltaTable") {
+      return {
+        targetKind,
+        ...shared,
+        loadRevisionRoot: () => loadDeltaRevisionRoot(sessionId),
+        loadRevisionPage: (request, owner = "route") => loadDeltaPage(sessionId, request, owner),
+        loadRetainedRaw: (request) => loadDeltaRetainedRaw(sessionId, request),
+        openMemberAsTarget: (fileReference) => openDataFileAsTarget(sessionId, fileReference),
+      };
+    }
+    if(targetKind==="hudiTable")return{targetKind,...shared,loadRevisionRoot:()=>loadHudiRevisionRoot(sessionId),loadRevisionPage:(request,owner="route")=>loadHudiPage(sessionId,request,owner),loadRetainedRaw:(request)=>loadHudiRaw(sessionId,request),openMemberAsTarget:(fileRef)=>openDataFileAsTarget(sessionId,fileRef)};
     const navigatePaimonPhysical = (
       physical:
         | { kind: "orcFile"; page: OrcFileRoute }
@@ -680,6 +819,13 @@ export function App() {
     loadPaimonCurrentRevisionText,
     loadPaimonCurrentRevisionRawValue,
     loadPaimonOutlineStructure,
+    loadIcebergRevisionRoot,
+    loadIcebergPage,
+    loadIcebergRetainedValue,
+    loadDeltaRevisionRoot,
+    loadDeltaPage,
+    loadDeltaRetainedRaw,
+    loadHudiRevisionRoot,loadHudiPage,loadHudiRaw,
     loadParquetPagePage,
     loadParquetPageDetail,
     loadPreview,
@@ -713,6 +859,9 @@ export function App() {
     openAvro,
     openCsv,
     openPaimonTable,
+    openIcebergTable,
+    openDeltaTable,
+    openHudiTable,
     pickWorkspaceRoot,
     loadWorkspaceEntries,
     activateWorkspaceEntry,
@@ -763,6 +912,9 @@ export function App() {
     openAvro,
     openCsv,
     openPaimonTable,
+    openIcebergTable,
+    openDeltaTable,
+    openHudiTable,
     openLatestRevision,
     openMountedRoot,
     pickWorkspaceRoot,
@@ -817,6 +969,14 @@ function routeForSection(
   if (session.overview.targetKind === "paimonTable") {
     return paimonRouteForSection(section);
   }
+  if (session.overview.targetKind === "deltaTable") {
+    const page = section === "schema" ? "metadata" : section === "manifests" ? "log-artifacts" : section === "snapshot" ? "bound-version" : "overview";
+    const root = session.overview;
+    // One window length for every listing (ADR-0078), not a per-site constant.
+    const request = page === "log-artifacts" ? { parentRef: root.sections.logArtifacts, cursor: null, offset: 0, limit: evidenceWindowRows() } : undefined;
+    return { root: "file", file: deltaRoute(page === "log-artifacts" ? { page, request } : { page }) };
+  }
+  if(session.overview.targetKind==="hudiTable"){const page=section==="schema"?"table-contract":section==="snapshot"?"bound-instant":section==="manifests"?"timeline":"overview";return{root:"file",file:hudiRoute(page==="timeline"?{page,request:{kind:"timelineOccurrences",parentRef:null,offset:0,limit:evidenceWindowRows()}}:{page})}}
   if (session.overview.targetKind === "orcFile") {
     if (section === "schema") {
       return { root: "file", file: orcRoute({ page: "schema" }) };

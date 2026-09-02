@@ -9,7 +9,6 @@ anyhow = "1"
 bytes = "1"
 datafusion = "54.1.0"
 opendal = { package = "opendal-core", version = "=0.58.1", features = ["services-memory"] }
-paimon = { path = "/Users/qiwei.huang/Source/paimon-rust/crates/paimon", default-features = false, features = ["storage-memory"] }
-paimon-datafusion = { path = "/Users/qiwei.huang/Source/paimon-rust/crates/integrations/datafusion" }
+paimon = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8", default-features = false, features = ["storage-memory"] }
+paimon-datafusion = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-

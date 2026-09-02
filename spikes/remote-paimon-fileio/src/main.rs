@@ -19,9 +19,11 @@ use paimon::io::FileIOBuilder;
 use paimon::table::{SchemaManager, SnapshotManager, Table};
 use paimon_datafusion::PaimonTableProvider;
 
-const FIXTURE: &str =
-    "/Users/qiwei.huang/.codex/worktrees/170a/prisena/test-data/paimon/append_only";
 const TABLE_LOCATION: &str = "file:/";
+
+fn fixture_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/paimon/append_only")
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum AuditEvent {
@@ -287,8 +289,8 @@ fn assert_failed<T>(result: paimon::Result<T>, operation: &str) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let fixture_root = Path::new(FIXTURE);
-    let files = fixture_files(fixture_root)?;
+    let fixture_root = fixture_root();
+    let files = fixture_files(&fixture_root)?;
     let seeded_paths: BTreeSet<String> = files.iter().map(|(path, _)| path.clone()).collect();
 
     let seed_operator = Operator::new(opendal::services::Memory::default())?;

@@ -206,6 +206,8 @@ export function projectActiveOrcStreamDetailContext(
     ? session.data
     : session.data.targetKind === "paimonTable"
       ? session.data.nestedOrc
+      : session.data.targetKind === "icebergTable"
+        ? session.data.nestedOrc
       : null;
   const detailState = data?.streamDetail;
   if (

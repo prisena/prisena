@@ -29,6 +29,9 @@ import type {
   InspectorUiState,
   InspectorWorkspaceActions,
   OpenAttemptSnapshot,
+  ParquetFileRoute,
+  ParquetInspectorData,
+  PaimonTableRoute,
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonManifestEntry,
@@ -40,6 +43,7 @@ import type {
   WorkspaceRootBinding,
   WorkspaceSplitNode,
 } from "../src/types";
+import { fixtureReference } from "./paimonFixtureReferences";
 import {
   paimonAccountRequestForRoute,
   paimonRoute,
@@ -85,7 +89,13 @@ const actions: InspectorActions = {
 
 const workspaceActions: InspectorWorkspaceActions = {
   async openFile() {},
+  async openOrc() {},
+  async openAvro() {},
+  async openCsv() {},
   async openPaimonTable() {},
+  async openIcebergTable() {},
+  async openDeltaTable() {},
+  async openHudiTable() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -97,6 +107,8 @@ const workspaceActions: InspectorWorkspaceActions = {
   async closeTab() {},
   moveTab() {},
   splitTab() {},
+  movePaneGroup() {},
+  splitPaneGroup() {},
   async openLatestRevision() {},
   dismissError() {},
   navigate() {},
@@ -115,7 +127,7 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain("Explore table structure");
     expect(markup).toContain(
-      "Open Parquet, ORC, Avro, CSV, or a Paimon table directly, or add a local or mounted S3 path for bounded discovery.",
+      "Open Parquet, ORC, Avro, CSV, Paimon, Iceberg, Delta Lake, or Hudi directly, or add a local or mounted S3 path for bounded discovery.",
     );
     expect(markup).toContain("Open local target");
     expect(markup).toContain("Open workspace");
@@ -271,7 +283,7 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain('class="open-attempt-bar"');
     expect(markup).toContain('class="inspection-session-surface');
-    expect(markup).toContain('class="structure-ledger"');
+    expect(markup).toContain('class="structure-ledger account-facts"');
     expect(markup).not.toContain('role="dialog"');
     expect(markup).not.toContain('aria-modal="true"');
   });
@@ -336,12 +348,22 @@ describe("Inspector Workbench shell", () => {
       true,
     );
 
-    expect(markup.match(/role="status"/g) ?? []).toHaveLength(0);
+    // No status region that SAYS anything. A bare `role="status"` count stopped
+    // meaning "a loader is showing" once every table began carrying an empty,
+    // always-mounted region for its sort announcement — a live region has to be
+    // in the DOM before its first text, or the first sort is never announced.
+    expect(markup).not.toMatch(/role="status"[^>]*>[^<]/);
     expect(markup.match(/is-opening-local/g) ?? []).toHaveLength(0);
     expect(markup.match(/class="inspection-session-surface/g) ?? []).toHaveLength(2);
   });
 
-  test("replaces structural metadata empty states with a central busy status", () => {
+  // ADR-0075: the identity bar and boundary never vanish during hydration, and
+  // an in-flight section renders as a pending-coverage card. The whole-page
+  // loader these cases used to assert predates the Account Grid — it was the
+  // right answer while a waiting arena could only render an empty table, and
+  // it became the thing hiding the page's settled evidence the moment cards
+  // began declaring coverage of their own.
+  test("keeps the page and declares the waiting account pending during a structure read", () => {
     const cases = [
       {
         current: session("session-loading-row-groups", {
@@ -349,7 +371,11 @@ describe("Inspector Workbench shell", () => {
           file: parquetRoute({ page: "row-groups" }),
         }),
         busy: "row-groups" as const,
-        message: "Reading bounded Row Group metadata.",
+        // The identity bar the loader used to take away with the page.
+        subject: "Row groups",
+        // The account still reading, and the question standing in for its body.
+        waiting: 'aria-label="Row groups"',
+        question: null,
       },
       {
         current: session("session-loading-columns", {
@@ -357,41 +383,167 @@ describe("Inspector Workbench shell", () => {
           file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         }),
         busy: "columns" as const,
-        message: "Reading bounded Column Chunk metadata.",
+        subject: "Column Chunk #0",
+        waiting: 'aria-label="Column chunk"',
+        question: "Reading the requested Column Chunk metadata…",
       },
       {
         current: session("session-loading-pages", {
           root: "file",
-          file: parquetRoute({ page: "page", rowGroup: 0, column: 0, pageOrdinal: 0 }),
+          file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 0 }),
         }),
         busy: "pages" as const,
-        message: "Reading bounded physical Page metadata.",
-      },
-      {
-        current: paimonSession("session-loading-manifests", {
-          root: "file",
-          file: paimonRoute({ page: "manifests" }),
-        }),
-        busy: "manifests" as const,
-        message: "Reading bounded manifest evidence.",
+        subject: "Page #0",
+        waiting: 'aria-label="Physical Page"',
+        question: "Reading the requested physical Page metadata…",
       },
     ];
 
-    for (const { current, busy, message } of cases) {
+    for (const { current, busy, subject, waiting, question } of cases) {
       current.ui.busy = busy;
       const markup = renderWorkbench(
         [pane("pane-1", current)],
         { kind: "pane", paneId: "pane-1" },
       );
 
-      expect(markup).toContain('class="workbench-loading-state is-structure"');
-      expect(markup).toContain('role="status"');
-      expect(markup).toContain('aria-busy="true"');
-      expect(markup).toContain('<span class="spinner" aria-hidden="true"></span>');
-      expect(markup).toContain("Loading structure…");
-      expect(markup).toContain(message);
+      expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+      expect(markup).toContain('class="account-page__identity"');
+      expect(markup).toContain(subject);
+      expect(markup).toContain(waiting);
+      expect(markup).toContain('class="account-chip account-chip--coverage is-pending">reading…');
+      if (question) expect(markup).toContain(question);
+      // A read still in flight has settled nothing, so no card may title itself
+      // with the outcome its own chip is still waiting for.
+      expect(markup).not.toContain("unavailable</span>");
+      // The reason an empty table was ever worth replacing: it states a bound
+      // the read never reached. A pending card states no rows at all.
       expect(markup).not.toContain('class="empty-table"');
     }
+  });
+
+  test("leaves a Paimon page whole while an Outline-driven manifest read runs", () => {
+    // `manifests` is the one structure-read token no Account Grid card reads
+    // from: the Bound Revision projection replaced that lane, and the Outline
+    // still fetches it. Blanking the page for it cost the reader every
+    // settled account and bought nothing.
+    const current = paimonSession("session-loading-manifests", {
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    });
+    current.ui.busy = "manifests";
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+    expect(markup).toContain("Manifest occurrences");
+    expect(markup).toContain('class="account-chip account-chip--coverage is-settled">complete · 2');
+    expect(markup).not.toContain("is-pending");
+    // The Evidence rail is where a Session-wide read still reports itself.
+    expect(markup).toContain("Reading bounded manifest evidence.");
+  });
+
+  // The same ADR-0075 clause reached by the other kind of absence: not a busy
+  // token but a projection the Session does not hold. Each of these routes
+  // carried its own copy of the same centred spinner, and each of them knows
+  // enough to name its subject and declare exactly how absent the reading is.
+  describe("a Paimon subject the Session has not read yet", () => {
+    function paimonPage(
+      route: InspectionRoute,
+      mutate: (data: PaimonInspectorData) => void = () => {},
+    ): string {
+      const current = paimonSession("session-absent", route);
+      mutate(current.data);
+      return renderWorkbench(
+        [pane("pane-1", current)],
+        { kind: "pane", paneId: "pane-1" },
+      );
+    }
+
+    test("names a data file the retained account page does not contain", () => {
+      const markup = paimonPage(
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            dataFileIdentityReference: fixtureReference("id-1"),
+            dataFileName: "data-abc-0.parquet",
+            fileReference: "df-0",
+            within: null,
+          }),
+        },
+        (data) => {
+          const page = data.sessionProjection.currentRevisionPage;
+          if (page?.kind !== "dataFileIdentities") throw new Error("identity page");
+          page.items[0].dataFileIdentityReference = fixtureReference("id-somewhere-else");
+        },
+      );
+
+      expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+      // The Route's retained display label is what the band has to work with,
+      // and it is enough to say which file the reader asked about.
+      expect(markup).toContain("data-abc-0.parquet");
+      // A window that landed without this file is a settled reading about the
+      // window, never a wait — this is the case a loading page always got wrong.
+      expect(markup).toContain("the retained account page does not contain it");
+      expect(markup).not.toContain("is-pending");
+    });
+
+    test("declares a nested arena pending while its walk is out", () => {
+      for (const physical of [
+        { kind: "orcFile" as const, page: { page: "stripes" as const } },
+        { kind: "avroFile" as const, page: { page: "blocks" as const } },
+      ]) {
+        const markup = paimonPage(
+          {
+            root: "file",
+            file: paimonRoute({
+              page: "data-file",
+              dataFileIdentityReference: fixtureReference("id-1"),
+              fileReference: "df-orc-0",
+              within: null,
+              physical,
+            }),
+          },
+          (data) => {
+            data.nestedOrc = null;
+            data.nestedAvro = null;
+          },
+        );
+
+        expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+        expect(markup).toContain("Format-native structure");
+        expect(markup).toContain('class="account-chip account-chip--coverage is-pending">reading…');
+        expect(markup).toContain("Reading the requested format-native file metadata…");
+      }
+    });
+
+    test("says a nested walk failed rather than leaving it reading forever", () => {
+      const current = paimonSession("session-absent", {
+        root: "file",
+        file: paimonRoute({
+          page: "data-file",
+          dataFileIdentityReference: fixtureReference("id-1"),
+          fileReference: "df-orc-0",
+          within: null,
+          physical: { kind: "orcFile", page: { page: "stripes" } },
+        }),
+      });
+      current.data.nestedOrc = null;
+      current.ui.error = "the ORC footer refused the walk";
+      current.ui.errorCategory = "metadata";
+      const markup = renderWorkbench(
+        [pane("pane-1", current)],
+        { kind: "pane", paneId: "pane-1" },
+      );
+
+      expect(markup).toContain("the ORC footer refused the walk");
+      expect(markup).toContain('class="account-chip account-chip--coverage is-warning');
+      expect(markup).not.toContain("is-pending");
+      // A read that stopped has to reach a reader who was told to wait for it.
+      expect(markup).toContain('role="alert"');
+    });
   });
 
   test("keeps the ready Editor visible during an Outline-only Page load", () => {
@@ -443,7 +595,12 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("codicon-symbol-structure");
     expect(markup).toContain("codicon-table");
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
-    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(3);
+    // The Overview's evidence is four account cards, each declaring its own
+    // coverage — the group column the shared ledger used to spend on labels is
+    // the card header now.
+    expect(markup.match(/class="account-card /g)).toHaveLength(4);
+    expect(markup.match(/account-chip--coverage/g)).toHaveLength(4);
+    expect(markup).not.toContain("structure-ledger__group");
   });
 
   test("gives a Paimon table row its own activation and disclosure controls", () => {
@@ -494,6 +651,76 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("opaque-table");
   });
 
+  test("labels each discovered table directory with its native format", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const root: WorkspaceRootBinding = {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "test-data",
+      displayPath: "/Users/test/test-data",
+      removing: false,
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [
+          {
+            entryId: "opaque-paimon",
+            structuralKind: "directory",
+            recognition: { status: "candidate", targetKind: "paimon" },
+            name: "append_only",
+            relativeDisplayPath: "paimon/append_only",
+            children: null,
+          },
+          {
+            entryId: "opaque-delta",
+            structuralKind: "directory",
+            recognition: { status: "candidate", targetKind: "delta" },
+            name: "table-with-dv-small",
+            relativeDisplayPath: "delta/table-with-dv-small",
+            children: null,
+          },
+          {
+            entryId: "opaque-hudi",
+            structuralKind: "directory",
+            recognition: { status: "candidate", targetKind: "hudi" },
+            name: "v6_nonpartitioned",
+            relativeDisplayPath: "hudi/materialized/v6_nonpartitioned",
+            children: null,
+          },
+        ],
+      },
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      null,
+      root,
+    );
+
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">append_only</span><span class="workspace-explorer-table__badge">Paimon</span>',
+    );
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">table-with-dv-small</span><span class="workspace-explorer-table__badge">Delta</span>',
+    );
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">v6_nonpartitioned</span><span class="workspace-explorer-table__badge">Hudi</span>',
+    );
+    expect(markup).toContain(
+      "delta/table-with-dv-small\nOpen this Delta Lake table. Use the chevron to browse its files.",
+    );
+    expect(markup).toContain(
+      "hudi/materialized/v6_nonpartitioned\nOpen this Hudi table. Use the chevron to browse its files.",
+    );
+  });
+
   test("renders bounded Workspace discovery separately from open Tabs", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
@@ -506,6 +733,7 @@ describe("Inspector Workbench shell", () => {
       rootId: "opaque-root",
       displayName: "Data",
       displayPath: "/Users/test/Data",
+      removing: false,
       entries: {
         status: "loaded",
         truncated: false,
@@ -642,12 +870,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Workspace column 1"');
     expect(markup).toContain('aria-label="Workspace column 2"');
     expect(markup).toContain("Execution Run");
-    expect(markup).toContain("panel--metadata");
+    // The left column's schema route is one wide account card, not a panel.
+    expect(markup).toContain('class="account-card is-schema is-body-collection is-wide"');
     expect(markup).toContain("storage-type-tag");
     expect(markup).not.toContain(">Compare<");
   });
 
-  test("assigns one scroll owner for flow, fill, and stacked inspection routes", () => {
+  test("assigns one scroll owner for flowed and filled inspection routes", () => {
     const overviewMarkup = renderWorkbench(
       [pane("pane-overview", session("session-overview", {
         root: "file",
@@ -678,12 +907,26 @@ describe("Inspector Workbench shell", () => {
       ))],
       { kind: "pane", paneId: "pane-query-scan" },
     );
+    const plansMarkup = renderWorkbench(
+      [pane("pane-plans", session(
+        "session-plans",
+        { root: "run", page: "plans" },
+        mockQueryResult,
+      ))],
+      { kind: "pane", paneId: "pane-plans" },
+    );
 
     expect(overviewMarkup).toContain('class="session-page-scroll is-flow"');
-    expect(resultsMarkup).toContain('class="session-page-scroll is-fill"');
-    expect(resultsMarkup).toContain('class="virtual-table is-fill"');
-    expect(rowGroupMarkup).toContain('class="session-page-scroll is-stack-fill"');
+    // Every Account Grid page flows: its cards own their heights, so the route
+    // reserves no track for any one of them to stretch into. Only the two
+    // surfaces ADR-0075 exempts still fill.
+    expect(rowGroupMarkup).toContain('class="session-page-scroll is-flow"');
     expect(queryScanMarkup).toContain('class="session-page-scroll is-flow"');
+    expect(resultsMarkup).toContain('class="session-page-scroll is-flow"');
+    // The filling table on the Results route belongs to the Run Result Tool
+    // View, which is where the rows live — not to the Editor.
+    expect(resultsMarkup).toContain('class="virtual-table is-fill"');
+    expect(plansMarkup).toContain('class="session-page-scroll is-fill"');
   });
 
   test("keeps bounded result cells in the Run Result Tool instead of the Editor", () => {
@@ -725,7 +968,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="evidence"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
-    expect(markup).toContain('class="run-result-tool-bridge"');
+    // The Editor still says the rows are not its to hold, but as an account
+    // whose coverage carries the reason rather than as a bare signpost — the
+    // undeclared frame the Account Grid replaced.
+    expect(markup).toContain("account-page run-results-page");
+    expect(markup).toContain("not applicable");
+    expect(markup).toContain("This Run&#x27;s rows are shown in the Run Result Tool View.");
+    expect(markup).not.toContain('class="run-result-tool-bridge"');
   });
 
   test("keeps Results out of Run Summary navigation because the Tool owns it", () => {
@@ -829,6 +1078,7 @@ describe("Inspector Workbench shell", () => {
     current.data.rowGroups = [mockRowGroups[12]];
     current.data.columnChunks = {
       12: {
+        status: "available",
         offset: 0,
         limit: 100,
         total: 12,
@@ -912,7 +1162,7 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain('aria-current="page"');
   });
 
-  test("presents Column Chunks as physical columns instead of table rows", () => {
+  test("presents Column Chunks as one bounded table inside their Row Group's account", () => {
     const current = session("session-column-shelves", {
       root: "file",
       file: parquetRoute({ page: "row-group", rowGroup: 0 }),
@@ -920,7 +1170,7 @@ describe("Inspector Workbench shell", () => {
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
 
     const markup = renderWorkbench(
@@ -928,10 +1178,22 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: "pane-column-shelves" },
     );
 
-    expect(markup).toContain('class="column-chunk-grid"');
-    expect(markup).toContain('class="column-chunk-card"');
-    expect(markup).toContain("COLUMN #0");
+    // The page is a card grid, so a card grid of Column Chunks inside one card
+    // would be a second grammar for the same containment step. Every reading
+    // the cards carried survives as a column of the table its siblings use.
+    expect(markup).not.toContain('class="column-chunk-grid"');
+    expect(markup).not.toContain('class="column-chunk-card"');
+    expect(markup).toContain('role="table" aria-label="Column chunks for row group 0"');
     expect(markup).toContain('aria-label="Open column chunk vendor_id"');
+    expect(markup).toContain("storage-type-pair");
+    expect(markup).toContain("storage-codec-tag");
+    expect(markup).toContain("compression-ratio-indicator");
+    expect(markup).toContain("Data offset");
+    expect(markup).toContain("Min … max");
+    // Availability is evidence, not health: an absent structure reads as an
+    // absent value rather than as a warning dot.
+    expect(markup).toContain("Not present");
+    expect(markup).not.toContain("availability--notpresent");
   });
 
   test("keeps Schema sorting sibling-aware instead of flattening the structure", () => {
@@ -946,19 +1208,24 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain('aria-label="Sort sibling fields by Field / path"');
     expect(markup).not.toContain('aria-label="Sort current window by Field / path"');
-    expect(markup).toContain('class="panel__collapse-trigger"');
+    // The tree is one wide account card now; its disclosure buttons are the
+    // schema's own, and they keep their expanded state.
+    expect(markup).toContain('class="account-card is-schema is-body-collection is-wide"');
+    expect(markup).toContain('class="disclosure"');
+    expect(markup).toContain('aria-label="Collapse pickup_location"');
     expect(markup).toContain('aria-expanded="true"');
     expect(markup).toContain('aria-controls=');
   });
 
   test("gives every standard panel header the shared disclosure contract", () => {
-    // A level whose bounded window this fixture actually carries: a Row Group
-    // it has not read announces the wait instead, and a loading state owns no
-    // panel header to check.
-    const current = session("session-panel-disclosures", {
-      root: "file",
-      file: parquetRoute({ page: "row-groups" }),
-    });
+    // The Plan pane is one of the two surfaces ADR-0075 exempts on principle,
+    // so it is where a standard Panel header still lives: every evidence page
+    // is an Account Grid, whose cards declare coverage instead.
+    const current = session(
+      "session-panel-disclosures",
+      { root: "run", page: "plans" },
+      mockQueryResult,
+    );
     const markup = renderWorkbench(
       [pane("pane-1", current)],
       { kind: "pane", paneId: "pane-1" },
@@ -1007,13 +1274,25 @@ describe("Inspector Workbench shell", () => {
       expect(previewActions).toHaveLength(2);
       expect(previewActions[0]).toContain("Preview data");
       expect(previewActions[1]).toContain("Preview data");
-      if (index === routes.length - 1) {
-        expect(markup).toContain("PAGE ACTIONS");
-        expect(markup).toContain("Preview logical rows or introspect this physical Page.");
-      } else {
-        expect(markup).toContain("Preview this structure");
-        expect(markup).toContain("Preview a bounded data window");
-      }
+      // The page's control sits inside the identity bar, not in a strip of its
+      // own above the page. A route that drew its own strip spent a band of
+      // every File route on one right-aligned button, directly over the bar's
+      // own right-aligned readiness tag and revision — and, before that, on an
+      // eyebrow and a paragraph that disagreed with the bar about what the page
+      // was.
+      expect(markup).not.toContain("data-route-page__toolbar");
+      expect(markup).not.toContain("PAGE ACTIONS");
+      expect(markup).not.toContain("Preview a bounded data window");
+      expect(markup).toContain('class="account-page__identity"');
+      // Sliced to the grid rather than the claims band, which not every one of
+      // these routes carries.
+      const barStart = markup.indexOf('class="account-page__identity"');
+      const gridStart = markup.indexOf('class="account-page__grid"');
+      expect(barStart).toBeGreaterThan(-1);
+      expect(gridStart).toBeGreaterThan(barStart);
+      const bar = markup.slice(barStart, gridStart);
+      expect(bar).toContain('class="account-page__actions"');
+      expect(bar).toContain('class="data-action-button is-preview"');
       if (index === 0) {
         const previewButton = markup.match(
           /<button type="button" class="data-action-button is-preview"[\s\S]*?<\/button>/,
@@ -1054,10 +1333,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1074,7 +1354,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain("Physical Pages");
-    expect(markup).toContain("panel--metadata");
+    expect(markup).toContain('class="account-card is-page is-body-collection"');
     expect(markup).toContain("storage-encoding-tag");
     expect(markup).toContain("Dictionary Page");
     expect(markup).toContain("Data Page V1");
@@ -1090,10 +1370,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1174,7 +1455,9 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain("Page #1");
     expect(previewTool).toContain(mockOverview.sourceName);
     expect(previewTool).toContain(mockOverview.sourceRevision);
-    expect(previewTool).toContain("1–2 of 4 · rows represented by this Data Page");
+    // Zero-based like the rows, the coverage chip and the Pager six lines above
+    // it in the same aside. This label was the last one-based reading left.
+    expect(previewTool).toContain("0–1 of 4 · rows represented by this Data Page");
     expect(previewTool).toContain('class="data-tool-view__grid data-tool-view__grid--preview"');
     expect(previewTool).toContain("data-inline-preview--tool");
     expect(previewTool).not.toContain("panel--data");
@@ -1196,7 +1479,7 @@ describe("Inspector Workbench shell", () => {
     expect(previewRail).toContain("Range source");
     expect(previewRail).toContain("Parquet Offset Index");
     expect(previewTool).toContain("Native evidence");
-    expect(previewTool).toContain('aria-label="Next preview page"');
+    expect(previewTool).toContain('aria-label="Next window of Data preview"');
     expect(previewTool).toContain('aria-label="Close preview"');
     expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Data preview"));
     expect(markup).not.toContain(">Page Detail</button>");
@@ -1211,10 +1494,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1270,10 +1554,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1304,7 +1589,9 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain("Stored payload");
     expect(breadcrumbs).not.toContain("Introspect");
     expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');
-    expect(markup).toContain("Back to Page");
+    // The breadcrumb above already holds the Page, so the card grows no
+    // second control that says the same thing.
+    expect(markup).not.toContain("Back to Page");
     expect(markup).toContain('data-workbench-dock-tab-view="physicalEntries"');
     expect(markup).toContain('data-workbench-tool-view="physicalEntries"');
   });
@@ -1366,9 +1653,11 @@ describe("Inspector Workbench shell", () => {
       scope: { kind: "rowGroup", rowGroup: 12 },
       scopeKey: "row-group:12",
       requestId: "preview-row-group-12",
-      data: collection.data.preview.data
+      // Only a rows preview carries Row Group ordinals; spreading the union
+      // and adding the field would build a preview neither member describes.
+      data: collection.data.preview.data?.kind === "rows"
         ? { ...collection.data.preview.data, rowGroupOrdinals: [12, 12] }
-        : null,
+        : collection.data.preview.data,
     };
     const detailMarkup = renderWorkbench(
       [pane("pane-row-group-preview", detail)],
@@ -1389,7 +1678,7 @@ describe("Inspector Workbench shell", () => {
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.preview = {
       scope: { kind: "columnChunk", rowGroup: 0, column: 6 },
@@ -1491,6 +1780,7 @@ describe("Inspector Workbench shell", () => {
       rootId: "opaque-root",
       displayName: "Data",
       displayPath: "/Users/test/Data",
+      removing: false,
       entries: {
         status: "loaded",
         truncated: false,
@@ -1745,6 +2035,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       tabId,
       kind: "file",
       hasError: false,
+      closing: false,
       route: { root: "file", file: paimonRoute({ page: "overview" }) },
     };
   }
@@ -2168,12 +2459,24 @@ function pane(id: string, current: InspectionSessionBinding): WorkspacePaneBindi
   };
 }
 
+/**
+ * The Parquet fixture Session.
+ *
+ * The narrowed `data` is the point: these tests reach straight into
+ * `current.data.rowGroups` to stage a window, and against the bare union that
+ * is a property access on a type that may not have it. Saying which member the
+ * helper builds is both true and what lets the assertions stay direct.
+ */
+type ParquetSessionBinding = InspectionSessionBinding & {
+  data: ParquetInspectorData;
+};
+
 function session(
   sessionId: string,
   route: InspectionRoute,
   query: InspectorData["query"] = null,
   duplicateOrdinal = 1,
-): InspectionSessionBinding {
+): ParquetSessionBinding {
   const sessionReference: InspectionSessionReference = {
     sessionId,
     targetKind: "parquetFile",
@@ -2216,6 +2519,7 @@ function session(
         tabId: sessionId,
         kind: "run" as const,
         hasError: false,
+        closing: false,
         route,
         runId: query?.runId ?? "run-test",
       }
@@ -2224,6 +2528,7 @@ function session(
         tabId: sessionId,
         kind: "file" as const,
         hasError: false,
+        closing: false,
         route,
       };
   return {
@@ -2273,7 +2578,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -2600,7 +2905,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -2629,7 +2934,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             fileReference: "df-orc-0",
             within: null,
             physical: {
@@ -2647,8 +2952,11 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain("Column 1");
     expect(breadcrumbs).toContain("Stream 7");
     expect(markup).toContain("Preview data");
-    expect(markup).toContain('data-data-action="introspect"');
-    expect(markup).toContain("Introspect");
+    // Introspect is the Stream page's own single control now, not a second
+    // toolbar copy of the same operation — and this fixture's Stream detail is
+    // already admitted, so there is nothing left for it to admit. What must
+    // still be here is the evidence that admission produced.
+    expect(markup).not.toContain('data-data-action="introspect"');
     expect(markup).toContain("Identity and storage evidence for Stream 7");
     expect(markup).toContain("Inspect bytes");
     expect(markup).not.toContain("ORC Row Groups");
@@ -2660,7 +2968,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             fileReference: "df-orc-0",
             within: null,
             physical: {
@@ -2672,11 +2980,16 @@ describe("Paimon table breadcrumbs", () => {
       ))],
       { kind: "pane", paneId: "pane-1" },
     );
+    // The Stream is still one breadcrumb away even nested inside a Paimon data
+    // file, which is why the payload card carries no way back of its own.
+    expect(extractBreadcrumbs(stored)).toContain("Stream 7");
     expect(extractBreadcrumbs(stored)).toContain("Stored payload");
-    expect(stored).toContain("Back to Stream");
+    expect(stored).not.toContain("Back to Stream");
     expect(stored).not.toContain('data-data-action="introspect"');
   });
 });
+
+type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
 
 describe("route height mode", () => {
   function heightMode(route: InspectionRoute): string {
@@ -2706,47 +3019,58 @@ describe("route height mode", () => {
     }
   });
 
-  test("stacks a data file's detail above its collection, then follows the nested level", () => {
-    const dataFile = {
-      page: "data-file" as const,
-      dataFileIdentityReference: "id-1",
+  test("lets every File route flow now that cards own their own height", () => {
+    const dataFile: Omit<PaimonDataFileRoute, "within"> = {
+      page: "data-file",
+      dataFileIdentityReference: fixtureReference("id-1"),
       manifest: "mf-1",
       entry: 0,
       fileReference: "df-0",
     };
-    expect(heightMode({
-      root: "file",
-      file: paimonRoute({ ...dataFile, within: null }),
-    })).toBe("stack-fill");
-    expect(heightMode({
-      root: "file",
-      file: paimonRoute({ ...dataFile, within: { page: "row-groups" } }),
-    })).toBe("fill");
-    expect(heightMode({
-      root: "file",
-      file: paimonRoute({ ...dataFile, within: { page: "row-group", rowGroup: 0 } }),
-    })).toBe("stack-fill");
+    // The data file's own page, and every nested Parquet level under it, are
+    // Account Grids: a collection measures against its own card, so none of
+    // them asks the route to reserve a track. `stack-fill` existed only to
+    // carry a Paimon identity panel above a filling table, and that panel is
+    // now a card like any other.
+    const nested: (ParquetFileRoute | null)[] = [
+      null,
+      { page: "row-groups" },
+      { page: "row-group", rowGroup: 0 },
+    ];
+    for (const within of nested) {
+      expect(heightMode({
+        root: "file",
+        file: paimonRoute({ ...dataFile, within }),
+      })).toBe("flow");
+    }
   });
 
-  test("keeps a Paimon identity and its format-native fill collection inside one scroll owner", () => {
-    const dataFile = {
-      page: "data-file" as const,
-      dataFileIdentityReference: "id-1",
+  test("lets a nested ORC or Avro collection own its own height rather than the route", () => {
+    // ORC and Avro moved onto the Account Grid, where a collection measures
+    // itself against its own card. The route reserving a `fill` track for them
+    // — and `stack-fill` to keep the Paimon identity panel above it in the same
+    // scroll owner — is what those cards replaced, so every one of these flows.
+    const dataFile: PaimonDataFileRoute = {
+      page: "data-file",
+      dataFileIdentityReference: fixtureReference("id-1"),
       manifest: "mf-1",
       entry: 0,
       fileReference: "df-0",
       within: null,
     };
-    for (const physical of [
-      { kind: "orcFile" as const, page: { page: "stripes" as const } },
-      { kind: "orcFile" as const, page: { page: "schema" as const } },
-      { kind: "avroFile" as const, page: { page: "blocks" as const } },
-      { kind: "avroFile" as const, page: { page: "schema" as const } },
-    ]) {
+    const arenas: NonNullable<
+      Extract<PaimonTableRoute, { page: "data-file" }>["physical"]
+    >[] = [
+      { kind: "orcFile", page: { page: "stripes" } },
+      { kind: "orcFile", page: { page: "schema" } },
+      { kind: "avroFile", page: { page: "blocks" } },
+      { kind: "avroFile", page: { page: "schema" } },
+    ];
+    for (const physical of arenas) {
       expect(heightMode({
         root: "file",
         file: paimonRoute({ ...dataFile, physical }),
-      })).toBe("stack-fill");
+      })).toBe("flow");
     }
   });
 });
@@ -2764,9 +3088,14 @@ describe("the Preview data control across every route", () => {
       present: Boolean(button),
       disabled: Boolean(button?.includes("disabled")),
       label: button ?? "",
-      toolbar: markup.match(
-        /<div class="data-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
-      )?.[0] ?? "",
+      // Where the control sits, not just whether it exists. It belongs to the
+      // identity bar; a page that grew a strip of its own would still satisfy
+      // `present`.
+      inIdentityBar: markup.indexOf('class="account-page__actions"') > -1
+        && markup.indexOf('class="account-page__actions"')
+          > markup.indexOf('class="account-page__identity"')
+        && markup.indexOf('class="account-page__actions"')
+          < markup.indexOf('class="account-page__grid"'),
     };
   }
 
@@ -2780,7 +3109,7 @@ describe("the Preview data control across every route", () => {
       file: paimonRoute({
         page: "manifest",
         manifest: "mf-1",
-        manifestOccurrenceReference: "mo-1",
+        manifestOccurrenceReference: fixtureReference("mo-1"),
       }),
     }],
   ];
@@ -2799,7 +3128,7 @@ describe("the Preview data control across every route", () => {
       root: "file",
       file: paimonRoute({
         page: "data-file",
-        dataFileIdentityReference: "id-1",
+        dataFileIdentityReference: fixtureReference("id-1"),
         manifest: "mf-1",
         entry: 0,
         fileReference: "df-0",
@@ -2809,16 +3138,17 @@ describe("the Preview data control across every route", () => {
     expect(found.present).toBe(true);
     expect(found.disabled).toBe(false);
     expect(found.label).toContain("Preview data");
+    expect(found.inIdentityBar).toBe(true);
   });
 
   test("is absent at a data file whose rows cannot be read", () => {
-    // The Data file panel already states why in its own section, so the
-    // toolbar adds a dead button and nothing else.
+    // The Data file panel already states why in its own section, so a control
+    // here adds a dead button and nothing else.
     const found = control({
       root: "file",
       file: paimonRoute({
         page: "data-file",
-        dataFileIdentityReference: "id-2",
+        dataFileIdentityReference: fixtureReference("id-2"),
         manifest: "mf-1",
         entry: 1,
         fileReference: null,
@@ -2843,9 +3173,10 @@ describe("Snapshot and Schema pages", () => {
     // carry the framing a wrapping Panel used to repeat.
     expect(markup).toContain("What snapshot 4 declares");
     expect(markup).toContain("Commit identifier");
-    // The file remains authoritative, while the default presentation is a
-    // lossless, immutable formatted projection with exact Source available.
-    expect(markup).toContain("Authoritative source");
+    // The file remains authoritative — stated by the card's provenance chip
+    // under ADR-0075 — while the default presentation is a lossless, immutable
+    // formatted projection with exact Source available.
+    expect(markup).toContain('class="account-chip account-chip--provenance">source artifact<');
     expect(markup).toContain("readonly-json-viewer");
     expect(markup).toContain("Formatted");
     expect(markup).toContain("Source");
@@ -2883,8 +3214,10 @@ describe("Snapshot and Schema pages", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
     // The typed rows are decoder output; the file's text is the authoritative
     // evidence behind them, and ADR-0024 wants it reachable on both routes.
+    // Under ADR-0075 that claim is the card's provenance chip rather than a tag
+    // the panel drew for itself.
     expect(markup).toContain("Schema file");
-    expect(markup).toContain("Authoritative source");
+    expect(markup).toContain('class="account-chip account-chip--provenance">source artifact<');
     expect(markup).toContain("readonly-json-viewer");
     expect(markup).toContain("&quot;primaryKeys&quot;");
   });
@@ -2990,7 +3323,7 @@ describe("Paimon session outline", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -3093,8 +3426,11 @@ const paimonActions: PaimonInspectorActions = {
   targetKind: "paimonTable",
   async loadCurrentRevisionRoot() {},
   async loadCurrentRevisionPage() {},
+  async loadCurrentRevisionRawValue() {},
+  async loadOutlineStructure() {},
   async revealDataFileIdentity() {},
   async loadCurrentRevisionText() {},
+  async openDataFileReferenceAsTarget() {},
   selectSection() {},
   async loadRowGroupPage() {},
   async selectRowGroup() {},
@@ -3126,11 +3462,15 @@ const paimonActions: PaimonInspectorActions = {
   async openDataFileAsTarget() {},
 };
 
+type PaimonSessionBinding = InspectionSessionBinding & {
+  data: PaimonInspectorData;
+};
+
 function paimonSession(
   sessionId: string,
   route: InspectionRoute,
   overviewOverrides: Partial<PaimonTableOverview> = {},
-): InspectionSessionBinding {
+): PaimonSessionBinding {
   const overview: PaimonTableOverview = { ...paimonOverview, ...overviewOverrides };
   const sessionReference: InspectionSessionReference = {
     sessionId,
@@ -3148,6 +3488,7 @@ function paimonSession(
     tabId: sessionId,
     kind: "file" as const,
     hasError: false,
+    closing: false,
     route: route as Exclude<InspectionRoute, { root: "run" }>,
   };
   const manifestEntry: PaimonManifestEntry = {
@@ -3165,9 +3506,14 @@ function paimonSession(
     schemaId: 0,
     partitionBinaryRow: "",
     partitionBytes: 0,
+    retainedValueReference: "retained-manifest-entry-0",
+    nativeEntryBytes: 0,
+    nativeEntryPreviewHex: "",
+    nativeEntryPreviewTruncated: false,
     drillIn: { status: "available", fileReference: "df-0" },
   };
   const manifests: PaimonManifestPage = {
+    status: "available",
     offset: 0,
     limit: 100,
     total: 1,
@@ -3182,6 +3528,7 @@ function paimonSession(
   };
   const manifestEntries: Record<string, PaimonManifestEntryPage> = {
     "mf-1": {
+      status: "available",
       manifest: "mf-1",
       manifestFileName: "manifest-abc-0",
       offset: 0,
@@ -3227,11 +3574,16 @@ function paimonSession(
         examined: 1,
         retained: 1,
         omitted: 0,
-        limit: currentRevisionPage.coverage.limit,
+        // Only a complete coverage declares a limit; the others have no window
+        // figure to carry forward.
+        limit: currentRevisionPage.coverage.status === "complete"
+          ? currentRevisionPage.coverage.limit
+          : null,
       },
       items: [{
         ...baseIdentity,
-        dataFileIdentityReference: routePage.dataFileIdentityReference,
+        dataFileIdentityReference: routePage.dataFileIdentityReference
+          ?? baseIdentity.dataFileIdentityReference,
         fileName: routedOrc ? "data-def-0.orc" : legacyEntry.fileName,
         fileFormat: routedOrc ? "orc" : legacyEntry.fileFormat,
         fileReference: routePage.fileReference,
@@ -3273,6 +3625,7 @@ function paimonSession(
           error: null,
         },
       },
+      currentRevisionRawValue: null,
       history: null,
       nonParquetPhysicalStructure: null,
     },
@@ -3300,6 +3653,7 @@ function paimonSession(
     nestedOrc: routePage?.page === "data-file"
       && routePage.physical?.kind === "orcFile"
       ? {
+          fileEvidence: null,
           schema: {
             offset: 0,
             limit: 100,

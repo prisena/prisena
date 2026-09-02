@@ -28,7 +28,10 @@ import {
   projectQuickInspectionNavigation,
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
-import { paimonRoute } from "../../workbench/inspectionRoute";
+import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
+import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
+import { deltaRouteTitle } from "../delta/DeltaStructureViews";
+import { hudiRouteTitle } from "../hudi/HudiStructureViews";
 
 type CommandGroup = "connections" | "tabs" | "routes" | "actions";
 type QuickAccessMode = "all" | "connections";
@@ -184,7 +187,11 @@ export function CommandCenter({
           keywords: `${label} ${description} ${tab.sourceName}`,
           icon: tab.kind === "run"
             ? "run"
-            : tab.targetKind === "paimonTable" ? "paimon" : "parquet",
+            : tab.targetKind === "paimonTable"
+              ? "paimon"
+              : tab.targetKind === "icebergTable" ? "iceberg"
+                : tab.targetKind === "deltaTable" ? "delta"
+                  : tab.targetKind === "hudiTable" ? "hudi" : "parquet",
           run: () => workspaceActions.activateTab(paneId, tab.tabId),
         });
       }
@@ -220,6 +227,24 @@ export function CommandCenter({
           run: () => workspaceActions.navigate(activeSession.tab.tabId, {
             root: "file",
             file: paimonRoute({ page: "capabilities" }),
+          }),
+        });
+      }
+      // Hudi is the other format whose arena declares a per-family capability
+      // matrix, so it earns the same entry. Iceberg and Delta state their gates
+      // as one Query availability rather than a matrix, and their Overview
+      // boundary already carries that.
+      if (activeSession.data.targetKind === "hudiTable") {
+        next.push({
+          id: "action:hudi-capabilities",
+          group: "actions",
+          label: t("hudi.capabilitiesTitle"),
+          description: t("hudi.capabilitiesSubtitle"),
+          keywords: "hudi capabilities reader support format build disposition",
+          icon: "hudi",
+          run: () => workspaceActions.navigate(activeSession.tab.tabId, {
+            root: "file",
+            file: hudiRoute({ page: "capabilities" }),
           }),
         });
       }
@@ -276,6 +301,30 @@ export function CommandCenter({
         keywords: "open paimon table directory native picker",
         icon: "paimon",
         run: () => { void workspaceActions.openPaimonTable(); },
+      }, {
+        id: "action:open-iceberg",
+        group: "actions",
+        label: t("commandCenter.openIceberg"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open iceberg explicit metadata json authorized root",
+        icon: "iceberg",
+        run: () => { void workspaceActions.openIcebergTable(); },
+      }, {
+        id: "action:open-delta",
+        group: "actions",
+        label: t("commandCenter.openDelta"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open delta lake table directory exact log version",
+        icon: "delta",
+        run: () => { void workspaceActions.openDeltaTable(); },
+      }, {
+        id: "action:open-hudi",
+        group: "actions",
+        label: t("commandCenter.openHudi"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open hudi table exact instant",
+        icon: "hudi",
+        run: () => { void workspaceActions.openHudiTable(); },
       });
     }
 
@@ -581,6 +630,10 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
       case "stripe": return t("orc.stripeLabel", { stripe: route.file.page.stripe });
       case "column": return t("orc.columnLabel", { column: route.file.page.column });
       case "stream": return t("orc.streamLabel", { stream: route.file.page.stream });
+      case "stripe-streams": return t("orc.streamsTitle");
+      case "stream-entries": return t(route.file.page.family === "rowIndex"
+        ? "orc.rowIndexEntries"
+        : "orc.bloomEntries");
       case "stream-stored-payload": return t("pages.byteViewerStoredLayer");
     }
   }
@@ -596,6 +649,26 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
   }
   if (route.file.kind === "csvFile") {
     return route.file.page.page === "overview" ? t("nav.overview") : "Read Contract";
+  }
+  if (route.file.kind === "icebergTable") {
+    const page = route.file.page;
+    // A member Route inside a file identity is named by the level it addresses;
+    // everything else takes the one title its page and breadcrumb already use.
+    return page.page === "file-identity" && page.within
+      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
+      : icebergRouteTitle(page, t);
+  }
+  if (route.file.kind === "deltaTable") {
+    const page = route.file.page;
+    return (page.page === "active-file" || page.page === "cdf-file") && page.within
+      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
+      : deltaRouteTitle(page, t);
+  }
+  if (route.file.kind === "hudiTable") {
+    const page = route.file.page;
+    return page.page === "active-base-file" && page.within
+      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
+      : hudiRouteTitle(page, t);
   }
   switch (route.file.page.page) {
     case "overview": return t("nav.overview");

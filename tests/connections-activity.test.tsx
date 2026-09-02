@@ -97,6 +97,9 @@ describe("Connections Activity", () => {
       message: "keychainSigningRequired",
       runtime: refreshed,
     });
+    // A completed mutation carries an outcome instead of a message, so the
+    // failure branch has to be proved before its message can be read.
+    if (result.kind !== "failed") throw new Error("failed mutation");
     expect(connectionMutationFailureKey(result.message))
       .toBe("connections.keychainSigningRequired");
   });

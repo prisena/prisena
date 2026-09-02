@@ -1,0 +1,49 @@
+Base: apache/hudi-rs PR #698 head c3e4009136443057be564b717c41c99420ae821c plus the sibling patch
+
+Command: cargo tree -p hudi-datafusion --no-default-features --depth 1
+
+hudi-datafusion v0.5.0-dev (<patched-checkout>/crates/datafusion)
+├── arrow v58.4.0
+├── arrow-arith v58.4.0
+├── arrow-array v58.4.0
+├── arrow-buffer v58.4.0
+├── arrow-cast v58.4.0
+├── arrow-ipc v58.4.0
+├── arrow-json v58.4.0
+├── arrow-ord v58.4.0
+├── arrow-row v58.4.0
+├── arrow-schema v58.4.0
+├── arrow-select v58.4.0
+├── datafusion v54.1.0
+├── datafusion-common v54.1.0
+├── datafusion-expr v54.1.0
+├── datafusion-physical-expr v54.1.0
+├── hudi-core v0.5.0-dev (<patched-checkout>/crates/core)
+└── remaining non-engine dependencies omitted from this captured direct view
+[dev-dependencies]
+├── hudi-test v0.5.0-dev (<patched-checkout>/crates/test)
+├── object_store v0.13.2
+└── parquet v58.4.0
+
+Command: cargo tree -p hudi-core --no-default-features --features datafusion --depth 1
+
+hudi-core v0.5.0-dev (<patched-checkout>/crates/core)
+├── arrow v58.4.0
+├── arrow-arith v58.4.0
+├── arrow-array v58.4.0
+├── arrow-avro v58.4.0
+├── arrow-buffer v58.4.0
+├── arrow-cast v58.4.0
+├── arrow-ipc v58.4.0
+├── arrow-json v58.4.0
+├── arrow-ord v58.4.0
+├── arrow-row v58.4.0
+├── arrow-schema v58.4.0
+├── arrow-select v58.4.0
+├── datafusion v54.1.0
+├── datafusion-common v54.1.0
+├── datafusion-expr v54.1.0
+├── datafusion-physical-expr v54.1.0
+├── object_store v0.13.2
+├── parquet v58.4.0
+└── remaining non-engine dependencies omitted from this captured direct view

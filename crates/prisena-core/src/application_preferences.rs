@@ -27,6 +27,11 @@ pub const DEFAULT_SESSION_RETAINED_MIB: u64 = 256;
 pub const DEFAULT_PROCESS_RETAINED_MIB: u64 = 1_024;
 pub const DEFAULT_PROCESS_SESSIONS: u32 = 32;
 pub const DEFAULT_OPEN_DEADLINE_SECONDS: u64 = 60;
+/// The registered default for `openBudget.evidenceWindowRows`: how many rows one
+/// bounded evidence window retains and renders. A window is a resource decision
+/// before it is a presentation one — every row in it is retained metadata — so
+/// it is registered here beside the retention budgets it spends.
+pub const DEFAULT_EVIDENCE_WINDOW_ROWS: u32 = 50;
 
 const MIN_MEMORY_LIMIT_MIB: u64 = 256;
 const MAX_TARGET_PARTITIONS: u32 = 64;
@@ -47,6 +52,10 @@ const MAX_PROCESS_SESSIONS: u32 = 64;
 // value the policy refuses.
 pub const MIN_OPEN_DEADLINE_SECONDS: u64 = 25;
 pub const MAX_OPEN_DEADLINE_SECONDS: u64 = 120;
+// A window under ten rows pages more than it shows, and the ceiling is the one
+// the bounded readers already refuse to exceed for a single request.
+pub const MIN_EVIDENCE_WINDOW_ROWS: u32 = 10;
+pub const MAX_EVIDENCE_WINDOW_ROWS: u32 = 500;
 
 /// One admitted group of application-wide settings.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -56,6 +65,7 @@ pub enum SettingsDomain {
     Appearance,
     QueryEngine,
     OpenBudget,
+    Evidence,
 }
 
 /// The appearance the shell follows.
@@ -124,6 +134,16 @@ pub struct OpenBudgetSection {
     pub open_deadline_seconds: Option<u64>,
 }
 
+/// The stored Evidence section. A window length is a reading preference with a
+/// retention consequence, not a capacity limit: no value of it can make a source
+/// fail to open, which is why it is not behind the Opening & Resources guard.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EvidenceSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_rows: Option<u32>,
+}
+
 /// One typed Query Engine field assignment. `None` restores the default.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -144,6 +164,13 @@ pub enum OpenBudgetSetting {
     ProcessRetainedMib(Option<u64>),
     ProcessSessions(Option<u32>),
     OpenDeadlineSeconds(Option<u64>),
+}
+
+/// One typed Evidence field assignment. `None` restores the default.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum EvidenceSetting {
+    WindowRows(Option<u32>),
 }
 
 /// A preference value that the registered schema does not admit.
@@ -190,6 +217,12 @@ pub struct EffectiveOpenBudget {
     pub process_retained_mib: u64,
     pub process_sessions: u32,
     pub open_deadline_seconds: u64,
+}
+
+/// Every Evidence value in effect, with defaults resolved.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectiveEvidence {
+    pub window_rows: u32,
 }
 
 /// One projected setting: the value in effect, whether the document stores it,
@@ -242,6 +275,13 @@ pub struct OpenBudgetProjection {
     pub open_deadline_seconds: SettingProjection<u64>,
 }
 
+/// Every Evidence setting with its effective value, modified flag and default.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceProjection {
+    pub window_rows: SettingProjection<u32>,
+}
+
 /// Every application-wide setting together with the Settings Document Revision
 /// a later mutation must present. This carries no Connection or secret material.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -251,6 +291,7 @@ pub struct ApplicationSettingsView {
     pub appearance: AppearanceProjection,
     pub query_engine: QueryEngineProjection,
     pub open_budget: OpenBudgetProjection,
+    pub evidence: EvidenceProjection,
 }
 
 impl AppearanceSection {
@@ -511,6 +552,48 @@ impl OpenBudgetSection {
         if effective.process_retained_mib < effective.session_retained_mib {
             return Err(PreferenceValidationError::Incoherent {
                 field: "openBudget.processRetainedMib",
+            });
+        }
+        Ok(())
+    }
+}
+
+impl EvidenceSection {
+    pub const fn is_default(&self) -> bool {
+        self.window_rows.is_none()
+    }
+
+    pub fn effective(&self) -> EffectiveEvidence {
+        EffectiveEvidence {
+            window_rows: self.window_rows.unwrap_or(DEFAULT_EVIDENCE_WINDOW_ROWS),
+        }
+    }
+
+    pub fn project(&self) -> EvidenceProjection {
+        EvidenceProjection {
+            window_rows: SettingProjection::new(self.window_rows, DEFAULT_EVIDENCE_WINDOW_ROWS),
+        }
+    }
+
+    /// Applies one typed field assignment, unsetting a field whose value equals
+    /// its registered default so a stored key always means "modified".
+    pub fn set(&mut self, setting: EvidenceSetting) -> bool {
+        match setting {
+            EvidenceSetting::WindowRows(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_EVIDENCE_WINDOW_ROWS);
+                let changed = self.window_rows != stored;
+                self.window_rows = stored;
+                changed
+            }
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), PreferenceValidationError> {
+        if let Some(window_rows) = self.window_rows
+            && !(MIN_EVIDENCE_WINDOW_ROWS..=MAX_EVIDENCE_WINDOW_ROWS).contains(&window_rows)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "evidence.windowRows",
             });
         }
         Ok(())

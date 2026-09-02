@@ -52,8 +52,6 @@ export function OrcPhysicalEntriesView({
       columns={columns}
       rowKey={(entry) => entry.ordinal}
       emptyLabel={t("orc.storageEntriesEmpty")}
-      previousLabel={t("orc.previousStoragePage")}
-      nextLabel={t("orc.nextStoragePage")}
       onPageChange={onPageChange}
       height={height}
       formatRange={(window) => t("orc.storageEntriesSubtitle", {

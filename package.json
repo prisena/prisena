@@ -29,6 +29,8 @@
     "prototype:storage-semantic-glyphs": "vite --port 1424 --open '/storage-semantic-glyphs-prototype.html?variant=A'",
     "prototype:product-document-icons": "vite --port 1425 --open '/product-document-icons-prototype.html?variant=A'",
     "prototype:settings-page": "vite --open '/settings-page-prototype.html?variant=A'",
+    "prototype:unified-middle-page": "vite --open '/unified-middle-page-prototype.html?variant=A'",
+    "prototype:account-gradient": "vite --open '/account-gradient-prototype.html?variant=A'",
     "build": "tsc -b && vite build",
     "typecheck:prototypes": "tsc -p tsconfig.prototypes.json",
     "icon": "bun run scripts/generate-app-icon.ts",
@@ -58,6 +60,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
+    "@types/bun": "^1.4.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",

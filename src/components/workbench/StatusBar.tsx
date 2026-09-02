@@ -24,6 +24,9 @@ export function StatusBar({
   // The shared exhaustive map rather than a local ladder. The ladder ended in
   // `: "parquet"`, so a target kind it did not name was drawn as Parquet — the
   // same silent fallback ADR-0076 removes from WorkbenchIcon and the Outline.
+  // The map is the surface that already knows about Iceberg, Delta and Hudi, so
+  // reading it here is also what keeps this one from needing a fourth edit the
+  // next time the union grows.
   const formatIcon = overview ? targetKindIcon[overview.targetKind] : "parquet";
   return (
     <footer className="status-bar" aria-label={t("shell.statusBar")}>
@@ -44,6 +47,18 @@ export function StatusBar({
                 ? `${t("shell.snapshotLabel")} ${
                     overview.snapshotId ?? "—"
                   } · ${t("shell.schemaLabel")} ${overview.schemaId}`
+                : overview.targetKind === "icebergTable"
+                  ? `${t("shell.snapshotLabel")} ${overview.boundSnapshot.snapshotId} · ${
+                    t("shell.schemaLabel")
+                  } ${overview.boundSnapshot.schemaId}`
+                : overview.targetKind === "deltaTable"
+                  ? `${t("shell.versionLabel")} ${overview.boundVersion.version} · ${
+                    t("shell.readerLabel")
+                  } ${overview.protocol.minReaderVersion}`
+                : overview.targetKind === "hudiTable"
+                  ? `${t("shell.instantLabel")} ${overview.boundInstant.requestedTime} · ${
+                    overview.tableContract.tableType
+                  }`
                 : `${formats.bytes(overview.fileSize)} · ${
                     formats.sourceDateTime(overview.modifiedAt)
                   }`}

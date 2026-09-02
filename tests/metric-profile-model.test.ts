@@ -299,7 +299,7 @@ describe("Metric Profile model", () => {
     expect(cursorFrame.selectedIndex).toBe(-1);
     expect(cursorFrame.selectedObservationId).toBeNull();
     expect(cursorFrame.activeIndex).toBe(0);
-    expect(cursorFrame.activeObservationId).toBe(frame.navigation.first?.id);
+    expect(cursorFrame.activeObservationId).toBe(frame.navigation.first?.id ?? null);
     expect(cursorFrame.navigation.current).toMatchObject({ index: 0, nodeId: "reported-1" });
     expect(cursorFrame.navigation.next).toMatchObject({ index: 1, nodeId: "reported-2" });
   });

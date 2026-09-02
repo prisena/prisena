@@ -4,10 +4,52 @@ import {
   PaimonOverviewPanel,
   PaimonSnapshotPanel,
 } from "../src/components/paimon/PaimonStructureViews";
-import { OverviewPanel } from "../src/components/parquet/ParquetStructureViews";
+import { ParquetStructureView } from "../src/components/parquet/ParquetAccountPages";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockPaimonOverview } from "../src/mockData";
 import { browserPaimonCurrentRevisionRoot } from "../src/api/paimonBrowserFixtures";
+import type { ParquetInspectorData } from "../src/types";
+
+/**
+ * The Parquet Overview as its route renders it. These checks are about the
+ * claims band's shared contracts — the overlay control, the four-metric strip,
+ * the identity band every format opens on — so they have to land on the page
+ * that ships, not on a component the routes stopped calling.
+ */
+function ParquetOverview({
+  overview = mockOverview,
+  onOpenSchema,
+  onOpenRowGroups,
+}: {
+  overview?: ParquetInspectorData["overview"];
+  onOpenSchema?(): void;
+  onOpenRowGroups?(): void;
+}) {
+  return (
+    <ParquetStructureView
+      data={{
+        targetKind: "parquetFile",
+        overview,
+        rowGroups: [],
+        rowGroupOffset: 0,
+        rowGroupLimit: 100,
+        rowGroupTotal: 0,
+        columnPaths: {},
+        columnChunks: {},
+        pages: {},
+        pageDetail: null,
+        preview: null,
+        query: null,
+      }}
+      route={{ page: "overview" }}
+      actions={new Proxy({}, { get: () => () => undefined }) as never}
+      ownerKey="tab"
+      subjectKey="session"
+      onOpenSchema={onOpenSchema}
+      onOpenRowGroups={onOpenRowGroups}
+    />
+  );
+}
 
 describe("Paimon overview presentation", () => {
   test("keeps the Browser Mock overview count on the native active-identity axis", () => {
@@ -18,7 +60,7 @@ describe("Paimon overview presentation", () => {
     expect(mockPaimonOverview.dataFileCount).toBe(root.sections.activeFiles.total);
   });
 
-  test("renders Current state and Metadata lineage inside one Bound Revision parent", () => {
+  test("routes through typed destinations rather than a directory of raw buttons", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PaimonOverviewPanel
@@ -29,13 +71,14 @@ describe("Paimon overview presentation", () => {
       </I18nProvider>,
     );
 
-    const gatewayStart = markup.indexOf("paimon-current-revision-gateway");
-    const tableFactsStart = markup.indexOf(">Table shape</strong>");
-    expect(gatewayStart).toBeGreaterThanOrEqual(0);
-    expect(tableFactsStart).toBeGreaterThan(gatewayStart);
+    // The seven-tile grid of bare buttons is gone: each destination is now a
+    // typed reading inside one of the two landing cards, and every one of them
+    // drills through the shared control.
+    expect(markup).not.toContain("overview-destination-directory");
+    expect(markup).toContain('class="account-page paimon-overview-page"');
+    expect(markup).toContain('class="account-card__title">Current state<');
+    expect(markup).toContain('class="account-card__title">Metadata lineage<');
     expect(markup).toContain('aria-label="Open Bound Revision"');
-    expect(markup).toContain(">Current state</strong>");
-    expect(markup).toContain(">Metadata lineage</strong>");
     for (const child of [
       "Snapshot metadata",
       "Bound schema",
@@ -47,11 +90,17 @@ describe("Paimon overview presentation", () => {
     ]) {
       expect(markup).toContain(`aria-label="Open ${child}"`);
     }
+    expect(markup.match(/class="table-drill-link"/g)).toHaveLength(7);
 
-    // Summary readings live inside the parent and no longer pretend that the
-    // parent itself is a peer KPI beside its children.
-    expect(markup).not.toContain('class="kpi overview-metric is-snapshot');
-    expect(markup).not.toContain(">Bound Revision</span><strong");
+    // ADR-0073's landing clause: a card that only routes reports nothing, so
+    // it states its coverage and claims no provenance. Section provenance stays
+    // on the evidence page each destination opens.
+    const lineage = cardMarkup(markup, "Metadata lineage");
+    const currentState = cardMarkup(markup, "Current state");
+    expect(lineage).toContain("complete · 3");
+    expect(currentState).toContain("complete · 4");
+    expect(lineage).not.toContain("account-chip--provenance");
+    expect(currentState).not.toContain("account-chip--provenance");
   });
 
   test("keeps Layout's Partition and Bucket Coordinate populations distinct", () => {
@@ -78,13 +127,13 @@ describe("Paimon overview presentation", () => {
       </I18nProvider>,
     );
 
-    expect(markup).toContain(">Physical layout</strong>");
+    expect(markup).toContain(">Physical layout</th>");
     expect(markup).toContain("2 partition identities · 4 bucket coordinates");
     expect(markup).not.toContain(">Partitions &amp; buckets</th>");
     expect(markup).toContain('aria-label="Open Physical layout"');
   });
 
-  test("keeps Revision facts and navigation inside the primary metadata gateway", () => {
+  test("states the binding as facts rather than a metric strip nested in a card", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PaimonOverviewPanel
@@ -94,60 +143,105 @@ describe("Paimon overview presentation", () => {
         />
       </I18nProvider>,
     );
+    const binding = cardMarkup(markup, "Bound Revision");
 
-    expect(markup).toContain(">Bound Revision<");
-    expect(markup).toContain('aria-label="Open Bound Revision"');
-    expect(markup).toContain(">Active files<");
-    expect(markup).toContain(">2<");
-    expect(markup).toContain('aria-label="Open Snapshot metadata"');
-    expect(markup).toContain('aria-label="Open Bound schema"');
+    // The claims band is the page's, not a card's: exactly one strip, outside
+    // the grid.
+    expect(markup.match(/overview-metric-strip/g)).toHaveLength(1);
+    expect(markup.indexOf("account-page__claims"))
+      .toBeLessThan(markup.indexOf("account-page__grid"));
+
+    expect(binding).toContain('aria-label="Open Bound Revision"');
+    expect(binding).toContain(">Revision</th>");
+    expect(binding).toContain(">Branch</th>");
+    expect(binding).toContain(">Snapshot ID</th>");
+    expect(binding).toContain(">Declared size</th>");
+    // Query availability is decided for the whole table at open, so it is a
+    // fact about the binding rather than about any one query.
+    expect(binding).toContain(
+      '<span class="tag tag--positive"><span class="tag__label">Enabled</span>',
+    );
+    expect(binding).toContain("account-chip--provenance");
     expect(markup).not.toContain(">Sections</strong>");
-    expect(markup).toContain('aria-label="Open Manifest occurrences"');
-    expect(markup).toContain('aria-label="Open Data file membership"');
   });
 
-  test("uses the shared icon metric contract for every overview KPI", () => {
+  test("makes exactly four claims, and none of them a share it cannot declare", () => {
     const markup = renderOverview();
 
     expect(markup).toContain("overview-metric-strip");
     // The namespace class carries no styling of its own; the strip stays the
     // shared four-metric primitive rather than a Paimon-shaped grid.
-    expect(markup).toContain("paimon-overview-panel");
+    expect(markup).toContain("paimon-overview-page");
     expect(markup).not.toContain("paimon-overview-metric-strip");
     expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
     expect(markup).toContain("codicon-history");
     expect(markup).toContain("codicon-table");
     expect(markup).toContain("codicon-file-binary");
-    expect(markup).toContain("is-data-file");
-    expect(markup).toContain("is-file");
 
-    // The card header names the parent; its metric strip contains only readings
-    // owned by that Revision, never another peer Current Revision KPI.
-    expect(markup).toContain(">Bound Revision<");
+    // Records, snapshot, data files, manifests: the four readings a reader
+    // opens a table for. Layout and declared size are readings of the binding,
+    // not headlines, so they moved into the cards that own them.
     expect(markup).toContain(">Physical records<");
+    expect(markup).toContain(">Snapshot<");
     expect(markup).toContain(">Active files<");
-    expect(markup).toContain(">Physical layout<");
-    expect(markup).toContain(">Declared size<");
-    expect(markup).not.toContain('class="kpi overview-metric is-snapshot');
+    expect(markup).toContain(">Manifest occurrences<");
+    expect(markup).toContain('class="account-card__title">Bound Revision<');
   });
 
-  test("places exact table options beside the other overview facts", () => {
+  test("gives the exact table options an account of their own", () => {
     const markup = renderOverview();
-    const ledgerStart = markup.indexOf("structure-ledger");
-    const optionsStart = markup.indexOf(">Table options</strong>");
+    const options = cardMarkup(markup, "Table options");
 
-    expect(ledgerStart).toBeGreaterThanOrEqual(0);
-    expect(optionsStart).toBeGreaterThan(ledgerStart);
-    // The Overview directory is task-oriented; only Table shape and Options
-    // remain in the separate table-definition ledger.
-    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(2);
+    // Options are reproduced as the schema wrote them, which is a source
+    // reading rather than a decoded one.
+    expect(options).toContain("complete · 5");
+    expect(options).toContain('class="account-chip account-chip--provenance">source artifact<');
     expect(markup).not.toContain("panel__collapse-title\">Table options");
-    expect(markup).toContain(
-      '<th scope="row" class="structure-ledger__term">bucket</th><td class="structure-ledger__value"><code>4</code></td>',
+    expect(options).toContain('<span class="virtual-table__header-label">Option</span>');
+    expect(options).toContain('<span class="virtual-table__header-label">Value</span>');
+    expect(options).toContain('<span title="bucket">bucket</span>');
+    expect(options).toContain('<code title="parquet">parquet</code>');
+    expect(options).toContain('<code title="deduplicate">deduplicate</code>');
+
+    // The whole row is the declared kind's, not a per-call-site `wide`: an
+    // account with four peers cannot claim to BE the page.
+    expect(options).toContain('class="account-card is-file is-body-collection"');
+    expect(options).not.toContain("is-wide");
+    // The decoder hands over every option at once, so the window is the
+    // sequence and there is nowhere for a stepper to go.
+    expect(options).not.toContain("pager");
+  });
+
+  test("states the options last, because they are the page's deepest account", () => {
+    // The promotion has to be structural. While every card declared `facts`,
+    // this one was last only because it was written last, and a sixth card
+    // appended after it would have silently taken the rank.
+    const markup = renderOverview();
+    const anchor = markup.indexOf('aria-label="Table options"');
+
+    expect(anchor).toBeGreaterThan(-1);
+    expect(markup.lastIndexOf("<article")).toBe(
+      markup.lastIndexOf("<article", anchor),
     );
-    expect(markup).toContain(">file.format</th><td class=\"structure-ledger__value\"><code>parquet</code>");
-    expect(markup).toContain(">merge-engine</th><td class=\"structure-ledger__value\"><code>deduplicate</code>");
+  });
+
+  test("says a table that set no options has no such account, not an empty one", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel overview={{ ...mockPaimonOverview, options: [] }} />
+      </I18nProvider>,
+    );
+    const options = cardMarkup(markup, "Table options");
+
+    expect(options).toContain(
+      "not applicable · the bound schema declares no table options",
+    );
+    expect(options).toContain("is-declared");
+    expect(options).not.toContain("account-collection");
+    // Absence still collapses the card to a reason, whatever kind its body
+    // would have been: a one-line footnote at the page's foot.
+    expect(options).toContain("is-body-none");
   });
 
   test("makes every navigating reading open only the account it names", () => {
@@ -160,17 +254,88 @@ describe("Paimon overview presentation", () => {
         />
       </I18nProvider>,
     );
-    // Metrics are readings inside the parent. Navigation belongs to the parent
-    // header and the exact seven task tiles.
-    expect(markup).not.toContain("overview-metric is-actionable");
-    expect(markup.match(/class="overview-detail-card__open"/g)).toHaveLength(1);
-    expect(markup.match(/overview-destination-directory__group is-/g)).toHaveLength(2);
-    expect(markup.match(/aria-label="Open /g)).toHaveLength(8);
+    // A claim that names a route makes its own way in; Physical records names
+    // none, so it stays inert.
+    expect(markup.match(/kpi overview-metric is-[a-z-]+ is-actionable/g)).toHaveLength(3);
+    expect(markup).toContain('aria-label="Browse snapshot 4"');
     expect(markup).toContain('aria-label="Open Bound Revision"');
     expect(markup).toContain('aria-label="Open Snapshot metadata"');
     expect(markup).toContain('aria-label="Open Bound schema"');
     expect(markup).toContain('aria-label="Open Manifest occurrences"');
     expect(markup).toContain('aria-label="Open Data file membership"');
+  });
+
+  test("leaves every destination inert when the route offers nowhere to go", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
+        />
+      </I18nProvider>,
+    );
+
+    // A drill into nothing is worse than no drill, so a reading with no route
+    // behind it stays a plain reading rather than a dead control.
+    expect(markup).not.toContain("is-actionable");
+    expect(markup).not.toContain("table-drill-link");
+    expect(markup).not.toContain('aria-label="Open Bound Revision"');
+  });
+
+  test("distinguishes a root read that failed from one still in flight", () => {
+    const failed = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          rootError="The Bound Revision root could not be decoded."
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    const lineage = cardMarkup(failed, "Metadata lineage");
+
+    // A read that stopped must not tell the reader to keep waiting.
+    expect(lineage).toContain("is-warning");
+    expect(lineage).toContain("The Bound Revision root could not be decoded.");
+    expect(lineage).not.toContain("reading…");
+  });
+
+  test("states an unrequested root as a bound, not as a read in progress", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    const lineage = cardMarkup(markup, "Metadata lineage");
+
+    // Nothing in flight and nothing failed: the Route never asked. That is a
+    // declared state with a reason, and it is neither pending nor a failure.
+    expect(lineage).toContain("is-declared");
+    expect(lineage).toContain("has not been read on this route");
+    expect(lineage).not.toContain("reading…");
+    expect(lineage).not.toContain("is-warning");
+  });
+
+  test("states a directory that has not arrived as route hydration, not absence", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          rootPending
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    const lineage = cardMarkup(markup, "Metadata lineage");
+
+    expect(lineage).toContain("is-pending");
+    expect(lineage).toContain("reading…");
+    // Nothing is claimed about the destinations until they arrive: an empty
+    // table here would report a Revision with no accounts.
+    expect(lineage).not.toContain("account-facts");
   });
 
   test("marks only the numbers that are shares of a declared whole", () => {
@@ -182,7 +347,7 @@ describe("Paimon overview presentation", () => {
     expect(markup).not.toContain("structure-ledger__mark");
   });
 
-  test("keeps Snapshot focused on its detailed ledger without duplicate metrics", () => {
+  test("gives Snapshot a subject bar and four accounts, with no Panel left", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PaimonSnapshotPanel overview={mockPaimonOverview} />
@@ -192,19 +357,36 @@ describe("Paimon overview presentation", () => {
     expect(markup).not.toContain("overview-metric-strip");
     expect(markup.match(/>Snapshot ID</g)).toHaveLength(1);
     expect(markup.match(/>Commit kind</g)).toHaveLength(1);
-    // A detail page frames its evidence with the ledger itself, so the only
-    // Panel left is the raw-text tool below it.
-    expect(markup).toContain('class="native-detail-page paimon-snapshot-page"');
+    expect(markup).not.toContain("<section class=\"panel");
+    // A child page never restates the file: the Structural Breadcrumb carries
+    // the ancestry, so the band names the snapshot itself.
+    expect(markup).toContain('class="account-page paimon-snapshot-page"');
+    expect(markup).toContain('class="eyebrow">Snapshot</span><h1>Snapshot 4</h1>');
+    expect(markup).toContain('title="Branch main"');
     expect(markup).toContain("What snapshot 4 declares");
-    expect(markup.match(/<section class="panel/g)).toHaveLength(1);
+    expect(markup.match(/class="account-card /g)).toHaveLength(4);
     expect(markup).toContain("readonly-json-viewer");
+  });
+
+  test("says a table with no snapshot has none, rather than failing to read one", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonSnapshotPanel
+          overview={{ ...mockPaimonOverview, snapshotId: undefined }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("not applicable · This table has no snapshot yet");
+    expect(markup).toContain("is-declared");
+    expect(markup).not.toContain("readonly-json-viewer");
+    expect(markup).not.toContain("unavailable ·");
   });
 
   test("makes a structural count its own way in, and leaves a plain reading alone", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel
-          overview={mockOverview}
+        <ParquetOverview
           onOpenSchema={() => undefined}
           onOpenRowGroups={() => undefined}
         />
@@ -229,12 +411,14 @@ describe("Paimon overview presentation", () => {
   test("leaves every metric inert when the route offers nowhere to go", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={mockOverview} />
+        <ParquetOverview />
       </I18nProvider>,
     );
 
+    // Cards still carry their own controls; what must be absent is the metric
+    // overlay, because a claim that names no destination offers no way in.
     expect(markup).not.toContain("is-actionable");
-    expect(markup).not.toContain("<button");
+    expect(markup).not.toContain("overview-metric__open");
     expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
   });
 
@@ -242,7 +426,7 @@ describe("Paimon overview presentation", () => {
     const paimon = renderOverview();
     const parquet = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={mockOverview} />
+        <ParquetOverview />
       </I18nProvider>,
     );
 
@@ -302,30 +486,28 @@ describe("Paimon overview presentation", () => {
       </I18nProvider>,
     );
 
-    // A warning carries its glyph, not only a tone: the band is the shared
-    // overview notice, and the per-path evidence sits open beneath it.
-    expect(markup).toContain('class="notice-row"');
-    expect(markup).toContain('<svg viewBox="0 0 16 16" aria-hidden="true">');
-    expect(markup).toContain("Paths outside this table were refused");
-    // Standalone: it sits in the overview grid with nothing above to seam
-    // against, so it closes into a card rather than drawing a lone top edge.
-    // Open on arrival: the band above says only that something was refused, so
-    // a reader who never clicks never learns which artifact — which is the one
-    // fact that makes the warning actionable.
-    expect(markup).toContain(
-      '<details class="evidence-warnings is-standalone" open="">',
-    );
-    expect(markup).toContain("<summary>Refused paths (1)</summary>");
+    // A refusal is a property of the walk that produced every reading on the
+    // page, so it closes the page as the Open Attempt's boundary account rather
+    // than sitting between the cards as a notice of its own.
+    expect(markup).not.toContain('class="notice-row"');
+    expect(markup).toContain('class="account-boundary__scope">this Session&#x27;s Open Attempt<');
+    expect(markup).toContain("<dt>Validated entries</dt><dd>3</dd>");
+    expect(markup).toContain("<dt>Validated bytes</dt><dd>4.00 KiB</dd>");
+    expect(markup).toContain("Query is disabled for the whole table");
     // The path stays exactly as the table wrote it; paraphrasing it would hide
     // the evidence the reader came for.
-    expect(markup).toContain("<code>../outside/manifest-9.avro</code>");
-    expect(markup).toContain("refused by table root while reading manifest-list");
+    expect(markup).toContain(
+      "../outside/manifest-9.avro refused by table root while reading manifest-list",
+    );
+    // The header must not claim the metadata is ready when the walk refused an
+    // artifact.
+    expect(markup).toContain("Metadata incomplete");
   });
 
   test("shares the metric module with the Parquet overview", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={mockOverview} />
+        <ParquetOverview />
       </I18nProvider>,
     );
 
@@ -335,10 +517,18 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain('class="compression-ratio-indicator compression-ratio-indicator--elevated"');
     expect(markup).toContain('data-ratio-band="elevated"');
     expect(markup).toContain('class="compression-ratio-indicator__mark"');
-    expect(markup.match(/<span class="visually-hidden">Compression ratio 3\.21×<\/span>/g)).toHaveLength(1);
-    expect(markup.match(/Compression ratio 3\.21×/g)).toHaveLength(2);
-    expect(markup).toContain('<small><span class="visually-hidden">Compression ratio 3.21×</span>');
-    expect(markup).toContain('<span aria-hidden="true" title="Compression ratio 3.21×"><span class="overview-metric__compression-detail"><span>Compression ratio</span><span class="compression-ratio-indicator');
+    // The denominator is announced in words once and drawn once. Its wording
+    // now names the whole the reading is a part of, which is the claim band's
+    // own contract: "of 29.3 GiB uncompressed · 3.21×", not a bare ratio.
+    expect(markup).toContain(
+      '<span class="visually-hidden">of 29.3 GiB uncompressed · 3.21×</span>',
+    );
+    expect(markup.match(/of 29\.3 GiB uncompressed · 3\.21×/g)).toHaveLength(2);
+    expect(markup).toContain('<small><span class="visually-hidden">of 29.3 GiB uncompressed');
+    // The drawn form is hidden from the reading and titled with the words, so
+    // the band is a picture beside the sentence rather than a second sentence.
+    expect(markup).toContain('<span class="overview-metric__compression-detail"><span>Compression ratio</span><span class="compression-ratio-indicator');
+    expect(markup).toContain('title="of 29.3 GiB uncompressed · 3.21×"');
     expect(markup).not.toContain('aria-label="Compression ratio 3.21×"');
     expect(markup).toContain('title="3.21×"');
     expect(markup).not.toContain('3.21× compressed');
@@ -347,7 +537,7 @@ describe("Paimon overview presentation", () => {
   test("keeps a cleartext remote Session visibly bound to its safe Connection evidence", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={{
+        <ParquetOverview overview={{
           ...mockOverview,
           sourceAccess: {
             kind: "remote",
@@ -417,8 +607,12 @@ describe("Paimon overview presentation", () => {
     // which is what proves no magnitude mark was drawn for an invented whole.
     expect(markup).not.toContain("7 / 8");
     expect(markup).not.toContain("4.00 KiB / 2.00 KiB");
-    expect(markup).toContain('data-remote-http-warning="true"');
-    expect(markup).toContain("Cleartext HTTP is active");
+    // Cleartext stays visibly marked, as the Transport Security Policy
+    // requires — but as a tag on the identity band and a caveat in the read's
+    // own boundary account, not as a loose banner floating above the evidence.
+    expect(markup).toContain("Boundary account");
+    expect(markup).toContain("caveat(s) on this reading");
+    expect(markup).not.toContain("notice-row");
     expect(markup).not.toContain("object-revision-opaque");
     expect(markup).not.toContain("127.0.0.1");
   });
@@ -430,7 +624,17 @@ function renderOverview() {
       <PaimonOverviewPanel
         overview={mockPaimonOverview}
         currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
+        onOpenRevisionDestination={() => undefined}
       />
     </I18nProvider>,
   );
+}
+
+/** One account card's own markup, so a card can be asserted in isolation. */
+function cardMarkup(markup: string, title: string) {
+  const anchor = markup.indexOf(`aria-label="${title}"`);
+  expect(anchor).toBeGreaterThanOrEqual(0);
+  const start = markup.lastIndexOf("<article", anchor);
+  const end = markup.indexOf("</article>", anchor);
+  return markup.slice(start, end);
 }

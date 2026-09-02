@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cx } from "../../shared/classNames";
+import { WorkbenchIcon } from "./WorkbenchIcon";
 
 export function DrillLink({
   children,
@@ -15,7 +16,7 @@ export function DrillLink({
       className={cx("table-drill-link", className)}
     >
       {children}
-      <i aria-hidden="true">›</i>
+      <WorkbenchIcon name="chevron" />
     </button>
   );
 }

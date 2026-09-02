@@ -20,6 +20,7 @@ import {
   addressedFileReference,
   addressedParquetPage,
   addressedParquetSubjectKey,
+  icebergRoutePage,
   inspectionRouteKey,
   paimonRoutePage,
 } from "./inspectionRoute";
@@ -298,6 +299,145 @@ export function projectSessionState(
       pageDetail: null,
       query,
     };
+  } else if (session.overview.targetKind === "icebergTable") {
+    const icebergPage = tab.route.root === "file"
+      && tab.route.file.kind === "icebergTable"
+      ? tab.route.file.page
+      : null;
+    const fileReference = addressedFileReference(tab.route);
+    const physical = icebergPage?.page === "file-identity" ? icebergPage.physical : null;
+    const rawReference = session.icebergRevision.activeRawValueRef;
+    data = {
+      targetKind: "icebergTable",
+      overview: session.overview,
+      revisionRoot: session.icebergRevision.root,
+      revisionRootPending: session.icebergRevision.rootPending !== null,
+      revisionRootError: session.icebergRevision.rootError,
+      currentPage: session.icebergRevision.routePage.committed,
+      currentPagePending: session.icebergRevision.routePage.pending,
+      currentPageError: session.icebergRevision.routePage.error,
+      outlinePages: session.icebergRevision.outlinePages,
+      retainedValue: rawReference
+        ? session.icebergRevision.rawValueWindows[rawReference] ?? null
+        : null,
+      retainedValuePending: rawReference !== null
+        && session.icebergRevision.rawValuePending?.valueRef === rawReference,
+      retainedValueError: session.icebergRevision.rawValueError,
+      nested: fileReference && !physical
+        ? session.metadata.parquetSubjectKey === addressedParquetSubjectKey(tab.route)
+          ? {
+              rowGroups: session.metadata.rowGroups,
+              rowGroupOffset: session.metadata.rowGroupOffset,
+              rowGroupLimit: session.metadata.rowGroupLimit,
+              rowGroupTotal: session.metadata.rowGroupTotal,
+              columnPaths: session.metadata.columnPaths,
+              columnChunks: session.metadata.columnChunks,
+              pages: session.metadata.pages,
+            }
+          : EMPTY_PARQUET_LEVELS
+        : null,
+      nestedOrc: fileReference
+        && (physical?.kind === "orcFile" || physical === null)
+        && session.metadata.formatSubjectKey === `file:${fileReference}`
+        ? {
+            fileEvidence: session.metadata.orcFileEvidence,
+            schema: session.metadata.orcSchema,
+            stripes: session.metadata.orcStripes,
+            columns: session.metadata.orcColumns,
+            streams: session.metadata.orcStreams,
+            streamDetails: session.metadata.orcStreamDetails,
+            streamDetail: session.metadata.orcStreamDetail,
+            preview,
+            pageDetail: null,
+          }
+        : null,
+      nestedAvro: fileReference
+        && (physical?.kind === "avroFile" || physical === null)
+        && session.metadata.formatSubjectKey === `file:${fileReference}`
+        ? {
+            fileEvidence: session.metadata.avroFileEvidence,
+            header: session.metadata.avroHeader,
+            schema: session.metadata.avroSchema,
+            blocks: session.metadata.avroBlocks,
+            blockDetails: session.metadata.avroBlockDetails,
+            blockDetail: session.metadata.avroBlockDetail,
+            preview,
+            pageDetail: null,
+          }
+        : null,
+      preview,
+      pageDetail,
+      query,
+    };
+  } else if (session.overview.targetKind === "deltaTable") {
+    const fileReference = addressedFileReference(tab.route);
+    const rawArtifactRef = tab.route.root === "file"
+      && tab.route.file.kind === "deltaTable"
+      && tab.route.file.page.page === "retained-raw"
+      ? tab.route.file.page.artifactRef
+      : null;
+    data = {
+      targetKind: "deltaTable",
+      overview: session.overview,
+      revisionRoot: session.deltaRevision.root,
+      revisionRootPending: session.deltaRevision.rootPending !== null,
+      revisionRootError: session.deltaRevision.rootError,
+      currentPage: session.deltaRevision.routePage.committed,
+      currentPageRequest: session.deltaRevision.routePage.committedRequest,
+      currentPagePending: session.deltaRevision.routePage.pending,
+      currentPageError: session.deltaRevision.routePage.error,
+      outlinePages: session.deltaRevision.outlinePages,
+      retainedRaw: rawArtifactRef !== null
+        && session.deltaRevision.retainedRaw?.artifactReference === rawArtifactRef
+        ? session.deltaRevision.retainedRaw
+        : null,
+      retainedRawPending: rawArtifactRef !== null
+        && session.deltaRevision.retainedRawPending?.request.artifactRef === rawArtifactRef,
+      retainedRawError: rawArtifactRef !== null
+        && session.deltaRevision.retainedRawError?.request.artifactRef === rawArtifactRef
+        ? session.deltaRevision.retainedRawError.message
+        : null,
+      nested: fileReference && session.metadata.parquetSubjectKey === addressedParquetSubjectKey(tab.route)
+        ? { rowGroups: session.metadata.rowGroups, rowGroupOffset: session.metadata.rowGroupOffset, rowGroupLimit: session.metadata.rowGroupLimit, rowGroupTotal: session.metadata.rowGroupTotal, columnPaths: session.metadata.columnPaths, columnChunks: session.metadata.columnChunks, pages: session.metadata.pages }
+        : fileReference ? EMPTY_PARQUET_LEVELS : null,
+      preview,
+      pageDetail,
+      query,
+    };
+  } else if (session.overview.targetKind === "hudiTable") {
+    const fileReference = addressedFileReference(tab.route);
+    const rawValueRef = tab.route.root === "file"
+      && tab.route.file.kind === "hudiTable"
+      && tab.route.file.page.page === "raw-value"
+      ? tab.route.file.page.valueRef
+      : null;
+    data = {
+      targetKind: "hudiTable",
+      overview: session.overview,
+      revisionRoot: session.hudiRevision.root,
+      revisionRootPending: session.hudiRevision.rootPending !== null,
+      revisionRootError: session.hudiRevision.rootError,
+      currentPage: session.hudiRevision.routePage.committed,
+      currentPageRequest: session.hudiRevision.routePage.committedRequest,
+      currentPagePending: session.hudiRevision.routePage.pending,
+      currentPageError: session.hudiRevision.routePage.error,
+      outlinePages: session.hudiRevision.outlinePages,
+      retainedRaw: rawValueRef !== null && session.hudiRevision.raw?.valueRef === rawValueRef
+        ? session.hudiRevision.raw
+        : null,
+      retainedRawPending: rawValueRef !== null
+        && session.hudiRevision.rawPending?.request.valueRef === rawValueRef,
+      retainedRawError: rawValueRef !== null
+        && session.hudiRevision.rawError?.request.valueRef === rawValueRef
+        ? session.hudiRevision.rawError.message
+        : null,
+      nested: fileReference && session.metadata.parquetSubjectKey === addressedParquetSubjectKey(tab.route)
+        ? { rowGroups: session.metadata.rowGroups, rowGroupOffset: session.metadata.rowGroupOffset, rowGroupLimit: session.metadata.rowGroupLimit, rowGroupTotal: session.metadata.rowGroupTotal, columnPaths: session.metadata.columnPaths, columnChunks: session.metadata.columnChunks, pages: session.metadata.pages }
+        : fileReference ? EMPTY_PARQUET_LEVELS : null,
+      preview,
+      pageDetail,
+      query,
+    };
   } else {
     data = {
         targetKind: "paimonTable",
@@ -373,11 +513,13 @@ export function projectSessionState(
         nestedOrc: tab.route.root === "file"
           && tab.route.file.kind === "paimonTable"
           && tab.route.file.page.page === "data-file"
-          && tab.route.file.page.physical?.kind === "orcFile"
+          && (tab.route.file.page.physical?.kind === "orcFile"
+            || !tab.route.file.page.physical)
           && addressedFileReference(tab.route)
           && session.metadata.formatSubjectKey
             === `file:${addressedFileReference(tab.route)}`
           ? {
+              fileEvidence: session.metadata.orcFileEvidence,
               schema: session.metadata.orcSchema,
               stripes: session.metadata.orcStripes,
               columns: session.metadata.orcColumns,
@@ -391,11 +533,13 @@ export function projectSessionState(
         nestedAvro: tab.route.root === "file"
           && tab.route.file.kind === "paimonTable"
           && tab.route.file.page.page === "data-file"
-          && tab.route.file.page.physical?.kind === "avroFile"
+          && (tab.route.file.page.physical?.kind === "avroFile"
+            || !tab.route.file.page.physical)
           && addressedFileReference(tab.route)
           && session.metadata.formatSubjectKey
             === `file:${addressedFileReference(tab.route)}`
           ? {
+              fileEvidence: session.metadata.avroFileEvidence,
               header: session.metadata.avroHeader,
               schema: session.metadata.avroSchema,
               blocks: session.metadata.avroBlocks,
@@ -718,6 +862,25 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
     if (paimonPage.page === "manifests" || paimonPage.page === "manifest") {
       return "manifests";
     }
+  }
+  const icebergPage = icebergRoutePage(route.file);
+  if (icebergPage) {
+    if (icebergPage.page === "schema") return "schema";
+    if (icebergPage.page === "bound-snapshot") return "snapshot";
+    if (
+      icebergPage.page === "manifest-occurrences"
+      || icebergPage.page === "manifest-artifacts"
+      || icebergPage.page === "manifest-occurrence"
+      || icebergPage.page === "manifest"
+      || icebergPage.page === "manifest-entry"
+    ) return "manifests";
+    if (icebergPage.page === "file-identity" && icebergPage.within) {
+      const nested = addressedParquetPage(route);
+      if (nested?.page === "schema" || nested?.page === "schema-field") return "schema";
+      if (nested?.page === "row-groups" || nested?.page === "row-group") return "row-groups";
+      if (nested) return "columns";
+    }
+    return "overview";
   }
   const filePage = addressedParquetPage(route);
   if (!filePage) return "overview";

@@ -69,6 +69,7 @@ export const SETTINGS_DOMAINS: ReadonlyArray<DomainDescriptor> = [
   { id: "appearance", label: "settings.domain.appearance", guarded: false },
   { id: "queryEngine", label: "settings.domain.queryEngine", guarded: false },
   { id: "openBudget", label: "settings.domain.openBudget", guarded: true },
+  { id: "evidence", label: "settings.domain.evidence", guarded: false },
 ];
 
 // `read` is projected through a permissive cast because each descriptor reads a
@@ -273,6 +274,26 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
     read: (view) => project(view.openBudget.openDeadlineSeconds),
     mutate: (value) => ({
       kind: "setOpenDeadlineSeconds",
+      value: value === null ? null : Number(value),
+    }),
+  },
+  {
+    id: "evidence.windowRows",
+    domain: "evidence",
+    label: "settings.evidence.windowRows",
+    description: "settings.evidence.windowRowsDescription",
+    // A window length is read when the next window is requested, not applied to
+    // the windows a Session already retains.
+    timing: "nextOpen",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.windowRows.min,
+      max: SETTING_RANGES.windowRows.max,
+      unit: "settings.unit.rows",
+    },
+    read: (view) => project(view.evidence.windowRows),
+    mutate: (value) => ({
+      kind: "setEvidenceWindowRows",
       value: value === null ? null : Number(value),
     }),
   },

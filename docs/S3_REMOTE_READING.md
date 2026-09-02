@@ -1,14 +1,16 @@
 # Connection-based S3-compatible remote reading
 
 - **Status:** Implemented prototype paths for guarded remote Parquet, ORC,
-  Avro, CSV, and Paimon; the latest real-Silo rerun stopped at bounded public
-  attestation timeouts before container creation. Broader provider/adversarial,
-  real-Silo, native, signing, and final delivered-artifact acceptance remain
-  open.
-- **Date:** 2026-08-24
+  Avro, CSV, Paimon, Iceberg, Delta, and Hudi, including core composition and
+  deterministic authority/lifecycle matrices. On 2026-08-30 the exact pinned
+  arm64 Silo lane passed signed discovery; Parquet, Paimon, Iceberg, Delta, and
+  Hudi Open/Query/Open Latest; endpoint stop; and post-restart recovery, with
+  no labelled container or volume left behind. Broader provider/adversarial,
+  native, signing, and final delivered-artifact acceptance remain open.
+- **Date:** 2026-08-30
 - **Scope:** named Connections, application-wide Mounted Root Specifications,
   zero-or-one local or remote path per native Window, direct native read-only
-  S3 access, parity with the currently implemented file/Paimon Session
+  S3 access, parity with every currently implemented file/table Session
   behavior, deterministic and Silo integration gates, and final-package
   exclusion.
 - **Non-claim:** the implementation is not a release-supported remote
@@ -57,8 +59,47 @@ read-only DataFusion table `data`. Remote Paimon table inspection retains the
 validated object closure plus Parquet/ORC/Avro child arenas and uses the same
 Session seam for nested Preview, Query, and independent-target Open. The
 deterministic injected-Operator matrix covers append-only, PK merge, deletion
-vectors, schema evolution, and format children; broader provider/native and
-fresh real-Silo behavior remain cutover gates.
+vectors, schema evolution, and format children; the compatible append-only
+Silo case passes while broader provider/native behavior remains a cutover gate. Deterministic contained Hudi
+recognizes `.hoodie/hoodie.properties` through opaque Workspace identities,
+freezes positive Revisions and required negative absences, binds one completed
+Instant, captures active Parquet bases once, and rebuilds exact COW/admitted-MOR
+providers only after fresh-generation reacquisition. Its official-fixture
+matrix covers update/delete/rollback/log-only/compacted semantics plus
+late/missing/change/revocation/cancellation/endpoint-stop cases. The real Hudi
+v6 COW Silo lane passes; native acceptance has not passed.
+
+`prisena-iceberg` owns a narrow remote leaf seam, and core now composes it only
+from a committed Mounted Root's exact `AccessLease`. One explicit metadata JSON
+entry becomes an opaque staged Open; the format decoder discovers the exact
+Manifest/data/delete closure once, native authority freezes positive Revisions
+and required negative absences, and prepublication sealing revalidates without
+reparsing. The deterministic core matrix covers opaque Workspace activation,
+v1/v2, equality and position deletes, Parquet Preview/independent Target,
+ORC/Avro physical children with Query gating, fresh-generation Query and Open
+Latest, wrong binding, cancellation/drain, revocation, endpoint stop, and
+change/missing/negative-late failures. The real all-Parquet Iceberg v2 Silo
+lane passes; native WKWebView, signing/notarization, and shipping-artifact
+gates remain open.
+
+`prisena-delta` likewise owns a narrow caller-supplied ObjectStore seam. Core
+recognizes only an opaque ordinary table directory with bounded `_delta_log`
+evidence, runs a distinct backward-compatible `deltaOpen` budget, and adapts
+one exact Mounted Root/AccessLease into the leaf's credential-free virtual
+table root. Open freezes log/checkpoint/nested-sidecar/data/CDF/DV positive
+Revisions plus required next-log and reader-probe absences without reading
+complete Data/CDF payloads. The immutable Session retains the exact Bound
+Version and Parquet children; Query and Open Latest reacquire a fresh
+Generation for the same Connection Revision/Mount binding and rebuild the
+exact `DeltaScanNext` provider with pre/per-read/post revision checks.
+
+The deterministic injected-HTTP matrix covers current and historical Versions,
+real DV and name-mapping queries, checkpoint/nested-sidecar/CDF admission,
+opaque Workspace focus-versus-new-Revision behavior, Preview and independent
+Target, wrong binding, mutation denial, changed/missing data or DV, late next
+log, endpoint stop, revocation, and cancellation/drain. The real Delta V1 plus
+DV Silo lane passes; native WKWebView, signing/notarization, and
+shipping-artifact gates remain open.
 
 It adds no write, catalog, generic cloud SDK, arbitrary object URL, full-object
 staging fallback, persistent data cache, saved Session, cross-device settings
@@ -84,7 +125,7 @@ prisena-core
        WindowDirectory -------- WindowWorkbench / Session composition
                                       |              |
                                       v              v
-                       prisena-parquet/orc/avro/csv     prisena-paimon
+                       prisena-parquet/orc/avro/csv     table-format leaves
                                       \              /
                                        v            v
                                        prisena-query
@@ -99,6 +140,9 @@ prisena-core
 | `prisena-core::WindowWorkbench` | the existing `Workbench` Session interface, scoped to one Window | Own zero/one runtime Root, Root generation/opaque discovery references, Sessions, Open Attempts, and final close for that Window. It composes local or remote adapters without widening format evidence. The process query gate and application registry remain shared. |
 | `prisena-parquet` | immutable asynchronous Parquet random-read subject | Own footer/arena capture, Page inventory, Preview, Page Detail, Stored payload, and guarded `ParquetFileReaderFactory`. Real adapters are the authorized local file and core-owned `BoundS3Object`; it knows no Connection, endpoint, credential, or S3 key. |
 | `prisena-paimon` | relative read-only table storage plus format-native staged/finalized capture | Own selected Snapshot/Schema, canonical-name/partition reconstruction, complete Validated Object Closure, terminal outcomes, File References, and query admission. Real adapters are local storage and the core-owned contained scope. It receives no raw client/bucket/endpoint/credential and exposes no output/delete/rename/commit capability. |
+| `prisena-iceberg` | explicit metadata object/bytes, opaque remote selection, and caller-owned revision-aware read seam | Owns the Iceberg Bound Snapshot, exact positive/negative closure validation, immutable account, frozen static provider, provider-inventory cross-check, and pre/post-Query source audit. Core must supply the guarded store and operation lifecycle; the leaf receives no Access Lease, credential, bucket, catalog, list, or mutation authority. |
+| `prisena-delta` | explicit virtual table URL/root plus caller-owned revision-aware ObjectStore | Owns current selection, exact Bound Version replay, bounded log/checkpoint/sidecar/DV evidence, data/CDF ObjectMeta inventory, native `DeltaScanNext`, and pre/post-Query audit. Core alone owns AccessLease, S3 transport, listing, credentials, and closure lifecycle. |
+| `prisena-hudi` | caller-owned revision-aware ObjectStore plus exact completed-Instant arena | Owns Hudi Timeline/File-Slice/log evidence and exact provider construction. Core adapts only a lease-bound frozen closure into this seam; the module receives no credential, bucket, endpoint, raw object key, catalog, or mutation authority. |
 | `prisena-query` | execute an already-registered DataFrame/SessionContext | Remains storage-agnostic and owns planning, full drain, immutable Run evidence, Results/Arrow bounds, and Plan Artifacts. It gains no S3, Connection, credential, retry, or cache dependency. |
 | `src-tauri` | safe commands, native Window composition, native file/folder picker, AppKit Sheet, concrete Security.framework adapter | Resolves the application-config path and owner Window context, injects the concrete native dependency bundle, and forwards safe DTOs/intents. `ConnectionAuthority` owns when those dependencies run and how settings/Keychain effects compensate. The shell owns no transition ordering, provider fallback, object identity, containment, inspection, or query rule. |
 | frontend | normalized safe registry/window/session projections and typed actions | Owns Activity selection, inline routes/drafts/notices, loading/error state, focus, and rendering. It receives no secret, provider, signed request, object key continuation, native handle, or byte range. |
@@ -622,8 +666,8 @@ with five retained result rows. After the exact Silo endpoint stopped, retained
 Overview/Schema/Row-Group structure and the prior immutable Run remained
 readable, while new Query, Open Latest, and Path Check operations failed
 explicitly without a white screen, successful Run, or evidence rewrite. This
-closes the focused endpoint-stop behavior. The pinned automated Silo lane still
-owns restart recovery; the final visual run did not recreate the already-cleaned
+closes the focused endpoint-stop behavior. The pinned automated Silo lane now
+passes restart recovery; the final visual run did not recreate the already-cleaned
 test Connection solely to repeat that automated case.
 
 The explicit real-Keychain gate currently reproduces `SecItemAdd` →
@@ -736,11 +780,29 @@ progress/cancellation acceptance. The focused current-bundle
 Activity smoke above does not replace that full native interaction check, and
 none of these gates are inferred from the passing Parquet or Silo lanes.
 
+The Iceberg leaf seam independently freezes and remeasures its caller-supplied
+positive Object Revisions and negative absence observations, reads only
+metadata and Manifest artifacts during Open, rejects post-Open unknown objects
+and every mutation, and validates its exact static provider before and after
+Query. The additive `operations.icebergOpen` policy field and
+`icebergOpen` summary vocabulary reserve a distinct aggregate budget axis while
+remaining backward-compatible with existing V2 policy JSON. Core remote
+authority, cancellation/drain, Session/Open-Latest/member/Query lifecycle, and
+fresh-Generation composition now pass their deterministic contract.
+
+Delta uses the same closed authority shape without sharing Iceberg's format
+types. The additive `operations.deltaOpen` policy field and `deltaOpen` summary
+literal are backward-compatible with Remote Read V2 JSON. Core owns bounded
+log listing and positive/negative closure accounting; the leaf owns exact
+Version semantics and never receives a catalog or default credential chain.
+
 The remote slice is still not release-accepted. Remote Paimon's guarded
-append-only slice and deterministic format matrix are implemented, while broader provider coverage,
-#135–#138 adversarial matrix, signed native Keychain/Sheet/multi-Window/
-WKWebView acceptance, provider-specific AWS smoke, and signed/notarized final
-artifact gate remain open. The current local `.app` passes the artifact
+append-only slice and deterministic format matrix are implemented; Iceberg,
+Delta, and Hudi deterministic plus compatible Silo paths pass. Broader provider
+coverage, #135–#138 adversarial matrix, signed native
+Keychain/Sheet/multi-Window/WKWebView acceptance, provider-specific AWS smoke,
+and signed/notarized final artifact gate remain open. The current local `.app`
+passes the artifact
 allowlist, dependency, executable, dynamic-library, and test-marker scans, then
 correctly fails at distribution-signature verification. The supported product
 claim therefore remains local-only.
@@ -776,6 +838,8 @@ macOS application identity is required.
 | Object changed/missing/version unavailable | Apply #135/#138's scope-specific monotonic Live Read unavailability, retain structure/prior committed evidence, and offer Open Latest or reopen-current-Root rather than silently refreshing. |
 | Range/condition ignored or full body returned | Fail `rangeUnsupported`/guard error before body admission when headers prove the violation; charge every byte in each already-delivered body chunk while retaining at most the bounded diagnostic prefix. Never stage a full data object as fallback. |
 | Paimon incomplete/rejected/conflicting closure | Retain permitted terminal structure evidence, mint no invalid File Reference, and disable whole-table query. Never return partial rows. |
+| Iceberg closure or core composition gate fails | Do not admit a remote Iceberg Session. Keep local Iceberg and the already admitted remote formats available; never bypass the guarded transport, widen the leaf store, or infer core/Silo/native acceptance from fake-store tests. |
+| Delta closure or exact-provider gate fails | Publish no remote Delta Session or successful Run. Retain an already-open Session's structure, latch unsafe Live Reads, and require Open Latest through a fresh exact binding; never fall back to ListingTable or scan unadmitted Parquet paths. |
 | Silo unavailable | Required integration lane fails; application/runtime never starts an alternative service. |
 | Remote Paimon dependency/gate fails | Disable remote Paimon admission while retaining remote Parquet and local Paimon. Do not use `storage-s3`, widen credentials, or weaken containment. |
 
@@ -796,6 +860,8 @@ crates/prisena-core/tests/remote_workbench_contract.rs
 crates/prisena-core/tests/silo_remote_workbench.rs       # ignored/explicit lane
 crates/prisena-parquet/tests/random_read_contract.rs
 crates/prisena-paimon/tests/readonly_storage_contract.rs
+crates/prisena-iceberg/src/remote.rs                 # leaf seam/unit matrix
+crates/prisena-delta/src/remote.rs                   # caller-owned store seam
 src-tauri/tests/connection_ipc_contract.rs
 tests/connections-activity.test.tsx
 tests/multi-window-workspace.test.tsx

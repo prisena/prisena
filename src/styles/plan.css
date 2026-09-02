@@ -134,6 +134,9 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .plan-map-node.is-selected-path .plan-map-node__rail i { box-shadow: 0 0 0 2px var(--accent-soft); }
 .plan-map-node__disclosure { min-width: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; color: var(--text-faint); font: 12px var(--font-mono); }
 .plan-map-node__disclosure.is-branch { color: var(--text-secondary); cursor: pointer; }
+/* The row is a fixed-height virtualised track, so the mark is sized to sit in
+ * it rather than to the icon grid the chrome uses. */
+.plan-map-node__disclosure > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
 .plan-map-node__disclosure small { padding: 1px 3px; color: var(--text-muted); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: 11px; }
 .plan-map-node__hidden-match-leading { position: absolute; bottom: 2px; left: 17px; display: none; align-items: center; gap: 2px; padding: 1px 3px; color: var(--plan-search-match); background: var(--plan-search-match-soft); border: 1px solid color-mix(in srgb, var(--plan-search-match) 44%, var(--border-subtle)); border-radius: var(--radius-control); font:  11px var(--font-mono); white-space: nowrap; }
 .plan-map-node__hidden-match-leading svg { width: 7px; height: 7px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.5; }
@@ -276,7 +279,10 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .plan-profile-metric-search input { min-width: 70px; height: 27px; flex: 1; padding: 0 6px; color: var(--text-primary); background: transparent; border: 0; outline: 0; font-size: 11px; }
 .plan-profile-metric-search input::placeholder { color: var(--text-faint); }
 .plan-profile-metric-search > span { min-width: 42px; padding: 0 5px; color: var(--text-faint); font:  11px var(--font-mono); text-align: right; white-space: nowrap; }
-.plan-profile-metric-search button { width: 27px; height: 27px; flex: 0 0 auto; padding: 0; color: var(--text-muted); background: transparent; border-left: 1px solid var(--border-subtle); font-size: var(--font-size-base); }
+.plan-profile-metric-search button { width: 27px; height: 27px; flex: 0 0 auto; display: inline-grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-left: 1px solid var(--border-subtle); font-size: var(--font-size-base); }
+/* The same step size the Pager uses: these two buttons move a window through a
+ * match list, which is the Pager's job under another name. */
+.plan-profile-metric-search button > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .plan-profile-metric-search button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
 
 .plan-profile-metric-context { min-width: 0; min-height: 54px; display: grid; grid-template-columns: minmax(160px, 1.25fr) minmax(175px, 1fr) auto; align-items: center; gap: var(--space-3); padding: 6px 8px; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); }

@@ -6,6 +6,29 @@
  * reply. The browser stand-in and the decoders live in their own modules so
  * that this file reads as the list of things the app can ask for.
  */
+import { evidenceWindowRows } from "../evidenceWindow";
+import {
+  normalizeIcebergPage,
+  normalizeIcebergRetainedValueWindow,
+  normalizeIcebergRevisionRoot,
+  validateIcebergPageRequest,
+  validateIcebergRetainedValueRequest,
+} from "./icebergDecode";
+import { deltaPageKindFromParentReference, normalizeDeltaArenaRoot, normalizeDeltaPage, normalizeDeltaRetainedRawWindow, validateDeltaPageRequest, validateDeltaRetainedRawRequest } from "./deltaDecode";
+import { browserDeltaMemberIdentity, browserDeltaOwnsFileReference, mockDeltaOverview, mockDeltaPage, mockDeltaRetainedRawWire, mockDeltaRoot } from "./deltaBrowserFixtures";
+import { normalizeHudiArenaRoot, normalizeHudiPage, normalizeHudiRaw, validateHudiPageRequest, validateHudiRawRequest } from "./hudiDecode";
+import { browserHudiMemberIdentity, browserHudiOwnsFileReference, mockHudiDisabledOverview, mockHudiMorOverview, mockHudiOverview, mockHudiPage, mockHudiRaw, mockHudiRoot } from "./hudiBrowserFixtures";
+import {
+  browserIcebergMemberIdentity,
+  browserIcebergOwnsFileReference,
+  mockIcebergAvroFileRef,
+  mockIcebergOrcFileRef,
+  mockIcebergOverview,
+  mockQueryableIcebergOverview,
+  mockIcebergPage,
+  mockIcebergRetainedValue,
+  mockIcebergRoot,
+} from "./icebergBrowserFixtures";
 import {
   DEFAULT_PARQUET_PAGE_LIMIT,
   DEFAULT_PARQUET_PREVIEW_LIMIT,
@@ -16,6 +39,7 @@ import {
   effectiveRequestLimit,
   normalizeAvroBlock,
   normalizeAvroBlockDetail,
+  normalizeAvroFileEvidence,
   normalizeAvroHeader,
   normalizeAvroSchemaNode,
   normalizeAwsBucketRegionResolutionResponse,
@@ -30,6 +54,7 @@ import {
   normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
   normalizeOrcColumn,
+  normalizeOrcFileEvidence,
   normalizeBoundedPage,
   normalizeOrcSchemaNode,
   normalizeOrcStream,
@@ -74,6 +99,7 @@ import {
 import {
   mockAvroBlockDetail,
   mockAvroBlockPage,
+  mockAvroFileEvidence,
   mockAvroHeader,
   mockAvroOverview,
   mockAvroSchemaPage,
@@ -84,6 +110,7 @@ import {
   mockOrcSchemaPage,
   mockOrcStreamDetail,
   mockOrcStreamPage,
+  mockOrcFileEvidence,
   mockOrcStripePage,
   mockPaimonOrcFileReference,
 } from "./formatBrowserFixtures";
@@ -94,6 +121,7 @@ import {
   browserConnectionMutation,
   browserConnectionRegistry,
   browserMountedWorkspaceRoots,
+  browserIcebergSession,
   browserPaimonSession,
   browserParquetFixture,
   browserSession,
@@ -133,12 +161,28 @@ import {
 import type {
   AvroBlock,
   AvroBlockDetail,
+  AvroFileEvidence,
   AvroHeaderEvidence,
   AvroSchemaNode,
   ColumnChunk,
   FileOverview,
+  IcebergPage,
+  IcebergPageRequest,
+  IcebergQueryAvailability,
+  IcebergRetainedValueRequest,
+  IcebergRetainedValueWindow,
+  IcebergRevisionRoot,
+  DeltaArenaRoot,
+  DeltaPage,
+  DeltaPageRequest,
+  DeltaRetainedRawRequest,
+  DeltaRetainedRawWindow,
+  HudiArenaRoot,HudiAccountPage,HudiPageRequest,HudiRawRequest,HudiRawWindow,
+  HudiQueryAvailability,
+  DeltaCapabilityStatus,
   OpenAttemptSnapshot,
   OrcColumn,
+  OrcFileEvidence,
   BoundedPage,
   OrcSchemaNode,
   OrcStream,
@@ -213,6 +257,15 @@ function requireBrowserFormatSubject(
     overview.targetKind === "paimonTable"
     && targetKind === "orcFile"
     && fileReference === mockPaimonOrcFileReference
+  ) return;
+  if (
+    overview.targetKind === "icebergTable"
+    && fileReference !== undefined
+    && browserIcebergOwnsFileReference(fileReference)
+    && (
+      (targetKind === "orcFile" && fileReference === mockIcebergOrcFileRef)
+      || (targetKind === "avroFile" && fileReference === mockIcebergAvroFileRef)
+    )
   ) return;
   throw new Error("Browser Mock format subject is not owned by this Session");
 }
@@ -769,7 +822,7 @@ export const inspectorApi = {
         rootId,
         parentEntryId: parentEntryId ?? null,
         cursor: cursor ?? null,
-        limit: 100,
+        limit: evidenceWindowRows(),
       }),
       rootId,
       parentEntryId,
@@ -924,7 +977,7 @@ export const inspectorApi = {
     return normalizeAvroHeader(await invoke<unknown>("get_avro_header", { sessionId, fileReference }));
   },
 
-  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
+  async getAvroSchema(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroSchemaPage(offset, limit), 80);
@@ -935,7 +988,21 @@ export const inspectorApi = {
     );
   },
 
-  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroBlock>> {
+  /** The Avro half of `getOrcFileEvidence`, on the same terms. */
+  async getAvroFileEvidence(
+    sessionId: string,
+    fileReference?: string,
+  ): Promise<AvroFileEvidence> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockAvroFileEvidence(), 60);
+    }
+    return normalizeAvroFileEvidence(
+      await invoke<unknown>("get_avro_file_overview", { sessionId, fileReference }),
+    );
+  },
+
+  async getAvroBlocks(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroBlock>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroBlockPage(offset, limit), 80);
@@ -965,7 +1032,7 @@ export const inspectorApi = {
   async getOrcSchema(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcSchemaNode>> {
     if (!isTauri()) {
@@ -978,10 +1045,31 @@ export const inspectorApi = {
     );
   },
 
+  /**
+   * The decoder's own file-level reading, for a file that is not a Target.
+   *
+   * A standalone ORC session gets these fields with its Open Attempt, folded
+   * into the Target overview. A Paimon-owned child never did, so the level
+   * between a data file's Manifest evidence and its Stripe listing had no page
+   * to draw. The child is staged whole at table open, so this reads nothing.
+   */
+  async getOrcFileEvidence(
+    sessionId: string,
+    fileReference?: string,
+  ): Promise<OrcFileEvidence> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      return mockDelay(mockOrcFileEvidence(), 60);
+    }
+    return normalizeOrcFileEvidence(
+      await invoke<unknown>("get_orc_file_overview", { sessionId, fileReference }),
+    );
+  },
+
   async getOrcStripes(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcStripe>> {
     if (!isTauri()) {
@@ -998,7 +1086,7 @@ export const inspectorApi = {
     sessionId: string,
     stripeOrdinal: number,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcColumn>> {
     if (!isTauri()) {
@@ -1023,7 +1111,7 @@ export const inspectorApi = {
     stripeOrdinal: number,
     columnId: number | undefined,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcStream>> {
     if (!isTauri()) {
@@ -1050,7 +1138,7 @@ export const inspectorApi = {
     streamOrdinal: number,
     fileReference?: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ) {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
@@ -1137,10 +1225,115 @@ export const inspectorApi = {
     };
   },
 
+  async pickIcebergTable(openRequestId: string): Promise<PickResult> {
+    if (!isTauri()) {
+      const alreadyHasIceberg = [...browserSessions.values()].some(({ overview }) => (
+        overview.targetKind === "icebergTable"
+      ));
+      return mockDelay({
+        canceled: false,
+        file: freshMockOverview(
+          alreadyHasIceberg ? mockQueryableIcebergOverview() : mockIcebergOverview(),
+          null,
+        ),
+      }, 340);
+    }
+    const raw = await invoke<unknown>("pick_iceberg_metadata_json", { openRequestId });
+    const envelope = record(raw);
+    return {
+      canceled: envelope.canceled === true,
+      file: normalizeOverview(raw),
+    };
+  },
+
+  async pickDeltaTable(openRequestId: string): Promise<PickResult> {
+    if (!isTauri()) return mockDelay({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }, 340);
+    const raw = await invoke<unknown>("pick_delta_table", { openRequestId });
+    const envelope = record(raw);
+    return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
+  },
+
+  async getDeltaRevisionAccount(sessionId: string): Promise<DeltaArenaRoot> {
+    if (!isTauri()) {
+      const overview = browserSession(sessionId).overview;
+      if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta");
+      return mockDelay(mockDeltaRoot(), 90);
+    }
+    return normalizeDeltaArenaRoot(await invoke<unknown>("get_delta_revision_account", { sessionId }));
+  },
+
+  async getDeltaAccountPage(sessionId: string, request: DeltaPageRequest): Promise<DeltaPage> {
+    validateDeltaPageRequest(request);
+    const kind = deltaPageKindFromParentReference(request.parentRef);
+    if (!kind) throw new Error("Delta page parent is not a known section reference");
+    if (!isTauri()) {
+      const overview = browserSession(sessionId).overview;
+      if (overview.targetKind !== "deltaTable" || overview.sections[kind] !== request.parentRef) throw new Error("Mock Delta page parent is not owned by this Session");
+      return mockDelay(mockDeltaPage(request, kind), 120);
+    }
+    return normalizeDeltaPage(await invoke<unknown>("get_delta_account_page", { sessionId, request }), request, kind);
+  },
+  async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return normalizeDeltaRetainedRawWindow(await invoke<unknown>("get_delta_retained_raw", { sessionId, request }), request); },
+  async pickHudiTable(openRequestId:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockDelay({canceled:false,file:freshMockOverview(template,null)},340)}const raw=await invoke<unknown>("pick_hudi_table",{openRequestId});return{canceled:record(raw).canceled===true,file:normalizeOverview(raw)}},
+  async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)}return normalizeHudiArenaRoot(await invoke<unknown>("get_hudi_revision_account",{sessionId}))},
+  async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)}return normalizeHudiPage(await invoke<unknown>("get_hudi_account_page",{sessionId,request}),request)},
+  async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)}return normalizeHudiRaw(await invoke<unknown>("get_hudi_retained_raw",{sessionId,request}),request)},
+
+  async getIcebergRevisionAccount(sessionId: string): Promise<IcebergRevisionRoot> {
+    if (!isTauri()) {
+      const overview = browserIcebergSession(sessionId);
+      return mockDelay(mockIcebergRoot(
+        overview.query,
+        overview.query.status === "available",
+      ), 90);
+    }
+    return normalizeIcebergRevisionRoot(
+      await invoke<unknown>("get_iceberg_revision_account", { sessionId }),
+    );
+  },
+
+  async getIcebergAccountPage(
+    sessionId: string,
+    request: IcebergPageRequest,
+  ): Promise<IcebergPage> {
+    validateIcebergPageRequest(request);
+    if (!isTauri()) {
+      const overview = browserIcebergSession(sessionId);
+      return mockDelay(mockIcebergPage(
+        request,
+        overview.query.status === "available",
+      ), 120);
+    }
+    return normalizeIcebergPage(
+      await invoke<unknown>("get_iceberg_account_page", { sessionId, request }),
+      request,
+    );
+  },
+
+  async getIcebergRetainedValue(
+    sessionId: string,
+    request: IcebergRetainedValueRequest,
+  ): Promise<IcebergRetainedValueWindow> {
+    validateIcebergRetainedValueRequest(request);
+    if (!isTauri()) {
+      browserIcebergSession(sessionId);
+      return mockDelay(mockIcebergRetainedValue(request), 120);
+    }
+    return normalizeIcebergRetainedValueWindow(
+      await invoke<unknown>("get_iceberg_retained_value", {
+        sessionId,
+        valueRef: request.valueRef,
+        offset: request.offset,
+        length: request.length,
+      }),
+      request,
+    );
+  },
+
   async getPaimonManifests(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ): Promise<PaimonManifestPage> {
     requiredNonNegativeInteger(offset, "requested manifest window offset");
     if (!isTauri()) {
@@ -1195,7 +1388,7 @@ export const inspectorApi = {
     sessionId: string,
     manifest: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ): Promise<PaimonManifestEntryPage> {
     requiredNonNegativeInteger(offset, "requested manifest entry window offset");
     if (!isTauri()) {
@@ -1424,6 +1617,56 @@ export const inspectorApi = {
     return overview;
   },
 
+  async openTableMemberAsTarget(
+    sessionId: string,
+    fileReference: string,
+    openRequestId: string,
+  ): Promise<FileOverview> {
+    if (!isTauri()) {
+      const source = browserSession(sessionId).overview;
+      if (!(
+        (source.targetKind === "icebergTable" && browserIcebergOwnsFileReference(fileReference))
+        || (source.targetKind === "deltaTable" && browserDeltaOwnsFileReference(fileReference))
+        || (source.targetKind === "hudiTable" && browserHudiOwnsFileReference(fileReference))
+      )) throw new Error("That File Reference is not owned by this table Session");
+      const member = source.targetKind === "icebergTable"
+        ? browserIcebergMemberIdentity(fileReference)
+        : source.targetKind === "deltaTable"
+          ? browserDeltaMemberIdentity(fileReference)
+          : browserHudiMemberIdentity(fileReference);
+      const template = member?.format === "orc"
+        ? mockOrcOverview
+        : member?.format === "avro"
+          ? mockAvroOverview
+          : mockPaimonParquetOverview;
+      const opened = freshMockOverview(template, null);
+      // The tab names the member the reader actually opened. Handing back the
+      // template's own identity made every Delta and Hudi member open as one
+      // unrelated Paimon data file.
+      return mockDelay(member
+        ? {
+            ...opened,
+            sourceName: member.relativePath.split("/").pop() ?? member.relativePath,
+            // Iceberg's own path is its metadata file, not the table root, so
+            // a member resolves against the table location the metadata names.
+            sourcePath: `${
+              source.targetKind === "icebergTable" ? source.tableLocation : source.sourcePath
+            }/${member.relativePath}`,
+            sourceRevision: fileReference,
+          }
+        : opened, 340);
+    }
+    const overview = normalizeOverview(
+      await invoke<unknown>("open_table_member_as_target", {
+        sessionId,
+        fileReference,
+        openRequestId,
+      }),
+    );
+    if (!overview) throw new Error("Native session did not return a member overview");
+    return overview;
+  },
+
   async openLatestRevision(
     sessionId: string,
     openRequestId: string,
@@ -1476,7 +1719,7 @@ export const inspectorApi = {
   async getRowGroups(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
@@ -1548,7 +1791,7 @@ export const inspectorApi = {
     rowGroup: number,
     column: number,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<ParquetPagePage> {
     requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");
@@ -1610,15 +1853,18 @@ export const inspectorApi = {
     requiredNonNegativeInteger(page, "requested Page Detail page");
     if (!isTauri()) {
       const target = browserSession(sessionId).overview;
-      if (
-        target.targetKind === "paimonTable"
-          ? fileReference === undefined
-            || (
-              !mockPaimonFileReferences.has(fileReference)
-              && !browserPaimonOwnsFileReference(target, fileReference)
-            )
-          : fileReference !== undefined
-      ) {
+      const validSubject = target.targetKind === "parquetFile"
+        ? fileReference === undefined
+        : target.targetKind === "paimonTable"
+          ? fileReference !== undefined && (mockPaimonFileReferences.has(fileReference) || browserPaimonOwnsFileReference(target, fileReference))
+          : target.targetKind === "icebergTable"
+            ? fileReference !== undefined && browserIcebergOwnsFileReference(fileReference)
+            : target.targetKind === "deltaTable"
+              ? fileReference !== undefined && browserDeltaOwnsFileReference(fileReference)
+            : target.targetKind === "hudiTable"
+              ? fileReference !== undefined && browserHudiOwnsFileReference(fileReference)
+              : false;
+      if (!validSubject) {
         throw new Error("Mock Page Detail received an invalid file reference");
       }
       const fixture = browserParquetFixture(sessionId, fileReference);
@@ -1703,9 +1949,23 @@ export const inspectorApi = {
     );
   },
 
-  async runQuery(sessionId: string, sql: string): Promise<QueryResult> {
+  async runQuery(
+    sessionId: string,
+    sql: string,
+    icebergQuery?: IcebergQueryAvailability,
+    deltaQuery?: DeltaCapabilityStatus,
+    hudiQuery?:HudiQueryAvailability,
+  ): Promise<QueryResult> {
+    if (icebergQuery?.status === "disabled") {
+      throw new Error(icebergQuery.reason);
+    }
+    if (deltaQuery !== undefined && deltaQuery !== "available") throw new Error(`Delta Query is ${deltaQuery}.`);
+    if(hudiQuery?.status==="disabled")throw Error(hudiQuery.reason);
     if (!isTauri()) {
       const overview = browserSession(sessionId).overview;
+      if (overview.targetKind === "icebergTable" && overview.query.status === "disabled") {
+        throw new Error(overview.query.reason);
+      }
       let targetBinding: RunTargetBinding;
       if (overview.targetKind === "paimonTable") {
         const snapshotId = overview.snapshotId;
@@ -1721,6 +1981,23 @@ export const inspectorApi = {
           schemaId: overview.schemaId,
           sourceAccess: overview.sourceAccess,
         };
+      } else if (overview.targetKind === "icebergTable") {
+        targetBinding = {
+          targetKind: "icebergTable",
+          sourceName: overview.sourceName,
+          sourceRevision: overview.sourceRevision,
+          metadataSha256: overview.boundSnapshot.metadataSha256,
+          reference: overview.boundSnapshot.reference,
+          snapshotId: overview.boundSnapshot.snapshotId,
+          sequenceNumber: overview.boundSnapshot.sequenceNumber,
+          schemaId: overview.boundSnapshot.schemaId,
+          sourceAccess: overview.sourceAccess,
+        };
+      } else if (overview.targetKind === "deltaTable") {
+        if (overview.capabilities.query !== "available") throw new Error(`Delta Query is ${overview.capabilities.query}.`);
+        targetBinding = { targetKind: "deltaTable", sourceName: overview.sourceName, sourceRevision: overview.sourceRevision, version: overview.boundVersion.version, logFingerprint: overview.boundVersion.logFingerprint, tableId: overview.boundVersion.tableId, sourceAccess: overview.sourceAccess };
+      } else if(overview.targetKind==="hudiTable"){
+        if(overview.query.status!=="available")throw Error(overview.query.reason);targetBinding={targetKind:"hudiTable",sourceName:overview.sourceName,sourceRevision:overview.sourceRevision,requestedTime:overview.boundInstant.requestedTime,completionTime:overview.boundInstant.completionTime,action:overview.boundInstant.action,tableType:overview.tableContract.tableType,tableVersion:overview.tableContract.tableVersion,timelineLayoutVersion:overview.tableContract.timelineLayoutVersion,closureSha256:overview.fingerprints.closureSha256,providerRevision:overview.query.providerRevision,sourceAccess:overview.sourceAccess};
       } else {
         targetBinding = {
           targetKind: "parquetFile",

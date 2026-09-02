@@ -10,6 +10,7 @@ import {
   PaimonCurrentRevisionView,
   PaimonDataFileIdentityPanel,
   PaimonRawValueWindowView,
+  paimonDataFileClaims,
   projectPaimonRawValuePresentation,
   rowsForPaimonAccountPage,
 } from "../src/components/paimon/PaimonCurrentRevisionViews";
@@ -46,14 +47,18 @@ const actions = {
  * so a test can never disagree with the interpolation the app performs.
  */
 function i18n() {
-  let captured: ReturnType<typeof useI18n> | null = null;
+  // Collected rather than assigned: a `let` written only inside the probe still
+  // reads as its initializer to control-flow analysis, which narrowed every
+  // later use of the catalog to `never`.
+  const captured: ReturnType<typeof useI18n>[] = [];
   function Probe() {
-    captured = useI18n();
+    captured.push(useI18n());
     return null;
   }
   renderToStaticMarkup(<I18nProvider><Probe /></I18nProvider>);
-  if (!captured) throw new Error("i18n probe");
-  return captured;
+  const catalog = captured[0];
+  if (!catalog) throw new Error("i18n probe");
+  return catalog;
 }
 
 type DrillCall = [keyof PaimonAccountDrills, unknown];
@@ -112,6 +117,8 @@ function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPag
     manifests: null,
     manifestEntries: {},
     nested: null,
+    nestedOrc: null,
+    nestedAvro: null,
     preview: null,
     pageDetail: null,
     query: null,
@@ -128,8 +135,14 @@ describe("Paimon Current Revision Evidence Spine", () => {
       </I18nProvider>,
     );
 
-    expect(markup).toContain("Paimon reader support");
-    expect(markup).toContain("Build support is not Revision metadata");
+    // The page's subject is the reader build, not the bound Revision, so the
+    // identity band names the build and the card claims no provenance at all:
+    // a build fact has no reading origin, and stamping one would make the
+    // compiled decoder look like something the table said about itself.
+    expect(markup).toContain('class="eyebrow">Reader build</span><h1>Paimon reader support</h1>');
+    expect(markup).toContain('title="paimon-open-v2">paimon-open-v2<');
+    expect(markup).toContain("Build support is separate from this Revision");
+    expect(markup).not.toContain("account-chip--provenance");
     expect(markup).toContain(
       `aria-label="Physical artifact capabilities" aria-colcount="5" aria-rowcount="${capabilityCount + 1}"`,
     );
@@ -154,8 +167,10 @@ describe("Paimon Current Revision Evidence Spine", () => {
 
     expect(markup).toContain("Bound Revision");
     expect(markup).toContain("Bound at open");
-    expect(markup).toContain('aria-label="Open Snapshot 4"');
-    expect(markup).toContain('aria-label="Open Schema 1"');
+    // One projection serves this page and the Overview's landing card, so a
+    // destination cannot be named two ways depending on which page opened it.
+    expect(markup).toContain('aria-label="Open Snapshot metadata"');
+    expect(markup).toContain('aria-label="Open Bound schema"');
     expect(markup).toContain("Current state");
     expect(markup).toContain("Metadata lineage");
     expect(markup).not.toContain('aria-label="Physical artifact capabilities"');
@@ -237,7 +252,11 @@ describe("Paimon Current Revision Evidence Spine", () => {
         />
       </I18nProvider>,
     );
-    expect(occurrenceMarkup).toContain("Manifest entry occurrence");
+    // The addressed occurrence is the page's own subject, not a detail block
+    // wedged above the collection it came out of.
+    expect(occurrenceMarkup).toContain(
+      `class="eyebrow">Manifest entry occurrence</span><h1>${entry.fileName}</h1>`,
+    );
     expect(occurrenceMarkup).toContain("not itself a current data file");
     // The reveal is attached to the very reference it resolves, so the reader
     // sees which identity the claim points at before following it.
@@ -252,7 +271,10 @@ describe("Paimon Current Revision Evidence Spine", () => {
       change: t(`paimon.changeKind.${entry.changeKind}` as const),
       file: entry.fileName,
     });
-    expect(occurrenceMarkup).not.toContain(t("paimon.openLedgerEvidence", {
+    // The collection below stays an ordinary peer with every drill intact: the
+    // subject of the page is simply not a member of that collection's coverage,
+    // so nothing has to be stripped to avoid a self-link.
+    expect(occurrenceMarkup).toContain(t("paimon.openLedgerEvidence", {
       evidence: selectedEvidence,
     }));
   });
@@ -340,7 +362,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("full identity details remain in Data file membership");
   });
 
-  test("projects the selected Changelog occurrence above its retained ledger", () => {
+  test("makes the selected Changelog occurrence the page's subject", () => {
     const request = {
       kind: "changelogEntries" as const,
       parent: null,
@@ -369,16 +391,21 @@ describe("Paimon Current Revision Evidence Spine", () => {
         />
       </I18nProvider>,
     );
-    expect(markup).toContain("Changelog occurrence");
-    expect(markup).toContain(item.fileName);
+    expect(markup).toContain(
+      `class="eyebrow">Changelog occurrence</span><h1>${item.fileName}</h1>`,
+    );
     expect(markup).toContain("Physical records");
     expect(markup).toContain(item.manifestEntryReference);
     expect(markup).toContain(item.manifestArtifactReference);
+    // The collection is a peer card on both pages and keeps its drills on
+    // both: the subject bar, not a removed chevron, is what says which
+    // occurrence the Route addressed.
     expect(collectionMarkup).toContain('class="table-drill-link"');
-    expect(markup).not.toContain('class="table-drill-link"');
+    expect(markup).toContain('class="table-drill-link"');
+    expect(collectionMarkup).not.toContain('class="eyebrow">Changelog occurrence<');
   });
 
-  test("routes an active ORC identity through the format-aware data-file seam", () => {
+  test("opens a data file onto the data file, whatever format it turns out to be", () => {
     const request = {
       kind: "dataFileIdentities" as const,
       parent: null,
@@ -398,12 +425,16 @@ describe("Paimon Current Revision Evidence Spine", () => {
     ))?.onActivate?.();
 
     expect(drills.calls).toEqual([["openDataFileIdentity", identity]]);
+    // The file's own page, not a listing inside it. This used to send an ORC
+    // child straight to its Stripe listing and an Avro child to its Header,
+    // which left the file itself — what the Revision declares about it, and
+    // what its decoder read out of it — a page nothing routed to.
     expect(routeForPaimonDataFileIdentity(identity)).toMatchObject({
       file: {
         page: {
           page: "data-file",
           dataFileIdentityReference: identity.dataFileIdentityReference,
-          physical: { kind: "orcFile", page: { page: "stripes" } },
+          physical: null,
         },
       },
     });
@@ -416,12 +447,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
       fileReference: "paimon-file-avro-route-0",
     };
     expect(routeForPaimonDataFileIdentity(avro)).toMatchObject({
-      file: {
-        page: {
-          page: "data-file",
-          physical: { kind: "avroFile", page: { page: "header" } },
-        },
-      },
+      file: { page: { page: "data-file", physical: null } },
     });
   });
 
@@ -532,7 +558,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     );
     expect(markup).toContain("Data file membership");
     expect(markup).toContain("2 active · 1 inactive · 0 conflicting identities");
-    expect(markup).toContain("native-detail-page paimon-account-page");
+    expect(markup).toContain('class="account-page paimon-account-page"');
     // Each reading owns a column, so a physical record count can no longer be
     // read as part of the identifier beside it — and a count lands in a
     // measured cell rather than in the same prose as an opaque reference.
@@ -552,21 +578,27 @@ describe("Paimon Current Revision Evidence Spine", () => {
     }
     expect(markup).toMatch(/<div class="virtual-table__cell is-number" role="cell">1,420<\/div>/);
 
-    // Coverage and origin qualify the whole page equally, so they are stated
-    // once in the subtitle instead of repeated down a column of one value.
-    expect(markup).toContain("1–3 of 3 retained items · Complete · Browser mock");
+    // Coverage is the card header's job and origin is the boundary's, so
+    // neither is repeated down a column of one value.
+    expect(markup).toContain('class="account-chip account-chip--coverage is-settled">complete · 3<');
+    expect(markup).toContain('class="account-boundary__scope">this Revision&#x27;s retained account read<');
+    expect(markup).toContain("<dt>Evidence origin</dt><dd>Browser mock</dd>");
+    expect(markup).toContain("<dt>Coverage</dt><dd>Complete</dd>");
     expect(markup).not.toContain(
       '<span class="virtual-table__header-label">Coverage</span>',
     );
 
-    // A single retained page is not a window, so it is offered no pager.
+    // One page holds all three identities — `complete · 3` above says so — and
+    // a stepper whose only destination is the current one is not a window
+    // control, it is a disabled button at rest (ADR-0079). The test below
+    // covers the other half: a genuine `window 0–2 of 9` keeps its Pager.
     expect(markup).not.toContain('class="pager"');
 
     expect(markup).toContain("Open raw evidence");
     expect(markup).not.toContain("paimon-account-ledger");
   });
 
-  test("offers a pager only over a window, and says a page is being replaced", () => {
+  test("declares the window it is a slice of, and says a page is being replaced", () => {
     const request = {
       kind: "dataFileIdentities" as const,
       parent: null,
@@ -577,11 +609,11 @@ describe("Paimon Current Revision Evidence Spine", () => {
     // The fixture retains fewer identities than one page holds, so the window
     // has to be declared rather than discovered: a total beyond the limit is
     // exactly the condition that makes the page a slice of something larger.
-    const windowed = { ...page, limit: 2, total: 9 };
+    const windowed = { ...page, limit: 3, total: 9 };
     const projection = data(windowed);
     projection.sessionProjection.currentRevisionPagePending = {
       requestId: "paimon-account-request-0",
-      request: { ...request, offset: 2, limit: 2 },
+      request: { ...request, offset: 3, limit: 3 },
     };
     const markup = renderToStaticMarkup(
       <I18nProvider>
@@ -593,13 +625,44 @@ describe("Paimon Current Revision Evidence Spine", () => {
       </I18nProvider>,
     );
     expect(markup).toContain('class="pager"');
-    expect(markup).toContain("1–3 of 9 retained items");
+    // Rendered rows are a subset of declared coverage, and the card header is
+    // where the difference is counted.
+    expect(markup).toContain('class="account-chip account-chip--coverage is-bounded">window 0–2 of 9<');
     // A page arriving is a status, never an absent reading, and it never
     // removes the page already on screen.
     expect(markup).toContain('class="loading-label" role="status"');
     expect(markup).toContain("the previous page remains visible");
     expect(markup).toContain("spinner");
     expect(markup).toContain("bucket-0/data-browser-orc-0.orc");
+  });
+
+  test("withholds a retained page that answers a different Route", () => {
+    // Paging inside one account keeps its rows on screen — the test above.
+    // Navigating to a different account is the opposite case: the page in hand
+    // is evidence about somewhere else, and rendering it under this Route's
+    // heading would answer a question nobody asked. What it is not is grounds
+    // to leave, which is what the loading page this replaces used to do.
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={actions}
+          drills={recordingDrills().drills}
+          routePageStale
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain('class="account-page__identity"');
+    expect(markup).toContain('class="account-chip account-chip--coverage is-pending">reading…');
+    expect(markup).not.toContain("bucket-0/data-browser-orc-0.orc");
+    expect(markup).not.toContain('class="pager"');
   });
 
   test("keeps a Current Revision account that is still opening out of the alert family", () => {
@@ -611,6 +674,10 @@ describe("Paimon Current Revision Evidence Spine", () => {
         <PaimonCurrentRevisionView data={opening} actions={actions} />
       </I18nProvider>,
     );
+    // The identity band never vanishes during hydration; the card carries the
+    // state, and route hydration is the one place `pending` is honest.
+    expect(openingMarkup).toContain("account-subject");
+    expect(openingMarkup).toContain('class="account-chip account-chip--coverage is-pending">reading…<');
     expect(openingMarkup).toContain('role="status" aria-busy="true"');
     expect(openingMarkup).toContain("spinner");
     expect(openingMarkup).not.toContain('role="alert"');
@@ -623,8 +690,14 @@ describe("Paimon Current Revision Evidence Spine", () => {
         <PaimonCurrentRevisionView data={failed} actions={actions} />
       </I18nProvider>,
     );
-    expect(failedMarkup).toContain('class="page-detail-state is-error" role="alert"');
-    expect(failedMarkup).toContain("retained projection refused");
+    // The reason is the coverage; the live region only keeps the failure
+    // announced for a reader who is not looking at the header when it changes.
+    expect(failedMarkup).toContain(
+      'class="account-chip account-chip--coverage is-warning">unavailable · retained projection refused<',
+    );
+    expect(failedMarkup).toContain(
+      '<span class="visually-hidden" role="alert">retained projection refused</span>',
+    );
     expect(failedMarkup).toContain("Retry retained projection");
     expect(failedMarkup).not.toContain("spinner");
   });
@@ -668,7 +741,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toBe("");
   });
 
-  test("frames one retained window as a panel and leaves unprovable bytes verbatim", () => {
+  test("frames one retained window as a raw account and leaves unprovable bytes verbatim", () => {
     const reference = "paimon-retained-value-current-0";
     const opening = data();
     opening.sessionProjection.currentRevisionRawValue = {
@@ -683,9 +756,11 @@ describe("Paimon Current Revision Evidence Spine", () => {
       </I18nProvider>,
     );
     // A window that has not opened yet is not a window the source failed to
-    // report, so no absent reading stands in for it.
-    expect(openingMarkup).toContain("Retained value reference");
-    expect(openingMarkup).not.toContain("Retained window");
+    // report: the card names the reference it is waiting on and renders no
+    // payload at all rather than an absent reading standing in for one.
+    expect(openingMarkup).toContain(reference);
+    expect(openingMarkup).toContain('class="account-chip account-chip--coverage is-pending">reading…<');
+    expect(openingMarkup).not.toContain("retained-payload");
     expect(openingMarkup).toContain('class="loading-label" role="status"');
 
     const loaded = data();
@@ -711,14 +786,19 @@ describe("Paimon Current Revision Evidence Spine", () => {
         />
       </I18nProvider>,
     );
-    // The window is a bounded tool surface, so it takes the shared panel frame
-    // and the shared ledger; only the payload itself keeps its own presentation,
-    // because a viewer would have to guess a format the bytes never declared.
-    expect(loadedMarkup).toContain('class="panel panel--metadata"');
+    // The window is one raw account: the bytes it holds are the body, and how
+    // much of the stored extent they are is the coverage. Only the payload
+    // keeps its own presentation, because a viewer would have to guess a format
+    // the bytes never declared.
+    expect(loadedMarkup).toContain('class="account-card is-file is-body-raw is-wide"');
     expect(loadedMarkup).toContain("Bounded raw evidence");
-    expect(loadedMarkup).toContain("Add · data-browser-east-0.parquet");
-    expect(loadedMarkup).toContain("structure-ledger__term");
-    expect(loadedMarkup).toContain("manifestEntryBinary · bytes 0–4 of 4 · Base64");
+    expect(loadedMarkup).toContain(
+      "Add · data-browser-east-0.parquet · manifestEntryBinary · bytes 0–4 of 4 · Base64",
+    );
+    expect(loadedMarkup).toContain(
+      'class="account-chip account-chip--coverage is-settled">4.00 B sampled of 4.00 B<',
+    );
+    expect(loadedMarkup).toContain('class="account-chip account-chip--provenance">source artifact<');
     expect(loadedMarkup).toContain('class="retained-payload"');
     expect(loadedMarkup).toContain("AAECAw==");
   });
@@ -744,8 +824,12 @@ describe("Paimon Current Revision Evidence Spine", () => {
         />
       </I18nProvider>,
     );
+    // A preview is evidence the account already holds, so the card reports the
+    // sample it has and states the read still running as a status beside it —
+    // never as an empty body waiting for the full text.
     expect(pending).toContain("zero source I/O");
     expect(pending).toContain("{&quot;id&quot;:4");
+    expect(pending).toContain("7.00 B sampled of 8.00 MiB · truncated");
 
     const loaded = renderToStaticMarkup(
       <I18nProvider>
@@ -762,7 +846,11 @@ describe("Paimon Current Revision Evidence Spine", () => {
         />
       </I18nProvider>,
     );
-    expect(loaded).toContain("Authoritative source");
+    // The file's own text is the authoritative evidence behind the typed rows,
+    // which under ADR-0075 is the card's provenance rather than a tag the panel
+    // drew for itself; the bounded window is its coverage.
+    expect(loaded).toContain('class="account-chip account-chip--provenance">source artifact<');
+    expect(loaded).toContain("13.0 B sampled of 8.00 MiB · truncated");
     expect(loaded).toContain("readonly-json-viewer");
     expect(loaded).toContain("&quot;id&quot;: 1");
   });
@@ -786,7 +874,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("paimon-retained-value-");
   });
 
-  test("restores the independent new-tab action for an authorized data identity", () => {
+  test("states one file on one page: what the Revision claims, then what the decoder read", () => {
     const page = browserPaimonAccountPage(mockPaimonOverview, {
       kind: "dataFileIdentities",
       parent: null,
@@ -795,24 +883,113 @@ describe("Paimon Current Revision Evidence Spine", () => {
     });
     if (page.kind !== "dataFileIdentities") throw new Error("wrong page");
     const authorized = page.items.find((item) => item.fileReference !== null);
-    const unavailable = page.items.find((item) => item.fileReference === null);
-    if (!authorized || !unavailable) throw new Error("fixture identities");
+    if (!authorized) throw new Error("fixture identities");
 
-    const authorizedMarkup = renderToStaticMarkup(
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonDataFileIdentityPanel
+          identity={authorized}
+          actions={actions}
+          decodedAccounts={<article className="account-card" aria-label="ORC container" />}
+          decodedClaims={[{
+            id: "stripes",
+            icon: "rowGroup",
+            tone: "row-group",
+            label: "Stripes",
+            value: "1",
+            of: "native Stripe directory",
+          }]}
+          onOpenStandalone={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    // One page, named by the file, holding both provenances. A second page
+    // under this one would have read "ORC file" beneath a node already named
+    // after that ORC file — the same subject twice, one level apart.
+    expect(markup).toContain("account-page paimon-data-file-page");
+    expect(markup).toContain(authorized.fileName);
+    expect(markup).toContain("Identity");
+    expect(markup).toContain("ORC container");
+    // The Revision's record comes first, then the check against it.
+    expect(markup.indexOf('aria-label="Identity"'))
+      .toBeLessThan(markup.indexOf('aria-label="ORC container"'));
+    // The decoder's headline totals lead the page.
+    expect(markup).toContain("account-page__claims");
+    expect(markup).toContain("native Stripe directory");
+    // Promoting the file to a Target of its own acts on the file this page is.
+    expect(markup).toContain('data-account-action="openTab"');
+  });
+
+  test("leaves promoting the file to the level whose subject the file is", () => {
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (page.kind !== "dataFileIdentities") throw new Error("wrong page");
+    const authorized = page.items.find((item) => item.fileReference !== null);
+    if (!authorized) throw new Error("fixture identities");
+
+    const markup = renderToStaticMarkup(
       <I18nProvider>
         <PaimonDataFileIdentityPanel identity={authorized} actions={actions} />
       </I18nProvider>,
     );
-    const unavailableMarkup = renderToStaticMarkup(
-      <I18nProvider>
-        <PaimonDataFileIdentityPanel identity={unavailable} actions={actions} />
-      </I18nProvider>,
-    );
-    expect(authorizedMarkup).toContain("Open in new tab");
-    expect(authorizedMarkup).toContain(
-      'class="ghost-button" title="Open this walk-authorized file as an independent format-native Inspection Target."',
-    );
-    expect(unavailableMarkup).not.toContain("Open in new tab");
+
+    // Without `onOpenStandalone` there is no control: the page states the file
+    // either way, and promoting it is the holder's decision to offer.
+    expect(markup).not.toContain("Open in new tab");
+    expect(markup).not.toContain('data-account-action="openTab"');
+    // What this page still is: what the Revision knows about the file.
+    expect(markup).toContain("account-page paimon-data-file-page");
+    expect(markup).toContain("Identity");
+  });
+
+  test("hands a nested file's listings the totals the Revision declares for it", () => {
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (page.kind !== "dataFileIdentities") throw new Error("wrong page");
+    const identity = page.items.find((item) => item.physicalRecords !== null);
+    if (!identity) throw new Error("fixture identities");
+
+    const { formats, t } = i18n();
+    const claims = paimonDataFileClaims({ identity, formats, t });
+
+    // Records and bytes, because those are the two the Stripe and Row Group
+    // rows below are parts of. Nothing else on the identity is a denominator:
+    // a sequence range is a bound and a level is a position.
+    expect(claims.map((claim) => claim.id)).toEqual([
+      "paimon-file-records",
+      "paimon-file-bytes",
+    ]);
+    for (const claim of claims) {
+      expect(claim.of).toContain("declared by this Revision");
+    }
+
+    // A total the Manifest did not record is an absence, and a claim band is
+    // the wrong place to report one — the claim is dropped, not rendered empty.
+    expect(
+      paimonDataFileClaims({
+        identity: { ...identity, physicalRecords: null, fileBytes: null },
+        formats,
+        t,
+      }),
+    ).toEqual([]);
+
+    // Past the safe integer range the digits are the reading, so the raw string
+    // survives rather than being rounded into a prettier lie.
+    const huge = paimonDataFileClaims({
+      identity: { ...identity, physicalRecords: "9007199254740993" },
+      formats,
+      t,
+    });
+    expect(huge[0]?.value).toBe("9007199254740993");
   });
 
   test("makes membership, child capability, provider readability, and terminal reason explicit", () => {
@@ -845,7 +1022,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     // restate the ledger row above it is gone.
     expect(inactiveMarkup.match(/Inactive in this Revision/g)).toHaveLength(1);
     expect(inactiveMarkup).toContain(
-      '<span class="tag tag--neutral">Inactive in this Revision</span>',
+      '<span class="tag tag--neutral"><span class="tag__label">Inactive in this Revision</span>',
     );
     expect(inactiveMarkup).not.toContain(">inactive<");
     expect(inactiveMarkup).toContain("Inactive identities do not receive child read authority");
@@ -997,9 +1174,13 @@ describe("Paimon account readings keep their own reading", () => {
         />
       </I18nProvider>,
     );
-    expect(selectedMarkup).toContain("Deletion-vector declaration");
+    expect(selectedMarkup).toContain(
+      `class="eyebrow">Deletion-vector declaration</span><h1>${ranged.items[0]!.declaredFileName}</h1>`,
+    );
     expect(selectedMarkup).toContain("Reveal current data identity");
-    expect(selectedMarkup).not.toContain(i18n().t("paimon.openLedgerEvidence", {
+    // The declaration is the page's subject and the collection stays a peer
+    // with its drill: a subject is not a member of its own collection.
+    expect(selectedMarkup).toContain(i18n().t("paimon.openLedgerEvidence", {
       evidence: ranged.items[0]!.declaredFileName,
     }));
 
@@ -1084,13 +1265,15 @@ describe("Paimon Current Revision qualifications stay legible", () => {
       </I18nProvider>,
     );
 
-    // Each limit bounds every reading above it, so a reader who never opened
-    // the disclosure would take those readings as unqualified.
+    // Each limit bounds every reading on the page, so it is a reading of the
+    // account's own scope rather than a warning about it: the boundary states
+    // limits as reads, which no disclosure can hide.
+    expect(markup).toContain('class="account-boundary__scope">this Session&#x27;s bound Revision account<');
     expect(markup).toContain(
-      '<details class="evidence-warnings is-standalone" open="">',
+      "<dt>Currency</dt><dd>Current means this Session&#x27;s bound Revision, not wall-clock latest.</dd>",
     );
-    expect(markup).toContain(
-      "Current means this Session&#x27;s bound Revision, not wall-clock latest.",
-    );
+    expect(markup).toContain("<dt>Record counts</dt>");
+    expect(markup).toContain("<dt>Provider inventory</dt>");
+    expect(markup).not.toContain("evidence-warnings");
   });
 });

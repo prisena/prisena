@@ -9,6 +9,8 @@ REPOSITORY_ROOT=$(CDPATH= cd -- "$SCRIPT_DIRECTORY/../.." && pwd -P)
 PIN_FILE="$REPOSITORY_ROOT/tests/silo/pin.toml"
 FIXTURE_FILE="$REPOSITORY_ROOT/test-data/prisena-demo.parquet"
 PAIMON_FIXTURE_DIRECTORY="$REPOSITORY_ROOT/test-data/paimon/append_only"
+DELTA_FIXTURE_DIRECTORY="$REPOSITORY_ROOT/test-data/delta/table-with-dv-small"
+HUDI_FIXTURE_ARCHIVE="$REPOSITORY_ROOT/test-data/hudi/v6_nonpartitioned.zip.fixture"
 
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -65,7 +67,7 @@ require_pin() {
   printf '%s' "$value"
 }
 
-for command in awk cargo curl docker gh jq openssl perl; do
+for command in awk cargo curl docker gh jq openssl perl unzip; do
   require_command "$command"
 done
 
@@ -75,6 +77,15 @@ if [[ ! -f "$FIXTURE_FILE" ]]; then
 fi
 if [[ ! -f "$PAIMON_FIXTURE_DIRECTORY/schema/schema-0" ]]; then
   echo "checked-in Paimon fixture is missing" >&2
+  exit 1
+fi
+if [[ ! -f "$DELTA_FIXTURE_DIRECTORY/_delta_log/00000000000000000001.json" ]] ||
+  [[ ! -f "$DELTA_FIXTURE_DIRECTORY/deletion_vector_61d16c75-6994-46b7-a15b-8b538852e50e.bin" ]]; then
+  echo "checked-in Delta V1 deletion-vector fixture is missing" >&2
+  exit 1
+fi
+if [[ ! -f "$HUDI_FIXTURE_ARCHIVE" ]]; then
+  echo "checked-in Hudi v6 COW fixture is missing" >&2
   exit 1
 fi
 
@@ -102,6 +113,12 @@ BUCKET="prisena-e2e-$RUN_ID"
 PREFIX="parquet"
 OBJECT_NAME="prisena-demo.parquet"
 PAIMON_TABLE_RELATIVE="paimon/append_only"
+ICEBERG_TABLE_RELATIVE="iceberg/table-v2"
+ICEBERG_METADATA_RELATIVE="$ICEBERG_TABLE_RELATIVE/metadata/00001.metadata.json"
+DELTA_TABLE_RELATIVE="delta/table-with-dv-small"
+HUDI_TABLE_RELATIVE="hudi/v6_nonpartitioned"
+ICEBERG_FIXTURE_DIRECTORY="$RUN_ROOT/iceberg-table-v2"
+HUDI_FIXTURE_DIRECTORY="$RUN_ROOT/hudi-fixture"
 CONTAINER_CREATED=false
 VOLUME_CREATED=false
 
@@ -232,6 +249,25 @@ assert_image_label org.opencontainers.image.revision "$SOURCE_COMMIT"
 assert_image_label org.opencontainers.image.source https://github.com/pgsty/silo
 assert_image_label org.opencontainers.image.licenses AGPL-3.0-or-later
 
+# Fixture material is generated or unpacked under this run's exact temporary
+# root only after the external image has passed every supply-chain check. It is
+# uploaded through the pinned client and erased by the same ownership-checked
+# cleanup as every other controller-owned artifact.
+(CDPATH= cd -- "$REPOSITORY_ROOT" &&
+  cargo run --quiet -p prisena-iceberg --example generate_silo_fixture --locked -- \
+    "$ICEBERG_FIXTURE_DIRECTORY" "s3://$BUCKET/$PREFIX/$ICEBERG_TABLE_RELATIVE")
+mkdir -p "$HUDI_FIXTURE_DIRECTORY"
+unzip -q "$HUDI_FIXTURE_ARCHIVE" 'v6_nonpartitioned/*' -d "$HUDI_FIXTURE_DIRECTORY"
+if [[ ! -f "$ICEBERG_FIXTURE_DIRECTORY/metadata/00001.metadata.json" ]] ||
+  [[ ! -f "$ICEBERG_FIXTURE_DIRECTORY/data/rows.parquet" ]]; then
+  echo "generated Iceberg v2 fixture is incomplete" >&2
+  exit 1
+fi
+if [[ ! -f "$HUDI_FIXTURE_DIRECTORY/v6_nonpartitioned/.hoodie/hoodie.properties" ]]; then
+  echo "unpacked Hudi v6 COW fixture is incomplete" >&2
+  exit 1
+fi
+
 docker volume create --label "$RUN_LABEL" "$DATA_VOLUME" >/dev/null
 VOLUME_CREATED=true
 ACTUAL_VOLUME_LABEL=$(docker volume inspect "$DATA_VOLUME" --format '{{index .Labels "app.prisena.silo-run"}}')
@@ -290,6 +326,16 @@ docker exec "$CONTAINER_NAME" mcli cp \
 docker cp "$PAIMON_FIXTURE_DIRECTORY/." "$CONTAINER_NAME:/tmp/paimon-table" >/dev/null
 docker exec "$CONTAINER_NAME" mcli mirror --overwrite \
   /tmp/paimon-table "local/$BUCKET/$PREFIX/$PAIMON_TABLE_RELATIVE" >/dev/null
+docker cp "$ICEBERG_FIXTURE_DIRECTORY/." "$CONTAINER_NAME:/tmp/iceberg-table" >/dev/null
+docker exec "$CONTAINER_NAME" mcli mirror --overwrite \
+  /tmp/iceberg-table "local/$BUCKET/$PREFIX/$ICEBERG_TABLE_RELATIVE" >/dev/null
+docker cp "$DELTA_FIXTURE_DIRECTORY/." "$CONTAINER_NAME:/tmp/delta-table" >/dev/null
+docker exec "$CONTAINER_NAME" mcli mirror --overwrite \
+  /tmp/delta-table "local/$BUCKET/$PREFIX/$DELTA_TABLE_RELATIVE" >/dev/null
+docker cp "$HUDI_FIXTURE_DIRECTORY/v6_nonpartitioned/." \
+  "$CONTAINER_NAME:/tmp/hudi-table" >/dev/null
+docker exec "$CONTAINER_NAME" mcli mirror --overwrite \
+  /tmp/hudi-table "local/$BUCKET/$PREFIX/$HUDI_TABLE_RELATIVE" >/dev/null
 docker exec "$CONTAINER_NAME" mcli anonymous set download \
   "local/$BUCKET/$PREFIX" >/dev/null
 
@@ -331,11 +377,14 @@ run_silo_test() {
     PRISENA_SILO_PREFIX="$PREFIX" \
     PRISENA_SILO_OBJECT="$OBJECT_NAME" \
     PRISENA_SILO_PAIMON_TABLE="$PAIMON_TABLE_RELATIVE" \
+    PRISENA_SILO_ICEBERG_METADATA="$ICEBERG_METADATA_RELATIVE" \
+    PRISENA_SILO_DELTA_TABLE="$DELTA_TABLE_RELATIVE" \
+    PRISENA_SILO_HUDI_TABLE="$HUDI_TABLE_RELATIVE" \
     cargo test -p prisena-core --test silo_remote_workbench --locked \
       "$test_name" -- --ignored --exact --nocapture
 }
 
-echo "Running signed discovery, Parquet, remote Paimon, Preview, and Query checks"
+echo "Running signed discovery plus Parquet, Paimon, Iceberg, Delta, and Hudi black-box checks"
 (CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_test silo_remote_workbench_round_trip)
 
 docker stop --time 10 "$CONTAINER_NAME" >/dev/null

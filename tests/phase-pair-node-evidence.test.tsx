@@ -224,7 +224,9 @@ function renderTwinCanvas(evidence: PlanEvidence, requestedView: "map" | "raw") 
       return [requestedView, () => {}];
     }
     return originalUseState(initialState as never);
-  }) as typeof React.useState);
+    // The stub answers only the two initializers this render reaches, so it is
+    // deliberately not `useState`'s full generic surface.
+  }) as unknown as typeof React.useState);
 
   try {
     const markup = renderCompare(evidence);

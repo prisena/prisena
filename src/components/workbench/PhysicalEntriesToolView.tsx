@@ -32,6 +32,7 @@ export function PhysicalEntriesToolView() {
     if (
       session.actions.targetKind !== "orcFile"
       && session.actions.targetKind !== "paimonTable"
+      && session.actions.targetKind !== "icebergTable"
     ) return;
     void session.actions.introspectOrcStream(
       orcContext.stripe,
@@ -53,6 +54,9 @@ export function PhysicalEntriesToolView() {
                 context={context}
                 onDismiss={session.actions.targetKind === "parquetFile"
                   || session.actions.targetKind === "paimonTable"
+                  || session.actions.targetKind === "icebergTable"
+                  || session.actions.targetKind === "deltaTable"
+                  || session.actions.targetKind === "hudiTable"
                   ? session.actions.dismissPageDetail
                   : () => {}}
               />
@@ -65,6 +69,7 @@ export function PhysicalEntriesToolView() {
                   if (
                     session.actions.targetKind === "orcFile"
                     || session.actions.targetKind === "paimonTable"
+                    || session.actions.targetKind === "icebergTable"
                   ) session.actions.dismissOrcStreamDetail();
                 }}
               />

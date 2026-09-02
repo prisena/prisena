@@ -13,7 +13,12 @@ import {
 /** File-Tab-only projection of its one replace-in-place logical Preview slot. */
 export function PreviewToolView() {
   const { t } = useI18n();
-  const { metadataColumnsVisible } = useFileDataToolPresentation();
+  const {
+    metadataColumnsVisible,
+    metadataVisible,
+    physicalRowsNoticeDismissed,
+    setPhysicalRowsNoticeDismissed,
+  } = useFileDataToolPresentation();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const context = projectActivePreviewContext(session);
@@ -81,6 +86,18 @@ export function PreviewToolView() {
             height="fill"
             showRowGroupColumn={context.showRowGroupColumn}
             showMetadataColumns={metadataColumnsVisible}
+            physicalRowsNoticeDismissed={physicalRowsNoticeDismissed}
+            onTogglePhysicalRowsNotice={() => setPhysicalRowsNoticeDismissed(
+              !physicalRowsNoticeDismissed,
+            )}
+            // The rail states this window and carries its Pager. Hidden, it
+            // takes both away — so the table states its own, and only then.
+            onPageChange={metadataVisible
+              ? undefined
+              : (offset) => void session.actions.loadPreview(
+                  context.preview.scope,
+                  offset,
+                )}
           />
         </div>
       </FileDataToolFrame>

@@ -15,7 +15,7 @@ The answer is **yes** for the tested route.
 
 ## Tested inputs
 
-- local source checkout: `/Users/qiwei.huang/Source/paimon-rust`
+- source: exact Git revision of `apache/paimon-rust`
 - `paimon-rust` revision: `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8`
 - relevant upstream APIs:
   - `FileIOBuilder::with_fs_operator`, introduced by `a332ace6`
@@ -33,7 +33,9 @@ range.
 
 ## Run
 
-The absolute path dependency is deliberate for this local route evaluation:
+The spike derives its fixture from this repository's
+`test-data/paimon/append_only` and pins the same immutable Paimon revision as
+the application:
 
 ```bash
 cargo run --manifest-path spikes/remote-paimon-fileio/Cargo.toml

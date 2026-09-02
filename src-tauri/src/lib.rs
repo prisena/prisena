@@ -24,13 +24,24 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use prisena_core::avro_inspection::{
-    AvroBlockDetail, AvroBlockEvidence, AvroDataPreview, AvroHeaderEvidence, AvroPage,
-    AvroSchemaNode,
+    AvroBlockDetail, AvroBlockEvidence, AvroDataPreview, AvroHeaderEvidence, AvroOverview,
+    AvroPage, AvroSchemaNode,
 };
 use prisena_core::csv_inspection::CsvReadContract;
+use prisena_core::delta_table::{
+    DeltaAccountPageRequest, DeltaArenaRoot, DeltaPage, DeltaRetainedRawRequest,
+    DeltaRetainedRawWindow,
+};
+use prisena_core::hudi_table::{
+    HudiAccountPage, HudiArenaRoot, HudiPageRequest, HudiRetainedRawRequest, HudiRetainedRawWindow,
+};
+use prisena_core::iceberg_table::{
+    IcebergAccountPageRequest, IcebergPage, IcebergRetainedValueWindow, IcebergRevisionRoot,
+};
 use prisena_core::orc_inspection::{
-    OrcBloomEntryEvidence, OrcColumnEvidence, OrcDataPreview, OrcPage, OrcRowIndexEntryEvidence,
-    OrcSchemaNode, OrcStoredSample, OrcStreamDetail, OrcStreamEvidence, OrcStripeEvidence,
+    OrcBloomEntryEvidence, OrcColumnEvidence, OrcDataPreview, OrcOverview, OrcPage,
+    OrcRowIndexEntryEvidence, OrcSchemaNode, OrcStoredSample, OrcStreamDetail, OrcStreamEvidence,
+    OrcStripeEvidence,
 };
 use prisena_core::paimon_table::{
     PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
@@ -711,6 +722,138 @@ async fn pick_paimon_table<R: Runtime>(
     Ok(OpenFileResponse::opened(overview))
 }
 
+/// The WebView supplies no path or Log Version. Local authority enters through
+/// this native picker; remote authority enters only through opaque activation
+/// inside an already-committed Mounted Root.
+#[tauri::command]
+async fn pick_delta_table<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_id: Option<String>,
+) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
+    let picked = pick_path(
+        move || {
+            app.dialog()
+                .file()
+                .set_title("Open a Delta table directory")
+                .blocking_pick_folder()
+        },
+        "Delta table picker worker",
+        "The selected Delta table is not a local filesystem path",
+    )
+    .await?;
+    let Some(path) = picked else {
+        return Ok(OpenFileResponse::canceled());
+    };
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_delta_table_directory_with_request(&workbench, path, open_request_id)
+                .await?
+        }
+        None => prisena_core::open_delta_table_directory(&workbench, path).await?,
+    };
+    Ok(OpenFileResponse::opened(overview))
+}
+
+/// The WebView supplies no path or Instant; only this native folder picker (or
+/// a recognized Workspace entry) introduces local Hudi authority.
+#[tauri::command]
+async fn pick_hudi_table<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_id: Option<String>,
+) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
+    let picked = pick_path(
+        move || {
+            app.dialog()
+                .file()
+                .set_title("Open a Hudi table directory")
+                .blocking_pick_folder()
+        },
+        "Hudi table picker worker",
+        "The selected Hudi table is not a local filesystem path",
+    )
+    .await?;
+    let Some(path) = picked else {
+        return Ok(OpenFileResponse::canceled());
+    };
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_hudi_table_directory_with_request(&workbench, path, open_request_id)
+                .await?
+        }
+        None => prisena_core::open_hudi_table_directory(&workbench, path).await?,
+    };
+    Ok(OpenFileResponse::opened(overview))
+}
+
+/// Two independent native choices establish Iceberg authority: first a root
+/// directory, then one explicit metadata JSON inside it. The WebView supplies
+/// neither path nor a Snapshot ID, and no directory listing chooses a latest
+/// metadata filename.
+#[tauri::command]
+async fn pick_iceberg_metadata_json<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_id: Option<String>,
+) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
+    let root_app = app.clone();
+    let authorized_root = pick_path(
+        move || {
+            root_app
+                .dialog()
+                .file()
+                .set_title("Authorize an Iceberg table root")
+                .blocking_pick_folder()
+        },
+        "Iceberg root picker worker",
+        "The selected Iceberg root is not a local filesystem path",
+    )
+    .await?;
+    let Some(authorized_root) = authorized_root else {
+        return Ok(OpenFileResponse::canceled());
+    };
+    let initial_directory = authorized_root.clone();
+    let metadata_json = pick_path(
+        move || {
+            app.dialog()
+                .file()
+                .set_title("Open an explicit Iceberg metadata JSON")
+                .set_directory(initial_directory)
+                .add_filter("Iceberg metadata JSON", &["json"])
+                .blocking_pick_file()
+        },
+        "Iceberg metadata picker worker",
+        "The selected Iceberg metadata item is not a local filesystem path",
+    )
+    .await?;
+    let Some(metadata_json) = metadata_json else {
+        return Ok(OpenFileResponse::canceled());
+    };
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_iceberg_metadata_json_with_request(
+                &workbench,
+                authorized_root,
+                metadata_json,
+                open_request_id,
+            )
+            .await?
+        }
+        None => {
+            prisena_core::open_iceberg_metadata_json(&workbench, authorized_root, metadata_json)
+                .await?
+        }
+    };
+    Ok(OpenFileResponse::opened(overview))
+}
+
 #[tauri::command]
 async fn open_latest_revision<R: Runtime>(
     owner_window: WebviewWindow<R>,
@@ -812,6 +955,15 @@ async fn get_orc_schema(
     limit: usize,
 ) -> CommandResult<OrcPage<OrcSchemaNode>> {
     prisena_core::get_orc_schema(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_orc_file_overview(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<OrcOverview> {
+    prisena_core::get_orc_file_overview(caller.inner(), session_id, file_reference).await
 }
 
 #[tauri::command]
@@ -980,6 +1132,15 @@ async fn get_avro_schema(
     limit: usize,
 ) -> CommandResult<AvroPage<AvroSchemaNode>> {
     prisena_core::get_avro_schema(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_avro_file_overview(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<AvroOverview> {
+    prisena_core::get_avro_file_overview(caller.inner(), session_id, file_reference).await
 }
 
 #[tauri::command]
@@ -1225,6 +1386,130 @@ async fn get_paimon_retained_value<R: Runtime>(
     .await
 }
 
+#[tauri::command]
+async fn get_iceberg_revision_account<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+) -> CommandResult<IcebergRevisionRoot> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_iceberg_revision_account(&workbench, session_id).await
+}
+
+#[tauri::command]
+async fn get_iceberg_account_page<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    request: IcebergAccountPageRequest,
+) -> CommandResult<IcebergPage> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_iceberg_account_page(&workbench, session_id, request).await
+}
+
+#[tauri::command]
+async fn get_iceberg_retained_value<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    value_ref: String,
+    offset: usize,
+    length: usize,
+) -> CommandResult<IcebergRetainedValueWindow> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_iceberg_retained_value(&workbench, session_id, value_ref, offset, length)
+        .await
+}
+
+#[tauri::command]
+async fn get_delta_revision_account<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+) -> CommandResult<DeltaArenaRoot> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_delta_revision_account(&workbench, session_id).await
+}
+
+#[tauri::command]
+async fn get_delta_account_page<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    request: DeltaAccountPageRequest,
+) -> CommandResult<DeltaPage> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_delta_account_page(&workbench, session_id, request).await
+}
+
+#[tauri::command]
+async fn get_delta_retained_raw<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    request: DeltaRetainedRawRequest,
+) -> CommandResult<DeltaRetainedRawWindow> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_delta_retained_raw(&workbench, session_id, request).await
+}
+
+#[tauri::command]
+async fn get_hudi_revision_account<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+) -> CommandResult<HudiArenaRoot> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_hudi_revision_account(&workbench, session_id).await
+}
+
+#[tauri::command]
+async fn get_hudi_account_page<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    request: HudiPageRequest,
+) -> CommandResult<HudiAccountPage> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_hudi_account_page(&workbench, session_id, request).await
+}
+
+#[tauri::command]
+async fn get_hudi_retained_raw<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    request: HudiRetainedRawRequest,
+) -> CommandResult<HudiRetainedRawWindow> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_hudi_retained_raw(&workbench, session_id, request).await
+}
+
+#[tauri::command]
+async fn open_table_member_as_target<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    file_reference: String,
+    open_request_id: Option<String>,
+) -> CommandResult<FileOverview> {
+    let workbench = state.workbench_for(&owner_window);
+    match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_table_member_as_target_with_request(
+                &workbench,
+                session_id,
+                file_reference,
+                open_request_id,
+            )
+            .await
+        }
+        None => {
+            prisena_core::open_table_member_as_target(&workbench, session_id, file_reference).await
+        }
+    }
+}
+
 /// Physical File Rows for one data file, addressed by File Reference.
 #[tauri::command]
 async fn preview_paimon_file_rows<R: Runtime>(
@@ -1257,6 +1542,66 @@ async fn run_query<R: Runtime>(
         .query_engine_settings()
         .await
         .unwrap_or_default();
+    if let Some(intent) = prisena_core::remote_iceberg_query_access_intent(&workbench, &session_id)
+        .await
+        .map_err(SessionCommandError::Local)?
+    {
+        let fresh_lease = registry_state
+            .reacquire_session_access(intent)
+            .await
+            .map_err(|error| {
+                prisena_core::remote_query_reacquisition_error(session_id.clone(), error)
+            })?;
+        return prisena_core::run_remote_iceberg_query_with_settings(
+            &workbench,
+            &session_id,
+            sql,
+            preview_rows,
+            query_engine,
+            fresh_lease,
+        )
+        .await;
+    }
+    if let Some(intent) = prisena_core::remote_delta_query_access_intent(&workbench, &session_id)
+        .await
+        .map_err(SessionCommandError::Local)?
+    {
+        let fresh_lease = registry_state
+            .reacquire_session_access(intent)
+            .await
+            .map_err(|error| {
+                prisena_core::remote_query_reacquisition_error(session_id.clone(), error)
+            })?;
+        return prisena_core::run_remote_delta_query_with_settings(
+            &workbench,
+            &session_id,
+            sql,
+            preview_rows,
+            query_engine,
+            fresh_lease,
+        )
+        .await;
+    }
+    if let Some(intent) = prisena_core::remote_hudi_query_access_intent(&workbench, &session_id)
+        .await
+        .map_err(SessionCommandError::Local)?
+    {
+        let fresh_lease = registry_state
+            .reacquire_session_access(intent)
+            .await
+            .map_err(|error| {
+                prisena_core::remote_query_reacquisition_error(session_id.clone(), error)
+            })?;
+        return prisena_core::run_remote_hudi_query_with_settings(
+            &workbench,
+            &session_id,
+            sql,
+            preview_rows,
+            query_engine,
+            fresh_lease,
+        )
+        .await;
+    }
     prisena_core::run_query_with_settings(&workbench, &session_id, sql, preview_rows, query_engine)
         .await
 }
@@ -1382,11 +1727,15 @@ pub fn run() {
             pick_avro,
             pick_csv,
             pick_paimon_table,
+            pick_delta_table,
+            pick_hudi_table,
+            pick_iceberg_metadata_json,
             open_latest_revision,
             get_open_attempt,
             cancel_open_attempt,
             close_inspection_session,
             get_orc_schema,
+            get_orc_file_overview,
             get_orc_stripes,
             get_orc_stripe_columns,
             get_orc_streams,
@@ -1397,6 +1746,7 @@ pub fn run() {
             introspect_orc_stream,
             get_avro_header,
             get_avro_schema,
+            get_avro_file_overview,
             get_avro_blocks,
             get_avro_retained_value,
             preview_avro_data,
@@ -1413,8 +1763,18 @@ pub fn run() {
             get_paimon_manifests,
             get_paimon_manifest_entries,
             get_paimon_retained_value,
+            get_iceberg_revision_account,
+            get_iceberg_account_page,
+            get_iceberg_retained_value,
+            get_delta_revision_account,
+            get_delta_account_page,
+            get_delta_retained_raw,
+            get_hudi_revision_account,
+            get_hudi_account_page,
+            get_hudi_retained_raw,
             preview_paimon_file_rows,
             open_paimon_data_file_as_target,
+            open_table_member_as_target,
             run_query,
             new_workbench_window,
             close_workbench_window,
@@ -1531,6 +1891,137 @@ mod tests {
         prisena_core::open_parquet_file(state, workspace_fixture("prisena-demo.parquet"))
             .await
             .expect("demo fixture should open")
+    }
+
+    #[test]
+    fn iceberg_account_page_request_uses_camel_case_without_path_authority() {
+        let request: IcebergAccountPageRequest = serde_json::from_value(serde_json::json!({
+            "kind": "manifestEntries",
+            "parentRef": "iceberg-0123456789abcdef01234567:manifest:0",
+            "offset": 100,
+            "limit": 50
+        }))
+        .expect("Iceberg page request wire");
+        assert_eq!(
+            request.parent_ref.as_deref(),
+            Some("iceberg-0123456789abcdef01234567:manifest:0")
+        );
+        assert_eq!(request.offset, 100);
+        assert_eq!(request.limit, 50);
+        let wire = serde_json::json!({
+            "sessionId": "session-iceberg",
+            "request": {
+                "kind": "manifestEntries",
+                "parentRef": request.parent_ref,
+                "offset": request.offset,
+                "limit": request.limit
+            }
+        });
+        assert!(wire.get("path").is_none());
+        assert!(wire.get("authorizedRoot").is_none());
+        assert!(wire.get("snapshotId").is_none());
+        assert!(
+            serde_json::from_value::<IcebergAccountPageRequest>(serde_json::json!({
+                "kind": "manifestEntries",
+                "parentRef": "iceberg-0123456789abcdef01234567:manifest:0",
+                "offset": 100,
+                "limit": 50,
+                "path": "/not-authority"
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn delta_account_page_request_is_strict_camel_case_and_path_free() {
+        let request: DeltaAccountPageRequest = serde_json::from_value(serde_json::json!({
+            "parentRef": "delta-active-0123456789abcdef0123",
+            "cursor": null,
+            "limit": 50
+        }))
+        .expect("Delta page request wire");
+        assert_eq!(request.parent_ref, "delta-active-0123456789abcdef0123");
+        assert_eq!(request.limit, 50);
+        assert!(request.cursor.is_none());
+        for forbidden in ["path", "tableRoot", "version", "fileReference"] {
+            let mut wire = serde_json::json!({
+                "parentRef": "delta-active-0123456789abcdef0123",
+                "cursor": null,
+                "limit": 50
+            });
+            wire.as_object_mut()
+                .unwrap()
+                .insert(forbidden.to_owned(), serde_json::json!("forbidden"));
+            assert!(serde_json::from_value::<DeltaAccountPageRequest>(wire).is_err());
+        }
+    }
+
+    #[test]
+    fn delta_raw_request_accepts_only_an_opaque_artifact_window() {
+        let request: DeltaRetainedRawRequest = serde_json::from_value(serde_json::json!({
+            "artifactRef": "delta-artifact-0123456789abcdef0123-0",
+            "offset": 0,
+            "length": 4096
+        }))
+        .expect("Delta raw request wire");
+        assert_eq!(request.offset, 0);
+        assert_eq!(request.length, 4096);
+        for forbidden in ["path", "version", "byteRange"] {
+            let mut wire = serde_json::json!({
+                "artifactRef": "delta-artifact-0123456789abcdef0123-0",
+                "offset": 0,
+                "length": 4096
+            });
+            wire.as_object_mut()
+                .unwrap()
+                .insert(forbidden.to_owned(), serde_json::json!("forbidden"));
+            assert!(serde_json::from_value::<DeltaRetainedRawRequest>(wire).is_err());
+        }
+    }
+
+    #[test]
+    fn hudi_page_and_raw_requests_are_strict_camel_case_and_path_free() {
+        let page: HudiPageRequest = serde_json::from_value(serde_json::json!({
+            "kind": "fileSlices",
+            "parentRef": null,
+            "offset": 0,
+            "limit": 50
+        }))
+        .expect("Hudi page request wire");
+        assert_eq!(page.offset, 0);
+        assert_eq!(page.limit, 50);
+        let raw: HudiRetainedRawRequest = serde_json::from_value(serde_json::json!({
+            "valueRef": "hudi·0123456789abcdef",
+            "offset": 0,
+            "length": 4096
+        }))
+        .expect("Hudi raw request wire");
+        assert_eq!(raw.offset, 0);
+        assert_eq!(raw.length, 4096);
+        for forbidden in ["path", "tableRoot", "instant", "objectKey"] {
+            let mut page_wire = serde_json::json!({
+                "kind": "fileSlices",
+                "parentRef": null,
+                "offset": 0,
+                "limit": 50
+            });
+            page_wire
+                .as_object_mut()
+                .unwrap()
+                .insert(forbidden.to_owned(), serde_json::json!("forbidden"));
+            assert!(serde_json::from_value::<HudiPageRequest>(page_wire).is_err());
+
+            let mut raw_wire = serde_json::json!({
+                "valueRef": "hudi·0123456789abcdef",
+                "offset": 0,
+                "length": 4096
+            });
+            raw_wire
+                .as_object_mut()
+                .unwrap()
+                .insert(forbidden.to_owned(), serde_json::json!("forbidden"));
+            assert!(serde_json::from_value::<HudiRetainedRawRequest>(raw_wire).is_err());
+        }
     }
 
     async fn open_paimon_session(state: &Workbench, table: &str) -> FileOverview {

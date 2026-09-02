@@ -357,7 +357,7 @@ The association in one Query Context from a SQL-visible relation name to one exa
 _Avoid_: Active file, selected tab, inferred catalog entry
 
 **Inspection Target**:
-A typed, resolved subject of inspection, rooted at either one file or one self-describing directory. An Inspection Session, rather than the Target itself, binds one observed Target Revision.
+A typed, resolved subject of inspection, rooted at either one file or one table reference whose native authority resolves its state. An Inspection Session, rather than the Target itself, binds one observed Target Revision.
 _Avoid_: File, source
 
 **File Format Target**:
@@ -369,8 +369,24 @@ The requirement that distinct Inspection Target kinds support the same Workspace
 _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
 
 **Table Format Target**:
-An Inspection Target whose resolved subject is a self-describing table directory, one whose own metadata defines its member files, partitioning, schema history, and committed revisions. The table is the subject; a file reached beneath it is not thereby the same Target as that file opened on its own.
-_Avoid_: Directory-backed dataset, Workspace Root, folder
+An Inspection Target whose resolved subject is one table identified by a self-describing root, an exact metadata location, or a catalog-owned reference, and whose format metadata defines committed state and member artifacts. The table is the subject; a member file reached beneath it is not thereby the same Target as that file opened independently.
+_Avoid_: Directory-backed dataset, Workspace Root, folder, table file
+
+**Table Revision Account**:
+The complete, provenance-bearing explanation of one Table Format Target's bound Target Revision, expressed in that table format's own revision, membership, layout, change, delete, statistics, and capability vocabulary. It is a shared evidence quality contract, not a universal table-state schema or navigation tree.
+_Avoid_: Generic manifest, normalized lakehouse tree, latest table state
+
+**Iceberg Bound Snapshot**:
+The immutable Iceberg revision fixed by one Inspection Session: exact table-metadata authority, table UUID, selected reference and Snapshot ID, and the Schema, partition spec, sort order, manifests, data files, and delete artifacts reachable from it.
+_Avoid_: latest metadata file, metadata directory, generic Bound Revision
+
+**Delta Bound Version**:
+The immutable Delta revision fixed by one Inspection Session: table identity, exact Log Version, applicable checkpoint and replay inputs, Protocol and Metadata state, and reconciled Add, Remove, CDC, and deletion-vector evidence.
+_Avoid_: latest `_delta_log`, checkpoint version, generic Snapshot
+
+**Hudi Bound Instant**:
+The immutable Hudi revision fixed by one Inspection Session: table configuration and timeline layout together with one selected completed Timeline Instant and its admitted partitions, File Groups, File Slices, base files, and ordered Log Files.
+_Avoid_: latest file listing, commit filename, generic Snapshot
 
 **Current Revision Account**:
 The complete, provenance-bearing explanation of one Paimon Inspection Session's bound Target Revision: its selected Snapshot and Schema, Manifest and index ledgers, active-file and layout state, and section coverage. “Current” means current for that immutable Revision, never latest after Open.
