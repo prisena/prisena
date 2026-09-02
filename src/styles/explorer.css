@@ -9,7 +9,7 @@
 .workspace-explorer-entry.is-file > .workbench-icon--parquet { width: 16px; height: 16px; color: var(--icon-parquet); }
 /* Each format carries its own identity token, as the Tab strip already does in
    panes.css. These three shared the Parquet token, so three of the five targets
-   claimed a fourth's identity colour — ADR-0076 makes that a contradiction of a
+   claimed a fourth's identity colour — ADR-0088 makes that a contradiction of a
    decided rule rather than an inconsistency. */
 .workspace-explorer-entry.is-file > .workbench-icon--orc { width: 16px; height: 16px; color: var(--icon-orc); }
 .workspace-explorer-entry.is-file > .workbench-icon--avro { width: 16px; height: 16px; color: var(--icon-avro); }

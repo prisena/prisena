@@ -1,8 +1,8 @@
-# ADR-0076: Give identity weight and keep structure quiet
+# ADR-0088: Give identity weight and keep structure quiet
 
 - **Status:** Accepted 2026-08-28
 - **Decision owners:** Repository owner
-- **Depends on:** [ADR-0075](0075-own-semantic-marks-through-a-compiled-source-graph.md),
+- **Depends on:** [ADR-0087](0087-own-semantic-marks-through-a-compiled-source-graph.md),
   which settled the Semantic Mark Registry infrastructure and stated that
   changes to meaning, Semantic Role, or Color Owner require a new decision.
   This is one of those.
@@ -119,7 +119,7 @@ unmapped name silently became Parquet.
 This ADR decides the visual language, not its implementation. Authoring the
 filled Target Icon masters, extending the typed structure vocabulary, and
 migrating callers remain ordered work under the Semantic Mark System, and
-ADR-0075's compiler still requires an explicit rendition for every legal Render
+ADR-0087's compiler still requires an explicit rendition for every legal Render
 Profile before any of it compiles. The Render Profile enumeration itself is
 still contested — three prototypes use three incompatible vocabularies — and is
 not settled here.

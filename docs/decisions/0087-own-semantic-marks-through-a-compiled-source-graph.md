@@ -1,4 +1,4 @@
-# ADR-0075: Own semantic marks through a compiled source graph
+# ADR-0087: Own semantic marks through a compiled source graph
 
 - **Status:** Accepted 2026-08-27
 - **Decision owners:** Repository owner

@@ -23,7 +23,7 @@ import {
 // that authored it rather than transcribed, so what is approved here is exactly
 // what those spikes drew.
 //
-// ADR-0076 and ADR-0077 decided the language: a Target Icon is a framed
+// ADR-0088 and ADR-0089 decided the language: a Target Icon is a framed
 // two-letter mnemonic that owns its colour, a Structure Glyph is neutral line
 // art, and the two are told apart by enclosure rather than weight. That is why
 // the structure section renders monochrome by default and the target section
@@ -42,7 +42,7 @@ const SIZES: readonly Size[] = [12, 16, 24, 32];
  *
  * The earlier version of this sheet set names in its own 12px semibold, which
  * made the marks look like a chart of specimens rather than the pairings the
- * product renders. That mattered more once ADR-0076 took hue away from Structure
+ * product renders. That mattered more once ADR-0088 took hue away from Structure
  * Role: with colour gone from the tree, the adjacent text carries more of the
  * identity than it used to, so a sheet that hides the text is checking the wrong
  * thing. `docs/research/data-format-and-structure-icons.md` states the rule the
@@ -153,7 +153,7 @@ function Sheet(): ReactNode {
   // Roles the fixtures have no specimen for. `other` is the only one, and it is
   // deliberately unspecimened: it means "a Native Kind outside the vocabulary",
   // so inventing a fixture for it would make the atlas's "0 current unknown
-  // fallbacks" claim false. It still needs an authored rendition — ADR-0075
+  // fallbacks" claim false. It still needs an authored rendition — ADR-0087
   // forbids a mark that resolves by falling through — so the sheet shows it here
   // rather than leaving the set one mark short of complete.
   const unspecimened = useMemo(
@@ -259,7 +259,7 @@ function Sheet(): ReactNode {
         eyebrow="Structure Role · spends no hue"
         title="Structure — Native Kind silhouettes"
         note="Grouped by the Structure Role that owns the meaning. Native Kind owns the silhouette and the visible term; the role no longer resolves to a rendered colour in a tree row."
-        textRule="Locked to the exact native term shown here — “Row Group 0”, not “group”. ADR-0076 took hue off these marks, so silhouette and term together are the whole identity. Press Text to see what forty-three silhouettes carry on their own."
+        textRule="Locked to the exact native term shown here — “Row Group 0”, not “group”. ADR-0088 took hue off these marks, so silhouette and term together are the whole identity. Press Text to see what forty-three silhouettes carry on their own."
         count={ALL_CURRENT_NODES.length}
       >
         {byRole.map((group) => (
@@ -307,9 +307,9 @@ function Sheet(): ReactNode {
       </Section>
 
       <Section
-        eyebrow="Still open · not decided by ADR-0076"
+        eyebrow="Still open · not decided by ADR-0088"
         title="Storage semantics"
-        note="These live in the schema table, not the tree, so ADR-0076 did not reach them. Three namespaces, three silhouette families: a value core, a flow motif, a compression clamp."
+        note="These live in the schema table, not the tree, so ADR-0088 did not reach them. Three namespaces, three silhouette families: a value core, a flow motif, a compression clamp."
         textRule="Locked to the exact source token, which is the evidence itself — INT32, Timestamp { unit: MICROS }, ZSTD. The family label shown here is orientation; the prototype’s own rule is that the exact token stays visible beside the mark."
         count={Object.keys(TYPE_META).length + Object.keys(ENCODING_META).length + Object.keys(CODEC_META).length}
       >

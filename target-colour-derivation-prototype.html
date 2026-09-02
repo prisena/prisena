@@ -205,7 +205,7 @@
         },
         {
           id: 'tintedge', name: '3 · Tinted fill, solid letters', sub: 'the block stops carrying the contrast',
-          note: 'The fill drops to a low-alpha tint of the seed and the mnemonic takes the full-strength colour, so the letters carry the contrast instead of the block. Keeps a per-tone value but asks far less of it, and reads lighter in a dense tree. Costs: the mark loses the visual weight ADR-0076 chose it for.',
+          note: 'The fill drops to a low-alpha tint of the seed and the mnemonic takes the full-strength colour, so the letters carry the contrast instead of the block. Keeps a per-tone value but asks far less of it, and reads lighter in a dense tree. Costs: the mark loses the visual weight ADR-0088 chose it for.',
           fill: (t, surface) => reachContrast(t.seed, surface, 4.5, surface === DARK ? 'up' : 'down'),
           tinted: true,
         },

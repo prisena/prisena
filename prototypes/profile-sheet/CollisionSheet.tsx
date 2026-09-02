@@ -4,7 +4,7 @@ import { coverage, difference, inkCount, rasteriseProbe, readyForProbes, selfTes
 
 // The pairs no Render Profile can rescue.
 //
-// ADR-0078 settled how many drawings each namespace needs. It could not settle
+// ADR-0090 settled how many drawings each namespace needs. It could not settle
 // these: a pair already indistinguishable at 32px does not become distinguishable
 // by being redrawn at 12px too. They are a drawing problem, and the ADR says so
 // and leaves them.

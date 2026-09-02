@@ -709,7 +709,7 @@ export function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
     return <><circle cx="4" cy="8" r="1.35" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1.35" fill="currentColor" stroke="none" /><circle cx="12" cy="8" r="1.35" fill="currentColor" stroke="none" /></>;
   }
   // Not a semantic mark. Reaching here means a glyphId has no authored rendition,
-  // which ADR-0075 forbids outright, so it should read as the bug it is. This is
+  // which ADR-0087 forbids outright, so it should read as the bug it is. This is
   // the shape `role-other` used to fall through to, and conflating the two is
   // what made an unrecognised-but-retained node look broken.
   return <><circle cx="8" cy="8" r="5" /><path d="M8 5.5v3M8 11h.01" /></>;
