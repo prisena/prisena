@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { SEMANTIC_MARKS, SEMANTIC_MARK_BY_ID, STRUCTURE_MARK_BINDINGS, TARGET_MARK_BY_KIND } from "../src/generated/semanticMarks";
+import { SEMANTIC_MARKS, SEMANTIC_MARK_BY_ID, STORAGE_MARK_BINDINGS, STRUCTURE_MARK_BINDINGS, TARGET_MARK_BY_KIND } from "../src/generated/semanticMarks";
 
 /**
  * The registry's contract, checked from outside the compiler.
@@ -76,17 +76,59 @@ describe("semantic mark registry", () => {
     expect(shared.length).toBeGreaterThan(0);
   });
 
-  test("structure marks own no colour and target marks each own one", () => {
+  test("each namespace owns colour the way its budget says", () => {
+    // ADR-0088 and ADR-0093: identity owns one colour per mark, structure owns
+    // none, and storage owns one per sub-namespace shared by every mark in it.
+    const storageGroups = new Set<string>();
     for (const mark of SEMANTIC_MARKS) {
       if (mark.namespace === "structure") expect(mark.colorOwner).toBeNull();
       if (mark.namespace === "target") expect(mark.colorOwner).toBe(mark.id);
+      if (mark.namespace === "storage") {
+        expect(mark.colorOwner).toMatch(/^storage\.[a-z-]+$/);
+        storageGroups.add(mark.colorOwner!);
+      }
     }
+    // Twenty marks sharing three tokens is the whole point of the decision; if
+    // this ever equalled the mark count the budget would have quietly reverted.
+    expect(storageGroups.size).toBe(3);
   });
 
-  test("every target mark has a token in the generated stylesheet", () => {
+  test("every colour a mark claims has a token in the generated stylesheet", () => {
     const css = readFileSync("src/generated/semanticMarks.css", "utf8");
-    for (const mark of SEMANTIC_MARKS.filter((m) => m.namespace === "target")) {
-      expect(css).toContain(`--mark-${mark.id.replace(/\./g, "-")}:`);
+    const owners = new Set(SEMANTIC_MARKS.map((m) => m.colorOwner).filter((o): o is string => o !== null));
+    expect(owners.size).toBeGreaterThan(0);
+    for (const owner of owners) expect(css).toContain(`--mark-${owner.replace(/\./g, "-")}:`);
+  });
+
+  test("storage collapses codecs without merging their identities", () => {
+    // ADR-0093 draws fourteen source codecs with five marks. Asserted against
+    // the bindings rather than against `drawnFor` alone: the first version of
+    // this read a field the compiler was not emitting, so it compared an empty
+    // array with itself and would have passed however the codecs were bound.
+    const codecs = SEMANTIC_MARKS.filter((m) => m.id.startsWith("storage.compression-codec."));
+    expect(codecs).toHaveLength(5);
+
+    const bound = STORAGE_MARK_BINDINGS.filter((b) => b.namespace === "compression-codec");
+    expect(bound).toHaveLength(14);
+    expect(new Set(bound.map((b) => b.sourceIdentity)).size).toBe(14);
+    expect(new Set(bound.map((b) => b.mark)).size).toBe(5);
+    for (const b of bound) expect(SEMANTIC_MARK_BY_ID[b.mark]).toBeDefined();
+
+    // The catalog says the same thing, so a consumer reading only the generated
+    // module can see which identities share a drawing.
+    const drawn = codecs.flatMap((m) => m.drawnFor ?? []);
+    expect(drawn).toHaveLength(14);
+    expect(new Set(drawn).size).toBe(14);
+  });
+
+  test("every storage identity resolves, and none is bound twice", () => {
+    expect(STORAGE_MARK_BINDINGS.length).toBeGreaterThan(0);
+    const seen = new Set<string>();
+    for (const b of STORAGE_MARK_BINDINGS) {
+      const key = `${b.namespace}.${b.sourceIdentity}`;
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+      expect(SEMANTIC_MARK_BY_ID[b.mark]).toBeDefined();
     }
   });
 

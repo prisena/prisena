@@ -1,0 +1,31 @@
+{
+  "id": "storage.compression-codec.lz77",
+  "namespace": "storage",
+  "meaning": "LZ77 without an entropy stage",
+  "colorOwner": "storage.compression-codec",
+  "drawnFor": [
+    "snappy",
+    "lzo",
+    "lz4",
+    "lz4-raw",
+    "lz4-legacy"
+  ],
+  "renditions": {
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    },
+    "compact-16": {
+      "kind": "authored",
+      "source": "renditions/compact-16.svg"
+    },
+    "presentation-24": {
+      "kind": "authored",
+      "source": "renditions/presentation-24.svg"
+    },
+    "presentation-32": {
+      "kind": "authored",
+      "source": "renditions/presentation-32.svg"
+    }
+  }
+}

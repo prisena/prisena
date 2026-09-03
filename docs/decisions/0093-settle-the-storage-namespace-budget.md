@@ -1,6 +1,8 @@
 # ADR-0093: Settle what the Storage namespace spends
 
-- **Status:** Accepted 2026-09-03
+- **Status:** Accepted 2026-09-03; seeded into the registry the same day. The
+  namespace is admitted with 20 marks and 80 authored renditions, three colour
+  tokens, and 29 source identities bound. Nothing in `src/` draws them yet.
 - **Decision owners:** Repository owner
 - **Depends on:** [ADR-0088](0088-give-identity-weight-and-keep-structure-quiet.md),
   which gave identity the colour budget and left structure with none. This
@@ -8,9 +10,9 @@
 - **Amends:** [ADR-0090](0090-give-each-namespace-its-own-render-profile-set.md),
   which set storage at four Render Profiles on the strength of cores that branch
   on size. The profiles stand; what changes is how many marks they cover.
-- **Blocks nothing further:** [ADR-0087](0087-own-semantic-marks-through-a-compiled-source-graph.md)'s
-  registry declares `storage` as not admitted, and this is the decision it was
-  waiting for.
+- **Unblocked:** [ADR-0087](0087-own-semantic-marks-through-a-compiled-source-graph.md)'s
+  registry declared `storage` as not admitted for want of this decision. It is
+  admitted now, so all three namespaces are under the compiler.
 
 ## Context
 
@@ -137,10 +139,18 @@ being a circle with a hand; `type.boolean` against `encoding.direct` at 17%;
 `encoding.direct` at 20%. The first is the one that survives to presentation
 size and should be redrawn first.
 
-The registry can now admit the namespace. It currently declares `storage` with
-`admitted: false` on the grounds that its cores are procedural and have no
-authored SVG; authoring the 20 × 4 renditions and flipping that flag is the next
-piece of work, and until it happens the compiler checks nothing about storage.
+The registry admits the namespace. The 80 renditions are authored from the cores
+the reduction was measured on rather than from new geometry, so the published set
+is the set that was measured; the 29 source identities are bound in
+`bindings/storage.json`, and three tokens reach `semanticMarks.css`.
+
+Admitting it found a gap in the compiler worth keeping. `drawnFor` on a mark and
+the bindings state the same fact twice, and nothing checked they agreed —
+rebinding one codec to another family while its old mark still listed it left the
+two files contradicting each other with every structural rule green. There is now
+a rule for it, and writing that rule immediately surfaced a second bug in itself:
+keyed by identity alone it collided on `other`, which exists in all three storage
+sub-namespaces, and reported a contradiction in a graph that had none.
 
 `prototypes/storage-semantic-glyphs` keeps all fourteen codec families as the
 record of what was measured and why five was chosen. Its README's closing

@@ -1,5 +1,5 @@
 {
-  "graph": "cb78a1e1f817c686",
+  "graph": "3e22f85e4c747091",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -20,15 +20,15 @@
       "renditions": 50
     },
     "storage": {
-      "admitted": false,
+      "admitted": true,
       "profiles": [
         "compact-12",
         "compact-16",
         "presentation-24",
         "presentation-32"
       ],
-      "marks": 0,
-      "renditions": 0
+      "marks": 20,
+      "renditions": 80
     }
   },
   "sharedMarks": {
@@ -212,9 +212,9 @@
         "distance": 28.6
       },
       {
-        "a": "target.apache-avro",
-        "b": "target.apache-parquet",
-        "distance": 56.5
+        "a": "storage.data-type",
+        "b": "target.apache-hudi",
+        "distance": 48.4
       }
     ],
     "light": [
@@ -236,6 +236,42 @@
     ]
   },
   "colours": [
+    {
+      "id": "storage.compression-codec",
+      "token": "--mark-storage-compression-codec",
+      "dark": {
+        "value": "#B08268",
+        "ratio": 5.18
+      },
+      "light": {
+        "value": "#966a51",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.data-type",
+      "token": "--mark-storage-data-type",
+      "dark": {
+        "value": "#4FA8A0",
+        "ratio": 6.18
+      },
+      "light": {
+        "value": "#208179",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.value-encoding",
+      "token": "--mark-storage-value-encoding",
+      "dark": {
+        "value": "#9A7BD4",
+        "ratio": 5.11
+      },
+      "light": {
+        "value": "#8363ba",
+        "ratio": 4.52
+      }
+    },
     {
       "id": "target.apache-avro",
       "token": "--mark-target-apache-avro",

@@ -4,10 +4,9 @@
   2026-09-02. `design/icon-system/` holds 8 target and 50 structure marks;
   `scripts/semantic-marks/compile.ts` offers `check` and atomic `write` and
   emits `src/generated/semanticMarks.{ts,css}` plus an audit. Unbuilt: the
-  macOS Document Icon and specimen targets, and the storage namespace, which is
-  declared in the registry as not admitted because its cores are drawn
-  procedurally and have no authored SVG; ADR-0093 settles what that namespace
-  spends, so authoring its renditions is now unblocked. Callers are unmigrated by design:
+  macOS Document Icon and specimen targets. All three namespaces are now
+  admitted — 78 marks and 146 renditions — after ADR-0093 settled the storage
+  budget. Callers are unmigrated by design:
   `WorkbenchIcon` reads the compiled catalog behind its own unchanged signature,
   so all 111 call sites still ask for a name and no repository-wide migration
   has happened.

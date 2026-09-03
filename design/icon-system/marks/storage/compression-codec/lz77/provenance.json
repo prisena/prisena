@@ -1,0 +1,7 @@
+{
+  "decisions": [
+    "ADR-0090",
+    "ADR-0093"
+  ],
+  "note": "Drawn by the core of `snappy`, the identity the reduction in ADR-0093 was measured on. 5 source identities share this drawing and none is merged."
+}

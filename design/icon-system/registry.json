@@ -35,7 +35,7 @@
       "note": "One drawing serving 16px and above. ADR-0090 measured one pair of 1225 merging only at 12px and declined to buy a compact profile for it."
     },
     "storage": {
-      "admitted": false,
+      "admitted": true,
       "renderProfiles": [
         "compact-12",
         "compact-16",
@@ -43,10 +43,22 @@
         "presentation-32"
       ],
       "colorOwner": "per-namespace",
+      "colours": {
+        "storage.data-type": {
+          "seed": "#4FA8A0"
+        },
+        "storage.value-encoding": {
+          "seed": "#9A7BD4"
+        },
+        "storage.compression-codec": {
+          "seed": "#B08268"
+        }
+      },
       "decisions": [
-        "ADR-0090"
+        "ADR-0090",
+        "ADR-0093"
       ],
-      "note": "Declared, not populated. The cores branch on size and are drawn procedurally in the prototype; they have no authored SVG yet, and the compiler checks coverage only for an admitted namespace."
+      "note": "ADR-0093 settled the budget: one colour per sub-namespace rather than per family, and Compression Codec collapsed to five visual families while all fourteen source identities survive in the bindings. Four profiles, because the cores branch on size and draw real detail per profile."
     }
   }
 }

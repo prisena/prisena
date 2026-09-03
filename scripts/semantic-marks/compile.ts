@@ -49,6 +49,8 @@ type Namespace = {
   admitted: boolean;
   renderProfiles: string[];
   colorOwner: "per-mark" | "per-namespace" | "none";
+  /** Present when colorOwner is per-namespace: the colour groups marks may claim. */
+  colours?: Record<string, { seed: string }>;
   decisions: string[];
   note: string;
 };
@@ -69,15 +71,23 @@ type Violation = { rule: string; where: string; detail: string };
 
 function loadMarks(registry: Registry) {
   const marks: { mark: Mark; dir: string }[] = [];
+  // A mark is any directory holding a mark.json, at any depth. Storage groups
+  // its families under a sub-namespace — `storage/compression-codec/lz77` — and
+  // the canonical id rule already joins every segment after the namespace, so
+  // nesting needs no special case anywhere else.
+  const walk = (dir: string) => {
+    const file = join(dir, "mark.json");
+    if (existsSync(file)) {
+      marks.push({ mark: JSON.parse(readFileSync(file, "utf8")) as Mark, dir });
+      return;
+    }
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isDirectory()) walk(join(dir, entry.name));
+    }
+  };
   for (const ns of Object.keys(registry.namespaces)) {
     const base = join(ROOT, "marks", ns);
-    if (!existsSync(base)) continue;
-    for (const slug of readdirSync(base).sort()) {
-      const dir = join(base, slug);
-      const file = join(dir, "mark.json");
-      if (!existsSync(file)) continue;
-      marks.push({ mark: JSON.parse(readFileSync(file, "utf8")) as Mark, dir });
-    }
+    if (existsSync(base)) walk(base);
   }
   return marks;
 }
@@ -184,8 +194,31 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
           }
         }
       }
+    } else if (ns.colorOwner === "per-namespace") {
+      // ADR-0093: storage spends one colour per namespace rather than per
+      // family, so a mark names the group it belongs to and cannot invent one.
+      if (!ns.colours || !mark.colorOwner || !(mark.colorOwner in ns.colours)) {
+        fail(
+          "colour-owned",
+          where,
+          `colorOwner "${mark.colorOwner}" is not one of namespace "${mark.namespace}"'s colour groups (${Object.keys(ns.colours ?? {}).join(", ") || "none declared"})`,
+        );
+      }
     } else if (ns.colorOwner === "none" && mark.colorOwner !== null) {
       fail("colour-owned", where, `namespace "${mark.namespace}" spends no colour, so colorOwner must be null`);
+    }
+  }
+
+  for (const [nsId, ns] of Object.entries(registry.namespaces)) {
+    if (!ns.admitted || ns.colorOwner !== "per-namespace") continue;
+    for (const [group, { seed }] of Object.entries(ns.colours ?? {})) {
+      for (const [tone, surface] of Object.entries(registry.surfaces)) {
+        const value = deriveTargetColour(seed, surface, registry.contrastFloor);
+        const ratio = contrastRatio(hexToRgb(value), hexToRgb(surface));
+        if (ratio + 1e-9 < registry.contrastFloor) {
+          fail("contrast-floor", `registry.json ${nsId}`, `${group} derived ${value} on ${tone} reaches only ${ratio.toFixed(2)}:1`);
+        }
+      }
     }
   }
 
@@ -207,7 +240,47 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
     if (!seen.has(markId)) fail("binding-resolves", "bindings/target.json", `${kind} names unknown mark "${markId}"`);
   }
 
-  return { violations, structure, target };
+  const storage = existsSync(join(ROOT, "bindings/storage.json"))
+    ? read<{ bindings: { namespace: string; sourceIdentity: string; mark: string }[] }>("bindings/storage.json")
+    : { bindings: [] };
+  const claimed = new Set<string>();
+  for (const b of storage.bindings) {
+    if (!seen.has(b.mark)) {
+      fail("binding-resolves", "bindings/storage.json", `${b.namespace}.${b.sourceIdentity} names unknown mark "${b.mark}"`);
+    }
+    // A source identity is a fact and may be bound once. Several may share a
+    // drawing under ADR-0093, but binding one twice would mean the vocabulary
+    // disagrees with itself about what it is.
+    const key = `${b.namespace}.${b.sourceIdentity}`;
+    if (claimed.has(key)) fail("binding-unique", "bindings/storage.json", `${key} is bound twice`);
+    claimed.add(key);
+  }
+
+  // `drawnFor` and the bindings state the same fact twice, so they can disagree.
+  // Rebinding one codec to a different family while its old mark still listed it
+  // produced exactly that, and every structural rule stayed green — the counts
+  // were right, the ids resolved, and the two files simply contradicted each
+  // other. Duplication the registry does not check is duplication that drifts.
+  // Keyed by sub-namespace and identity, not identity alone. `other` exists in
+  // all three storage sub-namespaces, so a bare key collides and the last write
+  // wins — which is how the first version of this rule reported a contradiction
+  // in a graph that had none.
+  const boundTo = new Map<string, string>();
+  for (const b of storage.bindings) boundTo.set(`${b.namespace}.${b.sourceIdentity}`, b.mark);
+  for (const { mark, dir } of marks) {
+    if (mark.namespace !== "storage" || !mark.drawnFor) continue;
+    const group = mark.id.split(".")[1];
+    for (const identity of mark.drawnFor) {
+      const actual = boundTo.get(`${group}.${identity}`);
+      if (actual === undefined) {
+        fail("drawn-for-agrees", relative(ROOT, dir), `claims to draw "${identity}", which no binding names`);
+      } else if (actual !== mark.id) {
+        fail("drawn-for-agrees", relative(ROOT, dir), `claims to draw "${identity}", but the bindings send it to "${actual}"`);
+      }
+    }
+  }
+
+  return { violations, structure, target, storage };
 }
 
 // --------------------------------------------------------------- compile ----
@@ -218,6 +291,16 @@ function compile(registry: Registry, marks: { mark: Mark; dir: string }[], bindi
     .sort((a, b) => a.mark.id.localeCompare(b.mark.id));
 
   const colours: { id: string; token: string; byTone: Record<string, string> }[] = [];
+  for (const ns of Object.values(registry.namespaces)) {
+    if (!ns.admitted || ns.colorOwner !== "per-namespace") continue;
+    for (const [group, { seed }] of Object.entries(ns.colours ?? {})) {
+      const byTone: Record<string, string> = {};
+      for (const [tone, surface] of Object.entries(registry.surfaces)) {
+        byTone[tone] = deriveTargetColour(seed, surface, registry.contrastFloor);
+      }
+      colours.push({ id: group, token: `--mark-${group.replace(/\./g, "-")}`, byTone });
+    }
+  }
   for (const { mark, dir } of admitted) {
     if (registry.namespaces[mark.namespace].colorOwner !== "per-mark") continue;
     const { seed } = JSON.parse(readFileSync(join(dir, "color.json"), "utf8")) as { seed: string };
@@ -228,11 +311,14 @@ function compile(registry: Registry, marks: { mark: Mark; dir: string }[], bindi
     colours.push({ id: mark.id, token: `--mark-${mark.id.replace(/\./g, "-")}`, byTone });
   }
 
+  colours.sort((a, b) => a.id.localeCompare(b.id));
+
   const catalog = admitted.map(({ mark, dir }) => ({
     id: mark.id,
     namespace: mark.namespace,
     meaning: mark.meaning,
     ...(mark.mnemonic ? { mnemonic: mark.mnemonic } : {}),
+    ...(mark.drawnFor?.length ? { drawnFor: mark.drawnFor } : {}),
     colorOwner: mark.colorOwner,
     renditions: Object.fromEntries(
       Object.entries(mark.renditions)
@@ -270,6 +356,8 @@ export interface SemanticMark {
   readonly namespace: string;
   readonly meaning: string;
   readonly mnemonic?: string;
+  /** Every source identity this one drawing serves. Shared under ADR-0092 and ADR-0093. */
+  readonly drawnFor?: readonly string[];
   readonly colorOwner: string | null;
   readonly renditions: Readonly<Record<string, SemanticMarkRendition>>;
 }
@@ -289,6 +377,13 @@ export const STRUCTURE_MARK_BINDINGS: readonly {
   readonly role: string;
   readonly mark: string;
 }[] = ${JSON.stringify(bindings.structure.bindings, null, 2)};
+
+/** Storage source identity to mark id, per sub-namespace. */
+export const STORAGE_MARK_BINDINGS: readonly {
+  readonly namespace: string;
+  readonly sourceIdentity: string;
+  readonly mark: string;
+}[] = ${JSON.stringify(bindings.storage.bindings, null, 2)};
 `;
 
   const cssBody = Object.entries(registry.surfaces)
