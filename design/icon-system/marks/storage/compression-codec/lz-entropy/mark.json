@@ -4,12 +4,12 @@
   "meaning": "LZ with an entropy stage",
   "colorOwner": "storage.compression-codec",
   "drawnFor": [
-    "gzip",
-    "zlib",
-    "deflate",
-    "zstd",
-    "brotli",
-    "xz"
+    "GZIP",
+    "ZLIB",
+    "DEFLATE",
+    "ZSTD",
+    "BROTLI",
+    "XZ"
   ],
   "renditions": {
     "compact-12": {

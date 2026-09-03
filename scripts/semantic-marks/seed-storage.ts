@@ -60,6 +60,13 @@ const GROUPS: Group[] = [
     colour: "storage.data-type",
     families: identity(Object.keys(TYPE_META)),
     Comp: TypeCore as never,
+    // Family-level, deliberately, and the only namespace that is. A Parquet
+    // physical type is an exact token but the product concatenates its
+    // parameter into the display string — `FIXED_LEN_BYTE_ARRAY(5)` — and a
+    // logical type is parameterised by nature: `Timestamp(Microsecond, UTC)`.
+    // Exact-token binding cannot key on either, and parsing the string back
+    // apart is the regex classification ADR-0087 forbids. These bind once the
+    // Adapter reports a typed fact rather than a rendered label.
     bindings: identity(Object.keys(TYPE_META)),
   },
   {
@@ -67,7 +74,22 @@ const GROUPS: Group[] = [
     colour: "storage.value-encoding",
     families: identity(Object.keys(ENCODING_META)),
     Comp: EncodingCore as never,
-    bindings: identity(Object.keys(ENCODING_META)),
+    // The Parquet Encoding enum as written in the file, not the family names.
+    // A binding table is only useful to a Format Adapter if its keys are the
+    // tokens a decoder actually reports.
+    bindings: {
+      PLAIN: "plain",
+      PLAIN_DICTIONARY: "dictionary",
+      RLE_DICTIONARY: "dictionary",
+      RLE: "rle",
+      BIT_PACKED: "bit-packed",
+      DELTA_BINARY_PACKED: "delta",
+      DELTA_LENGTH_BYTE_ARRAY: "delta",
+      DELTA_BYTE_ARRAY: "delta",
+      BYTE_STREAM_SPLIT: "byte-stream-split",
+      DIRECT: "direct",
+      other: "other",
+    },
   },
   {
     ns: "compression-codec",
@@ -82,12 +104,23 @@ const GROUPS: Group[] = [
       other: "other",
     },
     Comp: CodecCore as never,
+    // Parquet's CompressionCodec and ORC's CompressionKind as the files spell
+    // them. NONE and UNCOMPRESSED are two vocabularies' word for one fact and
+    // both are bound; ADR-0093 collapses the drawing, never the identity.
     bindings: {
       UNCOMPRESSED: "uncompressed",
-      snappy: "lz77", lzo: "lz77", lz4: "lz77", "lz4-raw": "lz77", "lz4-legacy": "lz77",
-      gzip: "lz-entropy", zlib: "lz-entropy", deflate: "lz-entropy",
-      zstd: "lz-entropy", brotli: "lz-entropy", xz: "lz-entropy",
-      bzip2: "block-sort",
+      NONE: "uncompressed",
+      SNAPPY: "lz77",
+      LZO: "lz77",
+      LZ4: "lz77",
+      LZ4_RAW: "lz77",
+      GZIP: "lz-entropy",
+      ZLIB: "lz-entropy",
+      DEFLATE: "lz-entropy",
+      ZSTD: "lz-entropy",
+      BROTLI: "lz-entropy",
+      XZ: "lz-entropy",
+      BZIP2: "block-sort",
       other: "other",
     },
   },

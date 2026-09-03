@@ -4,11 +4,10 @@
   "meaning": "LZ77 without an entropy stage",
   "colorOwner": "storage.compression-codec",
   "drawnFor": [
-    "snappy",
-    "lzo",
-    "lz4",
-    "lz4-raw",
-    "lz4-legacy"
+    "SNAPPY",
+    "LZO",
+    "LZ4",
+    "LZ4_RAW"
   ],
   "renditions": {
     "compact-12": {

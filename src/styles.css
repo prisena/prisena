@@ -13,6 +13,11 @@
  * above it unless it genuinely needs to override those media queries.
  */
 @import "./styles/tokens.css";
+/* Compiled from design/icon-system by scripts/semantic-marks/compile.ts. It
+   carries the identity and storage colour tokens; without it every var() the
+   marks reference resolves to nothing and the colour silently falls back to
+   whatever the surface inherits. */
+@import "../src/generated/semanticMarks.css";
 @import "./styles/chrome.css";
 @import "./styles/panels.css";
 @import "./styles/table.css";

@@ -4,7 +4,7 @@
   "meaning": "Byte stream split",
   "colorOwner": "storage.value-encoding",
   "drawnFor": [
-    "byte-stream-split"
+    "BYTE_STREAM_SPLIT"
   ],
   "renditions": {
     "compact-12": {

@@ -4,7 +4,7 @@
   "meaning": "Bit packed",
   "colorOwner": "storage.value-encoding",
   "drawnFor": [
-    "bit-packed"
+    "BIT_PACKED"
   ],
   "renditions": {
     "compact-12": {

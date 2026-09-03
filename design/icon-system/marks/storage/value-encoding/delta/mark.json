@@ -4,7 +4,9 @@
   "meaning": "Delta",
   "colorOwner": "storage.value-encoding",
   "drawnFor": [
-    "delta"
+    "DELTA_BINARY_PACKED",
+    "DELTA_LENGTH_BYTE_ARRAY",
+    "DELTA_BYTE_ARRAY"
   ],
   "renditions": {
     "compact-12": {

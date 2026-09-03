@@ -54,16 +54,15 @@
 .storage-type-tag--boolean { --storage-tag-color: var(--type-boolean); }
 .storage-type-tag--nested { --storage-tag-color: var(--type-nested); }
 .storage-type-tag--binary { --storage-tag-color: var(--type-binary); }
+/* One colour per namespace, delivered inline from the compiled token, so the
+   per-family rules ADR-0093 replaced are gone. */
+.storage-mark--value-encoding,
+.storage-mark--compression-codec { display: inline-flex; align-items: center; gap: 4px; }
+.storage-mark--value-encoding.is-unnamed,
+.storage-mark--compression-codec.is-unnamed { opacity: .82; }
+
 .storage-codec-tag { --storage-tag-color: var(--codec-plain); letter-spacing: .035em; }
-.storage-codec-tag--zstd { --storage-tag-color: var(--codec-zstd); }
-.storage-codec-tag--snappy { --storage-tag-color: var(--codec-snappy); }
-.storage-codec-tag--gzip { --storage-tag-color: var(--codec-gzip); }
-.storage-codec-tag--brotli { --storage-tag-color: var(--codec-brotli); }
-.storage-codec-tag--lz4 { --storage-tag-color: var(--codec-lz4); }
 .storage-encoding-tag { --storage-tag-color: var(--type-binary); }
-.storage-encoding-tag--dictionary { --storage-tag-color: var(--type-nested); }
-.storage-encoding-tag--delta { --storage-tag-color: var(--type-temporal); }
-.storage-encoding-tag--rle { --storage-tag-color: var(--type-number); }
 .storage-summary-evidence { min-width: 0; max-width: 100%; display: inline-flex; justify-content: flex-end; vertical-align: middle; }
 .storage-summary-evidence__visual,
 .storage-summary-evidence__part,

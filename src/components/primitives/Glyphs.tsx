@@ -1,3 +1,4 @@
+import { storageMarkSvg } from "./storageMarkAdapter";
 /**
  * The product's own hand-drawn marks, in one place.
  *
@@ -133,40 +134,6 @@ export function OperatorGlyph() {
 }
 
 /**
- * Rows squeezing together: a codec, as opposed to {@link EncodingGlyph}'s
- * re-arrangement of the same values.
- *
- * Drawn on a 12-unit grid, not 16. These two ride inside a storage summary
- * line at 12px beside 11px monospace, and a 16-unit shape scaled down loses
- * the gap between its rows.
- */
-export function CompressionGlyph() {
-  return (
-    <svg
-      className="storage-summary-evidence__icon"
-      viewBox="0 0 12 12"
-      aria-hidden="true"
-    >
-      <path d="M2 2.25h8M3 6h6M4 9.75h4" />
-      <path d="m2 4 1.5 1.5L5 4m2 4 1.5 1.5L10 8" />
-    </svg>
-  );
-}
-
-/** Values re-packed into cells, the encoding half of the pair above. */
-export function EncodingGlyph() {
-  return (
-    <svg
-      className="storage-summary-evidence__icon"
-      viewBox="0 0 12 12"
-      aria-hidden="true"
-    >
-      <path d="M2 2.25h3.25v3.25H2zM6.75 2.25H10V5.5H6.75zM2 7h3.25v2.75H2zM6.75 7H10v2.75H6.75z" />
-    </svg>
-  );
-}
-
-/**
  * Which way a sort key runs. The arrow swaps its path rather than rotating,
  * so both directions keep the same head shape.
  */
@@ -225,5 +192,31 @@ export function AppearanceGlyph({ mode }: { mode: "system" | "dark" | "light" })
       <circle cx="8" cy="8" r="2.7" />
       <path d="M8 1.4v1.4M8 13.2v1.4M1.4 8h1.4M13.2 8h1.4M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1" />
     </svg>
+  );
+}
+
+/**
+ * One compiled storage mark, injected from the registry.
+ *
+ * It lives here because the Shell's visual contract allows hand-drawn SVG in
+ * three modules and no others, and that rule is right for the same reason the
+ * registry exists: a drawing loose in a feature file is a drawing nothing
+ * governs. What changed is only where the geometry comes from — the compiler,
+ * rather than a shape typed into this file.
+ *
+ * The colour is not set here. ADR-0093 gives storage one token per namespace,
+ * so the caller carries it and the mark inherits `currentColor`.
+ */
+export function StorageMark({ markId }: { markId: string }) {
+  const svg = storageMarkSvg(markId);
+  if (!svg) return null;
+  return (
+    <svg
+      className="storage-summary-evidence__icon"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
   );
 }

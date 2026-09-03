@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../../shared/classNames";
-import { CompressionGlyph, EncodingGlyph } from "./Glyphs";
+import { StorageMark } from "./Glyphs";
+import { storageMarkFor, storageMarkToken, storageTokenIsNamed } from "./storageMarkAdapter";
 
 type TypeLayer = "physical" | "logical";
+
 
 /**
  * A compact visual projection of the footer-provided codec/encoding summary.
@@ -25,19 +27,22 @@ export function StorageCodecEncodingSummary({
     >
       <span className="storage-summary-evidence__visual" aria-hidden="true">
         {values.map((value, index) => {
-          const kind = storageSummaryKind(value);
-          const family = kind === "encoding"
-            ? storageEncodingFamily(value)
-            : storageCodecFamily(value);
+          const namespace = storageSummaryKind(value) === "encoding" ? "value-encoding" : "compression-codec";
+          const markId = storageMarkFor(namespace, value);
           return (
             <span key={`${value}-${index}`} className="storage-summary-evidence__part">
               {index > 0 && (
                 <span className="storage-summary-evidence__separator">·</span>
               )}
               <span
-                className={`storage-summary-evidence__item storage-${kind}-tag--${family}`}
+                className={cx(
+                  "storage-summary-evidence__item",
+                  `storage-mark--${namespace}`,
+                  !storageTokenIsNamed(namespace, value) && "is-unnamed",
+                )}
+                style={{ color: `var(${storageMarkToken(markId)})` }}
               >
-                {kind === "encoding" ? <EncodingGlyph /> : <CompressionGlyph />}
+                <StorageMark markId={markId} />
                 <code>{value}</code>
               </span>
             </span>
@@ -137,26 +142,43 @@ export function StorageTypeTag({
   );
 }
 
-export function StorageCodecTag({ codec }: { codec: string }) {
+/**
+ * A codec or encoding tag: the mark, then the exact source token.
+ *
+ * The token is never abbreviated or normalised for display. ADR-0093 collapses
+ * fourteen codecs to five drawings on the explicit grounds that the label beside
+ * the mark carries the identity, so `LZ4_RAW` and `LZ4` read alike and say
+ * different things — which is the whole arrangement working, not a loss.
+ */
+function StorageTag({
+  namespace,
+  value,
+  className,
+}: {
+  namespace: "value-encoding" | "compression-codec";
+  value: string;
+  className: string;
+}) {
+  const markId = storageMarkFor(namespace, value);
+  const named = storageTokenIsNamed(namespace, value);
   return (
     <code
-      className={`storage-codec-tag storage-codec-tag--${storageCodecFamily(codec)}`}
-      title={codec}
+      className={cx(className, `storage-mark--${namespace}`, !named && "is-unnamed")}
+      style={{ color: `var(${storageMarkToken(markId)})` }}
+      title={named ? value : `${value} — not named by the mark vocabulary`}
     >
-      {codec}
+      <StorageMark markId={markId} />
+      {value}
     </code>
   );
 }
 
+export function StorageCodecTag({ codec }: { codec: string }) {
+  return <StorageTag namespace="compression-codec" value={codec} className="storage-codec-tag" />;
+}
+
 export function StorageEncodingTag({ encoding }: { encoding: string }) {
-  return (
-    <code
-      className={`storage-encoding-tag storage-encoding-tag--${storageEncodingFamily(encoding)}`}
-      title={encoding}
-    >
-      {encoding}
-    </code>
-  );
+  return <StorageTag namespace="value-encoding" value={encoding} className="storage-encoding-tag" />;
 }
 
 function storageTypeFamily(value: string) {
@@ -167,26 +189,6 @@ function storageTypeFamily(value: string) {
   if (/DECIMAL|INT|FLOAT|DOUBLE|NUMBER|UINT/.test(normalized)) return "number";
   if (/STRUCT|LIST|MAP|GROUP|UNION/.test(normalized)) return "nested";
   if (/BYTE_ARRAY|BINARY|FIXED_LEN/.test(normalized)) return "binary";
-  return "other";
-}
-
-function storageCodecFamily(value: string) {
-  const normalized = value.toUpperCase();
-  if (normalized.includes("ZSTD")) return "zstd";
-  if (normalized.includes("SNAPPY")) return "snappy";
-  if (normalized.includes("GZIP")) return "gzip";
-  if (normalized.includes("BROTLI")) return "brotli";
-  if (normalized.includes("LZ4")) return "lz4";
-  if (normalized.includes("UNCOMPRESSED")) return "plain";
-  return "other";
-}
-
-function storageEncodingFamily(value: string) {
-  const normalized = value.toUpperCase();
-  if (normalized.includes("DICTIONARY")) return "dictionary";
-  if (normalized.includes("DELTA")) return "delta";
-  if (normalized.includes("RLE")) return "rle";
-  if (normalized.includes("PLAIN")) return "plain";
   return "other";
 }
 

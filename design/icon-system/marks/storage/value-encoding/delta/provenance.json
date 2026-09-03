@@ -3,5 +3,5 @@
     "ADR-0090",
     "ADR-0093"
   ],
-  "note": "One source identity, one drawing."
+  "note": "Drawn by the core of `delta`, the identity the reduction in ADR-0093 was measured on. 3 source identities share this drawing and none is merged."
 }

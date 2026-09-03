@@ -4,7 +4,7 @@
   "meaning": "Block-sorting",
   "colorOwner": "storage.compression-codec",
   "drawnFor": [
-    "bzip2"
+    "BZIP2"
   ],
   "renditions": {
     "compact-12": {

@@ -95,7 +95,9 @@ describe("ParquetDetailInspector", () => {
     // is all the legend carries — and it wears storage semantics rather than
     // borrowing the shape of the badges it used to sit among.
     expect(markup).toContain(
-      '<code class="storage-codec-tag storage-codec-tag--zstd" title="ZSTD">ZSTD</code>',
+      // One namespace class, no family class: ADR-0093. The mark is an <svg>
+      // from the registry rather than a per-codec colour on the text.
+      'class="storage-codec-tag storage-mark--compression-codec"',
     );
     expect(markup).not.toContain('<span class="tag tag--neutral">ZSTD</span>');
   });

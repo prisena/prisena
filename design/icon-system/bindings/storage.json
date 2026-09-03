@@ -3,43 +3,43 @@
   "bindings": [
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "brotli",
+      "sourceIdentity": "BROTLI",
       "mark": "storage.compression-codec.lz-entropy"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "bzip2",
+      "sourceIdentity": "BZIP2",
       "mark": "storage.compression-codec.block-sort"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "deflate",
+      "sourceIdentity": "DEFLATE",
       "mark": "storage.compression-codec.lz-entropy"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "gzip",
+      "sourceIdentity": "GZIP",
       "mark": "storage.compression-codec.lz-entropy"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "lz4",
+      "sourceIdentity": "LZ4",
       "mark": "storage.compression-codec.lz77"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "lz4-legacy",
+      "sourceIdentity": "LZ4_RAW",
       "mark": "storage.compression-codec.lz77"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "lz4-raw",
+      "sourceIdentity": "LZO",
       "mark": "storage.compression-codec.lz77"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "lzo",
-      "mark": "storage.compression-codec.lz77"
+      "sourceIdentity": "NONE",
+      "mark": "storage.compression-codec.uncompressed"
     },
     {
       "namespace": "compression-codec",
@@ -48,7 +48,7 @@
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "snappy",
+      "sourceIdentity": "SNAPPY",
       "mark": "storage.compression-codec.lz77"
     },
     {
@@ -58,17 +58,17 @@
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "xz",
+      "sourceIdentity": "XZ",
       "mark": "storage.compression-codec.lz-entropy"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "zlib",
+      "sourceIdentity": "ZLIB",
       "mark": "storage.compression-codec.lz-entropy"
     },
     {
       "namespace": "compression-codec",
-      "sourceIdentity": "zstd",
+      "sourceIdentity": "ZSTD",
       "mark": "storage.compression-codec.lz-entropy"
     },
     {
@@ -108,27 +108,32 @@
     },
     {
       "namespace": "value-encoding",
-      "sourceIdentity": "bit-packed",
+      "sourceIdentity": "BIT_PACKED",
       "mark": "storage.value-encoding.bit-packed"
     },
     {
       "namespace": "value-encoding",
-      "sourceIdentity": "byte-stream-split",
+      "sourceIdentity": "BYTE_STREAM_SPLIT",
       "mark": "storage.value-encoding.byte-stream-split"
     },
     {
       "namespace": "value-encoding",
-      "sourceIdentity": "delta",
+      "sourceIdentity": "DELTA_BINARY_PACKED",
       "mark": "storage.value-encoding.delta"
     },
     {
       "namespace": "value-encoding",
-      "sourceIdentity": "dictionary",
-      "mark": "storage.value-encoding.dictionary"
+      "sourceIdentity": "DELTA_BYTE_ARRAY",
+      "mark": "storage.value-encoding.delta"
     },
     {
       "namespace": "value-encoding",
-      "sourceIdentity": "direct",
+      "sourceIdentity": "DELTA_LENGTH_BYTE_ARRAY",
+      "mark": "storage.value-encoding.delta"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "DIRECT",
       "mark": "storage.value-encoding.direct"
     },
     {
@@ -138,13 +143,23 @@
     },
     {
       "namespace": "value-encoding",
-      "sourceIdentity": "plain",
+      "sourceIdentity": "PLAIN",
       "mark": "storage.value-encoding.plain"
     },
     {
       "namespace": "value-encoding",
-      "sourceIdentity": "rle",
+      "sourceIdentity": "PLAIN_DICTIONARY",
+      "mark": "storage.value-encoding.dictionary"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "RLE",
       "mark": "storage.value-encoding.rle"
+    },
+    {
+      "namespace": "value-encoding",
+      "sourceIdentity": "RLE_DICTIONARY",
+      "mark": "storage.value-encoding.dictionary"
     }
   ]
 }

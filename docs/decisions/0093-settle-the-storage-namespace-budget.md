@@ -2,7 +2,9 @@
 
 - **Status:** Accepted 2026-09-03; seeded into the registry the same day. The
   namespace is admitted with 20 marks and 80 authored renditions, three colour
-  tokens, and 29 source identities bound. Nothing in `src/` draws them yet.
+  tokens, and 32 source identities bound. The Compression Codec and Value
+  Encoding marks reach the product; Data Type does not yet, because its source
+  arrives as a rendered label rather than a typed fact.
 - **Decision owners:** Repository owner
 - **Depends on:** [ADR-0088](0088-give-identity-weight-and-keep-structure-quiet.md),
   which gave identity the colour budget and left structure with none. This

@@ -4,7 +4,8 @@
   "meaning": "Dictionary",
   "colorOwner": "storage.value-encoding",
   "drawnFor": [
-    "dictionary"
+    "PLAIN_DICTIONARY",
+    "RLE_DICTIONARY"
   ],
   "renditions": {
     "compact-12": {

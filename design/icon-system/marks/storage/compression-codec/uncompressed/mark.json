@@ -4,7 +4,8 @@
   "meaning": "Uncompressed",
   "colorOwner": "storage.compression-codec",
   "drawnFor": [
-    "UNCOMPRESSED"
+    "UNCOMPRESSED",
+    "NONE"
   ],
   "renditions": {
     "compact-12": {

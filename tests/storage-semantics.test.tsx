@@ -31,8 +31,13 @@ describe("storage semantic tags", () => {
     );
 
     expect(markup).toContain("storage-type-tag--text");
-    expect(markup).toContain("storage-codec-tag--zstd");
-    expect(markup).toContain("storage-encoding-tag--dictionary");
+    // ADR-0093 replaced the per-family class with one token per namespace, so
+    // the codec and encoding tags no longer carry a family in their class at
+    // all — the family is in the core drawing and the colour says which column.
+    expect(markup).toContain("storage-mark--compression-codec");
+    expect(markup).toContain("storage-mark--value-encoding");
+    expect(markup).not.toContain("storage-codec-tag--");
+    expect(markup).not.toContain("storage-encoding-tag--");
     expect(markup).not.toContain("tag--positive");
     expect(markup).not.toContain("tag--warning");
   });
@@ -63,8 +68,11 @@ describe("storage semantic tags", () => {
 
     expect(markup).toContain('aria-label="ZSTD · RLE_DICTIONARY"');
     expect(markup).toContain('title="ZSTD · RLE_DICTIONARY"');
-    expect(markup).toContain("storage-codec-tag--zstd");
-    expect(markup).toContain("storage-encoding-tag--dictionary");
+    expect(markup).toContain("storage-mark--compression-codec");
+    expect(markup).toContain("storage-mark--value-encoding");
+    // The exact source token is never abbreviated, which is what lets the
+    // drawing be shared: RLE_DICTIONARY and PLAIN_DICTIONARY read alike and say
+    // different things.
     expect(markup).toContain(">ZSTD</code>");
     expect(markup).toContain(">RLE_DICTIONARY</code>");
     expect(markup.match(/storage-summary-evidence__icon/g)?.length).toBe(2);
