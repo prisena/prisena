@@ -48,7 +48,23 @@ export function DecidedTargetMark({
   // letters clear the floor inside a frame at 16px and bare at 12px.
   const stroke = Math.max(1, size * 0.075);
   const inner = bare ? size : size - stroke * 2 - size * 0.09;
-  const fontSize = Math.min(inner / (mnemonic.length * 0.6), inner / 0.72);
+
+  // The framed form sets its letters smaller and looser than the bare one.
+  //
+  // Filling the frame edge to edge made the mark read heavy in a tab strip,
+  // which is the surface carrying the most of them at once; 15% off the letters
+  // and spacing back from -0.06em takes 96 ink pixels to 81 at 16px and gives
+  // the glyphs air inside the container.
+  //
+  // It applies only where there is a container to leave air in. Measured at the
+  // compact-12 profile, the same reduction takes cap height from 9px to 7px,
+  // which is the floor this decision was already sitting on — and 12px has no
+  // frame to be crowded by, so the crowding it fixes does not exist there.
+  // Per-profile renditions exist so one size's compromise is not imposed on
+  // another.
+  const letterScale = bare ? 1 : 0.85;
+  const tracking = bare ? "-0.06em" : "-0.01em";
+  const fontSize = Math.min(inner / (mnemonic.length * 0.6), inner / 0.72) * letterScale;
 
   return (
     <svg
@@ -79,7 +95,7 @@ export function DecidedTargetMark({
         fontFamily={MONO}
         fontSize={fontSize.toFixed(2)}
         fontWeight={500}
-        letterSpacing="-0.06em"
+        letterSpacing={tracking}
         textAnchor="middle"
         dominantBaseline="central"
       >
