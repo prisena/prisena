@@ -1,6 +1,8 @@
 # ADR-0089: Put the mnemonic inside the Target Icon
 
-- **Status:** Accepted 2026-08-28; implemented 2026-09-02. No product surface
+- **Status:** Accepted 2026-08-28; implemented 2026-09-02. The letters were
+  lightened from bold to medium on 2026-09-03, which changes weight and nothing
+  else about the decision. No product surface
   renders a Target below 13px, so the compact-12 bare-letter rendition is not
   reached and is deliberately not approximated by scaling the framed one.
 - **Decision owners:** Repository owner

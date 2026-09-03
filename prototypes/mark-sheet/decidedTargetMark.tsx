@@ -14,6 +14,14 @@ import type { CSSProperties, ReactNode } from "react";
  * fill — a 1px stroke has far less area to be seen by than a 16px block — which
  * is why the derivation targets a higher floor for this form.
  *
+ * The letters are medium, not bold. Bold was the first choice and read heavy in
+ * a tab strip; measured at the three sizes the product renders, the difference
+ * is 67 ink pixels against 63 at 13px and 110 against 96 at 16px. Worth knowing
+ * before tuning this further: `ui-monospace` resolves to SF Mono here, which
+ * carries regular and bold and nothing between, so 400 and 500 rasterise
+ * identically and so do 600 and 700. The choice is binary on this platform, and
+ * 500 states the intent for a face that does have a medium.
+ *
  * The frame is dropped at the compact-12 profile. Measured, two letters inside a
  * framed 12px box get a 4.98px cap height against a working floor near 7px; bare
  * monospace letters at the same size get 7.97px. ADR-0087 already requires an
@@ -70,7 +78,7 @@ export function DecidedTargetMark({
         fill={fill}
         fontFamily={MONO}
         fontSize={fontSize.toFixed(2)}
-        fontWeight={700}
+        fontWeight={500}
         letterSpacing="-0.06em"
         textAnchor="middle"
         dominantBaseline="central"
