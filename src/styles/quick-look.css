@@ -339,6 +339,21 @@
   text-underline-offset: 3px;
 }
 
+/*
+ * A column head that opens the column's own page (ADR-0087, Phase 10).
+ *
+ * The row head's drill is a chevron; this one cannot be. A column head is as
+ * narrow as the 32px cell floor, and a mark inside it would take the room the
+ * head is there to print evidence in — so the affordance is the cursor and one
+ * step of tone off the axis's muted rail, and the `aria-label` says where the
+ * head goes. Not a `:hover` rule: Phase 7's third rule is that nothing in the
+ * grid changes under a moving pointer.
+ */
+.quick-look-head.is-drill {
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
 .quick-look-head.is-hover {
   color: var(--text-primary);
 }
@@ -583,6 +598,12 @@
 .quick-look-columns__line.is-range .quick-look-columns__name {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
+}
+
+/* The same node as the head above the grid, so the same gesture: one column
+ * reads as openable on both margins or on neither. */
+.quick-look-columns__line.is-drill {
+  cursor: pointer;
 }
 
 .quick-look-columns__value {

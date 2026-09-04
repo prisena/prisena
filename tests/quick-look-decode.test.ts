@@ -183,6 +183,45 @@ describe("the Quick Look account decoder", () => {
     }))).toThrow();
   });
 
+  test("accepts a leaf column's Schema field as a head's identity", () => {
+    // A Parquet column head opens the column's own page (ADR-0087, Phase 10),
+    // and the address is the field id — verbatim evidence, not a number — so
+    // the decoder holds it to a label's bound and to nothing else.
+    const decoded = normalizeQuickLookAccount(account({
+      columns: [head("column:6", "payment.type", {
+        identity: { kind: "parquetColumn", column: 6, fieldId: "payment.type" },
+      })],
+      cells: [],
+    }));
+
+    expect(decoded.columns[0]?.identity)
+      .toEqual({ kind: "parquetColumn", column: 6, fieldId: "payment.type" });
+  });
+
+  test("rejects a column identity with no ordinal or no field to open", () => {
+    const column = (identity: Record<string, unknown>) => () =>
+      normalizeQuickLookAccount(account({
+        columns: [head("column:6", "payment.type", { identity })],
+        cells: [],
+      }));
+
+    // An ordinal is an axis position, so it is a non-negative safe integer.
+    expect(column({ kind: "parquetColumn", column: -1, fieldId: "a" })).toThrow();
+    expect(column({ kind: "parquetColumn", column: 1.5, fieldId: "a" })).toThrow();
+    expect(column({ kind: "parquetColumn", column: 2 ** 60, fieldId: "a" })).toThrow();
+    // And an empty or absent field id addresses no page at all: a head that
+    // carried one would draw as a way down and open nothing.
+    expect(column({ kind: "parquetColumn", column: 6, fieldId: "" })).toThrow();
+    expect(column({ kind: "parquetColumn", column: 6 })).toThrow();
+    // The path is bounded exactly as a label is: a deeply nested schema writes
+    // paths at any length, and the same account must decode on every file.
+    expect(column({
+      kind: "parquetColumn",
+      column: 6,
+      fieldId: "x".repeat(QUICK_LOOK_LIMITS.labelBytes + 1),
+    })).toThrow();
+  });
+
   test("rejects a fold that claims one head's identity", () => {
     // A range stands for several heads. Publishing the first member's identity
     // would make the fold openable as if it were the thing it summarises.
@@ -262,9 +301,17 @@ describe("the Browser Mock Quick Look account", () => {
     expect(drawn.rowKind).toBe("rowGroup");
     expect(drawn.columnKind).toBe("column");
     expect(drawn.rows).toHaveLength(QUICK_LOOK_LIMITS.foldedRows);
-    // A short axis folds nothing at all.
+    // A short axis folds nothing at all, so every column head is a leaf column
+    // and every one of them opens its own Schema field page (Phase 10).
     expect(drawn.columns).toHaveLength(mockOverview.leafColumnCount);
     expect(drawn.columns.every((column) => column.folded === null)).toBe(true);
+    expect(drawn.columns.map((column) => column.identity)).toEqual(
+      drawn.columns.map((column, ordinal) => ({
+        kind: "parquetColumn",
+        column: ordinal,
+        fieldId: column.label,
+      })),
+    );
     expect(drawn.cells).toHaveLength(
       QUICK_LOOK_LIMITS.foldedRows * mockOverview.leafColumnCount,
     );

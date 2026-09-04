@@ -86,6 +86,12 @@ export function parquetQuickLookRoute(
         column: identity.column,
         parquetPage: identity.page,
       };
+    // A column is not an arena node — one column across every Row Group is not
+    // one Column Chunk — but it has a page of its own, and it is the Schema
+    // field's: the field id IS the leaf's dotted path, which is why the head's
+    // ordinal plays no part in the address it opens.
+    case "parquetColumn":
+      return { page: "schema-field", fieldId: identity.fieldId };
     default:
       return null;
   }
@@ -111,6 +117,11 @@ export function parquetQuickLookOutlineId(
       return `column:${identity.rowGroup}:${identity.column}`;
     case "parquetPage":
       return `page:${identity.rowGroup}:${identity.column}:${identity.page}`;
+    // The Outline's Schema section mints its field rows from the same id
+    // (`inspectionNavigationModel`), so a hovered column head rings the field
+    // whose page the head opens — the one row that is the column.
+    case "parquetColumn":
+      return `schema-field:${identity.fieldId}`;
     default:
       return null;
   }
@@ -138,6 +149,11 @@ export function parquetIdentityLabel(
         column: formats.number(identity.column),
         page: formats.number(identity.page),
       });
+    // The path and not the ordinal: the destination is the column's own page,
+    // and "column 6" names a position on this picture rather than the field a
+    // reader would recognise in the Schema.
+    case "parquetColumn":
+      return t("quickLook.identity.parquetColumn", { fieldId: identity.fieldId });
     default:
       return t("quickLook.open");
   }

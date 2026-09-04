@@ -2322,6 +2322,15 @@ export type QuickLookIdentity =
   | { kind: "parquetRowGroup"; rowGroup: number }
   | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
   | { kind: "parquetPage"; rowGroup: number; column: number; page: number }
+  /**
+   * One leaf column of a Parquet target, across every Row Group (ADR-0087,
+   * Phase 10). Not an arena node like the three above it — a column is not one
+   * Column Chunk — but a column does have its own page, the Schema field page,
+   * and `fieldId` is what addresses it: the leaf's dotted path, which is the
+   * string the native mints `SchemaField.id` from. The ordinal is the axis
+   * position the head was drawn at, so a reading can be told from an address.
+   */
+  | { kind: "parquetColumn"; column: number; fieldId: string }
   | { kind: "orcStripe"; stripe: number }
   | { kind: "orcColumn"; stripe: number; column: number }
   | { kind: "orcStream"; stripe: number; stream: number }

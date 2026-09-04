@@ -66,6 +66,11 @@ pub fn quick_look_account(
 }
 
 /// Row Groups × leaf Columns, one cell per Column Chunk.
+///
+/// This is the one picture whose column heads open something. A leaf Column is
+/// a node of the file's schema, and the Schema field page is its page; beneath
+/// the target a "column" is a page position or the chunk's own row, neither of
+/// which is that node.
 fn target_account(
     subject: &ParquetSubject,
     detail: QuickLookDetail,
@@ -87,20 +92,36 @@ fn target_account(
         })
         .collect::<Vec<_>>();
 
+    let mut without_destination = 0_usize;
     let columns = leaf_column_paths(subject)
         .into_iter()
         .enumerate()
         .map(|(ordinal, path)| {
+            let identity = match column_field_id(&path) {
+                Some(field_id) => Some(QuickLookIdentity::ParquetColumn {
+                    column: ordinal,
+                    field_id: field_id.to_string(),
+                }),
+                None => {
+                    without_destination += 1;
+                    None
+                }
+            };
             let label = non_empty(path.clone(), || format!("column {ordinal}"));
             let short = non_empty(trailing_path_segment(&path), || label.clone());
             AxisHead {
                 key: format!("column:{ordinal}"),
                 label: notes.bounded(label, QUICK_LOOK_MAX_LABEL_BYTES),
                 short: notes.bounded(short, QUICK_LOOK_MAX_LABEL_BYTES),
-                identity: None,
+                identity,
             }
         })
         .collect::<Vec<_>>();
+    if without_destination > 0 {
+        notes.state(format!(
+            "{without_destination} Columns open no Schema field page: a field is addressed by the leaf's whole path, and theirs is empty or longer than {QUICK_LOOK_MAX_LABEL_BYTES} UTF-8 bytes"
+        ));
+    }
 
     let mut cells = Vec::new();
     for (row_group, chunks) in arena.column_chunks.iter().enumerate() {
@@ -423,6 +444,18 @@ fn leaf_column_paths(subject: &ParquetSubject) -> Vec<String> {
         .collect()
 }
 
+/// The Schema field a leaf Column's head opens, or none when the path is not an
+/// address this account may publish.
+///
+/// The field id is the leaf's dotted path verbatim, because that is exactly the
+/// string the Overview mints `SchemaField.id` from for the same leaf. A path
+/// past the label bound is therefore refused rather than shortened: a shortened
+/// path would be a well-formed address for a field that does not exist, and a
+/// head that opens the wrong page is worse than a head that opens none.
+fn column_field_id(path: &str) -> Option<&str> {
+    (!path.is_empty() && path.len() <= QUICK_LOOK_MAX_LABEL_BYTES).then_some(path)
+}
+
 fn trailing_path_segment(path: &str) -> String {
     path.rsplit('.').next().unwrap_or(path).to_string()
 }
@@ -434,7 +467,9 @@ fn non_empty(value: String, fallback: impl FnOnce() -> String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ParquetOverview, get_column_chunks, get_parquet_pages, inspect_parquet_file};
+    use crate::{
+        ParquetOverview, SchemaField, get_column_chunks, get_parquet_pages, inspect_parquet_file,
+    };
     use datafusion::arrow::array::{Array, Int32Array, ListArray};
     use datafusion::arrow::datatypes::{DataType, Field, Int32Type, Schema};
     use datafusion::arrow::record_batch::RecordBatch;
@@ -539,6 +574,44 @@ mod tests {
         (scratch, subject)
     }
 
+    /// One synthetic subject whose second leaf is named past the label bound, so
+    /// the head that would open its Schema field page has no path it may
+    /// publish. Returns the name the file was written with.
+    fn long_column_path_subject() -> (ScratchParquet, ParquetSubject, String) {
+        let long_name = "z".repeat(QUICK_LOOK_MAX_LABEL_BYTES + 1);
+        let scratch = ScratchParquet(std::env::temp_dir().join(format!(
+            "prisena-quick-look-long-path-{}-{}.parquet",
+            std::process::id(),
+            NEXT_SCRATCH_FILE.fetch_add(1, Ordering::Relaxed)
+        )));
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int32, false),
+            Field::new(&long_name, DataType::Int32, false),
+        ]));
+        let batch = RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![
+                Arc::new(Int32Array::from_iter_values(0..4)),
+                Arc::new(Int32Array::from_iter_values(4..8)),
+            ],
+        )
+        .expect("long path fixture batch should be valid");
+        let properties = WriterProperties::builder()
+            .set_writer_version(WriterVersion::PARQUET_2_0)
+            .set_compression(Compression::UNCOMPRESSED)
+            .build();
+        let file = File::create(&scratch.0).expect("long path fixture should be created");
+        let mut writer = ArrowWriter::try_new(file, schema, Some(properties))
+            .expect("long path fixture writer should open");
+        writer
+            .write(&batch)
+            .expect("long path fixture should write");
+        writer.close().expect("long path fixture should close");
+        let (subject, _) =
+            inspect_parquet_file(&scratch.0, 5).expect("long path fixture should open natively");
+        (scratch, subject, long_name)
+    }
+
     /// One synthetic subject with a repeated column, so a leaf's value count and
     /// the file's row count are deliberately different numbers.
     fn repeated_column_subject() -> (ScratchParquet, ParquetSubject, ParquetOverview) {
@@ -579,6 +652,22 @@ mod tests {
         let (subject, overview) =
             inspect_parquet_file(&scratch.0, 4).expect("repeated fixture should open natively");
         (scratch, subject, overview)
+    }
+
+    /// Every leaf of the Overview's own schema tree, in schema order: the ids
+    /// the Schema field page is addressed by, minted by the Overview and not by
+    /// this module.
+    fn schema_leaf_ids(fields: &[SchemaField]) -> Vec<String> {
+        fields
+            .iter()
+            .flat_map(|field| {
+                if field.children.is_empty() {
+                    vec![field.id.clone()]
+                } else {
+                    schema_leaf_ids(&field.children)
+                }
+            })
+            .collect()
     }
 
     /// Every head weighs exactly the cells it stands for, so the two margins and
@@ -716,7 +805,78 @@ mod tests {
             Some(QuickLookIdentity::ParquetRowGroup { row_group: 0 })
         );
         assert!(first.folded.is_none());
-        assert!(account.columns.iter().all(|head| head.identity.is_none()));
+
+        // A column head opens the column's own page. Its identity names the
+        // leaf's ordinal on this axis and the Schema field id, which is the
+        // dotted path the Overview minted for the same leaf — so the picture
+        // and the Schema section address one node with one string.
+        let field_ids = schema_leaf_ids(&overview.schema);
+        assert_eq!(field_ids.len(), account.columns.len());
+        for (ordinal, (head, field_id)) in account.columns.iter().zip(&field_ids).enumerate() {
+            assert_eq!(head.key, format!("column:{ordinal}"));
+            assert_eq!(head.label, *field_id, "a head's label is its own path");
+            assert_eq!(
+                head.identity,
+                Some(QuickLookIdentity::ParquetColumn {
+                    column: ordinal,
+                    field_id: field_id.clone(),
+                }),
+                "column head {ordinal} must open its own Schema field page"
+            );
+        }
+
+        // A nested leaf carries the whole path the field page is addressed by,
+        // never the trailing segment its head is drawn with.
+        let nested = account
+            .columns
+            .iter()
+            .position(|head| head.label == "payment.type")
+            .expect("the tracked fixture writes a struct leaf");
+        assert_eq!(account.columns[nested].short, "type");
+        assert_eq!(
+            account.columns[nested].identity,
+            Some(QuickLookIdentity::ParquetColumn {
+                column: nested,
+                field_id: "payment.type".to_string(),
+            })
+        );
+    }
+
+    /// A leaf whose path is longer than the account publishes verbatim keeps its
+    /// head and loses its destination: a shortened path is a well-formed address
+    /// for a field that does not exist, so the picture states how many columns
+    /// were left without one rather than refusing the whole account.
+    #[test]
+    fn a_column_path_past_the_label_bound_opens_nothing_and_the_account_says_so() {
+        let (_scratch, subject, long_name) = long_column_path_subject();
+        let account = target(&subject);
+
+        assert!(long_name.len() > QUICK_LOOK_MAX_LABEL_BYTES);
+        assert_eq!(account.columns.len(), 2);
+        assert_eq!(
+            account.columns[0].identity,
+            Some(QuickLookIdentity::ParquetColumn {
+                column: 0,
+                field_id: "id".to_string(),
+            }),
+            "a path inside the bound still opens its field page"
+        );
+
+        let shortened = &account.columns[1];
+        assert!(shortened.label.len() <= QUICK_LOOK_MAX_LABEL_BYTES);
+        assert!(shortened.label.ends_with('…'));
+        assert!(
+            shortened.identity.is_none(),
+            "a shortened path is not the address of the field it was shortened from"
+        );
+        assert!(
+            account.notes.iter().any(|note| note
+                == "1 Columns open no Schema field page: a field is addressed by the leaf's whole path, and theirs is empty or longer than 128 UTF-8 bytes"),
+            "{:?}",
+            account.notes
+        );
+        // The head is still a head: it weighs its own cells like every other.
+        assert_margins_reconcile(&account);
     }
 
     #[test]
@@ -820,6 +980,12 @@ mod tests {
                 .enumerate()
                 .all(|(position, head)| head.label == format!("p{position}"))
         );
+        // Beneath the target a column is a page position, not a leaf Column, so
+        // nothing on this axis opens a Schema field page.
+        assert!(
+            account.columns.iter().all(|head| head.identity.is_none()),
+            "a page position is a position rather than a node with its own page"
+        );
 
         // Every cell is one physical Page, and its identity is the exact
         // ordinal the Page route already addresses.
@@ -892,6 +1058,10 @@ mod tests {
             })
         );
         assert!(account.ribbon.is_none());
+        assert!(
+            account.columns.iter().all(|head| head.identity.is_none()),
+            "a Column Chunk's picture crosses page positions, which open nothing"
+        );
         assert!(account.cells.iter().all(|cell| cell.row == 0));
         let pages = serde_json::to_value(
             get_parquet_pages(&subject, 1, 2, 0, 500).expect("the chunk's Pages should slice"),
@@ -1107,6 +1277,13 @@ mod tests {
         assert!(row["load"]["records"].is_number());
         assert!(row["load"].get("delete_records").is_none());
 
+        let column = &json["columns"][0];
+        assert_eq!(column["identity"]["kind"], "parquetColumn");
+        assert_eq!(column["identity"]["column"], 0);
+        assert_eq!(column["identity"]["fieldId"], "vendor_id");
+        assert!(column["identity"].get("field_id").is_none());
+        assert!(column["folded"].is_null());
+
         let cell = &json["cells"][0];
         assert_eq!(cell["identity"]["kind"], "parquetColumnChunk");
         assert!(cell["flags"].is_array());
@@ -1129,6 +1306,10 @@ mod tests {
         assert_eq!(pages["subject"]["kind"], "parquetColumnChunk");
         assert_eq!(pages["subject"]["rowGroup"], 0);
         assert_eq!(pages["columnKind"], "pagePosition");
+        assert!(
+            pages["columns"][0]["identity"].is_null(),
+            "only the target's leaf Columns open a Schema field page"
+        );
         assert!(pages["ribbon"].is_null());
         assert_eq!(pages["cells"][0]["identity"]["kind"], "parquetPage");
 

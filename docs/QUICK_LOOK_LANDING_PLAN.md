@@ -23,7 +23,7 @@
   committed as `798240f` on `quick-look-landing` and pushed. **Phase 7 (two states of detail) was added on
   2026-09-03 from the owner's review and is done** (674 workspace tests, 1254
   frontend tests; the Browser Mock walks 320 Row Groups → 24 ranges → Load
-  all → 320 rows). **Phase 8 (colour against the even share) is done (2026-09-04). Phase 9 (column totals as a horizontal list) is done (2026-09-04).**
+  all → 320 rows). **Phase 8 (colour against the even share) is done (2026-09-04). Phase 9 (column totals as a horizontal list) is done (2026-09-04). Phase 10 (a Parquet column head opens the column's page) is done (2026-09-04).**
 - **Source of the decisions:** `prototypes/paimon-quick-look/EVALUATION.md`
   (rounds 1–7). The prototype is decision evidence and a reference for
   behaviour; it is never a source to port from — production is a rewrite under
@@ -809,6 +809,61 @@ margin's own language.
   and all (12 lines, hover a line rings the head, the tip reads the
   column) and on a wide layout (the list stays full-width while the grid
   scrolls).
+
+### Phase 10 — A Parquet column head opens the column's page (owner, 2026-09-04)
+
+The owner's report after the native smoke: clicking a column still does not
+open the column's page. Phase 2 gave the Parquet target picture's column
+heads no identity ("one column across every Row Group is not one node"), so
+a click pins the reading instead of opening anything — but Parquet does have
+the column's own page, the Schema field page (`schema-field { fieldId }`),
+whose id is the leaf column's dotted path (the native mints `SchemaField.id`
+from the path, and `column.path().string()` is the same string). The column
+head, and the column-total line beneath the grid, open it.
+
+- **Contract.** `QuickLookIdentity` gains `parquetColumn { column: number;
+  fieldId: string }` — the leaf column's ordinal and its Schema field id (the
+  dotted path). Only the Parquet **target** picture carries it: a Row Group
+  page's columns are page positions, a Column Chunk page's row is the chunk.
+  ORC's Overview columns keep `null` (an ORC column has no page outside a
+  stripe), Paimon's bucket ids keep `null` (no page). A path longer than the
+  label bound (128 bytes) publishes no identity and a note, never a refused
+  account.
+- **Native.** `QuickLookIdentity::ParquetColumn { column, field_id }` in
+  `prisena-model`; the Parquet target projection sets it on every column
+  head; the serialisation test and the "column heads have no identity"
+  assertion change accordingly; core and IPC tests re-run.
+- **Frontend.** Decoder accepts the variant (`fieldId` non-empty, bounded
+  like a label); `quickLookParquet.ts` maps it to
+  `parquetRoute({ page: "schema-field", fieldId })`, Outline id
+  `schema-field:{fieldId}`, label `Column {fieldId}` (new catalog key), and
+  `parquetQuickLookOutlineIds` includes the column heads. A column head with
+  an identity is drawn as a drill (`is-drill`, the drill aria-label / title;
+  no chevron — the head is 32 px wide) and the column-total line beneath the
+  grid drills through the same node; the Browser Mock's Parquet target gives
+  every column head the identity. Tests: adapter mapping, Outline ids, label,
+  the head's drill affordance, the list line's drill, the decoder.
+- 10a native — **done** (2026-09-04; 675 workspace tests):
+  `QuickLookIdentity::ParquetColumn { column, field_id }` serialising as
+  `{"kind":"parquetColumn","column":7,"fieldId":"payment.type"}`; the target
+  projection's column heads carry it when the path fits the label bound,
+  else `null` with the note "N Columns open no Schema field page: a field is
+  addressed by the leaf's whole path, and theirs is empty or longer than 128
+  UTF-8 bytes"; page-position heads still open nothing (asserted); the core
+  dispatch and the IPC round trip assert the identity over the wire.
+- 10b frontend — **done** (2026-09-04; 1279 frontend tests): the decoder
+  accepts `parquetColumn` (`column` unsigned, `fieldId` bounded like a
+  label); `parquetQuickLookRoute` maps it to `schema-field { fieldId }`
+  (the ordinal plays no part), the Outline id is `schema-field:{fieldId}`,
+  the label `Column {fieldId}`; a column head with an identity and a host
+  draws as a drill (`is-drill`, "Open {label}", no chevron) and so does its
+  column-total line, both through the card's one delegated click; the
+  Browser Mock's Parquet target gives every column head the identity. A
+  member data file's column head opens the member's own Schema field page
+  through the page-generic route composition.
+- Gate as Phase 2; Browser Mock smoke: click `pickup_at` in the head row
+  and in the column list → the Schema field page; the Outline rings
+  `schema-field:pickup_at` when the Schema section is open.
 
 ## 8. Gates (every phase)
 

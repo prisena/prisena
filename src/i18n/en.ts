@@ -2670,6 +2670,11 @@ export const en = {
   "quickLook.identity.parquetRowGroup": "Row Group {rowGroup}",
   "quickLook.identity.parquetColumnChunk": "Row Group {rowGroup} · column {column}",
   "quickLook.identity.parquetPage": "Page {page} · Row Group {rowGroup} · column {column}",
+  // A leaf column opens the Schema field page, so it is named by the field's
+  // own id — the column's dotted path — and never by the ordinal the head was
+  // drawn at: the ordinal is a position on this picture, and the reader is
+  // being sent to a page that knows nothing about this picture.
+  "quickLook.identity.parquetColumn": "Column {fieldId}",
   // ORC addresses a Column and a Stream inside one Stripe, so both carry the
   // Stripe they belong to: a Column id repeats across every Stripe of the file,
   // and "column 5" on its own names three places at once.

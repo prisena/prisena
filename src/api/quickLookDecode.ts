@@ -122,7 +122,7 @@ const SUBJECT_KINDS = [
 ] as const satisfies readonly QuickLookSubject["kind"][];
 
 const IDENTITY_KINDS = [
-  "parquetRowGroup", "parquetColumnChunk", "parquetPage",
+  "parquetRowGroup", "parquetColumnChunk", "parquetPage", "parquetColumn",
   "orcStripe", "orcColumn", "orcStream",
   "avroBlock",
   "paimonPartition", "paimonBucket", "paimonDataFile",
@@ -267,6 +267,19 @@ function normalizeIdentity(value: unknown): QuickLookIdentity | null {
         rowGroup: unsignedInteger(raw.rowGroup, "identity Row Group"),
         column: unsignedInteger(raw.column, "identity column"),
         page: unsignedInteger(raw.page, "identity Page"),
+      };
+    // A leaf column's Schema field id is verbatim evidence — the column's own
+    // dotted path — so it is bounded in the unit a label is bounded in rather
+    // than left to whatever a deeply nested schema writes.
+    case "parquetColumn":
+      return {
+        kind,
+        column: unsignedInteger(raw.column, "identity column"),
+        fieldId: evidenceText(
+          raw.fieldId,
+          QUICK_LOOK_LIMITS.labelBytes,
+          "identity Schema field id",
+        ),
       };
     case "orcStripe":
       return { kind, stripe: unsignedInteger(raw.stripe, "identity stripe") };

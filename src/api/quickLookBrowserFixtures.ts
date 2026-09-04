@@ -395,13 +395,23 @@ function fileName(path: string): string {
 // Parquet
 // ---------------------------------------------------------------------------
 
+/**
+ * The target picture's column axis: one head per leaf column, each opening the
+ * column's own page (ADR-0087, Phase 10).
+ *
+ * The identity's `fieldId` is the leaf's dotted path verbatim, because that is
+ * what the Schema field page is addressed by — the native mints `SchemaField.id`
+ * from the same path, so the two agree without either side parsing the other's
+ * key. The ordinal is the axis position, kept so a head can be told from a
+ * reading; it plays no part in the address.
+ */
 function columnHeads(fixture: MockParquetStructureFixture): QuickLookHead[] {
   return fixture.leafFields.map(([path], ordinal) => ({
     key: `column:${ordinal}`,
     label: path,
     short: path.split(".").pop() ?? path,
     load: EMPTY_LOAD,
-    identity: null,
+    identity: { kind: "parquetColumn", column: ordinal, fieldId: path },
     folded: null,
   }));
 }

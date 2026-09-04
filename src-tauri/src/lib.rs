@@ -2799,6 +2799,21 @@ mod tests {
         assert_eq!(quick_look["ribbon"][0]["kind"], "footer");
         assert_eq!(quick_look["detail"], "folded");
         assert!(quick_look.get("range").is_none());
+        // A Row Group head opens the Row Group page and a leaf Column head the
+        // column's own page — the Schema field its dotted path names — so both
+        // identities cross the wire under the words the decoder reads.
+        assert_eq!(quick_look["rows"][0]["identity"]["kind"], "parquetRowGroup");
+        assert_eq!(
+            quick_look["columns"][0]["identity"]["kind"],
+            "parquetColumn"
+        );
+        assert_eq!(quick_look["columns"][0]["identity"]["column"], 0);
+        assert_eq!(quick_look["columns"][0]["identity"]["fieldId"], "vendor_id");
+        assert!(
+            quick_look["columns"][0]["identity"]
+                .get("field_id")
+                .is_none()
+        );
         assert!(quick_look["rows"][0]["load"].get("deleteRecords").is_some());
         assert!(
             quick_look["rows"][0]["load"]

@@ -733,6 +733,7 @@ function QuickLookPicture({
             columns={account.columns}
             columnsNative={account.columnsNative}
             columnsWord={columnsWord}
+            drills={Boolean(onDrill)}
             hoverKey={withinColumnHeads(highlighted)}
             t={t}
             formats={formats}
@@ -778,6 +779,7 @@ function QuickLookPicture({
         even={even}
         columnMax={maxima.column}
         rowMembers={rowMembers}
+        drills={Boolean(onDrill)}
         columnsWord={columnsWord}
         measured={measured}
         subject={subjectLabel(account.subject, t, formats)}
@@ -848,6 +850,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   columns,
   columnsNative,
   columnsWord,
+  drills,
   hoverKey,
   t,
   formats,
@@ -855,6 +858,13 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   columns: readonly QuickLookHead[];
   columnsNative: boolean;
   columnsWord: string;
+  /**
+   * Whether a head that carries an identity can be opened at all — the host's
+   * `onDrill`, as a boolean rather than as the function, so that a page which
+   * builds a fresh closure per render does not re-render every column head.
+   * Which of the heads actually opens something is the account's own answer.
+   */
+  drills: boolean;
   hoverKey: string | null;
   t: QuickLookTranslate;
   formats: Formatters;
@@ -864,6 +874,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
       {columns.map((column) => {
         const key = columnNodeKey(column);
         const folded = column.folded;
+        const opens = drills && folded === null && column.identity !== null;
         return (
           <button
             key={column.key}
@@ -872,16 +883,23 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
               "quick-look-head",
               !columnsNative && "is-classified",
               folded !== null && "is-range",
+              opens && "is-drill",
               hoverKey === key && "is-hover",
             )}
             data-node={key}
-            aria-label={folded === null
-              ? column.label
-              : t("quickLook.foldedStands", {
+            // Where it goes rather than what it is, exactly as a row head says
+            // it — but with no chevron beside it: a column head is as narrow as
+            // the 32px cell floor, and a mark in it would leave no room for the
+            // evidence the head is there to print.
+            aria-label={folded !== null
+              ? t("quickLook.foldedStands", {
                   count: formats.number(folded),
                   kind: columnsWord,
-                })}
-            title={column.label}
+                })
+              : opens
+                ? t("quickLook.drill", { label: column.label })
+                : column.label}
+            title={opens ? t("quickLook.drill", { label: column.label }) : column.label}
           >
             {column.short}
           </button>
@@ -1064,6 +1082,7 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
   even,
   columnMax,
   rowMembers,
+  drills,
   columnsWord,
   measured,
   subject,
@@ -1082,6 +1101,8 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
   columnMax: number;
   /** Every member of the row axis, which is what one column head crosses. */
   rowMembers: number;
+  /** Whether the host can open a head at all; a boolean, so the list memoises. */
+  drills: boolean;
   columnsWord: string;
   measured: string;
   /** Which node of the retained structure the whole picture was drawn for. */
@@ -1118,6 +1139,11 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
               count: formats.number(folded),
               kind: columnsWord,
             });
+        // The line is the same node as the head above it, so it is the same
+        // gesture: the card's one delegated click already drills it, and the
+        // affordance and the wording have to agree or the two margins would
+        // say different things about one column.
+        const opens = drills && folded === null && column.identity !== null;
         return (
           <button
             key={column.key}
@@ -1125,11 +1151,13 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
             className={cx(
               "quick-look-columns__line",
               folded !== null && "is-range",
+              opens && "is-drill",
               pinnedKey === key && "is-pinned",
               hoverKey === key && "is-hover",
             )}
             data-node={key}
-            aria-label={stands ?? column.label}
+            aria-label={stands
+              ?? (opens ? t("quickLook.drill", { label: column.label }) : column.label)}
           >
             <span className="quick-look-columns__label">
               {/* The label truncates and the `title` carries the whole: a

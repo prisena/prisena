@@ -194,6 +194,23 @@ const foldedColumn = absent({
   columns: [skewed.columns[0], { ...skewed.columns[1], folded: 13 }],
 });
 
+/**
+ * The same layer whose FIRST column is a node with a page of its own, and whose
+ * second is not: a Parquet leaf column opens the Schema field page (ADR-0087,
+ * Phase 10), and one account carrying both answers whether the affordance
+ * follows the account's identity or the host's callback alone.
+ */
+const openableColumn = absent({
+  ...skewed,
+  columns: [
+    {
+      ...skewed.columns[0],
+      identity: { kind: "parquetColumn", column: 0, fieldId: "vendor_id" },
+    },
+    skewed.columns[1],
+  ],
+});
+
 /** The ramp the card reads with no document to ask, which is the tokens'. */
 const lut = buildQuickLookLut(QUICK_LOOK_FALLBACK_RAMP);
 
@@ -208,7 +225,7 @@ const lut = buildQuickLookLut(QUICK_LOOK_FALLBACK_RAMP);
 function columnTotals(
   account: QuickLookAccount,
   metric: QuickLookMetric,
-  marks: { pinnedKey?: string; hoverKey?: string } = {},
+  marks: { pinnedKey?: string; hoverKey?: string; drills?: boolean } = {},
 ): string {
   const sums = quickLookTotals(account);
   return renderToStaticMarkup(
@@ -220,6 +237,7 @@ function columnTotals(
       even={evenShare(account, metric)}
       columnMax={quickLookMaxima(account, sums, metric).column}
       rowMembers={axisMembers(account.rows)}
+      drills={marks.drills ?? false}
       columnsWord={t(axisPluralKey(account.columnKind))}
       measured={metricWord(metric, account, t)}
       subject={subjectLabel(account.subject, t, formats)}
@@ -463,6 +481,56 @@ describe("the Quick Look card", () => {
       .toContain('class="quick-look-columns__line is-hover"');
     expect(totalLines(columnTotals(skewed, "bytes"))[1])
       .toContain('class="quick-look-columns__line"');
+  });
+
+  test("draws a column head with a page of its own as a drill, and never a chevron", () => {
+    // Every leaf column of the Parquet target opens the Schema field page, so
+    // the head says where it goes rather than what it is (ADR-0087, Phase 10).
+    const markup = render({ folded: state(target), onDrill: noop });
+    const first = target.columns[0];
+
+    expect(first.identity).toEqual({
+      kind: "parquetColumn",
+      column: 0,
+      fieldId: first.label,
+    });
+    expect(markup).toContain(
+      `class="quick-look-head is-drill" data-node="${columnNodeKey(first)}"`
+        + ` aria-label="Open ${first.label}" title="Open ${first.label}"`,
+    );
+    // A head is as narrow as the 32px cell floor, so the affordance is the
+    // tone and the cursor: a mark inside it would take the room the head is
+    // there to print evidence in. Nothing but the row heads carries a chevron.
+    for (const head of markup.match(/<button [^>]*class="quick-look-head[^"]*".*?<\/button>/g) ?? []) {
+      expect(head).not.toContain("workbench-icon");
+    }
+  });
+
+  test("draws no column head as a drill without an identity or without a host", () => {
+    // The account's own answer, and the host's: a picture whose columns are page
+    // positions opens nothing, and neither does one on a page that cannot
+    // navigate at all.
+    const positions = render({ folded: state(skewed), onDrill: noop });
+    expect(skewed.columns.every((column) => column.identity === null)).toBe(true);
+    expect(positions).not.toContain("quick-look-head is-drill");
+    expect(render({ folded: state(target) })).not.toContain("quick-look-head is-drill");
+  });
+
+  test("opens a column from its total line exactly as from its head", () => {
+    // The line carries the column's node key, so the card's one delegated click
+    // already drills it; the affordance and the wording have to agree with the
+    // head or the two margins would say different things about one column.
+    const opened = totalLines(columnTotals(openableColumn, "bytes", { drills: true }));
+    expect(opened[0]).toContain('class="quick-look-columns__line is-drill"');
+    expect(opened[0]).toContain('aria-label="Open vendor_id"');
+    // The column with no page of its own keeps the plain reading.
+    expect(opened[1]).toContain('class="quick-look-columns__line"');
+    expect(opened[1]).toContain('aria-label="fare"');
+
+    // And no host to open one means no affordance on either line.
+    const closed = totalLines(columnTotals(openableColumn, "bytes"));
+    expect(closed[0]).not.toContain("is-drill");
+    expect(closed[0]).toContain('aria-label="vendor_id"');
   });
 
   test("draws no vertical column margin under the grid at all", () => {

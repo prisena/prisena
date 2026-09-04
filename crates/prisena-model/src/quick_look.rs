@@ -215,6 +215,15 @@ pub enum QuickLookIdentity {
         column: usize,
         page: usize,
     },
+    /// One leaf Column of the file, which is a node of the schema rather than
+    /// of any one Row Group: its page is the Schema field page, addressed by
+    /// the field id the Overview minted from the leaf's dotted path. The
+    /// ordinal travels beside it because the picture's own axis is ordinal, and
+    /// the two together are what a head opens.
+    ParquetColumn {
+        column: usize,
+        field_id: String,
+    },
     OrcStripe {
         stripe: usize,
     },
@@ -1336,6 +1345,19 @@ mod tests {
         let block = tagged(QuickLookIdentity::AvroBlock { block: 42 });
         assert_eq!(block["kind"], "avroBlock");
         assert_eq!(block["block"], 42);
+
+        // A leaf Column's page is the Schema field page, so its identity
+        // carries the field id beside the ordinal the picture's axis is drawn
+        // on — and carries it under the word the decoder reads, not the field
+        // name Rust spells it with.
+        let leaf = tagged(QuickLookIdentity::ParquetColumn {
+            column: 7,
+            field_id: "payment.type".to_string(),
+        });
+        assert_eq!(leaf["kind"], "parquetColumn");
+        assert_eq!(leaf["column"], 7);
+        assert_eq!(leaf["fieldId"], "payment.type");
+        assert!(leaf.get("field_id").is_none());
     }
 
     /// A head keeps at most twelve chips, and the thirteenth onward are one

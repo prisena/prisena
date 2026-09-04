@@ -13879,6 +13879,13 @@ mod tests {
         assert_eq!(json["coverage"]["kind"], "complete");
         assert_eq!(json["provenance"], "accountDerived");
         assert_eq!(json["detail"], "folded");
+        // The dispatch carries every identity the format minted out untouched,
+        // including the leaf Column head's, whose page is the Schema field its
+        // dotted path names.
+        assert_eq!(json["rows"][0]["identity"]["kind"], "parquetRowGroup");
+        assert_eq!(json["columns"][0]["identity"]["kind"], "parquetColumn");
+        assert_eq!(json["columns"][0]["identity"]["column"], 0);
+        assert_eq!(json["columns"][0]["identity"]["fieldId"], "vendor_id");
 
         // The detail is the request's own and passes through the dispatch
         // untouched; the fixture is short enough that both states draw it whole.

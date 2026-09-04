@@ -14,6 +14,7 @@ import {
 import { QuickLookCard } from "../src/components/quicklook/QuickLookCard";
 import {
   cellKey,
+  columnNodeKey,
   rowNodeKey,
   type QuickLookTranslate,
 } from "../src/components/quicklook/quickLookModel";
@@ -39,6 +40,7 @@ import type {
   ParquetFileRoute,
   ParquetInspectorData,
   QuickLookAccount,
+  QuickLookIdentity,
   QuickLookRequest,
   QuickLookState,
 } from "../src/types";
@@ -139,7 +141,16 @@ const actions = new Proxy({}, {
   get: () => () => undefined,
 }) as Parameters<typeof ParquetStructureView>[0]["actions"];
 
-function render(route: ParquetFileRoute, hover: string | null = null) {
+function render(
+  route: ParquetFileRoute,
+  hover: string | null = null,
+  /**
+   * The host's way of opening a picture node. Absent by default, because most
+   * of these tests read what a page draws rather than where it can go — and a
+   * head opens nothing on a page that cannot navigate.
+   */
+  onOpenQuickLookIdentity?: (identity: QuickLookIdentity) => void,
+) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <ParquetStructureView
@@ -149,6 +160,7 @@ function render(route: ParquetFileRoute, hover: string | null = null) {
         ownerKey="file-tab-a"
         subjectKey="session"
         quickLookHover={hover}
+        onOpenQuickLookIdentity={onOpenQuickLookIdentity}
       />
     </I18nProvider>,
   );
@@ -190,6 +202,19 @@ describe("the Parquet Quick Look adapter", () => {
       column: 4,
       page: 2,
     })).toEqual({ page: "page", rowGroup: 7, column: 4, parquetPage: 2 });
+    // A leaf column is not an arena node, but it has a page of its own: the
+    // Schema field's, addressed by the column's dotted path and never by the
+    // ordinal the head was drawn at (ADR-0087, Phase 10).
+    expect(parquetQuickLookRoute({
+      kind: "parquetColumn",
+      column: 1,
+      fieldId: "pickup_at",
+    })).toEqual({ page: "schema-field", fieldId: "pickup_at" });
+    expect(parquetQuickLookRoute({
+      kind: "parquetColumn",
+      column: 6,
+      fieldId: "payment.type",
+    })).toEqual({ page: "schema-field", fieldId: "payment.type" });
     // A foreign identity opens nothing here. Another format's adapter owns it.
     expect(parquetQuickLookRoute({ kind: "orcStripe", stripe: 1 })).toBeNull();
     expect(parquetQuickLookOutlineId({ kind: "avroBlock", block: 1 })).toBeNull();
@@ -209,6 +234,13 @@ describe("the Parquet Quick Look adapter", () => {
       column: 4,
       page: 2,
     })).toBe("page:7:4:2");
+    // The Outline's Schema section mints its field rows from the same id, so a
+    // hovered column head rings the field whose page the head opens.
+    expect(parquetQuickLookOutlineId({
+      kind: "parquetColumn",
+      column: 6,
+      fieldId: "payment.type",
+    })).toBe("schema-field:payment.type");
   });
 
   test("names a destination in the reader's words, with the numbers formatted", () => {
@@ -219,6 +251,13 @@ describe("the Parquet Quick Look adapter", () => {
       t,
       formats,
     )).toBe("Row Group 7 · column 4");
+    // The path and not the ordinal: "column 6" names a position on this
+    // picture, and the reader is being sent to a page that knows nothing of it.
+    expect(parquetIdentityLabel(
+      { kind: "parquetColumn", column: 6, fieldId: "payment.type" },
+      t,
+      formats,
+    )).toBe("Column payment.type");
   });
 
   test("maps a picture node back to its Outline node by walking the account", () => {
@@ -227,6 +266,10 @@ describe("the Parquet Quick Look adapter", () => {
     const nodes = parquetQuickLookOutlineIds(all);
     expect(nodes.get(rowNodeKey(all.rows[0]))).toBe("row-group:0");
     expect(nodes.get(cellKey(all.rows[0], all.columns[6]))).toBe("column:0:6");
+    // The column heads are nodes too now: each one is the Schema field whose
+    // page it opens, and the mock's second leaf column is `pickup_at`.
+    expect(nodes.get(columnNodeKey(all.columns[1]))).toBe("schema-field:pickup_at");
+    expect(nodes.get("column:column:1")).toBe("schema-field:pickup_at");
 
     // A folded range stands for several Row Groups, so it addresses none.
     expect(target.rows[0].folded).toBeGreaterThan(1);
@@ -394,6 +437,41 @@ describe("Parquet pages under the Quick Look picture", () => {
     });
 
     expect(cardTitles(markup)).not.toContain("Quick look");
+  });
+
+  test("opens a leaf column's own page from its head, and from its total line", () => {
+    // The Browser Mock's target picture gives every column head the Schema
+    // field it stands for, so a click on the head — or on the line beneath the
+    // grid, which is the same node — opens the column's page (Phase 10).
+    const overview = render({ page: "overview" }, null, () => undefined);
+    const pickup = target.columns[1];
+
+    expect(pickup.identity).toEqual({
+      kind: "parquetColumn",
+      column: 1,
+      fieldId: "pickup_at",
+    });
+    expect(target.columns.every((column) => column.identity !== null)).toBe(true);
+    expect(overview).toContain(
+      `class="quick-look-head is-drill" data-node="${columnNodeKey(pickup)}"`
+        + ' aria-label="Open pickup_at"',
+    );
+    expect(overview).toContain(
+      `class="quick-look-columns__line is-drill" data-node="${columnNodeKey(pickup)}"`
+        + ' aria-label="Open pickup_at"',
+    );
+  });
+
+  test("leaves a Row Group's page positions unopenable, head and line alike", () => {
+    // A Row Group's columns are page positions rather than leaf columns: a
+    // position is a reading of where a Page sits, not a node with a page.
+    const markup = render({ page: "row-group", rowGroup: 0 }, null, () => undefined);
+
+    expect(rowGroup.columns.every((column) => column.identity === null)).toBe(true);
+    expect(markup).not.toContain("quick-look-head is-drill");
+    expect(markup).not.toContain("quick-look-columns__line is-drill");
+    // The Column Chunks down the side of the same picture still open theirs.
+    expect(markup).toContain("quick-look-rowhead is-drill");
   });
 
   test("rings the head the Tab is pointing at", () => {
