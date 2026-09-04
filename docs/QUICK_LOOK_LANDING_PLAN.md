@@ -18,14 +18,16 @@
   walked the three Overviews in light and dark). Phase 6: the records are
   written (governance row, README capability row, `AGENTS.md` native smoke
   step 14, `EVALUATION.md` closed); the owner ran step 14 natively on
-  2026-09-04 and confirmed the pictures, and ADR-0087 is Accepted. Moving the
-  prototype to a throwaway branch remains an owner action. The landing is
+  2026-09-04 and confirmed the pictures, and ADR-0087 is Accepted. The
+  prototype was archived to the throwaway branch `archive/paimon-quick-look`
+  on 2026-09-04 and left the tree. The landing is
   committed as `798240f` on `quick-look-landing` and pushed. **Phase 7 (two states of detail) was added on
   2026-09-03 from the owner's review and is done** (674 workspace tests, 1254
   frontend tests; the Browser Mock walks 320 Row Groups → 24 ranges → Load
   all → 320 rows). **Phase 8 (colour against the even share) is done (2026-09-04). Phase 9 (column totals as a horizontal list) is done (2026-09-04). Phase 10 (a Parquet column head opens the column's page) is done (2026-09-04), and a click on a folded head or cell now loads the whole layer and lands on its first member (2026-09-04).**
 - **Source of the decisions:** `prototypes/paimon-quick-look/EVALUATION.md`
-  (rounds 1–7). The prototype is decision evidence and a reference for
+  (rounds 1–7; archived 2026-09-04 on the throwaway branch
+  `archive/paimon-quick-look`, no longer in the tree). The prototype is decision evidence and a reference for
   behaviour; it is never a source to port from — production is a rewrite under
   production constraints (native evidence, bounded accounts, strict decoders,
   i18n, tokens, tests).
@@ -338,7 +340,8 @@ diagnosis rather than a workaround.
 - `src/styles/tokens.css`: `--quick-look-ramp-0..-4` (five OKLCH-derived hex
   stops of the green→red heat, per theme), `--quick-look-ink-light`,
   `--quick-look-ink-dark`, `--quick-look-empty`. Values from
-  `prototypes/paimon-quick-look/lakePalettes.ts` `heat` stops (compute hex).
+  `prototypes/paimon-quick-look/lakePalettes.ts` `heat` stops (compute hex;
+  the prototype now lives on `archive/paimon-quick-look`).
 - `src/i18n/en.ts`: every axis kind, leaf kind, record word, flag, ribbon
   head kind, card title/question, cap strip, legend, captions, notes.
 - `src/api/quickLookDecode.ts` + `inspectorApi.getQuickLookAccount` with
@@ -559,11 +562,13 @@ diagnosis rather than a workaround.
   throwaway branch; README capability summary; `EVALUATION.md` closed.
 - **Done (2026-09-03):** light/dark 1080×700 Browser Mock checks for every
   format's pictures; smoke step 14 in `AGENTS.md`; the governance row; the
-  README row; the evaluation closed against production. **Owner actions
-  left:** run step 14 in the Tauri app (`./run-prototype.sh`), move ADR-0087
-  from Proposed to Accepted on that evidence, and move
-  `prototypes/paimon-quick-look/` plus `paimon-quick-look-prototype.html`
-  and the `prototype:paimon-quick-look` script to a throwaway branch.
+  README row; the evaluation closed against production. **Owner actions done
+  (2026-09-04):** step 14 ran in the Tauri app (`./run-prototype.sh`) and
+  confirmed the pictures, ADR-0087 moved from Proposed to Accepted on that
+  evidence, and `prototypes/paimon-quick-look/`,
+  `paimon-quick-look-prototype.html` and the `prototype:paimon-quick-look`
+  script moved to the throwaway branch `archive/paimon-quick-look` (at
+  `993e108`) and left the tree.
 
 ### Phase 7 — Two states of detail: folded or all (owner, 2026-09-03)
 

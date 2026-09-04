@@ -5,8 +5,9 @@
   ADR-0076 (evidence-depth ordering), ADR-0077 (one most-detailed account per
   page), ADR-0078 (the evidence window), ADR-0082 (table-format parity)
 - **Decision evidence:** `prototypes/paimon-quick-look/EVALUATION.md`, rounds
-  one to seven. The prototype is evidence and a reference for behaviour; it is
-  never a source to port from.
+  one to seven, archived 2026-09-04 on the throwaway branch
+  `archive/paimon-quick-look` and removed from the tree. The prototype is
+  evidence and a reference for behaviour; it is never a source to port from.
 
 ## Context
 

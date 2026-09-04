@@ -1091,9 +1091,8 @@ These items are candidates, not accepted commitments:
 - **Quick Look follow-ups** (recorded in `docs/QUICK_LOOK_LANDING_PLAN.md`
   §9): pictures for the nested ORC and Avro members of a table Session (the
   member-reference path resolves Parquet children only), an ORC `dictionary`
-  cell flag, per-partition subjects and drill for Iceberg, Delta and Hudi, a
-  colour-blind-safe palette beside the heat ramp, and the archive of the
-  `paimon-quick-look` prototype to a throwaway branch;
+  cell flag, per-partition subjects and drill for Iceberg, Delta and Hudi, and
+  a colour-blind-safe palette beside the heat ramp;
 - query cancellation, timeout, and execution resource budgets; Open capture has
   separate versioned admission and cooperative cancellation already;
 - native bridge integration and corrupt/large-file tests beyond the tracked,
