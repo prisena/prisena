@@ -86,7 +86,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   columns: "split-horizontal",
   filter: "filter",
   connections: "plug",
-  generator: "beaker",
+  generator: "database",
   duplicate: "copy",
   bottomPanel: "layout-panel",
   columnChunk: "symbol-field",

@@ -3,7 +3,7 @@
 use super::window_runtime::NativeWindowDirectory;
 use prisena_core::generator::{
     GenerationDestination, GenerationDirectory, GenerationError, GenerationSnapshot,
-    GenerationSpec, JavaRuntime, StartGenerationRequest,
+    GenerationSpec, JavaRuntime, OrcRuntime, StartGenerationRequest,
 };
 use prisena_core::{CommandResult, OpenFileResponse};
 use std::path::PathBuf;
@@ -58,6 +58,9 @@ pub(crate) async fn start_generation<R: Runtime>(
     let generator = state.generator().clone();
     if let Some(java) = bundled_java(owner_window.app_handle()) {
         generator.configure_java(java);
+    }
+    if let Some(orc) = bundled_orc(owner_window.app_handle()) {
+        generator.configure_orc(orc);
     }
     let owner = owner_window.label().to_owned();
     let directory = match &request.destination {
@@ -175,5 +178,17 @@ fn executable_is_in_app_bundle() -> bool {
                     contents.file_name().is_some_and(|name| name == "Contents")
                 })
         })
+    })
+}
+
+fn bundled_orc<R: Runtime>(app: &AppHandle<R>) -> Option<OrcRuntime> {
+    let root = app.path().resource_dir().ok()?.join("orc-generator");
+    let mut candidates = vec![root];
+    if cfg!(debug_assertions) && !executable_is_in_app_bundle() {
+        candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/orc-generator"));
+    }
+    candidates.into_iter().find_map(|root| {
+        let writer = root.join("prisena-orc-writer");
+        writer.is_file().then_some(OrcRuntime { writer })
     })
 }

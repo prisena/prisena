@@ -80,6 +80,8 @@ public final class AdvancedWriterSmoke {
     }
     OrcPhysical largeBuffer = checkOrc("orc-buffer-256", orc().put("bufferKiB", 256), SMALL_ROWS, 96);
     require(largeBuffer.compressionBuffer == 256 * 1024, "ORC 256 KiB compression buffer in Postscript");
+    OrcPhysical oddBuffer = checkOrc("orc-buffer-5", orc().put("bufferKiB", 5), SMALL_ROWS, 96);
+    require(oddBuffer.compressionBuffer == 5 * 1024, "ORC accepts non-power-of-two compression buffers without rounding");
     OrcPhysical withoutIndex = checkOrc("orc-no-index", orc().put("rowIndexStride", 0), INDEX_ROWS, 96);
     OrcPhysical indexed = checkOrc("orc-index", orc().put("rowIndexStride", 1000), INDEX_ROWS, 96);
     require(withoutIndex.indexEntries == 0 && indexed.indexEntries > 0, "ORC Row Index enable/disable must change actual streams");
@@ -157,7 +159,10 @@ public final class AdvancedWriterSmoke {
   private int invoke(String name, String format, Path output, String header, int rows, int width, String marker) throws Exception {
     Path work = root.resolve("work-" + name);
     Files.createDirectory(work);
-    List<String> command = new ArrayList<>(List.of(runtime.resolve("runtime/bin/java").toString(), "-Xmx512m",
+    List<String> command = format.equals("orc")
+        ? new ArrayList<>(List.of(runtime.resolveSibling("orc-generator").resolve("prisena-orc-writer").toString(),
+            format, output.toString(), "orders"))
+        : new ArrayList<>(List.of(runtime.resolve("runtime/bin/java").toString(), "-Xmx512m",
         "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8", "-Djava.io.tmpdir=" + work, "-Duser.home=" + work,
         "-jar", runtime.resolve("generator-writers.jar").toString(), format, output.toString(), "orders"));
     if (marker != null) command.add(marker);

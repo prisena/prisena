@@ -20,5 +20,7 @@ fn main() {
     // builds prepare the runtime, and beforeBundleCommand verifies it in full.
     std::fs::create_dir_all("resources/generator-runtime")
         .expect("create generator resource directory");
+    std::fs::create_dir_all("resources/orc-generator")
+        .expect("create ORC generator resource directory");
     tauri_build::build()
 }

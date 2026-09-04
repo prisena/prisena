@@ -68,7 +68,7 @@
 .workbench-tab__icon .workbench-icon--iceberg { color: var(--icon-iceberg); }
 .workbench-tab__icon .workbench-icon--hudi { color: var(--icon-hudi); }
 .workbench-tab__icon .workbench-icon--delta { color: var(--icon-delta); }
-.workbench-tab__icon .codicon-beaker { color: var(--generation-marker); }
+.workbench-tab__icon .codicon-database { color: var(--generation-marker); }
 .workbench-tab__name { min-width: 0; flex: 1; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-tab.is-active .workbench-tab__name { font-weight: 700; }
 .workbench-tab__duplicate { flex: 0 0 auto; color: var(--accent-fg); font:  11px var(--font-mono); }

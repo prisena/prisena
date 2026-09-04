@@ -1,0 +1,11 @@
+[
+  {"name":"orc","version":"2.3.1","file":"orc-2.3.1.tar.gz","url":"https://archive.apache.org/dist/orc/orc-2.3.1/orc-2.3.1.tar.gz","sha256":"6ef34f92cd81afbd3ed95ff9e5f31fc573f0e8eb647c2c76b9d0b8f443533128","kind":"tar"},
+  {"name":"orc-format","version":"1.1.1","file":"orc-format-1.1.1.tar.gz","url":"https://archive.apache.org/dist/orc/orc-format-1.1.1/orc-format-1.1.1.tar.gz","sha256":"584dfe2a4202946178fd8fc7d1239be7805b9ed4596ab2042dee739e7880992b","kind":"tar"},
+  {"name":"protobuf","version":"3.5.1","file":"protobuf-3.5.1.tar.gz","url":"https://github.com/google/protobuf/archive/v3.5.1.tar.gz","sha256":"826425182ee43990731217b917c5c3ea7190cfda141af4869e6d4ad9085a740f","kind":"tar"},
+  {"name":"snappy","version":"1.2.2","file":"snappy-1.2.2.tar.gz","url":"https://github.com/google/snappy/archive/1.2.2.tar.gz","sha256":"90f74bc1fbf78a6c56b3c4a082a05103b3a56bb17bca1a27e052ea11723292dc","kind":"tar"},
+  {"name":"zlib","version":"5a82f71ed1dfc0bec044d9702463dbdf84ea3b71","file":"zlib-5a82f71.tar.gz","url":"https://github.com/madler/zlib/archive/5a82f71ed1dfc0bec044d9702463dbdf84ea3b71.tar.gz","sha256":"54577b3e64db3d85268e909609faac1410d816376b037a1a415418f87f35814d","kind":"tar"},
+  {"name":"zstd","version":"1.5.7","file":"zstd-1.5.7.tar.gz","url":"https://github.com/facebook/zstd/archive/v1.5.7.tar.gz","sha256":"37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3","kind":"tar"},
+  {"name":"lz4","version":"1.10.0","file":"lz4-1.10.0.tar.gz","url":"https://github.com/lz4/lz4/archive/v1.10.0.tar.gz","sha256":"537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b","kind":"tar"},
+  {"name":"json-header","version":"3.12.0","file":"nlohmann-json.hpp","url":"https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp","sha256":"aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63","kind":"file"},
+  {"name":"json-license","version":"3.12.0","file":"nlohmann-LICENSE.MIT","url":"https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT","sha256":"46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603","kind":"file"}
+]
