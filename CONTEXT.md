@@ -561,7 +561,7 @@ An account card whose body is a reading drawn as a matrix, not a listing; depth 
 _Avoid_: chart, visualization, dashboard
 
 **Detail**:
-Which of a Picture's two states a Tab shows for one subject: `folded`, the whole layer in an elided form (an axis past 24 rows or 48 columns drawn as that many ranges, nothing capped beneath), or `all`, every member on both axes with nothing elided, asked for once by the strip under the folded picture and kept for the Tab's life. There is no third state; a folded head opens nothing. Both states weigh the same: margins and totals count every member, so the detail never changes what the card's coverage declares.
+Which of a Picture's two states a Tab shows for one subject: `folded`, the whole layer in an elided form (an axis past 24 rows or 48 columns drawn as that many ranges, nothing capped beneath), or `all`, every member on both axes with nothing elided, asked for once by the strip under the folded picture and kept for the Tab's life. There is no third state; a click on a folded head or cell loads the whole layer and lands on the first member it stood for. Both states weigh the same: margins and totals count every member, so the detail never changes what the card's coverage declares.
 _Avoid_: row cap, pagination, window, zoom level, opened range
 
 **Even share**:

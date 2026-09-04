@@ -280,6 +280,55 @@ export function headMembers(head: QuickLookHead): number {
   return head.folded ?? 1;
 }
 
+/** The index, on the un-elided axis, of the first member the head at `index` stands for. */
+export function firstMemberIndex(heads: readonly QuickLookHead[], index: number): number {
+  let members = 0;
+  for (let position = 0; position < index && position < heads.length; position += 1) {
+    members += headMembers(heads[position]);
+  }
+  return members;
+}
+
+/**
+ * What a click on a folded node reveals once the whole layer is drawn: the
+ * first member row and column it stood for, as indexes on the un-elided axes.
+ * `null` for a node that is not folded — such a node opens its own page or
+ * pins its reading, and a click on it never asks for more picture.
+ */
+export interface QuickLookReveal {
+  row: number | null;
+  column: number | null;
+}
+
+export function foldedReveal(account: QuickLookAccount, key: string): QuickLookReveal | null {
+  const rowIndex = account.rows.findIndex((head) => rowNodeKey(head) === key);
+  if (rowIndex >= 0) {
+    return account.rows[rowIndex].folded === null
+      ? null
+      : { row: firstMemberIndex(account.rows, rowIndex), column: null };
+  }
+  const columnIndex = account.columns.findIndex((head) => columnNodeKey(head) === key);
+  if (columnIndex >= 0) {
+    return account.columns[columnIndex].folded === null
+      ? null
+      : { row: null, column: firstMemberIndex(account.columns, columnIndex) };
+  }
+  for (let row = 0; row < account.rows.length; row += 1) {
+    const rowHead = account.rows[row];
+    if (!key.startsWith(`${rowHead.key}|`)) continue;
+    const columnKey = key.slice(rowHead.key.length + 1);
+    const column = account.columns.findIndex((head) => head.key === columnKey);
+    if (column < 0) return null;
+    const columnHead = account.columns[column];
+    if (rowHead.folded === null && columnHead.folded === null) return null;
+    return {
+      row: firstMemberIndex(account.rows, row),
+      column: firstMemberIndex(account.columns, column),
+    };
+  }
+  return null;
+}
+
 /** Every member behind one axis, a range counted by what it folded. */
 export function axisMembers(heads: readonly QuickLookHead[]): number {
   return heads.reduce((total, head) => total + headMembers(head), 0);

@@ -19,7 +19,10 @@ import {
   evenShare,
   expectedLoad,
   fillAt,
+  firstMemberIndex,
+  foldedReveal,
   headCrossings,
+  headMembers,
   loadValue,
   metricWord,
   quickLookMaxima,
@@ -556,17 +559,51 @@ describe("the Quick Look card", () => {
     expect(render({ folded: state(chunk) })).not.toContain("quick-look-fold");
   });
 
-  test("draws a folded head as a range that opens nothing at all", () => {
+  test("draws a folded head as the way to the whole layer, never to a page of its own", () => {
     const markup = render({ folded: state(target), onDrill: noop });
     const folded = target.rows[0];
 
     expect(folded.folded).not.toBeNull();
     expect(folded.identity).toBeNull();
-    expect(markup).toContain('class="quick-look-rowhead is-range"');
-    expect(markup).toContain(`aria-label="Stands for ${folded.folded} Row Groups"`);
-    // A range stands for several heads, so it carries no chevron and no way
-    // down: the one way past a fold is the whole layer.
-    expect(markup).not.toContain("quick-look-rowhead is-range is-drill");
+    // A range stands for several heads, so it carries no chevron and no page
+    // of its own; a click on it is the strip's own ask, and says so.
+    expect(markup).toContain('class="quick-look-rowhead is-range is-drill"');
+    expect(markup).toContain(
+      `aria-label="Stands for ${folded.folded} Row Groups · loads all of them and goes to the first"`,
+    );
+    expect(markup).not.toContain("quick-look-rowhead is-range is-drill is-pinned");
+    // Its cells ask the same way.
+    expect(markup).toContain("quick-look-cell is-drill");
+    expect(markup).not.toContain("quick-look-rowhead is-range\"");
+
+    // Once the whole layer was refused by its bounds there is nothing to ask
+    // for: the fold stands, the strip states the bound, and the heads pin.
+    const refused = render({
+      folded: state(target),
+      all: state(
+        absent({ coverage: { kind: "notRetained", axis: "rows", attempted: 3_000, limit: 2_048 } }),
+        { request: ALL },
+      ),
+      expanded: true,
+      onDrill: noop,
+    });
+    expect(refused).toContain('class="quick-look-rowhead is-range"');
+    expect(refused).not.toContain("quick-look-rowhead is-range is-drill");
+    expect(refused).toContain(`aria-label="Stands for ${folded.folded} Row Groups"`);
+  });
+
+  test("knows which member a folded node lands on once the whole layer is drawn", () => {
+    const second = target.rows[1];
+    expect(foldedReveal(target, rowNodeKey(second)))
+      .toEqual({ row: headMembers(target.rows[0]), column: null });
+    expect(foldedReveal(target, cellKey(second, target.columns[2])))
+      .toEqual({ row: headMembers(target.rows[0]), column: 2 });
+    expect(firstMemberIndex(target.rows, 3))
+      .toBe(headMembers(target.rows[0]) + headMembers(target.rows[1]) + headMembers(target.rows[2]));
+    // Nothing folded, nothing to reveal: an un-elided node opens its own page.
+    expect(foldedReveal(whole, rowNodeKey(whole.rows[7]))).toBeNull();
+    expect(foldedReveal(whole, cellKey(whole.rows[7], whole.columns[0]))).toBeNull();
+    expect(foldedReveal(target, "no such node")).toBeNull();
   });
 
   test("puts the un-elided picture in the folded one's place once the Tab asked", () => {

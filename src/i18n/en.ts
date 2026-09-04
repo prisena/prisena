@@ -2632,6 +2632,7 @@ export const en = {
   // way past a fold is the whole layer, which the strip below the picture
   // offers once.
   "quickLook.foldedStands": "Stands for {count} {kind}",
+  "quickLook.foldedOpensAll": "Stands for {count} {kind} · loads all of them and goes to the first",
 
   // The twin. The picture is the reading; this is the same account as values,
   // for a reader the palette fails and for anyone checking a cell.

@@ -23,7 +23,7 @@
   committed as `798240f` on `quick-look-landing` and pushed. **Phase 7 (two states of detail) was added on
   2026-09-03 from the owner's review and is done** (674 workspace tests, 1254
   frontend tests; the Browser Mock walks 320 Row Groups → 24 ranges → Load
-  all → 320 rows). **Phase 8 (colour against the even share) is done (2026-09-04). Phase 9 (column totals as a horizontal list) is done (2026-09-04). Phase 10 (a Parquet column head opens the column's page) is done (2026-09-04).**
+  all → 320 rows). **Phase 8 (colour against the even share) is done (2026-09-04). Phase 9 (column totals as a horizontal list) is done (2026-09-04). Phase 10 (a Parquet column head opens the column's page) is done (2026-09-04), and a click on a folded head or cell now loads the whole layer and lands on its first member (2026-09-04).**
 - **Source of the decisions:** `prototypes/paimon-quick-look/EVALUATION.md`
   (rounds 1–7). The prototype is decision evidence and a reference for
   behaviour; it is never a source to port from — production is a rewrite under
@@ -585,8 +585,11 @@ range opened in place — which is exactly the mixed state the rule forbids.
   **24** ranges and columns into at most **48**, and only when an axis is
   longer than that; the fold arithmetic (even split, `rows:{a}-{b}` keys,
   `#a–#b` labels, the fold note) is unchanged. Cells ≤ 1,152. Every margin and
-  total counts every member. A folded head opens nothing: it carries no
-  identity and no gesture. A short layer folds nothing and shows no strip.
+  total counts every member. A folded head carries no identity; a click on
+  a folded head or cell is the strip's own ask (2026-09-04, after the owner
+  found folded cells dead): it loads the whole layer and lands on the first
+  member the node stood for, pinned. A short layer folds nothing and shows
+  no strip.
 - **All** (the strip's ask). No folding on either axis and no cap: every
   member is a head. Bounds: rows ≤ **2,048**, columns ≤ **256**, cells ≤
   **32,768**; beyond any of them the account answers `notRetained { axis,

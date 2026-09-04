@@ -36,6 +36,7 @@ import {
   expectedLoad,
   fillAt,
   flagKey,
+  foldedReveal,
   formatMetric,
   formatMetricCompact,
   headCrossings,
@@ -47,8 +48,14 @@ import {
   metricLabel,
   metricWord,
   quickLookFold,
+  type QuickLookFold,
   quickLookMaxima,
+  type QuickLookMetric,
+  type QuickLookReadingLine,
+  type QuickLookReveal,
+  type QuickLookSpan,
   quickLookTotals,
+  type QuickLookTranslate,
   QUICK_LOOK_MAX_DOTS,
   QUICK_LOOK_METRICS,
   QUICK_LOOK_SPANS,
@@ -64,11 +71,6 @@ import {
   spanFactor,
   subjectLabel,
   twinRows,
-  type QuickLookFold,
-  type QuickLookMetric,
-  type QuickLookReadingLine,
-  type QuickLookSpan,
-  type QuickLookTranslate,
 } from "./quickLookModel";
 import type {
   QuickLookAccount,
@@ -416,6 +418,11 @@ function QuickLookPicture({
   useEffect(() => () => {
     if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
   }, []);
+  // A click on a folded node asks for the whole layer (the strip's own ask)
+  // and remembers the first member it stood for, so the un-elided picture
+  // lands on it: there is nothing between elided and all, and a folded node
+  // has no page of its own to open.
+  const revealRef = useRef<QuickLookReveal | null>(null);
 
   // A pin is a reading of one node of THIS account. An account arriving for a
   // new subject, or the same subject drawn in full, has different nodes, and a
@@ -425,6 +432,31 @@ function QuickLookPicture({
     setPinned(null);
     tipStore.set(null);
     light(null);
+  }, [account]);
+  useEffect(() => {
+    const reveal = revealRef.current;
+    if (reveal === null || account.detail !== "all") return;
+    revealRef.current = null;
+    const wrap = scrollRef.current;
+    if (wrap === null) return;
+    const rowHead = reveal.row === null
+      ? null
+      : wrap.querySelectorAll<HTMLElement>(".quick-look-rowhead")[reveal.row] ?? null;
+    const columnHead = reveal.column === null
+      ? null
+      : wrap.querySelectorAll<HTMLElement>(".quick-look-head:not(.is-margin)")[reveal.column] ?? null;
+    const cell = reveal.row !== null && reveal.column !== null
+      ? wrap.querySelectorAll<HTMLElement>(".quick-look-cell")[
+          reveal.row * account.columns.length + reveal.column
+        ] ?? null
+      : null;
+    const target = cell ?? rowHead ?? columnHead;
+    if (target === null) return;
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "center", inline: "center" });
+    }
+    const key = target.dataset.node ?? null;
+    if (key !== null) setPinned(key);
   }, [account]);
 
   const ramp = readQuickLookRamp();
@@ -460,6 +492,13 @@ function QuickLookPicture({
     () => (folded === null ? null : quickLookFold(folded)),
     [folded],
   );
+  // Whether a folded head or cell can ask for the whole layer: only while
+  // the elided picture is the one drawn, and never after the whole layer was
+  // refused by its bounds (the strip says so; a click could not do better).
+  const revealsAll = account.detail === "folded"
+    && fold !== null
+    && fold.folded
+    && all?.data?.coverage.kind !== "notRetained";
   const measured = metricWord(metric, account, t);
   const grandTotal = loadValue(totals.all, metric);
 
@@ -573,6 +612,16 @@ function QuickLookPicture({
     if (node.identity !== null && onDrill) {
       onDrill(node.identity);
       return;
+    }
+    // A folded node opens nothing of its own: the click asks for the whole
+    // layer instead and lands on the first member the node stood for.
+    if (revealsAll) {
+      const reveal = foldedReveal(account, node.key);
+      if (reveal !== null) {
+        revealRef.current = reveal;
+        onExpand();
+        return;
+      }
     }
     setPinned((current) => (current === node.key ? null : node.key));
   };
@@ -734,6 +783,7 @@ function QuickLookPicture({
             columnsNative={account.columnsNative}
             columnsWord={columnsWord}
             drills={Boolean(onDrill)}
+            revealsAll={revealsAll}
             hoverKey={withinColumnHeads(highlighted)}
             t={t}
             formats={formats}
@@ -754,6 +804,7 @@ function QuickLookPicture({
               rowMax={maxima.row}
               rowsNative={account.rowsNative}
               drills={row.folded === null && row.identity !== null && Boolean(onDrill)}
+              revealsAll={revealsAll}
               rowsWord={rowsWord}
               hoverKey={withinRow(highlighted, row)}
               pinnedKey={withinRow(pinned, row)}
@@ -851,6 +902,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   columnsNative,
   columnsWord,
   drills,
+  revealsAll,
   hoverKey,
   t,
   formats,
@@ -865,6 +917,8 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
    * Which of the heads actually opens something is the account's own answer.
    */
   drills: boolean;
+  /** Whether a folded head asks for the whole layer when clicked. */
+  revealsAll: boolean;
   hoverKey: string | null;
   t: QuickLookTranslate;
   formats: Formatters;
@@ -875,6 +929,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
         const key = columnNodeKey(column);
         const folded = column.folded;
         const opens = drills && folded === null && column.identity !== null;
+        const reveals = revealsAll && folded !== null;
         return (
           <button
             key={column.key}
@@ -883,7 +938,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
               "quick-look-head",
               !columnsNative && "is-classified",
               folded !== null && "is-range",
-              opens && "is-drill",
+              (opens || reveals) && "is-drill",
               hoverKey === key && "is-hover",
             )}
             data-node={key}
@@ -892,14 +947,18 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
             // the 32px cell floor, and a mark in it would leave no room for the
             // evidence the head is there to print.
             aria-label={folded !== null
-              ? t("quickLook.foldedStands", {
+              ? t(reveals ? "quickLook.foldedOpensAll" : "quickLook.foldedStands", {
                   count: formats.number(folded),
                   kind: columnsWord,
                 })
               : opens
                 ? t("quickLook.drill", { label: column.label })
                 : column.label}
-            title={opens ? t("quickLook.drill", { label: column.label }) : column.label}
+            title={reveals
+              ? t("quickLook.foldedOpensAll", { count: formats.number(folded ?? 0), kind: columnsWord })
+              : opens
+                ? t("quickLook.drill", { label: column.label })
+                : column.label}
           >
             {column.short}
           </button>
@@ -921,6 +980,7 @@ const PictureRow = memo(function PictureRow({
   rowMax,
   rowsNative,
   drills,
+  revealsAll,
   rowsWord,
   hoverKey,
   pinnedKey,
@@ -938,6 +998,8 @@ const PictureRow = memo(function PictureRow({
   rowMax: number;
   rowsNative: boolean;
   drills: boolean;
+  /** Whether a folded head or cell asks for the whole layer when clicked. */
+  revealsAll: boolean;
   rowsWord: string;
   hoverKey: string | null;
   pinnedKey: string | null;
@@ -946,6 +1008,7 @@ const PictureRow = memo(function PictureRow({
 }) {
   const key = rowNodeKey(row);
   const folded = row.folded;
+  const reveals = revealsAll && folded !== null;
   return (
     <>
       <button
@@ -954,20 +1017,22 @@ const PictureRow = memo(function PictureRow({
           "quick-look-rowhead",
           !rowsNative && "is-classified",
           folded !== null && "is-range",
-          drills && "is-drill",
+          (drills || reveals) && "is-drill",
           pinnedKey === key && "is-pinned",
           hoverKey === key && "is-hover",
         )}
         data-node={key}
         aria-label={folded !== null
-          ? t("quickLook.foldedStands", {
+          ? t(reveals ? "quickLook.foldedOpensAll" : "quickLook.foldedStands", {
               count: formats.number(folded),
               kind: rowsWord,
             })
           : drills
             ? t("quickLook.drill", { label: row.label })
             : row.label}
-        title={row.label}
+        title={reveals
+          ? t("quickLook.foldedOpensAll", { count: formats.number(folded ?? 0), kind: rowsWord })
+          : row.label}
       >
         <span className="quick-look-rowhead__label">{row.label}</span>
         {drills && <WorkbenchIcon name="chevron" />}
@@ -1009,6 +1074,7 @@ const PictureRow = memo(function PictureRow({
             className={cx(
               "quick-look-cell",
               cell.flags.length > 0 && "is-flagged",
+              revealsAll && (folded !== null || column.folded !== null) && "is-drill",
               pinnedKey === cellNode && "is-pinned",
               hoverKey === cellNode && "is-hover",
             )}

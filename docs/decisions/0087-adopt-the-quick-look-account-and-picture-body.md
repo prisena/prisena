@@ -35,7 +35,7 @@ Seven owner decisions came out of that and are inputs here, not open questions:
 | Metadata | Round one's lineage ribbon, above the matrix on a target's own page |
 | Axes beneath the target | Parquet crosses Column Chunk × page position; every other format crosses the subject's children × a role of its leaves |
 | Detail | Two states per subject: `folded` (rows past 24 and columns past 48 fold into ranges) and `all` (nothing folded, bounded at 2,048 rows / 256 columns / 32,768 cells, else `notRetained` and the folded picture stands). "Load all" is the Tab's choice per subject, kept for the Tab's life. Amended 2026-09-03 from the owner's review |
-| Folding | Count-based and native, only in the `folded` state; a folded head carries no identity and opens nothing |
+| Folding | Count-based and native, only in the `folded` state; a folded head carries no identity, and a click on a folded head or cell loads the whole layer and lands on its first member |
 
 Round seven also left one grammar question open that this record answers: the
 prototype declared the card `bodyKind="facts"` and `wide` so that ADR-0076
@@ -132,9 +132,10 @@ under the folded picture, and drawn in its place. Which of the two the reader
 chose is Tab UI state keyed by subject key (`quickLookExpanded`), so it
 survives every move within the Tab and dies with the Tab — deliberately
 neither the picture's own state, which a re-render would lose, nor the route,
-which a navigation would. There is no third state: a folded head opens
-nothing, and the owner's rule (2026-09-03) is that a picture is never both
-elided and not fully loaded.
+which a navigation would. There is no third state: a folded head or cell has no page of its own, so a
+click on it is the strip's own ask — it loads the whole layer and lands on the
+first member the node stood for — and the owner's rule (2026-09-03) is that a
+picture is never both elided and not fully loaded.
 
 Folding hides members of the *picture*, never readings. Margins and totals
 count every member of the account before the reader asks, so the fold is a

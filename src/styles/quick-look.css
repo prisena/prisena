@@ -425,6 +425,11 @@
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
+/* A folded cell asks for the whole layer when clicked; the cursor says so. */
+.quick-look-cell.is-drill {
+  cursor: pointer;
+}
+
 /* Zero load, which is not the ramp's low end. */
 .quick-look-cell.is-empty {
   background: var(--quick-look-empty);
