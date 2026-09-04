@@ -1063,7 +1063,7 @@ exclusion gates remain open.
 
 These items are candidates, not accepted commitments:
 
-- **Quick Look** (proposed, ADR-0087; phased in `docs/QUICK_LOOK_LANDING_PLAN.md`):
+- **Quick Look** (accepted 2026-09-04, ADR-0087; phased in `docs/QUICK_LOOK_LANDING_PLAN.md`; native smoke step 14 passed):
   one bounded zero-I/O picture of where a target's stored weight sits, drawn as
   a heat matrix of two axes the format itself declares, as an account card on
   every layer page. **Implemented now:** the frontend contract in `src/types.ts`,

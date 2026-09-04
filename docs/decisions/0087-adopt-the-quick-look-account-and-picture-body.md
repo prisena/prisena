@@ -1,6 +1,6 @@
 # ADR-0087: Adopt the Quick Look Account and the picture body kind
 
-- **Status:** Proposed 2026-09-02
+- **Status:** Accepted 2026-09-04 (proposed 2026-09-02). The owner ran the native smoke step 14 in the Tauri app on `test-data/prisena-demo.parquet` and `test-data/paimon/partitioned_buckets` and confirmed the pictures; frontend and Rust gates were green at the landing commit `798240f`
 - **Relates to:** ADR-0074 (the Outline owns addresses), ADR-0075 (Account Grid),
   ADR-0076 (evidence-depth ordering), ADR-0077 (one most-detailed account per
   page), ADR-0078 (the evidence window), ADR-0082 (table-format parity)

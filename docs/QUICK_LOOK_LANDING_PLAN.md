@@ -17,9 +17,10 @@
   670 workspace tests, 1225 frontend tests, 79 handlers; Browser Mock smoke
   walked the three Overviews in light and dark). Phase 6: the records are
   written (governance row, README capability row, `AGENTS.md` native smoke
-  step 14, `EVALUATION.md` closed); the native recheck of that step in the
-  Tauri app, ADR-0087's acceptance, and moving the prototype to a throwaway
-  branch remain owner actions. **Phase 7 (two states of detail) was added on
+  step 14, `EVALUATION.md` closed); the owner ran step 14 natively on
+  2026-09-04 and confirmed the pictures, and ADR-0087 is Accepted. Moving the
+  prototype to a throwaway branch remains an owner action. The landing is
+  committed as `798240f` on `quick-look-landing` and pushed. **Phase 7 (two states of detail) was added on
   2026-09-03 from the owner's review and is done** (674 workspace tests, 1254
   frontend tests; the Browser Mock walks 320 Row Groups → 24 ranges → Load
   all → 320 rows). **Phase 8 (colour against the even share) is done (2026-09-04). Phase 9 (column totals as a horizontal list) is done (2026-09-04).**
