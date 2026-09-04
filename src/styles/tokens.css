@@ -146,6 +146,10 @@
   --evidence-incomplete: #e87878;
   --coverage-fill: #63c9d7;
   --run-marker: #6ac897;
+  /* A generation writes data files, so it borrows the data-file level hue in
+   * both themes rather than spending accent or a status colour on a walk that
+   * is neither selected nor good news yet. */
+  --generation-marker: var(--level-data-file);
 
   --semantic-metadata: #9b8bd7;
   --semantic-metadata-fg: #c9bdf2;

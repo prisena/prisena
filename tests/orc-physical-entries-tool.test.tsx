@@ -91,6 +91,7 @@ describe("ORC Physical entries Tool", () => {
       tabs: [tab],
       activeTabId: tab.tabId,
       activeSession: session,
+      activeGeneration: null,
     };
 
     const markup = renderToStaticMarkup(

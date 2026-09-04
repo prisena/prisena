@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { cx } from "../../shared/classNames";
 
-export type WorkbenchActivity = "explorer" | "connections";
+export type WorkbenchActivity = "explorer" | "connections" | "generator";
 
 export function ActivityBar({
   activeActivity,
@@ -30,7 +30,7 @@ export function ActivityBar({
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    const activities = ["explorer", "connections"] as const;
+    const activities = ["explorer", "connections", "generator"] as const;
     const next = event.key === "Home"
       ? 0
       : event.key === "End"
@@ -87,6 +87,20 @@ export function ActivityBar({
           onKeyDown={(event) => handleKeyDown(event, 1)}
         >
           <WorkbenchIcon name="connections" />
+        </button>
+        <button
+          id="activity-generator"
+          type="button"
+          role="tab"
+          aria-selected={activeActivity === "generator"}
+          tabIndex={activeActivity === "generator" ? 0 : -1}
+          className={cx("activity-bar__item", activeActivity === "generator" && "is-active")}
+          aria-label={t("shell.generatorActivity")}
+          title={t("shell.generatorActivity")}
+          onClick={() => activate("generator")}
+          onKeyDown={(event) => handleKeyDown(event, 2)}
+        >
+          <WorkbenchIcon name="generator" />
         </button>
       </div>
       {/* Settings is an application-wide surface rather than an Activity, so it

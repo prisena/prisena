@@ -13,10 +13,13 @@ import { cx } from "../../shared/classNames";
 export function StatusBar({
   overview,
   queryRunning,
+  generating = false,
   browserPreview,
 }: {
   overview: FileOverview | null;
   queryRunning: boolean;
+  /** The Window's one generation is running; its Tab is the authority. */
+  generating?: boolean;
   browserPreview: boolean;
 }) {
   const { t, formats } = useI18n();
@@ -87,6 +90,12 @@ export function StatusBar({
           <span className="status-bar__item status-bar__busy">
             <Spinner />
             {t("shell.runningQuery")}
+          </span>
+        )}
+        {generating && (
+          <span className="status-bar__item status-bar__busy">
+            <Spinner />
+            {t("shell.generating")}
           </span>
         )}
       </div>

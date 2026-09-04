@@ -3016,6 +3016,100 @@ export type PaneId = string;
 
 export type WorkspaceRootKind = "localDirectory" | "objectStore";
 
+/** Window-owned test-data generation. IDs authorize native operations; paths are display-only. */
+export type GenerationScaleFactor = "0.001" | "0.01" | "0.1" | "1";
+export type GenerationTable = "region" | "nation" | "supplier" | "customer" | "part" | "partsupp" | "orders" | "lineitem";
+export type GenerationFormat = "parquet" | "orc" | "avro" | "csv" | "paimon" | "iceberg" | "delta" | "hudi";
+export type GenerationPhase = "preparing" | "generating" | "finalizing" | "completed" | "canceling" | "canceled" | "failed";
+export type GenerationDestination =
+  | { kind: "workspace"; rootId: string }
+  | { kind: "selected"; directoryId: string };
+export interface GenerationDirectory { directoryId: string; displayPath: string }
+export type GenerationParquetCompression = "none" | "snappy" | "zstd" | "gzip";
+export type GenerationBloomColumns = "none" | "keys" | "all";
+export interface GenerationParquetOptions {
+  rowGroupRows: number;
+  pageKiB: number;
+  pageRows: number;
+  compression: GenerationParquetCompression;
+  dictionary: boolean;
+  statistics: "none" | "chunk" | "page";
+  offsetIndex: boolean;
+  bloomColumns: GenerationBloomColumns;
+  bloomFpp: number;
+}
+export interface GenerationOrcOptions {
+  compression: "none" | "zlib" | "snappy" | "zstd";
+  stripeMiB: number;
+  bufferKiB: number;
+  rowIndexStride: number;
+  bloomColumns: GenerationBloomColumns;
+  bloomFpp: number;
+}
+export interface GenerationAvroOptions { blockKiB: number; codec: "null" | "deflate" | "snappy" | "zstandard" }
+export interface GenerationCsvOptions { lineEnding: "lf" | "crlf"; quoteStyle: "necessary" | "always" }
+export interface GenerationPaimonOptions {
+  targetFileMiB: number;
+  parquetBufferMiB: number;
+  bucketCount: number;
+  compression: GenerationParquetCompression | "lz4";
+  metadataStats: "none" | "counts" | "full";
+}
+export interface GenerationTableParquetOptions { dataFileRows: number; parquet: GenerationParquetOptions }
+export interface GenerationHudiOptions {
+  indexType: "simple" | "bloom";
+  compression: GenerationParquetCompression;
+  rowGroupMiB: number;
+  pageKiB: number;
+  maxFileMiB: number;
+}
+export interface GenerationFormatOptions {
+  parquet: GenerationParquetOptions;
+  orc: GenerationOrcOptions;
+  avro: GenerationAvroOptions;
+  csv: GenerationCsvOptions;
+  paimon: GenerationPaimonOptions;
+  iceberg: GenerationTableParquetOptions;
+  delta: GenerationTableParquetOptions;
+  hudi: GenerationHudiOptions;
+}
+export interface GenerationRequest {
+  destination: GenerationDestination;
+  directoryName: string;
+  scaleFactor: GenerationScaleFactor;
+  tables: GenerationTable[];
+  formats: GenerationFormat[];
+  formatOptions: GenerationFormatOptions;
+}
+export type GenerationErrorCode = "invalidRequest" | "busy" | "directoryUnavailable" | "destinationChanged" | "nameConflict" | "runtimeUnavailable" | "writeFailed" | "canceled" | "cleanupFailed" | "notFound";
+export interface GenerationFailure { code: GenerationErrorCode; message: string }
+export interface GeneratedOutput {
+  outputId: string;
+  table: GenerationTable;
+  format: GenerationFormat;
+  rowCount: number;
+  bytes: number;
+  displayPath: string;
+  targetKind: FileOverview["targetKind"];
+}
+export interface GenerationSnapshot {
+  jobId: string;
+  phase: GenerationPhase;
+  scaleFactor: GenerationScaleFactor;
+  tables: GenerationTable[];
+  formats: GenerationFormat[];
+  formatOptions: GenerationFormatOptions;
+  directoryName: string;
+  destinationDisplayPath: string;
+  currentTable: GenerationTable | null;
+  currentFormat: GenerationFormat | null;
+  rowsWritten: number;
+  completedOutputs: number;
+  totalOutputs: number;
+  outputs: GeneratedOutput[];
+  error: GenerationFailure | null;
+}
+
 /** A discovery boundary. It never owns an Inspection Session or evidence. */
 export interface WorkspaceRoot {
   kind: WorkspaceRootKind;
@@ -3359,6 +3453,28 @@ export type InspectionTabBinding = InspectionSessionReference & {
     }
 );
 
+/**
+ * A Window-owned test-data generation shown as its own Tab (ADR-0092).
+ *
+ * It references no Inspection Session: the Tab holds its own copy of the
+ * bounded generation snapshot, the way a Run Tab holds one immutable
+ * `QueryResult`. The copy keeps following the live generation until it ends
+ * and is frozen from then on, so a later batch never rewrites an older Tab.
+ */
+export interface GenerationTabBinding {
+  tabId: string;
+  kind: "generation";
+  jobId: string;
+  snapshot: GenerationSnapshot;
+  /** A failed generation is this Tab's error; nothing else can set one. */
+  hasError: boolean;
+  /** A generation Tab releases no native Session, so it never waits to close. */
+  closing: false;
+}
+
+/** Every Tab a Pane can hold: the two Session-bound kinds, or a generation. */
+export type WorkspaceTabBinding = InspectionTabBinding | GenerationTabBinding;
+
 export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
@@ -3384,9 +3500,12 @@ export interface InspectionSessionBinding {
 
 export interface WorkspacePaneBinding {
   id: PaneId;
-  tabs: InspectionTabBinding[];
+  tabs: WorkspaceTabBinding[];
   activeTabId: string | null;
+  /** The active Tab's Session, when the active Tab is a File or Run Tab. */
   activeSession: InspectionSessionBinding | null;
+  /** The active Tab itself, when it is a generation Tab. Never both. */
+  activeGeneration: GenerationTabBinding | null;
 }
 
 export type WorkspaceSplitDirection = "up" | "down" | "left" | "right";
@@ -3412,6 +3531,14 @@ export interface InspectorWorkspaceActions {
   openIcebergTable(): Promise<void>;
   openDeltaTable(): Promise<void>;
   openHudiTable():Promise<void>;
+  openGeneratedTarget(jobId: string, outputId: string): Promise<void>;
+  /**
+   * Show one generation as a Tab in the active Pane. A Tab already showing
+   * that job is activated rather than duplicated.
+   */
+  openGenerationTab(snapshot: GenerationSnapshot): void;
+  /** Let every Tab showing this job follow it while it is still running. */
+  syncGenerationTab(snapshot: GenerationSnapshot): void;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(
     rootId: string,

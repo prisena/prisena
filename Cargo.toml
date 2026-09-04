@@ -6,6 +6,7 @@ members = [
     "crates/prisena-orc",
     "crates/prisena-avro",
     "crates/prisena-csv",
+    "crates/prisena-generator",
     "crates/prisena-delta",
     "crates/prisena-hudi",
     "crates/prisena-iceberg",
@@ -17,7 +18,7 @@ members = [
 resolver = "2"
 # Keep any future throwaway route evaluation under spikes/ outside the
 # application's dependency graph.
-exclude = ["spikes", "third_party/hudi-rs"]
+exclude = ["spikes", "third_party/hudi-rs", "third_party/arrow-avro"]
 
 [workspace.dependencies]
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
@@ -26,7 +27,9 @@ datafusion = "54.1.0"
 object_store = { version = "=0.13.2", default-features = false, features = ["aws"] }
 opendal = { package = "opendal-core", version = "=0.58.1" }
 orc-rust = { git = "https://github.com/hhhizzz/orc-rust.git", rev = "72e0363b74e1cba85d0368163ff72827d0c0cf7b" }
-arrow-avro = { git = "https://github.com/hhhizzz/arrow-rs.git", rev = "279ffecee" }
+# ADR-0090 retains the exact checked 279ffecee source/58.4 cohort with only
+# audited Header/Block sync-fragment fixes. The registry Avro copy is separate.
+arrow-avro = { path = "third_party/arrow-avro", version = "=58.4.0" }
 arrow-array = "58.4.0"
 arrow-schema = "58.4.0"
 parquet = "58.4.0"

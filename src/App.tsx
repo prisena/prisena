@@ -53,6 +53,7 @@ import {
 import { parquetPageCollectionKey } from "./workbench/previewScope";
 import {
   getTabState,
+  sessionTabRoute,
   getSessionState,
   projectWorkspaceRootBinding,
 } from "./workbench/workspaceSelectors";
@@ -183,6 +184,7 @@ export function App() {
     openIcebergTable,
     openDeltaTable,
     openHudiTable,
+    openGeneratedTarget,
     openDataFileAsTarget,
     openLatestRevision,
     closeTab,
@@ -218,7 +220,7 @@ export function App() {
     const snapshot = workspaceRef.current;
     if (snapshot.opening) return;
     const tab = getTabState(snapshot, tabId);
-    if (!tab) return;
+    if (!tab || tab.kind === "generation") return;
     const sessionId = tab.sessionId;
     if (!getSessionState(snapshot, sessionId)) return;
     dispatch({ type: "tab/navigate", sourceTabId: tabId, route });
@@ -229,7 +231,7 @@ export function App() {
     tabId: string,
     page: ParquetFileRoute,
   ) => {
-    const current = getTabState(workspaceRef.current, tabId)?.route;
+    const current = sessionTabRoute(getTabState(workspaceRef.current, tabId));
     if (!current) return;
     navigate(tabId, routeToParquetLevel(current, page));
   }, [navigate]);
@@ -260,7 +262,7 @@ export function App() {
 
   const selectSection = useCallback((tabId: string, section: SectionKey) => {
     const tab = getTabState(workspaceRef.current, tabId);
-    if (!tab) return;
+    if (!tab || tab.kind === "generation") return;
     const sessionId = tab.sessionId;
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session) return;
@@ -305,7 +307,7 @@ export function App() {
     tabId: string,
     targetKind: TargetKind,
   ): InspectorActions => {
-    const routeOf = () => getTabState(workspaceRef.current, tabId)?.route;
+    const routeOf = () => sessionTabRoute(getTabState(workspaceRef.current, tabId));
     // A Paimon Session reads its Parquet levels through the data file its Route
     // addresses; a Parquet Session reads its own file, and passes no reference.
     const reference = () => {
@@ -876,6 +878,17 @@ export function App() {
     openIcebergTable,
     openDeltaTable,
     openHudiTable,
+    openGeneratedTarget,
+    openGenerationTab(snapshot) {
+      dispatch({
+        type: "generation/tab-opened",
+        snapshot,
+        paneId: workspaceRef.current.activePaneId,
+      });
+    },
+    syncGenerationTab(snapshot) {
+      dispatch({ type: "generation/tab-synced", snapshot });
+    },
     pickWorkspaceRoot,
     loadWorkspaceEntries,
     activateWorkspaceEntry,
@@ -929,6 +942,7 @@ export function App() {
     openIcebergTable,
     openDeltaTable,
     openHudiTable,
+    openGeneratedTarget,
     openLatestRevision,
     openMountedRoot,
     pickWorkspaceRoot,

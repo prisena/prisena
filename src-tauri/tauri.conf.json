@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "identifier": "app.prisena.desktop",
   "build": {
-    "beforeDevCommand": "bun run icon && bun run dev",
+    "beforeDevCommand": "python3 scripts/prepare-generator-runtime.py && bun run icon && bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run icon && bun run build",
+    "beforeBuildCommand": "python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build",
+    "beforeBundleCommand": "python3 scripts/prepare-generator-runtime.py --verify",
     "frontendDist": "../dist"
   },
   "app": {
@@ -36,7 +37,8 @@
     "active": true,
     "targets": ["app"],
     "resources": {
-      "icons/Assets.car": "Assets.car"
+      "icons/Assets.car": "Assets.car",
+      "resources/generator-runtime/": "generator-runtime/"
     },
     "icon": [
       "icons/AppIcon.icns"

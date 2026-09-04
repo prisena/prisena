@@ -50,6 +50,9 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openIcebergTable() {},
   async openDeltaTable() {},
   async openHudiTable(){},
+  async openGeneratedTarget() {},
+  openGenerationTab() {},
+  syncGenerationTab() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -225,6 +228,7 @@ function renderPhysicalEntries(
     tabs: [tab],
     activeTabId: tab.tabId,
     activeSession: session,
+    activeGeneration: null,
   };
 
   return renderToStaticMarkup(

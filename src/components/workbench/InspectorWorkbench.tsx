@@ -70,6 +70,11 @@ import { WorkspaceDivider } from "./WorkspaceDivider";
 import { ActivityBar } from "./ActivityBar";
 import type { WorkbenchActivity } from "./ActivityBar";
 import { ConnectionsSidebar } from "../connections/ConnectionsSidebar";
+import { GeneratorSidebar } from "../generator/GeneratorSidebar";
+import { GenerationTabPage } from "../generator/GenerationTabPage";
+import { GeneratorControllerProvider, useGeneratorController } from "../generator/generatorContext";
+import { useGenerator } from "../../generator/useGenerator";
+import { generationIsActive } from "../../generator/generationModel";
 import { StatusBar } from "./StatusBar";
 import { CommandCenter } from "./CommandCenter";
 import { SharedTabOutline } from "./SharedTabOutline";
@@ -180,6 +185,19 @@ function InspectorWorkbenchLayout({
     runningSessionId,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
+  const generator = useGenerator({
+    root: workspaceRoot,
+    openTarget: workspaceActions.openGeneratedTarget,
+    refreshRoot: workspaceActions.loadWorkspaceEntries,
+    showJob: workspaceActions.openGenerationTab,
+  });
+  // Every Tab showing the live job follows it (ADR-0092). The reducer is what
+  // decides whether a Tab is still following, so this only forwards.
+  const generationSnapshot = generator.snapshot;
+  useEffect(() => {
+    if (generationSnapshot) workspaceActions.syncGenerationTab(generationSnapshot);
+  }, [generationSnapshot, workspaceActions]);
+  const generating = generationSnapshot !== null && generationIsActive(generationSnapshot.phase);
   const [draggingWorkspaceEntry, setDraggingWorkspaceEntry] = useState<
     WorkspaceEntryDragPayload | null
   >(null);
@@ -283,7 +301,9 @@ function InspectorWorkbenchLayout({
   const openSourcePaths = useMemo(() => {
     const paths = new Set<string>();
     for (const pane of paneMap.values()) {
-      for (const tab of pane.tabs) paths.add(tab.sourcePath);
+      for (const tab of pane.tabs) {
+        if (tab.kind !== "generation") paths.add(tab.sourcePath);
+      }
     }
     return paths;
   }, [paneMap]);
@@ -291,7 +311,7 @@ function InspectorWorkbenchLayout({
     const paths = new Set<string>();
     for (const pane of paneMap.values()) {
       const active = pane.tabs.find((tab) => tab.tabId === pane.activeTabId);
-      if (active) paths.add(active.sourcePath);
+      if (active && active.kind !== "generation") paths.add(active.sourcePath);
     }
     return paths;
   }, [paneMap]);
@@ -390,6 +410,7 @@ function InspectorWorkbenchLayout({
 
   return (
     <PlanInspectorProjectionProvider>
+    <GeneratorControllerProvider controller={generator}>
     <div ref={workbenchRef} className="inspector-workbench">
       <AppChrome
         center={(
@@ -431,16 +452,29 @@ function InspectorWorkbenchLayout({
             />
           )}
           primaryActivity={{
-            active: activeActivity === "connections",
-            label: t("connections.ariaLabel"),
+            id: activeActivity === "generator" ? "generator" : "connections",
+            active: activeActivity !== "explorer",
+            label: t(activeActivity === "generator" ? "generator.title" : "connections.ariaLabel"),
             content: (
-              <ConnectionsSidebar
-                canBindRootHere={workspaceRoot === null
-                  && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
-                  && !opening}
-                opening={opening}
-                onOpenMountedRoot={workspaceActions.openMountedRoot}
-              />
+              <>
+                <div className="workbench-primary-activity__content" hidden={activeActivity !== "connections"}>
+                  <ConnectionsSidebar
+                    canBindRootHere={workspaceRoot === null
+                      && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
+                      && !opening}
+                    opening={opening}
+                    onOpenMountedRoot={workspaceActions.openMountedRoot}
+                  />
+                </div>
+                <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>
+                  <GeneratorSidebar
+                    controller={generator}
+                    root={workspaceRoot}
+                    visible={activeActivity === "generator" && !dockProjection.panelMaximized}
+                    browserPreview={browserPreview}
+                  />
+                </div>
+              </>
             ),
           }}
           renderView={(view) => {
@@ -586,9 +620,11 @@ function InspectorWorkbenchLayout({
       <StatusBar
         overview={activeSession?.data.overview ?? null}
         queryRunning={runningSessionId !== null}
+        generating={generating}
         browserPreview={browserPreview ?? false}
       />
     </div>
+    </GeneratorControllerProvider>
     </PlanInspectorProjectionProvider>
   );
 }
@@ -644,7 +680,9 @@ const WorkspacePane = memo(function WorkspacePane() {
   const openFromConnection = useOpenConnectionQuickPick();
   const workspaceEntryDrag = useWorkspaceEntryDrag();
   const drag = useWorkspaceDrag();
+  const generator = useGeneratorController();
   const session = pane.activeSession;
+  const generation = pane.activeGeneration;
   const targetKey = `pane:${pane.id}`;
   // A Tab may split away from its own Pane once that Pane holds more than one;
   // a whole group can only split against a *different* Pane, since splitting a
@@ -666,7 +704,9 @@ const WorkspacePane = memo(function WorkspacePane() {
           ref={ref}
           className={cx(
             "workspace-column",
-            session ? inspectionLevelClass(session.route) : "is-welcome",
+            session
+              ? inspectionLevelClass(session.route)
+              : generation ? "is-level-generation" : "is-welcome",
             active && "is-active",
             tabDropTarget && "is-tab-drop-target",
           )}
@@ -709,7 +749,7 @@ const WorkspacePane = memo(function WorkspacePane() {
               ))}
             </div>
           )}
-          {session && <DocumentTabDropTarget
+          {(session || generation) && <DocumentTabDropTarget
             label={t("workspace.dropTabInColumn", { column: paneIndex + 1 })}
             active={workspaceEntryDrag.dropTarget === targetKey}
             onActiveChange={(next) => (
@@ -753,7 +793,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           </DocumentTabDropTarget>
         </div>
       )}
-          {opening && active && !session ? (
+          {opening && active && !session && !generation ? (
         openAttempt ? (
           <OpenAttemptProgress
             attempt={openAttempt}
@@ -776,6 +816,25 @@ const WorkspacePane = memo(function WorkspacePane() {
         >
           <div className="inspection-session-workarea">
             <SessionRoute session={session} />
+          </div>
+        </div>
+      ) : generation ? (
+        <div
+          className="inspection-session-surface is-level-generation"
+          id={inspectionPanelId(generation.tabId)}
+          role="tabpanel"
+          aria-labelledby={inspectionTabId(generation.tabId)}
+        >
+          <div className="inspection-session-workarea">
+            <div className="session-page-scroll is-flow">
+              <div className="session-page-content is-flow">
+                <GenerationTabPage
+                  tab={generation}
+                  controller={generator}
+                  opening={opening || runningSessionId !== null}
+                />
+              </div>
+            </div>
           </div>
         </div>
       ) : (

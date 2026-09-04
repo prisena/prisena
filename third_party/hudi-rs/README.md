@@ -21,6 +21,17 @@ user-visible Hudi capability by itself.
 patched checkout's upstream root. `PROVENANCE.toml` records the machine-checkable
 identity.
 
+On 2026-09-03 Prisena added the separately recorded
+`patches/0001-decode-parquet-url-path-once.patch` (SHA-256
+`46d6df5962b2ae0238fe54bb2680c080b0102dcd6b6438f2fc24c84f725399c5`).
+It changes only the COW DataFusion adapter's Parquet object-path conversion:
+an already escaped URL path is decoded once into `object_store::Path`, avoiding
+double escaping of spaces, Unicode and literal percent sequences. The upstream
+base commit, original compatibility patch, dependency pins and strict contained
+read-only store are unchanged. The regression is exercised at the consumer seam
+by `cow_query_decodes_url_paths_once_without_weakening_containment` in
+`crates/prisena-hudi/src/tests.rs`, and by the generated 64-target roundtrip gate.
+
 ## Included source
 
 Only the two production crates and their required inputs are retained:
@@ -32,12 +43,13 @@ Only the two production crates and their required inputs are retained:
 - the upstream toolchain declaration, README, LICENSE, and NOTICE;
 - provenance, source checksums, and verification script.
 
-The complete upstream `src/**` trees remain byte-for-byte, including
+The original reduction retained the complete upstream `src/**` trees, including
 `#[cfg(test)]` modules colocated with implementations. External `tests/`, test
 fixture archives, the `hudi-test` crate, Python/C++ bindings, benchmarks,
 release automation, and unrelated crates are deliberately absent. Crate-local
 dev-dependencies on the omitted `hudi-test` crate were removed. No production
-Rust source was rewritten during reduction.
+Rust source was rewritten during reduction; the separately recorded URI-path
+patch above is a later, narrowly scoped change to that source identity.
 
 ## Dependency contract
 

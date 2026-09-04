@@ -51,7 +51,7 @@ import {
   parquetPageCollectionKey,
   parquetPreviewScopeKey,
 } from "./previewScope";
-import { getSessionState, getTabState } from "./workspaceSelectors";
+import { getSessionState, getTabState, sessionTabRoute } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import {
@@ -1675,7 +1675,7 @@ function createInspectionSessionIOCallbacks({
     // A Paimon Session previews the data file its Route addresses, and the
     // whole-file scope there means Physical File Rows, which are labelled as
     // such rather than presented as the table's rows.
-    const route = getTabState(workspaceRef.current, tabId)?.route;
+    const route = sessionTabRoute(getTabState(workspaceRef.current, tabId));
     const targetKind = getSessionState(workspaceRef.current, sessionId)?.overview.targetKind;
     const fileReference = route ? addressedFileReference(route) : undefined;
     const scopeKey = parquetPreviewScopeKey(scope, fileReference);

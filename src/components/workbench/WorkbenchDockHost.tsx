@@ -30,6 +30,7 @@ interface WorkbenchDockHostProps {
   projection: WorkbenchLayoutProjection;
   activity: ReactNode;
   primaryActivity?: {
+    id?: "connections" | "generator";
     active: boolean;
     label: string;
     content: ReactNode;
@@ -269,7 +270,7 @@ export function WorkbenchDockHost({
         <section
           className="workbench-activity-sidebar is-primarySidebar"
           aria-label={primaryActivity.label}
-          data-workbench-primary-activity="connections"
+          data-workbench-primary-activity={primaryActivity.id ?? "connections"}
           hidden={!primaryActivityVisible}
         >
           {primaryActivity.content}

@@ -11,6 +11,7 @@ import type {
   PaimonManifestEntryPage,
   PaimonManifestPage,
   FileTabRoute,
+  GenerationSnapshot,
   InspectionRoute,
   InspectorErrorCategory,
   InspectorData,
@@ -223,7 +224,8 @@ interface InspectionTabIdentity {
   quickLookHover: string | null;
 }
 
-export type InspectionTabState =
+/** The two Tab kinds that reference an Inspection Session. */
+export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "file";
       route: FileTabRoute;
@@ -239,6 +241,32 @@ export type InspectionTabState =
       preview: null;
       pageDetail: null;
     });
+
+/**
+ * A Tab showing one Window-owned generation (ADR-0092).
+ *
+ * No `sessionId`: the Tab owns nothing native. `snapshot` is the Tab's own
+ * copy, updated only while the generation is still running — once it ends the
+ * copy is the Tab's record of that batch, and a later batch cannot touch it.
+ */
+export interface GenerationTabState {
+  id: string;
+  kind: "generation";
+  jobId: string;
+  snapshot: GenerationSnapshot;
+}
+
+export type InspectionTabState = InspectionSessionTabState | GenerationTabState;
+
+/** The Session a Tab references, or null for a Tab that references none. */
+export function tabSessionId(tab: InspectionTabState | null | undefined): string | null {
+  return tab && tab.kind !== "generation" ? tab.sessionId : null;
+}
+
+/** Narrows to the Session-bound Tab kinds, which every Session lookup needs. */
+export function isSessionTab(tab: InspectionTabState): tab is InspectionSessionTabState {
+  return tab.kind !== "generation";
+}
 
 export interface InspectorPaneState {
   id: PaneId;

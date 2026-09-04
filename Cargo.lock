@@ -236,8 +236,6 @@ dependencies = [
 [[package]]
 name = "arrow-avro"
 version = "58.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8108cbcae32141577bc55ab490449944c63cfc93d47384906b475d13d89d43d"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -260,7 +258,8 @@ dependencies = [
 [[package]]
 name = "arrow-avro"
 version = "58.4.0"
-source = "git+https://github.com/hhhizzz/arrow-rs.git?rev=279ffecee#279ffeceeae212a9d795b1a61cf1b20c5da65001"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8108cbcae32141577bc55ab490449944c63cfc93d47384906b475d13d89d43d"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -5605,7 +5604,7 @@ dependencies = [
 name = "prisena-avro"
 version = "0.1.0"
 dependencies = [
- "arrow-avro 58.4.0 (git+https://github.com/hhhizzz/arrow-rs.git?rev=279ffecee)",
+ "arrow-avro 58.4.0",
  "async-trait",
  "base64 0.22.1",
  "bytes",
@@ -5651,6 +5650,7 @@ dependencies = [
  "prisena-capture",
  "prisena-csv",
  "prisena-delta",
+ "prisena-generator",
  "prisena-hudi",
  "prisena-iceberg",
  "prisena-model",
@@ -5710,6 +5710,29 @@ dependencies = [
  "url",
  "uuid",
  "z85",
+]
+
+[[package]]
+name = "prisena-generator"
+version = "0.1.0"
+dependencies = [
+ "apache-avro",
+ "arrow-array",
+ "arrow-schema",
+ "chrono",
+ "csv",
+ "deltalake",
+ "getrandom 0.3.4",
+ "iceberg",
+ "paimon",
+ "parquet",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tpchgen",
+ "url",
 ]
 
 [[package]]
@@ -8120,6 +8143,12 @@ name = "tower-service"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
+
+[[package]]
+name = "tpchgen"
+version = "2.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d651db770ccf53b89dd769ed47899c0c089452e3b725c3c48fbc6a2be579638"
 
 [[package]]
 name = "tracing"

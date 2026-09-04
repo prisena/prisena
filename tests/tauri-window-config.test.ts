@@ -9,7 +9,7 @@ interface WindowConfig {
 
 interface TauriConfig {
   identifier?: string;
-  build?: { beforeDevCommand?: string; beforeBuildCommand?: string };
+  build?: { beforeDevCommand?: string; beforeBuildCommand?: string; beforeBundleCommand?: string };
   app?: { windows?: WindowConfig[] };
   bundle?: {
     targets?: string[];
@@ -55,6 +55,7 @@ describe("macOS window chrome", () => {
     expect(config.bundle?.targets).toEqual(["app"]);
     expect(config.bundle?.resources).toEqual({
       "icons/Assets.car": "Assets.car",
+      "resources/generator-runtime/": "generator-runtime/",
     });
     expect(config.bundle?.icon).toEqual(["icons/AppIcon.icns"]);
     expect(config.bundle?.externalBin ?? []).toEqual([]);
@@ -76,8 +77,9 @@ describe("macOS window chrome", () => {
     }
   });
 
-  test("compiles the tracked Icon Composer source before every dev launch", () => {
-    expect(config.build?.beforeDevCommand).toBe("bun run icon && bun run dev");
-    expect(config.build?.beforeBuildCommand).toBe("bun run icon && bun run build");
+  test("prepares the offline generator and tracked icon before every native launch/build", () => {
+    expect(config.build?.beforeDevCommand).toBe("python3 scripts/prepare-generator-runtime.py && bun run icon && bun run dev");
+    expect(config.build?.beforeBuildCommand).toBe("python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build");
+    expect(config.build?.beforeBundleCommand).toBe("python3 scripts/prepare-generator-runtime.py --verify");
   });
 });

@@ -48,6 +48,7 @@ import {
 import {
   findSessionPaneId,
   findWorkspaceActivationSession,
+  getSessionTabState,
   getTabState,
   getPaneState,
   getSessionState,
@@ -247,7 +248,7 @@ describe("Inspector Workspace state", () => {
       },
     );
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
-    expect(getTabState(state, "session-a")?.route).toEqual({
+    expect(getSessionTabState(state, "session-a")?.route).toEqual({
       root: "file",
       file: parquetRoute({ page: "schema" }),
     });
@@ -276,7 +277,7 @@ describe("Inspector Workspace state", () => {
       },
     );
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
-    expect(getTabState(state, "session-a")?.route).toEqual({
+    expect(getSessionTabState(state, "session-a")?.route).toEqual({
       root: "file",
       file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 2 }),
     });
@@ -300,7 +301,7 @@ describe("Inspector Workspace state", () => {
       },
     );
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
-    expect(getTabState(state, "session-a")?.route).toEqual({ root: "query" });
+    expect(getSessionTabState(state, "session-a")?.route).toEqual({ root: "query" });
 
     state = reduce(state, {
       type: "tab/navigate",
@@ -358,11 +359,11 @@ describe("Inspector Workspace state", () => {
 
     expect(getSessionState(state, "session-a")?.closeRequest?.requestId)
       .toBe("close-a");
-    expect(getTabState(state, "session-a")?.preview).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
     expect(projectSessionState(state, "session-a")?.tab.closing).toBe(true);
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
 
-    const routeBefore = getTabState(state, "session-a")?.route;
+    const routeBefore = getSessionTabState(state, "session-a")?.route;
     state = reduce(
       state,
       {
@@ -379,7 +380,7 @@ describe("Inspector Workspace state", () => {
         error: "stale failure",
       },
     );
-    expect(getTabState(state, "session-a")?.route).toEqual(routeBefore);
+    expect(getSessionTabState(state, "session-a")?.route).toEqual(routeBefore);
     expect(state.runningSessionId).toBeNull();
     expect(projectSessionState(state, "session-a")?.tab.closing).toBe(true);
 
@@ -460,7 +461,7 @@ describe("Inspector Workspace state", () => {
     expect(oldSession?.latestRun?.runId).toBe("run-old");
     expect(newSession?.latestRun).toBeNull();
     expect(newSession?.queryDraft).toBe("SELECT count(*) FROM data");
-    expect(getTabState(state, "session-new")?.route).toEqual({
+    expect(getSessionTabState(state, "session-new")?.route).toEqual({
       root: "file",
       file: parquetRoute({ page: "row-groups" }),
     });
@@ -970,7 +971,7 @@ describe("Inspector Workspace state", () => {
       offset: 0,
       limit: 50,
     });
-    expect(getTabState(state, "session-a")?.preview?.loading).toBe(true);
+    expect(getSessionTabState(state, "session-a")?.preview?.loading).toBe(true);
 
     state = reduce(state, {
       type: "tab/navigate",
@@ -982,7 +983,7 @@ describe("Inspector Workspace state", () => {
       ? projected.data.nested?.rowGroups
       : "not-paimon").toEqual([]);
     expect(projected?.ui.selectedColumn).toBeNull();
-    expect(getTabState(state, "session-a")?.preview).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
 
     state = reduce(state, {
       type: "preview/failed",
@@ -995,7 +996,7 @@ describe("Inspector Workspace state", () => {
       limit: 50,
       error: "stale A preview",
     });
-    expect(getTabState(state, "session-a")?.preview).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
   });
 
   test("ignores reverse-order Column Chunk success and failure", () => {
@@ -1310,9 +1311,9 @@ describe("Inspector Workspace state", () => {
     expect(getSessionState(state, "session-a")?.metadata.pages[
       parquetPageCollectionKey(0, 0)
     ]?.items).toEqual(items);
-    expect(getTabState(state, "session-a")?.preview?.data).toEqual(preview);
+    expect(getSessionTabState(state, "session-a")?.preview?.data).toEqual(preview);
     expect(getSessionState(state, "session-b")?.metadata.pages).toEqual({});
-    expect(getTabState(state, "session-b")?.preview).toBeNull();
+    expect(getSessionTabState(state, "session-b")?.preview).toBeNull();
   });
 
   test("keeps Page Detail replaceable and rejects stale route completions", () => {
@@ -1366,19 +1367,19 @@ describe("Inspector Workspace state", () => {
         page: 1,
       },
     );
-    expect(getTabState(state, "session-a")?.pageDetail).toMatchObject({
+    expect(getSessionTabState(state, "session-a")?.pageDetail).toMatchObject({
       requestId: "detail-one",
       loading: true,
       data: null,
     });
-    expect(getTabState(state, "session-a")?.preview?.loading).toBe(true);
+    expect(getSessionTabState(state, "session-a")?.preview?.loading).toBe(true);
 
     state = reduce(state, {
       type: "tab/navigate",
       sourceTabId: "session-a",
       route: pageTwoRoute,
     });
-    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.pageDetail).toBeNull();
 
     state = reduce(state, {
       type: "page-detail/loaded",
@@ -1391,7 +1392,7 @@ describe("Inspector Workspace state", () => {
       page: 1,
       data: makeMockParquetPageDetail(0, 1, 1),
     });
-    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.pageDetail).toBeNull();
 
     state = reduce(
       state,
@@ -1448,7 +1449,7 @@ describe("Inspector Workspace state", () => {
     );
     expect(getSessionState(metadataState, "session-metadata")?.pendingMetadata)
       .toMatchObject({ requestId: "pages-one" });
-    expect(getTabState(metadataState, "session-metadata")?.pageDetail)
+    expect(getSessionTabState(metadataState, "session-metadata")?.pageDetail)
       .toMatchObject({ requestId: "detail-during-pages", loading: true });
   });
 
@@ -1517,7 +1518,7 @@ describe("Inspector Workspace state", () => {
       page: 1,
       data: makeMockParquetPageDetail(0, 1, 1),
     });
-    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.pageDetail).toBeNull();
   });
 
   test("starts Page Detail only on the exact physical Page Route", () => {
@@ -1549,7 +1550,7 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-a", "2026-08-01T10:00:00Z", { route: pageRoute })),
       request,
     );
-    expect(getTabState(state, "session-a")?.pageDetail).toMatchObject({
+    expect(getSessionTabState(state, "session-a")?.pageDetail).toMatchObject({
       requestId: "detail-two",
       loading: true,
     });
@@ -1561,7 +1562,7 @@ describe("Inspector Workspace state", () => {
       })),
       { ...request, sessionId: "session-bytes", tabId: "session-bytes" },
     );
-    expect(getTabState(storedPayloadOnlyState, "session-bytes")?.pageDetail)
+    expect(getSessionTabState(storedPayloadOnlyState, "session-bytes")?.pageDetail)
       .toBeNull();
 
     state = reduce(state, {
@@ -1575,7 +1576,7 @@ describe("Inspector Workspace state", () => {
       page: 2,
       data: makeMockParquetPageDetail(0, 1, 2),
     });
-    expect(getTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
+    expect(getSessionTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
       page: 2,
     });
     state = reduce(state, {
@@ -1583,7 +1584,7 @@ describe("Inspector Workspace state", () => {
       sourceTabId: "session-a",
       route: storedPayloadRoute,
     });
-    expect(getTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
+    expect(getSessionTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
       page: 2,
     });
   });
@@ -1729,7 +1730,7 @@ describe("Inspector Workspace state", () => {
     expect(getSessionState(state, "session-a")?.metadata.outlinePages[
       parquetPageCollectionKey(0, 0)
     ]).toEqual(outlinePage);
-    expect(getTabState(state, "session-a")?.route).toEqual(route);
+    expect(getSessionTabState(state, "session-a")?.route).toEqual(route);
 
     state = reduce(state, {
       type: "metadata/pages-loaded",
@@ -2125,11 +2126,11 @@ describe("Inspector Workspace state", () => {
       },
     );
 
-    expect(getTabState(state, "session-a")?.route).toEqual({
+    expect(getSessionTabState(state, "session-a")?.route).toEqual({
       root: "file",
       file: parquetRoute({ page: "row-group", rowGroup: 0 }),
     });
-    expect(getTabState(state, "session-a")?.preview).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
   });
 
@@ -2193,9 +2194,9 @@ describe("Inspector Workspace state", () => {
         data: staleData,
       },
     );
-    expect(getTabState(state, "session-a")?.preview?.requestId)
+    expect(getSessionTabState(state, "session-a")?.preview?.requestId)
       .toBe("preview-new");
-    expect(getTabState(state, "session-a")?.preview?.data).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.preview?.data).toBeNull();
     expect(projectSessionState(state, "session-a")?.ui.busy).toBe("preview");
 
     state = reduce(state, {
@@ -2209,7 +2210,7 @@ describe("Inspector Workspace state", () => {
       limit: 50,
       error: "current failure",
     });
-    expect(getTabState(state, "session-a")?.preview?.error)
+    expect(getSessionTabState(state, "session-a")?.preview?.error)
       .toBe("current failure");
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
   });
@@ -2262,7 +2263,7 @@ describe("Inspector Workspace state", () => {
     );
 
     expect(getSessionState(state, "session-a")?.latestRun).toBe(latestRun);
-    expect(getTabState(state, "session-a")?.route).toEqual({
+    expect(getSessionTabState(state, "session-a")?.route).toEqual({
       root: "file",
       file: parquetRoute({ page: "overview" }),
     });
@@ -2292,8 +2293,8 @@ describe("Inspector Workspace state", () => {
     );
 
     expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe("run-a-new");
-    expect(getTabState(state, "session-a")?.route).toEqual({ root: "query" });
-    expect(getTabState(state, "run-tab-1")?.route).toEqual({
+    expect(getSessionTabState(state, "session-a")?.route).toEqual({ root: "query" });
+    expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
       page: "summary",
     });
@@ -2349,11 +2350,11 @@ describe("Inspector Workspace state", () => {
         route: { root: "run", page: "results" },
       },
     );
-    expect(getTabState(state, "run-tab-1")?.route).toEqual({
+    expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
       page: "plans",
     });
-    expect(getTabState(state, "run-tab-2")?.route).toEqual({
+    expect(getSessionTabState(state, "run-tab-2")?.route).toEqual({
       root: "run",
       page: "summary",
     });
@@ -2408,7 +2409,7 @@ describe("Inspector Workspace state", () => {
       { type: "tab/close", tabId: "session-a" },
     );
     expect(getSessionState(state, "session-a")).not.toBeNull();
-    expect(getTabState(state, "run-tab-1")?.route).toEqual({
+    expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
       page: "summary",
     });

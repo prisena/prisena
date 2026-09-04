@@ -28,6 +28,7 @@ import {
   projectQuickInspectionNavigation,
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
+import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
 import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
 import { deltaRouteTitle } from "../delta/DeltaStructureViews";
@@ -172,6 +173,23 @@ export function CommandCenter({
       const column = paneIds.indexOf(paneId) + 1;
       for (const tab of pane.tabs) {
         const label = workbenchTabTitle(tab, t);
+        if (tab.kind === "generation") {
+          const description = t("commandCenter.tabDescription", {
+            kind: t("commandCenter.generationTab"),
+            route: t(generationPhaseLabelKey(tab.snapshot.phase)),
+            column,
+          });
+          next.push({
+            id: `tab:${tab.tabId}`,
+            group: "tabs",
+            label,
+            description,
+            keywords: `${label} ${description} ${tab.snapshot.destinationDisplayPath}`,
+            icon: "generator",
+            run: () => workspaceActions.activateTab(paneId, tab.tabId),
+          });
+          continue;
+        }
         const description = t("commandCenter.tabDescription", {
           kind: tab.kind === "file"
             ? t("commandCenter.fileTab")

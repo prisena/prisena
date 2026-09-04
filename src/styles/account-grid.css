@@ -192,6 +192,7 @@
 .account-subject.is-row-group { --account-tone: var(--level-row-group); }
 .account-subject.is-schema { --account-tone: var(--level-schema); }
 .account-subject.is-snapshot { --account-tone: var(--semantic-metadata); }
+.account-subject.is-generation { --account-tone: var(--generation-marker); }
 
 .account-subject__emblem {
   display: grid;

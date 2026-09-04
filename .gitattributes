@@ -1,2 +1,8 @@
 # Paimon index payloads are binary even when a small fixture contains no NUL.
 test-data/paimon/**/index/* -text -diff
+
+# Preserve upstream Markdown hard breaks and unified-diff context exactly;
+# third_party/arrow-avro/verify.sh checks their byte-for-byte provenance.
+third_party/arrow-avro/UPSTREAM_README.md whitespace=-blank-at-eol
+third_party/arrow-avro/test/data/README.md whitespace=-blank-at-eol
+third_party/arrow-avro/patches/*.patch whitespace=-blank-at-eol

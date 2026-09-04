@@ -56,6 +56,7 @@ import type {
   InspectionSessionSeed,
   InspectorWorkspaceState,
 } from "../src/workbench/workspaceState";
+import { getSessionTabState } from "../src/workbench/workspaceSelectors";
 import { paimonOutlineDataFileRoute } from "../src/workbench/paimonOutlineStructureState";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 
@@ -100,10 +101,10 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(calls).toEqual([["session-io", 0, 1, page.ordinal, undefined]]);
-      expect(harness.state.tabs["session-io"]?.route).toEqual(pageRoute);
+      expect(getSessionTabState(harness.state, "session-io")?.route).toEqual(pageRoute);
 
       // Re-invoking the retained exact Page re-activates presentation without I/O.
-      const retainedRequestId = harness.state.tabs["session-io"]?.pageDetail?.requestId;
+      const retainedRequestId = getSessionTabState(harness.state, "session-io")?.pageDetail?.requestId;
       await harness.io.loadParquetPageDetail(
         "session-io",
         "session-io",
@@ -112,11 +113,11 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(calls).toHaveLength(1);
-      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail).toMatchObject({
         loading: false,
         data: { page: page.ordinal },
       });
-      expect(harness.state.tabs["session-io"]?.pageDetail?.requestId)
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail?.requestId)
         .not.toBe(retainedRequestId);
 
       const storedPayloadRoute = standaloneRoute(
@@ -166,7 +167,7 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(attempt).toBe(1);
-      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail).toMatchObject({
         loading: false,
         data: null,
         error: "fixture decode failed",
@@ -183,7 +184,7 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(attempt).toBe(2);
-      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail).toMatchObject({
         loading: false,
         data: { page: page.ordinal },
         error: null,
@@ -247,8 +248,8 @@ describe("Inspection Session Page Detail I/O admission", () => {
       resolveFirst?.(makeMockParquetPageDetail(0, 1, page.ordinal));
       await pending;
 
-      expect(harness.state.tabs["session-paimon-io"]?.pageDetail).toBeNull();
-      expect(addressedFileReference(harness.state.tabs["session-paimon-io"]!.route))
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.pageDetail).toBeNull();
+      expect(addressedFileReference(getSessionTabState(harness.state, "session-paimon-io")!.route))
         .toBe(secondReference);
     } finally {
       detailSpy.mockRestore();
@@ -508,7 +509,7 @@ describe("Paimon data-file route hydration", () => {
         structureWindowRows(),
         identity.fileReference,
       ]]);
-      expect(harness.state.tabs["session-paimon-io"]?.route).toEqual(snapshotRoute);
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.route).toEqual(snapshotRoute);
       expect(harness.state.sessions["session-paimon-io"]
         ?.paimonOutlineStructure.files[identity.dataFileIdentityReference]
         ?.structure).toMatchObject({

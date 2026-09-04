@@ -1,9 +1,11 @@
 import type {
+  GenerationTabBinding,
   InspectionSessionBinding,
   InspectionTabBinding,
   InspectorActions,
   TargetKind,
   WorkspacePaneBinding,
+  WorkspaceTabBinding,
 } from "../types";
 import { projectWorkspacePaneBindings } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
@@ -45,6 +47,7 @@ function samePaneBinding(
     tabs: leftTabs,
     activeTabId: leftActiveTabId,
     activeSession: leftActiveSession,
+    activeGeneration: leftActiveGeneration,
     ...leftRemaining
   } = left;
   const {
@@ -52,6 +55,7 @@ function samePaneBinding(
     tabs: rightTabs,
     activeTabId: rightActiveTabId,
     activeSession: rightActiveSession,
+    activeGeneration: rightActiveGeneration,
     ...rightRemaining
   } = right;
   assertNoRemainingFields(leftRemaining);
@@ -59,21 +63,59 @@ function samePaneBinding(
   return leftId === rightId
     && leftActiveTabId === rightActiveTabId
     && sameTabList(leftTabs, rightTabs)
-    && sameSessionBinding(leftActiveSession, rightActiveSession);
+    && sameSessionBinding(leftActiveSession, rightActiveSession)
+    && sameGenerationBinding(leftActiveGeneration, rightActiveGeneration);
 }
 
 function sameTabList(
-  left: readonly InspectionTabBinding[],
-  right: readonly InspectionTabBinding[],
+  left: readonly WorkspaceTabBinding[],
+  right: readonly WorkspaceTabBinding[],
 ): boolean {
   return left.length === right.length
     && left.every((tab, index) => sameTabBinding(tab, right[index]));
 }
 
-function sameTabBinding(
-  left: InspectionTabBinding,
-  right: InspectionTabBinding,
+function sameGenerationBinding(
+  left: GenerationTabBinding | null,
+  right: GenerationTabBinding | null,
 ): boolean {
+  if (!left || !right) return left === right;
+  const {
+    tabId: leftTabId,
+    kind: leftKind,
+    jobId: leftJobId,
+    snapshot: leftSnapshot,
+    hasError: leftHasError,
+    closing: leftClosing,
+    ...leftRemaining
+  } = left;
+  const {
+    tabId: rightTabId,
+    kind: rightKind,
+    jobId: rightJobId,
+    snapshot: rightSnapshot,
+    hasError: rightHasError,
+    closing: rightClosing,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  return leftTabId === rightTabId
+    && leftKind === rightKind
+    && leftJobId === rightJobId
+    && leftSnapshot === rightSnapshot
+    && leftHasError === rightHasError
+    && leftClosing === rightClosing;
+}
+
+function sameTabBinding(
+  left: WorkspaceTabBinding,
+  right: WorkspaceTabBinding,
+): boolean {
+  if (left.kind === "generation" || right.kind === "generation") {
+    return left.kind === "generation" && right.kind === "generation"
+      && sameGenerationBinding(left, right);
+  }
   if (left.kind === "file") {
     if (right.kind !== "file") return false;
     const {
