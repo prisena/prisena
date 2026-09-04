@@ -11,14 +11,23 @@ checks are recorded separately from acceptance of that refinement. This
 remains part of the local macOS inspection prototype.
 [ADR-0091](decisions/0091-add-an-offline-test-data-generator.md)
 records the output authority and module decisions.
+[ADR-0092](decisions/0092-show-a-generation-as-a-workbench-tab.md) turns the
+sidebar into a four-step flow and shows each accepted generation as its own
+Workbench Tab; that presentation is implemented behind the frontend gates and
+awaits native Window acceptance.
 
 ## Use
 
-Select **Data generator** in the far-left Activity Bar. Its form occupies the
-Primary Sidebar while the existing Editor and File/Run Tabs remain available.
+Select **Data generator** in the far-left Activity Bar. The Primary Sidebar
+shows the generation flow: four steps — Dataset, Tables, Format & settings,
+Destination — one open at a time. Each step's header states what the step
+currently says (for example `TPC-H · SF 0.01`, `8 of 8 tables`,
+`Parquet · default settings`) and marks a step that needs attention; every
+step stays reachable out of order because the defaults are all valid.
 Choose one or more TPC-H tables and one output format, choose one of SF 0.001,
 0.01, 0.1 or 1, then choose the current local Workspace directory or a separate
-output folder.
+output folder. The launch row beneath the steps restates
+`tables → format → outputs` and holds the one Generate.
 The default scale is 0.01; all tables and Parquet are initially selected.
 
 The output name creates one new child folder. Names are 1–80 ASCII letters,
@@ -26,18 +35,36 @@ digits, dots, underscores or hyphens, beginning with a letter or digit. A
 collision fails without overwriting. A remote or absent Workspace requires the
 independent local folder picker; that picker does not change the open Root.
 
-One generation runs across the application at a time. Changing Activity keeps
-its draft and task; existing Query/Open behavior remains independent. Active
-status shows the current table/format, rows written and finished-output count.
-No percentage or ETA is calculated from an estimated population. Cancellation
-waits for writers and cleanup. Closing the owning Window or normally quitting
-the application cancels and drains the task.
+One generation runs across the application at a time. The accepted attempt
+opens a **generation Tab** in the active Pane, titled by the new folder's name
+(ADR-0092). The Tab is an Account Grid page: its identity band names the
+folder and destination and carries the Prepare → Generate → Finalize →
+Published rail; its claims band states scale, tables, format and finished
+outputs; a Progress account shows the current table/format, rows written and
+finished-output count while the walk is on; the frozen writer configuration
+is always shown. No percentage or ETA is calculated from an estimated
+population. Cancel sits in the page's action bar and in the sidebar;
+cancellation waits for writers and cleanup. Closing the Tab does not cancel
+the generation. Closing the owning Window or normally quitting the application
+cancels and drains the task.
 
-All selected outputs publish together only after success. The list offers
-**Open** for each exact generated target and **Reveal in Finder** for the
-published directory. Open uses the existing tracked native Open and creates a
-normal independent File Tab. The current Root may refresh discovery; existing
-Sessions remain bound to their own Revisions. A directory containing TPC-H
+Changing Activity keeps the draft and the job; existing Query/Open behavior
+remains independent. While a job runs or after it completes, the sidebar
+shows a pointer to its Tab (**Show generation**) with the phase, folder, and
+finished-output count, plus Cancel or **New batch**. One job is one Tab:
+showing a job that already has a Tab activates it.
+
+All selected outputs publish together only after success. The Tab's
+**Published outputs** account lists every exact generated target with its
+rows, size and path and offers **Open** per target; **Reveal in Finder** is in
+the page's action bar. Open uses the existing tracked native Open and creates
+a normal independent File Tab. The current Root may refresh discovery;
+existing Sessions remain bound to their own Revisions. A failed or canceled
+batch stays in its Tab with an Outcome account and the failure in the page
+boundary; nothing is published. The Tab holds its own copy of the bounded
+snapshot, so a later batch never rewrites an older Tab; because the native
+runtime retains one job per Window, an older Tab's Open controls are disabled
+once a later batch starts and the page says so. A directory containing TPC-H
 tables does not become a multi-table Query Context or a benchmark runner.
 
 ## Format-specific controls
@@ -133,12 +160,24 @@ The private helper receives a clean environment, owned temporary/home directory
 and unusable PATH. It operates only on generated local data through fixed
 writer entry points, not a shell, catalog or Connection.
 
+The generation Tab is Tab state, not durable job history: its snapshot dies
+with the Tab, and there is still no saved job list.
+
 Advanced settings use private protocol 2 with a required `--protocol=2` marker
 and exact schema/key/options header. The built helper and native binary must be
 updated together; an old helper rejects the new invocation instead of ignoring
 requested options.
 
 ## Verification and limits
+
+The 2026-09-04 flow-and-Tab presentation (ADR-0092) passes the frontend
+type-check and production build and its focused tests: reducer and binding
+coverage for opening, following, moving, splitting and closing a generation
+Tab; static rendering of the four-step sidebar, the current-generation
+pointer, and the Tab page in generating, completed, replaced, and failed
+states; and the Workbench shell with a generation Tab active. Browser Mock
+scenarios remain presentation evidence only, and no native Window acceptance
+of the Tab lifecycle with a real generation is claimed yet.
 
 Integration with the Quick Look `main` revision `1503547` on 2026-09-04 passes
 1,305 frontend tests (7,147 assertions), 710 locked Rust workspace tests,

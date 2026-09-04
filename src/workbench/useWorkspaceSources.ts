@@ -642,7 +642,7 @@ export function useWorkspaceSources({
     placement: "current" | "other-column",
   ) => {
     const sourceTab = getTabState(workspaceRef.current, sourceTabId);
-    if (!sourceTab) return;
+    if (!sourceTab || sourceTab.kind === "generation") return;
     const sourceSessionId = sourceTab.sessionId;
     const source = getSessionState(workspaceRef.current, sourceSessionId);
     if (!source || source.closeRequest) return;
@@ -689,6 +689,11 @@ export function useWorkspaceSources({
     const snapshot = workspaceRef.current;
     const tab = getTabState(snapshot, tabId);
     if (!tab) return;
+    // A generation Tab holds nothing native: closing it is one reducer step.
+    if (tab.kind === "generation") {
+      if (!snapshot.opening) dispatch({ type: "tab/close", tabId });
+      return;
+    }
     const sessionId = tab.sessionId;
     if (
       snapshot.opening

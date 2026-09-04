@@ -9,10 +9,15 @@ keeps table multi-selection and selects one output format per generation.
 Its configuration appears immediately below the format selector, and switching
 formats preserves each format's draft settings. The format-specific controls
 cover Row Groups/Pages, blocks/stripes, codecs, supported index/statistics
-settings and file sizing. A complete batch of selected tables can be opened
-one target at a time using the existing File Tab and Session model. Runtime
+settings and file sizing. ADR-0092 (proposed 2026-09-04, implemented in the
+working tree) presents the sidebar as a four-step flow and shows each
+accepted generation as its own Session-less Workbench Tab: an Account Grid
+page with a step rail, progress, the frozen configuration and the published
+outputs. A complete batch of selected tables can be opened one target at a
+time from that Tab using the existing File Tab and Session model. Runtime
 components are bundled for first use offline. Remote output, updates to opened
-tables, benchmark execution and durable job history remain deferred.
+tables, benchmark execution and durable job history remain deferred; a
+generation Tab's snapshot is Tab state that dies with the Tab.
 
 [Offline test-data generator](DATA_GENERATOR.md) owns its current verification
 status and limits; the historical inspection acceptance records below remain

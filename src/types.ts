@@ -3453,6 +3453,28 @@ export type InspectionTabBinding = InspectionSessionReference & {
     }
 );
 
+/**
+ * A Window-owned test-data generation shown as its own Tab (ADR-0092).
+ *
+ * It references no Inspection Session: the Tab holds its own copy of the
+ * bounded generation snapshot, the way a Run Tab holds one immutable
+ * `QueryResult`. The copy keeps following the live generation until it ends
+ * and is frozen from then on, so a later batch never rewrites an older Tab.
+ */
+export interface GenerationTabBinding {
+  tabId: string;
+  kind: "generation";
+  jobId: string;
+  snapshot: GenerationSnapshot;
+  /** A failed generation is this Tab's error; nothing else can set one. */
+  hasError: boolean;
+  /** A generation Tab releases no native Session, so it never waits to close. */
+  closing: false;
+}
+
+/** Every Tab a Pane can hold: the two Session-bound kinds, or a generation. */
+export type WorkspaceTabBinding = InspectionTabBinding | GenerationTabBinding;
+
 export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
@@ -3478,9 +3500,12 @@ export interface InspectionSessionBinding {
 
 export interface WorkspacePaneBinding {
   id: PaneId;
-  tabs: InspectionTabBinding[];
+  tabs: WorkspaceTabBinding[];
   activeTabId: string | null;
+  /** The active Tab's Session, when the active Tab is a File or Run Tab. */
   activeSession: InspectionSessionBinding | null;
+  /** The active Tab itself, when it is a generation Tab. Never both. */
+  activeGeneration: GenerationTabBinding | null;
 }
 
 export type WorkspaceSplitDirection = "up" | "down" | "left" | "right";
@@ -3507,6 +3532,13 @@ export interface InspectorWorkspaceActions {
   openDeltaTable(): Promise<void>;
   openHudiTable():Promise<void>;
   openGeneratedTarget(jobId: string, outputId: string): Promise<void>;
+  /**
+   * Show one generation as a Tab in the active Pane. A Tab already showing
+   * that job is activated rather than duplicated.
+   */
+  openGenerationTab(snapshot: GenerationSnapshot): void;
+  /** Let every Tab showing this job follow it while it is still running. */
+  syncGenerationTab(snapshot: GenerationSnapshot): void;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(
     rootId: string,

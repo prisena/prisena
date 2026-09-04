@@ -8,10 +8,12 @@ import { sameGenerationFormatOptions } from "./formatOptions";
 import { useI18n } from "../i18n";
 
 /** Mount once per Workbench Window, above the replaceable Activity presentation. */
-export function useGenerator({ root, openTarget, refreshRoot, api = inspectorApi }: {
+export function useGenerator({ root, openTarget, refreshRoot, showJob, api = inspectorApi }: {
   root: WorkspaceRootBinding | null;
   openTarget(jobId: string, outputId: string): Promise<void>;
   refreshRoot(rootId: string): Promise<void>;
+  /** Show one job as a Workbench Tab (ADR-0092); the Workspace decides where. */
+  showJob(snapshot: GenerationSnapshot): void;
   api?: GeneratorApi;
 }) {
   const { t } = useI18n();
@@ -25,8 +27,8 @@ export function useGenerator({ root, openTarget, refreshRoot, api = inspectorApi
   const lifetime = useRef(0);
   const bindingRef = useRef<{ jobId: string; rootId: string } | null>(null);
   const refreshedRef = useRef<string | null>(null);
-  const latest = useRef({ root, openTarget, refreshRoot });
-  latest.current = { root, openTarget, refreshRoot };
+  const latest = useRef({ root, openTarget, refreshRoot, showJob });
+  latest.current = { root, openTarget, refreshRoot, showJob };
 
   const setBusy = useCallback((next: typeof busy) => {
     busyRef.current = next; updateBusy(next);
@@ -109,6 +111,9 @@ export function useGenerator({ root, openTarget, refreshRoot, api = inspectorApi
       if (lifetime.current !== owner) return;
       bindingRef.current = boundRootId ? { jobId: next.jobId, rootId: boundRootId } : null;
       replaceSnapshot(next);
+      // The accepted attempt is the flow's hand-off: from here the batch is
+      // read in its own Tab, and the sidebar only points at it.
+      latest.current.showJob(next);
     } catch (error) { if (lifetime.current === owner) setFailure(generationErrorMessage(error)); }
     finally { if (lifetime.current === owner) setBusy(null); }
   }, [api, draft, replaceSnapshot, setBusy]);
@@ -153,13 +158,19 @@ export function useGenerator({ root, openTarget, refreshRoot, api = inspectorApi
     finally { if (lifetime.current === owner) setBusy(null); }
   }, [api, publish, replaceSnapshot, setBusy]);
 
+  /** Bring the current job's Tab forward, opening one if it was closed. */
+  const show = useCallback(() => {
+    const current = snapshotRef.current;
+    if (current) latest.current.showJob(current);
+  }, []);
+
   const newBatch = useCallback(() => {
     if (busyRef.current !== null || snapshotRef.current && generationIsActive(snapshotRef.current.phase)) return;
     replaceSnapshot(null); setFailure(null);
     updateDraft((current) => ({ ...current, directoryName: generationDirectoryName(current.scaleFactor) }));
   }, [replaceSnapshot]);
 
-  return { draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch };
+  return { draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show };
 }
 
 export type GeneratorController = ReturnType<typeof useGenerator>;

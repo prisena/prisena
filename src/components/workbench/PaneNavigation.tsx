@@ -3,13 +3,14 @@ import { useI18n, type MessageKey } from "../../i18n";
 import type {
   AvroFileRoute,
   FileRoute,
+  GenerationTabBinding,
   InspectionRoute,
   InspectionSessionBinding,
-  InspectionTabBinding,
   PaneId,
   ParquetFileRoute,
   ParquetLevels,
   SchemaField,
+  WorkspaceTabBinding,
 } from "../../types";
 import { deltaRouteTitle } from "../delta/DeltaStructureViews";
 import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
@@ -54,6 +55,7 @@ import {
 } from "./WorkbenchProjectionContext";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
+import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { cx } from "../../shared/classNames";
 
 export const PaneNavigation = memo(function PaneNavigation({
@@ -70,12 +72,16 @@ export const PaneNavigation = memo(function PaneNavigation({
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
   const session = pane.activeSession;
+  const generation = pane.activeGeneration;
+  // The strip's own actions act on whichever Tab is active, Session-bound or
+  // not; only the Session-specific ones below ask which kind it is.
+  const activeTab = session?.tab ?? generation;
 
   return (
     <div className="pane-managed-navigation">
       <DraggableWorkspaceGroup
         paneId={pane.id}
-        title={session ? workbenchTabTitle(session.tab, t) : t("workspace.emptyColumn")}
+        title={activeTab ? workbenchTabTitle(activeTab, t) : t("workspace.emptyColumn")}
         count={pane.tabs.length}
       >
         {({ ref: groupRef, dragging: groupDragging }) => (
@@ -92,7 +98,8 @@ export const PaneNavigation = memo(function PaneNavigation({
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
-              closeDisabled={tab.closing || tab.sessionId === runningSessionId}
+              closeDisabled={tab.closing
+                || (tab.kind !== "generation" && tab.sessionId === runningSessionId)}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
@@ -113,9 +120,9 @@ export const PaneNavigation = memo(function PaneNavigation({
           title={t("workspace.moveGroup", { column: paneIndex + 1 })}
           aria-hidden="true"
         />
-        {session && (
+        {activeTab && (
           <div className="pane-tab-bar__actions">
-            {(pane.tabs.length > 1 || session.tab.kind === "file") && (
+            {(pane.tabs.length > 1 || session?.tab.kind === "file") && (
               <DropdownMenu
                 label={t("workspace.moreActions")}
                 contentClassName="pane-tab-overflow"
@@ -145,10 +152,10 @@ export const PaneNavigation = memo(function PaneNavigation({
                     </DropdownMenuItem>
                   );
                 })}
-                {pane.tabs.length > 1 && session.tab.kind === "file" && (
+                {pane.tabs.length > 1 && session?.tab.kind === "file" && (
                   <DropdownMenuSeparator className="pane-tab-overflow__separator" />
                 )}
-                {session.tab.kind === "file" && (
+                {session?.tab.kind === "file" && (
                   <DropdownMenuItem
                     className="pane-tab-overflow__item is-action"
                     disabled={runningSessionId !== null}
@@ -163,7 +170,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                 )}
               </DropdownMenu>
             )}
-            {session.tab.kind === "file" && (
+            {session?.tab.kind === "file" && (
               <>
                 <button
                   type="button"
@@ -185,7 +192,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                 aria-label={t("workspace.splitRight")}
                 title={t("workspace.splitRight")}
                 onClick={() => workspaceActions.splitTab(
-                  session.tab.tabId,
+                  activeTab.tabId,
                   pane.id,
                   "right",
                 )}
@@ -197,7 +204,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                 type="button"
                 aria-label={t("workspace.moveToOtherColumn")}
                 title={t("workspace.moveToOtherColumn")}
-                onClick={() => workspaceActions.moveTab(session.tab.tabId, otherPaneId)}
+                onClick={() => workspaceActions.moveTab(activeTab.tabId, otherPaneId)}
               >
                 <WorkbenchIcon name="move" />
               </button>
@@ -212,10 +219,57 @@ export const PaneNavigation = memo(function PaneNavigation({
           session={session}
           onNavigate={onNavigate}
         />
+      ) : generation ? (
+        <GenerationNavigation tab={generation} />
       ) : <div className="pane-empty-breadcrumb" />}
     </div>
   );
 });
+
+/**
+ * The route strip of a generation Tab. A generation has one address — the
+ * folder it creates — so the strip states that address and where the walk
+ * is, and offers no Quick Navigation: there is nowhere inside it to go.
+ */
+function GenerationNavigation({ tab }: { tab: GenerationTabBinding }) {
+  const { t } = useI18n();
+  return (
+    <div className="session-navigation">
+      <div className="session-route-bar">
+        <nav className="structural-breadcrumbs" aria-label={t("workspace.breadcrumbAria")}>
+          <ol>
+            <li>
+              <span
+                className="structural-breadcrumbs__item is-tone-generation"
+                aria-current="page"
+              >
+                <span className="structural-breadcrumbs__item-icon">
+                  <WorkbenchIcon name="generator" />
+                </span>
+                <span className="structural-breadcrumbs__item-label" title={tab.snapshot.destinationDisplayPath}>
+                  {tab.snapshot.directoryName}
+                </span>
+              </span>
+              <span className="structural-breadcrumbs__separator" aria-hidden="true">
+                <WorkbenchIcon name="chevron" />
+              </span>
+            </li>
+            <li>
+              <span className="structural-breadcrumbs__item is-tone-generation">
+                <span className="structural-breadcrumbs__item-label">
+                  {t(generationPhaseLabelKey(tab.snapshot.phase))}
+                </span>
+              </span>
+              <span className="structural-breadcrumbs__separator" aria-hidden="true">
+                <WorkbenchIcon name="chevron" />
+              </span>
+            </li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  );
+}
 
 function WorkbenchTab({
   tab,
@@ -229,8 +283,8 @@ function WorkbenchTab({
   onActivateTab,
   onClose,
 }: {
-  tab: InspectionTabBinding;
-  tabs: readonly InspectionTabBinding[];
+  tab: WorkspaceTabBinding;
+  tabs: readonly WorkspaceTabBinding[];
   index: number;
   active: boolean;
   closeDisabled: boolean;
@@ -246,14 +300,25 @@ function WorkbenchTab({
     label: t(label),
     value,
   });
-  const tooltip = [
-    title,
-    tab.sourcePath,
-    fact("workspace.targetRevision", tab.sourceRevision),
-    fact("overview.fileSize", formats.bytes(tab.fileSize)),
-    fact("workspace.modifiedAt", formats.sourceDateTime(tab.modifiedAt)),
-    fact("workspace.openedAt", formats.sourceDateTime(tab.openedAt)),
-  ].join("\n");
+  const tooltip = tab.kind === "generation"
+    ? [
+        title,
+        tab.snapshot.destinationDisplayPath,
+        fact("generator.task", t(generationPhaseLabelKey(tab.snapshot.phase))),
+        t("generator.taskScope", {
+          scale: tab.snapshot.scaleFactor,
+          tables: formats.number(tab.snapshot.tables.length),
+          formats: formats.number(tab.snapshot.formats.length),
+        }),
+      ].join("\n")
+    : [
+        title,
+        tab.sourcePath,
+        fact("workspace.targetRevision", tab.sourceRevision),
+        fact("overview.fileSize", formats.bytes(tab.fileSize)),
+        fact("workspace.modifiedAt", formats.sourceDateTime(tab.modifiedAt)),
+        fact("workspace.openedAt", formats.sourceDateTime(tab.openedAt)),
+      ].join("\n");
   return (
     <SortableWorkspaceTab
       tabId={tab.tabId}
@@ -363,7 +428,8 @@ export function nextWorkbenchTabIndex(
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-function TabGlyph({ tab }: { tab: InspectionTabBinding }) {
+function TabGlyph({ tab }: { tab: WorkspaceTabBinding }) {
+  if (tab.kind === "generation") return <WorkbenchIcon name="generator" />;
   if (tab.kind === "run") return <WorkbenchIcon name="run" />;
   return <WorkbenchIcon name={targetKindIcon[tab.targetKind]} />;
 }

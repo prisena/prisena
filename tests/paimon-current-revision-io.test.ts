@@ -291,7 +291,7 @@ describe("Paimon Current Revision Session I/O", () => {
       placement: { kind: "pane", paneId: state.activePaneId },
       session: { overview, openedAt: "2026-08-23T00:00:00Z", route: sourceRoute },
     });
-    const tabId = Object.values(state.tabs).find((tab) => tab.sessionId === overview.sessionId)!.id;
+    const tabId = Object.values(state.tabs).find((tab) => tab.kind !== "generation" && tab.sessionId === overview.sessionId)!.id;
     const workspaceRef = { current: state };
     const dispatch = (action: InspectorWorkspaceAction) => {
       const next = inspectorWorkspaceReducer(workspaceRef.current, action);

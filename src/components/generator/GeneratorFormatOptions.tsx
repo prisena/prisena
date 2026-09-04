@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useI18n } from "../../i18n";
-import type { GenerationFormat, GenerationFormatOptions } from "../../types";
+import type { GenerationFormat } from "../../types";
 import type { GenerationDraft } from "../../generator/generationModel";
 import {
   createDefaultGenerationFormatOptions, GENERATION_FORMAT_LABELS, GENERATION_OPTION_FIELDS,
@@ -86,28 +86,5 @@ function OptionControl({ format, field, value, numberInput, problems, onChange }
         })}</p>
       ))}</div> : null}
     </div>
-  );
-}
-
-/** Values come only from the accepted snapshot, never the subsequently edited draft. */
-export function GeneratorFrozenOptions({ options, formats: selected }: { options: GenerationFormatOptions; formats: readonly GenerationFormat[] }) {
-  const { t, locale } = useI18n();
-  const number = useMemo(() => new Intl.NumberFormat(locale, { maximumSignificantDigits: 17 }), [locale]);
-  return (
-    <details className="generator-sidebar__frozen-options">
-      <summary>{t("generator.options.frozenConfiguration")}</summary>
-      {selected.map((format) => (
-        <section key={format}>
-          <h4>{t(GENERATION_FORMAT_LABELS[format])}</h4>
-          <dl>{GENERATION_OPTION_FIELDS[format].map((field) => {
-            const value = readGenerationOption(options, format, field.key);
-            const display = field.kind === "toggle" ? t(value ? "generator.options.enabled" : "generator.options.disabled")
-              : field.kind === "number" && typeof value === "number" ? number.format(value)
-              : field.kind === "choice" ? t(field.choices.find((choice) => choice.value === value)?.label ?? "generator.options.invalidChoice") : "";
-            return <div key={field.key}><dt>{t(field.label)}</dt><dd>{display}</dd></div>;
-          })}</dl>
-        </section>
-      ))}
-    </details>
   );
 }

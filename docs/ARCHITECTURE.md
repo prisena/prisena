@@ -14,8 +14,20 @@ walks retained directory handles and never reopens a substituted staging path.
 generation and sends published output references through the existing Open
 functions. Tauri's six generator commands derive ownership from the calling
 WebviewWindow and own only the picker, resource location, Finder reveal and
-native lifecycle. The sidebar uses strict decoders and at most four sequential
-polls per second; it owns no source truth or Inspection Session.
+native lifecycle. The one generation controller a Window mounts uses strict
+decoders and at most four sequential polls per second; it owns no source truth
+or Inspection Session.
+
+ADR-0092 adds the generation Tab, the Workspace reducer's one Session-less Tab
+kind. `generation/tab-opened` appends one Tab per job to the asked-for Pane
+(or activates the existing one); `generation/tab-synced` replaces a Tab's
+snapshot copy only while its held phase is still active, so an ended batch is
+immutable Tab state. The Tab moves, splits and closes through the ordinary
+Tab intents and releases nothing native. Pane bindings carry
+`activeGeneration` beside `activeSession`, never both; `tabSessionId` and
+`isSessionTab` are the seams every Session lookup narrows through. The page
+asks the controller only for live-job operations (Cancel, Reveal, Open, New
+batch) and offers none of them once the Window holds a later job.
 
 ADR-0089 adds a typed `FormatOptions` value to requests and retained snapshots.
 Each writer consumes its own settings; Delta and Iceberg have independent

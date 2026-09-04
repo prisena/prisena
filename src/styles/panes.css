@@ -67,6 +67,7 @@
 .workbench-tab__icon .workbench-icon--paimon { color: var(--icon-paimon); }
 .workbench-tab__icon .workbench-icon--iceberg { color: var(--icon-iceberg); }
 .workbench-tab__icon .workbench-icon--hudi { color: var(--icon-paimon); }
+.workbench-tab__icon .codicon-beaker { color: var(--generation-marker); }
 .workbench-tab__name { min-width: 0; flex: 1; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-tab.is-active .workbench-tab__name { font-weight: 700; }
 .workbench-tab__duplicate { flex: 0 0 auto; color: var(--accent-fg); font:  11px var(--font-mono); }
@@ -119,6 +120,7 @@
 .structural-breadcrumbs .is-tone-page { --breadcrumb-tone: var(--level-page); }
 .structural-breadcrumbs .is-tone-query { --breadcrumb-tone: var(--semantic-data); }
 .structural-breadcrumbs .is-tone-run { --breadcrumb-tone: var(--run-marker); }
+.structural-breadcrumbs .is-tone-generation { --breadcrumb-tone: var(--generation-marker); }
 .structural-breadcrumbs button.structural-breadcrumbs__item:hover,
 .structural-breadcrumbs button.structural-breadcrumbs__item:focus-visible { color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; }
 .structural-breadcrumbs [aria-current="page"] { color: var(--breadcrumb-tone); text-decoration: underline; text-underline-offset: 2px; }
@@ -138,6 +140,8 @@
 .workspace-column.is-level-query { --structure-level-accent: var(--semantic-data); }
 .inspection-session-surface.is-level-run,
 .workspace-column.is-level-run { --structure-level-accent: var(--run-marker); }
+.inspection-session-surface.is-level-generation,
+.workspace-column.is-level-generation { --structure-level-accent: var(--generation-marker); }
 .inspection-session-surface[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
 .workspace-column[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
 /* The action strip carried the route's level tone as a bordered card with an

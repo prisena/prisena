@@ -10,6 +10,7 @@ import {
 } from "../src/workbench/workspaceReducer";
 import {
   getSessionState,
+  getSessionTabState,
   getTabState,
   projectSessionState,
 } from "../src/workbench/workspaceSelectors";
@@ -211,7 +212,7 @@ describe("Quick Look Session state", () => {
       tabId: SESSION,
       key: TARGET_KEY,
     });
-    expect(getTabState(first, SESSION)?.quickLookExpanded).toEqual([TARGET_KEY]);
+    expect(getSessionTabState(first, SESSION)?.quickLookExpanded).toEqual([TARGET_KEY]);
 
     const again = inspectorWorkspaceReducer(first, {
       type: "quick-look/expand",
@@ -227,20 +228,20 @@ describe("Quick Look Session state", () => {
       tabId: SESSION,
       key: ROW_GROUP_KEY,
     });
-    expect(getTabState(second, SESSION)?.quickLookExpanded)
+    expect(getSessionTabState(second, SESSION)?.quickLookExpanded)
       .toEqual([TARGET_KEY, ROW_GROUP_KEY]);
   });
 
   test("points the Tab at one node, and refuses a hover that changes nothing", () => {
     const state = opened();
-    expect(getTabState(state, SESSION)?.quickLookHover).toBeNull();
+    expect(getSessionTabState(state, SESSION)?.quickLookHover).toBeNull();
 
     const hovered = inspectorWorkspaceReducer(state, {
       type: "quick-look/hover",
       tabId: SESSION,
       key: "row:rowGroup:4",
     });
-    expect(getTabState(hovered, SESSION)?.quickLookHover).toBe("row:rowGroup:4");
+    expect(getSessionTabState(hovered, SESSION)?.quickLookHover).toBe("row:rowGroup:4");
     expect(inspectorWorkspaceReducer(hovered, {
       type: "quick-look/hover",
       tabId: SESSION,
@@ -252,7 +253,7 @@ describe("Quick Look Session state", () => {
       tabId: SESSION,
       key: null,
     });
-    expect(getTabState(cleared, SESSION)?.quickLookHover).toBeNull();
+    expect(getSessionTabState(cleared, SESSION)?.quickLookHover).toBeNull();
     expect(inspectorWorkspaceReducer(cleared, {
       type: "quick-look/hover",
       tabId: SESSION,

@@ -6,8 +6,6 @@
 .generator-sidebar p { margin: 0; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .generator-sidebar__intro { display: grid; gap: 3px; margin-bottom: 12px; }
 .generator-sidebar__intro strong { color: var(--text-primary); font-size: 13px; }
-.generator-sidebar__form, .generator-sidebar__form fieldset { display: grid; gap: 10px; min-width: 0; }
-.generator-sidebar__form fieldset { padding: 0; border: 0; margin: 0; }
 .generator-sidebar__field { display: grid; gap: 4px; min-width: 0; font-size: 11px; font-weight: 620; }
 .generator-sidebar input:not([type="checkbox"]):not([type="radio"]), .generator-sidebar select { width: 100%; min-width: 0; height: 28px; padding: 0 6px; color: var(--text-primary); background: var(--surface-code); border: 1px solid var(--border-strong); border-radius: var(--radius-control); font-family: inherit; font-size: 11px; }
 .generator-sidebar input[aria-invalid="true"] { border-color: var(--status-danger-border); }
@@ -15,9 +13,6 @@
 .generator-sidebar button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 26px; padding: 4px 7px; color: var(--text-secondary); background: var(--control-bottom); border: 1px solid var(--control-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 600; }
 .generator-sidebar button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .generator-sidebar :disabled { opacity: .5; cursor: not-allowed; }
-.generator-sidebar__selection { border-top: 1px solid var(--border-tool); padding-top: 8px; }
-.generator-sidebar__selection summary { display: list-item; position: relative; padding-right: 68px; color: var(--text-primary); font-size: 11px; font-weight: 620; cursor: pointer; }
-.generator-sidebar__selection summary > span:last-child { position: absolute; right: 0; top: 0; color: var(--text-faint); font-weight: 400; }
 .generator-sidebar__selection-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .generator-sidebar__selection-actions button { padding: 0; min-height: 21px; font-weight: 400; border-color: transparent; background: transparent; }
 .generator-sidebar__checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 3px; margin: 6px 0 9px; }
@@ -31,45 +26,105 @@
 .generator-sidebar__formats label.is-selected { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
 .generator-sidebar__formats input { flex: 0 0 auto; width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }
 .generator-sidebar__formats span { min-width: 0; overflow-wrap: anywhere; }
-.generator-sidebar__destination { display: grid; gap: 7px; border-top: 1px solid var(--border-tool); padding-top: 10px; }
 .generator-sidebar__choose { justify-self: start; }
 .generator-sidebar .generator-sidebar__hint { color: var(--text-faint); font-size: 11px; }
 .generator-sidebar .generator-sidebar__path { font: 11px/1.5 var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
 .generator-sidebar button.generator-sidebar__primary { width: 100%; color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
-.generator-sidebar__task { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-tool); }
-.generator-sidebar__task:first-child { margin-top: 0; padding-top: 0; border: 0; }
-.generator-sidebar__phase { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; color: var(--text-primary); }
-.generator-sidebar__phase.is-completed { color: var(--status-success-fg); }
-.generator-sidebar__phase.is-failed { color: var(--status-danger-fg); }
-.generator-sidebar__current { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-.generator-sidebar__current span { color: var(--text-muted); }
 .generator-sidebar__progress { display: grid; gap: 6px; margin: 0; font-size: 11px; }
 .generator-sidebar__progress > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 .generator-sidebar__progress dt { color: var(--text-muted); }
 .generator-sidebar__progress dd { margin: 0; font-variant-numeric: tabular-nums; }
 .generator-sidebar__actions { display: flex; flex-wrap: wrap; gap: 5px; }
-.generator-sidebar__outputs { display: grid; margin: 0; padding: 0; list-style: none; }
-.generator-sidebar__outputs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-width: 0; padding: 9px 0; border-top: 1px solid var(--border-tool); }
-.generator-sidebar__outputs li > div { display: grid; gap: 3px; min-width: 0; }
-.generator-sidebar__outputs strong { color: var(--text-primary); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
-.generator-sidebar__outputs span, .generator-sidebar__outputs small { color: var(--text-muted); font-size: 11px; }
 .generator-sidebar__failure { display: grid; gap: 7px; margin-bottom: 10px; padding: 8px; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: var(--radius-control); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .generator-sidebar .generator-sidebar__mock { margin-bottom: 10px; padding: 6px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-control); }
 .generator-sidebar__footer { padding: 5px 10px; color: var(--text-faint); border-top: 1px solid var(--border-tool); font-size: 11px; }
 .workbench-primary-activity__content { min-width: 0; min-height: 0; width: 100%; height: 100%; }
 .workbench-primary-activity__content[hidden] { display: none; }
-.generator-sidebar__frozen-options > summary { color: var(--text-primary); font-size: 11px; font-weight: 620; cursor: pointer; }
 .generator-sidebar__format-options { display: grid; gap: 9px; padding: 9px 0; border-top: 1px solid var(--border-tool); min-width: 0; }
 .generator-sidebar__format-options > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
-.generator-sidebar__format-options h3, .generator-sidebar__frozen-options h4 { margin: 0; color: var(--text-primary); font-size: 11px; }
+.generator-sidebar__format-options h3 { margin: 0; color: var(--text-primary); font-size: 11px; }
 .generator-sidebar__format-options > header button { min-height: 23px; padding: 2px 5px; font-size: 11px; font-weight: 400; }
 .generator-sidebar__option { display: grid; gap: 4px; min-width: 0; }
 .generator-sidebar__option-toggle { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; line-height: 1.45; }
 .generator-sidebar__option-toggle input { width: 13px; height: 13px; margin: 1px 0 0; flex: 0 0 auto; accent-color: var(--accent); }
 .generator-sidebar .generator-sidebar__option-error { color: var(--status-danger-fg); font-size: 11px; line-height: 1.45; }
-.generator-sidebar__frozen-options { padding: 6px 0; border-top: 1px solid var(--border-tool); border-bottom: 1px solid var(--border-tool); }
-.generator-sidebar__frozen-options section { margin-top: 10px; min-width: 0; }
-.generator-sidebar__frozen-options dl { display: grid; gap: 5px; margin: 7px 0 10px; font-size: 11px; }
-.generator-sidebar__frozen-options dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
-.generator-sidebar__frozen-options dt { color: var(--text-muted); }
-.generator-sidebar__frozen-options dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- the flow (ADR-0092) --------------------------------------------------
+ * Four steps, one open at a time. A step's header is its summary: the reader
+ * sees what every step currently says without opening it, and opens the one
+ * they mean to change. The launch row sticks to the foot of the scroll so
+ * Generate is never below the fold of a long settings step. */
+.generator-flow { display: grid; gap: 12px; min-width: 0; }
+.generator-flow__fieldset { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; }
+.generator-flow__steps { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.generator-step { min-width: 0; overflow: hidden; border: 1px solid var(--border-tool); border-radius: var(--radius-inner); }
+.generator-step.is-open { border-color: var(--border-strong); box-shadow: inset 2px 0 var(--accent); }
+.generator-step__heading { margin: 0; font-size: 11px; }
+.generator-sidebar .generator-step__header { width: 100%; min-height: 42px; display: grid; grid-template-columns: 22px minmax(0, 1fr) 16px; align-items: center; gap: 8px; padding: 6px 8px; color: var(--text-secondary); background: transparent; border: 0; border-radius: 0; text-align: left; font-weight: 400; }
+.generator-sidebar .generator-step__header:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.generator-step__marker { width: 22px; height: 22px; display: grid; place-items: center; color: var(--text-muted); background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: 50%; font: 11px/1 var(--font-mono); font-weight: 650; }
+.generator-step__marker .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.generator-step.is-open .generator-step__marker { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
+.generator-step.is-attention .generator-step__marker { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
+.generator-step__copy { min-width: 0; display: grid; gap: 2px; }
+.generator-step__title { color: var(--text-primary); font-size: 11px; font-weight: 650; }
+.generator-step__summary { overflow: hidden; color: var(--text-faint); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.generator-step.is-attention .generator-step__summary { color: var(--status-warning-fg); }
+.generator-step__chevron { display: grid; place-items: center; color: var(--text-faint); transition: transform 100ms ease; }
+.generator-step.is-open .generator-step__chevron { transform: rotate(90deg); }
+.generator-step__body { display: grid; gap: 10px; min-width: 0; padding: 6px 10px 12px; border-top: 1px solid var(--border-tool); }
+.generator-step__body[hidden] { display: none; }
+.generator-step__body > .generator-sidebar__format-options { border-top: 0; padding-top: 0; }
+.generator-step__next { display: flex; justify-content: flex-end; }
+.generator-step__next .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.generator-flow__launch { position: sticky; bottom: 0; display: grid; gap: 7px; padding: 10px 0 2px; background: var(--surface-tool); border-top: 1px solid var(--border-tool); }
+.generator-flow__ready { color: var(--text-muted); font-size: 11px; text-align: center; }
+
+/* ---- the current generation, pointed at from the sidebar ---------------- */
+.generator-job { display: grid; gap: 8px; margin-bottom: 12px; padding: 10px 10px 10px 12px; border: 1px solid var(--border-tool); border-radius: var(--radius-inner); box-shadow: inset 3px 0 var(--generation-marker); }
+.generator-job.is-completed { box-shadow: inset 3px 0 var(--status-success); }
+.generator-job.is-failed { box-shadow: inset 3px 0 var(--status-danger); }
+.generator-job.is-canceled { box-shadow: inset 3px 0 var(--text-faint); }
+.generator-job__phase { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--text-primary); font-size: 12px; font-weight: 650; }
+.generator-job.is-completed .generator-job__phase { color: var(--status-success-fg); }
+.generator-job.is-failed .generator-job__phase { color: var(--status-danger-fg); }
+.generator-job__name { color: var(--text-primary); font: 12px/1.4 var(--font-mono); overflow-wrap: anywhere; }
+.generator-sidebar button.generator-job__show { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
+
+/* ---- the generation Tab page ---------------------------------------------
+ * An Account Grid page whose identity band carries the step rail. The rail is
+ * frame, like the actions beside it: it states where the walk is, which the
+ * phase tag alone cannot say for a walk that stopped early. */
+.generation-page__identity { flex: 1; min-width: 0; display: grid; gap: var(--space-2); }
+.generation-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.generation-flow__step { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-faint); font-size: 11px; font-weight: 650; }
+.generation-flow__step + .generation-flow__step::before { width: 26px; height: 1px; margin: 0 8px; content: ""; background: var(--border-strong); }
+.generation-flow__step.is-done + .generation-flow__step::before { background: var(--generation-marker); }
+.generation-flow__marker { width: 20px; height: 20px; display: grid; place-items: center; color: var(--text-muted); background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: 50%; font: 11px/1 var(--font-mono); }
+.generation-flow__marker .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
+.generation-flow__marker .spinner { width: 11px; height: 11px; }
+.generation-flow__step.is-done { color: var(--text-primary); }
+.generation-flow__step.is-done .generation-flow__marker { color: var(--generation-marker); background: color-mix(in srgb, var(--generation-marker) 16%, transparent); border-color: color-mix(in srgb, var(--generation-marker) 55%, transparent); }
+.generation-flow__step.is-current { color: var(--accent-fg); }
+.generation-flow__step.is-current .generation-flow__marker { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
+.generation-flow__step.is-stopped { color: var(--status-warning-fg); }
+.generation-flow__step.is-stopped .generation-flow__marker { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
+.generation-flow.is-complete .generation-flow__step.is-done { color: var(--status-success-fg); }
+.generation-flow.is-complete .generation-flow__marker { color: var(--status-success-fg); background: var(--status-success-soft); border-color: var(--status-success-border); }
+.generation-flow.is-complete .generation-flow__step + .generation-flow__step::before { background: var(--status-success-border); }
+.generation-page .account-page__actions .account-action .spinner { width: 11px; height: 11px; }
+
+/* The published batch, one row per exact target. */
+.generation-outputs { width: 100%; border-collapse: collapse; font-size: 11px; }
+.generation-outputs thead th { padding: 4px 8px 6px; color: var(--text-faint); font-size: 11px; font-weight: 650; letter-spacing: .07em; text-align: left; text-transform: uppercase; border-bottom: 1px solid var(--border-subtle); }
+.generation-outputs tbody th, .generation-outputs tbody td { padding: 5px 8px; vertical-align: middle; text-align: left; }
+.generation-outputs tbody th { color: var(--text-primary); font-weight: 600; }
+.generation-outputs tbody tr:nth-child(even) > * { background: color-mix(in srgb, var(--generation-marker) var(--ledger-band, 9%), transparent); }
+.generation-outputs .is-number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.generation-outputs .is-action { width: 1%; text-align: right; white-space: nowrap; }
+.generation-outputs__format { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.generation-outputs__format .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
+.generation-outputs__path { max-width: 0; min-width: 120px; }
+.generation-outputs__path code { display: block; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+/* The phase tag is chrome: the address yields to it, never the other way. */
+.generation-page .account-subject > .tag { flex: 0 0 auto; }

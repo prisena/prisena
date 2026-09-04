@@ -6,6 +6,7 @@ import type {
   AvroHeaderEvidence,
   AvroSchemaNode,
   ColumnChunkPage,
+  GenerationSnapshot,
   InspectionRoute,
   IcebergPage,
   IcebergPageRequest,
@@ -156,6 +157,13 @@ export type InspectorWorkspaceAction =
   | { type: "pane/activate"; paneId: PaneId }
   | { type: "tab/activate"; paneId: PaneId; tabId: string }
   | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute }
+  /**
+   * Show a generation in a Pane (ADR-0092). A Tab already showing the same job
+   * is activated instead of duplicated, so one job is one Tab.
+   */
+  | { type: "generation/tab-opened"; snapshot: GenerationSnapshot; paneId: PaneId }
+  /** A newer reading of a running job; ignored by a Tab whose job has ended. */
+  | { type: "generation/tab-synced"; snapshot: GenerationSnapshot }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
   | { type: "orc/schema-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcSchemaNode> }
   | { type: "orc/stripes-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcStripe> }

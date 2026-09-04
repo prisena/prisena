@@ -229,7 +229,7 @@ describe("Session-owned Paimon Current Revision state", () => {
       .toBeNull();
 
     const tabId = Object.values(state.tabs).find(
-      (tab) => tab.sessionId === "session-current",
+      (tab) => tab.kind !== "generation" && tab.sessionId === "session-current",
     )!.id;
     state = inspectorWorkspaceReducer(state, {
       type: "session/close-started",
