@@ -6,7 +6,7 @@
     "metadata-inventory"
   ],
   "decisions": [
-    "ADR-0088"
+    "ADR-0095"
   ],
   "note": "Drawn for one format's node kind."
 }

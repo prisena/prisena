@@ -24,6 +24,10 @@ import type {
   ParquetDataPreview,
   ResultColumn,
 } from "../types";
+import type {
+  MockAvroStructureFixture,
+  MockOrcStructureFixture,
+} from "./quickLookBrowserFixtures";
 
 const identity = {
   sourceAccess: { kind: "local" as const },
@@ -321,6 +325,33 @@ export function mockOrcFileEvidence(): OrcFileEvidence {
     ...evidence
   } = mockOrcOverview;
   return evidence;
+}
+
+/**
+ * The whole retained ORC and Avro structure a Quick Look account is projected
+ * from, gathered once so the picture and the pages beneath it read the same
+ * fixture (ADR-0087).
+ *
+ * A function rather than a constant because the account builder takes the
+ * structure as an argument: a test that needs a taller file hands over its own
+ * stripes or blocks, and the Browser Mock hands over these.
+ */
+export function mockOrcStructureFixture(): MockOrcStructureFixture {
+  return {
+    overview: mockOrcOverview,
+    schema: mockOrcSchema,
+    stripes: mockOrcStripes,
+    columns: mockOrcColumns,
+    streams: mockOrcStreams,
+  };
+}
+
+export function mockAvroStructureFixture(): MockAvroStructureFixture {
+  return {
+    overview: mockAvroOverview,
+    header: mockAvroHeader,
+    blocks: mockAvroBlocks,
+  };
 }
 
 export function mockAvroFileEvidence(): AvroFileEvidence {

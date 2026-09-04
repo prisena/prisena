@@ -224,7 +224,7 @@ describe("Connections Activity", () => {
     // Settings is application-wide, so it must not join the view tablist or
     // claim a selected state alongside Explorer and Connections.
     expect(markup).toContain('class="activity-bar__global"');
-    expect(markup.match(/role="tab"/g) ?? []).toHaveLength(2);
+    expect(markup.match(/role="tab"/g) ?? []).toHaveLength(3);
     expect(markup).not.toContain(
       'id="activity-settings" type="button" role="tab"',
     );

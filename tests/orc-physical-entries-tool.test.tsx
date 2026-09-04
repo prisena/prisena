@@ -49,6 +49,7 @@ describe("ORC Physical entries Tool", () => {
       tab,
       route,
       data: {
+        quickLook: {},
         targetKind: "orcFile",
         overview: mockOrcOverview,
         schema: null,
@@ -73,6 +74,8 @@ describe("ORC Physical entries Tool", () => {
       },
       latestRun: null,
       ui: {
+        quickLookExpanded: [],
+        quickLookHover: null,
         activeSection: "overview",
         selectedRowGroup: null,
         selectedColumn: null,
@@ -88,6 +91,7 @@ describe("ORC Physical entries Tool", () => {
       tabs: [tab],
       activeTabId: tab.tabId,
       activeSession: session,
+      activeGeneration: null,
     };
 
     const markup = renderToStaticMarkup(

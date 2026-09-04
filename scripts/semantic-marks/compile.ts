@@ -1,7 +1,7 @@
 /**
  * The Semantic Mark Compiler.
  *
- * ADR-0087 gives this two jobs and exactly two entry points. It validates the
+ * ADR-0094 gives this two jobs and exactly two entry points. It validates the
  * source graph under `design/icon-system/`, and it compiles that graph into the
  * outputs consumers read. `check` reports and writes nothing; `write` produces
  * every output or none of them.
@@ -12,7 +12,7 @@
  * variable at runtime rather than as a compiler error. So every output is built
  * and every rule is run before anything reaches disk.
  *
- * What it deliberately does NOT do: migrate callers. ADR-0087 keeps ADR-0032's
+ * What it deliberately does NOT do: migrate callers. ADR-0094 keeps ADR-0032's
  * local `WorkbenchIcon` seam in force and says the generated interface "does not
  * authorize a repository-wide caller migration". The generated module is
  * therefore a catalog nothing imports yet, and that is the correct state for it
@@ -145,11 +145,11 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
     if (!ns.admitted) continue;
 
     // Every legal profile has an explicit rendition or a fixed provider. A
-    // missing entry is the implicit cross-profile fallback ADR-0087 forbids.
+    // missing entry is the implicit cross-profile fallback ADR-0094 forbids.
     for (const profile of ns.renderProfiles) {
       const r = mark.renditions[profile];
       if (!r) {
-        fail("profile-coverage", where, `no rendition for profile "${profile}"; ADR-0087 forbids falling back to another profile`);
+        fail("profile-coverage", where, `no rendition for profile "${profile}"; ADR-0094 forbids falling back to another profile`);
         continue;
       }
       if (r.kind === "authored") {
@@ -195,7 +195,7 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
         }
       }
     } else if (ns.colorOwner === "per-namespace") {
-      // ADR-0093: storage spends one colour per namespace rather than per
+      // ADR-0100: storage spends one colour per namespace rather than per
       // family, so a mark names the group it belongs to and cannot invent one.
       if (!ns.colours || !mark.colorOwner || !(mark.colorOwner in ns.colours)) {
         fail(
@@ -222,7 +222,7 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
     }
   }
 
-  // Bindings resolve, and no two kinds of one format share a mark (ADR-0092).
+  // Bindings resolve, and no two kinds of one format share a mark (ADR-0099).
   const structure = read<{ bindings: { format: string; nativeKind: string; role: string; mark: string }[] }>("bindings/structure.json");
   const perFormat = new Map<string, Map<string, string>>();
   for (const b of structure.bindings) {
@@ -249,7 +249,7 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
       fail("binding-resolves", "bindings/storage.json", `${b.namespace}.${b.sourceIdentity} names unknown mark "${b.mark}"`);
     }
     // A source identity is a fact and may be bound once. Several may share a
-    // drawing under ADR-0093, but binding one twice would mean the vocabulary
+    // drawing under ADR-0100, but binding one twice would mean the vocabulary
     // disagrees with itself about what it is.
     const key = `${b.namespace}.${b.sourceIdentity}`;
     if (claimed.has(key)) fail("binding-unique", "bindings/storage.json", `${key} is bound twice`);
@@ -356,7 +356,7 @@ export interface SemanticMark {
   readonly namespace: string;
   readonly meaning: string;
   readonly mnemonic?: string;
-  /** Every source identity this one drawing serves. Shared under ADR-0092 and ADR-0093. */
+  /** Every source identity this one drawing serves. Shared under ADR-0099 and ADR-0100. */
   readonly drawnFor?: readonly string[];
   readonly colorOwner: string | null;
   readonly renditions: Readonly<Record<string, SemanticMarkRendition>>;
@@ -420,7 +420,7 @@ ${cssBody}
     /**
      * How close the derived colours sit to each other, reported and not enforced.
      *
-     * A rule here would contradict an accepted decision. ADR-0089 makes the
+     * A rule here would contradict an accepted decision. ADR-0096 makes the
      * mnemonic carry identity precisely because hue does not: five of the eight
      * derive to a blue, and the letters are what tell them apart. So the fact is
      * published — a reviewer can see that Avro and Paimon are 28 apart in dark —

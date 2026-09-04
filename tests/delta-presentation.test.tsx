@@ -6,7 +6,7 @@ import { QueryEditor } from "../src/components/query/QueryViews";
 import { I18nProvider } from "../src/i18n";
 import type { DeltaInspectorActions, DeltaInspectorData, DeltaPageRequest } from "../src/types";
 
-function data(): DeltaInspectorData { return { targetKind: "deltaTable", overview: mockDeltaOverview(), revisionRoot: null, revisionRootPending: false, revisionRootError: null, currentPage: null, currentPageRequest: null, currentPagePending: null, currentPageError: null, outlinePages: {}, nested: null, preview: null, pageDetail: null, query: null }; }
+function data(): DeltaInspectorData { return { quickLook: {}, targetKind: "deltaTable", overview: mockDeltaOverview(), revisionRoot: null, revisionRootPending: false, revisionRootError: null, currentPage: null, currentPageRequest: null, currentPagePending: null, currentPageError: null, outlinePages: {}, nested: null, preview: null, pageDetail: null, query: null }; }
 
 /** Every action is a read this presentation test must never perform. */
 function deltaActions(): DeltaInspectorActions {

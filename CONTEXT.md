@@ -144,6 +144,22 @@ _Avoid_: Connection Check, ListBuckets, account-wide validation
 The application-registry management projection selected from one Prisena Window's Activity Bar. It replaces that Window's Primary Sidebar view with inline Connection, Check, Bucket Discovery, and Mount routes; it is neither an Editor Tab nor a Workspace Root and does not change the active Target Tab.
 _Avoid_: Connections Editor, modal settings page, Workspace Explorer node
 
+**Data Generator Activity**:
+The test-data creation surface selected from a Prisena Window's Activity Bar and presented in its Primary Sidebar, alongside Explorer and Connections. It configures one or more selected dataset tables in one output format per generation, showing that format's controls immediately and retaining drafts when switching formats, without becoming an Inspection Session or an Execution Run.
+_Avoid_: Query Run, Connections Activity, Generator Editor Tab, Tool View
+
+**Generation Profile**:
+A named output-format configuration used to materialize generated logical tables as inspectable files or complete table targets. Its admitted format-specific controls define output shape and value/type mapping and freeze with the Generation Attempt, separately from dataset, scale, selected tables, and destination.
+_Avoid_: Capture Profile, Inspection Session, dataset scale, universal table format
+
+**Generation Attempt**:
+One Window-owned attempt to create the selected tables and Generation Profiles in a new local output directory. The Data Generator Activity submits one Profile per attempt; the native batch API can retain several. It publishes the complete set together or ends with cancellation/failure after its writers drain; it owns no Inspection Session or Execution Run.
+_Avoid_: Open Attempt, Query Run, saved job history, dataset Revision
+
+**Generated Output Reference**:
+An opaque reference to one file or complete table target published by a particular Generation Attempt in its owning Window. It permits explicit fresh inspection of that result and carries no Session, Revision, or mutable source authority of its own.
+_Avoid_: file path, File Reference, Workspace Entry, Inspection Session
+
 **Workspace Explorer**:
 The Window-level projection of its zero or one bound Workspace Root and discoverable targets. It dispatches open or focus actions but is neither the list of open Tabs, the Connection registry, nor a lifecycle or evidence owner.
 _Avoid_: Open Tabs, Session registry, dataset browser
@@ -551,6 +567,22 @@ _Avoid_: Browser history, canonical native ancestry
 **Tab Outline**:
 The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. Changing the active Route changes its current-location indication, not the disclosed revision-bound structure; it may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
 _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
+
+**Quick Look Account**:
+One bounded zero-I/O projection of a Session's retained structure as two axes and their crossed cells, for one subject. It states its own coverage, carries a lineage ribbon only on a target's own page, and names a node by typed identity rather than by route; it owns no Tab, Route, source authority, or evidence the Session did not already retain.
+_Avoid_: chart data, aggregate table, structure DTO
+
+**Picture**:
+An account card whose body is a reading drawn as a matrix, not a listing; depth 1 in the Account Grid, one per page, first. It is an account like any other, with a coverage chip and a provenance, and it is not a second navigator: the Tab Outline remains the address owner.
+_Avoid_: chart, visualization, dashboard
+
+**Detail**:
+Which of a Picture's two states a Tab shows for one subject: `folded`, the whole layer in an elided form (an axis past 24 rows or 48 columns drawn as that many ranges, nothing capped beneath), or `all`, every member on both axes with nothing elided, asked for once by the strip under the folded picture and kept for the Tab's life. There is no third state; a click on a folded head or cell loads the whole layer and lands on the first member it stood for. Both states weigh the same: margins and totals count every member, so the detail never changes what the card's coverage declares.
+_Avoid_: row cap, pagination, window, zoom level, opened range
+
+**Even share**:
+What one member crossing of a Picture's two axes would carry if the layer's declared load on the chosen metric were spread evenly over the crossings that declare it. It is the only thing colour means: a node is drawn by `log₂` of its load against its own expected load — the even share times the crossings it stands for, so a folded range that stands for fourteen members is expected to carry fourteen shares — clamped to the range the reader picks, with even at the yellow stop. It is a reading of one account and never a comparison between two, and it is not a maximum: an evenly spread layer is yellow everywhere rather than red.
+_Avoid_: average cell, baseline, normalisation, heaviest cell, expected value
 
 **Tool Dock Layout**:
 The presentation-only arrangement of Prisena's fixed Tool Views among Primary Sidebar, Secondary Sidebar, and Bottom Panel. It is orthogonal to the Editor Split Tree and owns no Tab, Pane, Session, Route, Run, evidence, or native lifetime.

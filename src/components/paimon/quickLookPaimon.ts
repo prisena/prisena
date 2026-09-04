@@ -1,0 +1,269 @@
+/**
+ * Paimon's Quick Look adapter (ADR-0087).
+ *
+ * The card knows no format: it carries typed identities and node keys, and it
+ * asks a host to turn them into addresses. This module is that host for Paimon,
+ * and it is the only place in the frontend that knows a `paimonBucket` identity
+ * is a Layout Route, an Outline node called `account-bucket:{reference}`, and
+ * the words "Bucket 0 · fixed".
+ *
+ * It is deliberately pure and React-free, for the same reason Parquet's is: the
+ * Session I/O module reaches for `paimonQuickLookSubject` when a Route change
+ * asks for an account, and the pages reach for the same function when they look
+ * one up. A second copy of that mapping would be a page reading a key nobody
+ * requested, which looks exactly like a picture that never loads.
+ *
+ * Two things it does not do. It mints no reveal path of its own — the Route a
+ * data file opens depends on the structural path the reader arrived by, and
+ * `paimonInformationArchitecture` already owns that — and it resolves no
+ * identity to a File Reference, because only the Session's bounded pages carry
+ * one. A data file therefore answers with a *reveal*, which is the seam the
+ * Outline and the account pages already open data files through.
+ */
+import type { Formatters } from "../../format";
+import {
+  cellKey,
+  columnNodeKey,
+  rowNodeKey,
+  type QuickLookTranslate,
+} from "../quicklook/quickLookModel";
+import type {
+  FileTabRoute,
+  InspectionRoute,
+  PaimonDataFileIdentityReference,
+  PaimonDataFileRevealPath,
+  PaimonTableRoute,
+  QuickLookAccount,
+  QuickLookIdentity,
+  QuickLookSubject,
+} from "../../types";
+import {
+  paimonPartitionLabelForRoute,
+  routeForPaimonBucketReference,
+  routeForPaimonPartitionReference,
+} from "../../workbench/inspectionRoute";
+import {
+  paimonDataFileRevealItemId,
+  paimonDataFileRevealPathForRoute,
+} from "./paimonInformationArchitecture";
+import { parquetQuickLookSubject } from "../parquet/quickLookParquet";
+
+/**
+ * Which node the page addressing this Route draws a picture for, and the member
+ * file it is read through.
+ *
+ * The File Reference travels with the subject rather than being re-derived by
+ * each caller, because it is half of the account's key: a data file inside a
+ * table and a standalone file at the same coordinates are different pictures,
+ * and a caller that minted the key with the other half would look up an entry
+ * nobody ever requested.
+ */
+export interface PaimonQuickLookSubject {
+  subject: QuickLookSubject;
+  /** Undefined for the table's own pages; a member's reference beneath one. */
+  fileReference?: string;
+}
+
+/**
+ * Which node of the retained Paimon arena this Route draws a picture for, or
+ * `null` when the Route reads nothing crossable.
+ *
+ * The table's own readings — its overview, its Bound Revision and its data-file
+ * membership — all draw the target's picture, because they are all readings of
+ * the same whole. A Layout Route addressing a partition or a bucket draws that
+ * node's own. Everything else draws none: a manifest, an index entry and a
+ * deletion vector are metadata about the revision rather than partitions of its
+ * stored weight, and a picture of them would cross two axes that never met.
+ *
+ * A data file that has been drilled into is not a Paimon subject at all. The
+ * member is a Parquet file, so the Parquet adapter names the subject and this
+ * one only supplies the reference the member is read through.
+ */
+export function paimonQuickLookSubject(
+  route: PaimonTableRoute,
+): PaimonQuickLookSubject | null {
+  switch (route.page) {
+    case "overview":
+    case "current-revision":
+    case "data-files":
+      return { subject: { kind: "target" } };
+    case "layout":
+      if (route.bucketReference) {
+        return {
+          subject: {
+            kind: "paimonBucket",
+            bucketCoordinateReference: route.bucketReference,
+          },
+        };
+      }
+      if (route.partitionReference) {
+        return {
+          subject: {
+            kind: "paimonPartition",
+            partitionReference: route.partitionReference,
+          },
+        };
+      }
+      // The Layout root lists partitions rather than crossing them, and the
+      // partitions themselves are the target picture's row axis — which the
+      // Overview already drew.
+      return null;
+    case "data-file": {
+      // A member with no File Reference is a file the validated walk refused,
+      // so there is no retained structure to project and no key to mint that
+      // would not silently address the table itself.
+      if (!route.within || route.fileReference === null) return null;
+      const subject = parquetQuickLookSubject(route.within);
+      return subject === null
+        ? null
+        : { subject, fileReference: route.fileReference };
+    }
+    case "snapshot":
+    case "schema":
+    case "capabilities":
+    case "manifests":
+    case "manifest":
+    case "manifest-entry":
+    case "changelog":
+    case "index":
+    case "deletion-vector":
+      return null;
+  }
+}
+
+/**
+ * Where one identity goes.
+ *
+ * Two shapes rather than one Route, because Paimon's data files are not
+ * addressable from a reference alone: a Route to one carries the File Reference
+ * that authorizes reading it and the structural path the reader arrived by, and
+ * only the Session's bounded pages hold the first. `reveal` is the seam the
+ * Outline and every account page already open a data file through, so a picture
+ * lands a reader on exactly the page they would have reached by walking.
+ */
+export type PaimonQuickLookDestination =
+  | { kind: "route"; route: FileTabRoute }
+  | {
+      kind: "reveal";
+      dataFileIdentityReference: PaimonDataFileIdentityReference;
+      revealPath: PaimonDataFileRevealPath;
+    };
+
+/**
+ * The Route or reveal one identity opens, composed with the Route the reader is
+ * already on.
+ *
+ * The partition label travels because a Bucket Route holds no typed partition
+ * values of its own; without it a bucket opened from the picture would print
+ * the partition's raw binary row where the Outline prints its values.
+ */
+export function paimonQuickLookDestination(
+  identity: QuickLookIdentity,
+  route: InspectionRoute,
+): PaimonQuickLookDestination | null {
+  switch (identity.kind) {
+    case "paimonPartition":
+      return {
+        kind: "route",
+        route: routeForPaimonPartitionReference(
+          identity.partitionReference,
+          identity.label,
+        ),
+      };
+    case "paimonBucket":
+      return {
+        kind: "route",
+        route: routeForPaimonBucketReference(
+          identity,
+          paimonPartitionLabelForRoute(route, identity.partitionReference),
+        ),
+      };
+    case "paimonDataFile":
+      return {
+        kind: "reveal",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        revealPath: paimonDataFileRevealPathForRoute(route),
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The Outline node one identity names, in the id grammar
+ * `inspectionNavigationModel` mints for a Paimon Session's Layout.
+ *
+ * A data file's id is the one that depends on the Route: the same file hangs
+ * under a bucket, under a manifest entry, under a deletion vector and under the
+ * data-file membership, and which of those the Outline is drawing is a property
+ * of where the reader is — which is exactly what a reveal path is.
+ */
+export function paimonQuickLookOutlineId(
+  identity: QuickLookIdentity,
+  route: InspectionRoute,
+): string | null {
+  switch (identity.kind) {
+    case "paimonPartition":
+      return `account-partition:${identity.partitionReference}`;
+    case "paimonBucket":
+      return `account-bucket:${identity.bucketCoordinateReference}`;
+    case "paimonDataFile":
+      return paimonDataFileRevealItemId(
+        paimonDataFileRevealPathForRoute(route),
+        identity.dataFileIdentityReference,
+      );
+    default:
+      return null;
+  }
+}
+
+/** How a drill names where it goes. Never evidence: the head already prints that. */
+export function paimonIdentityLabel(
+  identity: QuickLookIdentity,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): string {
+  switch (identity.kind) {
+    case "paimonPartition":
+      return t("quickLook.identity.paimonPartition", { label: identity.label });
+    case "paimonBucket":
+      return t("quickLook.identity.paimonBucket", {
+        bucket: formats.number(identity.bucketId),
+        mode: identity.mode,
+      });
+    case "paimonDataFile":
+      return t("quickLook.identity.paimonDataFile", { fileName: identity.fileName });
+    default:
+      return t("quickLook.open");
+  }
+}
+
+/**
+ * Every node key this account mints, paired with the Outline id it rings.
+ *
+ * Built by walking the account rather than by parsing a key, because a head key
+ * is minted by the projection and this module does not own its grammar:
+ * `partition:{ref}` on a target's picture and `bucket:{id}` on a partition's are
+ * both `row:` nodes, and telling them apart by their text is how a hover ends up
+ * ringing the wrong address.
+ */
+export function paimonQuickLookOutlineIds(
+  account: QuickLookAccount,
+  route: InspectionRoute,
+): ReadonlyMap<string, string> {
+  const nodes = new Map<string, string>();
+  const add = (key: string, identity: QuickLookIdentity | null) => {
+    if (identity === null) return;
+    const id = paimonQuickLookOutlineId(identity, route);
+    if (id !== null) nodes.set(key, id);
+  };
+  for (const row of account.rows) add(rowNodeKey(row), row.identity);
+  for (const column of account.columns) add(columnNodeKey(column), column.identity);
+  for (const cell of account.cells) {
+    const row = account.rows[cell.row];
+    const column = account.columns[cell.column];
+    if (row === undefined || column === undefined) continue;
+    add(cellKey(row, column), cell.identity);
+  }
+  return nodes;
+}

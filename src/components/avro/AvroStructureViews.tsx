@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { base64ToHex } from "../../shared/bytes";
 import type {
@@ -73,6 +74,7 @@ export function AvroStructureView({
   read = SETTLED_READ,
   actions,
   route,
+  picture,
   scrollTop,
   onScrollTopChange,
   onOpenSchema,
@@ -86,6 +88,15 @@ export function AvroStructureView({
   read?: AccountRead;
   actions: AvroStructureActions;
   route: AvroFileRoute;
+  /**
+   * This page's Quick Look picture, already built by the Route host (ADR-0087).
+   *
+   * Handed in rather than composed here because the account's key is half the
+   * Route's — a member Avro file inside a table reads under its own File
+   * Reference — and only the host that owns the Route knows which of the two it
+   * is. A page that states no picture drops it.
+   */
+  picture?: ReactNode;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   onOpenSchema?(): void;
@@ -106,6 +117,7 @@ export function AvroStructureView({
       ? (
           <AvroOverviewPage
             overview={data.overview}
+            picture={picture}
             onOpenSchema={onOpenSchema}
             onOpenBlocks={onOpenBlocks}
           />
@@ -286,10 +298,12 @@ export function AvroFileAccounts({ evidence }: { evidence: AvroFileEvidence }) {
 
 function AvroOverviewPage({
   overview,
+  picture,
   onOpenSchema,
   onOpenBlocks,
 }: {
   overview: AvroFileOverview;
+  picture?: ReactNode;
   onOpenSchema?(): void;
   onOpenBlocks?(): void;
 }) {
@@ -306,6 +320,7 @@ function AvroOverviewPage({
         />
       }
     >
+      {picture}
       <AvroFileAccounts evidence={overview} />
     </AccountGridPage>
   );

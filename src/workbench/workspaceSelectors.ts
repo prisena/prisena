@@ -1,5 +1,6 @@
 import type {
   ColumnChunk,
+  GenerationTabBinding,
   InspectionRoute,
   InspectionSessionBinding,
   InspectionSessionReference,
@@ -15,6 +16,7 @@ import type {
   WorkspaceEntryCollectionBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
+  WorkspaceTabBinding,
 } from "../types";
 import {
   addressedFileReference,
@@ -27,10 +29,14 @@ import {
 import { getLeafPaneIds } from "./layoutTree";
 import {
   createEmptyWorkspaceEntryCollection,
+  isSessionTab,
+  tabSessionId,
   workspaceCollectionKey,
+  type GenerationTabState,
   type InspectionMetadataRequest,
   type InspectionSessionState,
   type InspectionSessionBusy,
+  type InspectionSessionTabState,
   type InspectionTabState,
   type InspectorPaneState,
   type InspectorWorkspaceState,
@@ -50,9 +56,10 @@ export interface ProjectedInspectionSession {
 
 export interface ProjectedWorkspacePane {
   id: PaneId;
-  tabs: InspectionTabBinding[];
+  tabs: WorkspaceTabBinding[];
   activeTabId: string | null;
   activeSession: ProjectedInspectionSession | null;
+  activeGeneration: GenerationTabBinding | null;
 }
 
 const EMPTY_PARQUET_LEVELS: ParquetLevels = {
@@ -123,7 +130,7 @@ export function findWorkspaceActivationSession(
     if (!pane) continue;
     if (paneId === preferredPaneId && pane.activeTabId) {
       const activeTab = state.tabs[pane.activeTabId];
-      const activeSession = activeTab
+      const activeSession = activeTab?.kind === "file"
         ? state.sessions[activeTab.sessionId]
         : undefined;
       if (
@@ -138,11 +145,10 @@ export function findWorkspaceActivationSession(
     }
     for (const tabId of pane.tabIds) {
       const tab = state.tabs[tabId];
-      if (!tab) continue;
+      if (tab?.kind !== "file") continue;
       const session = state.sessions[tab.sessionId];
       if (
-        tab.kind === "file"
-        && candidates.has(tab.sessionId)
+        candidates.has(tab.sessionId)
         && session?.overview.sourceRevision === sourceRevision
         && session.closeRequest === null
       ) {
@@ -174,6 +180,22 @@ export function getTabState(
   return state.tabs[tabId] ?? null;
 }
 
+/** The Tab under this id when it is Session-bound; a generation Tab reads as absent. */
+export function getSessionTabState(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): InspectionSessionTabState | null {
+  const tab = state.tabs[tabId];
+  return tab && isSessionTab(tab) ? tab : null;
+}
+
+/** A Session-bound Tab's Route. A generation Tab has no Route to give. */
+export function sessionTabRoute(
+  tab: InspectionTabState | null | undefined,
+): InspectionRoute | undefined {
+  return tab && isSessionTab(tab) ? tab.route : undefined;
+}
+
 export function findTabPaneId(
   state: InspectorWorkspaceState,
   tabId: string,
@@ -189,7 +211,7 @@ export function findSessionPaneId(
 ): PaneId | null {
   return getLeafPaneIds(state.layout).find(
     (paneId) => state.panes[paneId]?.tabIds.some(
-      (tabId) => state.tabs[tabId]?.sessionId === sessionId,
+      (tabId) => tabSessionId(state.tabs[tabId]) === sessionId,
     ),
   ) ?? null;
 }
@@ -199,7 +221,7 @@ export function sessionTabReferenceCount(
   sessionId: string,
 ): number {
   return Object.values(state.tabs).filter(
-    (tab) => tab.sessionId === sessionId,
+    (tab) => tabSessionId(tab) === sessionId,
   ).length;
 }
 
@@ -207,8 +229,8 @@ export function getActiveSessionState(
   state: InspectorWorkspaceState,
 ): InspectionSessionState | null {
   const pane = state.panes[state.activePaneId];
-  const tab = pane?.activeTabId ? state.tabs[pane.activeTabId] : null;
-  return tab ? state.sessions[tab.sessionId] ?? null : null;
+  const sessionId = tabSessionId(pane?.activeTabId ? state.tabs[pane.activeTabId] : null);
+  return sessionId ? state.sessions[sessionId] ?? null : null;
 }
 
 export function projectSessionState(
@@ -216,8 +238,9 @@ export function projectSessionState(
   tabId: string,
 ): ProjectedInspectionSession | null {
   const tab = state.tabs[tabId];
-  const session = tab ? state.sessions[tab.sessionId] : null;
-  if (!tab || !session) return null;
+  if (!tab || !isSessionTab(tab)) return null;
+  const session = state.sessions[tab.sessionId];
+  if (!session) return null;
   const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
   const preview = tab.kind === "file" ? tab.preview : null;
@@ -248,11 +271,17 @@ export function projectSessionState(
           : null,
       }
     : undefined;
+  // The Session's own Quick Look accounts (ADR-0087), handed over by reference
+  // rather than copied: `workspaceBindings` memoizes on identity, so rebuilding
+  // the map here would make every Pane's projection look changed on every call
+  // and defeat the memo for every surface downstream of it.
+  const quickLook = session.quickLook;
   let data: InspectorData;
   if (session.overview.targetKind === "parquetFile") {
     data = {
         targetKind: "parquetFile",
         overview: session.overview,
+        quickLook,
         rowGroups: session.metadata.rowGroups,
         rowGroupOffset: session.metadata.rowGroupOffset,
         rowGroupLimit: session.metadata.rowGroupLimit,
@@ -268,6 +297,7 @@ export function projectSessionState(
     data = {
       targetKind: "orcFile",
       overview: session.overview,
+      quickLook,
       schema: session.metadata.orcSchema,
       stripes: session.metadata.orcStripes,
       columns: session.metadata.orcColumns,
@@ -282,6 +312,7 @@ export function projectSessionState(
     data = {
       targetKind: "avroFile",
       overview: session.overview,
+      quickLook,
       header: session.metadata.avroHeader,
       schema: session.metadata.avroSchema,
       blocks: session.metadata.avroBlocks,
@@ -295,6 +326,7 @@ export function projectSessionState(
     data = {
       targetKind: "csvFile",
       overview: session.overview,
+      quickLook,
       preview,
       pageDetail: null,
       query,
@@ -310,6 +342,7 @@ export function projectSessionState(
     data = {
       targetKind: "icebergTable",
       overview: session.overview,
+      quickLook,
       revisionRoot: session.icebergRevision.root,
       revisionRootPending: session.icebergRevision.rootPending !== null,
       revisionRootError: session.icebergRevision.rootError,
@@ -379,6 +412,7 @@ export function projectSessionState(
     data = {
       targetKind: "deltaTable",
       overview: session.overview,
+      quickLook,
       revisionRoot: session.deltaRevision.root,
       revisionRootPending: session.deltaRevision.rootPending !== null,
       revisionRootError: session.deltaRevision.rootError,
@@ -414,6 +448,7 @@ export function projectSessionState(
     data = {
       targetKind: "hudiTable",
       overview: session.overview,
+      quickLook,
       revisionRoot: session.hudiRevision.root,
       revisionRootPending: session.hudiRevision.rootPending !== null,
       revisionRootError: session.hudiRevision.rootError,
@@ -442,6 +477,7 @@ export function projectSessionState(
     data = {
         targetKind: "paimonTable",
         overview: session.overview,
+        quickLook,
         sessionProjection: {
           currentRevision: session.paimonCurrentRevision.root,
           currentRevisionRootPending:
@@ -568,6 +604,8 @@ export function projectSessionState(
       busy: inspectionSessionBusy(state, tabId),
       error: session.error,
       errorCategory: session.errorCategory,
+      quickLookExpanded: tab.quickLookExpanded,
+      quickLookHover: tab.quickLookHover,
     },
   };
 }
@@ -578,16 +616,22 @@ export function projectPaneState(
 ): ProjectedWorkspacePane | null {
   const pane = state.panes[paneId];
   if (!pane) return null;
+  const activeTab = pane.activeTabId ? state.tabs[pane.activeTabId] : null;
   return {
     id: pane.id,
-    tabs: pane.tabIds.flatMap((tabId) => {
+    tabs: pane.tabIds.flatMap((tabId): WorkspaceTabBinding[] => {
       const tab = state.tabs[tabId];
-      const session = tab ? state.sessions[tab.sessionId] : null;
-      return tab && session ? [projectInspectionTab(tab, session)] : [];
+      if (!tab) return [];
+      if (tab.kind === "generation") return [projectGenerationTab(tab)];
+      const session = state.sessions[tab.sessionId];
+      return session ? [projectInspectionTab(tab, session)] : [];
     }),
     activeTabId: pane.activeTabId,
     activeSession: pane.activeTabId
       ? projectSessionState(state, pane.activeTabId)
+      : null,
+    activeGeneration: activeTab?.kind === "generation"
+      ? projectGenerationTab(activeTab)
       : null,
   };
 }
@@ -639,7 +683,7 @@ export function inspectionSessionBusy(
   tabId: string,
 ): InspectionSessionBusy {
   const tab = state.tabs[tabId];
-  if (!tab) return null;
+  if (!tab || !isSessionTab(tab)) return null;
   if (state.runningSessionId === tab.sessionId) return "query";
   const session = state.sessions[tab.sessionId];
   if (!session) return null;
@@ -766,8 +810,8 @@ export function sessionHasPendingActivity(
     || session?.closeRequest
   ) return true;
   return Object.values(state.tabs).some(
-    (tab) => tab.sessionId === sessionId
-      && tab.kind === "file"
+    (tab) => tab.kind === "file"
+      && tab.sessionId === sessionId
       && (tab.preview?.loading || tab.pageDetail?.loading),
   );
 }
@@ -788,8 +832,24 @@ export function projectInspectionSessionReference(
   };
 }
 
+/**
+ * A generation Tab's binding is its state plus the two flags every Tab in a
+ * strip is drawn with. `snapshot` is handed over by reference: the reducer
+ * replaces it on every accepted poll, so identity is exactly "did it change".
+ */
+export function projectGenerationTab(tab: GenerationTabState): GenerationTabBinding {
+  return {
+    tabId: tab.id,
+    kind: "generation",
+    jobId: tab.jobId,
+    snapshot: tab.snapshot,
+    hasError: tab.snapshot.phase === "failed",
+    closing: false,
+  };
+}
+
 export function projectInspectionTab(
-  tab: InspectionTabState,
+  tab: InspectionSessionTabState,
   session: InspectionSessionState,
 ): InspectionTabBinding {
   const reference = projectInspectionSessionReference(session);

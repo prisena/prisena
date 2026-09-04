@@ -20,7 +20,7 @@ export interface SemanticMark {
   readonly namespace: string;
   readonly meaning: string;
   readonly mnemonic?: string;
-  /** Every source identity this one drawing serves. Shared under ADR-0092 and ADR-0093. */
+  /** Every source identity this one drawing serves. Shared under ADR-0099 and ADR-0100. */
   readonly drawnFor?: readonly string[];
   readonly colorOwner: string | null;
   readonly renditions: Readonly<Record<string, SemanticMarkRendition>>;

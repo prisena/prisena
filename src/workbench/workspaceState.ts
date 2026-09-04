@@ -11,6 +11,7 @@ import type {
   PaimonManifestEntryPage,
   PaimonManifestPage,
   FileTabRoute,
+  GenerationSnapshot,
   InspectionRoute,
   InspectorErrorCategory,
   InspectorData,
@@ -24,6 +25,7 @@ import type {
   PaneId,
   ParquetPagePage,
   QueryResult,
+  QuickLookState,
   RowGroup,
   RunTabRoute,
   WorkspaceEntry,
@@ -159,12 +161,33 @@ export type InspectionMetadataRequest =
       limit: number;
     };
 
+/**
+ * What a Session with no picture asked for yet, and what a Tab with nothing
+ * expanded has open (ADR-0087).
+ *
+ * Frozen and shared so a projection can hand the same object out every time
+ * nothing has changed — a fresh `{}` per read would make every consumer see a
+ * new account map on every render — and frozen because sharing a mutable
+ * default is how one Session's fill silently becomes every Session's.
+ */
+export const EMPTY_QUICK_LOOK: Record<string, QuickLookState> = {};
+export const EMPTY_QUICK_LOOK_EXPANDED: string[] = [];
+Object.freeze(EMPTY_QUICK_LOOK);
+Object.freeze(EMPTY_QUICK_LOOK_EXPANDED);
+
 export interface InspectionSessionState {
   id: string;
   overview: FileOverview;
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
   latestRun: QueryResult | null;
+  /**
+   * One bounded, zero-I/O Quick Look Account per requested subject, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). Session state rather
+   * than Tab state: the account is a projection of what this Session retained,
+   * so it outlives every move inside it and dies with the Session's last Tab.
+   */
+  quickLook: Record<string, QuickLookState>;
   /** Immutable Session-owned Paimon account projection and bounded page windows. */
   paimonCurrentRevision: PaimonCurrentRevisionState;
   /** Route-independent, Session-owned child structure windows for Tab Outline. */
@@ -191,9 +214,18 @@ export interface InspectionSessionState {
 interface InspectionTabIdentity {
   id: string;
   sessionId: string;
+  /**
+   * Quick Look subjects whose rows this Tab asked to see past the cap. Tab
+   * state, not Session state: the cap is a reading posture rather than
+   * evidence, so it survives every move within the Tab and dies with it.
+   */
+  quickLookExpanded: string[];
+  /** The one node this Tab is pointing at, shared by the picture and Outline. */
+  quickLookHover: string | null;
 }
 
-export type InspectionTabState =
+/** The two Tab kinds that reference an Inspection Session. */
+export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "file";
       route: FileTabRoute;
@@ -209,6 +241,32 @@ export type InspectionTabState =
       preview: null;
       pageDetail: null;
     });
+
+/**
+ * A Tab showing one Window-owned generation (ADR-0092).
+ *
+ * No `sessionId`: the Tab owns nothing native. `snapshot` is the Tab's own
+ * copy, updated only while the generation is still running — once it ends the
+ * copy is the Tab's record of that batch, and a later batch cannot touch it.
+ */
+export interface GenerationTabState {
+  id: string;
+  kind: "generation";
+  jobId: string;
+  snapshot: GenerationSnapshot;
+}
+
+export type InspectionTabState = InspectionSessionTabState | GenerationTabState;
+
+/** The Session a Tab references, or null for a Tab that references none. */
+export function tabSessionId(tab: InspectionTabState | null | undefined): string | null {
+  return tab && tab.kind !== "generation" ? tab.sessionId : null;
+}
+
+/** Narrows to the Session-bound Tab kinds, which every Session lookup needs. */
+export function isSessionTab(tab: InspectionTabState): tab is InspectionSessionTabState {
+  return tab.kind !== "generation";
+}
 
 export interface InspectorPaneState {
   id: PaneId;

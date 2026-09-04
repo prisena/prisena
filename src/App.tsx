@@ -24,6 +24,7 @@ import type {
   ParquetFileRoute,
   ParquetPage,
   ParquetPreviewScope,
+  QuickLookRequest,
   SectionKey,
   TargetKind,
 } from "./types";
@@ -52,6 +53,7 @@ import {
 import { parquetPageCollectionKey } from "./workbench/previewScope";
 import {
   getTabState,
+  sessionTabRoute,
   getSessionState,
   projectWorkspaceRootBinding,
 } from "./workbench/workspaceSelectors";
@@ -74,6 +76,7 @@ const initialMockPages = makeMockParquetPages(0, 0);
 const initialData: InspectorData = {
   targetKind: "parquetFile",
   overview: browser ? mockOverview : null,
+  quickLook: {},
   rowGroups: browser ? mockRowGroups.slice(0, structureWindowRows()) : [],
   rowGroupOffset: 0,
   rowGroupLimit: structureWindowRows(),
@@ -158,6 +161,7 @@ export function App() {
     loadAvroBlockPage,
     loadPreview,
     ensureRouteData,
+    loadQuickLook,
     initializeSession,
     introspectOrcStream,
     introspectAvroBlock,
@@ -180,6 +184,7 @@ export function App() {
     openIcebergTable,
     openDeltaTable,
     openHudiTable,
+    openGeneratedTarget,
     openDataFileAsTarget,
     openLatestRevision,
     closeTab,
@@ -215,7 +220,7 @@ export function App() {
     const snapshot = workspaceRef.current;
     if (snapshot.opening) return;
     const tab = getTabState(snapshot, tabId);
-    if (!tab) return;
+    if (!tab || tab.kind === "generation") return;
     const sessionId = tab.sessionId;
     if (!getSessionState(snapshot, sessionId)) return;
     dispatch({ type: "tab/navigate", sourceTabId: tabId, route });
@@ -226,7 +231,7 @@ export function App() {
     tabId: string,
     page: ParquetFileRoute,
   ) => {
-    const current = getTabState(workspaceRef.current, tabId)?.route;
+    const current = sessionTabRoute(getTabState(workspaceRef.current, tabId));
     if (!current) return;
     navigate(tabId, routeToParquetLevel(current, page));
   }, [navigate]);
@@ -257,7 +262,7 @@ export function App() {
 
   const selectSection = useCallback((tabId: string, section: SectionKey) => {
     const tab = getTabState(workspaceRef.current, tabId);
-    if (!tab) return;
+    if (!tab || tab.kind === "generation") return;
     const sessionId = tab.sessionId;
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session) return;
@@ -302,7 +307,7 @@ export function App() {
     tabId: string,
     targetKind: TargetKind,
   ): InspectorActions => {
-    const routeOf = () => getTabState(workspaceRef.current, tabId)?.route;
+    const routeOf = () => sessionTabRoute(getTabState(workspaceRef.current, tabId));
     // A Paimon Session reads its Parquet levels through the data file its Route
     // addresses; a Parquet Session reads its own file, and passes no reference.
     const reference = () => {
@@ -394,6 +399,17 @@ export function App() {
     },
     runQuery(sql: string) {
       return runQuery(sessionId, tabId, sql);
+    },
+    // The picture's three intents (ADR-0087). The account is Session state and
+    // the two readings are the Tab's, which is why only the first is I/O.
+    loadQuickLook(request: QuickLookRequest) {
+      return loadQuickLook(sessionId, request, reference());
+    },
+    expandQuickLook(key: string) {
+      dispatch({ type: "quick-look/expand", tabId, key });
+    },
+    setQuickLookHover(key: string | null) {
+      dispatch({ type: "quick-look/hover", tabId, key });
     },
     };
 
@@ -862,6 +878,17 @@ export function App() {
     openIcebergTable,
     openDeltaTable,
     openHudiTable,
+    openGeneratedTarget,
+    openGenerationTab(snapshot) {
+      dispatch({
+        type: "generation/tab-opened",
+        snapshot,
+        paneId: workspaceRef.current.activePaneId,
+      });
+    },
+    syncGenerationTab(snapshot) {
+      dispatch({ type: "generation/tab-synced", snapshot });
+    },
     pickWorkspaceRoot,
     loadWorkspaceEntries,
     activateWorkspaceEntry,
@@ -915,6 +942,7 @@ export function App() {
     openIcebergTable,
     openDeltaTable,
     openHudiTable,
+    openGeneratedTarget,
     openLatestRevision,
     openMountedRoot,
     pickWorkspaceRoot,

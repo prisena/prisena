@@ -23,9 +23,15 @@ import type {
   HudiInspectorData,
   HudiTableRoute,
   AvroFileEvidence,
-  OrcFileEvidence,
-  OrcInspectorData,
+  AvroInspectorActions,
   AvroInspectorData,
+  CsvFileRoute,
+  CsvInspectorActions,
+  CsvInspectorData,
+  OrcFileEvidence,
+  OrcFileRoute,
+  OrcInspectorActions,
+  OrcInspectorData,
   PaimonAccountDrills,
   PaimonCurrentRevisionSectionKey,
   PaimonInspectorActions,
@@ -73,6 +79,7 @@ import {
   paimonAccountPageLimit,
 } from "../../workbench/paimonCurrentRevisionState";
 import { paimonDataFileRevealPathForRoute } from "../paimon/paimonInformationArchitecture";
+import { usePaimonQuickLookPicture } from "../paimon/PaimonQuickLookPicture";
 import {
   parquetPageCollectionKey,
   parquetPreviewScopeForFileRoute,
@@ -81,6 +88,22 @@ import {
   ParquetStructureView,
   type ParquetArenaReads,
 } from "../parquet/ParquetAccountPages";
+import { parquetQuickLookRoute } from "../parquet/quickLookParquet";
+import {
+  avroIdentityLabel,
+  avroQuickLookRoute,
+  avroQuickLookSubject,
+} from "../avro/quickLookAvro";
+import { csvQuickLookSubject } from "../csv/quickLookCsv";
+import { deltaQuickLookSubject } from "../delta/quickLookDelta";
+import { hudiQuickLookSubject } from "../hudi/quickLookHudi";
+import { icebergQuickLookSubject } from "../iceberg/quickLookIceberg";
+import {
+  orcIdentityLabel,
+  orcQuickLookRoute,
+  orcQuickLookSubject,
+} from "../orc/quickLookOrc";
+import { useQuickLookPicture } from "../quicklook/QuickLookPicture";
 import {
   readCoverage,
   type AccountClaim,
@@ -351,66 +374,16 @@ function SessionRouteView({
     && actions.targetKind === "orcFile"
     && route.file.kind === "orcFile"
   ) {
-    const orcPage = route.file.page;
-    if (orcPage.page === "stream-stored-payload") {
-      return (
-        <OrcStoredPayloadView
-          data={data}
-          stripe={orcPage.stripe}
-          stream={orcPage.stream}
-        />
-      );
-    }
     return (
-      <StructureRoutePage
-        scope={{ kind: "file" }}
+      <OrcRouteView
         ui={ui}
+        data={data}
         actions={actions}
-      >
-        <OrcStructureView
-          data={data}
-          read={sessionStructureRead(ui)}
-          actions={actions}
-          route={orcPage}
-          scrollTop={tableScroll}
-          onScrollTopChange={rememberTableScroll}
-          onOpenSchema={() => onNavigate({
-            root: "file",
-            file: orcRoute({ page: "schema" }),
-          })}
-          onOpenStripes={() => onNavigate({
-            root: "file",
-            file: orcRoute({ page: "stripes" }),
-          })}
-          onOpenStoredPayload={orcPage.page === "stream"
-            ? () => onNavigate({
-                root: "file",
-                file: orcRoute({
-                  page: "stream-stored-payload",
-                  stripe: orcPage.stripe,
-                  stream: orcPage.stream,
-                }),
-              })
-            : undefined}
-          onOpenStripeStreams={orcPage.page === "stripe"
-            ? () => onNavigate({
-                root: "file",
-                file: orcRoute({ page: "stripe-streams", stripe: orcPage.stripe }),
-              })
-            : undefined}
-          onOpenStreamEntries={orcPage.page === "stream"
-            ? (family) => onNavigate({
-                root: "file",
-                file: orcRoute({
-                  page: "stream-entries",
-                  stripe: orcPage.stripe,
-                  stream: orcPage.stream,
-                  family,
-                }),
-              })
-            : undefined}
-        />
-      </StructureRoutePage>
+        route={route.file.page}
+        tableScroll={tableScroll}
+        rememberTableScroll={rememberTableScroll}
+        onNavigate={onNavigate}
+      />
     );
   }
   if (
@@ -418,49 +391,16 @@ function SessionRouteView({
     && actions.targetKind === "avroFile"
     && route.file.kind === "avroFile"
   ) {
-    const avroPage = route.file.page;
-    if (avroPage.page === "block-stored-payload") {
-      return (
-        <AvroStoredPayloadView
-          data={data}
-          block={avroPage.block}
-        />
-      );
-    }
     return (
-      <StructureRoutePage
-        scope={{ kind: "file" }}
+      <AvroRouteView
         ui={ui}
+        data={data}
         actions={actions}
-      >
-        <AvroStructureView
-          data={data}
-          read={sessionStructureRead(ui)}
-          actions={actions}
-          route={avroPage}
-          scrollTop={tableScroll}
-          onScrollTopChange={rememberTableScroll}
-          onOpenSchema={() => onNavigate({
-            root: "file",
-            file: avroRoute({ page: "schema" }),
-          })}
-          onOpenBlocks={() => onNavigate({
-            root: "file",
-            file: avroRoute({ page: "blocks" }),
-          })}
-          onOpenStoredPayload={avroPage.page === "block"
-            ? () => onNavigate({
-                root: "file",
-                file: avroRoute({
-                  page: "block-stored-payload",
-                  block: avroPage.block,
-                }),
-              })
-            : undefined}
-          onSchemaPageChange={actions.loadAvroSchemaPage}
-          onBlockPageChange={actions.loadAvroBlockPage}
-        />
-      </StructureRoutePage>
+        route={route.file.page}
+        tableScroll={tableScroll}
+        rememberTableScroll={rememberTableScroll}
+        onNavigate={onNavigate}
+      />
     );
   }
   if (
@@ -469,13 +409,7 @@ function SessionRouteView({
     && route.file.kind === "csvFile"
   ) {
     return (
-      <StructureRoutePage
-        scope={{ kind: "file" }}
-        ui={ui}
-        actions={actions}
-      >
-        <CsvStructureView data={data} route={route.file.page} />
-      </StructureRoutePage>
+      <CsvRouteView ui={ui} data={data} actions={actions} route={route.file.page} />
     );
   }
   if (data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") return null;
@@ -496,6 +430,12 @@ function SessionRouteView({
       actions={actions}
       ownerKey={session.tab.tabId}
       subjectKey={subjectKey}
+      quickLookExpanded={ui.quickLookExpanded}
+      quickLookHover={ui.quickLookHover}
+      onOpenQuickLookIdentity={(identity) => {
+        const level = parquetQuickLookRoute(identity);
+        if (level) onNavigate({ root: "file", file: parquetRoute(level) });
+      }}
       reads={parquetArenaReads(ui, actions, page)}
       scrollTop={tableScroll}
       onScrollTopChange={rememberTableScroll}
@@ -552,6 +492,197 @@ function SessionRouteView({
 }
 
 
+/**
+ * ORC's own chain: overview, schema, stripes, one stripe, one column, one
+ * stream and its two leaves.
+ *
+ * A component of its own rather than a branch of `SessionRouteView`, for the
+ * reason `PaimonRouteView` is one: the picture is built by a hook, and a hook
+ * inside a branch that several earlier `return`s can skip is a hook called
+ * conditionally (ADR-0087).
+ */
+function OrcRouteView({
+  ui,
+  data,
+  actions,
+  route,
+  tableScroll,
+  rememberTableScroll,
+  onNavigate,
+}: {
+  ui: InspectionSessionBinding["ui"];
+  data: OrcInspectorData;
+  actions: OrcInspectorActions;
+  route: OrcFileRoute;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  const { formats, t } = useI18n();
+  // Above the Route branches, because the stored-payload one returns early and
+  // a picture composed after it would be a hook called conditionally. The pages
+  // that state no picture simply drop it.
+  const picture = useQuickLookPicture({
+    subject: orcQuickLookSubject(route),
+    quickLook: data.quickLook,
+    actions,
+    expanded: ui.quickLookExpanded,
+    hoverKey: ui.quickLookHover,
+    onDrill: (identity) => {
+      const level = orcQuickLookRoute(identity);
+      if (level) onNavigate({ root: "file", file: orcRoute(level) });
+    },
+    identityLabel: (identity) => orcIdentityLabel(identity, t, formats),
+  });
+  if (route.page === "stream-stored-payload") {
+    return <OrcStoredPayloadView data={data} stripe={route.stripe} stream={route.stream} />;
+  }
+  return (
+    <StructureRoutePage scope={{ kind: "file" }} ui={ui} actions={actions}>
+      <OrcStructureView
+        data={data}
+        read={sessionStructureRead(ui)}
+        actions={actions}
+        route={route}
+        picture={picture}
+        scrollTop={tableScroll}
+        onScrollTopChange={rememberTableScroll}
+        onOpenSchema={() => onNavigate({
+          root: "file",
+          file: orcRoute({ page: "schema" }),
+        })}
+        onOpenStripes={() => onNavigate({
+          root: "file",
+          file: orcRoute({ page: "stripes" }),
+        })}
+        onOpenStoredPayload={route.page === "stream"
+          ? () => onNavigate({
+              root: "file",
+              file: orcRoute({
+                page: "stream-stored-payload",
+                stripe: route.stripe,
+                stream: route.stream,
+              }),
+            })
+          : undefined}
+        onOpenStripeStreams={route.page === "stripe"
+          ? () => onNavigate({
+              root: "file",
+              file: orcRoute({ page: "stripe-streams", stripe: route.stripe }),
+            })
+          : undefined}
+        onOpenStreamEntries={route.page === "stream"
+          ? (family) => onNavigate({
+              root: "file",
+              file: orcRoute({
+                page: "stream-entries",
+                stripe: route.stripe,
+                stream: route.stream,
+                family,
+              }),
+            })
+          : undefined}
+      />
+    </StructureRoutePage>
+  );
+}
+
+/** Avro's own chain: overview, header, schema, blocks, one block. See `OrcRouteView`. */
+function AvroRouteView({
+  ui,
+  data,
+  actions,
+  route,
+  tableScroll,
+  rememberTableScroll,
+  onNavigate,
+}: {
+  ui: InspectionSessionBinding["ui"];
+  data: AvroInspectorData;
+  actions: AvroInspectorActions;
+  route: AvroFileRoute;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  const { formats, t } = useI18n();
+  const picture = useQuickLookPicture({
+    subject: avroQuickLookSubject(route),
+    quickLook: data.quickLook,
+    actions,
+    expanded: ui.quickLookExpanded,
+    hoverKey: ui.quickLookHover,
+    onDrill: (identity) => {
+      const level = avroQuickLookRoute(identity);
+      if (level) onNavigate({ root: "file", file: avroRoute(level) });
+    },
+    identityLabel: (identity) => avroIdentityLabel(identity, t, formats),
+  });
+  if (route.page === "block-stored-payload") {
+    return <AvroStoredPayloadView data={data} block={route.block} />;
+  }
+  return (
+    <StructureRoutePage scope={{ kind: "file" }} ui={ui} actions={actions}>
+      <AvroStructureView
+        data={data}
+        read={sessionStructureRead(ui)}
+        actions={actions}
+        route={route}
+        picture={picture}
+        scrollTop={tableScroll}
+        onScrollTopChange={rememberTableScroll}
+        onOpenSchema={() => onNavigate({
+          root: "file",
+          file: avroRoute({ page: "schema" }),
+        })}
+        onOpenBlocks={() => onNavigate({
+          root: "file",
+          file: avroRoute({ page: "blocks" }),
+        })}
+        onOpenStoredPayload={route.page === "block"
+          ? () => onNavigate({
+              root: "file",
+              file: avroRoute({ page: "block-stored-payload", block: route.block }),
+            })
+          : undefined}
+        onSchemaPageChange={actions.loadAvroSchemaPage}
+        onBlockPageChange={actions.loadAvroBlockPage}
+      />
+    </StructureRoutePage>
+  );
+}
+
+/**
+ * CSV's two pages.
+ *
+ * Its picture opens nothing — `csv-standard-v1` declares no node beneath the
+ * file — so the host is given no drill and the card states the absence.
+ */
+function CsvRouteView({
+  ui,
+  data,
+  actions,
+  route,
+}: {
+  ui: InspectionSessionBinding["ui"];
+  data: CsvInspectorData;
+  actions: CsvInspectorActions;
+  route: CsvFileRoute;
+}) {
+  const picture = useQuickLookPicture({
+    subject: csvQuickLookSubject(route),
+    quickLook: data.quickLook,
+    actions,
+    expanded: ui.quickLookExpanded,
+    hoverKey: ui.quickLookHover,
+  });
+  return (
+    <StructureRoutePage scope={{ kind: "file" }} ui={ui} actions={actions}>
+      <CsvStructureView data={data} route={route} picture={picture} />
+    </StructureRoutePage>
+  );
+}
+
 function HudiRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: {
   session: InspectionSessionBinding;
   data: HudiInspectorData;
@@ -562,7 +693,18 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
   onNavigate(route: InspectionRoute): void;
 }) {
     const { formats, t } = useI18n();
-  if (route.page === "overview") return <HudiOverviewPage data={data} onNavigate={onNavigate} />;
+  // Above the Route branches, for the reason `IcebergRouteView` builds its
+  // picture there: the branches below return early, and a member file draws the
+  // Parquet picture `ParquetStructureView` composes rather than a second one.
+  const asked = hudiQuickLookSubject(route);
+  const picture = useQuickLookPicture({
+    subject: asked && asked.fileReference === undefined ? asked.subject : null,
+    quickLook: data.quickLook,
+    actions,
+    expanded: session.ui.quickLookExpanded,
+    hoverKey: session.ui.quickLookHover,
+  });
+  if (route.page === "overview") return <HudiOverviewPage data={data} picture={picture} onNavigate={onNavigate} />;
   if (route.page !== "active-base-file") return <HudiRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
   if (!route.within || !data.nested) {
     return (
@@ -577,7 +719,7 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
     );
   }
   const page = route.within;
-  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
+  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, quickLook: data.quickLook, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
   const subjectKey = addressedParquetSubjectKey({ root: "file", file: hudiRoute(route) });
   if (!subjectKey) return null;
   const member = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: hudiRoute({ ...route, within }) });
@@ -590,14 +732,25 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
     formats,
     t,
   });
-  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(member({ page: "schema" }))} onOpenRowGroups={() => onNavigate(member({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(member({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(member({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
+  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileRef} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(member(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(member({ page: "schema" }))} onOpenRowGroups={() => onNavigate(member({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(member({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(member({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
   const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
   const wrapped = scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content;
   return <HudiActiveBaseFilePage data={data} route={route} onNavigate={onNavigate} onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}>{wrapped}</HudiActiveBaseFilePage>;
 }
 function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: { session: InspectionSessionBinding; data: DeltaInspectorData; actions: DeltaInspectorActions; route: DeltaTableRoute; tableScroll: number; rememberTableScroll(value: number): void; onNavigate(route: InspectionRoute): void }) {
     const { formats, t } = useI18n();
-  if (route.page === "overview") return <DeltaOverviewPage data={data} onNavigate={onNavigate} />;
+  // Above the Route branches, for the reason `IcebergRouteView` builds its
+  // picture there: the branches below return early, and a member file draws the
+  // Parquet picture `ParquetStructureView` composes rather than a second one.
+  const asked = deltaQuickLookSubject(route);
+  const picture = useQuickLookPicture({
+    subject: asked && asked.fileReference === undefined ? asked.subject : null,
+    quickLook: data.quickLook,
+    actions,
+    expanded: session.ui.quickLookExpanded,
+    hoverKey: session.ui.quickLookHover,
+  });
+  if (route.page === "overview") return <DeltaOverviewPage data={data} picture={picture} onNavigate={onNavigate} />;
   if (route.page !== "active-file" && route.page !== "cdf-file") return <DeltaAccountRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
   if (!route.within || !data.nested) {
     return (
@@ -612,7 +765,7 @@ function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTa
     );
   }
   const page = route.within;
-  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
+  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, quickLook: data.quickLook, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
   const deltaFileRoute = { root: "file" as const, file: deltaRoute(route) };
   const subjectKey = addressedParquetSubjectKey(deltaFileRoute);
   if (!subjectKey) return <DeltaActiveFilePage data={data} route={route} onNavigate={onNavigate} />;
@@ -624,7 +777,7 @@ function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTa
     formats,
     t,
   });
-  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
+  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileReference} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(memberRoute(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
   const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
   return <DeltaActiveFilePage data={data} route={route} onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
 }
@@ -647,8 +800,23 @@ function IcebergRouteView({
   onNavigate(route: InspectionRoute): void;
 }) {
   const { formats, t } = useI18n();
+  // Above the Route branches, because several of them return early and a
+  // picture composed after one would be a hook called conditionally. Only the
+  // table's own subject is built here: a member file draws the Parquet picture
+  // `ParquetStructureView` composes below, and a second host for it would put
+  // two matrices on one page.
+  const asked = icebergQuickLookSubject(route);
+  const picture = useQuickLookPicture({
+    subject: asked && asked.fileReference === undefined ? asked.subject : null,
+    quickLook: data.quickLook,
+    actions,
+    expanded: session.ui.quickLookExpanded,
+    hoverKey: session.ui.quickLookHover,
+    // No drill and no identity label: the contract carries no Iceberg identity,
+    // so no head and no cell of this picture opens an address (ADR-0087).
+  });
   if (route.page === "overview") {
-    return <IcebergOverviewPage data={data} onNavigate={onNavigate} />;
+    return <IcebergOverviewPage data={data} picture={picture} onNavigate={onNavigate} />;
   }
   if (route.page !== "file-identity") {
     return (
@@ -714,6 +882,7 @@ function IcebergRouteView({
     const orcData: OrcInspectorData & { fileEvidence: OrcFileEvidence | null } = {
       targetKind: "orcFile",
       overview: null,
+      quickLook: data.quickLook,
       ...nested,
       query: data.query,
     };
@@ -781,6 +950,7 @@ function IcebergRouteView({
     const avroData: AvroInspectorData & { fileEvidence: AvroFileEvidence | null } = {
       targetKind: "avroFile",
       overview: null,
+      quickLook: data.quickLook,
       ...nested,
       query: data.query,
     };
@@ -826,6 +996,7 @@ function IcebergRouteView({
   const nested: ParquetInspectorData = {
     targetKind: "parquetFile",
     overview: null,
+    quickLook: data.quickLook,
     ...data.nested,
     preview: data.preview,
     pageDetail: data.pageDetail,
@@ -853,6 +1024,13 @@ function IcebergRouteView({
       actions={actions}
       ownerKey={session.tab.tabId}
       subjectKey={subjectKey}
+      fileReference={route.fileRef ?? undefined}
+      quickLookExpanded={session.ui.quickLookExpanded}
+      quickLookHover={session.ui.quickLookHover}
+      onOpenQuickLookIdentity={(identity) => {
+        const level = parquetQuickLookRoute(identity);
+        if (level) onNavigate(memberRoute({ within: level, physical: null }));
+      }}
       reads={parquetArenaReads(session.ui, actions, page)}
       scrollTop={tableScroll}
       onScrollTopChange={rememberTableScroll}
@@ -953,6 +1131,10 @@ function PaimonRouteView({
 }) {
   const { formats, t } = useI18n();
   const { route, ui } = session;
+  // Above the Route branches, because several of them return early and a
+  // picture composed inside one would be a hook called conditionally. The pages
+  // that state no picture simply drop it (ADR-0087).
+  const picture = usePaimonQuickLookPicture({ route, data, actions, ui, onNavigate });
   if (route.root !== "file") return null;
   const page = route.file.kind === "paimonTable" ? route.file.page : null;
   const overview = data.overview;
@@ -1096,6 +1278,7 @@ function PaimonRouteView({
       <PaimonOverviewPanel
         overview={overview}
         currentRevision={sessionProjection?.currentRevision}
+        picture={picture}
         rootPending={sessionProjection?.currentRevisionRootPending ?? false}
         rootError={sessionProjection?.currentRevisionRootError ?? null}
         onOpenRevisionDestination={openOverviewRevisionDestination}
@@ -1151,6 +1334,10 @@ function PaimonRouteView({
         data={data}
         actions={actions}
         drills={drills}
+        // The Layout Routes are the ones that address a node with members to
+        // cross. Every other account page here lists metadata about the
+        // Revision, which is not a partition of its stored weight.
+        picture={page.page === "layout" && page.partitionReference ? picture : undefined}
         // Whether the retained page answers this Route is a Route question, and
         // the page view already knows how to say "not yet" without leaving.
         routePageStale={Boolean(
@@ -1216,6 +1403,7 @@ function PaimonRouteView({
     ? {
         targetKind: "parquetFile",
         overview: null,
+        quickLook: data.quickLook,
         ...data.nested,
         pageDetail: data.pageDetail,
         preview: data.preview,
@@ -1226,6 +1414,7 @@ function PaimonRouteView({
     ? {
         targetKind: "orcFile",
         overview: null,
+        quickLook: data.quickLook,
         ...data.nestedOrc,
         query: data.query,
       }
@@ -1234,6 +1423,7 @@ function PaimonRouteView({
     ? {
         targetKind: "avroFile",
         overview: null,
+        quickLook: data.quickLook,
         ...data.nestedAvro,
         query: data.query,
       }
@@ -1467,6 +1657,7 @@ function dataFileRouteContent({
             data={nestedOrc ?? {
               targetKind: "orcFile",
               overview: null,
+              quickLook: {},
               schema: null,
               stripes: null,
               columns: {},
@@ -1534,6 +1725,7 @@ function dataFileRouteContent({
             data={nestedAvro ?? {
               targetKind: "avroFile",
               overview: null,
+              quickLook: {},
               header: null,
               schema: null,
               blocks: null,
@@ -1627,6 +1819,13 @@ function dataFileRouteContent({
       actions={actions}
       ownerKey={ownerKey}
       subjectKey={subjectKey ?? identity.dataFileIdentityReference}
+      fileReference={dataFilePage.fileReference ?? undefined}
+      quickLookExpanded={ui.quickLookExpanded}
+      quickLookHover={ui.quickLookHover}
+      onOpenQuickLookIdentity={(quickLookIdentity) => {
+        const level = parquetQuickLookRoute(quickLookIdentity);
+        if (level) onNavigate(routeToParquetLevel(route, level));
+      }}
       reads={parquetArenaReads(ui, actions, within)}
       scrollTop={tableScroll}
       onScrollTopChange={rememberTableScroll}

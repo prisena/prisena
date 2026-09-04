@@ -146,6 +146,10 @@
   --evidence-incomplete: #e87878;
   --coverage-fill: #63c9d7;
   --run-marker: #6ac897;
+  /* A generation writes data files, so it borrows the data-file level hue in
+   * both themes rather than spending accent or a status colour on a walk that
+   * is neither selected nor good news yet. */
+  --generation-marker: var(--level-data-file);
 
   --semantic-metadata: #9b8bd7;
   --semantic-metadata-fg: #c9bdf2;
@@ -217,7 +221,7 @@
 
   /* One rendered value per format, derived rather than picked.
    *
-   * ADR-0088 pairs each target with a seed taken from the project's own brand,
+   * ADR-0095 pairs each target with a seed taken from the project's own brand,
    * and those seeds are not usable as-is: half of them miss 4.5:1 against one
    * surface or the other, and the miss is worse on light. So each is carried
    * into OKLab, its lightness moved until it clears the floor against the
@@ -225,7 +229,7 @@
    * recognisably the brand's, and legible, which picking by eye did not
    * achieve for both themes at once.
    *
-   * The floor is 4.5:1 rather than 3:1 because ADR-0089 made the mark a frame
+   * The floor is 4.5:1 rather than 3:1 because ADR-0096 made the mark a frame
    * around two letters. A 1px stroke and a 10px glyph have far less area to be
    * seen by than the 16px block this used to be.
    *
@@ -242,6 +246,25 @@
   --icon-iceberg: #68c1ea;
   --icon-hudi: #5484c0;
   --icon-delta: #00add4;
+
+  /* The Quick Look heat ramp (ADR-0087): one load metric on one scale, low
+   * first. Five OKLCH stops converted to sRGB, chroma pulled in where the hue
+   * left the gamut, so the two themes read as the same ramp at their own
+   * lightness. It is deliberately not lightness-monotone — yellow is the
+   * brightest step — and red and green collapse under deuteranopia and
+   * protanopia, which is why the card ships its caveat, the size text on every
+   * cell and the table twin beside it rather than colour alone. The inks are
+   * for text drawn on a filled cell; `--quick-look-empty` is a cell whose load
+   * is zero, and borrows the raised surface so an absence reads as a gap in the
+   * matrix rather than as the ramp's first step. */
+  --quick-look-ramp-0: #2e9848;
+  --quick-look-ramp-1: #d9bd1c;
+  --quick-look-ramp-2: #f88b00;
+  --quick-look-ramp-3: #f53e36;
+  --quick-look-ramp-4: #d0183a;
+  --quick-look-ink-on-light: #1f1f1f;
+  --quick-look-ink-on-dark: #ffffff;
+  --quick-look-empty: var(--surface-raised);
 
   --accent: #62a7f6;
   --accent-strong: #285b89;
@@ -435,6 +458,16 @@
   --sql-syntax-punctuation: #000000;
   --selection-row: rgba(23, 105, 170, .2);
 
+  /* The same ramp on white, at the light theme's own lightness run. */
+  --quick-look-ramp-0: #5bbe62;
+  --quick-look-ramp-1: #dabd00;
+  --quick-look-ramp-2: #ec8800;
+  --quick-look-ramp-3: #e23726;
+  --quick-look-ramp-4: #9e1326;
+  --quick-look-ink-on-light: #1f1f1f;
+  --quick-look-ink-on-dark: #ffffff;
+  --quick-look-empty: var(--surface-raised);
+
   --accent: #1769aa;
   --accent-strong: #0f5d99;
   --accent-hover: #0d548b;
@@ -488,7 +521,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
  * Five surfaces painted it with a hierarchy tone instead — --level-file in the
  * breadcrumb, the emblem, the KPI strip, the account card and the outline — so
  * a Parquet file's mark said "this is a file" in the same blue every file gets,
- * while the mnemonic inside it said Parquet. ADR-0088 gives identity its own
+ * while the mnemonic inside it said Parquet. ADR-0095 gives identity its own
  * hue precisely so that it does not have to borrow one.
  *
  * One rule per format rather than per surface, which works because all five set

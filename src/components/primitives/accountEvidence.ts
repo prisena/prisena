@@ -165,6 +165,18 @@ export function coverageHasEvidence(coverage: AccountCoverage): boolean {
  */
 export type AccountBodyKind =
   | "facts"
+  /**
+   * A reading drawn as a matrix rather than listed: two axes the subject's own
+   * structure declares, and their crossed cells coloured by one load (ADR-0087).
+   *
+   * It ties with `facts` because it reaches the same distance into the
+   * evidence — both state conclusions about a whole rather than enumerating its
+   * members — and a page places it first, because the picture is what the rest
+   * of the page is a reading of. A page admits exactly one. An account that
+   * settled `notApplicable` has no picture to lead with, so its card declares
+   * `none` and sorts last with the other reasons.
+   */
+  | "picture"
   | "fields"
   | "collection"
   | "bytes"
@@ -185,6 +197,10 @@ export type AccountBodyKind =
  */
 const ACCOUNT_BODY_DEPTH: Record<AccountBodyKind, number> = {
   facts: 1,
+  // Ties with `facts`, so the sort's stability decides between them and the
+  // page's own order stands. A page that wants the picture first authors it
+  // first; nothing here can make a picture outrank a conclusion or the reverse.
+  picture: 1,
   fields: 2,
   collection: 3,
   bytes: 4,
@@ -194,6 +210,41 @@ const ACCOUNT_BODY_DEPTH: Record<AccountBodyKind, number> = {
 
 export function accountBodyDepth(kind: AccountBodyKind): number {
   return ACCOUNT_BODY_DEPTH[kind];
+}
+
+/**
+ * How a component that renders one whole account tells the page grid what its
+ * body is.
+ *
+ * The grid places a child by reading `bodyKind` off the element the page
+ * authored, which works for every page that writes `<AccountCard>` itself. One
+ * account is not written that way: the Quick Look picture is a standard
+ * component with its own state and its own card inside it (ADR-0087), so from
+ * the outside its element carries picture props and no body kind at all — and
+ * a body the grid cannot read is a body it sorts as absent, which puts the one
+ * account the page is supposed to open with at the bottom of it.
+ *
+ * A static declaration on the component is the smallest honest fix: what
+ * `QuickLookCard` renders is a property of the component, not of any one call,
+ * so it says so once instead of every page repeating it in a prop that the
+ * component itself would ignore.
+ */
+export interface AccountBodyComponent {
+  /**
+   * The body this component's account has — a constant when the component
+   * always draws the same kind, or a function of the element's props when the
+   * account itself can settle to no body at all (a Quick Look whose subject
+   * declares nothing to cross answers `notApplicable`, and a reason with no
+   * picture is a footnote that sorts as `none`, not a picture that leads).
+   */
+  accountBody?: AccountBodyKind | ((props: unknown) => AccountBodyKind);
+}
+
+export function declaredAccountBody(type: unknown, props?: unknown): AccountBodyKind | null {
+  if (typeof type !== "function" && typeof type !== "object") return null;
+  const declared = (type as AccountBodyComponent | null)?.accountBody;
+  if (declared === undefined) return null;
+  return typeof declared === "function" ? declared(props) : declared;
 }
 
 /**

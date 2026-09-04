@@ -6,6 +6,7 @@ import type {
   AvroHeaderEvidence,
   AvroSchemaNode,
   ColumnChunkPage,
+  GenerationSnapshot,
   InspectionRoute,
   IcebergPage,
   IcebergPageRequest,
@@ -42,6 +43,8 @@ import type {
   ParquetPreviewScope,
   ParquetPagePage,
   QueryResult,
+  QuickLookAccount,
+  QuickLookRequest,
   RowGroup,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
@@ -154,6 +157,13 @@ export type InspectorWorkspaceAction =
   | { type: "pane/activate"; paneId: PaneId }
   | { type: "tab/activate"; paneId: PaneId; tabId: string }
   | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute }
+  /**
+   * Show a generation in a Pane (ADR-0092). A Tab already showing the same job
+   * is activated instead of duplicated, so one job is one Tab.
+   */
+  | { type: "generation/tab-opened"; snapshot: GenerationSnapshot; paneId: PaneId }
+  /** A newer reading of a running job; ignored by a Tab whose job has ended. */
+  | { type: "generation/tab-synced"; snapshot: GenerationSnapshot }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
   | { type: "orc/schema-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcSchemaNode> }
   | { type: "orc/stripes-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcStripe> }
@@ -339,6 +349,41 @@ export type InspectorWorkspaceAction =
       requestId: string;
       error: string;
     }
+  /**
+   * One Quick Look Account, keyed by `quickLookKey(request, fileReference)`
+   * (ADR-0087). The key travels on the action rather than being rebuilt in the
+   * reducer so the map is written under exactly the key the page looks it up
+   * by; a reducer that minted its own would be a second grammar for the same
+   * address.
+   */
+  | {
+      type: "quick-look/started";
+      sessionId: string;
+      targetRevision: string;
+      key: string;
+      requestId: string;
+      request: QuickLookRequest;
+    }
+  | {
+      type: "quick-look/loaded";
+      sessionId: string;
+      targetRevision: string;
+      key: string;
+      requestId: string;
+      account: QuickLookAccount;
+    }
+  | {
+      type: "quick-look/failed";
+      sessionId: string;
+      targetRevision: string;
+      key: string;
+      requestId: string;
+      error: string;
+    }
+  /** Tab state: the reader asked one subject's picture for the rows it capped. */
+  | { type: "quick-look/expand"; tabId: string; key: string }
+  /** Tab state: the one node the picture, the Outline and the page all ring. */
+  | { type: "quick-look/hover"; tabId: string; key: string | null }
   | {
       type: "paimon-current/root-started";
       sessionId: string;

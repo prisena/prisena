@@ -41,7 +41,11 @@ export function SharedTabOutline({
     if (controlledExpanded === undefined) setLocalExpanded(next);
     onExpandedChange?.(next);
   };
-  const session = paneMap.get(activePaneId)?.activeSession ?? null;
+  const activePane = paneMap.get(activePaneId);
+  const session = activePane?.activeSession ?? null;
+  // A generation Tab is active but has no tree: the header still names it,
+  // and the body says why nothing is under it rather than "no active tab".
+  const generation = activePane?.activeGeneration ?? null;
   const planSelection = usePlanInspectorProjection(session?.tab.tabId ?? null);
   const planInspector = session
     && session.tab.kind === "run"
@@ -79,10 +83,12 @@ export function SharedTabOutline({
             </span>
             <strong>{t("workspace.outlineHeading")}</strong>
           </button>
-          <small title={session ? workbenchTabTitle(session.tab, t) : undefined}>
+          <small title={session ? workbenchTabTitle(session.tab, t) : generation ? workbenchTabTitle(generation, t) : undefined}>
             {session
               ? workbenchTabTitle(session.tab, t)
-              : t("workspace.outlineNoActiveTab")}
+              : generation
+                ? workbenchTabTitle(generation, t)
+                : t("workspace.outlineNoActiveTab")}
           </small>
         </header>
       )}
@@ -110,7 +116,9 @@ export function SharedTabOutline({
         )}
       </div>
       {!showHeader && !session && (
-        <p className="shared-tab-outline__empty">{t("workspace.outlineNoActiveTab")}</p>
+        <p className="shared-tab-outline__empty">
+          {t(generation ? "workspace.outlineNoOutline" : "workspace.outlineNoActiveTab")}
+        </p>
       )}
     </section>
   );

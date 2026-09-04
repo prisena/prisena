@@ -54,7 +54,7 @@ rmSync(ROOT, { recursive: true, force: true });
 
 json("registry.json", {
   schemaVersion: 1,
-  decision: "ADR-0087",
+  decision: "ADR-0094",
   surfaces: SURFACES,
   contrastFloor: 4.5,
   namespaces: {
@@ -62,21 +62,21 @@ json("registry.json", {
       admitted: true,
       renderProfiles: ["compact-12", "standard"],
       colorOwner: "per-mark",
-      decisions: ["ADR-0088", "ADR-0089", "ADR-0090"],
+      decisions: ["ADR-0095", "ADR-0096", "ADR-0097"],
       note: "Identity spends its own hue and two letters. The frame is dropped at compact-12; that is a separate authored rendition, not this one scaled.",
     },
     structure: {
       admitted: true,
       renderProfiles: ["standard"],
       colorOwner: "none",
-      decisions: ["ADR-0088", "ADR-0090", "ADR-0092"],
-      note: "One drawing serving 16px and above. ADR-0090 measured one pair of 1225 merging only at 12px and declined to buy a compact profile for it.",
+      decisions: ["ADR-0095", "ADR-0097", "ADR-0099"],
+      note: "One drawing serving 16px and above. ADR-0097 measured one pair of 1225 merging only at 12px and declined to buy a compact profile for it.",
     },
     storage: {
       admitted: false,
       renderProfiles: ["compact-12", "compact-16", "presentation-24", "presentation-32"],
       colorOwner: "per-namespace",
-      decisions: ["ADR-0090"],
+      decisions: ["ADR-0097"],
       note: "Declared, not populated. The cores branch on size and are drawn procedurally in the prototype; they have no authored SVG yet, and the compiler checks coverage only for an admitted namespace.",
     },
   },
@@ -115,7 +115,7 @@ for (const t of shipping) {
       note: "Hue and chroma are left alone so the value stays recognisably the brand's; only lightness moves, and only until it clears the floor against the surface.",
     },
   });
-  json(`${dir}/provenance.json`, { seedNote: t.sourceNote, decisions: ["ADR-0088", "ADR-0089"] });
+  json(`${dir}/provenance.json`, { seedNote: t.sourceNote, decisions: ["ADR-0095", "ADR-0096"] });
   write(
     `${dir}/renditions/standard.svg`,
     normalise(renderToStaticMarkup(createElement(DecidedTargetMark, { mnemonic: t.mnemonic, fill: "currentColor", size: 16 }))),
@@ -160,10 +160,10 @@ for (const [glyphId, nodes] of byGlyph) {
   json(`${dir}/provenance.json`, {
     formats: users,
     roles,
-    decisions: roles.length > 1 || users.length > 1 ? ["ADR-0088", "ADR-0092"] : ["ADR-0088"],
+    decisions: roles.length > 1 || users.length > 1 ? ["ADR-0095", "ADR-0099"] : ["ADR-0095"],
     note:
       users.length > 1
-        ? "Shared across formats under ADR-0092: the concept is the same, and the format is carried by the Target Icon."
+        ? "Shared across formats under ADR-0099: the concept is the same, and the format is carried by the Target Icon."
         : "Drawn for one format's node kind.",
   });
   if (!provider) {
@@ -175,7 +175,7 @@ for (const [glyphId, nodes] of byGlyph) {
   for (const n of nodes) structureBindings.push({ format: n.format, nativeKind: n.nativeKind, role: n.role, mark: markId });
 }
 json("bindings/structure.json", {
-  note: "Native Kind to mark, per format. Several kinds may resolve to one mark across formats; ADR-0092 forbids two kinds of the SAME format sharing one.",
+  note: "Native Kind to mark, per format. Several kinds may resolve to one mark across formats; ADR-0099 forbids two kinds of the SAME format sharing one.",
   roles: Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, { semanticId: v.semanticId, label: v.label }])),
   bindings: structureBindings.sort((a, b) => a.format.localeCompare(b.format) || a.nativeKind.localeCompare(b.nativeKind)),
 });

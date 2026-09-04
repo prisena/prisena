@@ -11,6 +11,7 @@ export type WorkbenchIconName =
   | "chevronLeft"
   | "columns"
   | "connections"
+  | "generator"
   | "duplicate"
   | "error"
   | "evidence"
@@ -85,6 +86,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   columns: "split-horizontal",
   filter: "filter",
   connections: "plug",
+  generator: "beaker",
   duplicate: "copy",
   bottomPanel: "layout-panel",
   columnChunk: "symbol-field",
@@ -138,7 +140,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
 /**
  * Which compiled mark each semantic icon name draws.
  *
- * ADR-0087 keeps ADR-0032's `WorkbenchIcon` seam in force and withholds
+ * ADR-0094 keeps ADR-0032's `WorkbenchIcon` seam in force and withholds
  * authorization for a repository-wide caller migration, so all 111 call sites
  * are untouched and still ask for a name. What changed is where the geometry
  * behind that name comes from: the registry, rather than a copy of it.
@@ -150,7 +152,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
  * the thing that prevents it.
  *
  * A name absent from this map keeps its own drawing. That is not the implicit
- * fallback ADR-0087 forbids: those names are Shell chrome — arrows, panels,
+ * fallback ADR-0094 forbids: those names are Shell chrome — arrows, panels,
  * folders — and the registry makes no claim about them.
  */
 const SEMANTIC_MARK_ID: Partial<Record<WorkbenchIconName, string>> = {
@@ -165,7 +167,7 @@ const SEMANTIC_MARK_ID: Partial<Record<WorkbenchIconName, string>> = {
 
   // Structure. Three of these had no drawing of their own before: both Data
   // Page revisions shared one icon, and ORC's nine Stream kinds were drawn by
-  // four Parquet Page icons — a cross-format borrow ADR-0092 rules out and a
+  // four Parquet Page icons — a cross-format borrow ADR-0099 rules out and a
   // within-format collapse it also rules out.
   rowGroup: "structure.row-group",
   columnChunk: "structure.column-chunk",

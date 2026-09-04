@@ -36,6 +36,7 @@ function icebergActions(): IcebergInspectorActions {
 
 function icebergData(): IcebergInspectorData {
   return {
+    quickLook: {},
     targetKind: "icebergTable",
     overview,
     revisionRoot: null,

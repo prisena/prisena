@@ -8,6 +8,7 @@
 mod contained_store;
 mod log_summary;
 mod model;
+pub mod quick_look;
 #[cfg(test)]
 mod tests;
 

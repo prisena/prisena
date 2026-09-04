@@ -1,7 +1,7 @@
 {
   "decisions": [
-    "ADR-0090",
-    "ADR-0093"
+    "ADR-0097",
+    "ADR-0100"
   ],
-  "note": "Drawn by the core of `dictionary`, the identity the reduction in ADR-0093 was measured on. 2 source identities share this drawing and none is merged."
+  "note": "Drawn by the core of `dictionary`, the identity the reduction in ADR-0100 was measured on. 2 source identities share this drawing and none is merged."
 }

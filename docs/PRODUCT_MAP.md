@@ -1,5 +1,28 @@
 # Product Map
 
+## Offline test-data Generator Activity
+
+ADR-0091 adds the working-tree Generator Activity in Primary Sidebar: TPC-H,
+SF 0.001/0.01/0.1/1 (default 0.01), eight output formats, current/selected local
+directory, and new-child output publication. ADR-0089's 2026-09-04 refinement
+keeps table multi-selection and selects one output format per generation.
+Its configuration appears immediately below the format selector, and switching
+formats preserves each format's draft settings. The format-specific controls
+cover Row Groups/Pages, blocks/stripes, codecs, supported index/statistics
+settings and file sizing. ADR-0092 (proposed 2026-09-04, implemented in the
+working tree) presents the sidebar as a four-step flow and shows each
+accepted generation as its own Session-less Workbench Tab: an Account Grid
+page with a step rail, progress, the frozen configuration and the published
+outputs. A complete batch of selected tables can be opened one target at a
+time from that Tab using the existing File Tab and Session model. Runtime
+components are bundled for first use offline. Remote output, updates to opened
+tables, benchmark execution and durable job history remain deferred; a
+generation Tab's snapshot is Tab state that dies with the Tab.
+
+[Offline test-data generator](DATA_GENERATOR.md) owns its current verification
+status and limits; the historical inspection acceptance records below remain
+scoped to their dated work. ADR-0088 records the required Hudi provider URI fix.
+
 - **Status:** Current and accepted for the implemented File/Run Tab Session
   Workspace in prototype `0.1.0`; ADR-0045's frontend/Rust, production-build,
   and focused 1280×720 Browser Mock gates pass, while the full required-size matrix
@@ -860,7 +883,7 @@ its execution. Neither Tabs nor Run snapshots persist across process restart.
 - System/light/dark themes with one fixed semantic accent palette, persisted in
   the Application Settings Document and applied in every Window on commit;
   user-selectable accent colors are parked pending a separate appearance redesign.
-- An application settings surface (ADR-0091) covering appearance, a bounded
+- An application settings surface (ADR-0098) covering appearance, a bounded
   DataFusion set applied at the next run, and the Open budget limits applied at
   the next open.
 - Typed English catalog and locale-aware formatting seam.
@@ -1002,7 +1025,7 @@ the test runner rather than this product contract:
 - one non-queued foreground Open Attempt with progress/cancellation/drain,
   atomic Session plus Retained Account publication, and versioned policy-based
   per-Session/process admission. Policy replacement applies to future Opens and
-  is the native seam the accepted-next settings design binds (ADR-0091,
+  is the native seam the accepted-next settings design binds (ADR-0098,
   [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md)).
 
 Paimon catalogs, writes, branch and tag
@@ -1059,10 +1082,40 @@ the exact pinned Silo matrix, and the local debug-bundle native functional matri
 Signed credential, signing/notarization, delivered-artifact, and shipping-
 exclusion gates remain open.
 
+### Implemented Quick Look picture
+
+Every Overview and layer page of every format leads with one Quick Look
+Account (ADR-0087, accepted 2026-09-04): a bounded, zero-I/O projection of
+the subject's own structure as two native axes and their crossed cells,
+drawn by one standard card. The shared contract and assembly live in
+`prisena-model`; each format crate projects it from what Open already
+retained — Parquet Row Groups × leaf Columns and Column Chunks × page
+positions, ORC stripes × columns and columns × stream kinds, Avro block
+ranges × size bands, Paimon partitions × buckets and buckets × LSM levels,
+Iceberg and Delta partition tuples × file classes or size bands, Hudi
+partition paths × file roles, and CSV as a stated `notApplicable` — through
+one Tauri command, `get_quick_look_account`, that also serves a table's
+Parquet members by reference. A picture has two states of detail, `folded`
+(rows past 24 and columns past 48 fold into ranges, nothing capped beneath)
+and `all` (nothing elided, bounded at 2,048 rows × 256 columns × 32,768
+cells, else `notRetained`), chosen per Tab. Colour reads each cell against
+its even share per member crossing in doublings (Range 2× / 4× / 8×);
+margins are null-preserving sums of their cells, row totals beside the rows
+and column totals as a list beneath the grid; the lineage ribbon sits above.
+Heads and cells drill through the app's own routes and ring the Outline.
+Frontend and Rust gates pass, the Browser Mock walks every format, and the
+native smoke step 14 in `AGENTS.md` passed on the demo Parquet file and the
+`partitioned_buckets` Paimon table.
+
 ### Candidate next slice: local safety and evidence depth
 
 These items are candidates, not accepted commitments:
 
+- **Quick Look follow-ups** (recorded in `docs/QUICK_LOOK_LANDING_PLAN.md`
+  §9): pictures for the nested ORC and Avro members of a table Session (the
+  member-reference path resolves Parquet children only), an ORC `dictionary`
+  cell flag, per-partition subjects and drill for Iceberg, Delta and Hudi, and
+  a colour-blind-safe palette beside the heat ramp;
 - query cancellation, timeout, and execution resource budgets; Open capture has
   separate versioned admission and cooperative cancellation already;
 - native bridge integration and corrupt/large-file tests beyond the tracked,
@@ -1197,7 +1250,7 @@ The following decisions should be made only when their milestone begins:
 | Complete-Page binary viewer | Session + optional walk-minted File Reference + structural Page identity + opaque bounded cursor | The accepted viewer intentionally transforms only the retained 64-byte prefix. Full bytes need explicit response/aggregate budgets, cursor lifetime, stored/decoded modes, security review, and native acceptance; the WebView must never submit a file offset or byte range |
 | Query control | Cooperative cancel plus timeout before arbitrary large-file use | Requires a DataFusion execution and state-lifetime design |
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
-| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Decided as accepted-next design: ADR-0091 and [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md) place four cross-format limits behind a guarded reveal of the settings page; the runtime is unchanged until implementation |
+| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Decided as accepted-next design: ADR-0098 and [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md) place four cross-format limits behind a guarded reveal of the settings page; the runtime is unchanged until implementation |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
 | Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
 | Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |
@@ -1207,7 +1260,7 @@ The following decisions should be made only when their milestone begins:
 ADR-0019 has already decided the adjacent persistence question for this
 milestone: layout, Tabs, and recent sources remain process-local until a
 versioned native restoration and authorization contract is accepted, while
-ADR-0091's theme persistence is implemented through the Application Settings
+ADR-0098's theme persistence is implemented through the Application Settings
 Document alongside the query-engine and Open-budget settings. ADR-0020
 likewise records English-only UI copy as the current explicit language scope.
 ADR-0021 records that an Apache Paimon table directory is one Inspection Target,

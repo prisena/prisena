@@ -17,7 +17,7 @@ use zip::ZipArchive;
 use super::*;
 
 #[derive(Clone, Copy)]
-enum Fixture {
+pub(crate) enum Fixture {
     Cow,
     AvroUpdate,
     AvroDelete,
@@ -29,7 +29,7 @@ enum Fixture {
 }
 
 impl Fixture {
-    fn root(self) -> &'static str {
+    pub(crate) fn root(self) -> &'static str {
         match self {
             Self::Cow => "v6_nonpartitioned",
             Self::AvroUpdate => "v6_trips_8i1u",
@@ -42,7 +42,7 @@ impl Fixture {
         }
     }
 
-    fn bytes(self) -> &'static [u8] {
+    pub(crate) fn bytes(self) -> &'static [u8] {
         match self {
             Self::Cow => include_bytes!("../../../test-data/hudi/v6_nonpartitioned.zip.fixture"),
             Self::AvroUpdate => {
@@ -70,7 +70,7 @@ impl Fixture {
     }
 }
 
-async fn seeded(fixture: Fixture) -> Arc<InMemory> {
+pub(crate) async fn seeded(fixture: Fixture) -> Arc<InMemory> {
     let store = Arc::new(InMemory::new());
     let mut archive = ZipArchive::new(Cursor::new(fixture.bytes())).unwrap();
     let prefix = format!("{}/", fixture.root());
@@ -93,7 +93,7 @@ async fn seeded(fixture: Fixture) -> Arc<InMemory> {
     store
 }
 
-async fn opened(fixture: Fixture) -> (Arc<InMemory>, Arc<HudiArena>) {
+pub(crate) async fn opened(fixture: Fixture) -> (Arc<InMemory>, Arc<HudiArena>) {
     let store = seeded(fixture).await;
     let source: Arc<dyn ObjectStore> = store.clone();
     let workbench =
@@ -158,6 +158,57 @@ async fn cow_open_arena_pages_refs_audit_and_query_are_exact() {
             (1, "Alice".to_string(), false),
             (4, "Diana".to_string(), true)
         ]
+    );
+}
+
+#[tokio::test]
+async fn cow_query_decodes_url_paths_once_without_weakening_containment() {
+    let original = seeded(Fixture::Cow).await;
+    let source_objects = original.list(None).try_collect::<Vec<_>>().await.unwrap();
+    // A literal percent-encoded slash is part of the directory name. It must
+    // remain distinct from an actual separator after exactly one URL decode.
+    let root = "inspection data 数据/literal%2Fname";
+    let relocated = Arc::new(InMemory::new());
+    for object in source_objects {
+        let relative = object.location.as_ref().strip_prefix("table/").unwrap();
+        let target = Path::parse(format!("{root}/{relative}")).unwrap();
+        let bytes = original
+            .get(&object.location)
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        relocated.put(&target, bytes.into()).await.unwrap();
+    }
+    let mut base_uri = Url::parse("memory:///").unwrap();
+    base_uri
+        .path_segments_mut()
+        .unwrap()
+        .pop_if_empty()
+        .extend(root.split('/'));
+    let source: Arc<dyn ObjectStore> = relocated;
+    let workbench =
+        HudiWorkbench::new(base_uri.as_str(), source, HudiOpenPolicy::default()).unwrap();
+    let selected = workbench.select_current().await.unwrap();
+    let arena = workbench.open_selected(selected.as_str()).await.unwrap();
+    let batches = query(
+        &arena,
+        r#"SELECT id, name, "isActive" FROM data WHERE id IN (1, 4) ORDER BY id"#,
+    )
+    .await;
+    assert_eq!(
+        rows_i32_string_bool(&batches),
+        [
+            (1, "Alice".to_string(), false),
+            (4, "Diana".to_string(), true)
+        ]
+    );
+    assert!(
+        arena
+            .allowed_provider_paths
+            .iter()
+            .all(|path| path.starts_with(root))
     );
 }
 

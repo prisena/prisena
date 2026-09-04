@@ -13,6 +13,7 @@ prisena-capture = { path = "../prisena-capture" }
 prisena-avro = { path = "../prisena-avro" }
 prisena-csv = { path = "../prisena-csv" }
 prisena-delta = { path = "../prisena-delta" }
+prisena-generator = { path = "../prisena-generator" }
 prisena-iceberg = { path = "../prisena-iceberg" }
 prisena-hudi = { path = "../prisena-hudi" }
 prisena-model = { path = "../prisena-model" }

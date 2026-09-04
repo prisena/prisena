@@ -3,8 +3,20 @@ import { inspectorApi } from "../src/api";
 import {
   mockAvroBlockDetail,
   mockAvroOverview,
+  mockCsvOverview,
   mockOrcStreamDetail,
 } from "../src/api/formatBrowserFixtures";
+import {
+  deltaSections,
+  mockDeltaFileReference,
+  mockDeltaOverview,
+} from "../src/api/deltaBrowserFixtures";
+import { mockHudiFileRef, mockHudiOverview } from "../src/api/hudiBrowserFixtures";
+import {
+  mockIcebergManifestRef,
+  mockIcebergOverview,
+  mockIcebergParquetFileRef,
+} from "../src/api/icebergBrowserFixtures";
 import { browserPaimonAccountPage } from "../src/api/paimonBrowserFixtures";
 import {
   makeMockColumnChunks,
@@ -15,10 +27,19 @@ import {
   mockPaimonOverview,
   mockRowGroups,
 } from "../src/mockData";
-import type { InspectionRoute, ParquetFileRoute } from "../src/types";
+import type {
+  HudiTableRoute,
+  InspectionRoute,
+  ParquetFileRoute,
+  QuickLookRequest,
+} from "../src/types";
 import {
   addressedFileReference,
   avroRoute,
+  csvRoute,
+  deltaRoute,
+  hudiRoute,
+  icebergRoute,
   orcRoute,
   paimonRoute,
   parquetRoute,
@@ -35,6 +56,7 @@ import type {
   InspectionSessionSeed,
   InspectorWorkspaceState,
 } from "../src/workbench/workspaceState";
+import { getSessionTabState } from "../src/workbench/workspaceSelectors";
 import { paimonOutlineDataFileRoute } from "../src/workbench/paimonOutlineStructureState";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 
@@ -79,10 +101,10 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(calls).toEqual([["session-io", 0, 1, page.ordinal, undefined]]);
-      expect(harness.state.tabs["session-io"]?.route).toEqual(pageRoute);
+      expect(getSessionTabState(harness.state, "session-io")?.route).toEqual(pageRoute);
 
       // Re-invoking the retained exact Page re-activates presentation without I/O.
-      const retainedRequestId = harness.state.tabs["session-io"]?.pageDetail?.requestId;
+      const retainedRequestId = getSessionTabState(harness.state, "session-io")?.pageDetail?.requestId;
       await harness.io.loadParquetPageDetail(
         "session-io",
         "session-io",
@@ -91,11 +113,11 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(calls).toHaveLength(1);
-      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail).toMatchObject({
         loading: false,
         data: { page: page.ordinal },
       });
-      expect(harness.state.tabs["session-io"]?.pageDetail?.requestId)
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail?.requestId)
         .not.toBe(retainedRequestId);
 
       const storedPayloadRoute = standaloneRoute(
@@ -145,7 +167,7 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(attempt).toBe(1);
-      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail).toMatchObject({
         loading: false,
         data: null,
         error: "fixture decode failed",
@@ -162,7 +184,7 @@ describe("Inspection Session Page Detail I/O admission", () => {
         page.ordinal,
       );
       expect(attempt).toBe(2);
-      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+      expect(getSessionTabState(harness.state, "session-io")?.pageDetail).toMatchObject({
         loading: false,
         data: { page: page.ordinal },
         error: null,
@@ -226,8 +248,8 @@ describe("Inspection Session Page Detail I/O admission", () => {
       resolveFirst?.(makeMockParquetPageDetail(0, 1, page.ordinal));
       await pending;
 
-      expect(harness.state.tabs["session-paimon-io"]?.pageDetail).toBeNull();
-      expect(addressedFileReference(harness.state.tabs["session-paimon-io"]!.route))
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.pageDetail).toBeNull();
+      expect(addressedFileReference(getSessionTabState(harness.state, "session-paimon-io")!.route))
         .toBe(secondReference);
     } finally {
       detailSpy.mockRestore();
@@ -487,7 +509,7 @@ describe("Paimon data-file route hydration", () => {
         structureWindowRows(),
         identity.fileReference,
       ]]);
-      expect(harness.state.tabs["session-paimon-io"]?.route).toEqual(snapshotRoute);
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.route).toEqual(snapshotRoute);
       expect(harness.state.sessions["session-paimon-io"]
         ?.paimonOutlineStructure.files[identity.dataFileIdentityReference]
         ?.structure).toMatchObject({
@@ -674,6 +696,263 @@ describe("Inspection Session Avro structure and Block Detail", () => {
   });
 });
 
+/**
+ * The picture the Route asks for, before the page ever mounts (ADR-0087).
+ *
+ * The Route asks first and the page only asks for what no Route pass saw, so
+ * what this proves is the first half of that rule for the three formats Phase 4
+ * wired: exactly one request per Route, for exactly the subject the addressed
+ * page draws, and none at all for a leaf.
+ */
+describe("the Quick Look account each Route asks its Session for", () => {
+  function askedFor(): {
+    requests: QuickLookRequest[];
+    /** The File Reference each ask carried, which is half of the account's key. */
+    references: (string | undefined)[];
+    restore(): void;
+  } {
+    const requests: QuickLookRequest[] = [];
+    const references: (string | undefined)[] = [];
+    const spy = spyOn(inspectorApi, "getQuickLookAccount")
+      .mockImplementation(async (_sessionId, request, fileReference) => {
+        requests.push(request);
+        references.push(fileReference);
+        throw new Error("the projection is not the subject of this test");
+      });
+    return { requests, references, restore: () => spy.mockRestore() };
+  }
+
+  test("asks for the ORC node the addressed page draws, and none for a Stream", async () => {
+    const asks = askedFor();
+    try {
+      for (
+        const [page, subject] of [
+          [{ page: "overview" }, { kind: "target" }],
+          [{ page: "stripes" }, { kind: "target" }],
+          [{ page: "stripe", stripe: 0 }, { kind: "orcStripe", stripe: 0 }],
+          [
+            { page: "column", stripe: 0, column: 2 },
+            { kind: "orcColumn", stripe: 0, column: 2 },
+          ],
+        ] as const
+      ) {
+        asks.requests.length = 0;
+        const route = { root: "file" as const, file: orcRoute(page) };
+        await createHarness(orcSeed(route)).io.ensureRouteData("session-orc-io", route);
+        expect(asks.requests, `${page.page} asked for the wrong subject`)
+          .toEqual([{ subject, detail: "folded" }]);
+      }
+
+      asks.requests.length = 0;
+      const leaf = {
+        root: "file" as const,
+        file: orcRoute({ page: "stream", stripe: 0, stream: 3 }),
+      };
+      await createHarness(orcSeed(leaf)).io.ensureRouteData("session-orc-io", leaf);
+      expect(asks.requests).toEqual([]);
+    } finally {
+      asks.restore();
+    }
+  });
+
+  test("asks for the Avro target on every page that reads the whole file", async () => {
+    const asks = askedFor();
+    try {
+      for (const page of ["overview", "header", "schema", "blocks"] as const) {
+        asks.requests.length = 0;
+        const route = { root: "file" as const, file: avroRoute({ page }) };
+        await createHarness(avroSeed(route)).io.ensureRouteData("session-avro-io", route);
+        expect(asks.requests, `${page} asked for the wrong subject`)
+          .toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+      }
+
+      asks.requests.length = 0;
+      const leaf = { root: "file" as const, file: avroRoute({ page: "block", block: 0 }) };
+      await createHarness(avroSeed(leaf)).io.ensureRouteData("session-avro-io", leaf);
+      expect(asks.requests).toEqual([]);
+    } finally {
+      asks.restore();
+    }
+  });
+
+  test("asks on the Route a CSV Session opened, which fills no other window", async () => {
+    // A CSV Session loads no structure and so never reaches `ensureRouteData`.
+    // Without an ask here the opening Route would be the one Route no pass saw,
+    // and the page would have to discover the absence on mount.
+    const asks = askedFor();
+    try {
+      const route = { root: "file" as const, file: csvRoute({ page: "overview" }) };
+      const harness = createHarness(csvSeed(route));
+      await harness.io.initializeSession("session-csv-io", route);
+      expect(asks.requests).toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+
+      asks.requests.length = 0;
+      const contract = { root: "file" as const, file: csvRoute({ page: "contract" }) };
+      await createHarness(csvSeed(contract)).io.ensureRouteData("session-csv-io", contract);
+      expect(asks.requests).toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+    } finally {
+      asks.restore();
+    }
+  });
+
+  test("asks for the Iceberg target, and for a member's own Parquet level", async () => {
+    const asks = askedFor();
+    try {
+      for (const page of ["overview", "manifest-occurrences", "file-identities"] as const) {
+        asks.requests.length = 0;
+        const route = { root: "file" as const, file: icebergRoute({ page }) };
+        await createHarness(icebergSeed(route)).io
+          .ensureRouteData("session-iceberg-io", route);
+        expect(asks.requests, `${page} asked for the wrong subject`)
+          .toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+      }
+
+      // One manifest is a node of the Snapshot's lineage, not a partition of
+      // its weight, so no picture is asked for.
+      asks.requests.length = 0;
+      const manifest = {
+        root: "file" as const,
+        file: icebergRoute({ page: "manifest", manifestRef: mockIcebergManifestRef }),
+      };
+      await createHarness(icebergSeed(manifest)).io
+        .ensureRouteData("session-iceberg-io", manifest);
+      expect(asks.requests).toEqual([]);
+
+      // A Parquet member: the Parquet adapter names the subject and the Iceberg
+      // adapter carries the reference, so IO and page mint one key.
+      asks.requests.length = 0;
+      asks.references.length = 0;
+      const member = {
+        root: "file" as const,
+        file: icebergRoute({
+          page: "file-identity",
+          identityRef: "iceberg-0123456789abcdef01234567:identity:0",
+          fileRef: mockIcebergParquetFileRef,
+          within: { page: "row-group", rowGroup: 0 },
+          physical: null,
+        }),
+      };
+      await createHarness(icebergSeed(member)).io
+        .ensureRouteData("session-iceberg-io", member);
+      expect(asks.requests).toEqual([{ subject: { kind: "parquetRowGroup", rowGroup: 0 }, detail: "folded" }]);
+      expect(asks.references).toEqual([mockIcebergParquetFileRef]);
+    } finally {
+      asks.restore();
+    }
+  });
+
+  test("asks for the Delta target, and for a member's own Parquet level", async () => {
+    const asks = askedFor();
+    try {
+      for (const page of ["overview", "bound-version", "capabilities"] as const) {
+        asks.requests.length = 0;
+        const route = { root: "file" as const, file: deltaRoute({ page }) };
+        await createHarness(deltaSeed(route)).io.ensureRouteData("session-delta-io", route);
+        expect(asks.requests, `${page} asked for the wrong subject`)
+          .toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+      }
+
+      asks.requests.length = 0;
+      asks.references.length = 0;
+      const request = {
+        parentRef: deltaSections.activeFiles,
+        cursor: null,
+        offset: 0,
+        limit: 50,
+      };
+      const member = {
+        root: "file" as const,
+        file: deltaRoute({
+          page: "active-file",
+          fileReference: mockDeltaFileReference,
+          within: { page: "overview" },
+          request,
+        }),
+      };
+      await createHarness(deltaSeed(member)).io.ensureRouteData("session-delta-io", member);
+      expect(asks.requests).toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+      expect(asks.references).toEqual([mockDeltaFileReference]);
+
+      // The member's own page, before a physical level is addressed, asks for
+      // nothing: there is no Parquet subject yet to mint a key from.
+      asks.requests.length = 0;
+      const identity = {
+        root: "file" as const,
+        file: deltaRoute({
+          page: "active-file",
+          fileReference: mockDeltaFileReference,
+          within: null,
+          request,
+        }),
+      };
+      await createHarness(deltaSeed(identity)).io
+        .ensureRouteData("session-delta-io", identity);
+      expect(asks.requests).toEqual([]);
+    } finally {
+      asks.restore();
+    }
+  });
+
+  test("asks for the Hudi target, and none for one retained raw value", async () => {
+    const asks = askedFor();
+    try {
+      const pages: HudiTableRoute[] = [
+        { page: "overview" },
+        { page: "partitions", request: { kind: "partitions", parentRef: null, offset: 0, limit: 50 } },
+        { page: "file-slices", request: { kind: "fileSlices", parentRef: null, offset: 0, limit: 50 } },
+      ];
+      for (const page of pages) {
+        asks.requests.length = 0;
+        const route = { root: "file" as const, file: hudiRoute(page) };
+        await createHarness(hudiSeed(route)).io.ensureRouteData("session-hudi-io", route);
+        expect(asks.requests, `${page.page} asked for the wrong subject`)
+          .toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+      }
+
+      asks.requests.length = 0;
+      const raw = {
+        root: "file" as const,
+        file: hudiRoute({
+          page: "raw-value",
+          valueRef: mockHudiFileRef,
+          request: { kind: "rawValues", parentRef: null, offset: 0, limit: 50 },
+        }),
+      };
+      await createHarness(hudiSeed(raw)).io.ensureRouteData("session-hudi-io", raw);
+      expect(asks.requests).toEqual([]);
+    } finally {
+      asks.restore();
+    }
+  });
+
+  test("asks on the Route an Iceberg, Delta or Hudi Session opened", async () => {
+    // Proven from the entry point the workbench actually calls, not from
+    // `ensureRouteData` alone: the opening Route is the one Route no later pass
+    // sees, so a format whose initialisation returned before reaching the ask
+    // would leave its first page waiting for an account nobody requested.
+    const asks = askedFor();
+    try {
+      const iceberg = { root: "file" as const, file: icebergRoute({ page: "overview" }) };
+      await createHarness(icebergSeed(iceberg)).io
+        .initializeSession("session-iceberg-io", iceberg);
+      expect(asks.requests).toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+
+      asks.requests.length = 0;
+      const delta = { root: "file" as const, file: deltaRoute({ page: "overview" }) };
+      await createHarness(deltaSeed(delta)).io
+        .initializeSession("session-delta-io", delta);
+      expect(asks.requests).toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+
+      asks.requests.length = 0;
+      const hudi = { root: "file" as const, file: hudiRoute({ page: "overview" }) };
+      await createHarness(hudiSeed(hudi)).io.initializeSession("session-hudi-io", hudi);
+      expect(asks.requests).toEqual([{ subject: { kind: "target" }, detail: "folded" }]);
+    } finally {
+      asks.restore();
+    }
+  });
+});
+
 function createHarness(seed: InspectionSessionSeed) {
   let state = reduce(createInspectorWorkspaceState(), {
     type: "session/opened",
@@ -755,6 +1034,38 @@ function avroSeed(route: InspectionRoute): InspectionSessionSeed {
   return {
     overview: { ...mockAvroOverview, sessionId: "session-avro-io" },
     openedAt: "2026-08-24T00:00:00Z",
+    route,
+  };
+}
+
+function csvSeed(route: InspectionRoute): InspectionSessionSeed {
+  return {
+    overview: { ...mockCsvOverview, sessionId: "session-csv-io" },
+    openedAt: "2026-08-24T00:00:00Z",
+    route,
+  };
+}
+
+function icebergSeed(route: InspectionRoute): InspectionSessionSeed {
+  return {
+    overview: { ...mockIcebergOverview(), sessionId: "session-iceberg-io" },
+    openedAt: "2026-08-30T00:00:00Z",
+    route,
+  };
+}
+
+function deltaSeed(route: InspectionRoute): InspectionSessionSeed {
+  return {
+    overview: { ...mockDeltaOverview(), sessionId: "session-delta-io" },
+    openedAt: "2026-08-30T00:00:00Z",
+    route,
+  };
+}
+
+function hudiSeed(route: InspectionRoute): InspectionSessionSeed {
+  return {
+    overview: { ...mockHudiOverview(), sessionId: "session-hudi-io" },
+    openedAt: "2026-08-30T00:00:00Z",
     route,
   };
 }

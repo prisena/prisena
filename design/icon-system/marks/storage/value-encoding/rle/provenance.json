@@ -1,7 +1,7 @@
 {
   "decisions": [
-    "ADR-0090",
-    "ADR-0093"
+    "ADR-0097",
+    "ADR-0100"
   ],
   "note": "One source identity, one drawing."
 }

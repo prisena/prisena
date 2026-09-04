@@ -23,7 +23,7 @@ const messageKeyByKind: Record<string, MessageKey> = {
  * One mark per Stream kind, from the registry.
  *
  * This was four icons chosen by family, and all four were Parquet Page marks.
- * That is two rules broken at once: a cross-format borrow, which ADR-0092
+ * That is two rules broken at once: a cross-format borrow, which ADR-0099
  * forbids because the concepts are unrelated, and a within-format collapse,
  * which it forbids because these nine stand side by side in one Stripe. The
  * vocabulary draws each of the nine and they measure clear of each other, so

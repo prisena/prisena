@@ -14,16 +14,19 @@ import { cx } from "../../shared/classNames";
 export function StatusBar({
   overview,
   queryRunning,
+  generating = false,
   browserPreview,
 }: {
   overview: FileOverview | null;
   queryRunning: boolean;
+  /** The Window's one generation is running; its Tab is the authority. */
+  generating?: boolean;
   browserPreview: boolean;
 }) {
   const { t, formats } = useI18n();
   // The shared exhaustive map rather than a local ladder. The ladder ended in
   // `: "parquet"`, so a target kind it did not name was drawn as Parquet — the
-  // same silent fallback ADR-0088 removes from WorkbenchIcon and the Outline.
+  // same silent fallback ADR-0095 removes from WorkbenchIcon and the Outline.
   // The map is the surface that already knows about Iceberg, Delta and Hudi, so
   // reading it here is also what keeps this one from needing a fourth edit the
   // next time the union grows.
@@ -75,6 +78,12 @@ export function StatusBar({
           <span className="status-bar__item status-bar__busy">
             <Spinner />
             {t("shell.runningQuery")}
+          </span>
+        )}
+        {generating && (
+          <span className="status-bar__item status-bar__busy">
+            <Spinner />
+            {t("shell.generating")}
           </span>
         )}
       </div>

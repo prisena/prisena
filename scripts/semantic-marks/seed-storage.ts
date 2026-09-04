@@ -1,11 +1,11 @@
 /**
- * Seed the Storage namespace into the source graph, as ADR-0093 settled it.
+ * Seed the Storage namespace into the source graph, as ADR-0100 settled it.
  *
  * Additive, unlike `bootstrap.ts`: it writes only under `marks/storage/` and
  * `bindings/storage.json` and never removes anything, because the graph is now
  * the source of truth rather than an empty directory waiting to be filled.
  *
- * Two things ADR-0093 decided show up here as structure rather than as prose.
+ * Two things ADR-0100 decided show up here as structure rather than as prose.
  *
  * Compression Codec collapses to five visual families while keeping all
  * fourteen source identities: the identities live in the bindings, the families
@@ -65,7 +65,7 @@ const GROUPS: Group[] = [
     // parameter into the display string — `FIXED_LEN_BYTE_ARRAY(5)` — and a
     // logical type is parameterised by nature: `Timestamp(Microsecond, UTC)`.
     // Exact-token binding cannot key on either, and parsing the string back
-    // apart is the regex classification ADR-0087 forbids. These bind once the
+    // apart is the regex classification ADR-0094 forbids. These bind once the
     // Adapter reports a typed fact rather than a rendered label.
     bindings: identity(Object.keys(TYPE_META)),
   },
@@ -106,7 +106,7 @@ const GROUPS: Group[] = [
     Comp: CodecCore as never,
     // Parquet's CompressionCodec and ORC's CompressionKind as the files spell
     // them. NONE and UNCOMPRESSED are two vocabularies' word for one fact and
-    // both are bound; ADR-0093 collapses the drawing, never the identity.
+    // both are bound; ADR-0100 collapses the drawing, never the identity.
     bindings: {
       UNCOMPRESSED: "uncompressed",
       NONE: "uncompressed",
@@ -157,10 +157,10 @@ for (const g of GROUPS) {
       ),
     });
     json(`${dir}/provenance.json`, {
-      decisions: ["ADR-0090", "ADR-0093"],
+      decisions: ["ADR-0097", "ADR-0100"],
       note:
         drawnFor.length > 1
-          ? `Drawn by the core of \`${core}\`, the identity the reduction in ADR-0093 was measured on. ${drawnFor.length} source identities share this drawing and none is merged.`
+          ? `Drawn by the core of \`${core}\`, the identity the reduction in ADR-0100 was measured on. ${drawnFor.length} source identities share this drawing and none is merged.`
           : "One source identity, one drawing.",
     });
     for (const [profile, size] of Object.entries(PROFILES)) {
@@ -177,7 +177,7 @@ for (const g of GROUPS) {
 
 json("bindings/storage.json", {
   note:
-    "Source identity to mark, per storage namespace. Several identities may draw the same mark — ADR-0093 collapses fourteen codecs to five families — but the identity itself is never merged, and the exact label is always visible beside the mark.",
+    "Source identity to mark, per storage namespace. Several identities may draw the same mark — ADR-0100 collapses fourteen codecs to five families — but the identity itself is never merged, and the exact label is always visible beside the mark.",
   bindings: allBindings.sort((a, b) => a.namespace.localeCompare(b.namespace) || a.sourceIdentity.localeCompare(b.sourceIdentity)),
 });
 

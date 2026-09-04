@@ -1,6 +1,7 @@
 import { defaultQueryForOverview } from "../queryDraft";
 import type {
   FileOverview,
+  GenerationSnapshot,
   InspectionRoute,
   InspectorData,
   PaneId,
@@ -46,6 +47,11 @@ import {
   sessionTabReferenceCount,
 } from "./workspaceSelectors";
 import {
+  EMPTY_QUICK_LOOK,
+  EMPTY_QUICK_LOOK_EXPANDED,
+  isSessionTab,
+  tabSessionId,
+  type GenerationTabState,
   type InspectionMetadataRequest,
   type InspectionOutlineColumnRequest,
   type InspectionOutlinePageRequest,
@@ -83,6 +89,7 @@ import {
   startPaimonOutlineStructureRequest,
 } from "./paimonOutlineStructureState";
 import { structureWindowRows } from "./inspectionPaging";
+import { generationIsActive } from "../generator/generationModel";
 import {
   createIcebergRevisionState,
   retainIcebergOutlinePage,
@@ -702,6 +709,112 @@ export function inspectorWorkspaceReducer(
           },
         };
       });
+    // One Quick Look Account, under exactly the key the request minted
+    // (ADR-0087). Every case writes one entry of the map and copies the rest:
+    // a picture is a projection of one subject, and a completion that replaced
+    // the map would erase the accounts a reader already walked past.
+    case "quick-look/started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+        ) return session;
+        return {
+          ...session,
+          quickLook: {
+            ...session.quickLook,
+            [action.key]: {
+              requestId: action.requestId,
+              request: action.request,
+              data: null,
+              loading: true,
+              error: null,
+            },
+          },
+        };
+      });
+    case "quick-look/loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.quickLook[action.key];
+        if (
+          session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || !pending.loading
+        ) return session;
+        return {
+          ...session,
+          quickLook: {
+            ...session.quickLook,
+            [action.key]: {
+              ...pending,
+              data: action.account,
+              loading: false,
+              error: null,
+            },
+          },
+        };
+      });
+    case "quick-look/failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.quickLook[action.key];
+        if (
+          session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || !pending.loading
+        ) return session;
+        return {
+          ...session,
+          quickLook: {
+            ...session.quickLook,
+            [action.key]: {
+              ...pending,
+              data: null,
+              loading: false,
+              error: action.error,
+            },
+          },
+        };
+      });
+    // The two Tab-owned readings. Both refuse a no-op rather than rebuild the
+    // Tab: a pointer crossing one picture fires dozens of hovers, and a state
+    // object per move would rerender the whole Workbench for nothing.
+    case "quick-look/expand": {
+      const expandingTab = state.tabs[action.tabId];
+      if (
+        !expandingTab
+        || expandingTab.kind === "generation"
+        || expandingTab.quickLookExpanded.includes(action.key)
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        tabs: {
+          ...state.tabs,
+          [action.tabId]: {
+            ...expandingTab,
+            quickLookExpanded: [...expandingTab.quickLookExpanded, action.key],
+          },
+        },
+      };
+    }
+    case "quick-look/hover": {
+      const hoveringTab = state.tabs[action.tabId];
+      if (
+        !hoveringTab
+        || hoveringTab.kind === "generation"
+        || hoveringTab.quickLookHover === action.key
+      ) return state;
+      return {
+        ...state,
+        tabs: {
+          ...state.tabs,
+          [action.tabId]: { ...hoveringTab, quickLookHover: action.key },
+        },
+      };
+    }
     case "paimon-current/page-started":
       return updateSession(state, action.sessionId, (session) => {
         if (
@@ -1610,7 +1723,8 @@ export function inspectorWorkspaceReducer(
         })) return session;
         const route = request.route;
         const routeIsOpen = Object.values(state.tabs).some(
-          (tab) => tab.sessionId === action.sessionId
+          (tab) => isSessionTab(tab)
+            && tab.sessionId === action.sessionId
             && inspectionRouteKey(tab.route) === inspectionRouteKey(route),
         );
         const routeFilePage = addressedParquetPage(route);
@@ -1667,7 +1781,8 @@ export function inspectorWorkspaceReducer(
           limit: action.limit,
         })) return session;
         const routeIsOpen = Object.values(state.tabs).some(
-          (tab) => tab.sessionId === action.sessionId
+          (tab) => isSessionTab(tab)
+            && tab.sessionId === action.sessionId
             && inspectionRouteKey(tab.route) === inspectionRouteKey(request.route),
         );
         return {
@@ -1751,16 +1866,16 @@ export function inspectorWorkspaceReducer(
             }
           : session
       ));
-    case "preview/started":
+    case "preview/started": {
+      const previewTab = fileTabRecord(state, action.tabId);
       if (
-        state.tabs[action.tabId]?.sessionId !== action.sessionId
-        || state.tabs[action.tabId].kind !== "file"
+        !previewTab
+        || previewTab.sessionId !== action.sessionId
         || state.runningSessionId !== null
         || state.sessions[action.sessionId]?.pendingMetadata !== null
         || state.sessions[action.sessionId]?.closeRequest !== null
-        || parquetPreviewScopeKeyForRoute(state.tabs[action.tabId].route)
-          !== action.scopeKey
-        || previewRequestHasTarget(state.tabs[action.tabId].preview, action)
+        || parquetPreviewScopeKeyForRoute(previewTab.route) !== action.scopeKey
+        || previewRequestHasTarget(previewTab.preview, action)
       ) return state;
       return updateTab(
         updateSession(state, action.sessionId, (session) => ({
@@ -1783,11 +1898,13 @@ export function inspectorWorkspaceReducer(
           },
         }) : tab,
       );
-    case "preview/loaded":
+    }
+    case "preview/loaded": {
+      const previewTab = fileTabRecord(state, action.tabId);
       if (
-        state.tabs[action.tabId]?.sessionId !== action.sessionId
-        || state.tabs[action.tabId].kind !== "file"
-        || !previewRequestMatches(state.tabs[action.tabId].preview, action)
+        !previewTab
+        || previewTab.sessionId !== action.sessionId
+        || !previewRequestMatches(previewTab.preview, action)
       ) return state;
       return updateTab(
         updateSession(state, action.sessionId, (session) => ({
@@ -1808,11 +1925,13 @@ export function inspectorWorkspaceReducer(
           },
         }) : tab,
       );
-    case "preview/failed":
+    }
+    case "preview/failed": {
+      const previewTab = fileTabRecord(state, action.tabId);
       if (
-        state.tabs[action.tabId]?.sessionId !== action.sessionId
-        || state.tabs[action.tabId].kind !== "file"
-        || !previewRequestMatches(state.tabs[action.tabId].preview, action)
+        !previewTab
+        || previewTab.sessionId !== action.sessionId
+        || !previewRequestMatches(previewTab.preview, action)
       ) return state;
       return updateTab(
         updateSession(state, action.sessionId, (session) => ({
@@ -1833,9 +1952,10 @@ export function inspectorWorkspaceReducer(
           },
         }) : tab,
       );
+    }
     case "preview/dismissed":
       if (
-        state.tabs[action.tabId]?.sessionId !== action.sessionId
+        tabSessionId(state.tabs[action.tabId]) !== action.sessionId
         || state.tabs[action.tabId].kind !== "file"
       ) return state;
       return updateTab(
@@ -1845,7 +1965,7 @@ export function inspectorWorkspaceReducer(
       );
     case "page-detail/dismissed":
       if (
-        state.tabs[action.tabId]?.sessionId !== action.sessionId
+        tabSessionId(state.tabs[action.tabId]) !== action.sessionId
         || state.tabs[action.tabId].kind !== "file"
       ) return state;
       return updateTab(
@@ -1857,7 +1977,7 @@ export function inspectorWorkspaceReducer(
       const tab = state.tabs[action.tabId];
       const session = state.sessions[action.sessionId];
       if (
-        tab?.sessionId !== action.sessionId
+        tabSessionId(tab) !== action.sessionId
         || tab.kind !== "file"
         || !session
         || session.closeRequest !== null
@@ -1883,7 +2003,7 @@ export function inspectorWorkspaceReducer(
     case "page-detail/loaded": {
       const tab = state.tabs[action.tabId];
       if (
-        tab?.sessionId !== action.sessionId
+        tabSessionId(tab) !== action.sessionId
         || tab.kind !== "file"
         || !pageDetailRequestMatches(tab.pageDetail, action)
         || !pageDetailRouteMatches(tab.route, action)
@@ -1906,7 +2026,7 @@ export function inspectorWorkspaceReducer(
     case "page-detail/failed": {
       const tab = state.tabs[action.tabId];
       if (
-        tab?.sessionId !== action.sessionId
+        tabSessionId(tab) !== action.sessionId
         || tab.kind !== "file"
         || !pageDetailRequestMatches(tab.pageDetail, action)
         || !pageDetailRouteMatches(tab.route, action)
@@ -1925,7 +2045,7 @@ export function inspectorWorkspaceReducer(
     }
     case "run/started": {
       if (
-        state.tabs[action.tabId]?.sessionId !== action.sessionId
+        tabSessionId(state.tabs[action.tabId]) !== action.sessionId
         || state.tabs[action.tabId].kind !== "file"
       ) return state;
       const session = state.sessions[action.sessionId];
@@ -1979,7 +2099,7 @@ export function inspectorWorkspaceReducer(
         ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
         : tab);
     case "tab/move":
-      if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
+      if (tabSessionClosing(state, action.tabId)) return state;
       return moveExistingTab(
         state,
         action.tabId,
@@ -1987,7 +2107,7 @@ export function inspectorWorkspaceReducer(
         action.targetIndex,
       );
     case "tab/split":
-      if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
+      if (tabSessionClosing(state, action.tabId)) return state;
       return moveTabToSplit(
         state,
         action.tabId,
@@ -1997,12 +2117,19 @@ export function inspectorWorkspaceReducer(
     case "tab/close": {
       const tab = state.tabs[action.tabId];
       if (!tab) return state;
+      // A generation Tab holds nothing native, so closing it is only a
+      // Workspace transition; the generation itself keeps running.
+      if (tab.kind === "generation") return closeWorkspaceTab(state, action.tabId);
       return state.runningSessionId === tab.sessionId
         || state.sessions[tab.sessionId]?.closeRequest !== null
         || sessionTabReferenceCount(state, tab.sessionId) <= 1
         ? state
         : closeWorkspaceTab(state, action.tabId);
     }
+    case "generation/tab-opened":
+      return openGenerationTab(state, action.snapshot, action.paneId);
+    case "generation/tab-synced":
+      return syncGenerationTabs(state, action.snapshot);
     case "pane/move":
       return movePaneGroup(state, action.sourcePaneId, action.targetPaneId);
     case "pane/split":
@@ -2068,6 +2195,7 @@ function openSession(
       ?? latestRun?.sql
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
+    quickLook: EMPTY_QUICK_LOOK,
     paimonCurrentRevision: createPaimonCurrentRevisionState(),
     paimonOutlineStructure: retainPaimonOutlineRoute(
       createPaimonOutlineStructureState(),
@@ -2089,6 +2217,8 @@ function openSession(
   const page: InspectionTabState = {
     id: sessionId,
     sessionId,
+    quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
+    quickLookHover: null,
     kind: "file",
     route: normalizeFileTabRoute(
       candidateRoute,
@@ -2217,8 +2347,10 @@ function navigateWorkspaceTab(
   requestedRoute: InspectionRoute,
 ): InspectorWorkspaceState {
   const sourceTab = state.tabs[sourceTabId];
-  const session = sourceTab ? state.sessions[sourceTab.sessionId] : null;
-  if (!sourceTab || !session || session.closeRequest) return state;
+  // A generation Tab has no Route: there is nowhere inside it to go.
+  if (!sourceTab || !isSessionTab(sourceTab)) return state;
+  const session = state.sessions[sourceTab.sessionId];
+  if (!session || session.closeRequest) return state;
 
   if (requestedRoute.root === "run") {
     if (sourceTab.kind === "run") {
@@ -2302,6 +2434,8 @@ function createRunTab(
   const tab: InspectionTabState = {
     id: tabId,
     sessionId,
+    quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
+    quickLookHover: null,
     kind: "run",
     route,
     run,
@@ -2329,6 +2463,81 @@ function createRunTab(
   };
 }
 
+/**
+ * Whether a Tab's Session is in the middle of a native close, which freezes
+ * every Workspace move of that Tab. A generation Tab has no Session to wait on.
+ */
+function tabSessionClosing(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): boolean {
+  const sessionId = tabSessionId(state.tabs[tabId]);
+  return sessionId !== null && Boolean(state.sessions[sessionId]?.closeRequest);
+}
+
+function generationTabForJob(
+  state: InspectorWorkspaceState,
+  jobId: string,
+): GenerationTabState | null {
+  return Object.values(state.tabs).find(
+    (tab): tab is GenerationTabState => tab.kind === "generation" && tab.jobId === jobId,
+  ) ?? null;
+}
+
+/**
+ * One job is one Tab (ADR-0092). Showing a job that already has a Tab
+ * activates that Tab wherever it sits, so "Show generation" from the sidebar
+ * can never litter Panes with copies of the same batch.
+ */
+function openGenerationTab(
+  state: InspectorWorkspaceState,
+  snapshot: GenerationSnapshot,
+  preferredPaneId: PaneId,
+): InspectorWorkspaceState {
+  const existing = generationTabForJob(state, snapshot.jobId);
+  if (existing) {
+    const paneId = findTabPaneId(state, existing.id);
+    const synced = syncGenerationTabs(state, snapshot);
+    return paneId ? activateWorkspaceTab(synced, paneId, existing.id) : synced;
+  }
+  const paneId = stablePaneFallback(state, preferredPaneId);
+  const tabId = `generation-tab-${state.nextTabOrdinal}`;
+  const tab: GenerationTabState = {
+    id: tabId,
+    kind: "generation",
+    jobId: snapshot.jobId,
+    snapshot,
+  };
+  return appendTabToPane({
+    ...state,
+    tabs: { ...state.tabs, [tabId]: tab },
+    nextTabOrdinal: state.nextTabOrdinal + 1,
+  }, paneId, tabId);
+}
+
+/**
+ * A Tab follows its job only while the job is running. Once the Tab holds a
+ * terminal snapshot it is that batch's record, and no later reading — not even
+ * a stray poll of the same job — may rewrite it.
+ */
+function syncGenerationTabs(
+  state: InspectorWorkspaceState,
+  snapshot: GenerationSnapshot,
+): InspectorWorkspaceState {
+  let tabs = state.tabs;
+  for (const tab of Object.values(state.tabs)) {
+    if (
+      tab.kind !== "generation"
+      || tab.jobId !== snapshot.jobId
+      || tab.snapshot === snapshot
+      || !generationIsActive(tab.snapshot.phase)
+    ) continue;
+    if (tabs === state.tabs) tabs = { ...state.tabs };
+    tabs[tab.id] = { ...tab, snapshot };
+  }
+  return tabs === state.tabs ? state : { ...state, tabs };
+}
+
 function updateAndActivateTab(
   state: InspectorWorkspaceState,
   tabId: string,
@@ -2339,13 +2548,22 @@ function updateAndActivateTab(
   return activateWorkspaceTab(updateTab(state, tabId, () => tab), paneId, tabId);
 }
 
+/** The File Tab under this id, or null when the id names any other kind. */
+function fileTabRecord(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): Extract<InspectionTabState, { kind: "file" }> | null {
+  const tab = state.tabs[tabId];
+  return tab?.kind === "file" ? tab : null;
+}
+
 function fileTabForSession(
   state: InspectorWorkspaceState,
   sessionId: string,
 ): Extract<InspectionTabState, { kind: "file" }> | null {
   return Object.values(state.tabs).find(
     (tab): tab is Extract<InspectionTabState, { kind: "file" }> => (
-      tab.sessionId === sessionId && tab.kind === "file"
+      tab.kind === "file" && tab.sessionId === sessionId
     ),
   ) ?? null;
 }
@@ -2532,8 +2750,10 @@ function removeTabRecord(
   if (!tab) return state;
   const tabs = { ...state.tabs };
   delete tabs[tabId];
+  // A generation Tab references no Session, so nothing else is released.
+  if (tab.kind === "generation") return { ...state, tabs };
   const hasSessionReference = Object.values(tabs).some(
-    (candidate) => candidate.sessionId === tab.sessionId,
+    (candidate) => tabSessionId(candidate) === tab.sessionId,
   );
   if (hasSessionReference) return { ...state, tabs };
   const sessions = { ...state.sessions };
@@ -2556,13 +2776,13 @@ function preferredFileTabForSession(
   const activeTab = activePane?.activeTabId
     ? state.tabs[activePane.activeTabId]
     : null;
-  if (activeTab?.sessionId === sessionId && activeTab.kind === "file") {
+  if (activeTab?.kind === "file" && activeTab.sessionId === sessionId) {
     return activeTab;
   }
   for (const paneId of getLeafPaneIds(state.layout)) {
     for (const tabId of state.panes[paneId]?.tabIds ?? []) {
       const tab = state.tabs[tabId];
-      if (tab?.sessionId === sessionId && tab.kind === "file") return tab;
+      if (tab?.kind === "file" && tab.sessionId === sessionId) return tab;
     }
   }
   return null;
@@ -2853,8 +3073,8 @@ function startMetadataRequest(
     || session.closeRequest !== null
     || state.runningSessionId === sessionId
     || Object.values(state.tabs).some(
-      (tab) => tab.sessionId === sessionId
-        && tab.kind === "file"
+      (tab) => tab.kind === "file"
+        && tab.sessionId === sessionId
         && tab.preview?.loading,
     )
     || sameMetadataTarget(session.pendingMetadata, request)
@@ -2875,7 +3095,7 @@ function startSessionClose(
   const session = state.sessions[action.sessionId];
   if (
     !tab
-    || tab.sessionId !== action.sessionId
+    || tabSessionId(tab) !== action.sessionId
     || !session
     || session.closeRequest !== null
     || state.opening

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { CsvFileRoute, CsvInspectorData } from "../../types";
 import { useI18n } from "../../i18n";
 import { AccountCard } from "../primitives/AccountCard";
@@ -21,9 +22,19 @@ import { TargetHeader } from "../primitives/TargetHeader";
  * account-derived — it is the versioned interpretation Prisena fixes, which is
  * what `applicationContract` provenance exists to say.
  */
-export function CsvStructureView({ data, route }: {
+export function CsvStructureView({ data, route, picture }: {
   data: CsvInspectorData;
   route: CsvFileRoute;
+  /**
+   * This page's Quick Look picture, already built by the Route host (ADR-0087).
+   *
+   * CSV's is the one that draws nothing: the account it reads answers
+   * `notApplicable`, so the card states the reason and renders no body. It is
+   * still the page's first account, because "there is no picture here, and
+   * this is why" is the same answer to the same question every other format's
+   * picture answers with a matrix.
+   */
+  picture?: ReactNode;
 }) {
   const { formats, t } = useI18n();
   const overview = data.overview;
@@ -78,6 +89,7 @@ export function CsvStructureView({ data, route }: {
           />
         }
       >
+        {picture}
         <AccountCard
           id="csv-read-contract"
           icon="csv"

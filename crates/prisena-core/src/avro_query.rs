@@ -149,11 +149,15 @@ fn send_reader<I>(
         return;
     }
     for batch in &mut reader {
+        // A checked Avro decode error is terminal. Polling the decoder again
+        // can neither recover the stream nor safely advance its block state.
+        let failed = batch.is_err();
         if sender
             .blocking_send(
                 batch.map_err(|error| DataFusionError::ArrowError(Box::new(error), None)),
             )
             .is_err()
+            || failed
         {
             return;
         }
@@ -162,5 +166,43 @@ fn send_reader<I>(
         && let Err(error) = runtime.block_on(operation.validate_current_revision(&object))
     {
         let _ = sender.blocking_send(Err(DataFusionError::Execution(error.to_string())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datafusion::arrow::{datatypes::Schema, error::ArrowError};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn fatal_reader_error_is_forwarded_once_and_stops_polling() {
+        let polls = AtomicUsize::new(0);
+        let reader = std::iter::from_fn(|| {
+            assert_eq!(
+                polls.fetch_add(1, Ordering::Relaxed),
+                0,
+                "an Avro reader must not be polled after its fatal decode error"
+            );
+            Some(Err(ArrowError::ParseError(
+                "invalid block sync marker".to_owned(),
+            )))
+        });
+        let schema = Arc::new(Schema::empty());
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(2);
+        send_reader(reader, Arc::clone(&schema), schema, sender, None);
+        assert_eq!(polls.load(Ordering::Relaxed), 1);
+        assert!(
+            receiver
+                .blocking_recv()
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("invalid block sync marker")
+        );
+        assert!(
+            receiver.blocking_recv().is_none(),
+            "error forwarding must close the stream"
+        );
     }
 }

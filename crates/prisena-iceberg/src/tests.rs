@@ -17,13 +17,13 @@ use super::{
     IcebergRetainedValueRequest, IcebergTable, validate_data_file_contract,
 };
 
-const SNAPSHOT_ID: i64 = 9_007_199_254_740_993;
+pub(crate) const SNAPSHOT_ID: i64 = 9_007_199_254_740_993;
 const SEQUENCE_NUMBER: i64 = 9_007_199_254_740_995;
 
-struct Fixture {
+pub(crate) struct Fixture {
     _temp: TempDir,
-    root: PathBuf,
-    metadata: PathBuf,
+    pub(crate) root: PathBuf,
+    pub(crate) metadata: PathBuf,
     manifest_list: PathBuf,
     data_manifest: PathBuf,
     data_manifest_file: ManifestFile,
@@ -32,13 +32,13 @@ struct Fixture {
     active_delete: PathBuf,
 }
 
-struct V1Fixture {
+pub(crate) struct V1Fixture {
     _temp: TempDir,
-    root: PathBuf,
-    metadata: PathBuf,
+    pub(crate) root: PathBuf,
+    pub(crate) metadata: PathBuf,
 }
 
-async fn official_style_v2_fixture() -> Fixture {
+pub(crate) async fn official_style_v2_fixture() -> Fixture {
     let temp = TempDir::new().expect("temporary Iceberg fixture");
     let root = temp.path().join("table");
     let metadata_dir = root.join("metadata");
@@ -266,7 +266,7 @@ async fn official_style_v2_fixture() -> Fixture {
     }
 }
 
-async fn official_style_v1_fixture() -> V1Fixture {
+pub(crate) async fn official_style_v1_fixture() -> V1Fixture {
     let temp = TempDir::new().expect("temporary Iceberg v1 fixture");
     let root = temp.path().join("table");
     let metadata_dir = root.join("metadata");

@@ -8,6 +8,7 @@
 
 #[cfg(target_os = "macos")]
 mod connection_runtime;
+mod generator_commands;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
@@ -51,6 +52,7 @@ use prisena_core::parquet_inspection::{
     ColumnChunkPage, ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope,
     RowGroupPage,
 };
+use prisena_core::quick_look::{QuickLookAccount, QuickLookRequest};
 use prisena_core::workspace_root::{
     LocalWorkspaceRoot, WorkspaceActivationMode, WorkspaceEntryActivation, WorkspaceEntryPage,
     WorkspaceEntryRecognitionBatch,
@@ -1226,6 +1228,16 @@ async fn get_column_chunks<R: Runtime>(
 }
 
 #[tauri::command]
+async fn get_quick_look_account(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    request: QuickLookRequest,
+) -> CommandResult<QuickLookAccount> {
+    prisena_core::get_quick_look_account(caller.inner(), session_id, file_reference, request).await
+}
+
+#[tauri::command]
 async fn get_parquet_pages(
     caller: CallerWorkbench,
     session_id: String,
@@ -1668,8 +1680,28 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(NativeWindowDirectory::default())
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let directory = window.state::<NativeWindowDirectory>().inner().clone();
+                if directory.generator().begin_close_window(window.label()) {
+                    api.prevent_close();
+                    if directory.claim_generator_close(window.label()) {
+                        let owner = window.label().to_owned();
+                        let closing_window = window.clone();
+                        let generator = directory.generator().clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                generator.drain_window(&owner)
+                            })
+                            .await;
+                            let _ = closing_window.close();
+                        });
+                    }
+                    return;
+                }
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 let directory = window.state::<NativeWindowDirectory>().inner().clone();
+                directory.generator().close_window(window.label());
                 #[cfg(target_os = "macos")]
                 let registry = window
                     .state::<connection_runtime::ApplicationRegistryState>()
@@ -1714,6 +1746,12 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            generator_commands::get_generation_state,
+            generator_commands::pick_generation_directory,
+            generator_commands::start_generation,
+            generator_commands::cancel_generation,
+            generator_commands::open_generated_target,
+            generator_commands::reveal_generation_directory,
             pick_local_workspace_root,
             open_mounted_root,
             get_window_workspace_root,
@@ -1757,6 +1795,7 @@ pub fn run() {
             get_column_chunks,
             get_parquet_pages,
             get_parquet_page_detail,
+            get_quick_look_account,
             preview_parquet_data,
             get_paimon_current_revision_account,
             get_paimon_account_page,
@@ -1793,8 +1832,26 @@ pub fn run() {
             connection_runtime::check_mounted_root,
             connection_runtime::revoke_previous_connection_revisions
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the Prisena prototype");
+        .build(tauri::generate_context!())
+        .expect("error while building the Prisena prototype")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                let generator = app.state::<NativeWindowDirectory>().generator().clone();
+                let start_draining = generator.begin_shutdown();
+                if generator.has_active_generation() {
+                    api.prevent_exit();
+                    if start_draining {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ =
+                                tauri::async_runtime::spawn_blocking(move || generator.shutdown())
+                                    .await;
+                            app.exit(code.unwrap_or(0));
+                        });
+                    }
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -2022,6 +2079,256 @@ mod tests {
                 .insert(forbidden.to_owned(), serde_json::json!("forbidden"));
             assert!(serde_json::from_value::<HudiRetainedRawRequest>(raw_wire).is_err());
         }
+    }
+
+    /// The Quick Look Account for one format-native file target, round-tripped
+    /// over IPC exactly as the card asks for it.
+    ///
+    /// ORC and Avro are the two targets whose own layers the picture crosses
+    /// without a Parquet member anywhere, so this is where the typed subject,
+    /// the state of detail and the camelCase payload are proved together for
+    /// them.
+    #[tokio::test]
+    async fn orc_and_avro_quick_look_accounts_round_trip_camel_case_payloads_over_ipc() {
+        let directory = NativeWindowDirectory::default();
+        let state = directory.workbench_for_label("main");
+        let orc = prisena_core::open_orc_file(
+            &state,
+            workspace_fixture(
+                "paimon/orc_append/bucket-0/data-c6910f02-789c-4d3c-98c7-426799cf1fec-0.orc",
+            ),
+        )
+        .await
+        .expect("the tracked ORC fixture should open");
+        let avro = prisena_core::open_avro_file(
+            &state,
+            workspace_fixture(
+                "paimon/avro_append/bucket-0/data-2e266fb3-7fcd-4f01-82c9-4e8cfeb446a2-0.avro",
+            ),
+        )
+        .await
+        .expect("the tracked Avro fixture should open");
+        let orc_session = orc.session_id().to_string();
+        let avro_session = avro.session_id().to_string();
+
+        let app = mock_builder()
+            .manage(directory)
+            .manage(connection_runtime::unavailable_application_registry_for_test())
+            .invoke_handler(tauri::generate_handler![get_quick_look_account])
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .expect("mock Tauri WebView should build");
+
+        let request = |cmd: &str, body: serde_json::Value| InvokeRequest {
+            cmd: cmd.to_string(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("test URL should parse"),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        };
+        let call = |body: serde_json::Value| {
+            get_ipc_response(&webview, request("get_quick_look_account", body))
+                .expect("Quick Look command should succeed")
+                .deserialize::<serde_json::Value>()
+                .expect("Quick Look response should deserialize")
+        };
+
+        let file = call(json!({
+            "sessionId": orc_session,
+            "request": { "subject": { "kind": "target" } }
+        }));
+        assert_eq!(file["subject"]["kind"], "target");
+        assert_eq!(file["rowKind"], "stripe");
+        assert_eq!(file["columnKind"], "column");
+        assert_eq!(file["leafKind"], "stream");
+        assert_eq!(file["recordWord"], "rows");
+        assert_eq!(file["provenance"], "accountDerived");
+        assert_eq!(file["coverage"]["kind"], "complete");
+        assert_eq!(file["rows"][0]["identity"]["kind"], "orcStripe");
+        assert_eq!(file["cells"][0]["identity"]["kind"], "orcColumn");
+        assert_eq!(file["ribbon"][0]["kind"], "postscript");
+        // A column of a stripe declares no rows of its own, and the wire says
+        // so rather than omitting the field.
+        assert!(file["rows"][0]["load"].get("records").is_some());
+        assert!(file["rows"][0]["load"]["records"].is_null());
+        assert!(file["rows"][0]["load"].get("delete_records").is_none());
+        assert!(file.get("row_kind").is_none());
+
+        let stripe = call(json!({
+            "sessionId": orc_session,
+            "request": { "subject": { "kind": "orcStripe", "stripe": 0 } }
+        }));
+        assert_eq!(stripe["subject"]["kind"], "orcStripe");
+        assert_eq!(stripe["columnKind"], "streamKind");
+        assert!(stripe["ribbon"].is_null());
+        assert_eq!(stripe["cells"][0]["identity"]["kind"], "orcStream");
+
+        let column = call(json!({
+            "sessionId": orc_session,
+            "request": { "subject": { "kind": "orcColumn", "stripe": 0, "column": 1 } }
+        }));
+        assert_eq!(column["subject"]["kind"], "orcColumn");
+        assert_eq!(column["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(column["rows"][0]["identity"]["kind"], "orcColumn");
+
+        let blocks = call(json!({
+            "sessionId": avro_session,
+            "request": { "subject": { "kind": "target" } }
+        }));
+        assert_eq!(blocks["rowKind"], "blockRange");
+        assert_eq!(blocks["columnKind"], "sizeBand");
+        assert_eq!(blocks["rowsNative"], true);
+        assert_eq!(blocks["columnsNative"], false);
+        assert_eq!(blocks["leafKind"], "block");
+        assert_eq!(blocks["recordWord"], "objects");
+        assert_eq!(blocks["coverage"]["kind"], "complete");
+        assert_eq!(blocks["rows"][0]["identity"]["kind"], "avroBlock");
+        assert_eq!(blocks["cells"][0]["identity"]["kind"], "avroBlock");
+        assert!(blocks["cells"][0]["load"]["records"].is_number());
+        assert!(blocks["cells"][0]["load"]["deleteRecords"].is_null());
+        assert_eq!(blocks["ribbon"][0]["kind"], "header");
+        assert_eq!(blocks["ribbon"][1]["kind"], "writerSchema");
+
+        // A request that names no detail is the Route's own ask, and the
+        // account says which state answered it; the strip's ask is the same
+        // subject with the other word.
+        assert_eq!(blocks["detail"], "folded");
+        let all = call(json!({
+            "sessionId": avro_session,
+            "request": { "subject": { "kind": "target" }, "detail": "all" }
+        }));
+        assert_eq!(all["detail"], "all");
+        assert_eq!(all["rows"], blocks["rows"]);
+        assert_eq!(all["cells"], blocks["cells"]);
+        assert_eq!(all["coverage"], blocks["coverage"]);
+        assert!(all.get("range").is_none());
+
+        // A subject of another format is rejected by name, in the same place
+        // every Session rejects one.
+        let foreign = get_ipc_response(
+            &webview,
+            request(
+                "get_quick_look_account",
+                json!({
+                    "sessionId": orc_session,
+                    "request": { "subject": { "kind": "paimonPartition", "partitionReference": "paimon-partition-1" } }
+                }),
+            ),
+        )
+        .expect_err("a subject of another format is rejected rather than answered");
+        assert!(foreign.to_string().contains("ORC file"), "{foreign}");
+    }
+
+    /// The Quick Look Account for one table-format target, round-tripped over
+    /// IPC exactly as the card asks for it.
+    ///
+    /// Delta is the table format whose fixtures this harness can open directly:
+    /// Iceberg metadata carries absolute locations and is written per test, and
+    /// a Hudi table is an archive that has to be materialised first, so both are
+    /// proven at the kernel's own boundary instead. What is proven here is the
+    /// wire: the typed subject, the camelCase payload, the classified axis and
+    /// the lineage a target carries.
+    #[tokio::test]
+    async fn a_delta_quick_look_account_round_trips_its_camel_case_payload_over_ipc() {
+        let directory = NativeWindowDirectory::default();
+        let state = directory.workbench_for_label("main");
+        let table = prisena_core::open_delta_table_directory(
+            &state,
+            workspace_fixture("delta/simple_table_with_checkpoint"),
+        )
+        .await
+        .expect("the tracked Delta fixture should open");
+        let session_id = table.session_id().to_string();
+
+        let app = mock_builder()
+            .manage(directory)
+            .manage(connection_runtime::unavailable_application_registry_for_test())
+            .invoke_handler(tauri::generate_handler![get_quick_look_account])
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .expect("mock Tauri WebView should build");
+        let request = |body: serde_json::Value| InvokeRequest {
+            cmd: "get_quick_look_account".to_string(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("test URL should parse"),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        };
+
+        let account = get_ipc_response(
+            &webview,
+            request(json!({
+                "sessionId": session_id,
+                "request": { "subject": { "kind": "target" } }
+            })),
+        )
+        .expect("Quick Look command should succeed")
+        .deserialize::<serde_json::Value>()
+        .expect("Quick Look response should deserialize");
+        assert_eq!(account["subject"]["kind"], "target");
+        assert_eq!(account["rowKind"], "partition");
+        assert_eq!(account["columnKind"], "sizeBand");
+        assert_eq!(account["rowsNative"], true);
+        assert_eq!(account["columnsNative"], false);
+        assert_eq!(account["leafKind"], "file");
+        assert_eq!(account["recordWord"], "rows");
+        assert_eq!(account["provenance"], "accountDerived");
+        assert_eq!(account["coverage"]["kind"], "complete");
+        assert_eq!(account["rows"][0]["label"], "()");
+        // A Delta partition has a listing page and no page of its own, so the
+        // head is a head and not a drill.
+        assert!(account["rows"][0]["identity"].is_null());
+        assert!(account["cells"][0]["identity"].is_null());
+        // A file that recorded no statistics leaves the total unknown, and the
+        // wire says so rather than omitting the field.
+        assert!(account["rows"][0]["load"].get("records").is_some());
+        assert!(account["rows"][0]["load"]["records"].is_null());
+        assert!(account["rows"][0]["load"].get("delete_records").is_none());
+        assert!(account.get("row_kind").is_none());
+        assert_eq!(account["ribbon"][0]["kind"], "pointer");
+        assert_eq!(account["ribbon"][1]["kind"], "checkpointGroup");
+        assert_eq!(account["ribbon"][2]["kind"], "commitGroup");
+        assert!(account["ribbon"][2]["members"][0]["lead"].is_string());
+
+        // A request that names no detail is the Route's own ask, and the
+        // account says which state answered it; the strip's ask is the same
+        // subject with the other word.
+        assert_eq!(account["detail"], "folded");
+        assert!(account.get("range").is_none());
+        let all = get_ipc_response(
+            &webview,
+            request(json!({
+                "sessionId": session_id,
+                "request": { "subject": { "kind": "target" }, "detail": "all" }
+            })),
+        )
+        .expect("the all state answers the same subject")
+        .deserialize::<serde_json::Value>()
+        .expect("Quick Look response should deserialize");
+        assert_eq!(all["detail"], "all");
+        assert_eq!(all["rows"], account["rows"]);
+        assert_eq!(all["cells"], account["cells"]);
+        assert_eq!(all["coverage"], account["coverage"]);
+
+        // A subject of another format is rejected by name, in the same place
+        // every Session rejects one.
+        let foreign = get_ipc_response(
+            &webview,
+            request(json!({
+                "sessionId": session_id,
+                "request": { "subject": { "kind": "orcStripe", "stripe": 0 } }
+            })),
+        )
+        .expect_err("a subject of another format is rejected rather than answered");
+        assert!(foreign.to_string().contains("Delta table"), "{foreign}");
     }
 
     async fn open_paimon_session(state: &Workbench, table: &str) -> FileOverview {
@@ -2398,6 +2705,7 @@ mod tests {
                 get_column_chunks,
                 get_parquet_pages,
                 get_parquet_page_detail,
+                get_quick_look_account,
                 preview_parquet_data,
                 run_query
             ])
@@ -2507,6 +2815,113 @@ mod tests {
         assert!(detail["storage"].get("onDiskPrefixHex").is_some());
         assert!(detail["layout"]["sections"].is_array());
         assert!(detail["decodedEntries"].get("status").is_some());
+
+        // The Quick Look Account is a projection of the same retained arena, so
+        // it routes a typed subject and answers in the frontend's camelCase
+        // contract without touching the source.
+        let quick_look = get_ipc_response(
+            &webview,
+            request(
+                "get_quick_look_account",
+                json!({
+                    "sessionId": second_session_id,
+                    "request": { "subject": { "kind": "target" } }
+                }),
+            ),
+        )
+        .expect("Quick Look command should succeed")
+        .deserialize::<serde_json::Value>()
+        .expect("Quick Look response should deserialize");
+        assert_eq!(quick_look["subject"]["kind"], "target");
+        assert_eq!(quick_look["rowKind"], "rowGroup");
+        assert_eq!(quick_look["columnKind"], "column");
+        assert_eq!(quick_look["recordWord"], "values");
+        assert_eq!(quick_look["provenance"], "accountDerived");
+        assert_eq!(quick_look["coverage"]["kind"], "complete");
+        assert_eq!(quick_look["rows"].as_array().unwrap().len(), 12);
+        assert_eq!(quick_look["columns"].as_array().unwrap().len(), 15);
+        assert_eq!(quick_look["cells"].as_array().unwrap().len(), 180);
+        assert_eq!(quick_look["ribbon"][0]["kind"], "footer");
+        assert_eq!(quick_look["detail"], "folded");
+        assert!(quick_look.get("range").is_none());
+        // A Row Group head opens the Row Group page and a leaf Column head the
+        // column's own page — the Schema field its dotted path names — so both
+        // identities cross the wire under the words the decoder reads.
+        assert_eq!(quick_look["rows"][0]["identity"]["kind"], "parquetRowGroup");
+        assert_eq!(
+            quick_look["columns"][0]["identity"]["kind"],
+            "parquetColumn"
+        );
+        assert_eq!(quick_look["columns"][0]["identity"]["column"], 0);
+        assert_eq!(quick_look["columns"][0]["identity"]["fieldId"], "vendor_id");
+        assert!(
+            quick_look["columns"][0]["identity"]
+                .get("field_id")
+                .is_none()
+        );
+        assert!(quick_look["rows"][0]["load"].get("deleteRecords").is_some());
+        assert!(
+            quick_look["rows"][0]["load"]
+                .get("delete_records")
+                .is_none()
+        );
+        assert!(quick_look.get("row_kind").is_none());
+
+        let beneath = get_ipc_response(
+            &webview,
+            request(
+                "get_quick_look_account",
+                json!({
+                    "sessionId": second_session_id,
+                    "request": {
+                        "subject": { "kind": "parquetColumnChunk", "rowGroup": 0, "column": 0 }
+                    }
+                }),
+            ),
+        )
+        .expect("a layer beneath the target should project")
+        .deserialize::<serde_json::Value>()
+        .expect("Quick Look response should deserialize");
+        assert_eq!(beneath["columnKind"], "pagePosition");
+        assert_eq!(beneath["rows"].as_array().unwrap().len(), 1);
+        assert!(beneath["ribbon"].is_null());
+        assert_eq!(beneath["cells"][0]["identity"]["kind"], "parquetPage");
+        assert_eq!(beneath["detail"], "folded");
+
+        // The strip's ask crosses the same wire with the other state of detail.
+        let all = get_ipc_response(
+            &webview,
+            request(
+                "get_quick_look_account",
+                json!({
+                    "sessionId": second_session_id,
+                    "request": { "subject": { "kind": "target" }, "detail": "all" }
+                }),
+            ),
+        )
+        .expect("the all state answers the same subject")
+        .deserialize::<serde_json::Value>()
+        .expect("Quick Look response should deserialize");
+        assert_eq!(all["detail"], "all");
+        assert_eq!(all["rows"].as_array().unwrap().len(), 12);
+        assert_eq!(all["cells"].as_array().unwrap().len(), 180);
+        assert!(all["rows"][0]["folded"].is_null());
+
+        let foreign_subject = get_ipc_response(
+            &webview,
+            request(
+                "get_quick_look_account",
+                json!({
+                    "sessionId": second_session_id,
+                    "request": { "subject": { "kind": "orcStripe", "stripe": 0 } }
+                }),
+            ),
+        )
+        .expect_err("a subject of another format is rejected rather than answered");
+        assert!(
+            foreign_subject.to_string().contains("Parquet file"),
+            "{foreign_subject}"
+        );
 
         let preview = get_ipc_response(
             &webview,
@@ -2684,6 +3099,7 @@ mod tests {
                 preview_paimon_file_rows,
                 open_paimon_data_file_as_target,
                 get_row_groups,
+                get_quick_look_account,
                 run_query
             ])
             .build(mock_context(noop_assets()))
@@ -2839,6 +3255,74 @@ mod tests {
             }),
         );
         assert!(nested["total"].as_u64().unwrap() >= 1);
+
+        // The picture for a Paimon data file's Row Groups is the Parquet
+        // projection, asked of the table's own Session through the same minted
+        // File Reference.
+        let nested_picture = call(
+            "get_quick_look_account",
+            json!({
+                "sessionId": session_id,
+                "fileReference": file_reference,
+                "request": { "subject": { "kind": "target" } }
+            }),
+        );
+        assert_eq!(nested_picture["rowKind"], "rowGroup");
+        assert_eq!(nested_picture["provenance"], "accountDerived");
+        assert!(!nested_picture["rows"].as_array().unwrap().is_empty());
+        assert_eq!(nested_picture["ribbon"][0]["kind"], "footer");
+
+        // Without a File Reference the table draws its own picture: partitions
+        // crossed with bucket ids, from the arena Open already retained.
+        let table_picture = call(
+            "get_quick_look_account",
+            json!({
+                "sessionId": session_id,
+                "request": { "subject": { "kind": "target" } }
+            }),
+        );
+        assert_eq!(table_picture["rowKind"], "partition");
+        assert_eq!(table_picture["columnKind"], "bucket");
+        assert_eq!(table_picture["leafKind"], "dataFile");
+        assert_eq!(table_picture["recordWord"], "physicalRecords");
+        assert_eq!(table_picture["provenance"], "accountDerived");
+        assert_eq!(table_picture["coverage"]["kind"], "complete");
+        assert_eq!(table_picture["ribbon"][0]["kind"], "snapshot");
+        assert!(table_picture.get("row_kind").is_none());
+        let row = &table_picture["rows"][0];
+        assert_eq!(row["identity"]["kind"], "paimonPartition");
+        assert!(row["load"]["deleteRecords"].is_number());
+        let cell = &table_picture["cells"][0];
+        assert_eq!(cell["identity"]["kind"], "paimonBucket");
+        assert_eq!(cell["identity"]["mode"], "fixed");
+        assert!(cell["identity"].get("bucket_id").is_none());
+
+        // The identity the row published is a request the same command
+        // answers, which is the whole of the drill the card performs.
+        let partition_picture = call(
+            "get_quick_look_account",
+            json!({
+                "sessionId": session_id,
+                "request": {
+                    "subject": {
+                        "kind": "paimonPartition",
+                        "partitionReference": row["identity"]["partitionReference"],
+                    }
+                }
+            }),
+        );
+        assert_eq!(partition_picture["subject"]["kind"], "paimonPartition");
+        assert_eq!(partition_picture["rowKind"], "bucket");
+        assert_eq!(partition_picture["columnKind"], "level");
+        assert_eq!(partition_picture["columnsNative"], false);
+        assert!(
+            partition_picture["ribbon"].is_null(),
+            "a layer beneath the target inherits no lineage"
+        );
+        assert_eq!(
+            partition_picture["rows"][0]["identity"]["kind"],
+            "paimonBucket"
+        );
 
         let standalone = call(
             "open_paimon_data_file_as_target",

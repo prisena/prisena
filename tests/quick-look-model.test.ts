@@ -1,0 +1,584 @@
+import { describe, expect, test } from "bun:test";
+import {
+  EMPTY_LOAD,
+  QUICK_LOOK_FALLBACK_RAMP,
+  QUICK_LOOK_LUT_STEPS,
+  axisMembers,
+  buildQuickLookLut,
+  cellCrossings,
+  cellIndex,
+  cellKey,
+  columnNodeKey,
+  declaredValue,
+  declaresMetric,
+  expectedLoad,
+  fillAt,
+  headCrossings,
+  headMembers,
+  loadValue,
+  lutGradient,
+  evenShare,
+  QUICK_LOOK_EVEN_POSITION,
+  shareLine,
+  sharePosition,
+  shareRatio,
+  spanFactor,
+  quickLookFold,
+  quickLookMaxima,
+  quickLookTotals,
+  readQuickLookRamp,
+  rowNodeKey,
+  share,
+  sumLoads,
+  twinRows,
+  type QuickLookTranslate,
+} from "../src/components/quicklook/quickLookModel";
+import { createFormatters } from "../src/format";
+import { en } from "../src/i18n/en";
+import type {
+  QuickLookAccount,
+  QuickLookCell,
+  QuickLookHead,
+  QuickLookLoad,
+} from "../src/types";
+
+/**
+ * The arithmetic and the colour behind one picture (ADR-0087).
+ *
+ * Everything asserted here is something a reader would otherwise have to check
+ * by looking at a matrix and believing it. A margin that summed the wrong axis,
+ * a zero painted as the ramp's first step, or a cap that also cut the totals
+ * would all draw a picture that looks exactly as correct as a right one.
+ */
+
+function load(
+  bytes: number,
+  records: number | null,
+  leaves: number,
+  deleteRecords: number | null = null,
+): QuickLookLoad {
+  return { bytes, records, deleteRecords, leaves };
+}
+
+function head(
+  key: string,
+  label: string,
+  value: QuickLookLoad,
+  folded: number | null = null,
+): QuickLookHead {
+  return { key, label, short: label, load: value, identity: null, folded };
+}
+
+function cell(row: number, column: number, value: QuickLookLoad): QuickLookCell {
+  return { row, column, load: value, identity: null, flags: [] };
+}
+
+/** The catalog as the card reads it, for the one reading that prints words. */
+const t: QuickLookTranslate = (key, params) => {
+  const template: string = en[key];
+  if (params === undefined) return template;
+  let text = template;
+  for (const [name, value] of Object.entries(params)) {
+    text = text.replaceAll(`{${name}}`, String(value));
+  }
+  return text;
+};
+const formats = createFormatters("en");
+
+function account(overrides: Partial<QuickLookAccount> = {}): QuickLookAccount {
+  return {
+    subject: { kind: "target" },
+    detail: "folded",
+    rowKind: "rowGroup",
+    columnKind: "column",
+    rowsNative: true,
+    columnsNative: true,
+    leafKind: "page",
+    recordWord: "values",
+    rows: [
+      head("row:0", "#0", load(300, 30, 3)),
+      head("row:1", "#1", load(100, 10, 1)),
+    ],
+    columns: [
+      head("column:0", "vendor_id", load(250, 25, 2)),
+      head("column:1", "fare", load(150, 15, 2)),
+    ],
+    cells: [
+      cell(0, 0, load(200, 20, 2)),
+      cell(0, 1, load(100, 10, 1)),
+      cell(1, 0, load(50, 5, 0)),
+      cell(1, 1, load(50, 5, 1)),
+    ],
+    ribbon: null,
+    coverage: { kind: "complete", leaves: 4 },
+    provenance: "accountDerived",
+    notes: [],
+    ...overrides,
+  };
+}
+
+describe("Quick Look totals", () => {
+  test("keeps a reading null only when nothing declared one", () => {
+    // An ORC Stream states bytes and never a record count, so a Column of
+    // Streams has none either — but a bucket where one file declares deletions
+    // and three declare none has exactly those deletions, and folding that to
+    // null would hide the only reading in the row that mattered.
+    expect(sumLoads([load(10, null, 1), load(20, null, 2)]))
+      .toEqual({ bytes: 30, records: null, deleteRecords: null, leaves: 3 });
+    // One member that declared no count makes the total unknown, not seven.
+    expect(sumLoads([load(10, null, 1), load(20, 7, 2)]))
+      .toEqual({ bytes: 30, records: null, deleteRecords: null, leaves: 3 });
+    expect(sumLoads([load(10, 1, 1, null), load(20, 2, 2, 5)]))
+      .toEqual({ bytes: 30, records: 3, deleteRecords: null, leaves: 3 });
+    expect(sumLoads([load(10, 1, 1, 4), load(20, 2, 2, 5)]))
+      .toEqual({ bytes: 30, records: 3, deleteRecords: 9, leaves: 3 });
+    // An empty sum declares no such reading, which is not the same as a
+    // contributor declaring none — and it is exactly the module's own zero.
+    expect(sumLoads([])).toEqual(EMPTY_LOAD);
+    // The sum of nothing is a known zero, as the native `LoadSum` starts.
+    expect(EMPTY_LOAD)
+      .toEqual({ bytes: 0, records: 0, deleteRecords: 0, leaves: 0 });
+  });
+
+  test("reads each margin off the head that declared it, and totals the rows", () => {
+    // A Parquet Row Group's bytes ARE its Column Chunks' bytes, but its rows
+    // are not their values — every chunk holds the same rows — so a margin that
+    // summed the cells would multiply the file's records by its column count.
+    const totals = quickLookTotals(account());
+
+    expect(totals.rows.map((item) => item.bytes)).toEqual([300, 100]);
+    expect(totals.columns.map((item) => item.bytes)).toEqual([250, 150]);
+    // The grand total sums the rows, because rows are the axis that partitions
+    // the subject.
+    expect(totals.all).toEqual({ bytes: 400, records: 40, deleteRecords: null, leaves: 4 });
+  });
+
+  test("keeps the margins' maxima for the bars on the chosen metric", () => {
+    const drawn = account();
+    const totals = quickLookTotals(drawn);
+
+    expect(quickLookMaxima(drawn, totals, "bytes"))
+      .toEqual({ cell: 200, row: 300, column: 250 });
+    expect(quickLookMaxima(drawn, totals, "leaves"))
+      .toEqual({ cell: 2, row: 3, column: 2 });
+    expect(loadValue(load(9, null, 1), "records")).toBe(0);
+  });
+
+  test("says when a metric no layer declared would draw an empty picture", () => {
+    expect(declaresMetric(account(), "records")).toBe(true);
+    const streams = account({
+      rows: [head("row:0", "#0", load(300, null, 3))],
+      cells: [cell(0, 0, load(200, null, 2))],
+    });
+    expect(declaresMetric(streams, "records")).toBe(false);
+    expect(declaresMetric(streams, "bytes")).toBe(true);
+  });
+
+  test("indexes cells by their axis positions and heads by their own keys", () => {
+    const drawn = account();
+    const cells = cellIndex(drawn);
+
+    expect(cells.get("0|1")?.load.bytes).toBe(100);
+    expect(cells.size).toBe(4);
+    // Axis-prefixed, because nothing stops an account minting the same key on
+    // both axes, and two nodes sharing a hover key is two marks lighting up.
+    expect(rowNodeKey(drawn.rows[0])).toBe("row:row:0");
+    expect(columnNodeKey(drawn.columns[0])).toBe("column:column:0");
+    expect(cellKey(drawn.rows[0], drawn.columns[1])).toBe("row:0|column:1");
+  });
+});
+
+describe("Quick Look colour against the even share", () => {
+  test("reads every cell of an evenly spread layer as even, not as the heaviest", () => {
+    // The old reading normalised against the largest cell, so a layer whose
+    // cells all weigh the same drew red everywhere: every cell was the
+    // heaviest. Against the even share they all sit at the even mark.
+    const flat = account({
+      cells: [
+        cell(0, 0, load(100, 10, 1)),
+        cell(0, 1, load(100, 10, 1)),
+        cell(1, 0, load(100, 10, 1)),
+        cell(1, 1, load(100, 10, 1)),
+      ],
+    });
+    const even = evenShare(flat, "bytes");
+    expect(even).toBe(100);
+    for (const one of flat.cells) {
+      expect(sharePosition(loadValue(one.load, "bytes"), even, "4x")).toBe(QUICK_LOOK_EVEN_POSITION);
+    }
+  });
+
+  test("puts zero load nowhere on the ramp rather than at its low end", () => {
+    // A cell with no bytes and a cell with a quarter of its share are
+    // different readings; painting both green is how an empty bucket came to
+    // look like a healthy one.
+    expect(sharePosition(0, 100, "4x")).toBeNull();
+    expect(sharePosition(-1, 100, "4x")).toBeNull();
+    expect(sharePosition(10, null, "4x")).toBeNull();
+    expect(sharePosition(10, 0, "4x")).toBeNull();
+  });
+
+  test("reads the ratio in doublings, clamped to the span", () => {
+    // Span 4×: a quarter of the share is the low end, four times it the high
+    // end, and each doubling is the same distance on either side of even.
+    expect(sharePosition(25, 100, "4x")).toBe(0);
+    expect(sharePosition(50, 100, "4x")).toBeCloseTo(QUICK_LOOK_EVEN_POSITION / 2, 10);
+    expect(sharePosition(100, 100, "4x")).toBe(QUICK_LOOK_EVEN_POSITION);
+    expect(sharePosition(200, 100, "4x")).toBeCloseTo(QUICK_LOOK_EVEN_POSITION + (1 - QUICK_LOOK_EVEN_POSITION) / 2, 10);
+    expect(sharePosition(400, 100, "4x")).toBe(1);
+    // Beyond the span is still the end of the ramp, never past it.
+    expect(sharePosition(4_000, 100, "4x")).toBe(1);
+    expect(sharePosition(1, 100, "4x")).toBe(0);
+    // A wider span spends the same ramp on more doublings.
+    expect(sharePosition(400, 100, "8x")).toBeCloseTo(QUICK_LOOK_EVEN_POSITION + (1 - QUICK_LOOK_EVEN_POSITION) * (2 / 3), 10);
+    expect(sharePosition(200, 100, "2x")).toBe(1);
+    expect(spanFactor("2x")).toBe(2);
+    expect(spanFactor("8x")).toBe(8);
+  });
+
+  test("takes the even share over the cells that declare the metric", () => {
+    const mixed = account({
+      cells: [
+        cell(0, 0, load(300, null, 3)),
+        cell(0, 1, load(100, 40, 1)),
+        cell(1, 0, load(200, 20, 2)),
+      ],
+    });
+    // Bytes: every cell declares them.
+    expect(evenShare(mixed, "bytes")).toBe(200);
+    // Records: the cell that declared none is not a zero, so it is not counted.
+    expect(evenShare(mixed, "records")).toBe(30);
+    // No declared load at all is no share, which draws every cell empty.
+    expect(evenShare(account({ cells: [cell(0, 0, load(0, 0, 0))] }), "bytes")).toBeNull();
+    expect(evenShare(account({ cells: [cell(0, 0, load(10, null, 1))] }), "records")).toBeNull();
+  });
+
+  test("counts what a drawn head and a drawn cell stand for, not how many are drawn", () => {
+    const plain = head("row:0", "#0", load(100, 10, 1));
+    const range = head("rows:0-13", "#0–#13", load(1_400, 140, 14), 14);
+
+    expect(headMembers(plain)).toBe(1);
+    expect(headMembers(range)).toBe(14);
+    expect(axisMembers([range, head("rows:14-26", "#14–#26", load(1_300, 130, 13), 13)])).toBe(27);
+    expect(cellCrossings(range, plain)).toBe(14);
+    expect(cellCrossings(range, range)).toBe(196);
+    // A head stands for its own members across every member of the other axis,
+    // which is what puts it on the same scale as the cells beneath it.
+    expect(headCrossings(range, 12)).toBe(168);
+    expect(headCrossings(plain, 12)).toBe(12);
+  });
+
+  test("spreads the share over member crossings, so an uneven fold still reads even", () => {
+    // 27 Row Groups, each carrying the same 100 bytes in each of two Columns.
+    // A perfectly even file: nothing in it is skewed, in either state.
+    const members = 27;
+    const columns = 2;
+    const perCrossing = 100;
+
+    const all = account({
+      rows: Array.from({ length: members }, (_unused, index) =>
+        head(`row:${index}`, `#${index}`, load(perCrossing * columns, 2, 2))),
+      columns: Array.from({ length: columns }, (_unused, index) =>
+        head(`column:${index}`, `c${index}`, load(perCrossing * members, members, members))),
+      cells: Array.from({ length: members }, (_unused, row) =>
+        Array.from({ length: columns }, (_unused2, column) =>
+          cell(row, column, load(perCrossing, 1, 1)))).flat(),
+    });
+
+    expect(evenShare(all, "bytes")).toBe(perCrossing);
+    for (const one of all.cells) {
+      const crossings = cellCrossings(all.rows[one.row], all.columns[one.column]);
+      expect(sharePosition(
+        loadValue(one.load, "bytes"),
+        expectedLoad(perCrossing, crossings),
+        "4x",
+      )).toBe(QUICK_LOOK_EVEN_POSITION);
+    }
+
+    // The same file folded, which is where the ranges are uneven: 13 members in
+    // one and 14 in the other, because 27 does not divide by 2.
+    const folded = account({
+      rows: [
+        head("rows:0-12", "#0–#12", load(13 * columns * perCrossing, 26, 26), 13),
+        head("rows:13-26", "#13–#26", load(14 * columns * perCrossing, 28, 28), 14),
+      ],
+      columns: all.columns,
+      cells: [
+        cell(0, 0, load(1_300, 13, 13)),
+        cell(0, 1, load(1_300, 13, 13)),
+        cell(1, 0, load(1_400, 14, 14)),
+        cell(1, 1, load(1_400, 14, 14)),
+      ],
+    });
+
+    // Per crossing, not per cell: 5,400 bytes over 54 crossings is the same
+    // 100 the un-elided picture read.
+    expect(evenShare(folded, "bytes")).toBe(perCrossing);
+    for (const one of folded.cells) {
+      const crossings = cellCrossings(folded.rows[one.row], folded.columns[one.column]);
+      expect(sharePosition(
+        loadValue(one.load, "bytes"),
+        expectedLoad(perCrossing, crossings),
+        "4x",
+      )).toBe(QUICK_LOOK_EVEN_POSITION);
+    }
+
+    // The skew the fold would have invented: a share taken per DRAWN cell is
+    // 1,350, which draws the 14-member range warm and the 13-member one cool
+    // on a file where every member weighs exactly the same.
+    expect(sharePosition(1_400, 1_350, "4x")).toBeGreaterThan(QUICK_LOOK_EVEN_POSITION);
+    expect(sharePosition(1_300, 1_350, "4x")).toBeLessThan(QUICK_LOOK_EVEN_POSITION);
+  });
+
+  test("reads a folded cell at twice what it was expected to carry one doubling above even", () => {
+    // Three ranges over 40 Row Groups: 13, 14, 13. The first carries twice the
+    // load of its members' share and the last carries nothing at all.
+    const folded = account({
+      rows: [
+        head("rows:0-12", "#0–#12", load(2_600, 26, 26), 13),
+        head("rows:13-26", "#13–#26", load(1_400, 14, 14), 14),
+        head("rows:27-39", "#27–#39", load(0, 0, 0), 13),
+      ],
+      columns: [head("column:0", "vendor_id", load(4_000, 40, 40))],
+      cells: [
+        cell(0, 0, load(2_600, 26, 26)),
+        cell(1, 0, load(1_400, 14, 14)),
+        cell(2, 0, load(0, 0, 0)),
+      ],
+    });
+
+    const even = evenShare(folded, "bytes");
+    // 4,000 bytes over 40 member crossings. The empty range still stands for
+    // its members: an even share that skipped them would flatter the file.
+    expect(even).toBe(100);
+    expect(expectedLoad(even, cellCrossings(folded.rows[0], folded.columns[0]))).toBe(1_300);
+
+    expect(sharePosition(2_600, expectedLoad(even, 13), "4x"))
+      .toBeCloseTo(QUICK_LOOK_EVEN_POSITION + (1 - QUICK_LOOK_EVEN_POSITION) / 2, 10);
+    // The range that carries exactly its members' share is still even, and the
+    // one that carries nothing is nowhere on the ramp rather than at its foot.
+    expect(sharePosition(1_400, expectedLoad(even, 14), "4x")).toBe(QUICK_LOOK_EVEN_POSITION);
+    expect(sharePosition(0, expectedLoad(even, 13), "4x")).toBeNull();
+  });
+
+  test("puts a head and the cells beneath it on one scale", () => {
+    // Every crossing carries 100 bytes, so nothing here is skewed: not a cell,
+    // not a row that sums four of them, not a column that sums three.
+    const flat = account({
+      rows: Array.from({ length: 3 }, (_unused, index) =>
+        head(`row:${index}`, `#${index}`, load(400, 4, 4))),
+      columns: Array.from({ length: 4 }, (_unused, index) =>
+        head(`column:${index}`, `c${index}`, load(300, 3, 3))),
+      cells: Array.from({ length: 3 }, (_unused, row) =>
+        Array.from({ length: 4 }, (_unused2, column) =>
+          cell(row, column, load(100, 1, 1)))).flat(),
+    });
+    const even = evenShare(flat, "bytes");
+    const rows = axisMembers(flat.rows);
+    const columns = axisMembers(flat.columns);
+
+    expect(even).toBe(100);
+    expect(sharePosition(400, expectedLoad(even, headCrossings(flat.rows[0], columns)), "4x"))
+      .toBe(QUICK_LOOK_EVEN_POSITION);
+    expect(sharePosition(300, expectedLoad(even, headCrossings(flat.columns[0], rows)), "4x"))
+      .toBe(QUICK_LOOK_EVEN_POSITION);
+
+    // And a folded head over the same even members: the range stands for 13 of
+    // them across all four columns, so it is expected to carry 5,200 bytes.
+    const range = head("rows:0-12", "#0–#12", load(5_200, 52, 52), 13);
+    expect(headCrossings(range, columns)).toBe(52);
+    expect(sharePosition(5_200, expectedLoad(even, headCrossings(range, columns)), "4x"))
+      .toBe(QUICK_LOOK_EVEN_POSITION);
+  });
+
+  test("leaves a cell that declares no records out of the share, crossings and all", () => {
+    const folded = account({
+      rows: [
+        head("rows:0-9", "#0–#9", load(1_000, null, 10), 10),
+        head("row:10", "#10", load(100, 10, 1)),
+      ],
+      columns: [head("column:0", "vendor_id", load(1_100, null, 11))],
+      cells: [
+        cell(0, 0, load(1_000, null, 10)),
+        cell(1, 0, load(100, 10, 1)),
+      ],
+    });
+
+    // Bytes: 1,100 over eleven crossings, the folded range counted as ten.
+    expect(evenShare(folded, "bytes")).toBe(100);
+    // Records: the range declares none, so neither its load nor its ten
+    // crossings are in the share — ten crossings of nothing would halve it.
+    expect(evenShare(folded, "records")).toBe(10);
+    expect(declaredValue(folded.cells[0].load, "records")).toBeNull();
+    expect(declaredValue(folded.cells[0].load, "bytes")).toBe(1_000);
+    expect(loadValue(folded.cells[0].load, "records")).toBe(0);
+  });
+
+  test("clamps a cell at three times its share to the high end only at Range 2×", () => {
+    // The Range control is what a heavily skewed picture is read with: at 2×
+    // everything past a doubling is the same red, at 4× the same cell still has
+    // ramp above it.
+    expect(sharePosition(300, 100, "2x")).toBe(1);
+    const wider = sharePosition(300, 100, "4x");
+    expect(wider).toBeGreaterThan(QUICK_LOOK_EVEN_POSITION);
+    expect(wider).toBeLessThan(1);
+    expect(wider).toBeCloseTo(
+      QUICK_LOOK_EVEN_POSITION + (1 - QUICK_LOOK_EVEN_POSITION) * (Math.log2(3) / 2),
+      10,
+    );
+  });
+
+  test("states a node's ratio against its even share, or that it declares none", () => {
+    // The one line the tip and the pinned strip add to a node's readings. A
+    // fill can only say "heavier than even"; the reader's next question is
+    // always "by how much".
+    expect(shareRatio(1_400, expectedLoad(100, 10))).toBeCloseTo(1.4, 10);
+    expect(shareRatio(1_400, expectedLoad(null, 10))).toBeNull();
+    expect(shareRatio(1_400, expectedLoad(100, 0))).toBeNull();
+
+    expect(shareLine(load(1_400, 140, 14), 10, 100, "bytes", t, formats))
+      .toEqual({ term: "Against the even share", value: "1.4×" });
+    // A declared zero is a reading, and the strongest one on the page.
+    expect(shareLine(load(0, 0, 0), 10, 100, "bytes", t, formats).value).toBe("0.0×");
+    // A node that declares no records has no ratio on records, and a layer
+    // with no even share has none for anybody.
+    expect(shareLine(load(1_400, null, 14), 10, 100, "records", t, formats).value)
+      .toBe("not declared");
+    expect(shareLine(load(1_400, 140, 14), 10, null, "bytes", t, formats).value)
+      .toBe("not declared");
+  });
+
+  test("gives a zero whole no shares rather than equal ones", () => {
+    expect(share(50, 200)).toBe(0.25);
+    expect(share(300, 200)).toBe(1);
+    expect(share(50, 0)).toBe(0);
+  });
+});
+
+describe("the Quick Look ramp", () => {
+  test("falls back to the tokens' own stops when there is no document to ask", () => {
+    // Under `bun test` there is no style engine, and a picture that silently
+    // lost its colours there would be a picture the presentation tests cannot
+    // read at all.
+    expect(readQuickLookRamp()).toEqual(QUICK_LOOK_FALLBACK_RAMP);
+  });
+
+  test("keeps the ramp's two ends exactly where the tokens put them", () => {
+    const lut = buildQuickLookLut(QUICK_LOOK_FALLBACK_RAMP);
+
+    expect(lut).toHaveLength(QUICK_LOOK_LUT_STEPS);
+    // The legend's gradient and a cell's fill come from this table, so an end
+    // that drifted from its token would be a legend that lies about the cells.
+    expect(lut[0].background).toBe(QUICK_LOOK_FALLBACK_RAMP.stops[0]);
+    expect(lut[lut.length - 1].background)
+      .toBe(QUICK_LOOK_FALLBACK_RAMP.stops[QUICK_LOOK_FALLBACK_RAMP.stops.length - 1]);
+    expect(fillAt(lut, 0)?.background).toBe(QUICK_LOOK_FALLBACK_RAMP.stops[0]);
+    expect(fillAt(lut, 1)?.background).toBe(QUICK_LOOK_FALLBACK_RAMP.stops[4]);
+    // Interpolated in OKLab rather than sRGB, so the middle is the ramp's own
+    // amber rather than the muddy band a straight sRGB mix passes through.
+    expect(lut[24].background).not.toBe(lut[0].background);
+    expect(lutGradient(lut)?.startsWith("linear-gradient(to right, #2e9848 0.0%")).toBe(true);
+  });
+
+  test("takes a cell's ink from the fill it sits on, by luminance", () => {
+    const lut = buildQuickLookLut(QUICK_LOOK_FALLBACK_RAMP);
+
+    // The one exception the colour rules make: the fill IS the background, and
+    // no token knows which one a cell drew.
+    expect(lut[0].ink).toBe(QUICK_LOOK_FALLBACK_RAMP.inkOnDark);
+    expect(lut[24].ink).toBe(QUICK_LOOK_FALLBACK_RAMP.inkOnLight);
+    expect(lut[24].luminance).toBeGreaterThan(lut[0].luminance);
+  });
+
+  test("draws no fills at all rather than inventing them from an unreadable stop", () => {
+    expect(buildQuickLookLut({
+      stops: ["#2e9848", "var(--missing)", "#f88b00", "#f53e36", "#d0183a"],
+      inkOnLight: "#1f1f1f",
+      inkOnDark: "#ffffff",
+    })).toEqual([]);
+    expect(fillAt([], 0.5)).toBeNull();
+    expect(lutGradient([])).toBeUndefined();
+  });
+});
+
+describe("the Quick Look fold and twin", () => {
+  test("reads the strip's counts off the heads, not off a note", () => {
+    // The strip's offer is the one sentence a reader decides with, so it has to
+    // say what "all" would draw. A range counts what it folded; a head that
+    // stands only for itself counts one.
+    const folded = quickLookFold(account({
+      rows: [
+        head("rows:0-13", "#0–#13", load(300, 30, 3), 14),
+        head("rows:14-27", "#14–#27", load(100, 10, 1), 14),
+      ],
+      columns: [
+        head("column:0", "vendor_id", load(250, 25, 2)),
+        head("column:1", "fare", load(150, 15, 2)),
+      ],
+    }));
+
+    expect(folded.rows).toEqual({ drawn: 2, members: 28, folded: true });
+    expect(folded.columns).toEqual({ drawn: 2, members: 2, folded: false });
+    expect(folded.folded).toBe(true);
+
+    // A short layer elides nothing, so there is no strip at all.
+    const whole = quickLookFold(account());
+    expect(whole.rows).toEqual({ drawn: 2, members: 2, folded: false });
+    expect(whole.folded).toBe(false);
+  });
+
+  test("keeps the margins a reading of every member in both states", () => {
+    // A folded head's load is the sum of the heads it stands for, so the grand
+    // total is the same number whichever picture is drawn. A fold that also
+    // reduced the totals would be a coverage rule wearing a height rule's face.
+    const members = Array.from(
+      { length: 28 },
+      (_unused, index) => head(`row:${index}`, `#${index}`, load(index, index, 1)),
+    );
+    const bytes = members.reduce((total, item) => total + item.load.bytes, 0);
+
+    const all = quickLookTotals(account({ rows: members }));
+    const folded = quickLookTotals(account({
+      rows: [
+        head("rows:0-13", "#0–#13", load(
+          members.slice(0, 14).reduce((total, item) => total + item.load.bytes, 0),
+          null,
+          14,
+        ), 14),
+        head("rows:14-27", "#14–#27", load(
+          members.slice(14).reduce((total, item) => total + item.load.bytes, 0),
+          null,
+          14,
+        ), 14),
+      ],
+    }));
+
+    expect(all.rows).toHaveLength(28);
+    expect(all.all.bytes).toBe(bytes);
+    expect(folded.rows).toHaveLength(2);
+    expect(folded.all.bytes).toBe(bytes);
+  });
+
+  test("carries every row of the account it was handed into the twin", () => {
+    const drawn = account({
+      rows: [
+        ...account().rows,
+        head("row:2", "#2", load(7, 7, 1)),
+      ],
+      // Row 2 crosses nothing, so its cells are absences rather than zeros.
+      cells: account().cells,
+    });
+
+    const twin = twinRows(drawn, "bytes");
+    expect(twin).toHaveLength(3);
+    expect(twin[0].values).toEqual([200, 100]);
+    expect(twin[0].total).toBe(300);
+    // A crossing the account never made is not a zero, and the twin prints the
+    // difference rather than filling it in.
+    expect(twin[2].values).toEqual([null, null]);
+    expect(twin[2].total).toBe(7);
+
+    expect(twinRows(drawn, "leaves")[0].values).toEqual([2, 1]);
+    expect(twinRows(drawn, "records")[1].values).toEqual([5, 5]);
+  });
+});

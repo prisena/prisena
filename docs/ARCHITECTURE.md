@@ -1,5 +1,44 @@
 # Architecture
 
+## Offline generation module
+
+`prisena-generator` owns the independent Generation Attempt lifecycle, exact
+TPC-H row generation and eight format-native writers. Its small interface
+accepts native directory authority and a validated specification, exposes a
+bounded current snapshot, and resolves only complete published results. One
+process worker limits generator concurrency; Window close and normal app quit
+synchronously revoke late admission and drain active work. Recursive cleanup
+walks retained directory handles and never reopens a substituted staging path.
+
+`prisena-core::generator` resolves the exact local Root only for explicit
+generation and sends published output references through the existing Open
+functions. Tauri's six generator commands derive ownership from the calling
+WebviewWindow and own only the picker, resource location, Finder reveal and
+native lifecycle. The one generation controller a Window mounts uses strict
+decoders and at most four sequential polls per second; it owns no source truth
+or Inspection Session.
+
+ADR-0092 adds the generation Tab, the Workspace reducer's one Session-less Tab
+kind. `generation/tab-opened` appends one Tab per job to the asked-for Pane
+(or activates the existing one); `generation/tab-synced` replaces a Tab's
+snapshot copy only while its held phase is still active, so an ended batch is
+immutable Tab state. The Tab moves, splits and closes through the ordinary
+Tab intents and releases nothing native. Pane bindings carry
+`activeGeneration` beside `activeSession`, never both; `tabSessionId` and
+`isSessionTab` are the seams every Session lookup narrows through. The page
+asks the controller only for live-job operations (Cancel, Reveal, Open, New
+batch) and offers none of them once the Window holds a later job.
+
+ADR-0089 adds a typed `FormatOptions` value to requests and retained snapshots.
+Each writer consumes its own settings; Delta and Iceberg have independent
+nested Parquet options. Native range/combination/structural admission precedes
+creation, and the accepted values remain immutable through progress/results.
+The Java adapter's protocol 2 rejects old helpers rather than ignoring options.
+
+See [the complete generator contract](DATA_GENERATOR.md) and ADR-0088, ADR-0089 and ADR-0091
+for profiles, publication, subprocess and dependency decisions. Generation does
+not relax any read-only SQL, remote transport or opened-table interface.
+
 - **Status:** Describes the accepted File/Run Tab Session Workspace in
   prototype `0.1.0`; ADR-0045's frontend/Rust, production-build, and focused
   1280×720 Browser Mock gates pass, while the complete required-size matrix and
@@ -755,7 +794,10 @@ general window mutation commands.
 
 The frontend-independent kernel is split by concern so a second frontend, or a
 CLI, can take only what it needs. `prisena-model` holds the types and pure
-helpers everything shares; `prisena-capture` owns bounded Open lifecycle,
+helpers everything shares, including `quick_look`, the format-neutral Quick
+Look Account contract and the assembly every format projection folds, bounds
+and weighs its axes with (ADR-0087); `prisena-capture` owns bounded Open
+lifecycle,
 progress, cancellation/drain, reservations, and retained-resource audit.
 `prisena-parquet`, `prisena-orc`, `prisena-avro`, `prisena-csv`,
 `prisena-paimon`, `prisena-iceberg`, `prisena-delta`, `prisena-hudi`, and
@@ -769,7 +811,7 @@ Session kernel, Workspace discovery, and `FileOverview` as the union across
 formats. It selectively re-exports shell-facing evidence types, so a shell can
 depend on the kernel alone. No crate in this set depends on Tauri. `src-tauri` is one
 consumer of that kernel — its main `tauri::generate_handler!` list registers
-78 commands, and it owns the native
+85 commands, and it owns the native
 pickers that obtain the user's authorization for a path, and the application
 lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
 shell's job because only the shell can obtain that authorization; validating it
@@ -1531,13 +1573,14 @@ successful Latest Run.
 All successful response structs serialize field names as camelCase. Existing
 local failures remain strings; remote-capable Session, Bucket Discovery, and
 Mounted Root Check failures use bounded typed envelopes. The registered surface
-contains 78 entries in the main `tauri::generate_handler!` list, including
+contains 85 entries in the main `tauri::generate_handler!` list, including
 safe Connection registry/authority,
 Bucket Discovery/Root Check, and native-Window lifecycle/Root commands. Each
 Workspace, Session, structure, preview, and query command resolves the invoking
 WebviewWindow's Workbench;
 the renderer cannot select another Window by sending a Window ID. Only the
-query Run gate is shared process-wide.
+query Run gate is shared process-wide for inspection. The independent Generator
+runtime also shares one process-wide generation gate.
 `open_latest_revision` and
 `run_query` dispatch on the existing Session's target kind rather than
 assuming one file format; `close_inspection_session` needs no dispatch, since closing
@@ -1551,6 +1594,14 @@ arena, and any other value is rejected.
 The ORC and Avro structure/Preview/Introspect commands use the same optional
 File Reference shape but preserve their native subject types. CSV has no
 Paimon-family route and therefore accepts no File Reference.
+
+`get_quick_look_account` takes the same optional File Reference as the Parquet
+structure commands, for the same reason: the picture for a Paimon data file's
+Row Groups is the Parquet projection, asked of the table's own Session. Its
+frontend contract, strict decoder and Browser Mock derivation landed with
+ADR-0087 so that the card and every format's projection are written against one
+already-published shape; the projections themselves land per format, and a
+Session whose kind has none says so rather than answering an empty account.
 
 | Command | Input | Output | Ordering and failure behavior |
 | --- | --- | --- | --- |
@@ -1581,6 +1632,7 @@ Paimon-family route and therefore accepts no File Reference.
 | `get_parquet_page_detail` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `column`, `page` | Bounded `ParquetPageDetail` header, storage, payload-layout, decoded-position, and warning evidence | Requires an existing unchanged Session and valid physical Page address; returns explicit unavailable decoded detail for unsupported or over-budget content while retaining valid header/storage evidence; accepts no path, file offset, or byte range |
 | `get_paimon_current_revision_account` | `sessionId` | Fixed-size Current Revision root with section status, provenance, capability inventory, causal limits, and bounded collection summaries | Projects the Session's immutable retained account with zero source I/O. A non-Paimon or foreign Session is rejected; no caller locator or mutable branch/Snapshot selector exists |
 | `get_paimon_account_page` | `sessionId`, closed typed `request` with `offset` and `limit` | One typed Current Revision collection page | Projects the matching namespace from the retained arena with zero source I/O; defaults to 100, caps at 500, and rejects unknown page kinds, cross-namespace references, and invalid subject combinations |
+| `get_quick_look_account` | `sessionId`, optional opaque `fileReference`, typed `request` with a `subject` and a `detail` of `folded` (the default when the field is absent) or `all` | One bounded Quick Look Account: two axes, their crossed cells, an optional lineage ribbon on a `target` subject, and a four-state coverage | Projects the retained arena with zero source I/O (ADR-0087). The contract and its folding, bounding and margin arithmetic live in `prisena_model::quick_look`; each format module states its own axes, cells and words. Parquet is implemented: `target` crosses Row Groups with leaf Columns and a cell is one Column Chunk; a target's column heads carry a `parquetColumn` identity — the leaf's ordinal on the axis and its dotted path as the field id — so a column head opens the column's own page, the Schema field page, whose id the Overview mints from that same path (a leaf whose path is empty or longer than the 128-byte label bound publishes no identity, because a shortened path addresses a field that does not exist, and the account states how many columns were left without a destination); `parquetRowGroup` and `parquetColumnChunk` cross Column Chunks with page positions (`dict`, `p0`…) and a cell is one physical Page, and their column heads open nothing because a page position is a position rather than a node; a `target` also carries the footer / column index / offset index / bloom filter lineage. Paimon is implemented: `target` crosses partitions with bucket ids and a cell is one Bucket Coordinate flagged `deletionVector` when the DV ledger names one of its active files; `paimonPartition` and `paimonBucket` cross bucket coordinates with the LSM levels their files reached — a classified axis (`columnsNative: false`) whose cell carries a `paimonDataFile` identity only when it holds exactly one file; a `target` carries the snapshot → schema, manifest-list and index-manifest lineage, and answers `notRetained` with the population the Open budget stopped at or `unavailable` with the section's own reason. Every head is the sum of the cells it stands for, so both margins and the grid state one number for each reading; a Row Group's own declared row count and a Bucket Coordinate's own declared aggregate stay on their own pages' facts. A standalone Parquet Session and one admitted Parquet member of a Paimon/Iceberg/Delta/Hudi Session draw the same picture through the same `fileReference` rejection. ORC is implemented: `target` crosses Stripes with the schema's Columns and a cell is one column of one stripe, weighing that column's index and data Streams and carrying an `orcColumn` identity; `orcStripe` and `orcColumn` cross Columns with the Stream kinds that subject wrote — index-section kinds first, then data-section kinds, each group in first-appearance order — and a cell is one Stream, or a sum of the Streams a column wrote twice at one kind, which opens nothing and is noted. Every ORC load states `records: null`, because a column of a stripe declares no row count of its own and a head may not carry a reading its cells lack; the stripe's row count stays a fact of the Stripe's page. A `target` carries the Postscript → File footer → Stripe statistics lineage plus one Stripe-footers head whose members are the stripes. Avro is implemented: `target` crosses Data Blocks in file order — folded into ranges by the shared count rule when the folded state has more of them than it draws, an unfolded row carrying an `avroBlock` identity — with **size bands**, a classified axis (`columnsNative: false`) drawn by the shared band rule in `prisena_model::quick_look` (`size_bands`): band 0 is `[0, 1 KiB)` and band *k* is `[2^(9+k), 2^(10+k))`, occupied bands only, at most eight columns with the smallest merging upward into one `< 2^e` column and its note — the one ladder Avro, Iceberg and Delta all band their leaves on; a cell is one Block, or the Blocks a folded range holds in that band, and it opens only when it is exactly one. A `target` carries the Header → Writer schema lineage. Both formats draw a `complete` folded picture whenever their Session published at all, because ORC and Avro Open reject a population past its budget instead of retaining a prefix of it and a folded axis of any length is drawn rather than refused; an ORC Structure that retained no schema type answers `unavailable`, and a file with no Stripe or no Block is an empty picture rather than a failed one. CSV answers `notApplicable` because it declares no physical substructure. Iceberg, Delta and Hudi are implemented, target subject only, because those three formats have partition listing pages and no per-partition page — so every head and every cell of theirs carries `identity: null` and is a head rather than a drill. Iceberg's `target` crosses the partition tuples of the bound Snapshot's live files (`field=VALUE / field=VALUE`, `NULL` for a null value, `()` unpartitioned, in first-seen manifest-entry order) with **file classes**: the size bands of the live data files, then one `delete files` class when the Snapshot carries any; a data cell weighs bytes, rows and zero deletes, a delete cell weighs bytes and deleted rows with `records: null` and the `deleteFile` flag, and a `target` carries the table metadata → manifest-list lineage whose members are the Snapshot's Manifests with their entry counts. Delta's `target` crosses the partition tuples of the bound Version's active files (the log's own `partitionValues`, verbatim, which under column mapping is the physical column name) with **size bands**; a cell weighs bytes and null-preserving rows, states no delete count, and carries the `deletionVector` flag when a file in it declares one; a `target` carries the `_last_checkpoint` → checkpoints → JSON commits lineage. Hudi's `target` crosses partition paths verbatim with **file roles** — the active File Slice's `base` file, its `log` files, and `previous` for a slice no File Group is standing on; a cell weighs bytes and files and states `records: null`, because a Hudi artifact declares no row count; a `target` carries the Timeline (its Instants as members) → `hoodie.properties` → the packaged metadata table when the frozen closure holds one. The contract's `pendingClean` flag is never drawn: a pending clean names the files it would remove inside a plan the Session does not decode, and the account states that in its notes. All three draw a `complete` folded picture whenever their Session published at all — Iceberg, Delta and Hudi Open all reject a population past its budget rather than retaining a prefix — so `unavailable` is unreachable for them and their only `notRetained` is the `all` state's own bounds, and an inventory with nothing live in it is an empty picture rather than a failed one. A `fileReference` naming an ORC or Avro member of a table Session still meets the Parquet member resolution's own rejection. There are exactly two states of detail, and never a third that is both elided and not fully loaded. **Folded** (the Route's ask, and what a request without the field parses as) counts rows past 24 and columns past 48 into at most that many even ranges — `rows:{a}-{b}` / `columns:{a}-{b}` keys, `#a–#b` labels, a `folded` count, the fold note — and a range carries no identity and opens nothing, so a folded axis of any length is drawn rather than refused. **All** (the strip's ask) folds nothing: every source head is a head, every source cell a cell, and every identity arrives as the source gave it, except where two source cells cross at one position. Past 2,048 rows, 256 columns or 32,768 cells the `all` state answers `notRetained` with the axis that overflowed — `rows`, then `columns`, then `cells` — its attempted count and its bound, publishes no axes and no cells, keeps the ribbon, and the folded picture stands. Both states are the same subject, so both carry a target's own lineage, and the account echoes the state that answered. Rejects unknown subject kinds for the Session's format and foreign References |
 | `get_paimon_manifests` | `sessionId`, `offset`, `limit` | `{ status: available, offset, limit, total, items }` | Slices the retained selected-snapshot Manifest graph with zero source I/O, even after Snapshot expiration |
 | `get_paimon_manifest_entries` | `sessionId`, opaque `manifest`, `offset`, `limit` | `{ status: available, manifest, manifestFileName, offset, limit, total, items, entries }` | Slices complete normalized entry occurrences retained at Open; a terminal artifact disposition remains explicit |
 | `get_paimon_retained_value` | `sessionId`, opaque `retainedValueReference`, `offset`, `limit` | Bounded `{ reference, kind, offset, limit, total, bytesBase64 }` | Projects a window from complete native value bytes already retained by this Session; performs no source I/O |
@@ -1695,7 +1747,10 @@ Retained Account, Latest Revision lifecycle, and private streaming DataFusion
 provider.
 
 - ORC Open retains File, Schema, Stripe, Column, Stream, Row Index coverage,
-  and Bloom coverage. Data Streams remain unread until Preview, Query, or one
+  and Bloom coverage, plus the Postscript, Footer, and stripe-statistics
+  Metadata byte extents it measured while reading them, so the Quick Look
+  lineage can state what the trailer weighs without going back to the source.
+  Data Streams remain unread until Preview, Query, or one
   exact Stream Introspect. The checked reader handoff comes from the immutable
   ORC/LZO forks recorded by ADR-0067. Presentation reuses the Parquet module's
   deep primitives—TargetHeader, OverviewMetricStrip, StructureLedger,
@@ -1711,7 +1766,10 @@ provider.
 - Avro Open retains exact OCF Header metadata, Writer Schema, and every Data
   Block framing extent and sync marker while skipping complete payloads. The
   synchronous checked Arrow Avro reader is streamed through a bounded channel;
-  its async and `object_store` features are disabled. Presentation uses the
+  the producer returns after its first reader error. ADR-0090's audited
+  `third_party/arrow-avro` source preserves the checked fork's allocation and
+  decompression bounds and correctly assembles fragmented Header/Block sync
+  markers. Its async and `object_store` features are disabled. Presentation uses the
   shared Target Header, four-metric strip, Structure Ledger, paged VirtualTable,
   Structure Route Frame, and typed `Block > Stored payload` child while
   preserving Header/Writer Schema/Data Block terminology. Avro Block Detail is
@@ -2137,6 +2195,12 @@ Comparison, persistence, linked navigation, and semantic deltas are deferred.
 | Paimon child Row Groups / Column Chunks / Pages | 65,536 / 262,144 / 500,000 | Joint admission across all unique active Parquet child arenas |
 | Paimon containment rejections retained | 64 | Bound the rejected-path evidence listed on a violation; further violations are reported as a truncation rather than dropped silently |
 | Paimon partition `BinaryRow` hex preview | 32 bytes | Bound the undecoded partition-bytes preview shown per manifest entry |
+| Quick Look folded rows / columns per account | 24 / 48 | Consecutive heads beyond fold into ranges; a range stands for any number of members and opens nothing (ADR-0087) |
+| Quick Look folded cells per account | 1,152 | The folded picture is exactly its two bounds crossed |
+| Quick Look `all` rows / columns per account | 2,048 / 256 | The `all` state folds nothing; an axis past its bound answers `notRetained` and the folded picture stands |
+| Quick Look `all` cells per account | 32,768 | Bound one zero-I/O projection and its IPC size |
+| Quick Look ribbon heads / members per head | 16 / 12 | Members beyond fold into one chip |
+| Quick Look head label / ribbon lead | 128 / 64 UTF-8 bytes | Bound verbatim evidence fields |
 | Default / maximum inline-data preview | 50 / 100 rows | Bound one current-scope read and frontend page; also the Physical File Rows preview at a Paimon data file, which reuses this contract unchanged |
 | Inline-preview leaf columns | 64 | Bound wide file, Schema-field, and Row Group projection |
 | Schema-field `fieldPath` input | 4,096 characters | Reject an oversized native selection key before schema matching |

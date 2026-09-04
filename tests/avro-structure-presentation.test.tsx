@@ -28,6 +28,7 @@ const detail = {
 };
 
 const data: AvroInspectorData = {
+  quickLook: {},
   targetKind: "avroFile",
   overview: {
     targetKind: "avroFile",

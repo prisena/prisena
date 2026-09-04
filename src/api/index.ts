@@ -7,6 +7,7 @@
  * that this file reads as the list of things the app can ask for.
  */
 import { evidenceWindowRows } from "../evidenceWindow";
+import { createGeneratorApi } from "./generatorApi";
 import {
   normalizeIcebergPage,
   normalizeIcebergRetainedValueWindow,
@@ -85,6 +86,21 @@ import {
   validateParquetPreviewScope,
 } from "./decode";
 import {
+  browserAbsentQuickLookAccount,
+  browserAvroQuickLookAccount,
+  browserCsvQuickLookAccount,
+  browserDeltaQuickLookAccount,
+  browserHudiQuickLookAccount,
+  browserIcebergQuickLookAccount,
+  browserOrcQuickLookAccount,
+  browserPaimonQuickLookAccount,
+  browserParquetQuickLookAccount,
+  mockDeltaQuickLookFixture,
+  mockHudiQuickLookFixture,
+  mockIcebergQuickLookFixture,
+} from "./quickLookBrowserFixtures";
+import { normalizeQuickLookAccount } from "./quickLookDecode";
+import {
   normalizePaimonAccountPage,
   normalizePaimonCurrentRevisionRoot,
   normalizePaimonReference,
@@ -103,6 +119,7 @@ import {
   mockAvroHeader,
   mockAvroOverview,
   mockAvroSchemaPage,
+  mockAvroStructureFixture,
   mockCsvOverview,
   mockFormatPreview,
   mockOrcColumnPage,
@@ -112,6 +129,7 @@ import {
   mockOrcStreamPage,
   mockOrcFileEvidence,
   mockOrcStripePage,
+  mockOrcStructureFixture,
   mockPaimonOrcFileReference,
 } from "./formatBrowserFixtures";
 import {
@@ -198,6 +216,8 @@ import type {
   ParquetPagePage,
   ParquetPreviewScope,
   QueryResult,
+  QuickLookAccount,
+  QuickLookRequest,
   RowGroup,
   RunTargetBinding,
   WorkspaceActivation,
@@ -270,7 +290,75 @@ function requireBrowserFormatSubject(
   throw new Error("Browser Mock format subject is not owned by this Session");
 }
 
+/**
+ * The browser preview's nested ORC and Avro member subjects.
+ *
+ * They resolve to a Session that owns them, so they are not foreign — a member
+ * file's picture is drawn under the table that admitted it — but no Route asks
+ * for one: an ORC or Avro member is addressed through `physical`, and the
+ * Iceberg adapter draws a picture only for a Parquet `within`. Naming them here
+ * keeps that a stated cut rather than a throw a reader would have to interpret.
+ */
+const browserNonParquetMembers: ReadonlySet<string> = new Set([
+  mockPaimonOrcFileReference,
+  mockIcebergOrcFileRef,
+  mockIcebergAvroFileRef,
+]);
+
+function browserQuickLookAccount(
+  sessionId: string,
+  request: QuickLookRequest,
+  fileReference?: string,
+): QuickLookAccount {
+  const { overview } = browserSession(sessionId);
+  if (fileReference !== undefined && browserNonParquetMembers.has(fileReference)) {
+    return browserAbsentQuickLookAccount(
+      request,
+      "the Browser Mock draws a member file's picture only for Parquet members",
+    );
+  }
+  if (overview.targetKind === "parquetFile" || fileReference !== undefined) {
+    // Rejects a File Reference this Session never minted, which is what keeps
+    // a member picture inside the table that admitted the member.
+    return browserParquetQuickLookAccount(
+      browserParquetFixture(sessionId, fileReference),
+      request,
+    );
+  }
+  if (overview.targetKind === "paimonTable") {
+    return browserPaimonQuickLookAccount(overview, request);
+  }
+  if (overview.targetKind === "orcFile") {
+    return browserOrcQuickLookAccount(mockOrcStructureFixture(), request);
+  }
+  if (overview.targetKind === "avroFile") {
+    return browserAvroQuickLookAccount(mockAvroStructureFixture(), request);
+  }
+  if (overview.targetKind === "csvFile") {
+    // The one absence here that is a property of the format rather than of the
+    // Browser Mock, and it stays true after every phase.
+    return browserCsvQuickLookAccount(request);
+  }
+  if (overview.targetKind === "icebergTable") {
+    return browserIcebergQuickLookAccount(
+      mockIcebergQuickLookFixture(overview),
+      request,
+    );
+  }
+  if (overview.targetKind === "deltaTable") {
+    return browserDeltaQuickLookAccount(mockDeltaQuickLookFixture(overview), request);
+  }
+  if (overview.targetKind === "hudiTable") {
+    return browserHudiQuickLookAccount(mockHudiQuickLookFixture(overview), request);
+  }
+  return browserAbsentQuickLookAccount(
+    request,
+    "the Browser Mock draws no picture for this target kind",
+  );
+}
+
 export const inspectorApi = {
+  ...createGeneratorApi(isTauri),
   async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
     if (!isTauri()) {
       browserWorkspaceRoots.add(mockWorkspaceRoot.rootId);
@@ -1381,6 +1469,30 @@ export const inspectorApi = {
       await invoke<unknown>("get_paimon_account_page", { sessionId, request }),
       request,
       "native",
+    );
+  },
+
+  /**
+   * One bounded, zero-I/O Quick Look Account for one subject (ADR-0087).
+   *
+   * `fileReference` names a member file inside a table Target, exactly as it
+   * does for every other structure command: the picture for a Paimon data
+   * file's Row Groups is the Parquet projection, asked of the table's Session.
+   *
+   * The native command does not exist yet — its projection lands with each
+   * format's own phase — so nothing here guards against its absence beyond the
+   * decoder, which is the same seam every other command already trusts.
+   */
+  async getQuickLookAccount(
+    sessionId: string,
+    request: QuickLookRequest,
+    fileReference?: string,
+  ): Promise<QuickLookAccount> {
+    if (!isTauri()) {
+      return mockDelay(browserQuickLookAccount(sessionId, request, fileReference), 120);
+    }
+    return normalizeQuickLookAccount(
+      await invoke<unknown>("get_quick_look_account", { sessionId, fileReference, request }),
     );
   },
 

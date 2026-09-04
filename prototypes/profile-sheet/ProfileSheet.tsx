@@ -11,7 +11,7 @@ import { CollisionSheet } from "./CollisionSheet";
 import { CompactAudit } from "./CompactAudit";
 import { OtherChooser } from "./OtherChooser";
 
-// ADR-0087 requires an explicit rendition for every legal Render Profile and
+// ADR-0094 requires an explicit rendition for every legal Render Profile and
 // forbids implicit cross-profile scaling. That makes the profile set expensive:
 // every profile multiplies the number of drawings someone has to author. It is
 // therefore worth knowing which sizes are genuinely different drawings and which
@@ -234,7 +234,7 @@ function Sheet(): ReactNode {
         <span>Render Profiles · what is authored and what is scaled</span>
         <h1>How many drawings does the set actually need?</h1>
         <p>
-          ADR-0087 wants an explicit rendition for every legal Render Profile and no implicit
+          ADR-0094 wants an explicit rendition for every legal Render Profile and no implicit
           scaling, so each profile multiplies the drawings someone has to author — 86 in-app marks
           means 86 more per profile. This renders every mark at all four candidate sizes and then
           measures, for each pair, how much of the ink actually changes once both are normalised to
@@ -273,7 +273,7 @@ function Sheet(): ReactNode {
           <h2>Collisions</h2>
           <p>
             A pair already indistinguishable at 32px does not become distinguishable by being
-            redrawn at 12px as well, so these fall outside what ADR-0090 settled. The count is the
+            redrawn at 12px as well, so these fall outside what ADR-0097 settled. The count is the
             least interesting thing about them: two Page kinds of the same Semantic Role are
             <em> supposed</em> to read as two of a kind, while two marks from different formats
             sharing a silhouette is a plain defect. They are grouped by kinship for that reason,
@@ -291,7 +291,7 @@ function Sheet(): ReactNode {
             The fallback Structure Role: a node really retained from the file whose Native Kind is
             not in the vocabulary. It is not an error and not a question — the thing exists, the name
             for it does not. It used to fall through to a circle with an exclamation, which is a
-            Status shape on a mark that carries no Status and the kind of implicit fallback ADR-0087
+            Status shape on a mark that carries no Status and the kind of implicit fallback ADR-0094
             forbids. The ellipsis is now authored; the chooser is kept as the record of what it was
             measured against. Each candidate is scored by its worst case over all 43 existing
             silhouettes, because this mark has to be distinct from everything.

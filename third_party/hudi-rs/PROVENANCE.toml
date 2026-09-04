@@ -15,3 +15,10 @@ arrow_parquet = "58.4.0"
 object_store = "0.13.2"
 verification_rust = "1.94"
 
+
+[[additional_patches]]
+path = "patches/0001-decode-parquet-url-path-once.patch"
+sha256 = "46d6df5962b2ae0238fe54bb2680c080b0102dcd6b6438f2fc24c84f725399c5"
+applied_date = "2026-09-03"
+reason = "Decode the COW Parquet URL path exactly once before constructing a DataFusion object-store file identity; preserve spaces, Unicode, and literal percent sequences without weakening containment."
+regression = "../../crates/prisena-hudi/src/tests.rs::cow_query_decodes_url_paths_once_without_weakening_containment"

@@ -1,0 +1,3 @@
+# Standalone unit-test resolution/output are not the application's locked graph.
+/Cargo.lock
+/target/

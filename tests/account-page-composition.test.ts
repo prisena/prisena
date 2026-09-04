@@ -53,6 +53,31 @@ const CLAIMLESS_LISTINGS = new Set([
 ]);
 
 /**
+ * Every body kind the grammar admits.
+ *
+ * Declared here rather than inferred from what the modules happen to write, so
+ * the parser knows the vocabulary instead of trusting it: a misspelled
+ * `bodyKind` used to read as an unknown kind of zero depth, which sorted the
+ * card to the top of its page and passed every assertion below in silence.
+ */
+const BODY_KINDS = new Set<string>([
+  "facts",
+  "picture",
+  "fields",
+  "collection",
+  "bytes",
+  "raw",
+  "none",
+] satisfies AccountBodyKind[]);
+
+function bodyKind(declared: string, where: string): AccountBodyKind {
+  if (!BODY_KINDS.has(declared)) {
+    throw new Error(`${where} declares an unknown body kind: ${declared}`);
+  }
+  return declared as AccountBodyKind;
+}
+
+/**
  * Reads each module's page functions and the body kinds they declare.
  *
  * Top-level `function` declarations are the unit because that is exactly how
@@ -68,7 +93,7 @@ function readCompositions(): PageComposition[] {
       const from = match.index ?? 0;
       const to = starts[index + 1]?.index ?? source.length;
       const kinds = [...source.slice(from, to).matchAll(/bodyKind="(\w+)"/g)]
-        .map(([, kind]) => kind as AccountBodyKind)
+        .map(([, kind]) => bodyKind(kind, `${match[1]} (${module})`))
         // A card that states a reason is a footnote, not a candidate for the
         // page's most-detailed account.
         .filter((kind) => kind !== "none");
@@ -137,6 +162,25 @@ describe("middle-page composition", () => {
       expect(found, `${page} is no longer a page that declares cards`).toBeDefined();
       expect(found?.kinds, `${page} is no longer a lone collection`).toEqual(["collection"]);
     }
+  });
+
+  test("gives each page at most one picture", () => {
+    // ADR-0087. A picture is the reading the rest of the page is a reading of,
+    // so a second one on the same page is a second answer to the same
+    // question — and unlike two collections, two matrices do not even look
+    // wrong: they look like a dashboard, which is the thing the Account Grid
+    // exists instead of.
+    //
+    // Source-level for the same reason as the rule above it: the count is a
+    // property of how the page is composed, and one picture rendered in
+    // isolation is indistinguishable from one of two.
+    const offenders = compositions
+      .filter((composition) => (
+        composition.kinds.filter((kind) => kind === "picture").length > 1
+      ))
+      .map((composition) => `${composition.page} (${composition.module})`);
+
+    expect(offenders).toEqual([]);
   });
 
   test("never gives a page two accounts of the same deep kind", () => {

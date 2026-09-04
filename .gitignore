@@ -32,6 +32,8 @@
 *.dylib
 *.dll
 *.exe
+__pycache__/
+*.py[cod]
 
 # Dependencies
 /node_modules
@@ -51,6 +53,10 @@ vite.config.*.timestamp-*
 /spikes/*/target/
 # Compiled icon resources; the editable Icon Composer document lives beside it.
 /src-tauri/icons/
+# Verified, reproducible Generator runtime resources and Maven build output.
+/src-tauri/resources/generator-runtime/
+/src-tauri/resources/generator-runtime-*/
+/tools/generator-runtime/target/
 
 # Environment files
 .env

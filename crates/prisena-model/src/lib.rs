@@ -12,6 +12,12 @@ mod evidence_contract;
 mod open_budget;
 mod physical_detail_budget;
 mod policy_composition;
+/// The Quick Look Account contract and its format-neutral assembly (ADR-0087).
+///
+/// A whole module rather than a flat re-export: the picture's shapes, its
+/// bounds and the rules that fold an axis, weigh a head and bound verbatim
+/// evidence are one thing, and every format projection reaches for all of them.
+pub mod quick_look;
 mod remote_read_budget;
 mod resource_vector;
 mod run_evidence_budget;

@@ -35,7 +35,7 @@
   surface), [#193](https://github.com/prisena/prisena/issues/193) (persistence
   contract), and assembled by
   [#195](https://github.com/prisena/prisena/issues/195)
-- **Decision record:** [ADR-0091](decisions/0091-adopt-application-settings-across-three-domains.md)
+- **Decision record:** [ADR-0098](decisions/0098-adopt-application-settings-across-three-domains.md)
 - **Research evidence:**
   [DataFusion 54.1 configuration catalog](https://github.com/prisena/prisena/blob/research/datafusion-54-configuration-catalog/docs/research/datafusion-54-configuration-catalog.md),
   [Code-OSS 1.132 settings editor study](https://github.com/prisena/prisena/blob/research/code-oss-1132-settings-editor/docs/research/code-oss-1.132-settings-editor.md)
@@ -71,7 +71,7 @@ Principles settled by #189:
 - The model is one application-wide layer. Source-, document-, and
   query-scoped overrides are out of scope.
 - The Effect Timing vocabulary is closed: `immediate`, `nextRun`, `nextOpen`.
-  **No restart class exists**; introducing one amends ADR-0091 rather than
+  **No restart class exists**; introducing one amends ADR-0098 rather than
   defaulting into it.
 
 ## 2. Setting catalog

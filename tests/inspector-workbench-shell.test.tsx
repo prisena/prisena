@@ -85,6 +85,9 @@ const actions: InspectorActions = {
   dismissPreview() {},
   updateQueryDraft() {},
   async runQuery() {},
+  async loadQuickLook() {},
+  expandQuickLook() {},
+  setQuickLookHover() {},
 };
 
 const workspaceActions: InspectorWorkspaceActions = {
@@ -96,6 +99,9 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openIcebergTable() {},
   async openDeltaTable() {},
   async openHudiTable() {},
+  async openGeneratedTarget() {},
+  openGenerationTab() {},
+  syncGenerationTab() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -122,6 +128,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [],
       activeTabId: null,
       activeSession: null,
+      activeGeneration: null,
     };
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
@@ -183,6 +190,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [],
       activeTabId: null,
       activeSession: null,
+      activeGeneration: null,
     };
     const markup = renderWorkbench(
       [pane],
@@ -210,6 +218,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [],
       activeTabId: null,
       activeSession: null,
+      activeGeneration: null,
     };
     const markup = renderWorkbench(
       [pane],
@@ -240,6 +249,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [],
       activeTabId: null,
       activeSession: null,
+      activeGeneration: null,
     };
     const markup = renderWorkbench(
       [pane],
@@ -571,6 +581,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [current.tab],
       activeTabId: current.tab.tabId,
       activeSession: current,
+      activeGeneration: null,
     };
     const markup = renderWorkbench(
       [paneBinding],
@@ -595,11 +606,11 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("codicon-symbol-structure");
     expect(markup).toContain("workbench-icon--rowGroup");
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
-    // The Overview's evidence is four account cards, each declaring its own
-    // coverage — the group column the shared ledger used to spend on labels is
-    // the card header now.
-    expect(markup.match(/class="account-card /g)).toHaveLength(4);
-    expect(markup.match(/account-chip--coverage/g)).toHaveLength(4);
+    // The Overview's evidence is four account cards plus the Quick Look picture
+    // it opens with, each declaring its own coverage — the group column the
+    // shared ledger used to spend on labels is the card header now.
+    expect(markup.match(/class="account-card /g)).toHaveLength(5);
+    expect(markup.match(/account-chip--coverage/g)).toHaveLength(5);
     expect(markup).not.toContain("structure-ledger__group");
   });
 
@@ -609,6 +620,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [],
       activeTabId: null,
       activeSession: null,
+      activeGeneration: null,
     };
     const root: WorkspaceRootBinding = {
       kind: "localDirectory",
@@ -657,6 +669,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [],
       activeTabId: null,
       activeSession: null,
+      activeGeneration: null,
     };
     const root: WorkspaceRootBinding = {
       kind: "localDirectory",
@@ -727,6 +740,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [],
       activeTabId: null,
       activeSession: null,
+      activeGeneration: null,
     };
     const root: WorkspaceRootBinding = {
       kind: "localDirectory",
@@ -776,6 +790,7 @@ describe("Inspector Workbench shell", () => {
       tabs: [first.tab, second.tab],
       activeTabId: second.tab.tabId,
       activeSession: second,
+      activeGeneration: null,
     };
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
@@ -2043,7 +2058,7 @@ describe("Explorer indentation and open-path highlighting", () => {
   test("indents a Workspace Root's direct children one level in from the Root row", () => {
     const root = twoEntryRoot();
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2060,7 +2075,7 @@ describe("Explorer indentation and open-path highlighting", () => {
 
   test("keeps discovered file rows free of hover actions", () => {
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2093,7 +2108,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       },
     };
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2112,7 +2127,7 @@ describe("Explorer indentation and open-path highlighting", () => {
   test("offers a failed page a retry that keeps what was already listed", () => {
     const root = twoEntryRoot();
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2141,7 +2156,7 @@ describe("Explorer indentation and open-path highlighting", () => {
   test("offers only a restart when a failure left no page to resume", () => {
     const root = twoEntryRoot();
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2158,7 +2173,7 @@ describe("Explorer indentation and open-path highlighting", () => {
   test("keeps a refreshing tree readable but stops it being acted on", () => {
     const root = twoEntryRoot();
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2181,7 +2196,7 @@ describe("Explorer indentation and open-path highlighting", () => {
   test("keeps a busy Load more standing rather than disabling it under the reader", () => {
     const root = twoEntryRoot();
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2203,7 +2218,7 @@ describe("Explorer indentation and open-path highlighting", () => {
   test("keeps a refreshing listing on screen instead of blanking it", () => {
     const root = twoEntryRoot();
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2218,7 +2233,7 @@ describe("Explorer indentation and open-path highlighting", () => {
   test("lets the keyboard reach the warning that the listing was capped", () => {
     const root = twoEntryRoot();
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2251,7 +2266,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       },
     };
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2266,7 +2281,7 @@ describe("Explorer indentation and open-path highlighting", () => {
 
   test("keeps discovered sources visually stable while one activation is opening", () => {
     const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
@@ -2294,6 +2309,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       tabs: [active.tab, backgroundTab("tab-background")],
       activeTabId: active.tab.tabId,
       activeSession: active,
+      activeGeneration: null,
     };
     const markup = renderWorkbench(
       [pane],
@@ -2316,6 +2332,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       tabs: [active.tab, backgroundTab("tab-background")],
       activeTabId: active.tab.tabId,
       activeSession: active,
+      activeGeneration: null,
     };
     const markup = renderWorkbench(
       [pane],
@@ -2456,6 +2473,7 @@ function pane(id: string, current: InspectionSessionBinding): WorkspacePaneBindi
     tabs: [current.tab],
     activeTabId: current.tab.tabId,
     activeSession: current,
+    activeGeneration: null,
   };
 }
 
@@ -2490,6 +2508,8 @@ function session(
   };
   const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
   const ui: InspectorUiState = {
+    quickLookExpanded: [],
+    quickLookHover: null,
     activeSection: route.root === "query"
       ? "query"
       : route.root === "run"
@@ -2535,6 +2555,7 @@ function session(
     tab,
     route,
     data: {
+      quickLook: {},
       targetKind: "parquetFile",
       overview: mockOverview,
       rowGroups: [],
@@ -3444,6 +3465,9 @@ const paimonActions: PaimonInspectorActions = {
   dismissPreview() {},
   updateQueryDraft() {},
   async runQuery() {},
+  async loadQuickLook() {},
+  expandQuickLook() {},
+  setQuickLookHover() {},
   async loadManifestPage() {},
   async selectManifest() {},
   async loadManifestEntryPage() {},
@@ -3598,6 +3622,7 @@ function paimonSession(
     };
   }
   const data: PaimonInspectorData = {
+    quickLook: {},
     targetKind: "paimonTable",
     overview,
     sessionProjection: {
@@ -3800,6 +3825,8 @@ function paimonSession(
     data,
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

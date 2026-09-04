@@ -192,6 +192,7 @@
 .account-subject.is-row-group { --account-tone: var(--level-row-group); }
 .account-subject.is-schema { --account-tone: var(--level-schema); }
 .account-subject.is-snapshot { --account-tone: var(--semantic-metadata); }
+.account-subject.is-generation { --account-tone: var(--generation-marker); }
 
 .account-subject__emblem {
   display: grid;
@@ -623,6 +624,27 @@
 }
 
 /*
+ * A picture is that same table by a third name (ADR-0087).
+ *
+ * A heat matrix brings its own frame — a column-head band, a row-head gutter,
+ * margin totals along two edges, a legend strip at the foot — so inset by the
+ * body it would read as a second card floating inside the first, exactly as a
+ * listing did. It takes the card's edge for the same reason and no other.
+ *
+ * Deliberately absent from the four-row floor above. That floor exists so a
+ * one-fact ledger does not read as a sliver beside a five-fact one, and only
+ * `facts` and `fields` are ever in that comparison — a picture is `wide`, so it
+ * has no neighbour to be measured against, and a floor charged to it would
+ * manufacture empty rows under a two-row matrix. Its own height comes from the
+ * rows it drew and the cap that stopped them, which is the one number on the
+ * card the reader is entitled to read as evidence.
+ */
+.account-card.is-body-picture > .account-card__body {
+  padding: 0;
+  min-height: 0;
+}
+
+/*
  * The flush table's outermost columns take the card's inset, so the card reads
  * as one left edge and one right edge rather than two of each.
  *
@@ -678,6 +700,11 @@
  * Taking the row is structural here rather than a per-call-site `wide`, because
  * a seven-column table in a 260px track is the same waste whichever page it is
  * on, and six formats disagreed about it.
+ *
+ * A picture is not listed, and that is not an omission: it sits at the shallow
+ * end with `facts`, and it takes the row by declaring `wide` (ADR-0087) rather
+ * than by reaching deeper than its neighbours. Listing it here would say the
+ * wrong thing about why it spans.
  */
 .account-page__grid > .account-card:is(.is-body-collection, .is-body-bytes, .is-body-raw) {
   grid-column: 1 / -1;

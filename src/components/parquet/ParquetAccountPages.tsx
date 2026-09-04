@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { quickLookKey } from "../../api/quickLookDecode";
 import { useI18n } from "../../i18n";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import type {
@@ -11,6 +12,9 @@ import type {
   ParquetInspectorData,
   ParquetPage,
   ParquetPageLayoutSection,
+  QuickLookIdentity,
+  QuickLookState,
+  QuickLookSubject,
   RowGroup,
   SchemaField,
 } from "../../types";
@@ -30,6 +34,8 @@ import {
 import { DrillLink } from "../primitives/DrillLink";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { QuickLookCard } from "../quicklook/QuickLookCard";
+import { quickLookMountRequest } from "../quicklook/quickLookModel";
 import { AccountFacts } from "../primitives/StructureLedger";
 import {
   CompressionRatioIndicator,
@@ -91,6 +97,10 @@ import {
   parquetStoredBytesRows,
 } from "./ParquetStructureViews";
 import { compressionRatio } from "./parquetModel";
+import {
+  parquetIdentityLabel,
+  parquetQuickLookSubject,
+} from "./quickLookParquet";
 
 /**
  * Parquet under the Account Grid (ADR-0075).
@@ -122,6 +132,12 @@ type ParquetStructureActions = Pick<
   // The operation the Page and Stored payload accounts name while they wait.
   // The identity bar's control invokes the same one (ADR-0081).
   | "loadParquetPageDetail"
+  // The picture's three intents (ADR-0087). Only a range opened in place asks
+  // for anything; the Route asked for the page's own account before this
+  // module was rendered at all.
+  | "loadQuickLook"
+  | "expandQuickLook"
+  | "setQuickLookHover"
 >;
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -163,6 +179,54 @@ const SETTLED_ARENA_READS: ParquetArenaReads = {
   pages: { kind: "settled" },
 };
 
+/** A host that owns no Tab has nothing expanded, and the same empty every time. */
+const NO_QUICK_LOOK_EXPANDED: readonly string[] = Object.freeze([]);
+
+/** The three intents a leaf's picture has no use for. */
+const noQuickLookIntent = () => undefined;
+
+/**
+ * The picture a physical Page does not have, and why.
+ *
+ * The subject named here is the Column Chunk that wrote the Page, because it
+ * is the deepest node the contract can name and the card never prints it: an
+ * account with no picture renders its reason and no body at all. The reason is
+ * the honest one — a leaf has nothing beneath it to cross.
+ */
+function absentPagePicture(
+  rowGroup: number,
+  column: number,
+  t: Translate,
+): QuickLookState {
+  const subject: QuickLookSubject = { kind: "parquetColumnChunk", rowGroup, column };
+  return {
+    requestId: "quick-look-page-absent",
+    request: { subject, detail: "folded" },
+    data: {
+      subject,
+      detail: "folded",
+      rowKind: "column",
+      columnKind: "pagePosition",
+      rowsNative: true,
+      columnsNative: true,
+      leafKind: "page",
+      recordWord: "values",
+      rows: [],
+      columns: [],
+      cells: [],
+      ribbon: null,
+      coverage: {
+        kind: "notApplicable",
+        reason: t("quickLook.reasonNoMembers", { kind: t("quickLook.axis.page") }),
+      },
+      provenance: "accountDerived",
+      notes: [],
+    },
+    loading: false,
+    error: null,
+  };
+}
+
 export function ParquetStructureView({
   hostClaims,
   data,
@@ -170,6 +234,10 @@ export function ParquetStructureView({
   actions,
   ownerKey,
   subjectKey,
+  fileReference,
+  quickLookExpanded = NO_QUICK_LOOK_EXPANDED,
+  quickLookHover = null,
+  onOpenQuickLookIdentity,
   reads = SETTLED_ARENA_READS,
   scrollTop,
   onScrollTopChange,
@@ -185,6 +253,21 @@ export function ParquetStructureView({
   ownerKey: string;
   /** Keeps two data files at the same coordinates from sharing Page Detail. */
   subjectKey: string;
+  /**
+   * The member file this Route addresses, when it addresses one. It is half of
+   * every Quick Look key, so a data file inside a table and a standalone file
+   * at the same coordinates keep separate pictures (ADR-0087).
+   */
+  fileReference?: string;
+  /** The Tab's expanded picture subjects and its one hovered node. */
+  quickLookExpanded?: readonly string[];
+  quickLookHover?: string | null;
+  /**
+   * Where a picture node goes. The identity is typed and route-free, so the
+   * host composes it with the Route it is already on — which is what lets the
+   * same picture drill inside a table member and in a standalone file.
+   */
+  onOpenQuickLookIdentity?(identity: QuickLookIdentity): void;
   /**
    * What the Session's read of each arena is doing, for the subject this Route
    * addresses. The retained evidence cannot distinguish a hole a bound left
@@ -204,11 +287,64 @@ export function ParquetStructureView({
    */
   hostClaims?: readonly AccountClaim[];
 }) {
+  const { formats, t } = useI18n();
+
+  // The page's own picture. The Route asks the Session for the folded account
+  // before this module renders, so the card only ever reads: an entry that is
+  // not here yet is a request in flight, which the card states as `pending`
+  // rather than as an absence.
+  //
+  // The folded account's key is the subject's key: it is what the Route asks
+  // for, what the Tab remembers a choice against, and what every page looks up.
+  const subject = parquetQuickLookSubject(route);
+  const foldedKey = subject === null
+    ? null
+    : quickLookKey({ subject, detail: "folded" }, fileReference);
+  const allKey = subject === null
+    ? null
+    : quickLookKey({ subject, detail: "all" }, fileReference);
+  const expanded = foldedKey !== null && quickLookExpanded.includes(foldedKey);
+  // The one Route the Session IO never saw is the Route a Session was already
+  // open on when this workbench mounted, so an entry that is still absent once
+  // the page is on screen is asked for here. The `all` account is asked for on
+  // the same terms and for a second reason: the Route never asks for it at all,
+  // so a page returned to with the Tab's choice still remembered has to. Asking
+  // is idempotent for the Session's life (a held or landed account returns at
+  // once), which is what lets a page ask on mount without ever asking twice.
+  const owedFolded = foldedKey === null
+    ? null
+    : quickLookMountRequest(subject, "folded", data.quickLook[foldedKey]);
+  const owedAll = allKey === null || !expanded
+    ? null
+    : quickLookMountRequest(subject, "all", data.quickLook[allKey]);
+  useEffect(() => {
+    if (owedFolded !== null) void actions.loadQuickLook(owedFolded);
+    if (owedAll !== null) void actions.loadQuickLook(owedAll);
+  }, [actions, owedFolded, owedAll]);
+  const picture = subject === null || foldedKey === null || allKey === null
+    ? null
+    : (
+        <QuickLookCard
+          folded={data.quickLook[foldedKey] ?? null}
+          all={data.quickLook[allKey] ?? null}
+          expanded={expanded}
+          onExpand={() => {
+            actions.expandQuickLook(foldedKey);
+            void actions.loadQuickLook({ subject, detail: "all" });
+          }}
+          hoverKey={quickLookHover}
+          onHover={actions.setQuickLookHover}
+          onDrill={onOpenQuickLookIdentity}
+          identityLabel={(identity) => parquetIdentityLabel(identity, t, formats)}
+        />
+      );
+
   if (route.page === "overview") {
     return data.overview
       ? (
           <ParquetOverviewPage
             overview={data.overview}
+            picture={picture}
             onOpenSchema={onOpenSchema}
             onOpenRowGroups={onOpenRowGroups}
           />
@@ -260,6 +396,7 @@ export function ParquetStructureView({
       <ParquetRowGroupPage
         ordinal={route.rowGroup}
         group={group}
+        picture={picture}
         columns={data.columnChunks[route.rowGroup] ?? null}
         reads={reads}
         onSelect={actions.selectColumn}
@@ -280,6 +417,7 @@ export function ParquetStructureView({
         rowGroup={route.rowGroup}
         column={route.column}
         chunk={chunk}
+        picture={picture}
         pages={pages}
         reads={reads}
         onSelect={actions.selectParquetPage}
@@ -321,6 +459,8 @@ export function ParquetStructureView({
       column={route.column}
       page={parquetPage}
       columnPath={chunk?.path}
+      hoverKey={quickLookHover}
+      onHover={actions.setQuickLookHover}
       read={reads.pages}
       ownerKey={ownerKey}
       subjectKey={subjectKey}
@@ -429,10 +569,13 @@ function parquetFileClaims({
 
 function ParquetOverviewPage({
   overview,
+  picture,
   onOpenSchema,
   onOpenRowGroups,
 }: {
   overview: ParquetFileOverview;
+  /** The file's own picture, stated first because the rest reads against it. */
+  picture?: ReactNode;
   onOpenSchema?(): void;
   onOpenRowGroups?(): void;
 }) {
@@ -475,6 +618,8 @@ function ParquetOverviewPage({
         />
       )}
     >
+      {picture}
+
       <AccountCard
         id="parquet-format"
         icon="parquet"
@@ -816,6 +961,7 @@ function ParquetRowGroupsPage({
 function ParquetRowGroupPage({
   ordinal,
   group,
+  picture,
   columns,
   reads,
   onSelect,
@@ -825,6 +971,8 @@ function ParquetRowGroupPage({
 }: {
   ordinal: number;
   group?: RowGroup;
+  /** This Row Group's own picture: its Column Chunks crossed with page positions. */
+  picture?: ReactNode;
   columns: BoundedPage<ColumnChunk> | null;
   reads: ParquetArenaReads;
   onSelect(chunk: ColumnChunk): void;
@@ -879,6 +1027,8 @@ function ParquetRowGroupPage({
       className="parquet-row-group-page"
       identity={identity}
     >
+      {picture}
+
       <AccountCard
         id="parquet-row-group-structure"
         icon="rowGroup"
@@ -960,6 +1110,7 @@ function ParquetColumnChunkPage({
   rowGroup,
   column,
   chunk,
+  picture,
   pages,
   reads,
   onSelect,
@@ -970,6 +1121,8 @@ function ParquetColumnChunkPage({
   rowGroup: number;
   column: number;
   chunk?: ColumnChunk;
+  /** This chunk's own picture: one row, crossed with the page positions it wrote. */
+  picture?: ReactNode;
   pages: BoundedPage<ParquetPage> & { warnings: string[] } | null;
   reads: ParquetArenaReads;
   onSelect(page: ParquetPage): void;
@@ -1031,6 +1184,8 @@ function ParquetColumnChunkPage({
         />
       )}
     >
+      {picture}
+
       <AccountCard
         id="parquet-column-chunk-identity"
         icon="columnChunk"
@@ -1108,6 +1263,8 @@ function ParquetPagePage({
   page,
   columnPath,
   read,
+  hoverKey,
+  onHover,
   ownerKey,
   subjectKey,
   detailState,
@@ -1120,6 +1277,9 @@ function ParquetPagePage({
   page?: ParquetPage;
   columnPath?: string;
   read: ParquetArenaRead;
+  /** The Tab's hovered node, which this page's picture only ever reports absent. */
+  hoverKey: string | null;
+  onHover(key: string | null): void;
   ownerKey: string;
   subjectKey: string;
   detailState: InspectionPageDetailState | null;
@@ -1239,6 +1399,20 @@ function ParquetPagePage({
         />
       )}
     >
+      {/* A Page is a leaf: it has no members to cross, so its picture states
+        * that and asks the Session for nothing. Composed here rather than
+        * fetched because "there is no such account" is not a reading a
+        * projection can return — the request would name a subject the
+        * contract does not have. */}
+      <QuickLookCard
+        folded={absentPagePicture(rowGroup, column, t)}
+        all={null}
+        expanded={false}
+        onExpand={noQuickLookIntent}
+        hoverKey={hoverKey}
+        onHover={onHover}
+      />
+
       <AccountCard
         id="parquet-page-identity"
         icon="page"

@@ -2262,6 +2262,181 @@ export interface QueryResult {
   remoteReadSummary?: RemoteReadSummary;
 }
 
+// ---------------------------------------------------------------------------
+// Quick Look (ADR-0087)
+//
+// One bounded zero-I/O projection of a Session's already-retained structure as
+// two axes and their crossed cells, for one subject. The card that draws it
+// knows no format: every word it prints and every address it opens comes from
+// the account, which is why the axis words below are keys the catalog renders
+// rather than sentences the projection wrote.
+// ---------------------------------------------------------------------------
+
+/** Which node of the Session's retained structure the picture is drawn for. */
+export type QuickLookSubject =
+  | { kind: "target" }
+  | { kind: "parquetRowGroup"; rowGroup: number }
+  | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
+  | { kind: "orcStripe"; stripe: number }
+  | { kind: "orcColumn"; stripe: number; column: number }
+  | { kind: "paimonPartition"; partitionReference: PaimonPartitionReference }
+  | { kind: "paimonBucket"; bucketCoordinateReference: PaimonBucketCoordinateReference };
+
+/**
+ * How much of one subject's layer a picture draws.
+ *
+ * Exactly two states and never a third (ADR-0087, Phase 7): `folded` is the
+ * whole layer in an elided form — an axis longer than the folded bounds becomes
+ * that many ranges — and `all` is the whole layer with nothing elided on either
+ * axis. A picture is never both elided and not fully loaded, which is why the
+ * cap and the opened range that used to sit between these two are gone.
+ */
+export type QuickLookDetail = "folded" | "all";
+
+export interface QuickLookRequest {
+  subject: QuickLookSubject;
+  detail: QuickLookDetail;
+}
+
+/** The format's own words, as keys the catalog renders. */
+export type QuickLookAxisKind =
+  | "rowGroup" | "column" | "page" | "pagePosition"
+  | "stripe" | "streamKind"
+  | "blockRange" | "sizeBand"
+  | "partition" | "bucket" | "level"
+  | "fileClass" | "fileRole";
+
+export type QuickLookLeafKind = "dataFile" | "page" | "stream" | "block" | "file";
+export type QuickLookRecordWord = "physicalRecords" | "rows" | "values" | "objects";
+
+export interface QuickLookLoad {
+  bytes: number;
+  /** Null when this layer declares no such reading (an ORC stream, a Paimon bucket's rows). */
+  records: number | null;
+  deleteRecords: number | null;
+  leaves: number;
+}
+
+/** Typed identity of a node the picture can open. Never a route. */
+export type QuickLookIdentity =
+  | { kind: "parquetRowGroup"; rowGroup: number }
+  | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
+  | { kind: "parquetPage"; rowGroup: number; column: number; page: number }
+  /**
+   * One leaf column of a Parquet target, across every Row Group (ADR-0087,
+   * Phase 10). Not an arena node like the three above it — a column is not one
+   * Column Chunk — but a column does have its own page, the Schema field page,
+   * and `fieldId` is what addresses it: the leaf's dotted path, which is the
+   * string the native mints `SchemaField.id` from. The ordinal is the axis
+   * position the head was drawn at, so a reading can be told from an address.
+   */
+  | { kind: "parquetColumn"; column: number; fieldId: string }
+  | { kind: "orcStripe"; stripe: number }
+  | { kind: "orcColumn"; stripe: number; column: number }
+  | { kind: "orcStream"; stripe: number; stream: number }
+  | { kind: "avroBlock"; block: number }
+  | { kind: "paimonPartition"; partitionReference: PaimonPartitionReference; label: string }
+  | {
+      kind: "paimonBucket";
+      partitionReference: PaimonPartitionReference;
+      bucketCoordinateReference: PaimonBucketCoordinateReference;
+      mode: PaimonBucketCoordinateItem["mode"];
+      bucketId: number;
+    }
+  | {
+      kind: "paimonDataFile";
+      dataFileIdentityReference: PaimonDataFileIdentityReference;
+      fileName: string;
+    };
+
+export interface QuickLookHead {
+  key: string;
+  /** Verbatim evidence (a partition value, a column path, "p3"); never translated. */
+  label: string;
+  short: string;
+  load: QuickLookLoad;
+  identity: QuickLookIdentity | null;
+  /**
+   * Present on a folded range: how many heads it stands for. Only a `folded`
+   * account carries any, and a folded head opens nothing — it has no identity
+   * and no gesture, because the one way past a fold is the whole layer.
+   */
+  folded: number | null;
+}
+
+export type QuickLookFlag = "deletionVector" | "deleteFile" | "pendingClean" | "dictionary";
+
+export interface QuickLookCell {
+  row: number;
+  column: number;
+  load: QuickLookLoad;
+  identity: QuickLookIdentity | null;
+  flags: QuickLookFlag[];
+}
+
+export interface QuickLookRibbonMember {
+  key: string;
+  label: string;
+  /** The member's own lead reading, verbatim ("29 entries", "v512", "deltacommit"). */
+  lead: string;
+  bytes: number;
+  identity: QuickLookIdentity | null;
+  folded: number | null;
+}
+
+export interface QuickLookRibbonHead {
+  key: string;
+  kind:
+    | "snapshot" | "schema" | "manifestList" | "indexManifest"
+    | "footer" | "columnIndex" | "offsetIndex" | "bloomFilters"
+    | "postscript" | "fileFooter" | "stripeStatistics" | "stripeFooters"
+    | "header" | "writerSchema"
+    | "tableMetadata" | "manifestGroup"
+    | "pointer" | "checkpointGroup" | "commitGroup"
+    | "properties" | "timeline" | "metadataTable";
+  label: string;
+  lead: string | null;
+  bytes: number;
+  members: QuickLookRibbonMember[];
+  /** Consecutive memberless heads with `chain: true` are drawn joined by an arrow. */
+  chain: boolean;
+}
+
+export type QuickLookCoverage =
+  | { kind: "complete"; leaves: number }
+  | { kind: "notApplicable"; reason: string }
+  | { kind: "notRetained"; axis: string; attempted: number; limit: number }
+  | { kind: "unavailable"; reason: string };
+
+export interface QuickLookAccount {
+  subject: QuickLookSubject;
+  /** Which of the two states this account is; it decides which bounds hold it. */
+  detail: QuickLookDetail;
+  rowKind: QuickLookAxisKind;
+  columnKind: QuickLookAxisKind;
+  rowsNative: boolean;
+  columnsNative: boolean;
+  leafKind: QuickLookLeafKind;
+  recordWord: QuickLookRecordWord;
+  rows: QuickLookHead[];
+  columns: QuickLookHead[];
+  cells: QuickLookCell[];
+  /** Only on a `target` subject; a layer beneath it inherits nothing. */
+  ribbon: QuickLookRibbonHead[] | null;
+  coverage: QuickLookCoverage;
+  provenance: "accountDerived";
+  /** Labels the account had to fold or omit, as terms the caption states. */
+  notes: string[];
+}
+
+export interface QuickLookState {
+  requestId: string;
+  request: QuickLookRequest;
+  data: QuickLookAccount | null;
+  loading: boolean;
+  error: string | null;
+}
+
 /**
  * The bounded Parquet level windows for one physical file. A Parquet Session
  * owns one of these; a Paimon Session owns one for the data file it has drilled
@@ -2282,6 +2457,14 @@ export interface ParquetLevels {
 export interface ParquetInspectorData extends ParquetLevels {
   targetKind: "parquetFile";
   overview: ParquetFileOverview | null;
+  /**
+   * Quick Look accounts this Session has projected, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * projection per subject; the map lives with the Session so a route change
+   * inside the Tab never re-asks for a picture the Session already holds.
+   */
+  quickLook: Record<string, QuickLookState>;
+
   /** Retains only the current Route's bounded inline data window. */
   preview: InspectionPreviewState | null;
   /** One replaceable detail snapshot projected by the current physical Page Route. */
@@ -2292,6 +2475,14 @@ export interface ParquetInspectorData extends ParquetLevels {
 export interface OrcInspectorData {
   targetKind: "orcFile";
   overview: OrcFileOverview | null;
+  /**
+   * Quick Look accounts this Session has projected, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * projection per subject; the map lives with the Session so a route change
+   * inside the Tab never re-asks for a picture the Session already holds.
+   */
+  quickLook: Record<string, QuickLookState>;
+
   schema: BoundedPage<OrcSchemaNode> | null;
   stripes: BoundedPage<OrcStripe> | null;
   columns: Record<number, BoundedPage<OrcColumn>>;
@@ -2306,6 +2497,14 @@ export interface OrcInspectorData {
 export interface AvroInspectorData {
   targetKind: "avroFile";
   overview: AvroFileOverview | null;
+  /**
+   * Quick Look accounts this Session has projected, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * projection per subject; the map lives with the Session so a route change
+   * inside the Tab never re-asks for a picture the Session already holds.
+   */
+  quickLook: Record<string, QuickLookState>;
+
   header: AvroHeaderEvidence | null;
   schema: BoundedPage<AvroSchemaNode> | null;
   blocks: BoundedPage<AvroBlock> | null;
@@ -2319,6 +2518,14 @@ export interface AvroInspectorData {
 export interface CsvInspectorData {
   targetKind: "csvFile";
   overview: CsvFileOverview | null;
+  /**
+   * Quick Look accounts this Session has projected, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * projection per subject; the map lives with the Session so a route change
+   * inside the Tab never re-asks for a picture the Session already holds.
+   */
+  quickLook: Record<string, QuickLookState>;
+
   preview: InspectionPreviewState | null;
   pageDetail: null;
   query: QueryResult | null;
@@ -2470,6 +2677,14 @@ export interface PaimonSessionProjection {
 export interface PaimonInspectorData {
   targetKind: "paimonTable";
   overview: PaimonTableOverview | null;
+  /**
+   * Quick Look accounts this Session has projected, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * projection per subject; the map lives with the Session so a route change
+   * inside the Tab never re-asks for a picture the Session already holds.
+   */
+  quickLook: Record<string, QuickLookState>;
+
   sessionProjection: PaimonSessionProjection;
   manifests: PaimonManifestPage | null;
   manifestEntries: Record<string, PaimonManifestEntryPage>;
@@ -2483,13 +2698,13 @@ export interface PaimonInspectorData {
    * Target identity, and it arrives beside the arena as `fileEvidence`.
    */
   nestedOrc:
-    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query"> & {
+    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
         fileEvidence: OrcFileEvidence | null;
       })
     | null;
   /** One currently addressed Paimon-owned Avro subject's retained native arena. */
   nestedAvro:
-    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query"> & {
+    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
         fileEvidence: AvroFileEvidence | null;
       })
     | null;
@@ -2501,6 +2716,14 @@ export interface PaimonInspectorData {
 export interface IcebergInspectorData {
   targetKind: "icebergTable";
   overview: IcebergTableOverview | null;
+  /**
+   * Quick Look accounts this Session has projected, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * projection per subject; the map lives with the Session so a route change
+   * inside the Tab never re-asks for a picture the Session already holds.
+   */
+  quickLook: Record<string, QuickLookState>;
+
   revisionRoot: IcebergRevisionRoot | null;
   revisionRootPending: boolean;
   revisionRootError: string | null;
@@ -2513,12 +2736,12 @@ export interface IcebergInspectorData {
   retainedValueError: string | null;
   nested: ParquetLevels | null;
   nestedOrc:
-    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query"> & {
+    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
         fileEvidence: OrcFileEvidence | null;
       })
     | null;
   nestedAvro:
-    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query"> & {
+    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
         fileEvidence: AvroFileEvidence | null;
       })
     | null;
@@ -2529,6 +2752,14 @@ export interface IcebergInspectorData {
 export interface DeltaInspectorData {
   targetKind: "deltaTable";
   overview: DeltaTableOverview | null;
+  /**
+   * Quick Look accounts this Session has projected, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * projection per subject; the map lives with the Session so a route change
+   * inside the Tab never re-asks for a picture the Session already holds.
+   */
+  quickLook: Record<string, QuickLookState>;
+
   revisionRoot: DeltaArenaRoot | null;
   revisionRootPending: boolean;
   revisionRootError: string | null;
@@ -2545,7 +2776,7 @@ export interface DeltaInspectorData {
   pageDetail: InspectionPageDetailState | null;
   query: QueryResult | null;
 }
-export interface HudiInspectorData { targetKind:"hudiTable";overview:HudiTableOverview|null;revisionRoot:HudiArenaRoot|null;revisionRootPending:boolean;revisionRootError:string|null;currentPage:HudiAccountPage|null;currentPageRequest:HudiPageRequest|null;currentPagePending:{requestId:string;request:HudiPageRequest}|null;currentPageError:string|null;outlinePages:Readonly<Record<string,HudiAccountPage>>;retainedRaw:HudiRawWindow|null;retainedRawPending:boolean;retainedRawError:string|null;nested:ParquetLevels|null;preview:InspectionPreviewState|null;pageDetail:InspectionPageDetailState|null;query:QueryResult|null}
+export interface HudiInspectorData { targetKind:"hudiTable";overview:HudiTableOverview|null;quickLook:Record<string,QuickLookState>;revisionRoot:HudiArenaRoot|null;revisionRootPending:boolean;revisionRootError:string|null;currentPage:HudiAccountPage|null;currentPageRequest:HudiPageRequest|null;currentPagePending:{requestId:string;request:HudiPageRequest}|null;currentPageError:string|null;outlinePages:Readonly<Record<string,HudiAccountPage>>;retainedRaw:HudiRawWindow|null;retainedRawPending:boolean;retainedRawError:string|null;nested:ParquetLevels|null;preview:InspectionPreviewState|null;pageDetail:InspectionPageDetailState|null;query:QueryResult|null}
 
 export type InspectorData =
   | ParquetInspectorData
@@ -2564,6 +2795,18 @@ export interface SharedInspectorActions {
   dismissPreview(): void;
   updateQueryDraft(sql: string): void;
   runQuery(sql: string): Promise<void>;
+  /**
+   * Asks the Session for one Quick Look Account (ADR-0087).
+   *
+   * A page never calls this on mount — the Route asks, in
+   * `useInspectionSessionIO` — so the one caller here is a reader opening a
+   * folded range in place, which is a gesture and not a route.
+   */
+  loadQuickLook(request: QuickLookRequest): Promise<void>;
+  /** Asks this subject's picture for the rows its cap hid. Tab state. */
+  expandQuickLook(key: string): void;
+  /** Points the Tab at one picture node or Outline node, or at none. */
+  setQuickLookHover(key: string | null): void;
 }
 
 /** Navigation inside one physical Parquet file's levels. */
@@ -2754,11 +2997,118 @@ export interface InspectorUiState {
     | null;
   error: string | null;
   errorCategory: InspectorErrorCategory | null;
+  /**
+   * The `folded` account keys whose subjects the reader asked to see in full
+   * (ADR-0087). Tab state rather than Session state: which of the two states of
+   * detail a subject is read at is a reading posture, so it survives every move
+   * within the Tab and dies with it.
+   */
+  quickLookExpanded: string[];
+  /**
+   * The one node the Tab is pointing at — a Quick Look head or cell key, or an
+   * Outline node id. One id, so the picture, the Outline and the page's
+   * collection can only ever ring the same node.
+   */
+  quickLookHover: string | null;
 }
 
 export type PaneId = string;
 
 export type WorkspaceRootKind = "localDirectory" | "objectStore";
+
+/** Window-owned test-data generation. IDs authorize native operations; paths are display-only. */
+export type GenerationScaleFactor = "0.001" | "0.01" | "0.1" | "1";
+export type GenerationTable = "region" | "nation" | "supplier" | "customer" | "part" | "partsupp" | "orders" | "lineitem";
+export type GenerationFormat = "parquet" | "orc" | "avro" | "csv" | "paimon" | "iceberg" | "delta" | "hudi";
+export type GenerationPhase = "preparing" | "generating" | "finalizing" | "completed" | "canceling" | "canceled" | "failed";
+export type GenerationDestination =
+  | { kind: "workspace"; rootId: string }
+  | { kind: "selected"; directoryId: string };
+export interface GenerationDirectory { directoryId: string; displayPath: string }
+export type GenerationParquetCompression = "none" | "snappy" | "zstd" | "gzip";
+export type GenerationBloomColumns = "none" | "keys" | "all";
+export interface GenerationParquetOptions {
+  rowGroupRows: number;
+  pageKiB: number;
+  pageRows: number;
+  compression: GenerationParquetCompression;
+  dictionary: boolean;
+  statistics: "none" | "chunk" | "page";
+  offsetIndex: boolean;
+  bloomColumns: GenerationBloomColumns;
+  bloomFpp: number;
+}
+export interface GenerationOrcOptions {
+  compression: "none" | "zlib" | "snappy" | "zstd";
+  stripeMiB: number;
+  bufferKiB: number;
+  rowIndexStride: number;
+  bloomColumns: GenerationBloomColumns;
+  bloomFpp: number;
+}
+export interface GenerationAvroOptions { blockKiB: number; codec: "null" | "deflate" | "snappy" | "zstandard" }
+export interface GenerationCsvOptions { lineEnding: "lf" | "crlf"; quoteStyle: "necessary" | "always" }
+export interface GenerationPaimonOptions {
+  targetFileMiB: number;
+  parquetBufferMiB: number;
+  bucketCount: number;
+  compression: GenerationParquetCompression | "lz4";
+  metadataStats: "none" | "counts" | "full";
+}
+export interface GenerationTableParquetOptions { dataFileRows: number; parquet: GenerationParquetOptions }
+export interface GenerationHudiOptions {
+  indexType: "simple" | "bloom";
+  compression: GenerationParquetCompression;
+  rowGroupMiB: number;
+  pageKiB: number;
+  maxFileMiB: number;
+}
+export interface GenerationFormatOptions {
+  parquet: GenerationParquetOptions;
+  orc: GenerationOrcOptions;
+  avro: GenerationAvroOptions;
+  csv: GenerationCsvOptions;
+  paimon: GenerationPaimonOptions;
+  iceberg: GenerationTableParquetOptions;
+  delta: GenerationTableParquetOptions;
+  hudi: GenerationHudiOptions;
+}
+export interface GenerationRequest {
+  destination: GenerationDestination;
+  directoryName: string;
+  scaleFactor: GenerationScaleFactor;
+  tables: GenerationTable[];
+  formats: GenerationFormat[];
+  formatOptions: GenerationFormatOptions;
+}
+export type GenerationErrorCode = "invalidRequest" | "busy" | "directoryUnavailable" | "destinationChanged" | "nameConflict" | "runtimeUnavailable" | "writeFailed" | "canceled" | "cleanupFailed" | "notFound";
+export interface GenerationFailure { code: GenerationErrorCode; message: string }
+export interface GeneratedOutput {
+  outputId: string;
+  table: GenerationTable;
+  format: GenerationFormat;
+  rowCount: number;
+  bytes: number;
+  displayPath: string;
+  targetKind: FileOverview["targetKind"];
+}
+export interface GenerationSnapshot {
+  jobId: string;
+  phase: GenerationPhase;
+  scaleFactor: GenerationScaleFactor;
+  tables: GenerationTable[];
+  formats: GenerationFormat[];
+  formatOptions: GenerationFormatOptions;
+  directoryName: string;
+  destinationDisplayPath: string;
+  currentTable: GenerationTable | null;
+  currentFormat: GenerationFormat | null;
+  rowsWritten: number;
+  completedOutputs: number;
+  totalOutputs: number;
+  outputs: GeneratedOutput[];
+  error: GenerationFailure | null;
+}
 
 /** A discovery boundary. It never owns an Inspection Session or evidence. */
 export interface WorkspaceRoot {
@@ -3103,6 +3453,28 @@ export type InspectionTabBinding = InspectionSessionReference & {
     }
 );
 
+/**
+ * A Window-owned test-data generation shown as its own Tab (ADR-0092).
+ *
+ * It references no Inspection Session: the Tab holds its own copy of the
+ * bounded generation snapshot, the way a Run Tab holds one immutable
+ * `QueryResult`. The copy keeps following the live generation until it ends
+ * and is frozen from then on, so a later batch never rewrites an older Tab.
+ */
+export interface GenerationTabBinding {
+  tabId: string;
+  kind: "generation";
+  jobId: string;
+  snapshot: GenerationSnapshot;
+  /** A failed generation is this Tab's error; nothing else can set one. */
+  hasError: boolean;
+  /** A generation Tab releases no native Session, so it never waits to close. */
+  closing: false;
+}
+
+/** Every Tab a Pane can hold: the two Session-bound kinds, or a generation. */
+export type WorkspaceTabBinding = InspectionTabBinding | GenerationTabBinding;
+
 export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
@@ -3128,9 +3500,12 @@ export interface InspectionSessionBinding {
 
 export interface WorkspacePaneBinding {
   id: PaneId;
-  tabs: InspectionTabBinding[];
+  tabs: WorkspaceTabBinding[];
   activeTabId: string | null;
+  /** The active Tab's Session, when the active Tab is a File or Run Tab. */
   activeSession: InspectionSessionBinding | null;
+  /** The active Tab itself, when it is a generation Tab. Never both. */
+  activeGeneration: GenerationTabBinding | null;
 }
 
 export type WorkspaceSplitDirection = "up" | "down" | "left" | "right";
@@ -3156,6 +3531,14 @@ export interface InspectorWorkspaceActions {
   openIcebergTable(): Promise<void>;
   openDeltaTable(): Promise<void>;
   openHudiTable():Promise<void>;
+  openGeneratedTarget(jobId: string, outputId: string): Promise<void>;
+  /**
+   * Show one generation as a Tab in the active Pane. A Tab already showing
+   * that job is activated rather than duplicated.
+   */
+  openGenerationTab(snapshot: GenerationSnapshot): void;
+  /** Let every Tab showing this job follow it while it is still running. */
+  syncGenerationTab(snapshot: GenerationSnapshot): void;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(
     rootId: string,

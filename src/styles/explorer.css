@@ -9,7 +9,7 @@
 .workspace-explorer-entry.is-file > .workbench-icon--parquet { width: 16px; height: 16px; color: var(--icon-parquet); }
 /* Each format carries its own identity token, as the Tab strip already does in
    panes.css. These three shared the Parquet token, so three of the five targets
-   claimed a fourth's identity colour — ADR-0088 makes that a contradiction of a
+   claimed a fourth's identity colour — ADR-0095 makes that a contradiction of a
    decided rule rather than an inconsistency. */
 .workspace-explorer-entry.is-file > .workbench-icon--orc { width: 16px; height: 16px; color: var(--icon-orc); }
 .workspace-explorer-entry.is-file > .workbench-icon--avro { width: 16px; height: 16px; color: var(--icon-avro); }
@@ -151,7 +151,7 @@
 .workspace-explorer-table__disclosure > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .workspace-explorer-entry.is-table { grid-template-columns: 16px minmax(0, 1fr); padding-left: 3px; }
 /* Every table format, not only Paimon — this rule used to paint Iceberg, Delta
-   and Hudi with Paimon's identity colour, which ADR-0088 makes a contradiction
+   and Hudi with Paimon's identity colour, which ADR-0095 makes a contradiction
    rather than an inconsistency. */
 .workspace-explorer-entry.is-table > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
 .workspace-explorer-entry.is-table > .workbench-icon--paimon { color: var(--icon-paimon); }
