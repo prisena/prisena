@@ -1,5 +1,7 @@
 //! ORC-native retained Structure behind one staged, source-neutral Module.
 
+pub mod quick_look;
+
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
@@ -189,10 +191,30 @@ pub struct OrcStructure {
     pub streams: Vec<OrcStreamEvidence>,
 }
 
+/// The byte extents of the file's own metadata sections, as Open measured them
+/// while it read them.
+///
+/// These are the trailer's own lengths rather than a reading of the arena, so
+/// they are retained beside the Structure instead of being recomputed: a
+/// projection that has to state what the Postscript, the Footer or the
+/// stripe-statistics Metadata weigh may not go back to the source for it
+/// (ADR-0087). They are deliberately not part of `OrcOverview`, which is
+/// published evidence with its own contract.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OrcMetadataExtents {
+    /// The Postscript message's own stored length, excluding the single
+    /// trailing byte that declares it.
+    pub postscript_bytes: u64,
+    pub footer_bytes: u64,
+    /// The stripe-statistics Metadata section; zero when the writer wrote none.
+    pub metadata_bytes: u64,
+}
+
 #[derive(Clone)]
 pub struct OrcSubject {
     checked_metadata: CheckedMetadata,
     structure: Arc<OrcStructure>,
+    metadata_extents: OrcMetadataExtents,
     retained_bytes: u64,
     compression: Option<Compression>,
 }
@@ -200,6 +222,10 @@ pub struct OrcSubject {
 impl OrcSubject {
     pub fn overview(&self) -> &OrcOverview {
         &self.structure.overview
+    }
+
+    pub fn metadata_extents(&self) -> OrcMetadataExtents {
+        self.metadata_extents
     }
 
     pub fn schema_page(&self, offset: usize, limit: usize) -> OrcPage<OrcSchemaNode> {
@@ -650,6 +676,12 @@ pub async fn stage_orc_open<I: OrcInput>(
         subject: OrcSubject {
             checked_metadata,
             structure: Arc::new(structure),
+            metadata_extents: OrcMetadataExtents {
+                postscript_bytes: u64::try_from(ps_len)
+                    .map_err(|_| "ORC Postscript length does not fit u64".to_owned())?,
+                footer_bytes: footer_len,
+                metadata_bytes: metadata_len,
+            },
             retained_bytes,
             compression,
         },

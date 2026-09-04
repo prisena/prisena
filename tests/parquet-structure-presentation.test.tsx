@@ -24,6 +24,7 @@ const actions = new Proxy({}, {
 }) as Parameters<typeof ParquetStructureView>[0]["actions"];
 
 const base: ParquetInspectorData = {
+  quickLook: {},
   targetKind: "parquetFile",
   overview: mockOverview,
   rowGroups: mockRowGroups.slice(0, 4),
@@ -115,9 +116,15 @@ describe("Parquet structure presentation", () => {
     const cards = markup.match(/class="account-card /g)?.length ?? 0;
     const coverageChips = markup.match(/account-chip--coverage/g)?.length ?? 0;
     const provenanceChips = markup.match(/account-chip--provenance/g)?.length ?? 0;
-    expect(cards).toBe(4);
+    // Four ledgers and the picture the page opens with (ADR-0087). The picture
+    // declares coverage and provenance like every other account: with no
+    // request in flight it reads `pending`, which is a coverage and not a hole.
+    expect(cards).toBe(5);
     expect(coverageChips).toBe(cards);
-    expect(provenanceChips).toBe(cards);
+    // Provenance is asserted where evidence is. The picture has none until its
+    // account lands, and a card that shows nothing may not claim where the
+    // nothing came from, so the four ledgers carry the four chips.
+    expect(provenanceChips).toBe(4);
     expect(markup).toContain("decoder native");
   });
 

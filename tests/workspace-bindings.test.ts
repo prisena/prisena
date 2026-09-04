@@ -23,6 +23,9 @@ const inspectorActions: InspectorActions = {
   dismissPreview() {},
   updateQueryDraft() {},
   async runQuery() {},
+  async loadQuickLook() {},
+  expandQuickLook() {},
+  setQuickLookHover() {},
 };
 
 describe("Workspace Pane binding projector", () => {

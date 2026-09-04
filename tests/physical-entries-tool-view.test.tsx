@@ -36,6 +36,9 @@ const inspectorActions: InspectorActions = {
   dismissPreview() {},
   updateQueryDraft() {},
   async runQuery() {},
+  async loadQuickLook() {},
+  expandQuickLook() {},
+  setQuickLookHover() {},
 };
 
 const workspaceActions: InspectorWorkspaceActions = {
@@ -178,6 +181,7 @@ function renderPhysicalEntries(
     tab,
     route,
     data: {
+      quickLook: {},
       targetKind: "parquetFile",
       overview: mockOverview,
       rowGroups: [],
@@ -204,6 +208,8 @@ function renderPhysicalEntries(
     },
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "row-groups",
       selectedRowGroup: 0,
       selectedColumn: null,

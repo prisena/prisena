@@ -42,10 +42,14 @@ const actions: InspectorActions = {
   dismissPreview() {},
   updateQueryDraft() {},
   async runQuery() {},
+  async loadQuickLook() {},
+  expandQuickLook() {},
+  setQuickLookHover() {},
 };
 
 const chunks = makeMockColumnChunks(0);
 const data: ParquetInspectorData = {
+  quickLook: {},
   targetKind: "parquetFile",
   overview: mockOverview,
   rowGroups: [mockRowGroups[0]],
@@ -381,6 +385,8 @@ describe("ParquetDetailInspector", () => {
       rowCount: 0,
     };
     const ui: InspectorUiState = {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "columns",
       selectedRowGroup: 0,
       selectedColumn: chunks[6],
@@ -734,6 +740,8 @@ function renderInspector(
   >,
 ) {
   const ui: InspectorUiState = {
+    quickLookExpanded: [],
+    quickLookHover: null,
     ...overrides,
     queryDraft: "SELECT * FROM data",
     busy: null,

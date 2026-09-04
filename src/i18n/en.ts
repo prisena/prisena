@@ -2471,6 +2471,281 @@ export const en = {
   "hudi.isPartial": "Partial",
   "hudi.utf8Prefix": "Retained prefix",
 
+  // Quick Look (ADR-0087). The card knows no format: every word below is a key
+  // the account names, so a picture drawn from Parquet and one drawn from
+  // Paimon are the same component printing different rows of this table. Head
+  // labels are never here — a partition value and a column path are evidence,
+  // and evidence is not translated.
+  "quickLook.title": "Quick look",
+  "quickLook.question": "Where does this subject's stored weight sit inside its own structure?",
+  "quickLook.questionAbsent": "Why does this subject have no picture?",
+
+  // The two axes, as the format's own words. Singular names one head; plural
+  // names the axis and the fold strip's offer.
+  "quickLook.axis.rowGroup": "Row Group",
+  "quickLook.axis.column": "Column",
+  "quickLook.axis.page": "Page",
+  "quickLook.axis.pagePosition": "Page position",
+  "quickLook.axis.stripe": "Stripe",
+  "quickLook.axis.streamKind": "Stream kind",
+  "quickLook.axis.blockRange": "Block range",
+  "quickLook.axis.sizeBand": "Size band",
+  "quickLook.axis.partition": "Partition",
+  "quickLook.axis.bucket": "Bucket",
+  "quickLook.axis.level": "Level",
+  "quickLook.axis.fileClass": "File class",
+  "quickLook.axis.fileRole": "File role",
+  "quickLook.axisPlural.rowGroup": "Row Groups",
+  "quickLook.axisPlural.column": "Columns",
+  "quickLook.axisPlural.page": "Pages",
+  "quickLook.axisPlural.pagePosition": "Page positions",
+  "quickLook.axisPlural.stripe": "Stripes",
+  "quickLook.axisPlural.streamKind": "Stream kinds",
+  "quickLook.axisPlural.blockRange": "Block ranges",
+  "quickLook.axisPlural.sizeBand": "Size bands",
+  "quickLook.axisPlural.partition": "Partitions",
+  "quickLook.axisPlural.bucket": "Buckets",
+  "quickLook.axisPlural.level": "Levels",
+  "quickLook.axisPlural.fileClass": "File classes",
+  "quickLook.axisPlural.fileRole": "File roles",
+
+  // What one cell counts, which is not the same as what the axes are.
+  "quickLook.leaf.dataFile": "data file",
+  "quickLook.leaf.page": "page",
+  "quickLook.leaf.stream": "stream",
+  "quickLook.leaf.block": "block",
+  "quickLook.leaf.file": "file",
+  "quickLook.leafPlural.dataFile": "data files",
+  "quickLook.leafPlural.page": "pages",
+  "quickLook.leafPlural.stream": "streams",
+  "quickLook.leafPlural.block": "blocks",
+  "quickLook.leafPlural.file": "files",
+
+  // The word each format uses for the thing it counts. A Parquet page holds
+  // values, not rows, and calling both "rows" is how a repeated column's page
+  // came to look oversized.
+  "quickLook.record.physicalRecords": "physical records",
+  "quickLook.record.rows": "rows",
+  "quickLook.record.values": "values",
+  "quickLook.record.objects": "objects",
+
+  "quickLook.flag.deletionVector": "deletion vector",
+  "quickLook.flag.deleteFile": "delete file",
+  "quickLook.flag.pendingClean": "pending clean",
+  "quickLook.flag.dictionary": "dictionary",
+
+  // The metadata lineage ribbon, on a target's own page only.
+  "quickLook.ribbon": "Metadata lineage",
+  "quickLook.ribbonFolded": "{count} more",
+  "quickLook.ribbonHead.snapshot": "Snapshot",
+  "quickLook.ribbonHead.schema": "Schema",
+  "quickLook.ribbonHead.manifestList": "Manifest list",
+  "quickLook.ribbonHead.indexManifest": "Index manifest",
+  "quickLook.ribbonHead.footer": "Footer",
+  "quickLook.ribbonHead.columnIndex": "Column index",
+  "quickLook.ribbonHead.offsetIndex": "Offset index",
+  "quickLook.ribbonHead.bloomFilters": "Bloom filters",
+  "quickLook.ribbonHead.postscript": "Postscript",
+  "quickLook.ribbonHead.fileFooter": "File footer",
+  "quickLook.ribbonHead.stripeStatistics": "Stripe statistics",
+  "quickLook.ribbonHead.stripeFooters": "Stripe footers",
+  "quickLook.ribbonHead.header": "Header",
+  "quickLook.ribbonHead.writerSchema": "Writer schema",
+  "quickLook.ribbonHead.tableMetadata": "Table metadata",
+  "quickLook.ribbonHead.manifestGroup": "Manifests",
+  "quickLook.ribbonHead.pointer": "Checkpoint pointer",
+  "quickLook.ribbonHead.checkpointGroup": "Checkpoints",
+  "quickLook.ribbonHead.commitGroup": "Commits",
+  "quickLook.ribbonHead.properties": "Table properties",
+  "quickLook.ribbonHead.timeline": "Timeline",
+  "quickLook.ribbonHead.metadataTable": "Metadata table",
+
+  // Why a subject has no picture. The first is the ordinary case — a leaf has
+  // nothing beneath it to cross — and reads as a shape of the format, not as a
+  // failure to read one.
+  "quickLook.reasonNoMembers": "a {kind} has no members to cross",
+  "quickLook.reasonCsvFlat": "CSV declares no physical substructure",
+  "quickLook.reasonNotRetained": "{axis} stopped at {limit} of {attempted}",
+
+  // The fold strip: the whole of the two-states rule in four sentences
+  // (ADR-0087, Phase 7). The first states what the fold did, on whichever axes
+  // it happened; the offer names the true member counts, because "Load all
+  // 24 × 12" on an account that folded 320 Row Groups into 24 ranges is the
+  // wrong number in the one sentence a reader decides with. Nothing here says
+  // "hidden": a folded picture is the whole layer, and its margins and totals
+  // already count every member.
+  "quickLook.foldRows": "{rows} {rowKind} drawn as {rowRanges} ranges · {columns} {columnKind}",
+  "quickLook.foldColumns": "{rows} {rowKind} · {columns} {columnKind} drawn as {columnRanges} ranges",
+  "quickLook.foldBoth": "{rows} {rowKind} drawn as {rowRanges} ranges · {columns} {columnKind} drawn as {columnRanges} ranges",
+  "quickLook.loadAll": "Load all {rows} × {columns}",
+  "quickLook.foldReading": "reading…",
+  "quickLook.foldDrawn": "All {rows} × {columns} drawn. This tab remembers the choice until it closes.",
+  "quickLook.foldRefused": "All of it is more than one picture holds: {axis} would be {attempted}, and {limit} is the bound. The folded picture stands.",
+  "quickLook.foldFailed": "The whole layer could not be read: {reason}",
+
+  // Reading the picture: the scale it is drawn on, the ends of the ramp, and
+  // the caveat that ships with this palette rather than beside it.
+  "quickLook.metric.bytes": "Bytes",
+  "quickLook.metric.records": "Records",
+  "quickLook.metric.deleteRecords": "Delete records",
+  "quickLook.metric.leaves": "Leaves",
+  // Colour reads each cell against the even share — what ONE member crossing
+  // would carry if the layer's load were spread evenly — in doublings, clamped
+  // to the chosen span. Yellow is even; the ramp cools below it and warms above
+  // it. The share is stated per crossing rather than per cell because a folded
+  // range stands for many members, and a range that stands for fourteen is
+  // expected to carry fourteen shares.
+  "quickLook.legend": "{metric} against the even share: 1× is {even} per {row} × {column}.",
+  "quickLook.legendAbsent": "{metric} against the even share: nothing at this layer declares one, so no cell is coloured.",
+  "quickLook.legendLowMark": "≤ 1/{factor}×",
+  "quickLook.legendHighMark": "≥ {factor}×",
+  "quickLook.legendLow": "1/{factor} of the even share or less",
+  "quickLook.legendHigh": "{factor}× the even share or more",
+  "quickLook.legendEven": "1× = {value} per {row} × {column}",
+  "quickLook.legendNoEven": "no even share",
+  "quickLook.emptyCell": "no load",
+  "quickLook.colourCaveat": "Not colour-blind safe: red and green collapse under deuteranopia and protanopia, so every cell carries its size and the table below carries the value.",
+
+  // What the axes are, and when one of them is a reading rather than a layer.
+  "quickLook.captionAxes": "{rows} down · {columns} across · one cell is one {leaf}",
+  "quickLook.captionAxesSummed": "{rows} down · {columns} across · each cell sums its {leaves}",
+  // Said beside the axes because it is the other half of reading a cell: the
+  // two axes say where a cell is, this says what its colour means. It carries
+  // its own separator because the two axis keys above are whole clauses a
+  // language may punctuate its own way, and a card that joined them with a
+  // dot of its own would be assembling a sentence outside the catalog.
+  "quickLook.captionColour": "· Colour reads each cell against its even share: yellow is even, green is lighter, red is heavier.",
+  "quickLook.classified": "{kind} is a reading of the {leaves} in this account, not a layer the source wrote.",
+  "quickLook.notesCaption": "Folded or omitted in this account",
+  "quickLook.marginRow": "Row total",
+  "quickLook.marginColumn": "Column total",
+  "quickLook.marginAll": "All",
+  // The column totals read as a list beneath the grid, in the row margin's own
+  // language, so the head of its last column has to name what the ratio is a
+  // ratio OF. `1×` is the even share, which the legend above already defines;
+  // this is the column heading for it and not a second definition of it.
+  "quickLook.marginVersusEven": "vs 1×",
+  "quickLook.reading": "{row} × {column}",
+  "quickLook.drill": "Open {label}",
+
+  // A folded head. It stands for its members and opens nothing at all: the one
+  // way past a fold is the whole layer, which the strip below the picture
+  // offers once.
+  "quickLook.foldedStands": "Stands for {count} {kind}",
+  "quickLook.foldedOpensAll": "Stands for {count} {kind} · loads all of them and goes to the first",
+
+  // The twin. The picture is the reading; this is the same account as values,
+  // for a reader the palette fails and for anyone checking a cell.
+  "quickLook.asTable": "As a table",
+  "quickLook.asTableSummary": "{rows} × {columns} · {metric} per cell",
+
+  // The same leaf and record words as a control's label rather than as a word
+  // inside a sentence. Separate keys rather than a capitalisation applied in
+  // code, because which words a language capitalises in a label is the
+  // language's decision and not a component's.
+  "quickLook.leafTitle.dataFile": "Data files",
+  "quickLook.leafTitle.page": "Pages",
+  "quickLook.leafTitle.stream": "Streams",
+  "quickLook.leafTitle.block": "Blocks",
+  "quickLook.leafTitle.file": "Files",
+  "quickLook.recordTitle.physicalRecords": "Physical records",
+  "quickLook.recordTitle.rows": "Rows",
+  "quickLook.recordTitle.values": "Values",
+  "quickLook.recordTitle.objects": "Objects",
+
+  // Which node of the retained structure a picture was drawn for. Only the
+  // words the subject itself carries: a Paimon partition is addressed by an
+  // opaque reference, so the picture says "partition" and lets the head labels
+  // — the partition's own values — say which one.
+  "quickLook.subject.target": "This target",
+  "quickLook.subject.parquetRowGroup": "Row Group {rowGroup}",
+  "quickLook.subject.parquetColumnChunk": "Row Group {rowGroup} · column {column}",
+  "quickLook.subject.orcStripe": "Stripe {stripe}",
+  "quickLook.subject.orcColumn": "Stripe {stripe} · column {column}",
+  "quickLook.subject.paimonPartition": "One partition",
+  "quickLook.subject.paimonBucket": "One bucket coordinate",
+
+  // Where a drill goes, as the destination's own coordinates. Separate from the
+  // subject words above because they answer different questions: a subject says
+  // what this picture is of, a destination says what opening this node opens.
+  "quickLook.identity.parquetRowGroup": "Row Group {rowGroup}",
+  "quickLook.identity.parquetColumnChunk": "Row Group {rowGroup} · column {column}",
+  "quickLook.identity.parquetPage": "Page {page} · Row Group {rowGroup} · column {column}",
+  // A leaf column opens the Schema field page, so it is named by the field's
+  // own id — the column's dotted path — and never by the ordinal the head was
+  // drawn at: the ordinal is a position on this picture, and the reader is
+  // being sent to a page that knows nothing about this picture.
+  "quickLook.identity.parquetColumn": "Column {fieldId}",
+  // ORC addresses a Column and a Stream inside one Stripe, so both carry the
+  // Stripe they belong to: a Column id repeats across every Stripe of the file,
+  // and "column 5" on its own names three places at once.
+  "quickLook.identity.orcStripe": "Stripe {stripe}",
+  "quickLook.identity.orcColumn": "Stripe {stripe} · column {column}",
+  "quickLook.identity.orcStream": "Stripe {stripe} · stream {stream}",
+  "quickLook.identity.avroBlock": "Block {block}",
+  // Paimon addresses its Layout nodes by opaque reference, so a destination is
+  // named by the evidence the head already printed: the partition's own typed
+  // values, the bucket's mode and id, the data file's own name.
+  "quickLook.identity.paimonPartition": "Partition {label}",
+  "quickLook.identity.paimonBucket": "Bucket {bucket} · {mode}",
+  "quickLook.identity.paimonDataFile": "Data file {fileName}",
+
+  // The two controls above the picture, and the sentence a metric no layer
+  // declares has to state — an ORC Stream reports no record count, and a
+  // picture of nothing but empty cells has to say whose reading is missing
+  // rather than look like a table with no rows in it.
+  "quickLook.colourBy": "Colour by",
+  "quickLook.spanBy": "Range",
+  "quickLook.spanMark": "{factor}×",
+  "quickLook.spanDescribe": "Red at {factor}× the even share or more, green at 1/{factor} of it or less",
+  "quickLook.metricAbsent": "No {metric} are declared at this layer, so every cell draws empty.",
+
+  // The picture's own frame: the corner names which axis runs which way, the
+  // grid names itself for a reader who never sees it, and a cell that holds
+  // more leaves than it can draw dots for ends in a mark.
+  "quickLook.gridLabel": "{rows} by {columns}",
+  "quickLook.cornerRows": "{kind} ↓",
+  "quickLook.cornerColumns": "{kind} →",
+  "quickLook.moreLeaves": "+",
+  "quickLook.listSeparator": ", ",
+
+  // A cell's accessible name. Two sentences rather than one with an optional
+  // clause, because a catalog has no way to leave a placeholder out and
+  // "flagged {flags}" with nothing to name is worse than a second key.
+  "quickLook.cellLabel": "{row} × {column}: {value}",
+  "quickLook.cellLabelFlagged": "{row} × {column}: {value} · {flags}",
+  "quickLook.flagsTerm": "Flags",
+  "quickLook.foldedKind": "{kind} range",
+  "quickLook.ribbonLead": "Reading",
+
+  // A part of a whole, which is the reading a heat cell cannot give on its own.
+  "quickLook.percent": "{value}%",
+  "quickLook.shareOfRow": "Share of the {kind}",
+  "quickLook.shareOfAll": "Share of the whole",
+
+  // The skew a colour stands for, in words: a fill can say "heavier than even"
+  // and the reader's next question is always "by how much". Stated for a head
+  // and a cell alike, on whichever metric the picture is drawn by; a node that
+  // declares none of it, or a layer with no even share at all, says so rather
+  // than printing a ratio against a denominator nobody has.
+  "quickLook.evenShareTerm": "Against the even share",
+  "quickLook.evenShareRatio": "{ratio}×",
+  "quickLook.evenShareAbsent": "not declared",
+
+  // The pinned reading. Hover and focus read the same thing without pinning;
+  // this is what survives the pointer moving away.
+  "quickLook.selection": "Pinned reading",
+  "quickLook.selectionEmpty": "Click a cell or a head to pin its reading here; hover or focus reads the same thing without pinning.",
+  "quickLook.selectionClear": "Clear the pinned reading",
+  "quickLook.open": "Open",
+  "quickLook.sum": "Σ",
+
+  // The lineage ribbon's own furniture. The arrow is what makes two memberless
+  // heads read as a chain rather than as a row of tags.
+  "quickLook.chainArrow": "→",
+  "quickLook.chipSubtitle": "{lead} · {bytes}",
+  "quickLook.ribbonFoldedCount": "×{count}",
+
   // A Route that names a row the retained window does not hold.
   "iceberg.addressedOutsideWindow": "The addressed item is outside the retained window.",
   "delta.addressedOutsideWindow": "The addressed item is outside the retained window.",

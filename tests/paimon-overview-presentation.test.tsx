@@ -29,6 +29,7 @@ function ParquetOverview({
     <ParquetStructureView
       data={{
         targetKind: "parquetFile",
+        quickLook: {},
         overview,
         rowGroups: [],
         rowGroupOffset: 0,

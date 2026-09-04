@@ -190,6 +190,7 @@ function session(options: {
     },
     route,
     data: {
+      quickLook: {},
       targetKind: "paimonTable",
       overview: mockPaimonOverview,
       sessionProjection: {
@@ -221,6 +222,8 @@ function session(options: {
     },
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

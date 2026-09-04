@@ -57,6 +57,20 @@ pub mod parquet_inspection {
     };
 }
 
+/// The Quick Look Account contract (ADR-0087).
+///
+/// The shapes belong to no format — `prisena-model` owns them, and each format
+/// module projects one — which is why a shell imports them from here rather
+/// than from whichever crate happens to hold a projection.
+pub mod quick_look {
+    pub use prisena_model::quick_look::{
+        QuickLookAccount, QuickLookAxisKind, QuickLookCell, QuickLookCoverage, QuickLookDetail,
+        QuickLookFlag, QuickLookHead, QuickLookIdentity, QuickLookLeafKind, QuickLookLoad,
+        QuickLookProvenance, QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead,
+        QuickLookRibbonHeadKind, QuickLookRibbonMember, QuickLookSubject,
+    };
+}
+
 pub mod orc_inspection {
     pub use crate::{OrcDataPreview, OrcStoredSample};
     pub use prisena_orc::{
@@ -195,6 +209,7 @@ use prisena_iceberg::{
     IcebergRetainedValueWindow, IcebergRevisionRoot, IcebergTable,
 };
 pub use prisena_model::CommandResult;
+use prisena_model::quick_look::{QuickLookAccount, QuickLookRequest, QuickLookSubject};
 use prisena_model::{
     DeltaResourceVector, FileStamp, HudiResourceVector, IcebergResourceVector, OpenBudgetPolicy,
     PaimonResourceVector, ParquetOpenBudget, elapsed_millis, file_stamp, make_scoped_id,
@@ -1040,6 +1055,23 @@ impl DeltaSessionFormat {
             Self::Remote(table) => table.remeasure_retained_audit(),
         }
     }
+
+    /// One bounded Quick Look Account over this Bound Version's retained log
+    /// artifacts and active files (ADR-0087).
+    ///
+    /// The local and the caller-owned remote table retain the same two
+    /// collections, so both hand the one projection their own slices rather
+    /// than the projection learning which of them it is reading.
+    fn quick_look_account(&self, request: &QuickLookRequest) -> CommandResult<QuickLookAccount> {
+        match self {
+            Self::Local(table) => {
+                prisena_delta::quick_look::quick_look_account(table.quick_look_inventory(), request)
+            }
+            Self::Remote(table) => {
+                prisena_delta::quick_look::quick_look_account(table.quick_look_inventory(), request)
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -1831,6 +1863,68 @@ impl InspectionSession {
             ),
         }
     }
+
+    /// The bounded Quick Look Account for one subject of this Session
+    /// (ADR-0087).
+    ///
+    /// Dispatched on target kind like every other structure command, and
+    /// answered as a pure projection of what Open already retained. A member
+    /// reference routes through the same guarded Parquet resolution the
+    /// structure commands use, so a table Session's admitted Parquet child
+    /// draws the same picture a standalone file does and a foreign reference is
+    /// rejected in one place. A member reference naming an ORC or Avro child
+    /// therefore still reaches that resolution's own rejection: a nested
+    /// format-native picture is a later phase, and inventing a second
+    /// resolution here would be the drill-in containment written twice.
+    fn quick_look_account(
+        &self,
+        file_reference: Option<&str>,
+        request: &QuickLookRequest,
+    ) -> CommandResult<QuickLookAccount> {
+        match (self, file_reference) {
+            (Self::Parquet(_), _) | (_, Some(_)) => {
+                let subject = self.parquet_subject(file_reference)?;
+                prisena_parquet::quick_look::quick_look_account(&subject, request)
+            }
+            (Self::Csv(_), None) => csv_quick_look_account(request),
+            (Self::Orc(session), None) => {
+                prisena_orc::quick_look::quick_look_account(&session.subject, request)
+            }
+            (Self::Avro(session), None) => {
+                prisena_avro::quick_look::quick_look_account(&session.subject, request)
+            }
+            (Self::Paimon(session), None) => session.format.quick_look_account(request),
+            (Self::Iceberg(session), None) => {
+                prisena_iceberg::quick_look::quick_look_account(&session.format, request)
+            }
+            (Self::Delta(session), None) => session.format.quick_look_account(request),
+            (Self::Hudi(session), None) => {
+                prisena_hudi::quick_look::quick_look_account(&session.format, request)
+            }
+        }
+    }
+}
+
+/// CSV is the one implemented target with no picture at all.
+///
+/// The `csv-standard-v1` contract declares rows and columns and no physical
+/// layer beneath them, so there is nothing to cross — which is a shape of the
+/// format and is stated as coverage, not as a failure. A subject beneath that
+/// target never existed, so it is rejected rather than answered with the same
+/// empty account; both states of detail answer the same account, because there
+/// is nothing to fold and nothing more to load.
+fn csv_quick_look_account(request: &QuickLookRequest) -> CommandResult<QuickLookAccount> {
+    if !matches!(request.subject, QuickLookSubject::Target) {
+        return Err(
+            "This session is a CSV file, so it has no structural subject beneath its target"
+                .to_owned(),
+        );
+    }
+    Ok(QuickLookAccount::not_applicable(
+        QuickLookSubject::Target,
+        request.detail,
+        "CSV declares no physical substructure".to_owned(),
+    ))
 }
 
 #[derive(Clone, Serialize)]
@@ -4504,6 +4598,23 @@ pub async fn get_column_chunks(
 ) -> CommandResult<ColumnChunkPage> {
     let current = parquet_subject(state, &session_id, file_reference.as_deref()).await?;
     prisena_parquet::get_column_chunks(&current, row_group, offset, limit)
+}
+
+/// Project one bounded Quick Look Account for one subject of this Session
+/// (ADR-0087).
+///
+/// Zero source I/O: the picture is a reading of the arena Open already retained,
+/// so it stays answerable after the source has changed and never competes with a
+/// live read for the runtime.
+pub async fn get_quick_look_account(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    request: QuickLookRequest,
+) -> CommandResult<QuickLookAccount> {
+    inspection_session(state, &session_id)
+        .await?
+        .quick_look_account(file_reference.as_deref(), &request)
 }
 
 pub async fn get_parquet_pages(
@@ -12085,6 +12196,7 @@ fn capture_limits(policy: &OpenBudgetPolicy) -> CaptureLimits {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_model::quick_look::QuickLookDetail;
     use prisena_model::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE};
     use prisena_paimon::open_paimon_table;
     use std::io::Write as _;
@@ -13740,6 +13852,835 @@ mod tests {
         .await
         .expect("checked Avro stream should execute through DataFusion");
         assert_eq!(run.total_rows, 1);
+    }
+
+    #[tokio::test]
+    async fn quick_look_dispatches_on_target_kind_and_states_a_flat_targets_absence() {
+        let state = Workbench::default();
+        let FileOverview::ParquetFile { overview, .. } = insert_fixture_session(&state).await
+        else {
+            panic!("the fixture Open must publish a Parquet target");
+        };
+        let parquet_session = overview.session_id.clone();
+
+        let account = get_quick_look_account(
+            &state,
+            parquet_session.clone(),
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::Target,
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect("a Parquet Session projects its own picture");
+        let json = serde_json::to_value(&account).expect("an account serializes");
+        assert_eq!(json["rowKind"], "rowGroup");
+        assert_eq!(json["coverage"]["kind"], "complete");
+        assert_eq!(json["provenance"], "accountDerived");
+        assert_eq!(json["detail"], "folded");
+        // The dispatch carries every identity the format minted out untouched,
+        // including the leaf Column head's, whose page is the Schema field its
+        // dotted path names.
+        assert_eq!(json["rows"][0]["identity"]["kind"], "parquetRowGroup");
+        assert_eq!(json["columns"][0]["identity"]["kind"], "parquetColumn");
+        assert_eq!(json["columns"][0]["identity"]["column"], 0);
+        assert_eq!(json["columns"][0]["identity"]["fieldId"], "vendor_id");
+
+        // The detail is the request's own and passes through the dispatch
+        // untouched; the fixture is short enough that both states draw it whole.
+        let all = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                parquet_session.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::All,
+                },
+            )
+            .await
+            .expect("the all state answers the same subject"),
+        )
+        .expect("an account serializes");
+        assert_eq!(all["detail"], "all");
+        assert_eq!(all["rows"], json["rows"]);
+        assert_eq!(all["cells"], json["cells"]);
+
+        // A standalone Parquet file has no addressable members, so a reference
+        // is rejected in the same place every structure command rejects one.
+        let foreign = get_quick_look_account(
+            &state,
+            parquet_session,
+            Some("paimon-file-1".to_owned()),
+            QuickLookRequest {
+                subject: QuickLookSubject::Target,
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a foreign File Reference is rejected");
+        assert!(
+            foreign.contains("no addressable file references"),
+            "{foreign}"
+        );
+
+        let temp = tempfile::NamedTempFile::new().expect("temporary CSV");
+        std::fs::write(temp.path(), "id,name\n1,Ada\n").expect("CSV fixture");
+        let FileOverview::CsvFile { overview, .. } =
+            open_csv_file(&state, temp.path().to_path_buf())
+                .await
+                .expect("csv-standard-v1 Open")
+        else {
+            panic!("CSV Open must publish a CSV target");
+        };
+        let csv_session = overview.session_id.clone();
+
+        let flat = get_quick_look_account(
+            &state,
+            csv_session.clone(),
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::Target,
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect("a flat target states why it has no picture");
+        let flat = serde_json::to_value(&flat).expect("an account serializes");
+        assert_eq!(flat["coverage"]["kind"], "notApplicable");
+        assert_eq!(
+            flat["coverage"]["reason"],
+            "CSV declares no physical substructure"
+        );
+        assert!(flat["rows"].as_array().expect("rows").is_empty());
+        assert!(flat["columns"].as_array().expect("columns").is_empty());
+        assert!(flat["cells"].as_array().expect("cells").is_empty());
+        assert!(flat["ribbon"].is_null());
+        assert_eq!(flat["detail"], "folded");
+
+        // A target with nothing to cross has nothing to fold and nothing more
+        // to load, so both states answer the same account with their own word.
+        let all = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                csv_session.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::All,
+                },
+            )
+            .await
+            .expect("a flat target states why it has no picture in either state"),
+        )
+        .expect("an account serializes");
+        assert_eq!(all["detail"], "all");
+        assert_eq!(all["coverage"], flat["coverage"]);
+
+        // A subject beneath a target that has none is a request that got lost,
+        // not a shape of the format.
+        let beneath = get_quick_look_account(
+            &state,
+            csv_session,
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::ParquetRowGroup { row_group: 0 },
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a CSV Session owns no structural subject");
+        assert!(beneath.contains("no structural subject"), "{beneath}");
+    }
+
+    #[tokio::test]
+    async fn a_paimon_session_draws_its_table_and_its_layer_beneath_it() {
+        let state = Workbench::default();
+        let overview = open_paimon_table_directory(&state, paimon_fixture("partitioned_buckets"))
+            .await
+            .expect("the tracked Paimon fixture should open");
+        let session_id = overview.session_id().to_owned();
+
+        let table = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::Folded,
+                },
+            )
+            .await
+            .expect("a Paimon Session projects its own picture"),
+        )
+        .expect("an account serializes");
+        assert_eq!(table["rowKind"], "partition");
+        assert_eq!(table["columnKind"], "bucket");
+        assert_eq!(table["coverage"]["kind"], "complete");
+        assert_eq!(table["provenance"], "accountDerived");
+        assert_eq!(table["rows"][0]["label"], "region=east");
+        assert_eq!(table["ribbon"][0]["kind"], "snapshot");
+
+        // The row's own identity is a subject this same command answers, which
+        // is the drill the card performs with no route of its own.
+        let partition = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::PaimonPartition {
+                        partition_reference: table["rows"][0]["identity"]["partitionReference"]
+                            .as_str()
+                            .expect("a partition head carries its reference")
+                            .to_owned(),
+                    },
+                    detail: QuickLookDetail::Folded,
+                },
+            )
+            .await
+            .expect("a retained partition projects its own picture"),
+        )
+        .expect("an account serializes");
+        assert_eq!(partition["subject"]["kind"], "paimonPartition");
+        assert_eq!(partition["columnKind"], "level");
+        assert_eq!(partition["columnsNative"], false);
+        assert!(partition["ribbon"].is_null());
+
+        // A member's Parquet structure still routes through the guarded
+        // resolution every structure command uses, so a foreign reference is
+        // rejected in one place rather than in the projection.
+        let foreign = get_quick_look_account(
+            &state,
+            session_id,
+            Some("paimon-file-not-minted".to_owned()),
+            QuickLookRequest {
+                subject: QuickLookSubject::Target,
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a File Reference this walk never minted is rejected");
+        assert!(!foreign.is_empty());
+    }
+
+    /// The picture for an ORC target and for the two layers beneath it, asked
+    /// of the Session through the one command every format shares.
+    #[tokio::test]
+    async fn an_orc_session_draws_its_file_its_stripe_and_its_column() {
+        let state = Workbench::default();
+        let overview = open_orc_file(&state, orc_fixture())
+            .await
+            .expect("the tracked ORC fixture should open");
+        let session_id = overview.session_id().to_owned();
+
+        let picture = |subject: QuickLookSubject| {
+            let state = &state;
+            let session_id = session_id.clone();
+            async move {
+                serde_json::to_value(
+                    get_quick_look_account(
+                        state,
+                        session_id,
+                        None,
+                        QuickLookRequest {
+                            subject,
+                            detail: QuickLookDetail::Folded,
+                        },
+                    )
+                    .await
+                    .expect("an ORC Session projects its own picture"),
+                )
+                .expect("an account serializes")
+            }
+        };
+
+        let file = picture(QuickLookSubject::Target).await;
+        assert_eq!(file["rowKind"], "stripe");
+        assert_eq!(file["columnKind"], "column");
+        assert_eq!(file["leafKind"], "stream");
+        assert_eq!(file["recordWord"], "rows");
+        assert_eq!(file["coverage"]["kind"], "complete");
+        assert_eq!(file["provenance"], "accountDerived");
+        assert_eq!(file["rows"][0]["label"], "#0");
+        assert_eq!(file["ribbon"][0]["kind"], "postscript");
+        // A column of a stripe declares no rows of its own, and the head says
+        // so rather than borrowing the stripe's number.
+        assert!(file["rows"][0]["load"]["records"].is_null());
+
+        // The row's own identity is a subject this same command answers, which
+        // is the drill the card performs with no route of its own.
+        let stripe = file["rows"][0]["identity"]["stripe"]
+            .as_u64()
+            .expect("a stripe head carries its ordinal") as usize;
+        let stripe_picture = picture(QuickLookSubject::OrcStripe { stripe }).await;
+        assert_eq!(stripe_picture["subject"]["kind"], "orcStripe");
+        assert_eq!(stripe_picture["rowKind"], "column");
+        assert_eq!(stripe_picture["columnKind"], "streamKind");
+        assert!(stripe_picture["ribbon"].is_null());
+        assert_eq!(stripe_picture["cells"][0]["identity"]["kind"], "orcStream");
+
+        let column = stripe_picture["rows"][0]["identity"]["column"]
+            .as_u64()
+            .expect("a column head carries its id") as usize;
+        let column_picture = picture(QuickLookSubject::OrcColumn { stripe, column }).await;
+        assert_eq!(column_picture["subject"]["kind"], "orcColumn");
+        assert_eq!(column_picture["rows"].as_array().expect("rows").len(), 1);
+        assert_eq!(column_picture["rows"][0]["identity"]["kind"], "orcColumn");
+        assert!(column_picture["ribbon"].is_null());
+
+        let foreign = get_quick_look_account(
+            &state,
+            session_id,
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::ParquetRowGroup { row_group: 0 },
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a subject of another format is rejected, not answered");
+        assert!(foreign.contains("ORC file"), "{foreign}");
+    }
+
+    /// One synthetic Object Container File of `blocks` uncompressed Blocks, each
+    /// holding sixty-four records whose one `long` field is zero.
+    ///
+    /// The tracked Avro fixtures hold one Block each, which is the right size
+    /// for a showcase and too small for a fold; this is the smallest valid OCF
+    /// that makes the row axis publish a range at all.
+    fn synthetic_avro(path: &Path, blocks: usize) {
+        fn long(value: i64, out: &mut Vec<u8>) {
+            let mut raw = ((value << 1) ^ (value >> 63)) as u64;
+            loop {
+                if raw & !0x7f == 0 {
+                    out.push(raw as u8);
+                    return;
+                }
+                out.push(((raw & 0x7f) as u8) | 0x80);
+                raw >>= 7;
+            }
+        }
+        fn bytes(value: &[u8], out: &mut Vec<u8>) {
+            long(value.len() as i64, out);
+            out.extend_from_slice(value);
+        }
+
+        const RECORDS: i64 = 64;
+        let sync = [7_u8; 16];
+        let mut file = b"Obj\x01".to_vec();
+        long(1, &mut file);
+        bytes(b"avro.schema", &mut file);
+        bytes(
+            br#"{"type":"record","name":"synthetic","fields":[{"name":"id","type":"long"}]}"#,
+            &mut file,
+        );
+        long(0, &mut file);
+        file.extend_from_slice(&sync);
+        for _ in 0..blocks {
+            long(RECORDS, &mut file);
+            long(RECORDS, &mut file);
+            file.extend(std::iter::repeat_n(0_u8, RECORDS as usize));
+            file.extend_from_slice(&sync);
+        }
+        std::fs::write(path, &file).expect("the synthetic OCF should be written");
+    }
+
+    /// The picture for an Avro target in both states of detail, asked of the
+    /// Session through the one command every format shares.
+    #[tokio::test]
+    async fn an_avro_session_draws_its_blocks_folded_and_then_all_of_them() {
+        let state = Workbench::default();
+        let directory = tempfile::tempdir().expect("a scratch directory");
+        let path = directory.path().join("synthetic.avro");
+        synthetic_avro(&path, 200);
+        let overview = open_avro_file(&state, path)
+            .await
+            .expect("the synthetic OCF should open");
+        let session_id = overview.session_id().to_owned();
+
+        let file = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::Folded,
+                },
+            )
+            .await
+            .expect("an Avro Session projects its own picture"),
+        )
+        .expect("an account serializes");
+        assert_eq!(file["rowKind"], "blockRange");
+        assert_eq!(file["columnKind"], "sizeBand");
+        assert_eq!(file["columnsNative"], false);
+        assert_eq!(file["leafKind"], "block");
+        assert_eq!(file["recordWord"], "objects");
+        assert_eq!(
+            file["coverage"],
+            serde_json::json!({ "kind": "complete", "leaves": 200 })
+        );
+        assert_eq!(file["ribbon"][0]["kind"], "header");
+        assert_eq!(file["ribbon"][1]["kind"], "writerSchema");
+        assert_eq!(file["detail"], "folded");
+        assert_eq!(file["rows"].as_array().expect("rows").len(), 24);
+        assert_eq!(file["rows"][0]["folded"], 8);
+        assert!(file["rows"][0]["identity"].is_null());
+
+        // The strip's ask is the same subject with the other state of detail:
+        // nothing is elided, so every Block is a row and every cell an address.
+        let all = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::All,
+                },
+            )
+            .await
+            .expect("the all state answers the same subject"),
+        )
+        .expect("an account serializes");
+        assert_eq!(all["subject"]["kind"], "target");
+        assert_eq!(all["detail"], "all");
+        assert_eq!(all["rows"].as_array().expect("rows").len(), 200);
+        assert!(all["rows"][0]["folded"].is_null());
+        assert_eq!(all["rows"][0]["identity"]["kind"], "avroBlock");
+        assert_eq!(all["rows"][0]["identity"]["block"], 0);
+        assert_eq!(
+            all["coverage"],
+            serde_json::json!({ "kind": "complete", "leaves": 200 }),
+            "the two states weigh one file"
+        );
+        assert_eq!(
+            all["ribbon"][0]["kind"], "header",
+            "both states are the same subject, so both carry its lineage"
+        );
+
+        let foreign = get_quick_look_account(
+            &state,
+            session_id,
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::OrcStripe { stripe: 0 },
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a subject of another format is rejected, not answered");
+        assert!(foreign.contains("Avro file"), "{foreign}");
+    }
+
+    fn delta_fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/delta")
+            .join(name)
+    }
+
+    /// The picture for a Delta target, asked of the Session through the one
+    /// command every format shares.
+    ///
+    /// A Delta partition has a listing page and no page of its own, so the
+    /// account carries no identity anywhere and the row heads are heads rather
+    /// than drills (ADR-0087, §9 of the landing plan).
+    #[tokio::test]
+    async fn a_delta_session_draws_its_active_files_and_its_log_lineage() {
+        let state = Workbench::default();
+        let overview =
+            open_delta_table_directory(&state, delta_fixture("simple_table_with_checkpoint"))
+                .await
+                .expect("the tracked Delta fixture should open");
+        let session_id = overview.session_id().to_owned();
+
+        let table = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::Folded,
+                },
+            )
+            .await
+            .expect("a Delta Session projects its own picture"),
+        )
+        .expect("an account serializes");
+        assert_eq!(table["rowKind"], "partition");
+        assert_eq!(table["columnKind"], "sizeBand");
+        assert_eq!(table["rowsNative"], true);
+        assert_eq!(table["columnsNative"], false);
+        assert_eq!(table["leafKind"], "file");
+        assert_eq!(table["recordWord"], "rows");
+        assert_eq!(table["provenance"], "accountDerived");
+        assert_eq!(
+            table["coverage"],
+            serde_json::json!({ "kind": "complete", "leaves": 11 })
+        );
+        assert_eq!(table["rows"][0]["label"], "()");
+        assert!(table["rows"][0]["identity"].is_null());
+        assert_eq!(table["ribbon"][0]["kind"], "pointer");
+        assert_eq!(table["ribbon"][1]["kind"], "checkpointGroup");
+        assert_eq!(table["ribbon"][2]["kind"], "commitGroup");
+        assert_eq!(table["detail"], "folded");
+
+        // A layer short enough to fold nothing draws the same picture in both
+        // states, and the account says which one it is.
+        let all = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::All,
+                },
+            )
+            .await
+            .expect("the all state answers the same subject"),
+        )
+        .expect("an account serializes");
+        assert_eq!(all["detail"], "all");
+        assert_eq!(all["rows"], table["rows"]);
+        assert_eq!(all["cells"], table["cells"]);
+        assert_eq!(all["coverage"], table["coverage"]);
+
+        let foreign = get_quick_look_account(
+            &state,
+            session_id,
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::OrcStripe { stripe: 0 },
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a subject of another format is rejected, not answered");
+        assert!(foreign.contains("Delta table"), "{foreign}");
+    }
+
+    /// One tracked Hudi archive, materialised into a scratch directory so the
+    /// kernel's own local Open path is the one under test.
+    fn extract_hudi_fixture(name: &str, into: &Path) -> PathBuf {
+        use std::io::Read;
+
+        let archive = std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../test-data/hudi")
+                .join(format!("{name}.zip.fixture")),
+        )
+        .expect("the tracked Hudi archive should read");
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a valid archive");
+        let prefix = format!("{name}/");
+        let root = into.join(name);
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).expect("an archive entry");
+            if entry.is_dir() || !entry.name().starts_with(&prefix) {
+                continue;
+            }
+            let relative = entry.name()[prefix.len()..].to_owned();
+            if relative.is_empty() {
+                continue;
+            }
+            let target = root.join(&relative);
+            std::fs::create_dir_all(target.parent().expect("an entry has a parent"))
+                .expect("create the entry directory");
+            let mut payload = Vec::new();
+            entry.read_to_end(&mut payload).expect("read the entry");
+            std::fs::write(&target, payload).expect("write the entry");
+        }
+        root
+    }
+
+    /// The picture for a Hudi target, asked of the Session through the one
+    /// command every format shares.
+    #[tokio::test]
+    async fn a_hudi_session_draws_its_partitions_and_its_timeline_lineage() {
+        let directory = tempfile::tempdir().expect("a scratch directory");
+        let root = extract_hudi_fixture("v6_trips_8i1u", directory.path());
+        let state = Workbench::default();
+        let overview = open_hudi_table_directory(&state, root)
+            .await
+            .expect("the tracked Hudi fixture should open");
+        let session_id = overview.session_id().to_owned();
+
+        let table = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::Folded,
+                },
+            )
+            .await
+            .expect("a Hudi Session projects its own picture"),
+        )
+        .expect("an account serializes");
+        assert_eq!(table["rowKind"], "partition");
+        assert_eq!(table["columnKind"], "fileRole");
+        assert_eq!(table["columnsNative"], false);
+        assert_eq!(table["leafKind"], "file");
+        assert_eq!(table["coverage"]["kind"], "complete");
+        assert_eq!(table["provenance"], "accountDerived");
+        assert_eq!(table["rows"][0]["label"], "city=chennai");
+        assert_eq!(table["columns"][0]["label"], "base");
+        assert_eq!(table["columns"][1]["label"], "log");
+        // A Hudi artifact declares no record count, and the wire says so rather
+        // than omitting the field.
+        assert!(table["cells"][0]["load"].get("records").is_some());
+        assert!(table["cells"][0]["load"]["records"].is_null());
+        assert_eq!(table["ribbon"][0]["kind"], "timeline");
+        assert_eq!(table["ribbon"][1]["kind"], "properties");
+
+        let foreign = get_quick_look_account(
+            &state,
+            session_id,
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::PaimonPartition {
+                    partition_reference: "paimon-partition-1".to_owned(),
+                },
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a subject of another format is rejected, not answered");
+        assert!(foreign.contains("Hudi table"), "{foreign}");
+    }
+
+    /// One local unpartitioned v1 Iceberg table with a single live data file.
+    ///
+    /// `test-data/iceberg/materialized` is deliberately untracked, because
+    /// Iceberg metadata carries absolute locations, so the kernel's own Open
+    /// path is proven against a table this test writes.
+    async fn write_iceberg_fixture(into: &Path) -> (PathBuf, PathBuf) {
+        use iceberg::io::FileIO;
+        use iceberg::spec::{
+            DataContentType, DataFileBuilder, DataFileFormat, ManifestListWriter,
+            ManifestWriterBuilder, NestedField, PartitionSpec, PrimitiveType, Schema, Struct, Type,
+        };
+
+        const SNAPSHOT: i64 = 41;
+        let root = into.join("table");
+        let metadata_dir = root.join("metadata");
+        let data_dir = root.join("data");
+        std::fs::create_dir_all(&metadata_dir).expect("create the metadata directory");
+        std::fs::create_dir_all(&data_dir).expect("create the data directory");
+        let path = |value: &Path| value.to_string_lossy().into_owned();
+
+        // A real Parquet member, because a table Session opens its live members
+        // as Parquet children at Open and the Snapshot's declared size must
+        // match what the file actually weighs.
+        let rows = data_dir.join("rows.parquet");
+        let member_schema = Arc::new(arrow_schema::Schema::new([Arc::new(
+            arrow_schema::Field::new("id", arrow_schema::DataType::Int64, false).with_metadata(
+                std::collections::HashMap::from([(
+                    parquet::arrow::PARQUET_FIELD_ID_META_KEY.to_owned(),
+                    "1".to_owned(),
+                )]),
+            ),
+        )]));
+        let batch = arrow_array::RecordBatch::try_new(
+            Arc::clone(&member_schema),
+            vec![Arc::new(arrow_array::Int64Array::from(vec![1_i64, 2, 3]))],
+        )
+        .expect("the member batch");
+        let mut member = parquet::arrow::ArrowWriter::try_new(Vec::new(), member_schema, None)
+            .expect("the member writer");
+        member.write(&batch).expect("write the member rows");
+        std::fs::write(&rows, member.into_inner().expect("finish the member"))
+            .expect("seed the member bytes");
+        let schema = Arc::new(
+            Schema::builder()
+                .with_schema_id(0)
+                .with_fields([Arc::new(NestedField::required(
+                    1,
+                    "id",
+                    Type::Primitive(PrimitiveType::Long),
+                ))])
+                .build()
+                .expect("the fixture schema"),
+        );
+        let file_io = FileIO::new_with_fs();
+        let manifest_path = metadata_dir.join("manifest.avro");
+        let mut writer = ManifestWriterBuilder::new(
+            file_io
+                .new_output(path(&manifest_path))
+                .expect("the Manifest output"),
+            Some(SNAPSHOT),
+            schema,
+            PartitionSpec::unpartition_spec(),
+        )
+        .build_v1();
+        writer
+            .add_file(
+                DataFileBuilder::default()
+                    .content(DataContentType::Data)
+                    .file_path(path(&rows))
+                    .file_format(DataFileFormat::Parquet)
+                    .partition(Struct::empty())
+                    .record_count(3)
+                    .file_size_in_bytes(std::fs::metadata(&rows).expect("the member exists").len())
+                    .partition_spec_id(0)
+                    .build()
+                    .expect("the live data file"),
+                0,
+            )
+            .expect("add the live entry");
+        let manifest = writer
+            .write_manifest_file()
+            .await
+            .expect("write the Manifest");
+
+        let manifest_list_path = metadata_dir.join("snapshot.avro");
+        let output = file_io
+            .new_output(path(&manifest_list_path))
+            .expect("the manifest list output")
+            .writer()
+            .await
+            .expect("the manifest list writer");
+        let mut list = ManifestListWriter::v1(output, SNAPSHOT, None);
+        list.add_manifests([manifest].into_iter())
+            .expect("the manifest list entry");
+        list.close().await.expect("write the manifest list");
+
+        let metadata = metadata_dir.join("00001.metadata.json");
+        std::fs::write(
+            &metadata,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "format-version": 1,
+                "table-uuid": "8f6b1f8e-9c9a-4b2f-8a1f-2c8f5b0a7d31",
+                "location": path(&root),
+                "last-updated-ms": 1_720_000_000_000_i64,
+                "last-column-id": 1,
+                "schema": {
+                    "type": "struct",
+                    "fields": [{"id": 1, "name": "id", "required": true, "type": "long"}]
+                },
+                "partition-spec": [],
+                "properties": {},
+                "current-snapshot-id": SNAPSHOT,
+                "snapshots": [{
+                    "snapshot-id": SNAPSHOT,
+                    "timestamp-ms": 1_720_000_000_000_i64,
+                    "manifest-list": path(&manifest_list_path),
+                    "summary": {"operation": "append"}
+                }],
+                "snapshot-log": [{
+                    "timestamp-ms": 1_720_000_000_000_i64,
+                    "snapshot-id": SNAPSHOT
+                }],
+                "metadata-log": []
+            }))
+            .expect("serialize the metadata fixture"),
+        )
+        .expect("write the metadata fixture");
+        (root, metadata)
+    }
+
+    /// The picture for an Iceberg target, asked of the Session through the one
+    /// command every format shares.
+    #[tokio::test]
+    async fn an_iceberg_session_draws_its_live_files_and_its_metadata_lineage() {
+        let directory = tempfile::tempdir().expect("a scratch directory");
+        let (root, metadata) = write_iceberg_fixture(directory.path()).await;
+        let state = Workbench::default();
+        let overview = open_iceberg_metadata_json(&state, root, metadata)
+            .await
+            .expect("the written Iceberg table should open");
+        let session_id = overview.session_id().to_owned();
+
+        let table = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id.clone(),
+                None,
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::Folded,
+                },
+            )
+            .await
+            .expect("an Iceberg Session projects its own picture"),
+        )
+        .expect("an account serializes");
+        assert_eq!(table["rowKind"], "partition");
+        assert_eq!(table["columnKind"], "fileClass");
+        assert_eq!(table["columnsNative"], false);
+        assert_eq!(table["leafKind"], "file");
+        assert_eq!(table["recordWord"], "rows");
+        assert_eq!(table["provenance"], "accountDerived");
+        assert_eq!(
+            table["coverage"],
+            serde_json::json!({ "kind": "complete", "leaves": 1 })
+        );
+        assert_eq!(table["rows"][0]["label"], "()");
+        assert!(table["rows"][0]["identity"].is_null());
+        assert_eq!(table["columns"][0]["label"], "< 1 KiB");
+        assert_eq!(table["cells"][0]["load"]["records"], 3);
+        assert_eq!(table["ribbon"][0]["kind"], "tableMetadata");
+        assert_eq!(table["ribbon"][1]["kind"], "manifestGroup");
+
+        let foreign = get_quick_look_account(
+            &state,
+            session_id.clone(),
+            None,
+            QuickLookRequest {
+                subject: QuickLookSubject::ParquetRowGroup { row_group: 0 },
+                detail: QuickLookDetail::Folded,
+            },
+        )
+        .await
+        .expect_err("a Parquet node of a table Session needs the member it belongs to");
+        assert!(foreign.contains("Iceberg table"), "{foreign}");
+
+        // The member path is untouched by this phase: one admitted Parquet
+        // child of a table Session draws the same picture a standalone file
+        // does, through the same guarded resolution.
+        let identities = serde_json::to_value(
+            get_iceberg_account_page(
+                &state,
+                session_id.clone(),
+                IcebergAccountPageRequest {
+                    kind: iceberg_table::IcebergAccountPageKind::FileIdentities,
+                    parent_ref: None,
+                    offset: 0,
+                    limit: 10,
+                },
+            )
+            .await
+            .expect("a retained collection should slice"),
+        )
+        .expect("a page serializes");
+        let member = identities["items"][0]["fileRef"]
+            .as_str()
+            .expect("the live member carries a File Reference")
+            .to_owned();
+        let nested = serde_json::to_value(
+            get_quick_look_account(
+                &state,
+                session_id,
+                Some(member),
+                QuickLookRequest {
+                    subject: QuickLookSubject::Target,
+                    detail: QuickLookDetail::Folded,
+                },
+            )
+            .await
+            .expect("an admitted Parquet member projects its own picture"),
+        )
+        .expect("an account serializes");
+        assert_eq!(nested["rowKind"], "rowGroup");
+        assert_eq!(nested["ribbon"][0]["kind"], "footer");
     }
 
     #[tokio::test]

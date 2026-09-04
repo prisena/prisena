@@ -94,6 +94,7 @@ export function OrcStructureView({
   read = SETTLED_READ,
   actions,
   route,
+  picture,
   scrollTop,
   onScrollTopChange,
   onOpenSchema,
@@ -107,6 +108,15 @@ export function OrcStructureView({
   read?: AccountRead;
   actions: OrcStructureActions;
   route: OrcFileRoute;
+  /**
+   * This page's Quick Look picture, already built by the Route host (ADR-0087).
+   *
+   * Handed in rather than composed here because the account's key is half the
+   * Route's — a member ORC file inside a table reads under its own File
+   * Reference — and only the host that owns the Route knows which of the two it
+   * is. A page that states no picture drops it.
+   */
+  picture?: ReactNode;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   onOpenSchema?(): void;
@@ -130,6 +140,7 @@ export function OrcStructureView({
       ? (
           <OrcOverviewPage
             overview={data.overview}
+            picture={picture}
             onOpenSchema={onOpenSchema}
             onOpenStripes={onOpenStripes}
           />
@@ -170,6 +181,7 @@ export function OrcStructureView({
       <OrcColumnPage
         stripe={route.stripe}
         read={read}
+        picture={picture}
         columnId={route.column}
         column={data.columns[route.stripe]?.items.find((item) => item.columnId === route.column)}
         field={data.schema?.items.find((node) => node.columnId === route.column)}
@@ -236,6 +248,7 @@ export function OrcStructureView({
     <OrcStripePage
       stripe={route.stripe}
       read={read}
+      picture={picture}
       evidence={data.stripes?.items.find((item) => item.ordinal === route.stripe)}
       columns={data.columns[route.stripe] ?? null}
       streams={data.streams[`${route.stripe}:all`] ?? null}
@@ -497,10 +510,12 @@ export function OrcFileAccounts({ evidence }: { evidence: OrcFileEvidence }) {
 
 function OrcOverviewPage({
   overview,
+  picture,
   onOpenSchema,
   onOpenStripes,
 }: {
   overview: OrcFileOverview;
+  picture?: ReactNode;
   onOpenSchema?(): void;
   onOpenStripes?(): void;
 }) {
@@ -517,6 +532,7 @@ function OrcOverviewPage({
         />
       )}
     >
+      {picture}
       <OrcFileAccounts evidence={overview} />
     </AccountGridPage>
   );
@@ -679,6 +695,7 @@ function OrcStripePage({
   stripe,
   evidence,
   read,
+  picture,
   columns,
   streams,
   onSelectColumn,
@@ -689,6 +706,7 @@ function OrcStripePage({
   stripe: number;
   evidence?: OrcStripe;
   read: AccountRead;
+  picture?: ReactNode;
   columns: BoundedPage<OrcColumn> | null;
   streams: BoundedPage<OrcStream> | null;
   onSelectColumn(column: OrcColumn): void | Promise<void>;
@@ -742,6 +760,7 @@ function OrcStripePage({
         />
       )}
     >
+      {picture}
       <AccountCard
         id="orc-stripe-identity"
         icon="rowGroup"
@@ -824,6 +843,7 @@ function OrcStripePage({
 function OrcColumnPage({
   stripe,
   read,
+  picture,
   columnId,
   column,
   field,
@@ -835,6 +855,7 @@ function OrcColumnPage({
 }: {
   stripe: number;
   read: AccountRead;
+  picture?: ReactNode;
   columnId: number;
   column?: OrcColumn;
   field?: OrcSchemaNode;
@@ -901,6 +922,7 @@ function OrcColumnPage({
         />
       )}
     >
+      {picture}
       <AccountCard
         id="orc-column-identity"
         icon="columnChunk"

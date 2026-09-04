@@ -1,5 +1,7 @@
 //! Avro Object Container File structure behind one source-neutral leaf Module.
 
+pub mod quick_look;
+
 use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
@@ -160,6 +162,16 @@ impl AvroSubject {
 
     pub fn blocks_page(&self, offset: usize, limit: usize) -> AvroPage<AvroBlockEvidence> {
         page(&self.blocks, offset, limit)
+    }
+
+    /// Every Data Block this Session retained, in file order.
+    ///
+    /// A page is the right shape for a listing, which is bounded by a reader's
+    /// screen; a projection crosses the whole retained inventory at once and
+    /// bounds itself by folding (ADR-0087), so it reads the arena directly
+    /// rather than walking pages of it.
+    pub fn blocks(&self) -> &[AvroBlockEvidence] {
+        &self.blocks
     }
 
     pub fn retained_bytes(&self) -> u64 {

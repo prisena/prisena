@@ -1,0 +1,1108 @@
+/**
+ * The arithmetic and the colour behind one Quick Look picture (ADR-0087).
+ *
+ * Everything here is pure and React-free, for the reason the Account Grid's
+ * other readings are: a picture is a claim about evidence, and a claim that can
+ * only be checked by rendering it is a claim nobody checks. The card owns the
+ * DOM, the pointer and the two segmented controls; this module owns what a
+ * margin totals, what a cell's colour means, and where the ramp's ends are.
+ *
+ * The one thing it deliberately does not own is a colour value. The five ramp
+ * stops and the two inks are tokens, read from the document by the card and
+ * passed in as strings, so the palette stays a theme decision and this module
+ * stays a function of it.
+ */
+import type { Formatters } from "../../format";
+import type { MessageKey } from "../../i18n";
+import type {
+  QuickLookAccount,
+  QuickLookAxisKind,
+  QuickLookCell,
+  QuickLookDetail,
+  QuickLookFlag,
+  QuickLookHead,
+  QuickLookLeafKind,
+  QuickLookLoad,
+  QuickLookRecordWord,
+  QuickLookRequest,
+  QuickLookRibbonHead,
+  QuickLookRibbonMember,
+  QuickLookState,
+  QuickLookSubject,
+} from "../../types";
+
+/**
+ * The catalog lookup, as a function rather than as the hook that owns it.
+ *
+ * The same shape `coverageLabel` in `AccountCard.tsx` already takes: a pure
+ * helper that has to print a word needs the catalog, and taking it as an
+ * argument is what keeps the helper out of React.
+ */
+export type QuickLookTranslate = (
+  key: MessageKey,
+  params?: Record<string, string | number>,
+) => string;
+
+/**
+ * Which load a picture is coloured by. One metric per picture, one scale, and
+ * never an area — width is not a reading here, colour is.
+ *
+ * `deleteRecords` is deliberately not a metric. It is a reading a cell states
+ * beside its load, not a load a whole picture can be normalised against: a
+ * table whose only deletions sit in one bucket would draw every other cell as
+ * the ramp's low end and say nothing at all.
+ */
+export type QuickLookMetric = "bytes" | "records" | "leaves";
+
+/**
+ * How far the ramp reaches on either side of the even share, in doublings:
+ * `4x` draws a cell at a quarter of its even share as the ramp's low end and a
+ * cell at four times it as the high end. Wider spans keep a heavily skewed
+ * picture from clamping every heavy cell to the same red.
+ */
+export type QuickLookSpan = "2x" | "4x" | "8x";
+
+export const QUICK_LOOK_METRICS: readonly QuickLookMetric[] = ["bytes", "records", "leaves"];
+export const QUICK_LOOK_SPANS: readonly QuickLookSpan[] = ["2x", "4x", "8x"];
+
+export function spanDoublings(span: QuickLookSpan): number {
+  return span === "2x" ? 1 : span === "4x" ? 2 : 3;
+}
+
+export function spanFactor(span: QuickLookSpan): number {
+  return 2 ** spanDoublings(span);
+}
+
+/**
+ * Where the even share sits on the ramp: the yellow stop, a quarter of the way
+ * up. Below it the ramp cools to green, above it warms through orange to red,
+ * so "about even" reads as neither cool nor hot and the three quarters of the
+ * ramp with the most contrast are spent on what is heavier than its share.
+ */
+export const QUICK_LOOK_EVEN_POSITION = 0.25;
+
+/** How finely the ramp is sampled. Enough steps that a band reads as a ramp. */
+export const QUICK_LOOK_LUT_STEPS = 48;
+
+/** Dots drawn in a cell before the count becomes a mark instead of a tally. */
+export const QUICK_LOOK_MAX_DOTS = 6;
+
+/**
+ * A load that contributes nothing: the sum of no members.
+ *
+ * Both record readings are a known zero rather than null, as the native
+ * `LoadSum` starts, so a head with no cells weighs zero and only a member that
+ * declares no count turns a sum into an unknown.
+ */
+export const EMPTY_LOAD: QuickLookLoad = { bytes: 0, records: 0, deleteRecords: 0, leaves: 0 };
+
+/**
+ * Sum loads by the margins rule the native `LoadSum` follows: one member that
+ * declares no count makes the total unknowable rather than smaller, for
+ * records and for delete records alike.
+ *
+ * An ORC Stream declares no record count, so a Column of Streams has none
+ * either; and a bucket where one file withheld its delete count has an
+ * unknown number of deletes, not a smaller one — publishing the three files
+ * that did count as the bucket's deletions would read as the whole. The sum
+ * of nothing is a known zero, which is what a head with no cells weighs.
+ */
+export function sumLoads(loads: Iterable<QuickLookLoad>): QuickLookLoad {
+  let bytes = 0;
+  let leaves = 0;
+  let records: number | null = 0;
+  let deleteRecords: number | null = 0;
+  for (const load of loads) {
+    bytes += load.bytes;
+    leaves += load.leaves;
+    records = records === null || load.records === null ? null : records + load.records;
+    deleteRecords = deleteRecords === null || load.deleteRecords === null
+      ? null
+      : deleteRecords + load.deleteRecords;
+  }
+  return { bytes, records, deleteRecords, leaves };
+}
+
+/** The one number a cell or a head is drawn by, on the chosen metric. */
+export function loadValue(load: QuickLookLoad, metric: QuickLookMetric): number {
+  switch (metric) {
+    case "bytes":
+      return load.bytes;
+    case "records":
+      return load.records ?? 0;
+    case "leaves":
+      return load.leaves;
+  }
+}
+
+/**
+ * The key one cell answers to, for hover, pinning and the Outline's ring.
+ *
+ * Built from the two head keys the account minted rather than from the two
+ * indices, so a key survives the reader asking for the whole layer: the same
+ * Column Chunk keeps the same key whether it is drawn at row 2 of the folded
+ * picture or at row 40 of the un-elided one.
+ */
+export function cellKey(row: QuickLookHead, column: QuickLookHead): string {
+  return `${row.key}|${column.key}`;
+}
+
+/**
+ * The keys the two axes and the ribbon answer to, in the same namespace as a
+ * cell's.
+ *
+ * Axis-prefixed because nothing stops one account from minting `column:6` on
+ * both axes — a Parquet Row Group crosses its Column Chunks with page
+ * positions, and a Column Chunk page could as easily cross the reverse. Two
+ * nodes sharing a hover key is two marks lighting for one pointer, which reads
+ * as the picture having lost track of what is under the cursor.
+ */
+export function rowNodeKey(head: QuickLookHead): string {
+  return `row:${head.key}`;
+}
+
+export function columnNodeKey(head: QuickLookHead): string {
+  return `column:${head.key}`;
+}
+
+export function ribbonNodeKey(head: QuickLookRibbonHead): string {
+  return `ribbon:${head.key}`;
+}
+
+export function ribbonMemberNodeKey(
+  head: QuickLookRibbonHead,
+  member: QuickLookRibbonMember,
+): string {
+  return `ribbon:${head.key}/${member.key}`;
+}
+
+/**
+ * The request a page still owes its picture once it is on screen, for one state
+ * of detail.
+ *
+ * The Route asks the Session for the `folded` account before the page renders,
+ * so this is `null` for every entry the Session already holds, in flight,
+ * landed or failed alike: a failure is the reader's to retry, not a mount's.
+ * The two cases it answers are a Session that was already open when the
+ * workbench mounted, which no Route pass ever saw, and the `all` account of a
+ * subject the Tab remembers the reader asked for — the Route never asks for
+ * that one, so a page returned to after a move has to ask for it again.
+ *
+ * Format-free on purpose. Every format's page host asks the same question with
+ * the same answer, and the one thing that varies — which subject this Route
+ * draws — is what the per-format adapter already decided before calling here.
+ */
+export function quickLookMountRequest(
+  subject: QuickLookSubject | null,
+  detail: QuickLookDetail,
+  held: QuickLookState | undefined,
+): QuickLookRequest | null {
+  if (subject === null || held !== undefined) return null;
+  return { subject, detail };
+}
+
+/** Cells by `row|column` index, so the grid is drawn by lookup rather than scan. */
+export function cellIndex(account: QuickLookAccount): Map<string, QuickLookCell> {
+  const map = new Map<string, QuickLookCell>();
+  for (const cell of account.cells) map.set(`${cell.row}|${cell.column}`, cell);
+  return map;
+}
+
+export interface QuickLookTotals {
+  /** One per row head, in the account's own order. */
+  rows: QuickLookLoad[];
+  /** One per column head. */
+  columns: QuickLookLoad[];
+  /** The whole account, summed across its rows. */
+  all: QuickLookLoad;
+}
+
+/**
+ * The margins.
+ *
+ * A margin reads each head's own declared load rather than summing the cells
+ * that cross it, and the difference is not cosmetic: a Parquet Row Group's
+ * bytes ARE its Column Chunks' bytes, but its rows are not their values —
+ * every chunk holds the same rows — so summing the row would multiply the
+ * file's records by its column count. The account declares the head's load
+ * because only the format knows which of the two its axis is.
+ *
+ * The grand total sums the row heads for the same reason: rows are the axis
+ * that partitions the subject, so their sum is the subject.
+ */
+export function quickLookTotals(account: QuickLookAccount): QuickLookTotals {
+  const rows = account.rows.map((head) => head.load);
+  const columns = account.columns.map((head) => head.load);
+  return { rows, columns, all: sumLoads(rows) };
+}
+
+export interface QuickLookMaxima {
+  /** The largest cell, which is what the ramp's high end stands for. */
+  cell: number;
+  row: number;
+  column: number;
+}
+
+export function quickLookMaxima(
+  account: QuickLookAccount,
+  totals: QuickLookTotals,
+  metric: QuickLookMetric,
+): QuickLookMaxima {
+  const most = (loads: readonly QuickLookLoad[]) =>
+    loads.reduce((top, load) => Math.max(top, loadValue(load, metric)), 0);
+  return {
+    cell: account.cells.reduce((top, cell) => Math.max(top, loadValue(cell.load, metric)), 0),
+    row: most(totals.rows),
+    column: most(totals.columns),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The even share
+// ---------------------------------------------------------------------------
+
+/**
+ * What this load declares on the metric, or `null` where it declares nothing.
+ *
+ * The difference `loadValue` deliberately flattens to zero so a cell can be
+ * drawn: an ORC Stream that has no record count and one that counted none are
+ * the same number to a fill and two different facts to a share.
+ */
+export function declaredValue(load: QuickLookLoad, metric: QuickLookMetric): number | null {
+  return metric === "records" ? load.records : loadValue(load, metric);
+}
+
+/**
+ * How many members of its own axis one drawn head stands for: itself, or the
+ * members a folded range covers.
+ */
+export function headMembers(head: QuickLookHead): number {
+  return head.folded ?? 1;
+}
+
+/** The index, on the un-elided axis, of the first member the head at `index` stands for. */
+export function firstMemberIndex(heads: readonly QuickLookHead[], index: number): number {
+  let members = 0;
+  for (let position = 0; position < index && position < heads.length; position += 1) {
+    members += headMembers(heads[position]);
+  }
+  return members;
+}
+
+/**
+ * What a click on a folded node reveals once the whole layer is drawn: the
+ * first member row and column it stood for, as indexes on the un-elided axes.
+ * `null` for a node that is not folded — such a node opens its own page or
+ * pins its reading, and a click on it never asks for more picture.
+ */
+export interface QuickLookReveal {
+  row: number | null;
+  column: number | null;
+}
+
+export function foldedReveal(account: QuickLookAccount, key: string): QuickLookReveal | null {
+  const rowIndex = account.rows.findIndex((head) => rowNodeKey(head) === key);
+  if (rowIndex >= 0) {
+    return account.rows[rowIndex].folded === null
+      ? null
+      : { row: firstMemberIndex(account.rows, rowIndex), column: null };
+  }
+  const columnIndex = account.columns.findIndex((head) => columnNodeKey(head) === key);
+  if (columnIndex >= 0) {
+    return account.columns[columnIndex].folded === null
+      ? null
+      : { row: null, column: firstMemberIndex(account.columns, columnIndex) };
+  }
+  for (let row = 0; row < account.rows.length; row += 1) {
+    const rowHead = account.rows[row];
+    if (!key.startsWith(`${rowHead.key}|`)) continue;
+    const columnKey = key.slice(rowHead.key.length + 1);
+    const column = account.columns.findIndex((head) => head.key === columnKey);
+    if (column < 0) return null;
+    const columnHead = account.columns[column];
+    if (rowHead.folded === null && columnHead.folded === null) return null;
+    return {
+      row: firstMemberIndex(account.rows, row),
+      column: firstMemberIndex(account.columns, column),
+    };
+  }
+  return null;
+}
+
+/** Every member behind one axis, a range counted by what it folded. */
+export function axisMembers(heads: readonly QuickLookHead[]): number {
+  return heads.reduce((total, head) => total + headMembers(head), 0);
+}
+
+/**
+ * How many member crossings one drawn cell stands for.
+ *
+ * One on an un-elided picture, and the product of its two heads' members on a
+ * folded one — which is the whole reason the share is weighted rather than
+ * counted per cell. A fold's ranges are uneven (13 and 14 Row Groups in a
+ * 320-row file), so an even share per *cell* would draw the 14-member range
+ * warmer than the 13-member one on a perfectly even file: a skew the fold
+ * invented and the reader would read as the file's.
+ */
+export function cellCrossings(row: QuickLookHead, column: QuickLookHead): number {
+  return headMembers(row) * headMembers(column);
+}
+
+/**
+ * How many member crossings one drawn head stands for: its own members times
+ * every member of the other axis, so a head and its cells read on one scale.
+ *
+ * Exact where a head's load is the sum of the cells that cross it (bytes,
+ * leaves). Where the axis repeats a reading instead — a Parquet Row Group's
+ * records are its rows, not the sum of its Column Chunks' values — a head's
+ * ratio is a reading of the same layer on a different denominator, which is
+ * the margins rule (`quickLookTotals`) showing through and not a second scale.
+ */
+export function headCrossings(head: QuickLookHead, acrossMembers: number): number {
+  return headMembers(head) * acrossMembers;
+}
+
+/**
+ * The even share: what ONE member crossing would carry if the account's load on
+ * this metric were spread evenly over the crossings that declare it.
+ *
+ * Colour is a reading of each cell against this, not against the heaviest
+ * cell: a picture whose cells all weigh the same is an evenly spread layer,
+ * and drawing it as the ramp's high end everywhere would say "every cell is
+ * the heaviest", which is true and useless. Per crossing rather than per cell
+ * so that the same file reads the same in both states of detail. `null` when
+ * no cell declares the metric or the declared load is nothing.
+ */
+export function evenShare(account: QuickLookAccount, metric: QuickLookMetric): number | null {
+  let total = 0;
+  let crossings = 0;
+  for (const cell of account.cells) {
+    const row = account.rows[cell.row];
+    const column = account.columns[cell.column];
+    if (row === undefined || column === undefined) continue;
+    const declared = declaredValue(cell.load, metric);
+    if (declared === null) continue;
+    total += declared;
+    crossings += cellCrossings(row, column);
+  }
+  return crossings === 0 || !(total > 0) ? null : total / crossings;
+}
+
+/**
+ * What one node would carry if the layer were even: the even share times the
+ * crossings it stands for, or `null` when there is no share to expect from.
+ */
+export function expectedLoad(even: number | null, crossings: number): number | null {
+  if (even === null || !(even > 0) || !(crossings > 0)) return null;
+  return even * crossings;
+}
+
+/**
+ * How many times its expected load a node actually carries — the number the tip
+ * and the pinned strip state — or `null` when there is nothing to read against.
+ *
+ * A declared zero is `0×` and not nothing: an empty bucket in a layer with an
+ * even share is a reading, and the strongest one on the page.
+ */
+export function shareRatio(value: number, expected: number | null): number | null {
+  if (expected === null || !(expected > 0)) return null;
+  return Math.max(0, value) / expected;
+}
+
+/**
+ * Where a value sits on the ramp against what it was expected to carry, or
+ * `null` when it sits nowhere.
+ *
+ * The ratio is read in doublings (log₂) and clamped to the span: a node at its
+ * expected load sits at `QUICK_LOOK_EVEN_POSITION`, one at 1/4× of it (span 4×)
+ * at the low end, one at 4× or more at the high end. The same colour therefore
+ * means the same skew in every picture, whatever its absolute numbers.
+ *
+ * The second argument is the node's EXPECTED load — the even share times the
+ * crossings it stands for — and not the bare even share, which is the same
+ * number only for a cell that stands for one crossing.
+ *
+ * Zero load is not the ramp's low end. A cell with no bytes and a cell with a
+ * quarter of its share are different readings, and painting both green is how
+ * an empty bucket came to look like a healthy one — so a null here is drawn
+ * as `--quick-look-empty` instead.
+ */
+export function sharePosition(
+  value: number,
+  expected: number | null,
+  span: QuickLookSpan,
+): number | null {
+  if (!(value > 0) || expected === null || !(expected > 0)) return null;
+  const reach = spanDoublings(span);
+  const doublings = Math.max(-reach, Math.min(reach, Math.log2(value / expected)));
+  return doublings <= 0
+    ? QUICK_LOOK_EVEN_POSITION * (1 + doublings / reach)
+    : QUICK_LOOK_EVEN_POSITION + (1 - QUICK_LOOK_EVEN_POSITION) * (doublings / reach);
+}
+
+/** A part of a whole, clamped to 0…1. A zero whole has no shares, not equal ones. */
+export function share(value: number, total: number): number {
+  if (!(total > 0)) return 0;
+  return Math.min(1, Math.max(0, value / total));
+}
+
+/** A share as a CSS length. Not copy: this is the geometry of a bar. */
+export function barWidth(value: number, total: number): string {
+  return `${(share(value, total) * 100).toFixed(2)}%`;
+}
+
+// ---------------------------------------------------------------------------
+// The ramp
+// ---------------------------------------------------------------------------
+
+/** The five stops and the two inks, as the tokens declared them. */
+export interface QuickLookRamp {
+  stops: readonly string[];
+  /** Ink for a fill light enough to carry dark text. */
+  inkOnLight: string;
+  /** Ink for a fill dark enough to carry light text. */
+  inkOnDark: string;
+}
+
+export interface QuickLookFill {
+  background: string;
+  ink: string;
+  /** Relative luminance of the fill, which is what chose the ink. */
+  luminance: number;
+}
+
+/** The custom properties a theme declares the ramp and its two inks in. */
+export const QUICK_LOOK_RAMP_PROPERTIES = [
+  "--quick-look-ramp-0",
+  "--quick-look-ramp-1",
+  "--quick-look-ramp-2",
+  "--quick-look-ramp-3",
+  "--quick-look-ramp-4",
+] as const;
+
+export const QUICK_LOOK_INK_ON_LIGHT_PROPERTY = "--quick-look-ink-on-light";
+export const QUICK_LOOK_INK_ON_DARK_PROPERTY = "--quick-look-ink-on-dark";
+
+/**
+ * The ramp as `tokens.css` declares it on `:root`, for a caller with no
+ * document to ask.
+ *
+ * These are the dark theme's values because `:root` IS the dark theme here —
+ * `[data-theme="light"]` overrides it — so a picture rendered with no document
+ * draws the same ramp the application draws before a theme is applied. It is a
+ * duplicate of the tokens, and deliberately: the alternative is a picture that
+ * silently loses its colours in every environment without a style engine, which
+ * is where the tests read it.
+ */
+export const QUICK_LOOK_FALLBACK_RAMP: QuickLookRamp = {
+  stops: ["#2e9848", "#d9bd1c", "#f88b00", "#f53e36", "#d0183a"],
+  inkOnLight: "#1f1f1f",
+  inkOnDark: "#ffffff",
+};
+
+/**
+ * The theme's own ramp, read from the document once.
+ *
+ * The one place this module touches anything outside its arguments, and it is
+ * here rather than in the card because the fallback belongs beside the values
+ * it stands in for. A property a style engine has not resolved comes back empty
+ * or as an unsubstituted `var()` chain; both are "this theme has no ramp yet",
+ * and `buildQuickLookLut` answers an unreadable stop with no fills rather than
+ * with invented ones.
+ */
+export function readQuickLookRamp(): QuickLookRamp {
+  if (typeof document === "undefined" || typeof getComputedStyle !== "function") {
+    return QUICK_LOOK_FALLBACK_RAMP;
+  }
+  const computed = getComputedStyle(document.documentElement);
+  const read = (property: string, fallback: string): string => {
+    const value = computed.getPropertyValue(property).trim();
+    return value.length > 0 ? value : fallback;
+  };
+  return {
+    stops: QUICK_LOOK_RAMP_PROPERTIES.map(
+      (property, index) => read(property, QUICK_LOOK_FALLBACK_RAMP.stops[index]),
+    ),
+    inkOnLight: read(
+      QUICK_LOOK_INK_ON_LIGHT_PROPERTY,
+      QUICK_LOOK_FALLBACK_RAMP.inkOnLight,
+    ),
+    inkOnDark: read(
+      QUICK_LOOK_INK_ON_DARK_PROPERTY,
+      QUICK_LOOK_FALLBACK_RAMP.inkOnDark,
+    ),
+  };
+}
+
+/** One string the whole ramp is identified by, for a memo's dependency list. */
+export function rampSignature(ramp: QuickLookRamp): string {
+  return [...ramp.stops, ramp.inkOnLight, ramp.inkOnDark].join("|");
+}
+
+type Oklab = readonly [number, number, number];
+type Rgb = readonly [number, number, number];
+
+const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const RGB = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i;
+
+/**
+ * A token's value as three 0…1 channels, or `null` when it is not a colour.
+ *
+ * Both notations are accepted because a custom property is returned as it was
+ * declared: a stop written as a hex arrives as one, and a stop a theme chose to
+ * write as `rgb()` would arrive as that. A value this cannot read — a `var()`
+ * chain, an empty string on a document that has not applied its tokens — is a
+ * ramp that does not exist yet, and a picture without one draws no fills rather
+ * than inventing them.
+ */
+function parseColor(value: string): Rgb | null {
+  const text = value.trim();
+  const hex = HEX.exec(text);
+  if (hex) {
+    const digits = hex[1];
+    const wide = digits.length === 6
+      ? digits
+      : digits.split("").map((digit) => `${digit}${digit}`).join("");
+    const bytes = [0, 2, 4].map((at) => Number.parseInt(wide.slice(at, at + 2), 16));
+    return [bytes[0] / 255, bytes[1] / 255, bytes[2] / 255] as const;
+  }
+  const rgb = RGB.exec(text);
+  if (rgb) {
+    const channels = [rgb[1], rgb[2], rgb[3]].map((part) => Number(part) / 255);
+    if (channels.some((channel) => !Number.isFinite(channel))) return null;
+    return [channels[0], channels[1], channels[2]] as const;
+  }
+  return null;
+}
+
+function toLinear(channel: number): number {
+  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+function toGamma(channel: number): number {
+  const c = Math.min(1, Math.max(0, channel));
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+}
+
+function rgbToOklab(rgb: Rgb): Oklab {
+  const r = toLinear(rgb[0]);
+  const g = toLinear(rgb[1]);
+  const b = toLinear(rgb[2]);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  ] as const;
+}
+
+function oklabToLinear([L, a, b]: Oklab): Rgb {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ] as const;
+}
+
+function inGamut(rgb: Rgb): boolean {
+  return rgb.every((channel) => channel >= -0.0005 && channel <= 1.0005);
+}
+
+/** OKLab back to a hex fill, pulling chroma in until the colour is displayable. */
+function toFill(lab: Oklab, ramp: QuickLookRamp): QuickLookFill {
+  let [L, a, b] = lab;
+  let linear = oklabToLinear([L, a, b]);
+  for (let attempt = 0; attempt < 40 && !inGamut(linear); attempt += 1) {
+    a *= 0.92;
+    b *= 0.92;
+    linear = oklabToLinear([L, a, b]);
+  }
+  const [r, g, blue] = linear.map((channel) => Math.min(1, Math.max(0, channel)));
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * blue;
+  const background = `#${[r, g, blue]
+    .map((channel) => Math.round(toGamma(channel) * 255).toString(16).padStart(2, "0"))
+    .join("")}`;
+  return {
+    background,
+    // Text drawn INSIDE a fill takes its ink from the fill, never from a text
+    // token: the one exception the colour rules make, because the fill is the
+    // background and no token knows which one a cell drew.
+    ink: luminance > 0.28 ? ramp.inkOnLight : ramp.inkOnDark,
+    luminance,
+  };
+}
+
+/**
+ * The ramp sampled at `steps` points, low first, interpolated in OKLab.
+ *
+ * OKLab rather than sRGB because a green-to-red ramp interpolated in sRGB
+ * passes through a muddy band that reads as its own category; and a lookup
+ * table rather than a per-cell conversion because an un-elided account is up to
+ * 32,768 cells and none of them needs its own cube root.
+ *
+ * The ends are exact. `lut[0]` is the first token and `lut[steps - 1]` is the
+ * last, so the legend's gradient and the tokens a theme declares cannot drift.
+ */
+export function buildQuickLookLut(
+  ramp: QuickLookRamp,
+  steps: number = QUICK_LOOK_LUT_STEPS,
+): QuickLookFill[] {
+  const parsed = ramp.stops.map(parseColor);
+  if (parsed.length < 2 || parsed.some((stop) => stop === null)) return [];
+  const stops = (parsed as Rgb[]).map(rgbToOklab);
+  const segments = stops.length - 1;
+  return Array.from({ length: steps }, (_, index) => {
+    const t = steps === 1 ? 0 : index / (steps - 1);
+    const position = t >= 1 ? segments : t * segments;
+    const segment = Math.min(segments - 1, Math.floor(position));
+    const local = position - segment;
+    const from = stops[segment];
+    const to = stops[segment + 1];
+    return toFill(
+      [
+        from[0] + (to[0] - from[0]) * local,
+        from[1] + (to[1] - from[1]) * local,
+        from[2] + (to[2] - from[2]) * local,
+      ],
+      ramp,
+    );
+  });
+}
+
+/** The fill for a normalised position, or `null` when there is no ramp to read. */
+export function fillAt(
+  lut: readonly QuickLookFill[],
+  t: number,
+): QuickLookFill | null {
+  if (lut.length === 0) return null;
+  const clamped = Math.min(1, Math.max(0, t));
+  return lut[Math.round(clamped * (lut.length - 1))] ?? null;
+}
+
+/** The legend's bar: the same table, as a CSS gradient. */
+export function lutGradient(lut: readonly QuickLookFill[]): string | undefined {
+  if (lut.length === 0) return undefined;
+  const sampled = lut.filter((_, index) => index % 4 === 0 || index === lut.length - 1);
+  const stops = sampled.map(
+    (fill, index) => `${fill.background} ${((index / (sampled.length - 1)) * 100).toFixed(1)}%`,
+  );
+  return `linear-gradient(to right, ${stops.join(", ")})`;
+}
+
+// ---------------------------------------------------------------------------
+// The fold and the twin
+// ---------------------------------------------------------------------------
+
+/** What one axis of a folded account stands for, as the strip states it. */
+export interface QuickLookAxisFold {
+  /** Ranges and unfolded heads alike: what the picture actually draws. */
+  drawn: number;
+  /** Every member behind them, which is what "load all" would draw. */
+  members: number;
+  /** Whether any head on this axis stands for more than itself. */
+  folded: boolean;
+}
+
+export interface QuickLookFold {
+  rows: QuickLookAxisFold;
+  columns: QuickLookAxisFold;
+  /** Whether either axis was elided, which is the only reason a strip exists. */
+  folded: boolean;
+}
+
+/**
+ * What the folded picture elided, on each axis.
+ *
+ * The member counts are read off the heads rather than off a note, because the
+ * strip's offer is the one sentence a reader decides with: "Load all 320 × 12"
+ * on an account that folded 320 Row Groups into 24 ranges has to say 320 and
+ * not 24. A head that stands only for itself counts one; a range counts what it
+ * folded.
+ */
+export function quickLookFold(account: QuickLookAccount): QuickLookFold {
+  const rows = axisFold(account.rows);
+  const columns = axisFold(account.columns);
+  return { rows, columns, folded: rows.folded || columns.folded };
+}
+
+function axisFold(heads: readonly QuickLookHead[]): QuickLookAxisFold {
+  return {
+    drawn: heads.length,
+    members: axisMembers(heads),
+    folded: heads.some((head) => head.folded !== null),
+  };
+}
+
+export interface QuickLookTwinRow {
+  key: string;
+  head: QuickLookHead;
+  /** One per column head; `null` where the account crossed nothing. */
+  values: (number | null)[];
+  /** The row's own declared total on this metric. */
+  total: number;
+}
+
+/**
+ * The same account as values, for the reader the palette fails.
+ *
+ * Every row the account carries, folded or not: the twin is a reading of the
+ * account it was handed, so a folded picture's twin prints the ranges and an
+ * un-elided one's prints every member.
+ */
+export function twinRows(
+  account: QuickLookAccount,
+  metric: QuickLookMetric,
+): QuickLookTwinRow[] {
+  const cells = cellIndex(account);
+  return account.rows.map((head, row) => ({
+    key: head.key,
+    head,
+    values: account.columns.map((_, column) => {
+      const cell = cells.get(`${row}|${column}`);
+      return cell ? loadValue(cell.load, metric) : null;
+    }),
+    total: loadValue(head.load, metric),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// The format's own words
+// ---------------------------------------------------------------------------
+
+const AXIS_KEY: Record<QuickLookAxisKind, MessageKey> = {
+  rowGroup: "quickLook.axis.rowGroup",
+  column: "quickLook.axis.column",
+  page: "quickLook.axis.page",
+  pagePosition: "quickLook.axis.pagePosition",
+  stripe: "quickLook.axis.stripe",
+  streamKind: "quickLook.axis.streamKind",
+  blockRange: "quickLook.axis.blockRange",
+  sizeBand: "quickLook.axis.sizeBand",
+  partition: "quickLook.axis.partition",
+  bucket: "quickLook.axis.bucket",
+  level: "quickLook.axis.level",
+  fileClass: "quickLook.axis.fileClass",
+  fileRole: "quickLook.axis.fileRole",
+};
+
+const AXIS_PLURAL_KEY: Record<QuickLookAxisKind, MessageKey> = {
+  rowGroup: "quickLook.axisPlural.rowGroup",
+  column: "quickLook.axisPlural.column",
+  page: "quickLook.axisPlural.page",
+  pagePosition: "quickLook.axisPlural.pagePosition",
+  stripe: "quickLook.axisPlural.stripe",
+  streamKind: "quickLook.axisPlural.streamKind",
+  blockRange: "quickLook.axisPlural.blockRange",
+  sizeBand: "quickLook.axisPlural.sizeBand",
+  partition: "quickLook.axisPlural.partition",
+  bucket: "quickLook.axisPlural.bucket",
+  level: "quickLook.axisPlural.level",
+  fileClass: "quickLook.axisPlural.fileClass",
+  fileRole: "quickLook.axisPlural.fileRole",
+};
+
+const LEAF_KEY: Record<QuickLookLeafKind, MessageKey> = {
+  dataFile: "quickLook.leaf.dataFile",
+  page: "quickLook.leaf.page",
+  stream: "quickLook.leaf.stream",
+  block: "quickLook.leaf.block",
+  file: "quickLook.leaf.file",
+};
+
+const LEAF_PLURAL_KEY: Record<QuickLookLeafKind, MessageKey> = {
+  dataFile: "quickLook.leafPlural.dataFile",
+  page: "quickLook.leafPlural.page",
+  stream: "quickLook.leafPlural.stream",
+  block: "quickLook.leafPlural.block",
+  file: "quickLook.leafPlural.file",
+};
+
+/**
+ * The leaf word as a control's label rather than as a word inside a sentence.
+ *
+ * A separate key rather than a capitalisation applied here, because which words
+ * a language capitalises in a label is the language's decision and not this
+ * module's.
+ */
+const LEAF_TITLE_KEY: Record<QuickLookLeafKind, MessageKey> = {
+  dataFile: "quickLook.leafTitle.dataFile",
+  page: "quickLook.leafTitle.page",
+  stream: "quickLook.leafTitle.stream",
+  block: "quickLook.leafTitle.block",
+  file: "quickLook.leafTitle.file",
+};
+
+const RECORD_KEY: Record<QuickLookRecordWord, MessageKey> = {
+  physicalRecords: "quickLook.record.physicalRecords",
+  rows: "quickLook.record.rows",
+  values: "quickLook.record.values",
+  objects: "quickLook.record.objects",
+};
+
+const RECORD_TITLE_KEY: Record<QuickLookRecordWord, MessageKey> = {
+  physicalRecords: "quickLook.recordTitle.physicalRecords",
+  rows: "quickLook.recordTitle.rows",
+  values: "quickLook.recordTitle.values",
+  objects: "quickLook.recordTitle.objects",
+};
+
+const FLAG_KEY: Record<QuickLookFlag, MessageKey> = {
+  deletionVector: "quickLook.flag.deletionVector",
+  deleteFile: "quickLook.flag.deleteFile",
+  pendingClean: "quickLook.flag.pendingClean",
+  dictionary: "quickLook.flag.dictionary",
+};
+
+const RIBBON_HEAD_KEY: Record<QuickLookRibbonHead["kind"], MessageKey> = {
+  snapshot: "quickLook.ribbonHead.snapshot",
+  schema: "quickLook.ribbonHead.schema",
+  manifestList: "quickLook.ribbonHead.manifestList",
+  indexManifest: "quickLook.ribbonHead.indexManifest",
+  footer: "quickLook.ribbonHead.footer",
+  columnIndex: "quickLook.ribbonHead.columnIndex",
+  offsetIndex: "quickLook.ribbonHead.offsetIndex",
+  bloomFilters: "quickLook.ribbonHead.bloomFilters",
+  postscript: "quickLook.ribbonHead.postscript",
+  fileFooter: "quickLook.ribbonHead.fileFooter",
+  stripeStatistics: "quickLook.ribbonHead.stripeStatistics",
+  stripeFooters: "quickLook.ribbonHead.stripeFooters",
+  header: "quickLook.ribbonHead.header",
+  writerSchema: "quickLook.ribbonHead.writerSchema",
+  tableMetadata: "quickLook.ribbonHead.tableMetadata",
+  manifestGroup: "quickLook.ribbonHead.manifestGroup",
+  pointer: "quickLook.ribbonHead.pointer",
+  checkpointGroup: "quickLook.ribbonHead.checkpointGroup",
+  commitGroup: "quickLook.ribbonHead.commitGroup",
+  properties: "quickLook.ribbonHead.properties",
+  timeline: "quickLook.ribbonHead.timeline",
+  metadataTable: "quickLook.ribbonHead.metadataTable",
+};
+
+export function axisKey(kind: QuickLookAxisKind): MessageKey {
+  return AXIS_KEY[kind];
+}
+
+export function axisPluralKey(kind: QuickLookAxisKind): MessageKey {
+  return AXIS_PLURAL_KEY[kind];
+}
+
+export function leafKey(kind: QuickLookLeafKind): MessageKey {
+  return LEAF_KEY[kind];
+}
+
+export function leafPluralKey(kind: QuickLookLeafKind): MessageKey {
+  return LEAF_PLURAL_KEY[kind];
+}
+
+export function leafTitleKey(kind: QuickLookLeafKind): MessageKey {
+  return LEAF_TITLE_KEY[kind];
+}
+
+/**
+ * Whether one cell of this account is one leaf, or a sum of leaves.
+ *
+ * The contract names the leaf the loads count (`leafKind`) and never the
+ * cell, because a cell is the crossing of two axes and its noun differs by
+ * format and page. What the card can state for every format is which of the
+ * two a cell is: a Page on a Column Chunk's picture is a leaf; a Column Chunk
+ * on the file's picture is a sum of its Pages, and a folded range more so.
+ */
+export function cellsAreLeaves(account: QuickLookAccount): boolean {
+  return account.cells.every((cell) => cell.load.leaves <= 1);
+}
+
+export function recordKey(word: QuickLookRecordWord): MessageKey {
+  return RECORD_KEY[word];
+}
+
+export function recordTitleKey(word: QuickLookRecordWord): MessageKey {
+  return RECORD_TITLE_KEY[word];
+}
+
+export function flagKey(flag: QuickLookFlag): MessageKey {
+  return FLAG_KEY[flag];
+}
+
+export function ribbonHeadKey(kind: QuickLookRibbonHead["kind"]): MessageKey {
+  return RIBBON_HEAD_KEY[kind];
+}
+
+/** A metric as a control's label, in the account's own words. */
+export function metricLabel(
+  metric: QuickLookMetric,
+  account: QuickLookAccount,
+  t: QuickLookTranslate,
+): string {
+  switch (metric) {
+    case "bytes":
+      return t("quickLook.metric.bytes");
+    case "records":
+      return t(recordTitleKey(account.recordWord));
+    case "leaves":
+      return t(leafTitleKey(account.leafKind));
+  }
+}
+
+/** The same metric inside a sentence, where a language lowercases it. */
+export function metricWord(
+  metric: QuickLookMetric,
+  account: QuickLookAccount,
+  t: QuickLookTranslate,
+): string {
+  switch (metric) {
+    case "bytes":
+      return t("quickLook.metric.bytes");
+    case "records":
+      return t(recordKey(account.recordWord));
+    case "leaves":
+      return t(leafPluralKey(account.leafKind));
+  }
+}
+
+/** A load value in its own unit: bytes read as bytes, counts as counts. */
+export function formatMetric(
+  formats: Formatters,
+  metric: QuickLookMetric,
+  value: number,
+): string {
+  return metric === "bytes" ? formats.bytes(value) : formats.number(value);
+}
+
+/** The same value where the column is one margin wide. */
+export function formatMetricCompact(
+  formats: Formatters,
+  metric: QuickLookMetric,
+  value: number,
+): string {
+  return metric === "bytes" ? formats.bytes(value) : formats.compact(value);
+}
+
+/**
+ * Which node of the retained structure this picture was drawn for.
+ *
+ * Only the words the subject itself carries: a Paimon partition is addressed
+ * by an opaque reference, so the picture says "partition" and lets the head
+ * labels — which are the partition's own values — say which one.
+ */
+export function subjectLabel(
+  subject: QuickLookSubject,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): string {
+  switch (subject.kind) {
+    case "target":
+      return t("quickLook.subject.target");
+    case "parquetRowGroup":
+      return t("quickLook.subject.parquetRowGroup", {
+        rowGroup: formats.number(subject.rowGroup),
+      });
+    case "parquetColumnChunk":
+      return t("quickLook.subject.parquetColumnChunk", {
+        rowGroup: formats.number(subject.rowGroup),
+        column: formats.number(subject.column),
+      });
+    case "orcStripe":
+      return t("quickLook.subject.orcStripe", { stripe: formats.number(subject.stripe) });
+    case "orcColumn":
+      return t("quickLook.subject.orcColumn", {
+        stripe: formats.number(subject.stripe),
+        column: formats.number(subject.column),
+      });
+    case "paimonPartition":
+      return t("quickLook.subject.paimonPartition");
+    case "paimonBucket":
+      return t("quickLook.subject.paimonBucket");
+  }
+}
+
+export interface QuickLookReadingLine {
+  term: string;
+  value: string;
+}
+
+/**
+ * Every reading a load carries, as terms the catalog names and numbers the
+ * formatters render.
+ *
+ * A null reading is omitted rather than printed as zero, which is the whole
+ * reason the contract admits null: an ORC Stream that has no record count and
+ * one that counted none are different facts.
+ */
+export function loadLines(
+  load: QuickLookLoad,
+  account: QuickLookAccount,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): QuickLookReadingLine[] {
+  const lines: QuickLookReadingLine[] = [
+    { term: t("quickLook.metric.bytes"), value: formats.bytes(load.bytes) },
+  ];
+  if (load.records !== null) {
+    lines.push({
+      term: t(recordTitleKey(account.recordWord)),
+      value: formats.number(load.records),
+    });
+  }
+  if (load.deleteRecords !== null) {
+    lines.push({
+      term: t("quickLook.metric.deleteRecords"),
+      value: formats.number(load.deleteRecords),
+    });
+  }
+  lines.push({
+    term: t(leafTitleKey(account.leafKind)),
+    value: formats.number(load.leaves),
+  });
+  return lines;
+}
+
+/**
+ * The one reading the tip and the pinned strip add for the metric on screen:
+ * how many times its even share this node carries.
+ *
+ * It is a line rather than a colour because a fill can only say "heavier than
+ * even" and the reader's next question is always "by how much". A node that
+ * declares nothing on this metric, or one in a layer with no even share at all,
+ * says so instead of printing a ratio against a denominator nobody has.
+ */
+export function shareLine(
+  load: QuickLookLoad,
+  crossings: number,
+  even: number | null,
+  metric: QuickLookMetric,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): QuickLookReadingLine {
+  const declared = declaredValue(load, metric);
+  const ratio = declared === null
+    ? null
+    : shareRatio(declared, expectedLoad(even, crossings));
+  return {
+    term: t("quickLook.evenShareTerm"),
+    value: ratio === null
+      ? t("quickLook.evenShareAbsent")
+      : t("quickLook.evenShareRatio", { ratio: formats.decimal(ratio, 1) }),
+  };
+}
+
+/**
+ * Whether this account's cells declare the chosen metric at all.
+ *
+ * A layer that declares no reading keeps the null, and colouring a picture by
+ * one of those draws every cell as empty. That is the honest result — an ORC
+ * Stream states bytes and never a record count — but a matrix of nothing looks
+ * like a matrix that failed to load, so the card says whose reading is missing.
+ */
+export function declaresMetric(
+  account: QuickLookAccount,
+  metric: QuickLookMetric,
+): boolean {
+  if (metric !== "records") return true;
+  return account.cells.some((cell) => cell.load.records !== null)
+    || account.rows.some((row) => row.load.records !== null);
+}

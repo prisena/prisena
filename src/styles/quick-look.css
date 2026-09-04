@@ -1,0 +1,932 @@
+/*
+ * The Quick Look picture (ADR-0087).
+ *
+ * A heat matrix inside an account card: two axes the subject's own structure
+ * declares, their crossed cells filled by one load on one scale, margins on
+ * both edges, a lineage ribbon above and a table twin below.
+ *
+ * Three rules hold the sheet together, and each of them is a reading rather
+ * than a taste:
+ *
+ * - **Only the cells carry the ramp.** Heads, margins, ribbon chips and bars
+ *   are structure, and structure that borrowed the ramp would claim to be a
+ *   load. The one text allowed inside a series colour is a cell's own dots,
+ *   which take `--quick-look-ink` from the fill they sit on because no token
+ *   knows which fill a cell drew.
+ * - **Zero is a gap, not the ramp's first step.** An empty cell is
+ *   `--quick-look-empty` — the raised surface — so an absence reads as a hole
+ *   in the matrix rather than as the lightest load in it.
+ * - **Thin marks and solid hairlines.** The picture is dense; a 2px gap
+ *   between fills and a 1px rule are all the separation it may spend, and
+ *   nothing in it is allowed a shadow except the pointer tip, which is on the
+ *   Action plane and is the one thing that floats.
+ *
+ * The card's body is flush (`.is-body-picture`), so the inset is taken here.
+ */
+
+.quick-look {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--card-inset);
+  min-width: 0;
+}
+
+/* ---- the control row ----------------------------------------------------- */
+
+.quick-look-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.quick-look-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--control-bottom);
+}
+
+.quick-look-segmented__label {
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.quick-look-segmented button {
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.quick-look-segmented button:hover {
+  background: var(--surface-hover-neutral);
+}
+
+.quick-look-segmented button.is-active {
+  background: var(--surface-selection-neutral);
+  color: var(--text-primary);
+}
+
+/*
+ * The legend is the ramp's only appearance outside a cell, and it is the ramp
+ * itself rather than a sample of it: the same lookup table the fills come from,
+ * as a gradient, so the two cannot drift.
+ */
+.quick-look-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-look-legend__ramp {
+  display: inline-block;
+  width: 132px;
+  height: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+}
+
+/* ---- captions ------------------------------------------------------------ */
+
+.quick-look-caption {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  line-height: 1.45;
+}
+
+/* A caveat is not a warning: a classified axis and a palette that fails a
+ * reader are both the system being honest, so they read as emphasis on the
+ * muted rail rather than as damage. */
+.quick-look-caption.is-caveat {
+  color: var(--text-secondary);
+  border-inline-start: 2px solid var(--border-strong);
+  padding-inline-start: var(--space-2);
+}
+
+/* The labels an account had to fold or could not read. The term and the
+ * evidence are separated by the layout rather than by a colon, so no sentence
+ * has to be assembled outside the catalog. */
+.quick-look-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+}
+
+.quick-look-notes__label {
+  color: var(--text-faint);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+/* ---- the lineage ribbon -------------------------------------------------- */
+
+.quick-look-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-4);
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+  background: var(--surface-tool);
+}
+
+.quick-look-ribbon__group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.quick-look-ribbon__arrow {
+  color: var(--text-faint);
+}
+
+.quick-look-ribbon__members {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.quick-look-chip {
+  display: inline-grid;
+  gap: 2px;
+  max-width: 240px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-size: var(--font-size-2xs);
+  text-align: left;
+}
+
+.quick-look-chip:hover {
+  background: var(--surface-hover-neutral);
+}
+
+.quick-look-chip.is-hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.quick-look-chip.is-compact {
+  padding: 2px 5px;
+}
+
+.quick-look-chip.is-range {
+  border-style: dashed;
+}
+
+.quick-look-chip__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-look-chip__title .workbench-icon {
+  color: var(--text-muted);
+}
+
+.quick-look-chip__kind,
+.quick-look-chip__sub {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-look-chip__fold {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* Bytes within one head, on a neutral mark. Metadata is orders of magnitude
+ * under the data it describes and never shares the picture's scale. */
+.quick-look-chip__bar {
+  display: block;
+  width: 48px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--surface-selection-neutral);
+  overflow: hidden;
+}
+
+.quick-look-chip__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--semantic-data);
+}
+
+/* ---- the matrix ---------------------------------------------------------- */
+
+/*
+ * An un-elided picture may be 256 columns wide, so the matrix scrolls sideways
+ * inside the card and a tall one grows the page (ADR-0087, Phase 7).
+ * Scrolling is not elision: every column the reader asked for is here, and the
+ * cell floor below keeps each one wide enough to read rather than shrinking
+ * 256 of them into the card's width.
+ */
+.quick-look-scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: visible;
+  max-width: 100%;
+}
+
+/*
+ * The live pointer ring. Three overlays on their own compositor layer, moved by
+ * a transform over the node under the pointer and its two heads: nothing in
+ * the grid itself changes on a pointer move, because a class or a style change
+ * on one of thousands of cells repaints the whole picture.
+ */
+.quick-look-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  pointer-events: none;
+  will-change: transform;
+  z-index: 2;
+}
+
+.quick-look-ring.is-head {
+  border-radius: 2px;
+}
+
+/*
+ * A 2px gap is the whole separation between two fills. Anything more turns the
+ * matrix into a set of tiles and stops a band of heat reading as a band; a
+ * border on each cell does the same and costs a pixel of fill per side.
+ */
+.quick-look-grid {
+  display: grid;
+  gap: 2px;
+  align-items: stretch;
+  /* At least the card's width, and wider only when the cell floors add up to
+   * more than it: a cell keeps a readable width and the wrapper above scrolls
+   * the picture sideways rather than squeezing the cells narrower. */
+  width: fit-content;
+  min-width: 100%;
+}
+
+.quick-look-corner {
+  display: grid;
+  align-content: end;
+  padding: 0 6px 2px;
+  color: var(--text-faint);
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-head {
+  display: grid;
+  place-items: end center;
+  min-width: 0;
+  padding: 0 2px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+.quick-look-head.is-margin {
+  place-items: end start;
+  padding-inline-start: 6px;
+}
+
+/* An axis the account computed rather than one the source wrote. The picture
+ * repeats the caption's distinction so a reader who scrolled past it can still
+ * tell an address from a reading. */
+.quick-look-head.is-classified,
+.quick-look-rowhead.is-classified {
+  font-style: italic;
+}
+
+.quick-look-head.is-range,
+.quick-look-rowhead.is-range {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/*
+ * A column head that opens the column's own page (ADR-0087, Phase 10).
+ *
+ * The row head's drill is a chevron; this one cannot be. A column head is as
+ * narrow as the 32px cell floor, and a mark inside it would take the room the
+ * head is there to print evidence in — so the affordance is the cursor and one
+ * step of tone off the axis's muted rail, and the `aria-label` says where the
+ * head goes. Not a `:hover` rule: Phase 7's third rule is that nothing in the
+ * grid changes under a moving pointer.
+ */
+.quick-look-head.is-drill {
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.quick-look-head.is-hover {
+  color: var(--text-primary);
+}
+
+.quick-look-rowhead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  text-align: left;
+}
+
+.quick-look-rowhead__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+.quick-look-rowhead.is-pinned {
+  background: var(--surface-selection-neutral);
+  color: var(--text-primary);
+}
+
+.quick-look-rowhead.is-hover {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--text-primary);
+}
+
+.quick-look-rowhead > .workbench-icon {
+  margin-inline-start: auto;
+  color: var(--text-faint);
+}
+
+.quick-look-rowhead.is-drill:hover > .workbench-icon {
+  color: var(--accent);
+}
+
+.quick-look-cell {
+  position: relative;
+  /* A track may shrink to the cell floor: the dots and the size text inside
+   * clip rather than widen the column, so twelve columns fill the card and
+   * only a picture with more columns than the width holds scrolls sideways. */
+  min-width: 0;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+/*
+ * No `:hover` rule on a cell and no stacking change on a ring: either would
+ * repaint every cell of the picture. The pointer's ring is the overlay above;
+ * these classes are the rested and the pinned readings, drawn inset so they
+ * change nothing but the cell's own paint.
+ */
+.quick-look-cell.is-pinned,
+.quick-look-cell.is-hover {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+/* A folded cell asks for the whole layer when clicked; the cursor says so. */
+.quick-look-cell.is-drill {
+  cursor: pointer;
+}
+
+/* Zero load, which is not the ramp's low end. */
+.quick-look-cell.is-empty {
+  background: var(--quick-look-empty);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+/* A flag is a mark on the fill, drawn in the fill's own ink so it survives
+ * whatever the ramp put underneath it. */
+.quick-look-cell.is-flagged::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  width: 6px;
+  height: 6px;
+  clip-path: polygon(100% 0, 100% 100%, 0 0);
+  background: var(--quick-look-ink);
+}
+
+.quick-look-dots {
+  position: absolute;
+  inset-inline-start: 4px;
+  inset-block-end: 3px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.quick-look-dots i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--quick-look-ink);
+}
+
+.quick-look-dots b {
+  color: var(--quick-look-ink);
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  line-height: .6;
+}
+
+/* ---- the margins --------------------------------------------------------- */
+
+.quick-look-margin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-look-margin small {
+  white-space: nowrap;
+}
+
+.quick-look-bar {
+  display: block;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--surface-selection-neutral);
+  overflow: hidden;
+}
+
+.quick-look-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--semantic-data);
+}
+
+/*
+ * The column margin's own bar. Longer and thicker than a row's because it has
+ * the card's width to spend rather than one margin track, and because its fill
+ * carries the head's ramp colour: a mark that says two things needs room for
+ * the second.
+ */
+.quick-look-bar.is-list {
+  height: 8px;
+  border-radius: var(--radius-control);
+}
+
+.quick-look-bar.is-list i {
+  border-radius: var(--radius-control);
+}
+
+/* ---- the column totals --------------------------------------------------- */
+
+/*
+ * The other margin, read the same way round as the first (ADR-0087, Phase 9).
+ *
+ * Outside `.quick-look-scroll` on purpose: a column's total is a statement
+ * about the whole column, so it keeps the card's width while the matrix above
+ * it scrolls sideways, and a value never has to fit the 32px cell floor — which
+ * is what collided the vertical bars' texts into `337 MiB1.06 GiB`.
+ *
+ * One grid for every line, so the label, the bar, the value and the ratio form
+ * four columns down the list and the header names the last two.
+ */
+.quick-look-columns {
+  display: grid;
+  gap: 1px;
+  margin-block-start: 2px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.quick-look-columns__line,
+.quick-look-columns__note {
+  display: grid;
+  grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+/* The header and the footer are not readings of a column, so they sit on the
+ * muted rail and carry neither a bar nor a ratio. */
+.quick-look-columns__note {
+  color: var(--text-muted);
+}
+
+.quick-look-columns__note strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/*
+ * The label and, on a folded line, what it stands for. Two spans rather than
+ * one run of text: the ellipsis belongs to the evidence, so a long column path
+ * is what gets cut and the count of what a range covers stays legible.
+ */
+.quick-look-columns__label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.quick-look-columns__name,
+.quick-look-columns__fold {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-look-columns__name {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.quick-look-columns__fold {
+  color: var(--text-faint);
+}
+
+.quick-look-columns__line.is-range .quick-look-columns__name {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* The same node as the head above the grid, so the same gesture: one column
+ * reads as openable on both margins or on neither. */
+.quick-look-columns__line.is-drill {
+  cursor: pointer;
+}
+
+.quick-look-columns__value {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.quick-look-columns__ratio {
+  min-width: 44px;
+  color: var(--text-muted);
+  text-align: end;
+  white-space: nowrap;
+}
+
+/*
+ * The same two states the row heads carry, so one node reads the same on both
+ * margins. Neither is driven by the pointer: the live ring is the overlay over
+ * the grid's own column head, and a class that changed per move would repaint
+ * a list as long as the axis.
+ */
+.quick-look-columns__line.is-pinned {
+  background: var(--surface-selection-neutral);
+  color: var(--text-primary);
+}
+
+.quick-look-columns__line.is-hover {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--text-primary);
+}
+
+/* ---- the fold strip ------------------------------------------------------ */
+
+/*
+ * Outside the grid rather than inside it: the strip is a statement about the
+ * whole picture, and a row of the matrix is a reading of one head.
+ */
+.quick-look-fold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  margin-block-start: 2px;
+  padding: 4px 6px;
+  border-block-start: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-fold__stated {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-look-fold__refused {
+  color: var(--text-primary);
+}
+
+.quick-look-fold button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-fold button:hover {
+  background: var(--surface-hover-neutral);
+}
+
+/* ---- the pointer reading ------------------------------------------------- */
+
+.quick-look-tip {
+  position: fixed;
+  /* Placed by a transform, not by left/top: the tip lives on its own
+   * compositor layer and follows the pointer without a layout or a repaint of
+   * the picture beneath it on every move. */
+  top: 0;
+  left: 0;
+  will-change: transform;
+  /* Its own layout and paint: a change of its text never reaches the page. */
+  contain: layout paint style;
+  z-index: 90;
+  pointer-events: none;
+  min-width: 200px;
+  max-width: 300px;
+  padding: 7px 10px 8px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-inner);
+  background: var(--surface-action);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-primary);
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-tip__kind {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.quick-look-tip strong {
+  display: block;
+  margin: 1px 0 5px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-look-tip dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.quick-look-tip dl > div {
+  display: contents;
+}
+
+.quick-look-tip dt {
+  color: var(--text-muted);
+}
+
+.quick-look-tip dd {
+  margin: 0;
+  overflow: hidden;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the pinned reading -------------------------------------------------- */
+
+.quick-look-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 30px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+  background: var(--surface-tool);
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-selection.is-empty {
+  color: var(--text-faint);
+}
+
+.quick-look-selection__kind {
+  color: var(--text-muted);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.quick-look-selection strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.quick-look-selection__readings {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-look-selection__readings em {
+  color: var(--text-muted);
+  font-style: normal;
+}
+
+.quick-look-selection__drill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-selection__drill:hover {
+  background: var(--surface-hover-neutral);
+}
+
+.quick-look-selection__clear {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.quick-look-selection__clear:hover {
+  background: var(--surface-hover-neutral);
+}
+
+/* ---- the table twin ------------------------------------------------------ */
+
+/*
+ * Not optional decoration. Red and green collapse under deuteranopia and
+ * protanopia, so for the readers the palette fails this IS the picture — which
+ * is why every cell of it is a value and the whole account is here, including
+ * the rows the cap holds back.
+ */
+.quick-look-twin > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-twin > summary > span {
+  color: var(--text-muted);
+}
+
+.quick-look-twin[open] > summary {
+  margin-block-end: 6px;
+}
+
+.quick-look-twin__scroll {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.quick-look-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-2xs);
+}
+
+.quick-look-table th,
+.quick-look-table td {
+  padding: 2px 6px;
+  border-block-end: 1px solid var(--border-row);
+  color: var(--text-secondary);
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.quick-look-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--surface-table-header);
+  color: var(--text-muted);
+}
+
+.quick-look-table tbody th {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.quick-look-table .is-number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The minimum window. Below it the row margin's bar is the first thing to go:
+ * the picture's own reading survives without a bar beside every row total, and
+ * the numbers stay. The column totals keep theirs — that list is the card's
+ * width at any window, and its bar is the only place a column's shape is drawn.
+ */
+@media (max-width: 900px) {
+  .quick-look-legend {
+    margin-inline-start: 0;
+  }
+
+  .quick-look-margin {
+    grid-template-columns: auto;
+  }
+
+  .quick-look-margin > .quick-look-bar {
+    display: none;
+  }
+
+  .quick-look-columns__line,
+  .quick-look-columns__note {
+    grid-template-columns: minmax(72px, 120px) minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+}
+
+/*
+ * The other end of the Tab's one hover id.
+ *
+ * The picture rings a head with `--accent-soft` and a 2px inset bar; the
+ * Outline row the same node addresses rings the same way, so a pointer in
+ * either surface lights one node in both. Distinct from `.is-current`, which
+ * is where the Route is: current draws its accent bar on the row's left edge
+ * from a selection surface, and a ring is a softer fill with the bar on the
+ * inline end, so a row that is both stays readable as both.
+ */
+.inspection-session-outline__row.is-quick-look-hover {
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  box-shadow: inset -2px 0 0 var(--accent);
+}

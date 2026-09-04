@@ -21,6 +21,7 @@
 
 mod local;
 mod query;
+pub mod quick_look;
 mod remote;
 
 use std::collections::{BTreeMap, BTreeSet};

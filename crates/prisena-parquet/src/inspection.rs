@@ -138,9 +138,34 @@ pub(crate) struct ParquetPageInventory {
     warnings: Vec<String>,
 }
 
+/// One retained physical Page reduced to the readings a zero-I/O projection
+/// needs.
+///
+/// The Page representation itself stays private to this module, so a projection
+/// borrows evidence rather than starting to reproduce Page semantics of its own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ParquetPageFacts {
+    /// The same physical ordinal `get_parquet_pages` and Page Detail address.
+    pub(crate) ordinal: usize,
+    pub(crate) dictionary: bool,
+    pub(crate) compressed_bytes: u64,
+    pub(crate) num_values: Option<u64>,
+    pub(crate) num_rows: Option<u64>,
+}
+
 impl ParquetPageInventory {
     pub(crate) fn page_count(&self) -> usize {
         self.pages.len()
+    }
+
+    pub(crate) fn page_facts(&self) -> impl ExactSizeIterator<Item = ParquetPageFacts> {
+        self.pages.iter().map(|page| ParquetPageFacts {
+            ordinal: page.ordinal,
+            dictionary: matches!(page.kind, ParquetPageKind::Dictionary),
+            compressed_bytes: page.compressed_bytes,
+            num_values: page.num_values,
+            num_rows: page.num_rows,
+        })
     }
 }
 

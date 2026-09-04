@@ -5,6 +5,7 @@
 //! kernel composes this with its siblings.
 
 mod inspection;
+pub mod quick_look;
 
 pub use inspection::{
     ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope, PreviewColumn,
@@ -107,6 +108,9 @@ pub struct ParquetSubject {
     object_witness: Option<OpenedFileWitness>,
     metadata: Arc<ParquetMetaData>,
     structure: Arc<ParquetStructureArena>,
+    /// The footer this Open measured. Retained because it is a lineage reading
+    /// the Quick Look ribbon states, and re-reading it would be source I/O.
+    footer_bytes: u64,
     retained_bytes: u64,
     metadata_source_read_bytes: u64,
     offset_index_retained_bytes: u64,
@@ -505,6 +509,7 @@ where
         object_witness: None,
         metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
+        footer_bytes,
         retained_bytes: 0,
         metadata_source_read_bytes: 0,
         offset_index_retained_bytes: 0,
@@ -911,6 +916,7 @@ fn load_parquet_subject_with_evidence(
         object_witness: Some(opened_witness),
         metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
+        footer_bytes,
         retained_bytes: 0,
         metadata_source_read_bytes: 0,
         offset_index_retained_bytes: 0,

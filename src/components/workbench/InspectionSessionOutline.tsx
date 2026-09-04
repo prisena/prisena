@@ -6,9 +6,38 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { quickLookKey } from "../../api/quickLookDecode";
 import { useI18n } from "../../i18n";
-import type { InspectionRoute, InspectionSessionBinding } from "../../types";
-import { inspectionRouteKey } from "../../workbench/inspectionRoute";
+import type {
+  InspectionRoute,
+  InspectionSessionBinding,
+  QuickLookAccount,
+  QuickLookSubject,
+} from "../../types";
+import {
+  addressedFileReference,
+  addressedParquetPage,
+  inspectionRouteKey,
+} from "../../workbench/inspectionRoute";
+import {
+  avroQuickLookOutlineIds,
+  avroQuickLookSubject,
+} from "../avro/quickLookAvro";
+import { DELTA_QUICK_LOOK_OUTLINE_IDS } from "../delta/quickLookDelta";
+import { HUDI_QUICK_LOOK_OUTLINE_IDS } from "../hudi/quickLookHudi";
+import { ICEBERG_QUICK_LOOK_OUTLINE_IDS } from "../iceberg/quickLookIceberg";
+import {
+  orcQuickLookOutlineIds,
+  orcQuickLookSubject,
+} from "../orc/quickLookOrc";
+import {
+  paimonQuickLookOutlineIds,
+  paimonQuickLookSubject,
+} from "../paimon/quickLookPaimon";
+import {
+  parquetQuickLookOutlineIds,
+  parquetQuickLookSubject,
+} from "../parquet/quickLookParquet";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
@@ -326,6 +355,122 @@ export function loadInspectionOutlineRow(
   }
 }
 
+/**
+ * Which Outline node each node of the page's picture names, and the reverse
+ * (ADR-0087).
+ *
+ * One Tab, one hovered id: the picture sets it from a head or cell key and the
+ * Outline sets it from the same key, so both light the same node instead of
+ * each lighting its own idea of what the pointer is over. The account is the
+ * one this Route's page drew — looking a key up across every retained account
+ * would let two subjects that minted the same head key ring each other's rows.
+ *
+ * A Paimon table's own Layout nodes, and a standalone Parquet, ORC or Avro
+ * file's levels. A member file's Outline qualifies its ids with the identity
+ * that owns them, so a picture drawn for a member matches nothing and rings
+ * nothing; the addresses themselves are unaffected.
+ */
+export function projectQuickLookOutlineRing(
+  session: InspectionSessionBinding,
+): { outlineIdByNode: ReadonlyMap<string, string>; nodeByOutlineId: ReadonlyMap<string, string> } {
+  const outlineIdByNode = quickLookOutlineIdByNode(session);
+  const nodeByOutlineId = new Map<string, string>();
+  for (const [node, id] of outlineIdByNode) {
+    if (!nodeByOutlineId.has(id)) nodeByOutlineId.set(id, node);
+  }
+  return { outlineIdByNode, nodeByOutlineId };
+}
+
+const NO_QUICK_LOOK_RING: ReadonlyMap<string, string> = new Map();
+
+/**
+ * The account a page is actually drawing, of the two a subject has.
+ *
+ * The ring maps the picture's own node keys to Outline ids, and a folded head
+ * and the members it stands for do not share a key — so an Outline that read
+ * the folded account while the reader is looking at the un-elided one would
+ * ring nothing at all. The Tab's remembered choice decides, exactly as the card
+ * decides (ADR-0087, Phase 7), and a refused `all` leaves the folded picture
+ * standing here too.
+ */
+function drawnQuickLookAccount(
+  session: InspectionSessionBinding,
+  subject: QuickLookSubject,
+  fileReference?: string,
+): QuickLookAccount | null {
+  const accounts = session.data.quickLook;
+  const foldedKey = quickLookKey({ subject, detail: "folded" }, fileReference);
+  const all = accounts[quickLookKey({ subject, detail: "all" }, fileReference)]?.data ?? null;
+  if (
+    session.ui.quickLookExpanded.includes(foldedKey)
+    && all !== null
+    && all.coverage.kind !== "notRetained"
+  ) {
+    return all;
+  }
+  return accounts[foldedKey]?.data ?? null;
+}
+
+/**
+ * The account this Route's page drew, walked by its own format's adapter.
+ *
+ * Dispatched on the Route rather than on the Session's target kind, because a
+ * Paimon Route reaches two different pictures: the table's Layout, whose nodes
+ * this Outline draws, and a member data file's Parquet levels, whose ids belong
+ * to the member's own qualified subtree. Iceberg, Delta and Hudi ring nothing
+ * and say so. Every remaining branch is a standalone file, where the Route's
+ * own kind is the format that minted the account.
+ */
+function quickLookOutlineIdByNode(
+  session: InspectionSessionBinding,
+): ReadonlyMap<string, string> {
+  const route = session.route;
+  if (route.root === "file" && route.file.kind === "paimonTable") {
+    const asked = paimonQuickLookSubject(route.file.page);
+    // A member's picture is Parquet's, and its ids are qualified elsewhere.
+    if (asked === null || asked.fileReference !== undefined) return NO_QUICK_LOOK_RING;
+    const account = drawnQuickLookAccount(session, asked.subject);
+    return account === null
+      ? NO_QUICK_LOOK_RING
+      : paimonQuickLookOutlineIds(account, route);
+  }
+  // A standalone ORC or Avro Session, whose Outline ids are unqualified. A
+  // member file's Outline prefixes the same coordinates with the identity that
+  // owns them, so the branches below deliberately do not answer for one: the
+  // ring would name ids that Outline never mints.
+  if (route.root === "file" && route.file.kind === "orcFile") {
+    const subject = orcQuickLookSubject(route.file.page);
+    const account = subject === null ? null : drawnQuickLookAccount(session, subject);
+    return account === null ? NO_QUICK_LOOK_RING : orcQuickLookOutlineIds(account);
+  }
+  if (route.root === "file" && route.file.kind === "avroFile") {
+    const subject = avroQuickLookSubject(route.file.page);
+    const account = subject === null ? null : drawnQuickLookAccount(session, subject);
+    return account === null ? NO_QUICK_LOOK_RING : avroQuickLookOutlineIds(account);
+  }
+  // Iceberg, Delta and Hudi answer nothing, and answer it here rather than by
+  // falling through: their own pictures carry no identity at all (the contract
+  // has no variant for a partition of any of the three), and a member file's
+  // picture is Parquet's, whose ids these Outlines qualify with the identity
+  // that owns them. Reaching the Parquet branch below would ring ids no Iceberg,
+  // Delta or Hudi Outline ever mints.
+  if (route.root === "file" && route.file.kind === "icebergTable") {
+    return ICEBERG_QUICK_LOOK_OUTLINE_IDS;
+  }
+  if (route.root === "file" && route.file.kind === "deltaTable") {
+    return DELTA_QUICK_LOOK_OUTLINE_IDS;
+  }
+  if (route.root === "file" && route.file.kind === "hudiTable") {
+    return HUDI_QUICK_LOOK_OUTLINE_IDS;
+  }
+  const page = addressedParquetPage(route);
+  const subject = page === null ? null : parquetQuickLookSubject(page);
+  const account = subject === null
+    ? null
+    : drawnQuickLookAccount(session, subject, addressedFileReference(route));
+  return account === null ? NO_QUICK_LOOK_RING : parquetQuickLookOutlineIds(account);
+}
+
 export function resolveInspectionOutlineExpandedIds(
   userExpandedIds: ReadonlySet<string>,
   routeAncestorIds: ReadonlySet<string>,
@@ -400,6 +545,18 @@ export function InspectionSessionOutline({
     () => projectInspectionOutline(session, labels, expandedIds),
     [expandedIds, labels, session],
   );
+  // Memoized on the Route and the account map rather than on the binding: the
+  // binding is rebuilt on every hover, and the walk this does is over an
+  // account that can carry thousands of cells.
+  const quickLookRing = useMemo(
+    () => projectQuickLookOutlineRing(session),
+    [routeKey, session.data.quickLook, session.ui.quickLookExpanded],
+  );
+  const hoveredNode = session.ui.quickLookHover;
+  const quickLookHoverId = hoveredNode === null
+    ? null
+    : quickLookRing.outlineIdByNode.get(hoveredNode) ?? null;
+  const setQuickLookHover = session.actions.setQuickLookHover;
   const effectiveFocusedId = disclosure.focusedId
       && rows.some((row) => row.id === disclosure.focusedId)
     ? disclosure.focusedId
@@ -509,6 +666,10 @@ export function InspectionSessionOutline({
       >
         {rows.map((row, index) => {
           const visual = inspectionOutlineRowVisual(session, row);
+          // The picture node this row stands for, when the page drew one.
+          // Absent on every other row, which is what keeps a Schema node from
+          // clearing a reading the picture is showing.
+          const quickLookNode = quickLookRing.nodeByOutlineId.get(row.id) ?? null;
           return (
           <div
             key={row.id}
@@ -518,6 +679,7 @@ export function InspectionSessionOutline({
               row.current && "is-current",
               row.placeholder && "is-placeholder",
               (row.route || row.activation) && "is-navigable",
+              quickLookHoverId === row.id && "is-quick-look-hover",
             )}
             role="treeitem"
             tabIndex={effectiveFocusedId === row.id ? 0 : -1}
@@ -525,6 +687,12 @@ export function InspectionSessionOutline({
             aria-current={row.current ? "location" : undefined}
             aria-expanded={row.expandable ? row.expanded : undefined}
             style={{ "--outline-depth": row.depth } as CSSProperties}
+            onPointerEnter={quickLookNode === null
+              ? undefined
+              : () => setQuickLookHover(quickLookNode)}
+            onPointerLeave={quickLookNode === null
+              ? undefined
+              : () => setQuickLookHover(null)}
             onFocus={() => updateDisclosure((current) => (
               focusInspectionOutlineItem(current, row.id)
             ))}

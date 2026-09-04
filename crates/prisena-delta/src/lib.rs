@@ -11,6 +11,7 @@
 
 mod local_store;
 mod open;
+pub mod quick_look;
 mod remote;
 mod remote_store;
 
@@ -716,6 +717,15 @@ pub struct DeltaBoundTable {
 impl DeltaBoundTable {
     pub fn cdf_qualification(&self) -> DeltaCdfQualification {
         self.cdf_qualification.clone()
+    }
+
+    /// The two collections one Quick Look Account is projected from
+    /// (ADR-0087). Zero source I/O: both were sealed at Open.
+    pub fn quick_look_inventory(&self) -> quick_look::DeltaRetainedInventory<'_> {
+        quick_look::DeltaRetainedInventory {
+            log_artifacts: &self.log_artifacts,
+            active_files: &self.active_files,
+        }
     }
 
     /// Build delta-rs's exact native CDF execution plan for the retained,

@@ -46,6 +46,8 @@ import {
   sessionTabReferenceCount,
 } from "./workspaceSelectors";
 import {
+  EMPTY_QUICK_LOOK,
+  EMPTY_QUICK_LOOK_EXPANDED,
   type InspectionMetadataRequest,
   type InspectionOutlineColumnRequest,
   type InspectionOutlinePageRequest,
@@ -702,6 +704,104 @@ export function inspectorWorkspaceReducer(
           },
         };
       });
+    // One Quick Look Account, under exactly the key the request minted
+    // (ADR-0087). Every case writes one entry of the map and copies the rest:
+    // a picture is a projection of one subject, and a completion that replaced
+    // the map would erase the accounts a reader already walked past.
+    case "quick-look/started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+        ) return session;
+        return {
+          ...session,
+          quickLook: {
+            ...session.quickLook,
+            [action.key]: {
+              requestId: action.requestId,
+              request: action.request,
+              data: null,
+              loading: true,
+              error: null,
+            },
+          },
+        };
+      });
+    case "quick-look/loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.quickLook[action.key];
+        if (
+          session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || !pending.loading
+        ) return session;
+        return {
+          ...session,
+          quickLook: {
+            ...session.quickLook,
+            [action.key]: {
+              ...pending,
+              data: action.account,
+              loading: false,
+              error: null,
+            },
+          },
+        };
+      });
+    case "quick-look/failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.quickLook[action.key];
+        if (
+          session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || !pending.loading
+        ) return session;
+        return {
+          ...session,
+          quickLook: {
+            ...session.quickLook,
+            [action.key]: {
+              ...pending,
+              data: null,
+              loading: false,
+              error: action.error,
+            },
+          },
+        };
+      });
+    // The two Tab-owned readings. Both refuse a no-op rather than rebuild the
+    // Tab: a pointer crossing one picture fires dozens of hovers, and a state
+    // object per move would rerender the whole Workbench for nothing.
+    case "quick-look/expand": {
+      const expandingTab = state.tabs[action.tabId];
+      if (!expandingTab || expandingTab.quickLookExpanded.includes(action.key)) {
+        return state;
+      }
+      return {
+        ...state,
+        tabs: {
+          ...state.tabs,
+          [action.tabId]: {
+            ...expandingTab,
+            quickLookExpanded: [...expandingTab.quickLookExpanded, action.key],
+          },
+        },
+      };
+    }
+    case "quick-look/hover": {
+      const hoveringTab = state.tabs[action.tabId];
+      if (!hoveringTab || hoveringTab.quickLookHover === action.key) return state;
+      return {
+        ...state,
+        tabs: {
+          ...state.tabs,
+          [action.tabId]: { ...hoveringTab, quickLookHover: action.key },
+        },
+      };
+    }
     case "paimon-current/page-started":
       return updateSession(state, action.sessionId, (session) => {
         if (
@@ -2068,6 +2168,7 @@ function openSession(
       ?? latestRun?.sql
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
+    quickLook: EMPTY_QUICK_LOOK,
     paimonCurrentRevision: createPaimonCurrentRevisionState(),
     paimonOutlineStructure: retainPaimonOutlineRoute(
       createPaimonOutlineStructureState(),
@@ -2089,6 +2190,8 @@ function openSession(
   const page: InspectionTabState = {
     id: sessionId,
     sessionId,
+    quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
+    quickLookHover: null,
     kind: "file",
     route: normalizeFileTabRoute(
       candidateRoute,
@@ -2302,6 +2405,8 @@ function createRunTab(
   const tab: InspectionTabState = {
     id: tabId,
     sessionId,
+    quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
+    quickLookHover: null,
     kind: "run",
     route,
     run,
