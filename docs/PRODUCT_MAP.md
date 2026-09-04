@@ -1077,10 +1077,40 @@ the exact pinned Silo matrix, and the local debug-bundle native functional matri
 Signed credential, signing/notarization, delivered-artifact, and shipping-
 exclusion gates remain open.
 
+### Implemented Quick Look picture
+
+Every Overview and layer page of every format leads with one Quick Look
+Account (ADR-0087, accepted 2026-09-04): a bounded, zero-I/O projection of
+the subject's own structure as two native axes and their crossed cells,
+drawn by one standard card. The shared contract and assembly live in
+`prisena-model`; each format crate projects it from what Open already
+retained — Parquet Row Groups × leaf Columns and Column Chunks × page
+positions, ORC stripes × columns and columns × stream kinds, Avro block
+ranges × size bands, Paimon partitions × buckets and buckets × LSM levels,
+Iceberg and Delta partition tuples × file classes or size bands, Hudi
+partition paths × file roles, and CSV as a stated `notApplicable` — through
+one Tauri command, `get_quick_look_account`, that also serves a table's
+Parquet members by reference. A picture has two states of detail, `folded`
+(rows past 24 and columns past 48 fold into ranges, nothing capped beneath)
+and `all` (nothing elided, bounded at 2,048 rows × 256 columns × 32,768
+cells, else `notRetained`), chosen per Tab. Colour reads each cell against
+its even share per member crossing in doublings (Range 2× / 4× / 8×);
+margins are null-preserving sums of their cells, row totals beside the rows
+and column totals as a list beneath the grid; the lineage ribbon sits above.
+Heads and cells drill through the app's own routes and ring the Outline.
+Frontend and Rust gates pass, the Browser Mock walks every format, and the
+native smoke step 14 in `AGENTS.md` passed on the demo Parquet file and the
+`partitioned_buckets` Paimon table.
+
 ### Candidate next slice: local safety and evidence depth
 
 These items are candidates, not accepted commitments:
 
+- **Quick Look follow-ups** (recorded in `docs/QUICK_LOOK_LANDING_PLAN.md`
+  §9): pictures for the nested ORC and Avro members of a table Session (the
+  member-reference path resolves Parquet children only), an ORC `dictionary`
+  cell flag, per-partition subjects and drill for Iceberg, Delta and Hudi, and
+  a colour-blind-safe palette beside the heat ramp;
 - query cancellation, timeout, and execution resource budgets; Open capture has
   separate versioned admission and cooperative cancellation already;
 - native bridge integration and corrupt/large-file tests beyond the tracked,

@@ -57,6 +57,7 @@ function session(loads: Array<{ request: IcebergPageRequest; owner?: "route" | "
     },
     route: { root: "file", file: { kind: "icebergTable", page: { page: "overview" } } },
     data: {
+      quickLook: {},
       targetKind: "icebergTable",
       overview,
       revisionRoot: null,
@@ -78,6 +79,8 @@ function session(loads: Array<{ request: IcebergPageRequest; owner?: "route" | "
     },
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

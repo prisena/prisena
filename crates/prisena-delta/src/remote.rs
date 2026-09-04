@@ -149,6 +149,15 @@ impl DeltaBoundObjectStoreTable {
         }
     }
 
+    /// The two collections one Quick Look Account is projected from
+    /// (ADR-0087). Zero source I/O: both were sealed at Open.
+    pub fn quick_look_inventory(&self) -> crate::quick_look::DeltaRetainedInventory<'_> {
+        crate::quick_look::DeltaRetainedInventory {
+            log_artifacts: &self.arena.log_artifacts,
+            active_files: &self.arena.active_files,
+        }
+    }
+
     pub fn audit(&self) -> DeltaRetainedAudit {
         let store = self.store.audit();
         let deletion_vectors = self

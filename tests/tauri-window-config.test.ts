@@ -9,7 +9,7 @@ interface WindowConfig {
 
 interface TauriConfig {
   identifier?: string;
-  build?: { beforeDevCommand?: string; beforeBuildCommand?: string };
+  build?: { beforeDevCommand?: string; beforeBuildCommand?: string; beforeBundleCommand?: string };
   app?: { windows?: WindowConfig[] };
   bundle?: {
     targets?: string[];
@@ -80,5 +80,6 @@ describe("macOS window chrome", () => {
   test("prepares the offline generator and tracked icon before every native launch/build", () => {
     expect(config.build?.beforeDevCommand).toBe("python3 scripts/prepare-generator-runtime.py && bun run icon && bun run dev");
     expect(config.build?.beforeBuildCommand).toBe("python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build");
+    expect(config.build?.beforeBundleCommand).toBe("python3 scripts/prepare-generator-runtime.py --verify");
   });
 });

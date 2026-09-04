@@ -17,7 +17,7 @@ use zip::ZipArchive;
 use super::*;
 
 #[derive(Clone, Copy)]
-enum Fixture {
+pub(crate) enum Fixture {
     Cow,
     AvroUpdate,
     AvroDelete,
@@ -29,7 +29,7 @@ enum Fixture {
 }
 
 impl Fixture {
-    fn root(self) -> &'static str {
+    pub(crate) fn root(self) -> &'static str {
         match self {
             Self::Cow => "v6_nonpartitioned",
             Self::AvroUpdate => "v6_trips_8i1u",
@@ -42,7 +42,7 @@ impl Fixture {
         }
     }
 
-    fn bytes(self) -> &'static [u8] {
+    pub(crate) fn bytes(self) -> &'static [u8] {
         match self {
             Self::Cow => include_bytes!("../../../test-data/hudi/v6_nonpartitioned.zip.fixture"),
             Self::AvroUpdate => {
@@ -70,7 +70,7 @@ impl Fixture {
     }
 }
 
-async fn seeded(fixture: Fixture) -> Arc<InMemory> {
+pub(crate) async fn seeded(fixture: Fixture) -> Arc<InMemory> {
     let store = Arc::new(InMemory::new());
     let mut archive = ZipArchive::new(Cursor::new(fixture.bytes())).unwrap();
     let prefix = format!("{}/", fixture.root());
@@ -93,7 +93,7 @@ async fn seeded(fixture: Fixture) -> Arc<InMemory> {
     store
 }
 
-async fn opened(fixture: Fixture) -> (Arc<InMemory>, Arc<HudiArena>) {
+pub(crate) async fn opened(fixture: Fixture) -> (Arc<InMemory>, Arc<HudiArena>) {
     let store = seeded(fixture).await;
     let source: Arc<dyn ObjectStore> = store.clone();
     let workbench =

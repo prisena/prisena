@@ -1,5 +1,8 @@
 # ADR-0091: Add an offline test-data Generator Activity
 
+This record was drafted as ADR-0087 and renumbered during integration because
+`main` had already assigned ADR-0087 to the Quick Look Account decision.
+
 - **Status:** Accepted and implemented 2026-09-03; baseline automated/bundle gates pass, native GUI verification has a partial pass recorded in DATA_GENERATOR.md; ADR-0089 supersedes the fixed-profile boundary
 - **Relates to:** ADR-0039, ADR-0055, ADR-0082 through ADR-0086
 - **Decision map:** [Define the test-data Generator Activity and first-version scope](https://github.com/prisena/prisena/issues/220)

@@ -656,6 +656,7 @@ export function PaimonAccountPageView({
   data,
   actions,
   drills,
+  picture,
   selectedManifestEntryReference = null,
   selectedChangelogEntryReference = null,
   selectedDeletionVectorReference = null,
@@ -664,6 +665,16 @@ export function PaimonAccountPageView({
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
   drills: PaimonAccountDrills;
+  /**
+   * The picture of the node this page's collection lists the members of, stated
+   * first because every row below is a part of it (ADR-0087).
+   *
+   * Supplied only by the Layout Routes that address one — a partition and a
+   * bucket coordinate. Every other account page here lists metadata about the
+   * Revision rather than a partition of its stored weight, and crossing two
+   * axes of that would be a picture of nothing.
+   */
+  picture?: ReactNode;
   /**
    * Which retained occurrence the reader addressed, resolved by the navigation
    * layer. The page holds the collection; only the Route knows which member of
@@ -701,6 +712,12 @@ export function PaimonAccountPageView({
           />
         )}
       >
+        {/* The picture is a projection of what the Session already retained, so
+          * it is ready whether or not the bounded collection below it is. A page
+          * that hid it while a window loaded would hide a reading it already
+          * had. */}
+        {picture}
+
         <AccountCard
           id="paimon-account-collection"
           wide
@@ -817,6 +834,8 @@ export function PaimonAccountPageView({
         />
       )}
     >
+      {picture}
+
       {selection?.cards}
 
       {/* The collection stays a peer of the addressed occurrence and keeps

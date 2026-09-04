@@ -568,6 +568,22 @@ _Avoid_: Browser history, canonical native ancestry
 The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. Changing the active Route changes its current-location indication, not the disclosed revision-bound structure; it may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
 _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
 
+**Quick Look Account**:
+One bounded zero-I/O projection of a Session's retained structure as two axes and their crossed cells, for one subject. It states its own coverage, carries a lineage ribbon only on a target's own page, and names a node by typed identity rather than by route; it owns no Tab, Route, source authority, or evidence the Session did not already retain.
+_Avoid_: chart data, aggregate table, structure DTO
+
+**Picture**:
+An account card whose body is a reading drawn as a matrix, not a listing; depth 1 in the Account Grid, one per page, first. It is an account like any other, with a coverage chip and a provenance, and it is not a second navigator: the Tab Outline remains the address owner.
+_Avoid_: chart, visualization, dashboard
+
+**Detail**:
+Which of a Picture's two states a Tab shows for one subject: `folded`, the whole layer in an elided form (an axis past 24 rows or 48 columns drawn as that many ranges, nothing capped beneath), or `all`, every member on both axes with nothing elided, asked for once by the strip under the folded picture and kept for the Tab's life. There is no third state; a click on a folded head or cell loads the whole layer and lands on the first member it stood for. Both states weigh the same: margins and totals count every member, so the detail never changes what the card's coverage declares.
+_Avoid_: row cap, pagination, window, zoom level, opened range
+
+**Even share**:
+What one member crossing of a Picture's two axes would carry if the layer's declared load on the chosen metric were spread evenly over the crossings that declare it. It is the only thing colour means: a node is drawn by `log₂` of its load against its own expected load — the even share times the crossings it stands for, so a folded range that stands for fourteen members is expected to carry fourteen shares — clamped to the range the reader picks, with even at the yellow stop. It is a reading of one account and never a comparison between two, and it is not a maximum: an evenly spread layer is yellow everywhere rather than red.
+_Avoid_: average cell, baseline, normalisation, heaviest cell, expected value
+
 **Tool Dock Layout**:
 The presentation-only arrangement of Prisena's fixed Tool Views among Primary Sidebar, Secondary Sidebar, and Bottom Panel. It is orthogonal to the Editor Split Tree and owns no Tab, Pane, Session, Route, Run, evidence, or native lifetime.
 _Avoid_: Dock Tree, Editor Split Tree, Workspace state, persisted layout

@@ -5,7 +5,12 @@ import { OverviewMetricStrip } from "./OverviewMetrics";
 import { EvidenceValueView } from "./StructureLedger";
 import { AccountPageScope, resolvedBodyKind } from "./AccountCard";
 import { cx } from "../../shared/classNames";
-import { accountBodyDepth, type AccountBodyKind, type AccountClaim } from "./accountEvidence";
+import {
+  accountBodyDepth,
+  declaredAccountBody,
+  type AccountBodyKind,
+  type AccountClaim,
+} from "./accountEvidence";
 import type { EvidenceRow } from "./structureEvidence";
 
 /**
@@ -176,6 +181,11 @@ function depthOf(account: ReactNode): number {
   if (!isValidElement<{ bodyKind?: AccountBodyKind; children?: ReactNode }>(account)) {
     return 0;
   }
+  // A component that owns its whole account declares its body once, on itself.
+  // Read before the props because such a component takes no `bodyKind`: its
+  // element carries the account's inputs, and the card is inside it.
+  const declared = declaredAccountBody(account.type, account.props);
+  if (declared !== null) return accountBodyDepth(declared);
   const { bodyKind, children } = account.props;
   return accountBodyDepth(resolvedBodyKind(bodyKind ?? "none", children));
 }

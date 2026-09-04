@@ -151,6 +151,27 @@ describe("the Account Grid's descent", () => {
     ]);
   });
 
+  test("keeps a picture at the shallow end, where the page put it", () => {
+    // ADR-0087. A picture ties with `facts` because it reaches the same
+    // distance into the evidence — both state conclusions about a whole — so
+    // the sort's stability is what places it, and the page authoring it first
+    // is what makes it first. Giving it a depth of its own would have made the
+    // grammar decide an editorial question.
+    const markup = page([
+      card("collection", "collection", "rows"),
+      card("picture", "picture", "matrix"),
+      card("facts", "facts", "terms"),
+    ]);
+
+    expect(idsInOrder(markup)).toEqual(["picture", "facts", "collection"]);
+    // Authored the other way round, the page's own order still stands.
+    expect(idsInOrder(page([
+      card("facts", "facts", "terms"),
+      card("picture", "picture", "matrix"),
+    ]))).toEqual(["facts", "picture"]);
+    expect(markup).toContain("is-body-picture");
+  });
+
   test("sorts a card that states a reason to the page's foot, whatever kind it declared", () => {
     // The card declares `collection` — it would render one if it had rows — but
     // it passed no children, so it states a reason instead and is a footnote.

@@ -95,6 +95,7 @@ function rowsFor(
 
 function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPage"] = null): PaimonInspectorData {
   return {
+    quickLook: {},
     targetKind: "paimonTable",
     overview: mockPaimonOverview,
     sessionProjection: {

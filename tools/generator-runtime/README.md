@@ -72,6 +72,11 @@ cross-architecture target. Only arm64 has been exercised. Developers need
 network access for absent build inputs. Application users need no download,
 installed JVM, Maven, Spark, Docker, or Python.
 
+Rust-only checks may create an empty `resources/generator-runtime` directory
+without preparing Java. Every native bundle operation, including a separate
+`tauri bundle`, runs `prepare-generator-runtime.py --verify` first and rejects
+that empty or otherwise incomplete runtime before packaging.
+
 Maven's repository and build output live in
 `.scratch/generator-runtime/maven-repository/` and
 `.scratch/generator-runtime/maven-build/`. Preparation supplies isolated user

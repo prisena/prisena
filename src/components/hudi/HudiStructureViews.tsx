@@ -293,9 +293,20 @@ export function projectHudiRevisionDirectory(
 
 export function HudiOverviewPage({
   data,
+  picture,
   onNavigate,
 }: {
   data: HudiInspectorData;
+  /**
+   * This page's Quick Look picture, already built by the Route host (ADR-0087).
+   *
+   * The Overview is the only Hudi page that draws one: every other page of the
+   * table is a reading of the same Instant and states its own, and a second
+   * matrix of the same account would be a second answer to one question. The
+   * Route warms the account for those pages all the same, so a reader who walks
+   * back to the Overview finds the picture already there.
+   */
+  picture?: ReactNode;
   onNavigate(route: InspectionRoute): void;
 }) {
   const { formats, t } = useI18n();
@@ -327,6 +338,7 @@ export function HudiOverviewPage({
       claims={hudiTableClaims({ root: overview, formats, t, destination: drill })}
       boundary={<HudiBoundary root={overview} t={t} />}
     >
+      {picture}
       <AccountCard
         id="hudi-bound-instant"
         icon="snapshot"

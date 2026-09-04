@@ -24,6 +24,7 @@ import type {
   ParquetFileRoute,
   ParquetPage,
   ParquetPreviewScope,
+  QuickLookRequest,
   SectionKey,
   TargetKind,
 } from "./types";
@@ -74,6 +75,7 @@ const initialMockPages = makeMockParquetPages(0, 0);
 const initialData: InspectorData = {
   targetKind: "parquetFile",
   overview: browser ? mockOverview : null,
+  quickLook: {},
   rowGroups: browser ? mockRowGroups.slice(0, structureWindowRows()) : [],
   rowGroupOffset: 0,
   rowGroupLimit: structureWindowRows(),
@@ -158,6 +160,7 @@ export function App() {
     loadAvroBlockPage,
     loadPreview,
     ensureRouteData,
+    loadQuickLook,
     initializeSession,
     introspectOrcStream,
     introspectAvroBlock,
@@ -395,6 +398,17 @@ export function App() {
     },
     runQuery(sql: string) {
       return runQuery(sessionId, tabId, sql);
+    },
+    // The picture's three intents (ADR-0087). The account is Session state and
+    // the two readings are the Tab's, which is why only the first is I/O.
+    loadQuickLook(request: QuickLookRequest) {
+      return loadQuickLook(sessionId, request, reference());
+    },
+    expandQuickLook(key: string) {
+      dispatch({ type: "quick-look/expand", tabId, key });
+    },
+    setQuickLookHover(key: string | null) {
+      dispatch({ type: "quick-look/hover", tabId, key });
     },
     };
 

@@ -15,5 +15,10 @@ fn main() {
         std::fs::create_dir_all(icon_dir).expect("create prototype icon directory");
         std::fs::write(icon_path, ICON).expect("write prototype icon");
     }
+    // Rust-only checks do not need the Java writers. Tauri requires every
+    // resource directory to exist even when it contains no files. Native CLI
+    // builds prepare the runtime, and beforeBundleCommand verifies it in full.
+    std::fs::create_dir_all("resources/generator-runtime")
+        .expect("create generator resource directory");
     tauri_build::build()
 }

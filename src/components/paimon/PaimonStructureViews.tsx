@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { AccountAction } from "../primitives/AccountAction";
 import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
@@ -183,12 +184,19 @@ export function paimonTableClaims({
 export function PaimonOverviewPanel({
   overview,
   currentRevision,
+  picture,
   rootPending = false,
   rootError = null,
   onOpenRevisionDestination,
 }: {
   overview: PaimonTableOverview;
   currentRevision?: PaimonCurrentRevisionRoot | null;
+  /**
+   * The table's own picture, stated first because the rest of the page reads
+   * against it (ADR-0087). Composed by the Route host, which owns the Session's
+   * accounts and the Tab's hover; this page only places it.
+   */
+  picture?: ReactNode;
   /** The Bound Revision root read is in flight. */
   rootPending?: boolean;
   /** The Bound Revision root read failed, with the reason it gave. */
@@ -262,6 +270,8 @@ export function PaimonOverviewPanel({
         />
       )}
     >
+      {picture}
+
       <AccountCard
         id="paimon-bound-revision"
         icon="snapshot"

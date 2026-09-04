@@ -65,6 +65,7 @@ const detail: OrcStreamDetail = {
 };
 
 const data: OrcInspectorData = {
+  quickLook: {},
   targetKind: "orcFile",
   overview: {
     targetKind: "orcFile",

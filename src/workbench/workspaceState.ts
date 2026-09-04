@@ -24,6 +24,7 @@ import type {
   PaneId,
   ParquetPagePage,
   QueryResult,
+  QuickLookState,
   RowGroup,
   RunTabRoute,
   WorkspaceEntry,
@@ -159,12 +160,33 @@ export type InspectionMetadataRequest =
       limit: number;
     };
 
+/**
+ * What a Session with no picture asked for yet, and what a Tab with nothing
+ * expanded has open (ADR-0087).
+ *
+ * Frozen and shared so a projection can hand the same object out every time
+ * nothing has changed — a fresh `{}` per read would make every consumer see a
+ * new account map on every render — and frozen because sharing a mutable
+ * default is how one Session's fill silently becomes every Session's.
+ */
+export const EMPTY_QUICK_LOOK: Record<string, QuickLookState> = {};
+export const EMPTY_QUICK_LOOK_EXPANDED: string[] = [];
+Object.freeze(EMPTY_QUICK_LOOK);
+Object.freeze(EMPTY_QUICK_LOOK_EXPANDED);
+
 export interface InspectionSessionState {
   id: string;
   overview: FileOverview;
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
   latestRun: QueryResult | null;
+  /**
+   * One bounded, zero-I/O Quick Look Account per requested subject, keyed by
+   * `quickLookKey(request, fileReference)` (ADR-0087). Session state rather
+   * than Tab state: the account is a projection of what this Session retained,
+   * so it outlives every move inside it and dies with the Session's last Tab.
+   */
+  quickLook: Record<string, QuickLookState>;
   /** Immutable Session-owned Paimon account projection and bounded page windows. */
   paimonCurrentRevision: PaimonCurrentRevisionState;
   /** Route-independent, Session-owned child structure windows for Tab Outline. */
@@ -191,6 +213,14 @@ export interface InspectionSessionState {
 interface InspectionTabIdentity {
   id: string;
   sessionId: string;
+  /**
+   * Quick Look subjects whose rows this Tab asked to see past the cap. Tab
+   * state, not Session state: the cap is a reading posture rather than
+   * evidence, so it survives every move within the Tab and dies with it.
+   */
+  quickLookExpanded: string[];
+  /** The one node this Tab is pointing at, shared by the picture and Outline. */
+  quickLookHover: string | null;
 }
 
 export type InspectionTabState =

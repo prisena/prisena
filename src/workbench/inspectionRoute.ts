@@ -22,6 +22,7 @@ import type {
   PaimonAccountPage,
   PaimonAccountPageRequest,
   PaimonBucketCoordinateItem,
+  PaimonBucketCoordinateReference,
   PaimonChangelogEntryItem,
   PaimonCurrentRevisionSectionKey,
   PaimonDataFileRevealPath,
@@ -301,19 +302,40 @@ export function routeForPaimonPartition(
   item: PaimonPartitionItem,
   partitionLabel?: string,
 ): FileTabRoute {
+  return routeForPaimonPartitionReference(
+    item.partitionReference,
+    partitionLabel ?? (
+      item.typedValues.status === "available"
+        ? formatPaimonPartitionValues(item.typedValues.values)
+        : item.rawBinaryRowHex
+    ),
+  );
+}
+
+/**
+ * The same Layout Route, from the partition's own reference and a label the
+ * caller already holds rather than from an account item.
+ *
+ * A Quick Look identity carries exactly these two fields — the projection
+ * printed the partition's values as the row head's verbatim label and never
+ * shipped the item — so the picture reaches the Route through here. It is the
+ * builder rather than a second shape on purpose: a partition opened from the
+ * picture and the same partition opened from the Outline must be one address,
+ * or a Tab would hold two Routes that look identical and key differently.
+ */
+export function routeForPaimonPartitionReference(
+  partitionReference: PaimonPartitionReference,
+  partitionLabel: string,
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
       page: "layout",
-      partitionReference: item.partitionReference,
-      partitionLabel: partitionLabel ?? (
-        item.typedValues.status === "available"
-          ? formatPaimonPartitionValues(item.typedValues.values)
-          : item.rawBinaryRowHex
-      ),
+      partitionReference,
+      partitionLabel,
       accountRequest: {
         kind: "bucketCoordinates",
-        parent: { kind: "partition", partitionReference: item.partitionReference },
+        parent: { kind: "partition", partitionReference },
         offset: 0,
         limit: paimonAccountPageLimit(),
       },
@@ -342,20 +364,33 @@ export function routeForPaimonBucketCoordinate(
   item: PaimonBucketCoordinateItem,
   partitionLabel?: string,
 ): FileTabRoute {
+  return routeForPaimonBucketReference(item, partitionLabel);
+}
+
+/** The same Bucket Route, from the coordinates a Quick Look identity carries. */
+export function routeForPaimonBucketReference(
+  coordinate: {
+    partitionReference: PaimonPartitionReference;
+    bucketCoordinateReference: PaimonBucketCoordinateReference;
+    mode: PaimonBucketCoordinateItem["mode"];
+    bucketId: number;
+  },
+  partitionLabel?: string,
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
       page: "layout",
-      partitionReference: item.partitionReference,
+      partitionReference: coordinate.partitionReference,
       partitionLabel,
-      bucketReference: item.bucketCoordinateReference,
-      bucketMode: item.mode,
-      bucketId: item.bucketId,
+      bucketReference: coordinate.bucketCoordinateReference,
+      bucketMode: coordinate.mode,
+      bucketId: coordinate.bucketId,
       accountRequest: {
         kind: "dataFileIdentities",
         parent: {
           kind: "bucketCoordinate",
-          bucketCoordinateReference: item.bucketCoordinateReference,
+          bucketCoordinateReference: coordinate.bucketCoordinateReference,
         },
         offset: 0,
         limit: paimonAccountPageLimit(),

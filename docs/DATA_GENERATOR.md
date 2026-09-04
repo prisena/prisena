@@ -121,6 +121,12 @@ offline:
 python3 scripts/prepare-generator-runtime.py --verify
 ```
 
+Rust-only checks create an empty resource directory when the generator runtime
+has not been prepared; they do not download or require Java. The native
+`beforeBundleCommand` requires complete runtime verification, including when
+`tauri bundle` is invoked separately, so that empty build directory cannot be
+packaged as a working generator runtime.
+
 An application bundle never falls back to a developer's source tree or Java on
 PATH. Only an unbundled debug executable can use the fixed build-resource path.
 The private helper receives a clean environment, owned temporary/home directory
@@ -133,6 +139,16 @@ updated together; an old helper rejects the new invocation instead of ignoring
 requested options.
 
 ## Verification and limits
+
+Integration with the Quick Look `main` revision `1503547` on 2026-09-04 passes
+1,305 frontend tests (7,147 assertions), 710 locked Rust workspace tests,
+the frontend production build, rustfmt and all-target Clippy with warnings
+denied. The three prepared-resource cases separately pass all 88 generated
+targets / 176 Open/Query checks and real Hudi cancellation. A workspace check
+with the prepared Java runtime temporarily absent also passes, while bundle
+verification rejects the resulting empty directory; the full resources are
+restored and verified afterward. These are automated integration checks and
+do not change the native UI acceptance limits recorded below.
 
 The 2026-09-04 single-format interaction passes 25 focused frontend tests with
 206 assertions, TypeScript/production frontend build, native compilation and

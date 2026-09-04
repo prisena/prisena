@@ -336,9 +336,20 @@ export function projectIcebergRevisionDirectory(
 
 export function IcebergOverviewPage({
   data,
+  picture,
   onNavigate,
 }: {
   data: IcebergInspectorData;
+  /**
+   * This page's Quick Look picture, already built by the Route host (ADR-0087).
+   *
+   * The Overview is the only Iceberg page that draws one: every other page of
+   * the table is a reading of the same Snapshot and states its own, and a
+   * second matrix of the same account would be a second answer to one question.
+   * The Route warms the account for those pages all the same, so a reader who
+   * walks back to the Overview finds the picture already there.
+   */
+  picture?: ReactNode;
   onNavigate(route: InspectionRoute): void;
 }) {
   const { formats, t } = useI18n();
@@ -371,6 +382,7 @@ export function IcebergOverviewPage({
       claims={icebergTableClaims({ overview, formats, t, destination: drill })}
       boundary={<IcebergQueryBoundary query={overview.query} />}
     >
+      {picture}
       <AccountCard
         id="iceberg-bound-snapshot"
         icon="snapshot"

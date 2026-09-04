@@ -162,6 +162,7 @@ function session(
     },
     route,
     data: {
+      quickLook: {},
       targetKind: "parquetFile",
       overview,
       rowGroups: [],
@@ -177,6 +178,8 @@ function session(
     },
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,
@@ -277,6 +280,7 @@ function paimonSession({
     },
     route,
     data: {
+      quickLook: {},
       targetKind: "paimonTable",
       overview: mockPaimonOverview,
       sessionProjection: {
@@ -308,6 +312,8 @@ function paimonSession({
     },
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

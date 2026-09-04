@@ -45,6 +45,7 @@ function session(
     tab,
     route: tab.route,
     data: {
+      quickLook: {},
       targetKind: "parquetFile",
       overview: mockOverview,
       rowGroups: [],
@@ -59,7 +60,7 @@ function session(
       query: null,
     },
     latestRun: mockQueryResult,
-    ui: { activeSection: "overview",
+    ui: { quickLookExpanded: [], quickLookHover: null, activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null, busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
     actions: {} as InspectionSessionBinding["actions"],
@@ -258,6 +259,7 @@ describe("active Tab Tool availability", () => {
       tab,
       route,
       data: {
+        quickLook: {},
         targetKind: "orcFile",
         overview: mockOrcOverview,
         schema: null,
@@ -281,7 +283,7 @@ describe("active Tab Tool availability", () => {
         query: null,
       },
       latestRun: null,
-      ui: { activeSection: "overview",
+      ui: { quickLookExpanded: [], quickLookHover: null, activeSection: "overview",
         selectedRowGroup: null,
         selectedColumn: null, busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
       actions: {} as InspectionSessionBinding["actions"],
