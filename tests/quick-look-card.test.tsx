@@ -1,0 +1,688 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { inspectorApi } from "../src/api";
+import { QUICK_LOOK_LIMITS } from "../src/api/quickLookDecode";
+import {
+  indexNodes,
+  PictureColumnTotals,
+  QuickLookCard,
+  SelectionStrip,
+  type QuickLookCardProps,
+} from "../src/components/quicklook/QuickLookCard";
+import {
+  axisMembers,
+  axisPluralKey,
+  buildQuickLookLut,
+  cellIndex,
+  cellKey,
+  columnNodeKey,
+  evenShare,
+  expectedLoad,
+  fillAt,
+  headCrossings,
+  loadValue,
+  metricWord,
+  quickLookMaxima,
+  quickLookTotals,
+  QUICK_LOOK_FALLBACK_RAMP,
+  rowNodeKey,
+  sharePosition,
+  subjectLabel,
+  type QuickLookMetric,
+  type QuickLookTranslate,
+} from "../src/components/quicklook/quickLookModel";
+import { declaredAccountBody } from "../src/components/primitives/accountEvidence";
+import { createFormatters } from "../src/format";
+import { I18nProvider } from "../src/i18n";
+import { en } from "../src/i18n/en";
+import { mockOverview } from "../src/mockData";
+import type {
+  QuickLookAccount,
+  QuickLookCell,
+  QuickLookHead,
+  QuickLookLoad,
+  QuickLookRequest,
+  QuickLookState,
+} from "../src/types";
+
+/**
+ * The picture, as markup (ADR-0087).
+ *
+ * The structural gate for the two states of detail (Phase 7): that the folded
+ * account draws the whole layer elided into ranges with a strip that states the
+ * fold and offers the rest by its TRUE member counts, that a folded head is a
+ * head with no gesture at all, that the un-elided account replaces the folded
+ * one in place once the Tab's choice is remembered and it has landed, that a
+ * refused one leaves the folded picture standing with the bound named, and that
+ * the ribbon belongs to the target whose lineage it is in both states.
+ */
+
+const noop = () => undefined;
+
+const TARGET: QuickLookRequest = { subject: { kind: "target" }, detail: "folded" };
+const ALL: QuickLookRequest = { subject: { kind: "target" }, detail: "all" };
+
+function state(
+  data: QuickLookAccount | null,
+  overrides: Partial<QuickLookState> = {},
+): QuickLookState {
+  return {
+    requestId: "quick-look-test",
+    request: TARGET,
+    data,
+    loading: false,
+    error: null,
+    ...overrides,
+  };
+}
+
+function render(props: Partial<QuickLookCardProps> & Pick<QuickLookCardProps, "folded">) {
+  return renderToStaticMarkup(
+    <I18nProvider>
+      <QuickLookCard
+        all={null}
+        expanded={false}
+        onExpand={noop}
+        hoverKey={null}
+        onHover={noop}
+        {...props}
+      />
+    </I18nProvider>,
+  );
+}
+
+/** Row heads only; `quick-look-rowhead__label` shares the prefix. */
+function rowHeads(markup: string): number {
+  return (markup.match(/class="quick-look-rowhead[ "]/g) ?? []).length;
+}
+
+/** The fold strip alone, which is where the two states are stated. */
+function strip(markup: string): string {
+  const at = markup.indexOf('class="quick-look-fold"');
+  if (at === -1) return "";
+  return markup.slice(at, markup.indexOf("</div>", at));
+}
+
+/** The column totals beneath the grid, which is the picture's other margin. */
+function totals(markup: string): string {
+  const at = markup.indexOf('class="quick-look-columns"');
+  if (at === -1) return "";
+  return markup.slice(at, markup.indexOf("</div>", markup.indexOf("is-total", at)));
+}
+
+/** One line per column, in the order the list drew them. */
+function totalLines(markup: string): string[] {
+  return [...totals(markup).matchAll(
+    /<button [^>]*class="quick-look-columns__line[^"]*"[^>]*>.*?<\/button>/g,
+  )].map(([line]) => line);
+}
+
+function absent(overrides: Partial<QuickLookAccount>): QuickLookAccount {
+  return {
+    subject: { kind: "target" },
+    detail: "folded",
+    rowKind: "rowGroup",
+    columnKind: "column",
+    rowsNative: true,
+    columnsNative: true,
+    leafKind: "page",
+    recordWord: "values",
+    rows: [],
+    columns: [],
+    cells: [],
+    ribbon: null,
+    coverage: { kind: "notApplicable", reason: "a page has no members to cross" },
+    provenance: "accountDerived",
+    notes: [],
+    ...overrides,
+  };
+}
+
+const target = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, TARGET);
+const whole = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, ALL);
+
+/** The catalog and the formatters as the card holds them, for the node index. */
+const t: QuickLookTranslate = (key, params) => {
+  const template: string = en[key];
+  if (params === undefined) return template;
+  let text = template;
+  for (const [name, value] of Object.entries(params)) {
+    text = text.replaceAll(`{${name}}`, String(value));
+  }
+  return text;
+};
+const formats = createFormatters("en");
+
+function load(bytes: number, records: number | null, leaves: number): QuickLookLoad {
+  return { bytes, records, deleteRecords: null, leaves };
+}
+
+function pictureHead(key: string, label: string, value: QuickLookLoad): QuickLookHead {
+  return { key, label, short: label, load: value, identity: null, folded: null };
+}
+
+function pictureCell(row: number, column: number, value: QuickLookLoad): QuickLookCell {
+  return { row, column, load: value, identity: null, flags: [] };
+}
+
+/**
+ * A hand-built two-by-two account whose numbers are chosen rather than read:
+ * 400 bytes over four crossings is an even share of 100, so the heavy cell is
+ * at 2×, the row that holds it at 1.5×, and the light row at 0.5×.
+ */
+const skewed = absent({
+  rows: [
+    pictureHead("row:0", "#0", load(300, 30, 3)),
+    pictureHead("row:1", "#1", load(100, null, 2)),
+  ],
+  columns: [
+    pictureHead("column:0", "vendor_id", load(250, null, 3)),
+    pictureHead("column:1", "fare", load(150, null, 2)),
+  ],
+  cells: [
+    pictureCell(0, 0, load(200, 20, 2)),
+    pictureCell(0, 1, load(100, 10, 1)),
+    pictureCell(1, 0, load(50, null, 1)),
+    pictureCell(1, 1, load(50, null, 1)),
+  ],
+  coverage: { kind: "complete", leaves: 5 },
+});
+
+/** The same two-by-two layer with its second column folded into a range. */
+const foldedColumn = absent({
+  ...skewed,
+  columns: [skewed.columns[0], { ...skewed.columns[1], folded: 13 }],
+});
+
+/** The ramp the card reads with no document to ask, which is the tokens'. */
+const lut = buildQuickLookLut(QUICK_LOOK_FALLBACK_RAMP);
+
+/**
+ * The column totals alone.
+ *
+ * Rendered directly, as the pinned strip is, because the three things this list
+ * changes with — the metric on screen, the pin and the rested hover — are the
+ * picture's own state and a static render has no pointer to put it into any of
+ * them. Every argument is what `QuickLookPicture` hands the same component.
+ */
+function columnTotals(
+  account: QuickLookAccount,
+  metric: QuickLookMetric,
+  marks: { pinnedKey?: string; hoverKey?: string } = {},
+): string {
+  const sums = quickLookTotals(account);
+  return renderToStaticMarkup(
+    <PictureColumnTotals
+      columns={account.columns}
+      metric={metric}
+      span="4x"
+      lut={lut}
+      even={evenShare(account, metric)}
+      columnMax={quickLookMaxima(account, sums, metric).column}
+      rowMembers={axisMembers(account.rows)}
+      columnsWord={t(axisPluralKey(account.columnKind))}
+      measured={metricWord(metric, account, t)}
+      subject={subjectLabel(account.subject, t, formats)}
+      total={loadValue(sums.all, metric)}
+      hoverKey={marks.hoverKey ?? null}
+      pinnedKey={marks.pinnedKey ?? null}
+      t={t}
+      formats={formats}
+    />,
+  );
+}
+
+/** The fill the head's own ramp position gives, which is what its bar carries. */
+function headFill(
+  account: QuickLookAccount,
+  column: QuickLookHead,
+  metric: QuickLookMetric,
+): string {
+  const position = sharePosition(
+    loadValue(column.load, metric),
+    expectedLoad(evenShare(account, metric), headCrossings(column, axisMembers(account.rows))),
+    "4x",
+  );
+  const fill = position === null ? null : fillAt(lut, position);
+  if (fill === null) throw new Error("the column sits nowhere on the ramp");
+  return fill.background;
+}
+
+/** The pinned reading of one node, which is what the tip states without a pointer. */
+function pinned(
+  account: QuickLookAccount,
+  key: string,
+  metric: QuickLookMetric,
+): string {
+  const node = indexNodes(account, cellIndex(account), t, formats).get(key) ?? null;
+  if (node === null) throw new Error(`the account has no node ${key}`);
+  return renderToStaticMarkup(
+    <I18nProvider>
+      <SelectionStrip
+        node={node}
+        metric={metric}
+        even={evenShare(account, metric)}
+        onClear={noop}
+      />
+    </I18nProvider>,
+  );
+}
+
+describe("the Quick Look card", () => {
+  test("draws the folded matrix, its margins and the strip that states the fold", () => {
+    const markup = render({ folded: state(target) });
+
+    // A picture is a `picture`, not a ledger of terms filed under one: ADR-0077
+    // counts accounts at a rank, and a matrix that could not be told from a
+    // facts card could not be counted separately from one.
+    expect(markup).toContain('class="account-card is-data is-body-picture is-wide"');
+    expect(markup).toContain('aria-label="Row Groups by Columns"');
+    // The folded form draws every range it carries and caps nothing beneath
+    // them: there is no third state between elided and whole.
+    expect(target.rows).toHaveLength(QUICK_LOOK_LIMITS.foldedRows);
+    expect(rowHeads(markup)).toBe(QUICK_LOOK_LIMITS.foldedRows);
+
+    // The strip states what the fold did, with the true member counts on both
+    // axes — never the drawn ones.
+    expect(strip(markup)).toContain(
+      `${mockOverview.rowGroupCount} Row Groups drawn as 24 ranges`
+        + ` · ${mockOverview.leafColumnCount} Columns`,
+    );
+    expect(strip(markup)).toContain(
+      `Load all ${mockOverview.rowGroupCount} × ${mockOverview.leafColumnCount}`,
+    );
+    // The fold is a height rule and not a coverage one: the margins and the
+    // grand total below it already count every member. The row margin is beside
+    // the rows; the column margin is the list under the grid.
+    expect(markup).toContain('class="quick-look-head is-margin">Row total</div>');
+    expect(totals(markup)).toContain("<span>Column total</span>");
+
+    // Head labels are the account's own verbatim evidence, never translated.
+    expect(markup).toContain('title="vendor_id"');
+    expect(markup).toContain("#0–#12");
+    // The format's own words come from the catalog by the account's enums, and
+    // a cell that holds many Pages is named as their sum, never as one of them.
+    expect(markup).toContain("each cell sums its pages");
+    expect(markup).toContain("Bytes per cell");
+    expect(markup).toContain(">Values</button>");
+    expect(markup).toContain(">Pages</button>");
+
+    // The colour rules, stated where a reader meets them.
+    expect(markup).toContain("Not colour-blind safe");
+    expect(markup).toContain("--quick-look-ink:");
+    expect(markup).toContain("linear-gradient(to right, #2e9848 0.0%");
+
+    // A picture that reports a reading names its origin.
+    expect(markup).toContain('class="account-chip account-chip--provenance">account derived');
+    expect(markup).toContain("complete · ");
+  });
+
+  test("states what one colour means: the even share per crossing, and the range around it", () => {
+    const markup = render({ folded: state(target) });
+    const even = evenShare(target, "bytes");
+    if (even === null) throw new Error("the mock target declares bytes");
+
+    // 1× is a load per ONE crossing of the two axes — the singular words —
+    // because that is the unit the share is taken over, and a range that
+    // stands for thirteen Row Groups is expected to carry thirteen of them.
+    expect(markup).toContain(`1× = ${formats.bytes(even)} per Row Group × Column`);
+    expect(markup).toContain(
+      `aria-label="Bytes against the even share: 1× is ${formats.bytes(even)}`
+        + ` per Row Group × Column."`,
+    );
+    // The ends of the ramp are the chosen range, on both sides of even.
+    expect(markup).toContain("≤ 1/4×");
+    expect(markup).toContain("≥ 4×");
+
+    // The range the reader picks: three spans, the middle one held.
+    expect(markup).toContain('aria-label="Range"');
+    for (const factor of [2, 4, 8]) {
+      expect(markup).toContain(
+        `Red at ${factor}× the even share or more, green at 1/${factor} of it or less`,
+      );
+      expect(markup).toContain(`>${factor}×</button>`);
+    }
+    expect(markup).toContain('aria-pressed="true" aria-label="Red at 4×');
+
+    // And the sentence beside the axes, in the same caption and the same
+    // rhythm: the axes say where a cell is, this says what its colour means.
+    expect(markup).toContain(
+      "each cell sums its pages"
+        + " · Colour reads each cell against its even share:"
+        + " yellow is even, green is lighter, red is heavier.",
+    );
+  });
+
+  test("says how far from its even share a pinned node sits, for a head and a cell alike", () => {
+    // The tip and the pinned strip state the same readings from the same node
+    // index; the strip is the one that survives the pointer moving away, and
+    // the one a test with no DOM can read.
+    const heavy = pinned(skewed, cellKey(skewed.rows[0], skewed.columns[0]), "bytes");
+    expect(heavy).toContain("Against the even share");
+    expect(heavy).toContain("2.0×");
+
+    // A head reads on the same scale: row #0 stands for two crossings and was
+    // expected to carry 200 bytes, so its 300 are one and a half shares.
+    expect(pinned(skewed, rowNodeKey(skewed.rows[0]), "bytes")).toContain("1.5×");
+    expect(pinned(skewed, rowNodeKey(skewed.rows[1]), "bytes")).toContain("0.5×");
+    expect(pinned(skewed, columnNodeKey(skewed.columns[1]), "bytes")).toContain("0.8×");
+
+    // A node that declares nothing on the metric on screen has no ratio, and
+    // says so rather than printing one against a denominator nobody has.
+    expect(pinned(skewed, rowNodeKey(skewed.rows[1]), "records"))
+      .toContain("<em>Against the even share</em> not declared");
+    // The ribbon is lineage rather than load: it crosses no axis, so it has no
+    // even share to be measured against and states none.
+    expect(pinned(target, "ribbon:footer", "bytes")).not.toContain("Against the even share");
+  });
+
+  test("reads the column totals as a list beneath the grid, in axis order", () => {
+    const markup = render({ folded: state(target) });
+    const lines = totalLines(markup);
+
+    // One line per column head, in the account's own order and never by size:
+    // the order is the file's, and a ranking would be one the source never
+    // wrote (ADR-0087's rejected "heaviest first").
+    expect(lines).toHaveLength(target.columns.length);
+    target.columns.forEach((column, index) => {
+      expect(lines[index]).toContain(`data-node="${columnNodeKey(column)}"`);
+      expect(lines[index]).toContain(`title="${column.label}">${column.label}`);
+    });
+
+    // The header names the two numbers on the right, and the footer states the
+    // whole subject with no bar and no ratio: the grand total is not on the
+    // columns' scale.
+    expect(totals(markup)).toContain(
+      "<span>Column total</span><span aria-hidden=\"true\"></span>"
+        + "<span>Bytes</span><span>vs 1×</span>",
+    );
+    expect(totals(markup)).toContain(
+      `<span>This target</span><span aria-hidden="true"></span>`
+        + `<strong>${formats.bytes(target.rows.reduce((sum, row) => sum + row.load.bytes, 0))}`
+        + "</strong>",
+    );
+  });
+
+  test("draws every column's bar against the heaviest column, and colours it by the head's own reading", () => {
+    const markup = render({ folded: state(target) });
+    const lines = totalLines(markup);
+    const heaviest = target.columns.reduce(
+      (top, column) => (column.load.bytes > top.load.bytes ? column : top),
+      target.columns[0],
+    );
+
+    // A length is not a colour: the bar is max-relative, as the row bars are,
+    // so the heaviest column fills its track exactly.
+    expect(lines[target.columns.indexOf(heaviest)]).toContain("width:100.00%");
+    expect((totals(markup).match(/width:100\.00%/g) ?? []).length).toBe(1);
+    target.columns.forEach((column, index) => {
+      const share = (column.load.bytes / heaviest.load.bytes) * 100;
+      expect(lines[index]).toContain(`width:${share.toFixed(2)}%`);
+      // And the fill is the head's own place on the ramp — the same reading
+      // the grid's column head is coloured by, not the bar's own length.
+      expect(lines[index]).toContain(`background:${headFill(target, column, "bytes")}`);
+    });
+  });
+
+  test("states each column's ratio against the even share, and says when it declares none", () => {
+    // 400 bytes over four crossings is an even share of 100, so the column that
+    // carries 250 of them across two rows is at 1.25× and the other at 0.75×.
+    const bytes = totalLines(columnTotals(skewed, "bytes"));
+    expect(bytes[0]).toContain(">1.3×</span>");
+    expect(bytes[1]).toContain(">0.8×</span>");
+
+    // The columns of this layer declare no record count at all, so their lines
+    // print the caveat rather than a ratio against a denominator nobody has —
+    // and their bars draw the empty surface rather than the ramp's foot.
+    const records = totalLines(columnTotals(skewed, "records"));
+    expect(records[0]).toContain(">not declared</span>");
+    expect(records[0]).toContain("background:var(--quick-look-empty)");
+    expect(records[0]).not.toContain("#");
+  });
+
+  test("says how many columns a folded line stands for", () => {
+    const markup = columnTotals(foldedColumn, "bytes");
+    const lines = totalLines(markup);
+
+    expect(lines[0]).not.toContain("Stands for");
+    expect(lines[1]).toContain('class="quick-look-columns__fold">Stands for 13 Columns</span>');
+    expect(lines[1]).toContain('aria-label="Stands for 13 Columns"');
+    expect(lines[1]).toContain("quick-look-columns__line is-range");
+  });
+
+  test("marks the pinned column's line, and the rested hover's, and neither otherwise", () => {
+    const key = columnNodeKey(skewed.columns[1]);
+
+    expect(totalLines(columnTotals(skewed, "bytes", { pinnedKey: key }))[1])
+      .toContain('class="quick-look-columns__line is-pinned"');
+    expect(totalLines(columnTotals(skewed, "bytes", { pinnedKey: key }))[0])
+      .toContain('class="quick-look-columns__line"');
+    // The rested hover, or the Outline's; never the live pointer, which the
+    // overlay rings without touching a class (ADR-0087, Phase 7).
+    expect(totalLines(columnTotals(skewed, "bytes", { hoverKey: key }))[1])
+      .toContain('class="quick-look-columns__line is-hover"');
+    expect(totalLines(columnTotals(skewed, "bytes"))[1])
+      .toContain('class="quick-look-columns__line"');
+  });
+
+  test("draws no vertical column margin under the grid at all", () => {
+    const markup = render({ folded: state(target) });
+
+    // The bottom margin row is gone: its head cell, its vertical bars and the
+    // grand total that sat beside them are the list above (Phase 9).
+    expect(markup).not.toContain("quick-look-total");
+    expect(markup).not.toContain("is-vertical");
+    expect(markup).not.toContain("quick-look-margin is-column");
+    expect(markup).not.toContain('class="quick-look-head is-margin">Column total</div>');
+    // One margin head is left in the grid, and it is the rows'.
+    expect((markup.match(/class="quick-look-head is-margin"/g) ?? []).length).toBe(1);
+  });
+
+  test("draws no strip at all on a layer that folded nothing", async () => {
+    const chunk = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, {
+      subject: { kind: "parquetColumnChunk", rowGroup: 0, column: 6 },
+      detail: "folded",
+    });
+
+    expect(chunk.rows.every((row) => row.folded === null)).toBe(true);
+    expect(render({ folded: state(chunk) })).not.toContain("quick-look-fold");
+  });
+
+  test("draws a folded head as a range that opens nothing at all", () => {
+    const markup = render({ folded: state(target), onDrill: noop });
+    const folded = target.rows[0];
+
+    expect(folded.folded).not.toBeNull();
+    expect(folded.identity).toBeNull();
+    expect(markup).toContain('class="quick-look-rowhead is-range"');
+    expect(markup).toContain(`aria-label="Stands for ${folded.folded} Row Groups"`);
+    // A range stands for several heads, so it carries no chevron and no way
+    // down: the one way past a fold is the whole layer.
+    expect(markup).not.toContain("quick-look-rowhead is-range is-drill");
+  });
+
+  test("puts the un-elided picture in the folded one's place once the Tab asked", () => {
+    const markup = render({
+      folded: state(target),
+      all: state(whole, { request: ALL }),
+      expanded: true,
+      onDrill: noop,
+    });
+
+    expect(rowHeads(markup)).toBe(mockOverview.rowGroupCount);
+    expect(markup).not.toContain("is-range");
+    // Every head is a node now, so every one of them is a way down.
+    expect(markup).toContain("quick-look-rowhead is-drill");
+    expect(markup).toContain('aria-label="Open #0"');
+    // The strip stays, stating that the whole layer is what is on screen.
+    expect(strip(markup)).toContain(
+      `All ${mockOverview.rowGroupCount} × ${mockOverview.leafColumnCount} drawn`,
+    );
+    expect(strip(markup)).not.toContain("Load all");
+    // The lineage is not the picture; it belongs to the target in both states.
+    expect(markup).toContain('data-node="ribbon:footer"');
+    // A wide picture scrolls sideways inside the card rather than eliding.
+    expect(markup).toContain('class="quick-look-scroll"');
+  });
+
+  test("keeps the folded picture up while the whole layer is being read", () => {
+    const markup = render({
+      folded: state(target),
+      all: state(null, { request: ALL, loading: true }),
+      expanded: true,
+    });
+
+    expect(rowHeads(markup)).toBe(QUICK_LOOK_LIMITS.foldedRows);
+    expect(strip(markup)).toContain("reading…");
+    expect(strip(markup)).not.toContain("Load all");
+  });
+
+  test("states the bound when the whole layer is more than one picture holds", () => {
+    const refused = state(
+      absent({
+        detail: "all",
+        coverage: {
+          kind: "notRetained",
+          axis: "partitions",
+          attempted: 5_120,
+          limit: QUICK_LOOK_LIMITS.allRows,
+        },
+      }),
+      { request: ALL },
+    );
+    const markup = render({ folded: state(target), all: refused, expanded: true });
+
+    // The folded picture stands: a refusal draws nothing, and the elided form
+    // is still the whole layer.
+    expect(rowHeads(markup)).toBe(QUICK_LOOK_LIMITS.foldedRows);
+    expect(strip(markup)).toContain(
+      "All of it is more than one picture holds: partitions would be 5,120,"
+        + " and 2,048 is the bound.",
+    );
+  });
+
+  test("states a failed read and offers the ask again", () => {
+    const markup = render({
+      folded: state(target),
+      all: state(null, { request: ALL, error: "the projection could not be made" }),
+      expanded: true,
+    });
+
+    expect(strip(markup))
+      .toContain("The whole layer could not be read: the projection could not be made");
+    expect(strip(markup)).toContain(
+      `Load all ${mockOverview.rowGroupCount} × ${mockOverview.leafColumnCount}`,
+    );
+    expect(rowHeads(markup)).toBe(QUICK_LOOK_LIMITS.foldedRows);
+  });
+
+  test("carries every row of the drawn account into the table twin", () => {
+    const folded = render({ folded: state(target) });
+    const twin = folded.slice(folded.indexOf('class="quick-look-twin"'));
+    expect((twin.match(/<tr>/g) ?? []).length).toBe(target.rows.length + 1);
+    expect(twin).toContain('<th scope="col" class="is-number">Σ</th>');
+
+    const all = render({
+      folded: state(target),
+      all: state(whole, { request: ALL }),
+      expanded: true,
+    });
+    const wholeTwin = all.slice(all.indexOf('class="quick-look-twin"'));
+    expect((wholeTwin.match(/<tr>/g) ?? []).length).toBe(whole.rows.length + 1);
+  });
+
+  test("renders no body and the reason when a subject has no picture", () => {
+    const markup = render({ folded: state(absent({})) });
+
+    expect(markup).toContain("not applicable · a page has no members to cross");
+    // A card that renders no body reports no reading, so it names no origin.
+    expect(markup).not.toContain("account-card__body");
+    expect(markup).not.toContain("account-chip--provenance");
+    expect(markup).not.toContain("quick-look-grid");
+    expect(markup).toContain("Why does this subject have no picture?");
+  });
+
+  test("states a bound that was reached with the axis and both numbers", () => {
+    const markup = render({
+      folded: state(absent({
+        coverage: { kind: "notRetained", axis: "partitions", attempted: 5120, limit: 24 },
+      })),
+    });
+
+    // Never a silent prefix: the axis is evidence, and a limit only informs
+    // when it is named beside what was attempted.
+    expect(markup).toContain("not retained · partitions stopped at 24 of 5,120");
+    expect(markup).not.toContain("account-card__body");
+  });
+
+  test("reads a request in flight and a failed one as the card's own states", () => {
+    expect(render({ folded: null })).toContain("reading…");
+    expect(render({ folded: state(null, { loading: true }) })).toContain("reading…");
+    expect(render({ folded: state(null, { error: "the projection could not be made" }) }))
+      .toContain("unavailable · the projection could not be made");
+  });
+
+  test("draws the target's lineage ribbon as chips with their own readings", () => {
+    const markup = render({ folded: state(target) });
+    const ribbon = markup.slice(
+      markup.indexOf('class="quick-look-ribbon"'),
+      markup.indexOf('<p class="quick-look-caption">'),
+    );
+
+    expect(ribbon).toContain('data-node="ribbon:footer"');
+    expect(ribbon).toContain('data-node="ribbon:bloomFilters"');
+    // Verbatim evidence and the head's own lead reading beside its bytes.
+    expect(ribbon).toContain(">Footer</span>");
+    expect(ribbon).toContain("12 columns · 0 B");
+    // Consecutive memberless heads marked `chain` read as lineage rather than
+    // as a row of tags.
+    expect((ribbon.match(/class="quick-look-ribbon__arrow"/g) ?? []).length).toBe(3);
+  });
+
+  test("names a cell as one leaf only on the picture whose cells are leaves", async () => {
+    const pages = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, {
+      subject: { kind: "parquetRowGroup", rowGroup: 0 },
+      detail: "folded",
+    });
+    expect(pages.cells.every((cell) => cell.load.leaves <= 1)).toBe(true);
+    const markup = render({ folded: state(pages) });
+    expect(markup).toContain("Columns down · Page positions across · one cell is one page");
+    expect(markup).not.toContain("each cell sums");
+  });
+
+  test("declares a picture body for whichever account is on screen", () => {
+    const pending = declaredAccountBody(QuickLookCard, { folded: null });
+    const drawn = declaredAccountBody(QuickLookCard, { folded: state(target) });
+    const reason = declaredAccountBody(QuickLookCard, {
+      folded: state(absent({
+        coverage: { kind: "notApplicable", reason: "a Page has no members to cross" },
+      })),
+    });
+    expect(pending).toBe("picture");
+    expect(drawn).toBe("picture");
+    expect(reason).toBe("none");
+  });
+
+  test("says when a column axis is a reading rather than a layer the source wrote", async () => {
+    const picked = await inspectorApi.pickPaimonTable("open-request-quick-look-card");
+    const overview = picked.file;
+    if (!overview || overview.targetKind !== "paimonTable") {
+      throw new Error("the browser preview should open a Paimon table");
+    }
+    const paimon = await inspectorApi.getQuickLookAccount(overview.sessionId, TARGET);
+
+    const native = render({ folded: state(paimon) });
+    // Paimon's buckets are a layer Paimon wrote, so nothing is claimed here.
+    expect(paimon.columnsNative).toBe(true);
+    expect(native).not.toContain("not a layer the source wrote");
+    // A Bucket coordinate holds its data files, so the cell is named as their sum.
+    expect(native).toContain("each cell sums its data files");
+    // A zero-load crossing is a gap in the matrix, never the ramp's first step.
+    expect(native).toContain('class="quick-look-cell is-empty"');
+
+    const classified = render({ folded: state({ ...paimon, columnsNative: false }) });
+    expect(classified).toContain(
+      "Buckets is a reading of the data files in this account, not a layer the source wrote.",
+    );
+  });
+});

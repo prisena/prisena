@@ -12,6 +12,7 @@ import { evidenceWindowRows } from "../src/evidenceWindow";
 
 function inspectorData(): HudiInspectorData {
   return {
+    quickLook: {},
     targetKind: "hudiTable",
     overview: mockHudiOverview(),
     revisionRoot: null,
@@ -86,6 +87,8 @@ function session(route: InspectionSessionBinding["route"], data = inspectorData(
     data,
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

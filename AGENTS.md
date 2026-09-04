@@ -14,7 +14,10 @@ source repository.
   another source tree.
 - The Cargo workspace root is the repository root. The frontend-independent
   kernel is split by concern, and no crate may depend on Tauri or any other
-  shell: `prisena-model` holds types and pure helpers everything shares;
+  shell: `prisena-model` holds types and pure helpers everything shares,
+  including `quick_look`, the format-neutral Quick Look Account contract and the
+  folding, bounding and margin arithmetic every format projection shares
+  (ADR-0087);
   `prisena-parquet`, `prisena-orc`, `prisena-avro`, `prisena-csv`,
   `prisena-paimon`, `prisena-iceberg`, `prisena-delta`, `prisena-hudi`, and
   `prisena-query` own format-native evidence, the four table-format revision
@@ -394,7 +397,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Native Iceberg table inspection | The `prisena-iceberg` module interface, reached through the matching `prisena-core` Session façade operations | Bind an explicit metadata authority to one exact v1/v2 Snapshot, retain and audit the metadata/Manifest/data/delete inventory, mint admitted Parquet/ORC/Avro member references, and construct the exact static DataFusion provider from caller-owned local or contained storage. Catalog lookup, refresh, v3, encryption, and Puffin DV stay typed terminal outcomes |
 | Native Delta table inspection | The `prisena-delta` module interface, reached through the matching `prisena-core` Session façade operations | Reconcile one exact Bound Version from log/checkpoint/sidecar actions, retain protocol/metadata/action/data/CDF/DV evidence and member references, and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
 | Native Hudi table inspection | The `prisena-hudi` module interface, reached through the matching `prisena-core` Session façade operations | Select one completed Timeline Instant, retain Timeline/File Group/File Slice/log/capability evidence, mint admitted active-base references, and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unsupported table versions and unproved MDT/LSM/native-index paths remain explicit |
-| Native command façade | The 78 entries in the main `tauri::generate_handler!` list in `src-tauri/src/lib.rs` | Derive Window-local Workbench ownership from the invoking WebviewWindow, expose the kernel and safe Connection lifecycle, and own native pickers/credential presentation; hold no inspection, evidence, execution, or S3 transport behaviour of their own |
+| Native command façade | The 79 entries in the main `tauri::generate_handler!` list in `src-tauri/src/lib.rs` | Derive Window-local Workbench ownership from the invoking WebviewWindow, expose the kernel and safe Connection lifecycle, and own native pickers/credential presentation; hold no inspection, evidence, execution, or S3 transport behaviour of their own |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/`, with the shared grammar in `src/components/primitives/AccountGridPage.tsx` | Render every ordinary File and Run middle page as an Account Grid with typed identity, coverage, provenance, bounded collections, and source boundary; keep Query and Plan as the two intentional full-bleed exceptions and never invent evidence |
 | Physical Introspect presentation | Parquet/ORC leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position or ORC storage-framing variant in Physical entries; keep Page/Stream Stored payload as a direct typed Editor child with no additional I/O. Avro Detail stays inline and CSV has no Introspect subject |
@@ -970,6 +973,24 @@ Native smoke workflow:
 13. Open `test-data/paimon` as a Workspace Root and follow
     `test-data/paimon/SHOWCASE.md`. Use the curated tables rather than asking
     one artificial table to carry mutually exclusive Paimon configurations.
+14. Quick Look (ADR-0087): on `prisena-demo.parquet` confirm the Overview
+    leads with the picture (Row Groups × leaf Columns, the metadata ribbon
+    above it), that a Row Group head opens the Row Group page and its Column
+    Chunks × page positions picture, that a Column Chunk page draws one row,
+    and that a physical Page states `not applicable` as a footnote. Hover a
+    head and confirm the Outline rings the same node. On a file with more
+    than 24 Row Groups confirm the folded picture draws the whole file as at
+    most 24 ranges with nothing capped beneath, that **Load all** replaces it
+    with every Row Group and every Column un-elided (a wide picture scrolls
+    sideways inside the card), and that the choice survives navigation within
+    the Tab and dies with it; a layer past the `all` bounds must keep its
+    folded picture and state the bound on the strip. Repeat the Overview check on
+    an ORC file (stripes × columns), an Avro file (block ranges × size bands),
+    a CSV file (the footnote), and on each curated Paimon, Iceberg, Delta and
+    Hudi table (partitions × their classes; Paimon's Layout partition and
+    bucket pages draw buckets × levels and open from the picture). Colour-by
+    and scale controls must not change any head's numbers, and every margin
+    must equal the sum of its cells.
     Walk Bound Revision, Snapshot, Schema, Manifest occurrences, Data file
     membership, Physical layout, Changelog, Indexes, DV declarations, retained
     raw values, and format-native child routes. Confirm browser-only fixtures

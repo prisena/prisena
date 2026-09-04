@@ -17,6 +17,7 @@ function session(
     tab,
     route: tab.route,
     data: {
+      quickLook: {},
       targetKind: "parquetFile",
       overview: mockOverview,
       rowGroups: [],
@@ -32,6 +33,8 @@ function session(
     },
     latestRun,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

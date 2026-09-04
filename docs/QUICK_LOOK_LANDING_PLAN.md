@@ -1,0 +1,862 @@
+# Quick Look landing plan
+
+- **Status:** Proposed 2026-09-02; phases 0–6 below are executed in order, each by
+  one focused agent, each gated before the next starts. Owner decisions from
+  the prototype are fixed inputs, not open questions. Phases 0, 1 and **2
+  (Parquet, native and wiring)** are done (2026-09-03; 1069 frontend tests,
+  Browser Mock smoke walked Overview → opened range → Row Group → Column
+  Chunk). Phase 3b (Paimon frontend) is done (2026-09-03; 1095 frontend
+  tests; Browser Mock smoke walked Overview → Layout partition → Layout
+  bucket with the Outline ring); Phase 3a (Paimon native, with the contract
+  move to `prisena-model`) is done (2026-09-03; cargo fmt/clippy/test clean
+  across the workspace, 79 handlers unchanged). Phase 4b (ORC/Avro/CSV
+  frontend) is done (2026-09-03; 1154 frontend tests; Browser Mock smoke walked
+  ORC Overview → Stripe → Column with the Outline ring, Avro Overview, CSV
+  Overview); Phase 4a (ORC/Avro native) is done (2026-09-03; 642 workspace
+  tests, 79 handlers). Phase 5 (Iceberg/Delta/Hudi) is done (2026-09-03;
+  670 workspace tests, 1225 frontend tests, 79 handlers; Browser Mock smoke
+  walked the three Overviews in light and dark). Phase 6: the records are
+  written (governance row, README capability row, `AGENTS.md` native smoke
+  step 14, `EVALUATION.md` closed); the native recheck of that step in the
+  Tauri app, ADR-0087's acceptance, and moving the prototype to a throwaway
+  branch remain owner actions. **Phase 7 (two states of detail) was added on
+  2026-09-03 from the owner's review and is done** (674 workspace tests, 1254
+  frontend tests; the Browser Mock walks 320 Row Groups → 24 ranges → Load
+  all → 320 rows). **Phase 8 (colour against the even share) is done (2026-09-04). Phase 9 (column totals as a horizontal list) is done (2026-09-04).**
+- **Source of the decisions:** `prototypes/paimon-quick-look/EVALUATION.md`
+  (rounds 1–7). The prototype is decision evidence and a reference for
+  behaviour; it is never a source to port from — production is a rewrite under
+  production constraints (native evidence, bounded accounts, strict decoders,
+  i18n, tokens, tests).
+- **Relates to:** ADR-0074 (Outline owns addresses), ADR-0075 (Account Grid),
+  ADR-0076 (evidence-depth ordering), ADR-0077 (one deepest account, last),
+  ADR-0078 (evidence window), ADR-0082 (table-format parity). Introduces
+  ADR-0087 (phase 0).
+
+## 1. What lands
+
+**One standard component.** `QuickLookCard` renders one picture from one
+`QuickLookAccount`: the heat matrix (rows × columns, cells coloured by one
+load metric on one scale), round one's metadata lineage ribbon above it on a
+target's own page, margin totals, a row cap with a load-once strip, hover
+readings, a table twin, and drills. It knows no format: every word it prints
+(row kind, column kind, leaf word, record word) and every address it opens
+comes from the account.
+
+**One native projection.** `get_quick_look_account(sessionId, fileReference?,
+request)` projects the account for one *subject* — the target itself or one
+addressed node beneath it — from the Session's already-retained arena with
+**zero source I/O**, dispatched by target kind in `prisena-core`, bounded and
+explicit. Everything the picture needs is already retained at Open:
+Parquet's complete footer, Row Group, Column Chunk and physical Page
+inventory; ORC's stripes, columns and streams; Avro's blocks; Paimon's Current
+Revision partitions, bucket coordinates, data-file identities, DV ledger and
+manifest lineage; Iceberg's manifest entries with partition tuples; Delta's
+log artifacts and active files with partition values; Hudi's timeline, file
+groups and slices.
+
+**One address rule.** The picture is a projection of the Tab's route (the
+prototype's variant E, on the Page card the owner chose). A row head or a
+native cell carries a typed *identity*, never a route; a per-format frontend
+adapter turns identities into routes with the builders that already exist.
+Where a page has children with readings, that page's account draws them.
+Where no page exists for a node (Iceberg/Delta/Hudi partitions have listing
+pages, not per-partition pages), the head is a head and not a drill. The
+Outline stays the address owner (ADR-0074); one Tab-owned hover id lights the
+same node in the picture, the Outline and the page's collection.
+
+**One height rule.** 24 rows are drawn; a strip says how many more and loads
+them once. Loaded-ness is Tab UI state keyed by subject: it survives every
+move within the Tab and dies with it. Margins and totals count every row
+before the reader asks; the cap hides rows of the picture, never readings.
+
+## 2. Owner decisions carried in
+
+| Decision | Chosen | Where it binds |
+| --- | --- | --- |
+| The picture | Heat matrix replaces the icicle | `QuickLookCard` draws only the matrix |
+| Colour | Green → red heat, continuous, kept as is; CVD caveat, size/leaf text and table twin ship with it | Tokens `--quick-look-*` in `tokens.css`, both themes |
+| Placement | Page card (an account card on every layer page) | `bodyKind: "picture"`, `wide`, first on the page |
+| Metadata | Round one's lineage ribbon (chips with a lead reading and a bytes bar, ≤12 per head, folded) above the target page's matrix | `QuickLookRibbon` |
+| Axes beneath the target | Parquet: column chunk × page ordinal. Every other format: the subject's children × a role of the leaves; when the children are leaves the row is the subject itself; a leaf has no picture | §5 |
+| Height | 24-row cap, load once per layer, kept until the Tab closes | §6 |
+| Detail | Two states per subject (Phase 7): `folded` — rows past 24 and columns past 48 fold into ranges, count-based and native — and `all` — nothing folded, bounded at 2,048 rows / 256 columns / 32,768 cells, else `notRetained`. A folded head opens nothing; "Load all" is the Tab's choice per subject | §4, §7 |
+
+## 3. Frontend contract (`src/types.ts`)
+
+Exact shapes; names are final unless phase 0 records a reason to change one.
+
+```ts
+/** Which node of the Session's retained structure the picture is drawn for. */
+export type QuickLookSubject =
+  | { kind: "target" }
+  | { kind: "parquetRowGroup"; rowGroup: number }
+  | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
+  | { kind: "orcStripe"; stripe: number }
+  | { kind: "orcColumn"; stripe: number; column: number }
+  | { kind: "paimonPartition"; partitionReference: PaimonPartitionReference }
+  | { kind: "paimonBucket"; bucketCoordinateReference: PaimonBucketCoordinateReference };
+
+/** A folded range opened in place: the same subject, one axis narrowed. */
+export type QuickLookDetail = "folded" | "all";
+
+export interface QuickLookRequest {
+  subject: QuickLookSubject;
+  detail: QuickLookDetail;
+}
+
+/** The format's own words, as keys the catalog renders. */
+export type QuickLookAxisKind =
+  | "rowGroup" | "column" | "page" | "pagePosition"
+  | "stripe" | "streamKind"
+  | "blockRange" | "sizeBand"
+  | "partition" | "bucket" | "level"
+  | "fileClass" | "fileRole";
+
+export type QuickLookLeafKind = "dataFile" | "page" | "stream" | "block" | "file";
+export type QuickLookRecordWord = "physicalRecords" | "rows" | "values" | "objects";
+
+export interface QuickLookLoad {
+  bytes: number;
+  /** Null when this layer declares no such reading (an ORC stream, a Paimon bucket's rows). */
+  records: number | null;
+  deleteRecords: number | null;
+  leaves: number;
+}
+
+/** Typed identity of a node the picture can open. Never a route. */
+export type QuickLookIdentity =
+  | { kind: "parquetRowGroup"; rowGroup: number }
+  | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
+  | { kind: "parquetPage"; rowGroup: number; column: number; page: number }
+  | { kind: "orcStripe"; stripe: number }
+  | { kind: "orcColumn"; stripe: number; column: number }
+  | { kind: "orcStream"; stripe: number; stream: number }
+  | { kind: "avroBlock"; block: number }
+  | { kind: "paimonPartition"; partitionReference: PaimonPartitionReference; label: string }
+  | { kind: "paimonBucket"; partitionReference: PaimonPartitionReference; bucketCoordinateReference: PaimonBucketCoordinateReference; mode: PaimonBucketCoordinateItem["mode"]; bucketId: number }
+  | { kind: "paimonDataFile"; dataFileIdentityReference: PaimonDataFileIdentityReference; fileName: string };
+
+export interface QuickLookHead {
+  key: string;
+  /** Verbatim evidence (a partition value, a column path, "p3"); never translated. */
+  label: string;
+  short: string;
+  load: QuickLookLoad;
+  identity: QuickLookIdentity | null;
+  /** Present on a folded range: how many heads it stands for. Only a `folded` account has any; it opens nothing. */
+  folded: number | null;
+}
+
+export type QuickLookFlag = "deletionVector" | "deleteFile" | "pendingClean" | "dictionary";
+
+export interface QuickLookCell {
+  row: number;
+  column: number;
+  load: QuickLookLoad;
+  identity: QuickLookIdentity | null;
+  flags: QuickLookFlag[];
+}
+
+export interface QuickLookRibbonMember {
+  key: string;
+  label: string;
+  /** The member's own lead reading, verbatim ("29 entries", "v512", "deltacommit"). */
+  lead: string;
+  bytes: number;
+  identity: QuickLookIdentity | null;
+  folded: number | null;
+}
+
+export interface QuickLookRibbonHead {
+  key: string;
+  kind: "snapshot" | "schema" | "manifestList" | "indexManifest" | "footer" | "columnIndex" | "offsetIndex" | "bloomFilters" | "postscript" | "fileFooter" | "stripeStatistics" | "stripeFooters" | "header" | "writerSchema" | "tableMetadata" | "manifestGroup" | "pointer" | "checkpointGroup" | "commitGroup" | "properties" | "timeline" | "metadataTable";
+  label: string;
+  lead: string | null;
+  bytes: number;
+  members: QuickLookRibbonMember[];
+  /** Consecutive memberless heads with `chain: true` are drawn joined by an arrow. */
+  chain: boolean;
+}
+
+export type QuickLookCoverage =
+  | { kind: "complete"; leaves: number }
+  | { kind: "notApplicable"; reason: string }
+  | { kind: "notRetained"; axis: string; attempted: number; limit: number }
+  | { kind: "unavailable"; reason: string };
+
+export interface QuickLookAccount {
+  subject: QuickLookSubject;
+  detail: QuickLookDetail;
+  rowKind: QuickLookAxisKind;
+  columnKind: QuickLookAxisKind;
+  rowsNative: boolean;
+  columnsNative: boolean;
+  leafKind: QuickLookLeafKind;
+  recordWord: QuickLookRecordWord;
+  rows: QuickLookHead[];
+  columns: QuickLookHead[];
+  cells: QuickLookCell[];
+  /** Only on a `target` subject; a layer beneath it inherits nothing. */
+  ribbon: QuickLookRibbonHead[] | null;
+  coverage: QuickLookCoverage;
+  provenance: "accountDerived";
+  /** Labels the account had to fold or omit, as terms the caption states. */
+  notes: string[];
+}
+
+export interface QuickLookState {
+  requestId: string;
+  request: QuickLookRequest;
+  data: QuickLookAccount | null;
+  loading: boolean;
+  error: string | null;
+}
+```
+
+Every `*InspectorData` gains `quickLook: Record<string, QuickLookState>` keyed
+by `quickLookKey(request, fileReference)`. The Tab's `InspectorUiState` gains
+`quickLookExpanded: string[]` (subject keys whose rows were loaded) and
+`quickLookHover: string | null` (a head/cell key or an Outline node id).
+
+Native payloads decode through a new strict `src/api/quickLookDecode.ts`
+(`normalizeQuickLookAccount(raw): QuickLookAccount`), rejecting unknown kinds
+the way `paimonDecode.ts` does. The browser mock derives accounts from
+`src/mockData.ts` and the format fixtures so the whole slice is exercised in
+Browser Mock before native acceptance.
+
+## 4. Native contract
+
+`get_quick_look_account` joins the Tauri façade (`src-tauri/src/lib.rs`), is
+dispatched in `prisena-core` on the Session's target kind, and is implemented
+per format module as a pure projection over the retained arena. It performs
+no stat/open/read. Payload structs use `serde(rename_all = "camelCase")` and
+mirror §3 exactly.
+
+Limits, added to `docs/ARCHITECTURE.md` "Capacity and performance limits":
+
+| Limit | Value | Purpose |
+| --- | ---: | --- |
+| Quick Look folded rows / columns / cells | 24 / 48 / 1,152 | The elided form of a whole layer, drawn without a cap |
+| Quick Look all rows / columns / cells | 2,048 / 256 / 32,768 | The un-elided form; beyond any bound the account answers `notRetained` and the folded picture stands |
+| Quick Look ribbon heads / members per head | 16 / 12 | Members beyond fold into ranges |
+| Quick Look head label / ribbon lead | 128 / 64 UTF-8 bytes | Bound verbatim evidence fields |
+
+A subject whose retained section is terminal `notRetained` (a Paimon layout
+section that hit its budget) answers `notRetained` with the axis, attempted
+count and limit — the account never publishes a prefix. A leaf subject or a
+format with no axes answers `notApplicable` with the reason. Unknown subject
+kinds for the Session's format, foreign references, and ranges whose key the
+current layout did not mint are rejected.
+
+## 5. Axes per format and page
+
+`rows × columns` for each page that draws a picture; "→ route" names the
+frontend route a head or native cell opens; "classified" means the column axis
+is a reading of the leaves, not a layer the format wrote, and the card says so.
+
+| Format | Page (subject) | Rows → route | Columns | A cell is → route |
+| --- | --- | --- | --- | --- |
+| Parquet | Overview (`target`) | Row Groups → `row-group` | leaf Columns (native) | one Column Chunk → `column-chunk`; bytes = compressed, records = values, leaves = pages |
+| Parquet | Row Group | Column Chunks → `column-chunk` | page position: `dict`, `p0`… (native) | one Page → `page` |
+| Parquet | Column Chunk | the chunk itself (one row) | page position | one Page → `page` |
+| Parquet | Page | — | — | `notApplicable`: a page has no members to cross |
+| ORC | Overview | Stripes → `stripe` | Columns (native) | one column of one stripe → `column`; bytes = its index + data streams, records = null |
+| ORC | Stripe | Columns → `column` | stream kinds, index kinds first (native) | one Stream → `stream` |
+| ORC | Column | the column itself | stream kinds | one Stream → `stream` |
+| ORC | Stream | — | — | `notApplicable` |
+| Avro | Overview | block ranges (native, folded by count; unfolded → `block`) | size bands (classified) | blocks in that band |
+| Avro | Block | — | — | `notApplicable` |
+| CSV | Overview | — | — | `notApplicable`: CSV declares no physical substructure |
+| Paimon | Overview | Partitions → `layout{partitionReference}` | Buckets (native) | one Bucket Coordinate → `layout{partition, bucket}`; flag `deletionVector` when its files carry DV declarations |
+| Paimon | Layout · partition | Buckets → `layout{partition, bucket}` | LSM levels (classified) | that bucket's files at that level (no route) |
+| Paimon | Layout · bucket | the bucket itself | LSM levels | files at that level |
+| Paimon | Data file (nested Parquet/ORC/Avro) | the member's own Parquet/ORC/Avro subjects with `fileReference` | as above | as above |
+| Iceberg | Overview | partition tuples (no per-partition route) | size bands + `deleteFile` class (classified) | files in that class; flag `deleteFile` |
+| Iceberg | File identity (nested) | the member's physical subjects with `fileReference` | | |
+| Delta | Overview | partition tuples | size bands (classified) | files; flag `deletionVector` |
+| Delta | Active file (nested) | physical subjects with `fileReference` | | |
+| Hudi | Overview | partition paths | file roles: base / log / previous slice (classified) | files in that role; flag `pendingClean` |
+| Hudi | Active base file (nested) | physical subjects with `fileReference` | | |
+
+Ribbon heads per format (target page only): Parquet — footer, column index,
+offset index, bloom filters (from retained arena facts). ORC — postscript,
+file footer, stripe statistics, stripe footers (members). Avro — OCF header
+→ writer schema. Paimon — snapshot → schema, base/delta/changelog manifest
+lists (members: manifests with entries and added/deleted), index manifest
+(members). Iceberg — table metadata → manifest list, data manifests
+(members), delete manifests (members). Delta — `_last_checkpoint` →
+checkpoints (members), JSON commits (members). Hudi — `hoodie.properties`,
+timeline (members: instants), metadata table when retained.
+
+## 6. State, lifetime and linkage
+
+- **Loading.** A route change requests the account for the page's subject
+  exactly as Paimon account pages are requested today
+  (`useInspectionSessionIO`): idempotent per key, stale completions guarded,
+  zero I/O. The result stays in the Session's `quickLook` map until the
+  Session closes with its last Tab. The one Route no IO pass sees is the one a
+  Session was already open on when the workbench mounted (the Browser Mock's
+  seeded Session; any future restore), so the page host asks once on mount for
+  an entry that is still absent (`parquetQuickLookMountRequest`, which answers
+  `null` for anything held, in flight, landed or failed alike). Later format
+  phases keep the same two asks: the Route first, the page only for what the
+  Route never saw.
+- **Expansion.** `quickLookExpanded` lives in the Tab's `InspectorUiState`,
+  keyed by subject key. Opening a range requests a second account (`range`
+  set) and keeps it under its own key; a range is view state, never a route.
+- **Hover.** `quickLookHover` in the Tab's UI state. The picture sets it from
+  a head/cell key; the Outline and the page's collection set it from their
+  node ids; a per-format `quickLookIdentityToOutlineId` maps identities to
+  Outline node ids so all three ring the same node.
+- **Drill.** A per-format `quickLookIdentityToRoute(identity, current route)`
+  builds the route with the existing builders (`parquetRoute`,
+  `paimonRoute` + `paimonInformationArchitecture` reveal paths, `orcRoute`,
+  `avroRoute`), including nested member routes via `within`/`physical`.
+- **Grammar.** `bodyKind: "picture"` joins `AccountBodyKind` at depth 1
+  (with `facts`); the card is `wide` and the page places it first. The
+  composition test admits exactly one picture per page.
+
+## 7. Phases
+
+Each phase is one agent brief. Every phase: no commits (the owner commits per
+phase), no changes outside the listed files unless a contract forces it,
+report the verification output verbatim, and stop on any gate failure with a
+diagnosis rather than a workaround.
+
+### Phase 0 — Decision and contract (frontend-only, Browser Mock)
+- ADR-0087 `docs/decisions/0087-adopt-the-quick-look-account-and-picture-body.md`:
+  context (prototype rounds, owner decisions), decision (account, native
+  projection, picture body kind, ribbon, axes rule, cap, linkage rules,
+  limits), consequences, what stays out (Iceberg/Delta/Hudi per-partition
+  pages; "top N by bytes" ordering; safe palette default).
+- `src/types.ts`: §3 types; `InspectorData` and `InspectorUiState` fields.
+- `src/components/primitives/accountEvidence.ts`: `picture` body kind, depth
+  1; `AccountCard`/`AccountGridPage` accept it; `account-grid.css`
+  `.is-body-picture` (flush like facts, min-height none).
+- `src/styles/tokens.css`: `--quick-look-ramp-0..-4` (five OKLCH-derived hex
+  stops of the green→red heat, per theme), `--quick-look-ink-light`,
+  `--quick-look-ink-dark`, `--quick-look-empty`. Values from
+  `prototypes/paimon-quick-look/lakePalettes.ts` `heat` stops (compute hex).
+- `src/i18n/en.ts`: every axis kind, leaf kind, record word, flag, ribbon
+  head kind, card title/question, cap strip, legend, captions, notes.
+- `src/api/quickLookDecode.ts` + `inspectorApi.getQuickLookAccount` with
+  Browser Mock fixtures for Parquet (`mockRowGroups`/`makeMockColumnChunks`/
+  `makeMockParquetPages`) and Paimon (`paimonBrowserFixtures`); other formats
+  return `notApplicable` from the mock until their phase.
+- Tests: decoder rejects unknown kinds; `account-page-composition.test.ts`
+  and `presentation-primitives.test.tsx` updated for `picture`.
+- Docs: `docs/ARCHITECTURE.md` command table row + limits; `CONTEXT.md`
+  terms *Quick Look Account*, *Picture*, *Row cap*; `docs/PRODUCT_MAP.md`
+  slice entry.
+- Gate: `bun run build`, `bun run test:frontend`, `git diff --check`.
+
+### Phase 1 — The standard component
+- `src/components/quicklook/quickLookModel.ts`: pure — subject key, totals,
+  normalisation (linear / √), palette LUT from tokens (read at render via
+  CSS variables, interpolate in OKLab), cap slicing, twin rows.
+- `src/components/quicklook/QuickLookCard.tsx`: `AccountCard` wrapper with
+  `bodyKind="picture"`, `wide`, coverage from the account, provenance
+  `accountDerived`, question per state, the control row (metric, scale),
+  legend, caveat, ribbon (target only), grid with margins, cap strip, hover
+  reading (keyboard: focus shows the same), selection strip (drill label from
+  identity), table twin. Props: `state: QuickLookState`, `expanded`,
+  `onExpand`, `onOpenRange`, `hoverKey`, `onHover`, `onDrill(identity)`.
+- `src/components/quicklook/QuickLookRibbon.tsx`.
+- `src/styles/quick-look.css` (tokens only; light/dark/min-window).
+- Tests: model unit tests; presentation tests via `renderToStaticMarkup`
+  for complete / notApplicable / notRetained / folded / capped accounts.
+- Gate: build, frontend tests, Browser Mock visual smoke (light/dark).
+
+### Phase 2 — Parquet (native + wiring)
+- 2a (Rust) — **done**: `crates/prisena-parquet/src/quick_look.rs` — target, row
+  group, column chunk subjects, ranges, ribbon; limits; unit tests on the
+  tracked fixture and generated tall/wide fixtures. `prisena-core` dispatch with
+  `fileReference` (standalone and nested members), CSV `notApplicable`, and a
+  named rejection for every kind whose phase has not landed. Tauri command
+  registered (79 entries), capability unchanged, IPC round-trip tests for the
+  standalone file and for a Paimon member. (The Phase 2 contract extension for
+  an axis longer than one fold level, and range opening itself, were
+  superseded by Phase 7's two states of detail.)
+- 2b (frontend) — **done**: `useInspectionSessionIO` `loadQuickLook` (a lane
+  per key, idempotent for the Session's life, failures retried) and
+  `ensureQuickLook` at the top of `ensureRouteData` and in `initializeSession`'s
+  Parquet path; reducer actions `quick-look/started|loaded|failed|expand|hover`
+  with the revision/close/requestId guards; `quickLookParquet.ts` adapter
+  (route → subject, identity → level / Outline id / label, account → Outline
+  id map by walking node keys, mount request); cards first on Overview, Row
+  Group, Column Chunk; Page `notApplicable` naming the owning Column Chunk;
+  Outline `is-quick-look-hover` (standalone Parquet Outlines only — member
+  Outlines qualify their ids); the three intents live on
+  `SharedInspectorActions` for every later format; `QuickLookCard.accountBody =
+  "picture"` declares the body kind once (`declaredAccountBody` seam in
+  `accountEvidence.ts`, read by the grid's depth sort). `ParquetScopeTrail`
+  untouched. Browser Mock row heads on the pages account now sum their Page
+  cells like the native projection.
+- Gate: all frontend checks; `cargo fmt --check`, `cargo test --workspace
+  --locked`, `cargo clippy --workspace --all-targets --locked -D warnings`;
+  native smoke on `test-data/prisena-demo.parquet`.
+
+### Phase 3 — Paimon
+- Rust — **done**: the format-neutral contract (18 types, the seven limit
+  constants, `Projection` / `AxisHead` / `SourceCell` / `LoadSum` /
+  `NoteBook` / `margin` / `bounded_utf8`, `not_applicable`) moved to
+  `crates/prisena-model/src/quick_look.rs`; `prisena_parquet::quick_look`
+  keeps only Parquet's projection plus re-exports; `prisena-core` imports the
+  model directly. `crates/prisena-paimon/src/quick_look.rs` projects the
+  Current Revision arena: target = partitions (label as the Layout page
+  prints them, `field=VALUE / field=VALUE`, `NULL`) × ascending bucket ids,
+  cell = the Bucket Coordinate with `paimonBucket` identity and the
+  `deletionVector` flag from the DV ledger; partition/bucket subjects =
+  coordinates × the LSM levels their active files reached (classified),
+  one-file cells carry `paimonDataFile`; ribbon on the target only
+  (Snapshot → Schema, one `ManifestList` head per declaring list, one
+  `IndexManifest` head per index manifest) because the decoder refuses a
+  ribbon beneath the target; coverage `complete` / `notRetained` (from the
+  section's capacity limit, axis worded as the arena population) /
+  `unavailable` (the section's own reason); decimal strings parse through a
+  named error path. Two contract-level facts to carry forward: a load sum's
+  `deleteRecords` is null-preserving like `records`, and two source cells at
+  one unfolded crossing drop the identity. A postpone-mode bucket (`-1`)
+  publishes its id as a label and no identity, because the contract's
+  `bucketId` is non-negative. Folding is proven through the shared model
+  helper (no tracked fixture exceeds 96 partitions). Open reconciliation: the
+  Browser Mock prints partition labels with `, ` and `null`; the native
+  prints ` / ` and `NULL` — align the mock.
+- Frontend — **done**: adapter `src/components/paimon/quickLookPaimon.ts`
+  (`overview` / `current-revision` / `data-files` → `target`; `layout` with a
+  partition → `paimonPartition`; with a bucket → `paimonBucket`; the Layout
+  root and every other page → none; a nested `data-file` page with a Parquet
+  `within` delegates to the Parquet adapter and carries the member's
+  `fileReference` so IO and page mint one key). Identities open through the
+  existing builders (`routeForPaimonPartitionReference`,
+  `routeForPaimonBucketReference`); a `paimonDataFile` identity opens a
+  **reveal** (`revealDataFileIdentity`), not a hand-built route, because the
+  identity carries no File Reference and a route without one lands on a page
+  with no preview and no nested picture. Outline ids `account-partition:` /
+  `account-bucket:` / `account-bucket-file:` (or `account-data-file:` on a
+  partition picture, where no bucket was entered). Page host
+  `usePaimonQuickLookPicture` (a hook, because `PaimonRouteView` returns
+  early from several branches) feeds an additive `picture?: ReactNode` on the
+  Overview and Layout pages. The Outline ring dispatches per format
+  (`quickLookOutlineIdByNode`). The mount rule is shared:
+  `quickLookMountRequest` in `quickLookModel.ts`. Browser Mock answers
+  partition and bucket subjects (buckets × `L0`, `L1`… classified; active
+  files only, inactive ones named in `notes`; one-file cells carry the
+  `paimonDataFile` identity; DV flags from the ledger).
+- Gate as Phase 2 plus `test-data/paimon` showcase walk (native, manual).
+
+### Phase 4 — ORC, Avro, CSV
+- ORC stripe × column, stripe/column subjects × stream kinds; Avro block
+  ranges × size bands; CSV `notApplicable`. Ribbons. Adapters. Cards.
+- Frontend — **done**: adapters `src/components/orc/quickLookOrc.ts`,
+  `src/components/avro/quickLookAvro.ts`, `src/components/csv/quickLookCsv.ts`
+  (ORC `overview`/`schema`/`stripes` → `target`, `stripe`/`stripe-streams` →
+  `orcStripe`, `column` → `orcColumn`, stream pages → none; Avro
+  `overview`/`header`/`schema`/`blocks` → `target`, block pages → none; CSV
+  both pages → `target`); cards on ORC Overview/Stripe/Column, Avro Overview,
+  CSV Overview; a format-free host hook `useQuickLookPicture`
+  (`src/components/quicklook/QuickLookPicture.tsx`; Paimon keeps its own
+  because a data file reveals); `OrcRouteView`/`AvroRouteView`/`CsvRouteView`
+  extracted in `SessionRoute.tsx` so the hook is unconditional; the Outline
+  ring dispatches on `orcFile`/`avroFile`. Browser Mock: ORC target = stripes
+  × schema columns (cells sum a column's streams, `records` null with the
+  omission note), stripe/column = columns × stream kinds (index kinds first);
+  Avro target = block ranges × power-of-two size bands (`floor(log2(bytes))`,
+  at most 8 non-empty bands, the smallest collapsing into one `< 2^e` band),
+  ribbon Header → Writer schema; CSV `notApplicable`. Two rules settled here:
+  a card whose account settled `notApplicable` declares body `none` and sorts
+  with the footnotes (`QuickLookCard.accountBody` is a function of props;
+  `declaredAccountBody(type, props)`), and the mock prints Paimon partition
+  labels as the native and the Layout page do (` / `, `NULL`) and LSM levels
+  as `L0`, `L1`…
+- Rust — **done**: `crates/prisena-orc/src/quick_look.rs` (target = stripes
+  × schema columns, label = field name else the id; stripe/column subjects =
+  columns × stream kinds, index-section kinds first; a second stream of one
+  kind at one crossing sums and opens nothing; `records` null with the
+  omission note; ribbon Postscript → File footer → Stripe statistics (only
+  when the writer wrote the section) then Stripe footers with one chip per
+  stripe, from `OrcMetadataExtents` retained on `OrcSubject` from lengths
+  Open already read) and `crates/prisena-avro/src/quick_look.rs` (blocks ×
+  size bands; **the band rule every format shares**: band 0 = `[0, 1 KiB)`,
+  band k = `[2^(9+k), 2^(10+k))`, occupied bands only, at most 8 with the
+  smallest merging upward into one `< 2^e` column and its note, exact
+  power-of-two labels; ribbon Header → Writer schema). The model gained the
+  `orcStripe`/`orcColumn`/`orcStream`/`avroBlock` identity variants and the
+  shared ribbon-member fold (`SourceRibbonMember`, `ribbon_members()`; Paimon
+  calls it). `notRetained` is unreachable for ORC and Avro because their Open
+  rejects an over-budget inventory instead of retaining a prefix; a
+  schema-less ORC structure answers `unavailable`; empty files answer
+  `complete { leaves: 0 }`. No ORC flag is drawn: a `dictionary` flag (from
+  the column encoding or a `DICTIONARY_DATA` stream) is an owner decision
+  recorded in §9. Open reconciliation: the Browser Mock's Avro bands use
+  `floor(log2(bytes))` without the 1 KiB floor — align the mock (Phase 5b
+  was told the native rule).
+- Finding (navigation, out of this plan's scope; see §9): the ORC and Avro
+  Outlines materialise only the addressed path, so the ring lights a rendered
+  row only on the ORC Column page today; an Avro block row exists only on a
+  `block` Route, which has no picture.
+
+### Phase 5 — Iceberg, Delta, Hudi
+- Overview accounts from retained inventories (partition tuples/values/paths ×
+  classified classes) and ribbons; nested member pages reuse Phase 2/4.
+- Rust — **done**: `crates/prisena-iceberg/src/quick_look.rs` (live
+  partition tuples grouped by a canonical typed signature × data-file size
+  bands then one `delete files` class; data cells publish `deleteRecords: 0`,
+  a known zero; ribbon Table metadata with lead `snapshot {id}` → the
+  manifest list's file name with one member per manifest occurrence),
+  `crates/prisena-delta/src/quick_look.rs` (active-file partition tuples in the
+  retained `partitionValues` order × size bands; `deletionVector`; ribbon
+  `_last_checkpoint` → checkpoints → commits; one entry point over the local
+  and the remote Bound Version), `crates/prisena-hudi/src/quick_look.rs`
+  (partition paths × occupied roles; `previous` is never occupied because the
+  bound Instant retains one slice per group; `pendingClean` is never flagged
+  because a clean plan is Avro the arena does not retain; ribbon Timeline →
+  Properties → Metadata table). The **shared size-band helper** now lives in
+  `prisena-model` (`size_bands`, `QUICK_LOOK_MAX_SIZE_BANDS = 8`) and Avro
+  calls it. `notRetained`/`unavailable` are unreachable for all three: their
+  Opens reject an over-budget inventory. Two path dependencies on
+  `prisena-model` were added (Iceberg, Hudi). **Two rules settled at the end
+  of Phase 5, native and mock alike:** (1) a reading above 2^53 − 1 (the
+  largest count a JSON reader keeps exact) is withheld — counts publish as
+  undeclared, sizes at the bound — and the account notes how many
+  (`QUICK_LOOK_MAX_SAFE_READING` in `prisena-model`; the tracked Iceberg
+  fixture's 9007199254740997 rows exercise it); (2) every sum is
+  null-preserving for records and delete records alike and the sum of
+  nothing is a known zero (`LoadSum` natively; `sumLoads` / `EMPTY_LOAD` in
+  `quickLookModel.ts` and the Browser Mock — the frontend's earlier
+  skip-null asymmetry is gone). The mock was aligned to the native on Iceberg
+  labels, binary partition values (payload alone) and Delta label order;
+  column/row key grammar still differs (not load-bearing).
+- Frontend — **done**: adapters `src/components/iceberg/quickLookIceberg.ts`,
+  `src/components/delta/quickLookDelta.ts`, `src/components/hudi/quickLookHudi.ts`
+  (every whole-table page → `target`, the card on the Overview only; a
+  nested member page with a Parquet `within` delegates to the Parquet adapter
+  with the member's file reference; every head and cell `identity: null`,
+  so no drill and no ring — the Outline dispatch answers nothing explicitly
+  rather than falling through to Parquet). Browser Mock: Iceberg = live
+  partition tuples × data-file size bands then one `delete files` class
+  (flag `deleteFile`, `deleteRecords` on that column), ribbon Table metadata
+  → Manifests; Delta = partition tuples × size bands (flag `deletionVector`),
+  ribbon `_last_checkpoint` → checkpoints → commits; Hudi = partition paths ×
+  `base` / `log` / `previous` roles (`records` null with the omission note;
+  `pendingClean` from a pending clean naming the file's group or partition,
+  guarded against the empty partition path), ribbon Timeline → Properties →
+  Metadata table. **The size-band rule is now one shared mock helper** with
+  the native rule (1 KiB floor, ≤ 8 bands, smallest merge upward) used by
+  Avro, Iceberg and Delta. A mock Session leak between test files (a
+  `freshMockOverview` never closed) was the cause of the one failing Iceberg
+  API test; the three new test files now close their Sessions. Open
+  reconciliation with the native Iceberg (labels only, not load-bearing):
+  the mock labels the manifest head `Manifests` and leads the metadata head
+  with the format version, the native uses the manifest-list file name and
+  `snapshot {id}`; the mock keys classes by index, the native by lower bound.
+
+### Phase 6 — Acceptance and archive
+- Light/dark and 1080×700 checks; native smoke matrix rows for Quick Look;
+  `docs/PROTOTYPE_GOVERNANCE.md` row (Graduated); prototype moved to a
+  throwaway branch; README capability summary; `EVALUATION.md` closed.
+- **Done (2026-09-03):** light/dark 1080×700 Browser Mock checks for every
+  format's pictures; smoke step 14 in `AGENTS.md`; the governance row; the
+  README row; the evaluation closed against production. **Owner actions
+  left:** run step 14 in the Tauri app (`./run-prototype.sh`), move ADR-0087
+  from Proposed to Accepted on that evidence, and move
+  `prototypes/paimon-quick-look/` plus `paimon-quick-look-prototype.html`
+  and the `prototype:paimon-quick-look` script to a throwaway branch.
+
+### Phase 7 — Two states of detail: folded or all (owner, 2026-09-03)
+
+The owner's rule, after seeing Phases 2–5 in the Browser Mock: once "load
+all" has been clicked nothing may be elided any more, on either axis; before
+it, the whole layer is shown in an elided form when it is too long; there is
+never a state that is both elided and not fully loaded; the lineage ribbon
+above the matrix may keep its fold. Phases 2–5 had three reductions stacked —
+the native fold into ranges, the card's 24-row cap over those ranges, and one
+range opened in place — which is exactly the mixed state the rule forbids.
+
+- **Contract.** `QuickLookRequest { subject, detail: "folded" | "all" }`.
+  `QuickLookRange`, `QuickLookAxis` and `range` leave the request, the
+  account, the keys, the decoder, the IO and the card; `QuickLookAccount`
+  carries `detail`. `QuickLookHead.folded` stays (a folded head still says how
+  many members it stands for). Keys: `quickLookKey({ subject, detail },
+  fileReference)`.
+- **Folded** (the Route's ask; the default picture). Rows fold into at most
+  **24** ranges and columns into at most **48**, and only when an axis is
+  longer than that; the fold arithmetic (even split, `rows:{a}-{b}` keys,
+  `#a–#b` labels, the fold note) is unchanged. Cells ≤ 1,152. Every margin and
+  total counts every member. A folded head opens nothing: it carries no
+  identity and no gesture. A short layer folds nothing and shows no strip.
+- **All** (the strip's ask). No folding on either axis and no cap: every
+  member is a head. Bounds: rows ≤ **2,048**, columns ≤ **256**, cells ≤
+  **32,768**; beyond any of them the account answers `notRetained { axis,
+  attempted, limit }` and draws nothing, and the folded picture stands with
+  the strip stating the bound. These three constants are owner-adjustable
+  (`prisena-model` and `QUICK_LOOK_LIMITS` alike).
+- **The strip.** Drawn under the folded picture whenever the folded account
+  has any folded head: it states the fold ("320 Row Groups drawn as 24
+  ranges · 12 Columns") and offers **Load all 320 × 12**. While the `all`
+  account is in flight it reads "reading…"; when the account is refused it
+  states the bound; once it lands the card draws it in place of the folded
+  one. The choice is the Tab's, per subject key (`quickLookExpanded`), until
+  the Tab closes; the `all` account lives in the Session under its own key.
+  The Route never asks for `all`.
+- **Geometry.** A wide `all` picture scrolls horizontally inside the card
+  (scrolling is not elision); a tall one grows the page, as the owner asked
+  in round seven. Cell width has a floor so 256 columns stay readable.
+- **Ribbon.** Unchanged: 16 heads × 12 members with the overflow chip.
+- **Tests.** Every format's range tests are replaced by: the folded shape at
+  the new bounds; the `all` shape equal to the source inventory with no
+  `folded` head; the refusal beyond a bound; the strip's three states; the
+  Tab remembering the choice.
+- 7a (Rust) — **done** (2026-09-03; 674 workspace tests): `QuickLookDetail`
+  with `#[serde(default)]` to `folded`; the six bounds reached through
+  `QuickLookDetail::{max_rows, max_columns, max_cells}`; `folded` never
+  refuses (24 × 48 = 1,152 makes the cell bound unreachable there); `all`
+  refuses rows, then columns, then cells by name; the cell bound is a
+  `notRetained` the card reads, no longer a hard error. Two facts to carry
+  into the frontend: a target's ribbon is present in **both** states (the
+  same subject), and `notRetained` is now reachable for every format from
+  the `all` bounds alone (a table inside its Open budget but past 2,048
+  partition tuples). No tracked fixture exceeds 24 rows or 48 columns, so
+  every folded account is unchanged apart from `detail` replacing `range`.
+- 7b (frontend) — **done** (2026-09-03; 1254 frontend tests): the folded
+  key is the subject key (what the Route asks, what `quickLookExpanded`
+  holds); `onExpand` dispatches the expand and asks `all`; both keys' states
+  reach the card, which draws the `all` account once it lands and the folded
+  one otherwise (`drawnQuickLookState`); the mount ask covers both details
+  when the Tab remembers the choice; the Outline ring reads the drawn
+  account. The strip (`.quick-look-fold`) states the fold with true member
+  counts read off the heads, then "Load all R × C", "reading…", the refusal
+  with the axis and bound, a failure with the offer again, or "All R × C
+  drawn. This tab remembers the choice until it closes." The Browser Mock
+  builds one inventory per format and hands it to one shared `withDetail`
+  transform (fold at 24/48, `all` within bounds, `notRetained` beyond, ribbon
+  kept in both states). A folded cell that holds exactly one source cell
+  keeps its identity (one leaf is one node); folded heads never do. The
+  row-head column is not sticky during horizontal scroll (its background is
+  transparent by design). The column fold and the sideways scroll are
+  exercised by a synthetic 120-column Parquet fixture in the tests; the
+  seeded demo stays at 12 columns. Two fixes after the smoke: the grid is
+  the card's width (not `max-content`) with row-head / total tracks at
+  72 / 64 px minimum and a 20 px cell floor, so twelve columns fill the card
+  and only floors past the width scroll; and once the whole layer is drawn
+  the strip states only that, not the fold it replaced.
+- **Performance rules (owner's review, 2026-09-03: "hover 会卡").** Measured
+  in the Browser Mock on the 320 × 12 `all` picture, a pointer move cost
+  ~200 ms; the causes and the rules that fixed them, in the card
+  (`QuickLookCard.tsx`) and its CSS:
+  1. No React state per pointer move. The tip's position goes straight to
+     its element as a `transform`; the node under the pointer lives in a tiny
+     external store that only the tip subscribes to (`useSyncExternalStore`),
+     so a crossed cell re-renders the tip and nothing else.
+  2. The Tab is told where the pointer rested (80 ms), not every cell it
+     crossed: a Tab re-render is the whole workbench. React draws the rested
+     or Outline-driven ring (`.is-hover`); the live ring is three overlays.
+  3. Nothing in the grid changes on a pointer move. A class, `opacity`,
+     `filter` or `z-index` change on one of thousands of cells repaints the
+     whole picture (~40 ms); the live ring is therefore three overlays on
+     their own compositor layer (`.quick-look-ring`, `will-change:
+     transform`), and the cell `:hover` filter and head `:hover` rules are
+     gone. The rested `.is-hover` / `.is-pinned` rings are inset box-shadows
+     with no `z-index`.
+  4. The tip renders through a portal under `document.body` with
+     `contain: layout paint style`: the card is a size container
+     (`container-type: inline-size`), which makes it the containing block of
+     a fixed-position descendant, so a tip inside it laid the whole card out
+     again on every text change (~25 ms).
+  5. Rows, column heads, column margins and the table twin are memoised
+     (`PictureRow` etc.) so the rested-hover and pin re-renders touch only
+     the rows that changed.
+  Residual per-crossing cost in the harnessed browser is dominated by text
+  mutations in a large DOM (an accessibility observer), which the Tauri app
+  does not carry. Geometry: the grid is `fit-content` with a 32 px cell
+  floor and 96 / 80 px head minimums, so a picture keeps readable cells and
+  scrolls sideways rather than narrowing.
+- **Colour scale (owner's review, 2026-09-03: "全部都是一个数值的话就都是红色").**
+  Colour no longer normalises against the heaviest cell (which drew every
+  cell of an evenly spread layer red — each was "the heaviest"). It reads
+  each cell against the **even share**: the layer's declared load on the
+  chosen metric ÷ the cells that declare it (`evenShare`), in doublings
+  (log₂) clamped to a span the reader picks (Range 2× / 4× / 8×, default
+  4×; `sharePosition`). The even share sits at the yellow stop
+  (`QUICK_LOOK_EVEN_POSITION = 0.25`): the ramp cools to green below it
+  (1/4× at the low end) and warms through orange to red above it (4× at the
+  high end), so three quarters of the ramp's contrast go to what is heavier
+  than its share. Zero load stays the empty surface; an undeclared metric
+  stays the caveat. The legend reads `≤ 1/4× · ramp · ≥ 4× · 1× = {even
+  share}`; the same colour therefore means the same skew in every picture.
+  The margin bars keep their max-relative lengths (a length is not a
+  colour). The Scale control (linear / √) is gone: a log ratio needs no
+  curve.
+- Gate as Phase 2; Browser Mock smoke of the Parquet demo (320 Row Groups →
+  24 ranges → Load all → 320 rows), a wide Paimon layout, and a refused
+  `all`.
+
+### Phase 8 — Colour against the even share, productised (owner, 2026-09-03)
+
+The owner's rule: a layer whose cells all carry the same load must not draw
+red; colour is a reading of skew, not of "how close to the heaviest cell".
+The scheme landed in `quickLookModel.ts` (`evenShare`, `sharePosition`,
+`QUICK_LOOK_EVEN_POSITION`) and the card (Range control, legend) on
+2026-09-03; this phase makes it complete and stated.
+
+- **The reading.** For the chosen metric, the **even share** is the layer's
+  declared load ÷ the member crossings that declare it, where a folded cell
+  stands for `(row.folded ?? 1) × (column.folded ?? 1)` crossings. A cell's
+  **expected** load is the even share × the crossings it stands for; its
+  colour is `log₂(value ÷ expected)` clamped to the span (Range 2× / 4× / 8×,
+  default 4×): the even share sits at the yellow stop
+  (`QUICK_LOOK_EVEN_POSITION = 0.25`), the ramp cools to green below it and
+  warms through orange to red above it. A head's expected load is the even
+  share × its members × the other axis's members, so a head and its cells
+  read on one scale. Zero load stays the empty surface; an undeclared metric
+  stays the caveat; the margin bars keep max-relative lengths.
+- **Why per member crossing, not per cell.** The folded picture's ranges are
+  uneven (13 and 14 Row Groups in the demo); an even share per *cell* would
+  paint the 14-member range warmer than the 13-member one on a perfectly
+  even file — a skew the fold invented. Weighted by members, an evenly
+  spread layer is yellow in both states of detail.
+- **What the reader is told.** The legend reads `≤ 1/4× · ramp · ≥ 4× ·
+  1× = {even} per {row} × {column}` (the singular axis words). The tip and
+  the pinned strip state the node's ratio on the current metric
+  (`1.4× of its even share`), for heads and cells alike. The axes caption
+  gains one sentence: colour is each cell against its even share.
+- **Frontend only.** The native contract is untouched: the share is a
+  reading of the account the card already holds.
+- **Tests.** Uniform members under uneven ranges are yellow in `folded` and
+  `all`; a cell at 3× is red at Range 2× and orange at 4×; heads and cells
+  share the scale; the legend's per-crossing wording; the tip's ratio line;
+  records-undeclared cells are left out of the share; zero is still empty.
+- **Docs.** `CONTEXT.md` gains **Even share**; ADR-0087 gains a section
+  (with the rejected alternative: normalising against the heaviest cell);
+  the README row says colour reads skew against the even share.
+- 8 (frontend + docs, one agent) — **done** (2026-09-04; 1265 frontend
+  tests): `quickLookModel.ts` gained `declaredValue`, `headMembers`,
+  `axisMembers`, `cellCrossings`, `headCrossings`, `evenShare` (total ÷
+  crossings), `expectedLoad`, `shareRatio`, `shareLine`; `sharePosition`
+  now takes the node's expected load; `axisFold` and the scale count
+  members the same way. The card's `PictureNode` carries `scale` (load +
+  crossings; `null` for ribbon chips), `nodeLines` appends the ratio at
+  render for the current metric, `indexNodes` / `SelectionStrip` are
+  exported for the tests; memoisation, tip store, portal, overlays and the
+  rested-hover dispatch untouched. Rendered: legend `1× = 2.45 MiB per Row
+  Group × Column` (the same even share in both states of detail); caption
+  `… · Colour reads each cell against its even share: yellow is even,
+  green is lighter, red is heavier.`; tip and strip `Against the even
+  share · 1.4×` (or `not declared`). Docs: CONTEXT **Even share**, ADR
+  section "Colour against the even share" plus the rejected "normalising
+  against the heaviest cell", README clause. Observation recorded, no
+  action: on `records` a Parquet Row Group head reads ≈ 1/12× because the
+  head declares rows while its cells declare per-column values.
+- Gate as Phase 2 (frontend); Browser Mock smoke: the Parquet demo folded
+  and all (rows yellow, columns skewed), the Avro single cell yellow.
+
+### Phase 9 — Column totals as a horizontal list (owner, 2026-09-04)
+
+The owner's ask: the vertical bars under the columns should read
+horizontally, like the row totals. Today the column margin is a row of
+vertical bars under the grid whose value texts collide at the 32 px cell
+floor ("337 MiB1.06 GiB…"); it becomes a list under the grid in the row
+margin's own language.
+
+- **The list.** Under the scroll wrapper (full card width, never scrolled
+  sideways) and above the fold strip: a header line (`Column total` ·
+  the metric word · `vs 1×`), then one line per column head in axis order —
+  `label · bar · value · ratio` — and a footer line `This target ·
+  {grand total}` with no bar (it is not on the columns' scale). Label = the
+  column's `label` (mono, truncated, `title` carries the whole); a folded
+  column's line says how many columns it stands for (`foldedStands`). Bar
+  length = the column's load ÷ the heaviest column's load on the current
+  metric (the row bars' rule); bar fill = the column head's own ramp colour
+  (`sharePosition(value, expectedLoad(even, headCrossings(column, …)),
+  span)` through the LUT), the empty surface when it has none. Value =
+  `formatMetric` on the current metric; ratio = `shareRatio` as `1.4×`, or
+  the undeclared word. Order is the axis's order, never by size (ADR-0087's
+  rejected "heaviest first").
+- **Linkage.** Each line carries the column's node key as `data-node`, so
+  the card's one delegated pointer path already gives it the tip, the pin
+  and the drill, and the live overlay ring lands on the grid's column head.
+  A line shows `is-pinned` when its column is pinned and `is-hover` for the
+  rested / Outline hover only (no per-move class toggling — Phase 7's
+  performance rules stand).
+- **Removed.** The grid's bottom margin row (`Column total` head cell, the
+  vertical bars, `.quick-look-total`) and their CSS. `quickLookMaxima.column`
+  still sizes the list's bars; `.row` the row bars.
+- **Two states.** Folded: at most 48 lines. All: one line per column, no
+  elision (the owner's two-state rule); the list never scrolls.
+- **Tests.** One line per column in axis order; bar widths against the
+  heaviest column; ratio and undeclared wording; the folded line's member
+  count; the footer's grand total; `data-node` on every line; the old
+  bottom-margin assertions replaced; everything else green.
+- **Docs.** ADR-0087: one paragraph on the margins (row totals beside the
+  rows, column totals as a list beneath, both horizontal, the grand total
+  as text). Plan status here. Frontend only.
+- 9 (one agent) — **done** (2026-09-04; 1272 frontend tests):
+  `PictureColumnTotals` (memoised, exported for the tests) after the scroll
+  wrapper and before the strip: `.quick-look-columns` with a header note
+  (`Column total · {metric} · vs 1×`), one `button.quick-look-columns__line`
+  per column head carrying `data-node`, `is-range` and the `foldedStands`
+  wording when folded, a `.quick-look-bar.is-list` whose fill is the head's
+  own ramp colour, the value and the ratio from `shareLine`, and a footer
+  note with `subjectLabel` and the grand total. The grid's bottom margin row,
+  `PictureColumnMargins` and `.quick-look-total` are gone. The list bar's
+  radius is `var(--radius-control)` because the visual-contract test forbids
+  literal radii between 4 and 12 px. Hover / pin / drill reach a line through
+  the card's delegated pointer path; `is-hover` on a line follows the rested
+  key only.
+- Gate as Phase 2 (frontend); Browser Mock smoke on the Parquet demo folded
+  and all (12 lines, hover a line rings the head, the tip reads the
+  column) and on a wide layout (the list stays full-width while the grid
+  scrolls).
+
+## 8. Gates (every phase)
+
+```bash
+bun run build
+bun run test:frontend
+git diff --check
+```
+
+Rust-touching phases add:
+
+```bash
+cargo fmt --all -- --check
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+## 9. Out of scope (recorded, not forgotten)
+
+- Listing stripes/blocks in the ORC/Avro Outlines from the retained window so
+  the hover ring has rows to light (a navigation change, not a Quick Look one).
+- An ORC `dictionary` cell flag (owner decision: the evidence exists in the
+  column encoding and the `DICTIONARY_DATA` stream; no phase fixed the axis).
+- Nested ORC/Avro members of a table Session (Paimon `orc_append` /
+  `avro_append`, Iceberg ORC/Avro identities): the member-reference path
+  still resolves Parquet children only, so those member pages draw no
+  picture yet.
+- Per-partition subjects and drill for Iceberg, Delta and Hudi, and a Hudi
+  partition ring (`hudi-partition:` Outline ids exist, but the contract carries
+  no Hudi identity): Phase 5 draws target pictures only, with nested member
+  pages reusing Phase 2/4.
+
+- Per-partition pages for Iceberg, Delta and Hudi (would make their partition
+  heads drills). Separate slice.
+- "Heaviest first" ordering under the row cap; the cap draws file order.
+- A colour-blind-safe palette as a setting; the heat palette ships with its
+  caveat, size text and table twin.
+- Native folding beyond one level; a range's members are never re-folded.
+- Any source I/O for a picture; a picture is always a projection.
+
+## 10. Glossary additions (`CONTEXT.md`)
+
+**Quick Look Account**: one bounded zero-I/O projection of a Session's
+retained structure as two axes and their crossed cells, for one subject.
+_Avoid_: chart data, aggregate table, structure DTO.
+
+**Picture**: an account card whose body is a reading drawn as a matrix, not
+a listing; depth 1 in the Account Grid, one per page, first.
+_Avoid_: chart, visualization, dashboard.
+
+**Row cap**: the number of picture rows drawn before the reader asks; a Tab
+remembers which subjects were asked. _Avoid_: pagination, window, limit.

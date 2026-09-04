@@ -555,6 +555,168 @@ pub enum PaimonAccountItem {
     DeletionVector(Box<PaimonDeletionVectorAccountItem>),
 }
 
+// ---------------------------------------------------------------------------
+// Readings the Quick Look projection crosses (ADR-0087)
+// ---------------------------------------------------------------------------
+//
+// The account items stay opaque on purpose: their fields are the published
+// payload, and a sibling module that could build one could publish evidence the
+// capture never witnessed. What a picture needs is a *reading* of a retained
+// item, so each one is named here and nothing else is reachable.
+
+impl PaimonBucketMode {
+    /// The word this mode is published under, which is also the word the Quick
+    /// Look identity carries. Held beside the serde rename it must equal.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Dynamic => "dynamic",
+            Self::Unaware => "unaware",
+            Self::Postpone => "postpone",
+        }
+    }
+}
+
+impl PaimonPartitionAccountItem {
+    pub(crate) fn partition_reference(&self) -> &str {
+        &self.partition_reference
+    }
+
+    pub(crate) fn typed_values(&self) -> &PaimonTypedPartitionValues {
+        &self.typed_values
+    }
+
+    pub(crate) fn raw_binary_row_hex(&self) -> &str {
+        &self.raw_binary_row.preview_hex
+    }
+}
+
+impl PaimonBucketCoordinateAccountItem {
+    pub(crate) fn bucket_coordinate_reference(&self) -> &str {
+        &self.bucket_coordinate_reference
+    }
+
+    pub(crate) fn partition_reference(&self) -> &str {
+        &self.partition_reference
+    }
+
+    pub(crate) fn mode(&self) -> PaimonBucketMode {
+        self.mode
+    }
+
+    pub(crate) fn bucket_id(&self) -> i32 {
+        self.bucket_id
+    }
+
+    pub(crate) fn active_files(&self) -> usize {
+        self.active_files
+    }
+
+    pub(crate) fn physical_bytes(&self) -> &str {
+        &self.physical_bytes
+    }
+
+    pub(crate) fn physical_records(&self) -> &str {
+        &self.physical_records
+    }
+
+    pub(crate) fn delete_records(&self) -> &str {
+        &self.delete_records
+    }
+}
+
+impl PaimonDataFileIdentityAccountItem {
+    pub(crate) fn data_file_identity_reference(&self) -> &str {
+        &self.data_file_identity_reference
+    }
+
+    pub(crate) fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
+    pub(crate) fn level(&self) -> i32 {
+        self.level
+    }
+
+    pub(crate) fn file_size(&self) -> Option<&str> {
+        self.file_size.as_deref()
+    }
+
+    pub(crate) fn physical_records(&self) -> Option<&str> {
+        self.physical_records.as_deref()
+    }
+
+    pub(crate) fn delete_records(&self) -> Option<&str> {
+        self.delete_records.as_deref()
+    }
+
+    pub(crate) fn bucket_coordinate_reference(&self) -> Option<&str> {
+        self.bucket_coordinate_reference.as_deref()
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.membership == PaimonMembershipOutcome::Active
+    }
+}
+
+impl PaimonDeletionVectorAccountItem {
+    pub(crate) fn data_file_identity_reference(&self) -> Option<&str> {
+        self.data_file_identity_reference.as_deref()
+    }
+}
+
+impl PaimonManifestOccurrenceAccountItem {
+    pub(crate) fn manifest_occurrence_reference(&self) -> &str {
+        &self.manifest_occurrence_reference
+    }
+
+    pub(crate) fn declaring_manifest_list(&self) -> &str {
+        &self.declaring_manifest_list
+    }
+
+    pub(crate) fn role(&self) -> &'static str {
+        self.role
+    }
+
+    pub(crate) fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
+    pub(crate) fn entry_count(&self) -> usize {
+        self.entry_count
+    }
+
+    pub(crate) fn observed_file_size(&self) -> u64 {
+        self.observed_file_size
+    }
+}
+
+impl PaimonIndexEntryAccountItem {
+    pub(crate) fn index_entry_reference(&self) -> &str {
+        &self.index_entry_reference
+    }
+
+    pub(crate) fn index_manifest_file_name(&self) -> &str {
+        &self.index_manifest_file_name
+    }
+
+    pub(crate) fn index_manifest_observed_bytes(&self) -> u64 {
+        self.index_manifest_observed_bytes
+    }
+
+    pub(crate) fn index_type(&self) -> &str {
+        &self.index_type
+    }
+
+    pub(crate) fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
+    pub(crate) fn file_size(&self) -> &str {
+        &self.file_size
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaimonAccountPage {
@@ -1714,6 +1876,25 @@ impl CurrentRevisionArena {
 
     pub(crate) fn root_projection(&self) -> PaimonCurrentRevisionRoot {
         self.root.clone()
+    }
+
+    /// The retained root, borrowed rather than cloned.
+    ///
+    /// A projection that only reads the sections and the target revision has no
+    /// business allocating a copy of every capability cell to do it.
+    pub(crate) fn root(&self) -> &PaimonCurrentRevisionRoot {
+        &self.root
+    }
+
+    /// Every retained item of one collection, in the arena's own order.
+    ///
+    /// A collection the Open budget terminalized was cleared rather than
+    /// truncated, so the empty slice here is the same statement its page makes:
+    /// this Session retains none of it.
+    pub(crate) fn retained_items(&self, kind: PaimonAccountPageKind) -> &[PaimonAccountItem] {
+        self.pages
+            .get(&PageKey::root(kind))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn legacy_manifests_page(&self, offset: usize, limit: usize) -> PaimonManifestPage {

@@ -248,11 +248,17 @@ export function projectSessionState(
           : null,
       }
     : undefined;
+  // The Session's own Quick Look accounts (ADR-0087), handed over by reference
+  // rather than copied: `workspaceBindings` memoizes on identity, so rebuilding
+  // the map here would make every Pane's projection look changed on every call
+  // and defeat the memo for every surface downstream of it.
+  const quickLook = session.quickLook;
   let data: InspectorData;
   if (session.overview.targetKind === "parquetFile") {
     data = {
         targetKind: "parquetFile",
         overview: session.overview,
+        quickLook,
         rowGroups: session.metadata.rowGroups,
         rowGroupOffset: session.metadata.rowGroupOffset,
         rowGroupLimit: session.metadata.rowGroupLimit,
@@ -268,6 +274,7 @@ export function projectSessionState(
     data = {
       targetKind: "orcFile",
       overview: session.overview,
+      quickLook,
       schema: session.metadata.orcSchema,
       stripes: session.metadata.orcStripes,
       columns: session.metadata.orcColumns,
@@ -282,6 +289,7 @@ export function projectSessionState(
     data = {
       targetKind: "avroFile",
       overview: session.overview,
+      quickLook,
       header: session.metadata.avroHeader,
       schema: session.metadata.avroSchema,
       blocks: session.metadata.avroBlocks,
@@ -295,6 +303,7 @@ export function projectSessionState(
     data = {
       targetKind: "csvFile",
       overview: session.overview,
+      quickLook,
       preview,
       pageDetail: null,
       query,
@@ -310,6 +319,7 @@ export function projectSessionState(
     data = {
       targetKind: "icebergTable",
       overview: session.overview,
+      quickLook,
       revisionRoot: session.icebergRevision.root,
       revisionRootPending: session.icebergRevision.rootPending !== null,
       revisionRootError: session.icebergRevision.rootError,
@@ -379,6 +389,7 @@ export function projectSessionState(
     data = {
       targetKind: "deltaTable",
       overview: session.overview,
+      quickLook,
       revisionRoot: session.deltaRevision.root,
       revisionRootPending: session.deltaRevision.rootPending !== null,
       revisionRootError: session.deltaRevision.rootError,
@@ -414,6 +425,7 @@ export function projectSessionState(
     data = {
       targetKind: "hudiTable",
       overview: session.overview,
+      quickLook,
       revisionRoot: session.hudiRevision.root,
       revisionRootPending: session.hudiRevision.rootPending !== null,
       revisionRootError: session.hudiRevision.rootError,
@@ -442,6 +454,7 @@ export function projectSessionState(
     data = {
         targetKind: "paimonTable",
         overview: session.overview,
+        quickLook,
         sessionProjection: {
           currentRevision: session.paimonCurrentRevision.root,
           currentRevisionRootPending:
@@ -568,6 +581,8 @@ export function projectSessionState(
       busy: inspectionSessionBusy(state, tabId),
       error: session.error,
       errorCategory: session.errorCategory,
+      quickLookExpanded: tab.quickLookExpanded,
+      quickLookHover: tab.quickLookHover,
     },
   };
 }

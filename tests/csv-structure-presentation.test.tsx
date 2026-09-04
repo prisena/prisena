@@ -1,10 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { inspectorApi } from "../src/api";
+import { freshMockOverview } from "../src/api/browserFixtures";
+import { mockCsvOverview } from "../src/api/formatBrowserFixtures";
+import {
+  normalizeQuickLookAccount,
+  quickLookKey,
+} from "../src/api/quickLookDecode";
+import { browserCsvQuickLookAccount } from "../src/api/quickLookBrowserFixtures";
 import { CsvStructureView } from "../src/components/csv/CsvStructureViews";
+import { csvQuickLookSubject } from "../src/components/csv/quickLookCsv";
+import { useQuickLookPicture } from "../src/components/quicklook/QuickLookPicture";
 import { I18nProvider } from "../src/i18n";
-import type { CsvFileRoute, CsvInspectorData } from "../src/types";
+import type {
+  CsvFileRoute,
+  CsvInspectorActions,
+  CsvInspectorData,
+  QuickLookRequest,
+} from "../src/types";
 
 const data: CsvInspectorData = {
+  quickLook: {},
   targetKind: "csvFile",
   overview: {
     targetKind: "csvFile",
@@ -125,5 +141,120 @@ describe("CSV structure presentation", () => {
     expect(markup).not.toContain("Blocks");
     expect(markup).not.toContain("Pages");
     expect(markup).not.toContain("Introspect");
+  });
+});
+
+/**
+ * CSV's half of the Quick Look wiring (ADR-0087).
+ *
+ * CSV is the format whose picture is an absence with a reason, and the reason
+ * is the format's rather than the reader's: `csv-standard-v1` declares rows and
+ * columns and no physical layer beneath them, so there is nothing to cross. The
+ * card is still the page's first account, because "there is no picture here,
+ * and this is why" answers the same question every other format's matrix
+ * answers.
+ */
+
+const targetRequest: QuickLookRequest = { subject: { kind: "target" }, detail: "folded" };
+const csvAccount = browserCsvQuickLookAccount(targetRequest);
+
+const quickLookActions = new Proxy({}, {
+  get: () => () => undefined,
+}) as CsvInspectorActions;
+
+function renderWithPicture(route: CsvFileRoute): string {
+  function Page() {
+    const picture = useQuickLookPicture({
+      subject: csvQuickLookSubject(route),
+      quickLook: {
+        [quickLookKey(targetRequest)]: {
+          requestId: "quick-look-fixture",
+          request: targetRequest,
+          data: csvAccount,
+          loading: false,
+          error: null,
+        },
+      },
+      actions: quickLookActions,
+      expanded: [],
+      hoverKey: null,
+    });
+    return <CsvStructureView data={data} route={route} picture={picture} />;
+  }
+  return renderToStaticMarkup(<I18nProvider locale="en"><Page /></I18nProvider>);
+}
+
+describe("CSV under the Quick Look picture", () => {
+  test("draws the target's account on both of its pages", () => {
+    // Both pages are readings of the same whole, and there is no second node to
+    // address, so both ask for the same account.
+    for (const page of ["overview", "contract"] as const) {
+      expect(csvQuickLookSubject({ page })).toEqual({ kind: "target" });
+    }
+  });
+
+  test("answers `notApplicable` with the format's own reason", () => {
+    expect(csvAccount.coverage).toEqual({
+      kind: "notApplicable",
+      reason: "CSV declares no physical substructure",
+    });
+    expect(csvAccount.rows).toEqual([]);
+    expect(csvAccount.columns).toEqual([]);
+    expect(csvAccount.cells).toEqual([]);
+    expect(csvAccount.ribbon).toBeNull();
+    // It still decodes through the strict decoder the native payload uses.
+    expect(normalizeQuickLookAccount(JSON.parse(JSON.stringify(csvAccount))).coverage)
+      .toEqual(csvAccount.coverage);
+  });
+
+  test("rejects a subject a CSV file never declares", () => {
+    for (const detail of ["folded", "all"] as const) {
+      expect(() => browserCsvQuickLookAccount({
+        subject: { kind: "orcStripe", stripe: 0 },
+        detail,
+      })).toThrow();
+    }
+  });
+
+  test("echoes the detail it was asked for and acts on neither", () => {
+    // There is nothing to elide and nothing to un-elide, so both states of a
+    // CSV target are the same reason.
+    const whole = browserCsvQuickLookAccount({ ...targetRequest, detail: "all" });
+
+    expect(csvAccount.detail).toBe("folded");
+    expect(whole.detail).toBe("all");
+    expect(whole.coverage).toEqual(csvAccount.coverage);
+  });
+
+  test("answers the CSV Session through the same seam a native read would", async () => {
+    const overview = freshMockOverview(mockCsvOverview);
+    const answered = await inspectorApi.getQuickLookAccount(
+      overview.sessionId,
+      targetRequest,
+    );
+
+    expect(answered.coverage).toEqual({
+      kind: "notApplicable",
+      reason: "CSV declares no physical substructure",
+    });
+  });
+
+  test("opens the Overview with the card, and renders it with no body", () => {
+    const markup = renderWithPicture({ page: "overview" });
+    const cards = [...markup.matchAll(
+      /<article class="account-card ([^"]*)" aria-label="([^"]*)"/g,
+    )].map(([, classes, title]) => ({ title, footnote: classes.includes("is-body-none") }));
+    const titles = cards.map((card) => card.title);
+
+    // A reason with no picture is a footnote: it sorts after every account
+    // that has a body, rather than leading a page it has nothing to show.
+    const quickLook = titles.indexOf("Quick look");
+    expect(quickLook).toBeGreaterThan(titles.indexOf("CSV read contract"));
+    expect(cards.slice(0, quickLook).some((card) => card.footnote)).toBe(false);
+    expect(titles.filter((title) => title === "Quick look")).toHaveLength(1);
+    // A reason is the whole account, so the card renders no body at all.
+    const card = markup.slice(markup.indexOf('aria-label="Quick look"'));
+    expect(card.slice(0, card.indexOf("</article>"))).not.toContain("quick-look-grid");
+    expect(markup).toContain("CSV declares no physical substructure");
   });
 });

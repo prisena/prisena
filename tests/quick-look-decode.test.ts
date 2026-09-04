@@ -1,0 +1,387 @@
+import { describe, expect, test } from "bun:test";
+import { inspectorApi } from "../src/api";
+import {
+  QUICK_LOOK_LIMITS,
+  normalizeQuickLookAccount,
+  quickLookKey,
+} from "../src/api/quickLookDecode";
+import { mockOverview } from "../src/mockData";
+import type { QuickLookRequest } from "../src/types";
+
+/**
+ * The Quick Look contract (ADR-0087), at its two seams.
+ *
+ * A picture is drawn from a projection the reader cannot check, so the decoder
+ * is where the account's honesty is enforced: an axis word nobody defined, a
+ * load that is not a count, a cell addressing a row the account never carried,
+ * or an axis longer than one projection may publish all mean the payload and
+ * this contract have drifted, and a half-decoded picture would look complete.
+ */
+
+function head(key: string, label: string, extra: Record<string, unknown> = {}) {
+  return {
+    key,
+    label,
+    short: label,
+    load: { bytes: 16, records: 4, deleteRecords: null, leaves: 1 },
+    identity: null,
+    folded: null,
+    ...extra,
+  };
+}
+
+function account(overrides: Record<string, unknown> = {}) {
+  return {
+    subject: { kind: "target" },
+    detail: "folded",
+    rowKind: "rowGroup",
+    columnKind: "column",
+    rowsNative: true,
+    columnsNative: true,
+    leafKind: "page",
+    recordWord: "values",
+    rows: [head("row:0", "#0")],
+    columns: [head("column:0", "vendor_id")],
+    cells: [{
+      row: 0,
+      column: 0,
+      load: { bytes: 16, records: 4, deleteRecords: null, leaves: 1 },
+      identity: { kind: "parquetColumnChunk", rowGroup: 0, column: 0 },
+      flags: ["dictionary"],
+    }],
+    ribbon: null,
+    coverage: { kind: "complete", leaves: 1 },
+    provenance: "accountDerived",
+    notes: [],
+    ...overrides,
+  };
+}
+
+describe("the Quick Look account decoder", () => {
+  test("accepts a complete account and keeps its evidence verbatim", () => {
+    const decoded = normalizeQuickLookAccount(account());
+
+    expect(decoded.subject).toEqual({ kind: "target" });
+    expect(decoded.rowKind).toBe("rowGroup");
+    expect(decoded.columns[0]?.label).toBe("vendor_id");
+    expect(decoded.cells[0]?.flags).toEqual(["dictionary"]);
+    expect(decoded.cells[0]?.identity)
+      .toEqual({ kind: "parquetColumnChunk", rowGroup: 0, column: 0 });
+    expect(decoded.coverage).toEqual({ kind: "complete", leaves: 1 });
+    expect(decoded.provenance).toBe("accountDerived");
+  });
+
+  test("rejects a word no format defined", () => {
+    // The card prints axis, leaf and record words from a catalog keyed by these
+    // unions. An unknown one has no key, so it would print nothing at all.
+    expect(() => normalizeQuickLookAccount(account({ rowKind: "shard" }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({ leafKind: "segment" }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({ recordWord: "tuples" }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      subject: { kind: "deltaFile", file: 0 },
+    }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      cells: [{ ...account().cells[0], flags: ["compacted"] }],
+    }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      ribbon: [{
+        key: "r",
+        kind: "changelog",
+        label: "Changelog",
+        lead: null,
+        bytes: 0,
+        members: [],
+        chain: true,
+      }],
+    }))).toThrow();
+  });
+
+  test("rejects a load or an index that is not a count", () => {
+    expect(() => normalizeQuickLookAccount(account({
+      rows: [head("row:0", "#0", { load: { bytes: -1, records: 4, deleteRecords: null, leaves: 1 } })],
+    }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      rows: [head("row:0", "#0", { load: { bytes: "16", records: 4, deleteRecords: null, leaves: 1 } })],
+    }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      cells: [{ ...account().cells[0], row: -1 }],
+    }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      subject: { kind: "parquetRowGroup", rowGroup: -3 },
+    }))).toThrow();
+  });
+
+  test("rejects a cell that addresses an axis position the account never carried", () => {
+    // The whole picture is drawn by indexing the two axes, so an out-of-range
+    // cell is a hole in the matrix that renders as a missing reading rather
+    // than as the mismatch it is.
+    expect(() => normalizeQuickLookAccount(account({
+      cells: [{ ...account().cells[0], column: 1 }],
+    }))).toThrow();
+  });
+
+  test("holds each state of detail to its own bounds", () => {
+    const axis = (prefix: string, length: number) => Array.from(
+      { length },
+      (_, index) => head(`${prefix}:${index}`, `#${index}`),
+    );
+
+    // The folded form is 24 × 48 by construction, so one more of either is an
+    // elided picture nobody can draw.
+    const foldedRows = axis("row", QUICK_LOOK_LIMITS.foldedRows + 1);
+    expect(() => normalizeQuickLookAccount(account({ rows: foldedRows, cells: [] })))
+      .toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      columns: axis("column", QUICK_LOOK_LIMITS.foldedColumns + 1),
+      cells: [],
+    }))).toThrow();
+
+    // The same axis on an `all` account is exactly what the reader asked for.
+    expect(normalizeQuickLookAccount(account({
+      detail: "all",
+      rows: foldedRows,
+      cells: [],
+    })).rows).toHaveLength(QUICK_LOOK_LIMITS.foldedRows + 1);
+
+    // And the un-elided bounds hold it in turn.
+    expect(() => normalizeQuickLookAccount(account({
+      detail: "all",
+      rows: axis("row", QUICK_LOOK_LIMITS.allRows + 1),
+      cells: [],
+    }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({
+      detail: "all",
+      columns: axis("column", QUICK_LOOK_LIMITS.allColumns + 1),
+      cells: [],
+    }))).toThrow();
+  });
+
+  test("rejects a detail no state of the contract names", () => {
+    expect(() => normalizeQuickLookAccount(account({ detail: "ranged" }))).toThrow();
+    expect(() => normalizeQuickLookAccount(account({ detail: undefined }))).toThrow();
+  });
+
+  test("rejects a folded head on an account that elides nothing", () => {
+    // The owner's rule: once the reader has asked for all, nothing may be
+    // elided any more. A fold here would draw as a head with no way past it.
+    expect(() => normalizeQuickLookAccount(account({
+      detail: "all",
+      rows: [head("rows:0-3", "#0–#3", { folded: 4 })],
+      cells: [],
+    }))).toThrow();
+    // The same head on the folded account is the ordinary case.
+    expect(normalizeQuickLookAccount(account({
+      rows: [head("rows:0-3", "#0–#3", { folded: 4 })],
+      cells: [],
+    })).rows[0]?.folded).toBe(4);
+  });
+
+  test("rejects verbatim evidence longer than its declared bound", () => {
+    expect(() => normalizeQuickLookAccount(account({
+      rows: [head("row:0", "x".repeat(QUICK_LOOK_LIMITS.labelBytes + 1))],
+      cells: [],
+    }))).toThrow();
+  });
+
+  test("rejects a fold that claims one head's identity", () => {
+    // A range stands for several heads. Publishing the first member's identity
+    // would make the fold openable as if it were the thing it summarises.
+    expect(() => normalizeQuickLookAccount(account({
+      rows: [head("rows:0-3", "#0-#3", {
+        folded: 4,
+        identity: { kind: "parquetRowGroup", rowGroup: 0 },
+      })],
+      cells: [],
+    }))).toThrow();
+  });
+
+  test("rejects a ribbon on a layer beneath the target", () => {
+    expect(() => normalizeQuickLookAccount(account({
+      subject: { kind: "parquetRowGroup", rowGroup: 2 },
+      ribbon: [{
+        key: "footer",
+        kind: "footer",
+        label: "Footer",
+        lead: "2.6",
+        bytes: 12,
+        members: [],
+        chain: true,
+      }],
+    }))).toThrow();
+  });
+
+  test("rejects an account that claims an origin it cannot have", () => {
+    expect(() => normalizeQuickLookAccount(account({ provenance: "sourceArtifact" })))
+      .toThrow();
+  });
+});
+
+describe("the Quick Look account key", () => {
+  const target: QuickLookRequest = { subject: { kind: "target" }, detail: "folded" };
+
+  test("separates subjects, details and member files", () => {
+    expect(quickLookKey(target))
+      .toBe(quickLookKey({ subject: { kind: "target" }, detail: "folded" }));
+    expect(quickLookKey({ subject: { kind: "parquetRowGroup", rowGroup: 1 }, detail: "folded" }))
+      .not.toBe(quickLookKey({
+        subject: { kind: "parquetRowGroup", rowGroup: 2 },
+        detail: "folded",
+      }));
+    expect(quickLookKey({
+      subject: { kind: "parquetColumnChunk", rowGroup: 1, column: 2 },
+      detail: "folded",
+    })).not.toBe(quickLookKey({
+      subject: { kind: "parquetColumnChunk", rowGroup: 2, column: 1 },
+      detail: "folded",
+    }));
+    expect(quickLookKey(target)).not.toBe(quickLookKey(target, "file-a"));
+    expect(quickLookKey(target, "file-a")).not.toBe(quickLookKey(target, "file-b"));
+    // The two states of one subject are two accounts, held at once so the
+    // reader can be handed the elided picture back without a second projection.
+    expect(quickLookKey(target)).not.toBe(quickLookKey({ ...target, detail: "all" }));
+  });
+
+  test("cannot be collided by a reference that contains the separator", () => {
+    // A File Reference is an opaque string this module does not own the grammar
+    // of, so every variable-length part is length-prefixed rather than
+    // delimited.
+    expect(quickLookKey(target, "a|target|folded")).not.toBe(quickLookKey(target, "a"));
+  });
+});
+
+describe("the Browser Mock Quick Look account", () => {
+  const sessionId = mockOverview.sessionId;
+
+  test("folds a 320 Row Group fixture, and draws every one of them on demand", async () => {
+    const drawn = await inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "target" },
+      detail: "folded",
+    });
+
+    expect(drawn.detail).toBe("folded");
+    expect(drawn.rowKind).toBe("rowGroup");
+    expect(drawn.columnKind).toBe("column");
+    expect(drawn.rows).toHaveLength(QUICK_LOOK_LIMITS.foldedRows);
+    // A short axis folds nothing at all.
+    expect(drawn.columns).toHaveLength(mockOverview.leafColumnCount);
+    expect(drawn.columns.every((column) => column.folded === null)).toBe(true);
+    expect(drawn.cells).toHaveLength(
+      QUICK_LOOK_LIMITS.foldedRows * mockOverview.leafColumnCount,
+    );
+    // Every drawn row stands for several Row Groups, so none of them carries a
+    // single Row Group's address and none of them opens anything.
+    expect(drawn.rows.every((row) => row.folded !== null && row.identity === null)).toBe(true);
+    expect(drawn.rows.reduce((total, row) => total + (row.folded ?? 1), 0))
+      .toBe(mockOverview.rowGroupCount);
+    expect(drawn.notes)
+      .toContain(`${mockOverview.rowGroupCount} Row Groups folded into 24 ranges`);
+    // The lineage is not the picture: it belongs to the target in both states.
+    expect(drawn.ribbon?.map((item) => item.kind))
+      .toEqual(["footer", "columnIndex", "offsetIndex", "bloomFilters"]);
+    expect(drawn.coverage.kind).toBe("complete");
+
+    const all = await inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "target" },
+      detail: "all",
+    });
+
+    expect(all.detail).toBe("all");
+    expect(all.rows).toHaveLength(mockOverview.rowGroupCount);
+    // Nothing is elided, so every head is a node with its own address.
+    expect(all.rows.every((row) => row.folded === null && row.identity !== null)).toBe(true);
+    expect(all.ribbon?.map((item) => item.kind)).toEqual(drawn.ribbon?.map((item) => item.kind));
+
+    // The fold hides members of the picture and never a reading: both states
+    // weigh the same layer.
+    const weigh = (rows: typeof all.rows) =>
+      rows.reduce((total, row) => total + row.load.bytes, 0);
+    expect(weigh(drawn.rows)).toBe(weigh(all.rows));
+    expect(drawn.columns.map((column) => column.load.bytes))
+      .toEqual(all.columns.map((column) => column.load.bytes));
+  });
+
+  test("draws one Row Group as its Column Chunks crossed with page positions", async () => {
+    const account = await inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "parquetRowGroup", rowGroup: 0 },
+      detail: "folded",
+    });
+
+    expect(account.rowKind).toBe("column");
+    expect(account.columnKind).toBe("pagePosition");
+    expect(account.leafKind).toBe("page");
+    expect(account.rows).toHaveLength(mockOverview.leafColumnCount);
+    expect(account.columns[0]?.label).toBe("dict");
+    expect(account.cells.every((cell) => cell.identity?.kind === "parquetPage")).toBe(true);
+    // A layer beneath the target inherits no lineage.
+    expect(account.ribbon).toBeNull();
+  });
+
+  test("draws one Column Chunk as a single row of its own Pages", async () => {
+    const account = await inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "parquetColumnChunk", rowGroup: 0, column: 6 },
+      detail: "folded",
+    });
+
+    expect(account.rows).toHaveLength(1);
+    expect(account.rows[0]?.identity)
+      .toEqual({ kind: "parquetColumnChunk", rowGroup: 0, column: 6 });
+    expect(account.cells.length).toBeGreaterThan(0);
+  });
+
+  test("rejects a subject the Session's format cannot own", async () => {
+    await expect(inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "orcStripe", stripe: 0 },
+      detail: "folded",
+    })).rejects.toThrow();
+  });
+
+  test("sends a Paimon Session's target and its layers to the Paimon projection", async () => {
+    // The seam, not the shapes: a Session whose target is a table has to reach
+    // its own format's accounts, for the whole table and for a node beneath it
+    // alike. What those accounts contain is `quick-look-paimon.test.tsx`.
+    const picked = await inspectorApi.pickPaimonTable("open-request-quick-look-paimon");
+    const overview = picked.file;
+    if (!overview || overview.targetKind !== "paimonTable") {
+      throw new Error("the browser preview should open a Paimon table");
+    }
+
+    const account = await inspectorApi.getQuickLookAccount(
+      overview.sessionId,
+      { subject: { kind: "target" }, detail: "folded" },
+    );
+    expect(account.subject).toEqual({ kind: "target" });
+    expect(account.rowKind).toBe("partition");
+
+    const partition = account.rows[0]?.identity;
+    if (partition?.kind !== "paimonPartition") {
+      throw new Error("the first row should be a partition");
+    }
+    const layout = await inspectorApi.getQuickLookAccount(overview.sessionId, {
+      subject: { kind: "paimonPartition", partitionReference: partition.partitionReference },
+      detail: "folded",
+    });
+    expect(layout.subject).toEqual({
+      kind: "paimonPartition",
+      partitionReference: partition.partitionReference,
+    });
+    expect(layout.coverage.kind).toBe("complete");
+  });
+
+  test("decodes every Browser Mock account through the strict decoder", async () => {
+    // The mock and the native projection publish the same contract, so the
+    // fixtures are held to the decoder that will police the real payloads —
+    // and to the bounds of their own state of detail.
+    for (
+      const request of [
+        { subject: { kind: "target" }, detail: "folded" },
+        { subject: { kind: "target" }, detail: "all" },
+        { subject: { kind: "parquetRowGroup", rowGroup: 3 }, detail: "folded" },
+        { subject: { kind: "parquetRowGroup", rowGroup: 3 }, detail: "all" },
+        { subject: { kind: "parquetColumnChunk", rowGroup: 3, column: 0 }, detail: "folded" },
+      ] satisfies QuickLookRequest[]
+    ) {
+      const drawn = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, request);
+      expect(normalizeQuickLookAccount(JSON.parse(JSON.stringify(drawn)))).toEqual(drawn);
+    }
+  });
+});

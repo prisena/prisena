@@ -1,6 +1,19 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { deltaPageKindFromParentReference } from "../api/deltaDecode";
+import { quickLookKey } from "../api/quickLookDecode";
+// The one exception to this module's rule of importing no presentation: the
+// Route-to-subject mapping is each format adapter's, and a second copy of it
+// here would let the key this module requests drift from the key the page
+// looks up — which reads as a picture that never arrives (ADR-0087).
+import { avroQuickLookSubject } from "../components/avro/quickLookAvro";
+import { csvQuickLookSubject } from "../components/csv/quickLookCsv";
+import { deltaQuickLookSubject } from "../components/delta/quickLookDelta";
+import { hudiQuickLookSubject } from "../components/hudi/quickLookHudi";
+import { icebergQuickLookSubject } from "../components/iceberg/quickLookIceberg";
+import { orcQuickLookSubject } from "../components/orc/quickLookOrc";
+import { paimonQuickLookSubject } from "../components/paimon/quickLookPaimon";
+import { parquetQuickLookSubject } from "../components/parquet/quickLookParquet";
 import { errorMessage } from "../shared/errors";
 import { windowOffsetFor } from "../shared/paging";
 import type {
@@ -14,6 +27,7 @@ import type {
   PaimonAccountPageRequest,
   PaimonOutlineStructureRequest,
   ParquetPreviewScope,
+  QuickLookRequest,
 } from "../types";
 import {
   addressedFileReference,
@@ -138,6 +152,169 @@ function createInspectionSessionIOCallbacks({
   metadataRequests,
   sequences,
 }: InspectionSessionIOCallbackDependencies) {
+
+  /**
+   * One bounded, zero-I/O Quick Look Account for one subject (ADR-0087).
+   *
+   * Idempotent per key for the Session's whole life, not per Route: the
+   * account is a projection of what this Session already retained, so once it
+   * has landed there is nothing a second call could learn. A failed one is
+   * asked again, because a failure is the one state a reader can act on by
+   * coming back.
+   */
+  const loadQuickLook = (
+    sessionId: string,
+    request: QuickLookRequest,
+    fileReference?: string,
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (!session || session.closeRequest) return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    const key = quickLookKey(request, fileReference);
+    const held = session.quickLook[key];
+    if (held && (held.loading || held.data !== null)) return Promise.resolve();
+    // A lane per key rather than per Session: the un-elided account is a second
+    // account under its own key, and it must not displace the folded one the
+    // reader is looking at while it loads.
+    return metadataRequests.run(
+      `${sessionId}:quick-look:${key}`,
+      metadataRequestKey("quickLook", sessionId, targetRevision, key),
+      () => {
+        const pending = getSessionState(workspaceRef.current, sessionId)
+          ?.quickLook[key];
+        return pending?.loading === true;
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `quick-look-${sequences.metadata}`;
+        if (!dispatch({
+          type: "quick-look/started",
+          sessionId,
+          targetRevision,
+          key,
+          requestId,
+          request,
+        })) return;
+        try {
+          const account = await inspectorApi.getQuickLookAccount(
+            sessionId,
+            request,
+            fileReference,
+          );
+          dispatch({
+            type: "quick-look/loaded",
+            sessionId,
+            targetRevision,
+            key,
+            requestId,
+            account,
+          });
+        } catch (error) {
+          dispatch({
+            type: "quick-look/failed",
+            sessionId,
+            targetRevision,
+            key,
+            requestId,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  /**
+   * The picture the page this Route opens will draw, asked for by the Route
+   * rather than by the card.
+   *
+   * Always the `folded` account: it is the whole layer in the form that fits a
+   * page, and the un-elided one is the reader's own ask (ADR-0087, Phase 7). A
+   * Route that fetched both would spend a projection on a picture nobody asked
+   * to see.
+   *
+   * A card that fetched its own account would fetch it again on every mount,
+   * and the Account Grid mounts a page whenever a Tab becomes active. The
+   * subject comes from the format's own adapter so the key requested here is
+   * character-for-character the key the page looks up.
+   *
+   * Dispatched on the Route's file kind rather than on the Session's target
+   * kind, because a Paimon Route addresses two different things: the table's
+   * own layers, whose subjects only the Paimon adapter can name, and a member
+   * data file's Parquet levels, which the Paimon adapter delegates and whose
+   * File Reference it carries back so both halves of the key are minted once.
+   */
+  const ensureQuickLook = (sessionId: string, route: InspectionRoute) => {
+    if (route.root === "file" && route.file.kind === "paimonTable") {
+      const asked = paimonQuickLookSubject(route.file.page);
+      if (!asked) return Promise.resolve();
+      return loadQuickLook(
+        sessionId,
+        { subject: asked.subject, detail: "folded" },
+        asked.fileReference,
+      );
+    }
+    // The three table formats whose own pictures carry no identity, and whose
+    // member pages delegate to Parquet exactly as Paimon's do. Each adapter
+    // carries the member's File Reference back, so the key this module requests
+    // is the key the member page mints.
+    if (route.root === "file" && route.file.kind === "icebergTable") {
+      const asked = icebergQuickLookSubject(route.file.page);
+      if (!asked) return Promise.resolve();
+      return loadQuickLook(
+        sessionId,
+        { subject: asked.subject, detail: "folded" },
+        asked.fileReference,
+      );
+    }
+    if (route.root === "file" && route.file.kind === "deltaTable") {
+      const asked = deltaQuickLookSubject(route.file.page);
+      if (!asked) return Promise.resolve();
+      return loadQuickLook(
+        sessionId,
+        { subject: asked.subject, detail: "folded" },
+        asked.fileReference,
+      );
+    }
+    if (route.root === "file" && route.file.kind === "hudiTable") {
+      const asked = hudiQuickLookSubject(route.file.page);
+      if (!asked) return Promise.resolve();
+      return loadQuickLook(
+        sessionId,
+        { subject: asked.subject, detail: "folded" },
+        asked.fileReference,
+      );
+    }
+    // A standalone ORC, Avro or CSV Session, whose Route addresses the file
+    // itself. A member ORC or Avro file is addressed by the *table's* Route, so
+    // it never lands here — its picture is the owning format's phase to wire,
+    // and asking for it under this Session's own key would mint a key for the
+    // table that names a member's subject.
+    if (route.root === "file" && route.file.kind === "orcFile") {
+      const subject = orcQuickLookSubject(route.file.page);
+      if (!subject) return Promise.resolve();
+      return loadQuickLook(sessionId, { subject, detail: "folded" });
+    }
+    if (route.root === "file" && route.file.kind === "avroFile") {
+      const subject = avroQuickLookSubject(route.file.page);
+      if (!subject) return Promise.resolve();
+      return loadQuickLook(sessionId, { subject, detail: "folded" });
+    }
+    if (route.root === "file" && route.file.kind === "csvFile") {
+      return loadQuickLook(
+        sessionId,
+        { subject: csvQuickLookSubject(route.file.page), detail: "folded" },
+      );
+    }
+    const page = addressedParquetPage(route);
+    if (!page) return Promise.resolve();
+    const subject = parquetQuickLookSubject(page);
+    if (!subject) return Promise.resolve();
+    return loadQuickLook(
+      sessionId,
+      { subject, detail: "folded" },
+      addressedFileReference(route),
+    );
+  };
 
   const loadIcebergRevisionRoot = (sessionId: string) => {
     const session = getSessionState(workspaceRef.current, sessionId);
@@ -1739,6 +1916,10 @@ function createInspectionSessionIOCallbacks({
   ) => {
     if (route.root !== "file") return;
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+    // Before the level windows, because the picture is what the page states
+    // first and it costs no source I/O. Not awaited: a projection over the
+    // retained arena has nothing the windows below need.
+    void ensureQuickLook(sessionId, route);
     const standaloneFormatSubjectKey = "session";
     if (route.file.kind === "avroFile") {
       try {
@@ -2297,7 +2478,18 @@ function createInspectionSessionIOCallbacks({
       await ensureRouteData(sessionId, route);
       return;
     }
-    if (targetKind === "csvFile") return;
+    if (targetKind === "csvFile") {
+      // A CSV Session fills no structure windows, so it never reaches
+      // `ensureRouteData` — and the opening Route's account is the one that
+      // states why this format has no picture. Asked for here rather than left
+      // to the page's mount, so the two asks stay in the same order for every
+      // format: the Route first, the page only for what the Route never saw.
+      void ensureQuickLook(sessionId, route);
+      return;
+    }
+    // A Parquet Session fills its own windows below instead of going through
+    // `ensureRouteData`, so the opening Route's picture is asked for here.
+    void ensureQuickLook(sessionId, route);
     const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
     const rowGroup = filePage
       && (
@@ -2489,6 +2681,7 @@ function createInspectionSessionIOCallbacks({
     loadParquetPageDetail,
     loadPreview,
     ensureRouteData,
+    loadQuickLook,
     loadManifestPage,
     loadManifestEntryPage,
     loadPaimonCurrentRevisionRoot,

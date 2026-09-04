@@ -1063,6 +1063,17 @@ exclusion gates remain open.
 
 These items are candidates, not accepted commitments:
 
+- **Quick Look** (proposed, ADR-0087; phased in `docs/QUICK_LOOK_LANDING_PLAN.md`):
+  one bounded zero-I/O picture of where a target's stored weight sits, drawn as
+  a heat matrix of two axes the format itself declares, as an account card on
+  every layer page. **Implemented now:** the frontend contract in `src/types.ts`,
+  the `picture` body kind in the Account Grid, the heat tokens in both themes,
+  the catalog entries, the strict decoder `src/api/quickLookDecode.ts`, and a
+  Browser Mock derivation for Parquet and Paimon subjects — including count-based
+  folding and opening a folded range. **Pending:** the native
+  `get_quick_look_account` projection per format, the `QuickLookCard` component
+  and ribbon, route/Outline linkage, and every acceptance gate. No native, source,
+  query, decoder, or remote acceptance evidence exists for this slice;
 - query cancellation, timeout, and execution resource budgets; Open capture has
   separate versioned admission and cooperative cancellation already;
 - native bridge integration and corrupt/large-file tests beyond the tracked,

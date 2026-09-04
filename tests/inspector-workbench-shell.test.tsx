@@ -85,6 +85,9 @@ const actions: InspectorActions = {
   dismissPreview() {},
   updateQueryDraft() {},
   async runQuery() {},
+  async loadQuickLook() {},
+  expandQuickLook() {},
+  setQuickLookHover() {},
 };
 
 const workspaceActions: InspectorWorkspaceActions = {
@@ -595,11 +598,11 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("codicon-symbol-structure");
     expect(markup).toContain("codicon-table");
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
-    // The Overview's evidence is four account cards, each declaring its own
-    // coverage — the group column the shared ledger used to spend on labels is
-    // the card header now.
-    expect(markup.match(/class="account-card /g)).toHaveLength(4);
-    expect(markup.match(/account-chip--coverage/g)).toHaveLength(4);
+    // The Overview's evidence is four account cards plus the Quick Look picture
+    // it opens with, each declaring its own coverage — the group column the
+    // shared ledger used to spend on labels is the card header now.
+    expect(markup.match(/class="account-card /g)).toHaveLength(5);
+    expect(markup.match(/account-chip--coverage/g)).toHaveLength(5);
     expect(markup).not.toContain("structure-ledger__group");
   });
 
@@ -2490,6 +2493,8 @@ function session(
   };
   const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
   const ui: InspectorUiState = {
+    quickLookExpanded: [],
+    quickLookHover: null,
     activeSection: route.root === "query"
       ? "query"
       : route.root === "run"
@@ -2535,6 +2540,7 @@ function session(
     tab,
     route,
     data: {
+      quickLook: {},
       targetKind: "parquetFile",
       overview: mockOverview,
       rowGroups: [],
@@ -3444,6 +3450,9 @@ const paimonActions: PaimonInspectorActions = {
   dismissPreview() {},
   updateQueryDraft() {},
   async runQuery() {},
+  async loadQuickLook() {},
+  expandQuickLook() {},
+  setQuickLookHover() {},
   async loadManifestPage() {},
   async selectManifest() {},
   async loadManifestEntryPage() {},
@@ -3598,6 +3607,7 @@ function paimonSession(
     };
   }
   const data: PaimonInspectorData = {
+    quickLook: {},
     targetKind: "paimonTable",
     overview,
     sessionProjection: {
@@ -3800,6 +3810,8 @@ function paimonSession(
     data,
     latestRun: null,
     ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

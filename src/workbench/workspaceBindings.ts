@@ -243,6 +243,7 @@ function sameInspectorData(
     const {
       targetKind: leftTargetKind,
       overview: leftOverview,
+      quickLook: leftQuickLook,
       rowGroups: leftRowGroups,
       rowGroupOffset: leftRowGroupOffset,
       rowGroupLimit: leftRowGroupLimit,
@@ -258,6 +259,7 @@ function sameInspectorData(
     const {
       targetKind: rightTargetKind,
       overview: rightOverview,
+      quickLook: rightQuickLook,
       rowGroups: rightRowGroups,
       rowGroupOffset: rightRowGroupOffset,
       rowGroupLimit: rightRowGroupLimit,
@@ -274,6 +276,7 @@ function sameInspectorData(
     assertNoRemainingFields(rightRemaining);
     return leftTargetKind === rightTargetKind
       && leftOverview === rightOverview
+      && leftQuickLook === rightQuickLook
       && leftRowGroups === rightRowGroups
       && leftRowGroupOffset === rightRowGroupOffset
       && leftRowGroupLimit === rightRowGroupLimit
@@ -289,6 +292,7 @@ function sameInspectorData(
     const {
       targetKind: leftTargetKind,
       overview: leftOverview,
+      quickLook: leftQuickLook,
       sessionProjection: leftSessionProjection,
       manifests: leftManifests,
       manifestEntries: leftManifestEntries,
@@ -303,6 +307,7 @@ function sameInspectorData(
     const {
       targetKind: rightTargetKind,
       overview: rightOverview,
+      quickLook: rightQuickLook,
       sessionProjection: rightSessionProjection,
       manifests: rightManifests,
       manifestEntries: rightManifestEntries,
@@ -318,6 +323,7 @@ function sameInspectorData(
     assertNoRemainingFields(rightRemaining);
     return leftTargetKind === rightTargetKind
       && leftOverview === rightOverview
+      && leftQuickLook === rightQuickLook
       && leftSessionProjection.currentRevision === rightSessionProjection.currentRevision
       && leftSessionProjection.currentRevisionRootPending
         === rightSessionProjection.currentRevisionRootPending
@@ -364,6 +370,7 @@ function sameInspectorData(
     const {
       targetKind: leftTargetKind,
       overview: leftOverview,
+      quickLook: leftQuickLook,
       revisionRoot: leftRevisionRoot,
       revisionRootPending: leftRevisionRootPending,
       revisionRootError: leftRevisionRootError,
@@ -385,6 +392,7 @@ function sameInspectorData(
     const {
       targetKind: rightTargetKind,
       overview: rightOverview,
+      quickLook: rightQuickLook,
       revisionRoot: rightRevisionRoot,
       revisionRootPending: rightRevisionRootPending,
       revisionRootError: rightRevisionRootError,
@@ -407,6 +415,7 @@ function sameInspectorData(
     assertNoRemainingFields(rightRemaining);
     return leftTargetKind === rightTargetKind
       && leftOverview === rightOverview
+      && leftQuickLook === rightQuickLook
       && leftRevisionRoot === rightRevisionRoot
       && leftRevisionRootPending === rightRevisionRootPending
       && leftRevisionRootError === rightRevisionRootError
@@ -426,6 +435,7 @@ function sameInspectorData(
   }
   if (left.targetKind === "deltaTable" && right.targetKind === "deltaTable") {
     return left.overview === right.overview
+      && left.quickLook === right.quickLook
       && left.revisionRoot === right.revisionRoot
       && left.revisionRootPending === right.revisionRootPending
       && left.revisionRootError === right.revisionRootError
@@ -442,7 +452,7 @@ function sameInspectorData(
       && left.pageDetail === right.pageDetail
       && left.query === right.query;
   }
-  if(left.targetKind==="hudiTable"&&right.targetKind==="hudiTable")return left.overview===right.overview&&left.revisionRoot===right.revisionRoot&&left.revisionRootPending===right.revisionRootPending&&left.revisionRootError===right.revisionRootError&&left.currentPage===right.currentPage&&left.currentPageRequest===right.currentPageRequest&&left.currentPagePending?.requestId===right.currentPagePending?.requestId&&left.currentPageError===right.currentPageError&&left.outlinePages===right.outlinePages&&left.retainedRaw===right.retainedRaw&&left.retainedRawPending===right.retainedRawPending&&left.retainedRawError===right.retainedRawError&&left.nested===right.nested&&left.preview===right.preview&&left.pageDetail===right.pageDetail&&left.query===right.query;
+  if(left.targetKind==="hudiTable"&&right.targetKind==="hudiTable")return left.overview===right.overview&&left.quickLook===right.quickLook&&left.revisionRoot===right.revisionRoot&&left.revisionRootPending===right.revisionRootPending&&left.revisionRootError===right.revisionRootError&&left.currentPage===right.currentPage&&left.currentPageRequest===right.currentPageRequest&&left.currentPagePending?.requestId===right.currentPagePending?.requestId&&left.currentPageError===right.currentPageError&&left.outlinePages===right.outlinePages&&left.retainedRaw===right.retainedRaw&&left.retainedRawPending===right.retainedRawPending&&left.retainedRawError===right.retainedRawError&&left.nested===right.nested&&left.preview===right.preview&&left.pageDetail===right.pageDetail&&left.query===right.query;
   // Different target kinds are never the same Inspector Data.
   return false;
 }
@@ -459,6 +469,8 @@ function sameInspectorUiState(
     busy: leftBusy,
     error: leftError,
     errorCategory: leftErrorCategory,
+    quickLookExpanded: leftQuickLookExpanded,
+    quickLookHover: leftQuickLookHover,
     ...leftRemaining
   } = left;
   const {
@@ -469,6 +481,8 @@ function sameInspectorUiState(
     busy: rightBusy,
     error: rightError,
     errorCategory: rightErrorCategory,
+    quickLookExpanded: rightQuickLookExpanded,
+    quickLookHover: rightQuickLookHover,
     ...rightRemaining
   } = right;
   assertNoRemainingFields(leftRemaining);
@@ -479,7 +493,9 @@ function sameInspectorUiState(
     && leftQueryDraft === rightQueryDraft
     && leftBusy === rightBusy
     && leftError === rightError
-    && leftErrorCategory === rightErrorCategory;
+    && leftErrorCategory === rightErrorCategory
+    && leftQuickLookExpanded === rightQuickLookExpanded
+    && leftQuickLookHover === rightQuickLookHover;
 }
 
 function assertNoRemainingFields(value: Record<PropertyKey, never>): void {

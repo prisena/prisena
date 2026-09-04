@@ -42,6 +42,8 @@ import type {
   ParquetPreviewScope,
   ParquetPagePage,
   QueryResult,
+  QuickLookAccount,
+  QuickLookRequest,
   RowGroup,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
@@ -339,6 +341,41 @@ export type InspectorWorkspaceAction =
       requestId: string;
       error: string;
     }
+  /**
+   * One Quick Look Account, keyed by `quickLookKey(request, fileReference)`
+   * (ADR-0087). The key travels on the action rather than being rebuilt in the
+   * reducer so the map is written under exactly the key the page looks it up
+   * by; a reducer that minted its own would be a second grammar for the same
+   * address.
+   */
+  | {
+      type: "quick-look/started";
+      sessionId: string;
+      targetRevision: string;
+      key: string;
+      requestId: string;
+      request: QuickLookRequest;
+    }
+  | {
+      type: "quick-look/loaded";
+      sessionId: string;
+      targetRevision: string;
+      key: string;
+      requestId: string;
+      account: QuickLookAccount;
+    }
+  | {
+      type: "quick-look/failed";
+      sessionId: string;
+      targetRevision: string;
+      key: string;
+      requestId: string;
+      error: string;
+    }
+  /** Tab state: the reader asked one subject's picture for the rows it capped. */
+  | { type: "quick-look/expand"; tabId: string; key: string }
+  /** Tab state: the one node the picture, the Outline and the page all ring. */
+  | { type: "quick-look/hover"; tabId: string; key: string | null }
   | {
       type: "paimon-current/root-started";
       sessionId: string;

@@ -417,7 +417,11 @@ export function browserPaimonAccountPageWire(
       fileReference: mockPaimonOrcFileReference,
       partitionReference: partition0,
       bucketCoordinateReference: bucket0,
-      level: 0,
+      // Level 1 rather than 0, so the one bucket the browser fixture writes has
+      // two levels with one file each: an LSM tree whose every file sits at
+      // level 0 is a shape Paimon does not produce, and it left the Layout
+      // picture with a single column and no cell that is one file.
+      level: 1,
       fileSize: "345",
       physicalRecords: "2",
       deleteRecords: "0",

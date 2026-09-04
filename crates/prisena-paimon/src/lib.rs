@@ -25,6 +25,7 @@
 //! what refuses it.
 
 mod current_revision;
+mod quick_look;
 mod remote;
 
 pub use current_revision::{
@@ -62,6 +63,7 @@ use prisena_capture::{
     CaptureLimits, CaptureRuntime, OptionalCaptureSection, OptionalSectionScope,
     PaimonCaptureLimits, ResourceDelta, RetainedAudit,
 };
+use prisena_model::quick_look::{QuickLookAccount, QuickLookRequest};
 use prisena_model::{
     CommandResult, FileStamp, OpenBudgetPolicy, PaimonOpenBudget, PaimonResourceVector, file_stamp,
     fnv1a, make_scoped_id, truncate_chars,
@@ -712,6 +714,19 @@ impl PaimonSession {
         request: PaimonAccountPageRequest,
     ) -> CommandResult<PaimonAccountPage> {
         self.current_revision.page(request)
+    }
+
+    /// One bounded Quick Look Account for one node of this table (ADR-0087).
+    ///
+    /// Zero source I/O, like every other reading of the arena: the picture
+    /// crosses partitions, bucket coordinates and data-file identities the
+    /// walk already retained, so it stays answerable after the table has been
+    /// committed to.
+    pub fn quick_look_account(
+        &self,
+        request: &QuickLookRequest,
+    ) -> CommandResult<QuickLookAccount> {
+        quick_look::quick_look_account(&self.current_revision, request)
     }
 
     /// Independently remeasured Paimon-namespaced resources owned by the
