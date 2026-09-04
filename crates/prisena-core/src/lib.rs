@@ -26,6 +26,7 @@ pub mod application_settings;
 mod avro_query;
 pub mod connection_registry;
 mod csv_query;
+pub mod generator;
 mod hudi_local;
 pub mod open_budget_config;
 mod orc_query;

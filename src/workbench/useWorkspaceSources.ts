@@ -581,6 +581,22 @@ export function useWorkspaceSources({
     }
   }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
 
+  /** Generated targets enter the same tracked Open and File Tab lifecycle as picked files. */
+  const openGeneratedTarget = useCallback(async (jobId: string, outputId: string) => {
+    const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
+    try {
+      const overview = await inspectorApi.openGeneratedTarget(jobId, outputId, openRequestId);
+      const route = overviewRoute(overview);
+      dispatch({
+        type: "session/opened", placement: { kind: "pane", paneId: targetPaneId },
+        session: { overview, openedAt: new Date().toISOString(), route },
+      });
+      void initializeSession(overview.sessionId, route);
+    } catch (error) { await finishTrackedOpenFailure(openRequestId, error); }
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+
   /** Open a table data file through its walk-minted format-specific Target. */
   const openDataFileAsTarget = useCallback(async (
     sessionId: string,
@@ -728,6 +744,7 @@ export function useWorkspaceSources({
     openIcebergTable,
     openDeltaTable,
     openHudiTable,
+    openGeneratedTarget,
     openDataFileAsTarget,
     openLatestRevision,
     closeTab,

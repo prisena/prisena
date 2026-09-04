@@ -46,6 +46,7 @@ and palette crossed over.
 | Sources | User-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and recognizes the same guarded file targets plus snapshot-backed Paimon directories; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
 | Open lifecycle | One non-queued foreground Open Attempt captures, finally validates, admits, and atomically publishes a complete Structure Snapshot plus Retained Account; progress/cancellation are bounded, and Open Budget Policy V2 supplies versioned future-settings defaults. Remote operations additionally freeze Remote Read Budget Policy V2 |
+| Test-data generator | Far-left sidebar for TPC-H table multi-selection and one output format per generation, four scales and new local output directories; selecting a format immediately shows its Row Group/Page, compression, statistics, index and file controls. Native writers and bundled ORC/Hudi Java writers create the outputs. See [generator behavior and verification](docs/DATA_GENERATOR.md) for the working-tree gate status |
 | Parquet inspection | Open retains Footer, nested Schema, every Row Group and Column Chunk, and the complete admitted physical Page inventory; those paged structure routes perform no later source I/O. Bounded logical Preview, explicit-click-only Page Detail, and the direct `Page > Stored payload` depth remain live reads |
 | Paimon inspection | A local table directory selects one latest `main` Snapshot then its exact Schema and publishes one immutable Current Revision Account. It preserves Manifest occurrence/shared-artifact/entry/data-identity layers, exact active/inactive/conflict membership, typed partition/bucket/layout, changelog, Index, DV, statistics, and provider cross-check evidence, and captures every admitted active Parquet, ORC, or Avro child. The Current Revision-to-format-native route chain then performs no source reread. The implementation is not yet native/release accepted |
 | DataFusion | Read-only SQL against the fixed table name `data`, backed by standalone Parquet, ORC, Avro OCF, or `csv-standard-v1`, or by an already-pinned Paimon table snapshot |
@@ -58,6 +59,22 @@ and palette crossed over.
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
+
+The **Data generator** Activity creates TPC-H-derived inspection data in
+Parquet, ORC, Avro OCF, CSV, Paimon, Iceberg, Delta Lake and Hudi. Select the
+current local Workspace or choose another output folder; each generation gets
+a new child directory and never overwrites existing data. The application
+includes its generation environment for first-use offline operation. Native
+development/build prepares verified resources first; developers need Python
+3.12+ and network access for missing build inputs. Application users need no
+installed Java, Spark, Docker or Python. See [Offline test-data generator](docs/DATA_GENERATOR.md).
+
+Select one output format to show its configuration directly below the format
+selector. Tables remain multi-select, and switching formats preserves each
+format's draft settings. Controls retain their native meanings: Parquet Row
+Groups and Page indexes, ORC Stripes and Row Indexes/Bloom Filters, Hudi write
+indexes, Avro blocks, Paimon buckets/Manifest statistics, and independent
+Iceberg/Delta Parquet file settings.
 
 The implemented remote file slice deliberately covers only the S3
 operations Prisena uses and tests. It is not a full-S3 claim. Secrets remain

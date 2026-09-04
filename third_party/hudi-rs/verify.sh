@@ -15,6 +15,14 @@ if [[ "$actual_patch_sha" != "$expected_patch_sha" ]]; then
   exit 1
 fi
 
+uri_patch_path="$snapshot_root/patches/0001-decode-parquet-url-path-once.patch"
+expected_uri_patch_sha="46d6df5962b2ae0238fe54bb2680c080b0102dcd6b6438f2fc24c84f725399c5"
+actual_uri_patch_sha="$(shasum -a 256 "$uri_patch_path" | awk '{print $1}')"
+if [[ "$actual_uri_patch_sha" != "$expected_uri_patch_sha" ]]; then
+  echo "Hudi URI path patch identity mismatch: $actual_uri_patch_sha" >&2
+  exit 1
+fi
+
 cargo fmt -p hudi-core -p hudi-datafusion -- --check
 cargo check --locked --offline -p hudi-core --no-default-features
 cargo check --locked --offline -p hudi-datafusion --no-default-features

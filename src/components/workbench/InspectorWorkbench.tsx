@@ -70,6 +70,8 @@ import { WorkspaceDivider } from "./WorkspaceDivider";
 import { ActivityBar } from "./ActivityBar";
 import type { WorkbenchActivity } from "./ActivityBar";
 import { ConnectionsSidebar } from "../connections/ConnectionsSidebar";
+import { GeneratorSidebar } from "../generator/GeneratorSidebar";
+import { useGenerator } from "../../generator/useGenerator";
 import { StatusBar } from "./StatusBar";
 import { CommandCenter } from "./CommandCenter";
 import { SharedTabOutline } from "./SharedTabOutline";
@@ -180,6 +182,11 @@ function InspectorWorkbenchLayout({
     runningSessionId,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
+  const generator = useGenerator({
+    root: workspaceRoot,
+    openTarget: workspaceActions.openGeneratedTarget,
+    refreshRoot: workspaceActions.loadWorkspaceEntries,
+  });
   const [draggingWorkspaceEntry, setDraggingWorkspaceEntry] = useState<
     WorkspaceEntryDragPayload | null
   >(null);
@@ -431,16 +438,30 @@ function InspectorWorkbenchLayout({
             />
           )}
           primaryActivity={{
-            active: activeActivity === "connections",
-            label: t("connections.ariaLabel"),
+            id: activeActivity === "generator" ? "generator" : "connections",
+            active: activeActivity !== "explorer",
+            label: t(activeActivity === "generator" ? "generator.title" : "connections.ariaLabel"),
             content: (
-              <ConnectionsSidebar
-                canBindRootHere={workspaceRoot === null
-                  && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
-                  && !opening}
-                opening={opening}
-                onOpenMountedRoot={workspaceActions.openMountedRoot}
-              />
+              <>
+                <div className="workbench-primary-activity__content" hidden={activeActivity !== "connections"}>
+                  <ConnectionsSidebar
+                    canBindRootHere={workspaceRoot === null
+                      && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
+                      && !opening}
+                    opening={opening}
+                    onOpenMountedRoot={workspaceActions.openMountedRoot}
+                  />
+                </div>
+                <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>
+                  <GeneratorSidebar
+                    controller={generator}
+                    root={workspaceRoot}
+                    visible={activeActivity === "generator" && !dockProjection.panelMaximized}
+                    opening={opening || runningSessionId !== null}
+                    browserPreview={browserPreview}
+                  />
+                </div>
+              </>
             ),
           }}
           renderView={(view) => {

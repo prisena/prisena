@@ -7,6 +7,7 @@
  * that this file reads as the list of things the app can ask for.
  */
 import { evidenceWindowRows } from "../evidenceWindow";
+import { createGeneratorApi } from "./generatorApi";
 import {
   normalizeIcebergPage,
   normalizeIcebergRetainedValueWindow,
@@ -271,6 +272,7 @@ function requireBrowserFormatSubject(
 }
 
 export const inspectorApi = {
+  ...createGeneratorApi(isTauri),
   async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
     if (!isTauri()) {
       browserWorkspaceRoots.add(mockWorkspaceRoot.rootId);

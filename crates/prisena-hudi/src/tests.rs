@@ -162,6 +162,57 @@ async fn cow_open_arena_pages_refs_audit_and_query_are_exact() {
 }
 
 #[tokio::test]
+async fn cow_query_decodes_url_paths_once_without_weakening_containment() {
+    let original = seeded(Fixture::Cow).await;
+    let source_objects = original.list(None).try_collect::<Vec<_>>().await.unwrap();
+    // A literal percent-encoded slash is part of the directory name. It must
+    // remain distinct from an actual separator after exactly one URL decode.
+    let root = "inspection data 数据/literal%2Fname";
+    let relocated = Arc::new(InMemory::new());
+    for object in source_objects {
+        let relative = object.location.as_ref().strip_prefix("table/").unwrap();
+        let target = Path::parse(format!("{root}/{relative}")).unwrap();
+        let bytes = original
+            .get(&object.location)
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        relocated.put(&target, bytes.into()).await.unwrap();
+    }
+    let mut base_uri = Url::parse("memory:///").unwrap();
+    base_uri
+        .path_segments_mut()
+        .unwrap()
+        .pop_if_empty()
+        .extend(root.split('/'));
+    let source: Arc<dyn ObjectStore> = relocated;
+    let workbench =
+        HudiWorkbench::new(base_uri.as_str(), source, HudiOpenPolicy::default()).unwrap();
+    let selected = workbench.select_current().await.unwrap();
+    let arena = workbench.open_selected(selected.as_str()).await.unwrap();
+    let batches = query(
+        &arena,
+        r#"SELECT id, name, "isActive" FROM data WHERE id IN (1, 4) ORDER BY id"#,
+    )
+    .await;
+    assert_eq!(
+        rows_i32_string_bool(&batches),
+        [
+            (1, "Alice".to_string(), false),
+            (4, "Diana".to_string(), true)
+        ]
+    );
+    assert!(
+        arena
+            .allowed_provider_paths
+            .iter()
+            .all(|path| path.starts_with(root))
+    );
+}
+
+#[tokio::test]
 async fn real_avro_update_and_delete_queries_match_fixture_truth() {
     let (_store, update) = opened(Fixture::AvroUpdate).await;
     assert!(

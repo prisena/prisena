@@ -1,5 +1,23 @@
 # Product Map
 
+## Offline test-data Generator Activity
+
+ADR-0091 adds the working-tree Generator Activity in Primary Sidebar: TPC-H,
+SF 0.001/0.01/0.1/1 (default 0.01), eight output formats, current/selected local
+directory, and new-child output publication. ADR-0089's 2026-09-04 refinement
+keeps table multi-selection and selects one output format per generation.
+Its configuration appears immediately below the format selector, and switching
+formats preserves each format's draft settings. The format-specific controls
+cover Row Groups/Pages, blocks/stripes, codecs, supported index/statistics
+settings and file sizing. A complete batch of selected tables can be opened
+one target at a time using the existing File Tab and Session model. Runtime
+components are bundled for first use offline. Remote output, updates to opened
+tables, benchmark execution and durable job history remain deferred.
+
+[Offline test-data generator](DATA_GENERATOR.md) owns its current verification
+status and limits; the historical inspection acceptance records below remain
+scoped to their dated work. ADR-0088 records the required Hudi provider URI fix.
+
 - **Status:** Current and accepted for the implemented File/Run Tab Session
   Workspace in prototype `0.1.0`; ADR-0045's frontend/Rust, production-build,
   and focused 1280×720 Browser Mock gates pass, while the full required-size matrix

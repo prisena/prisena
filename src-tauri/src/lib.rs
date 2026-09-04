@@ -8,6 +8,7 @@
 
 #[cfg(target_os = "macos")]
 mod connection_runtime;
+mod generator_commands;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
@@ -1668,8 +1669,28 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(NativeWindowDirectory::default())
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let directory = window.state::<NativeWindowDirectory>().inner().clone();
+                if directory.generator().begin_close_window(window.label()) {
+                    api.prevent_close();
+                    if directory.claim_generator_close(window.label()) {
+                        let owner = window.label().to_owned();
+                        let closing_window = window.clone();
+                        let generator = directory.generator().clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                generator.drain_window(&owner)
+                            })
+                            .await;
+                            let _ = closing_window.close();
+                        });
+                    }
+                    return;
+                }
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 let directory = window.state::<NativeWindowDirectory>().inner().clone();
+                directory.generator().close_window(window.label());
                 #[cfg(target_os = "macos")]
                 let registry = window
                     .state::<connection_runtime::ApplicationRegistryState>()
@@ -1714,6 +1735,12 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            generator_commands::get_generation_state,
+            generator_commands::pick_generation_directory,
+            generator_commands::start_generation,
+            generator_commands::cancel_generation,
+            generator_commands::open_generated_target,
+            generator_commands::reveal_generation_directory,
             pick_local_workspace_root,
             open_mounted_root,
             get_window_workspace_root,
@@ -1793,8 +1820,26 @@ pub fn run() {
             connection_runtime::check_mounted_root,
             connection_runtime::revoke_previous_connection_revisions
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the Prisena prototype");
+        .build(tauri::generate_context!())
+        .expect("error while building the Prisena prototype")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                let generator = app.state::<NativeWindowDirectory>().generator().clone();
+                let start_draining = generator.begin_shutdown();
+                if generator.has_active_generation() {
+                    api.prevent_exit();
+                    if start_draining {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ =
+                                tauri::async_runtime::spawn_blocking(move || generator.shutdown())
+                                    .await;
+                            app.exit(code.unwrap_or(0));
+                        });
+                    }
+                }
+            }
+        });
 }
 
 #[cfg(test)]

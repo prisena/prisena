@@ -144,6 +144,22 @@ _Avoid_: Connection Check, ListBuckets, account-wide validation
 The application-registry management projection selected from one Prisena Window's Activity Bar. It replaces that Window's Primary Sidebar view with inline Connection, Check, Bucket Discovery, and Mount routes; it is neither an Editor Tab nor a Workspace Root and does not change the active Target Tab.
 _Avoid_: Connections Editor, modal settings page, Workspace Explorer node
 
+**Data Generator Activity**:
+The test-data creation surface selected from a Prisena Window's Activity Bar and presented in its Primary Sidebar, alongside Explorer and Connections. It configures one or more selected dataset tables in one output format per generation, showing that format's controls immediately and retaining drafts when switching formats, without becoming an Inspection Session or an Execution Run.
+_Avoid_: Query Run, Connections Activity, Generator Editor Tab, Tool View
+
+**Generation Profile**:
+A named output-format configuration used to materialize generated logical tables as inspectable files or complete table targets. Its admitted format-specific controls define output shape and value/type mapping and freeze with the Generation Attempt, separately from dataset, scale, selected tables, and destination.
+_Avoid_: Capture Profile, Inspection Session, dataset scale, universal table format
+
+**Generation Attempt**:
+One Window-owned attempt to create the selected tables and Generation Profiles in a new local output directory. The Data Generator Activity submits one Profile per attempt; the native batch API can retain several. It publishes the complete set together or ends with cancellation/failure after its writers drain; it owns no Inspection Session or Execution Run.
+_Avoid_: Open Attempt, Query Run, saved job history, dataset Revision
+
+**Generated Output Reference**:
+An opaque reference to one file or complete table target published by a particular Generation Attempt in its owning Window. It permits explicit fresh inspection of that result and carries no Session, Revision, or mutable source authority of its own.
+_Avoid_: file path, File Reference, Workspace Entry, Inspection Session
+
 **Workspace Explorer**:
 The Window-level projection of its zero or one bound Workspace Root and discoverable targets. It dispatches open or focus actions but is neither the list of open Tabs, the Connection registry, nor a lifecycle or evidence owner.
 _Avoid_: Open Tabs, Session registry, dataset browser

@@ -3,6 +3,7 @@
 - **Status:** Accepted and implemented for local and contained-S3 prototype sources on 2026-08-24
 - **Relates to:** ADR-0050 through ADR-0052 and ADR-0066
 - **Remote status:** guarded range/sequential adapter implemented; release acceptance remains pending
+- **Source update:** ADR-0090 retains this exact base in an audited source snapshot with fragmented-sync corrections
 
 ## Decision
 
@@ -17,6 +18,11 @@ limits before reservation, caps decompression, rejects short Snappy checksums,
 and validates every Block sync marker. The fork consumes published Arrow 58.4
 types so RecordBatches cross directly into DataFusion 54.1.0. Async and
 `object_store` features remain disabled.
+
+[ADR-0090](0090-fix-fragmented-avro-sync-markers.md) subsequently moves this exact
+checked source into `third_party/arrow-avro`, corrects Header/Block sync-marker
+assembly across input fragments, and makes core stop a reader after its first
+error. It preserves the original allocation and validation policy.
 
 The shell exposes seven Avro commands. Block Open evidence retains framing but
 not one payload sample per Block; explicit Block Introspect performs that
