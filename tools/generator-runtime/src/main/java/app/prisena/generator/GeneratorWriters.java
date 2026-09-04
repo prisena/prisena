@@ -23,11 +23,6 @@ import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
-import org.apache.hadoop.hive.common.type.HiveDecimal;
-import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector;
-import org.apache.hadoop.hive.ql.exec.vector.DecimalColumnVector;
-import org.apache.hadoop.hive.ql.exec.vector.LongColumnVector;
-import org.apache.hadoop.hive.ql.exec.vector.VectorizedRowBatch;
 import org.apache.hudi.client.HoodieJavaWriteClient;
 import org.apache.hudi.client.WriteStatus;
 import org.apache.hudi.client.common.HoodieJavaEngineContext;
@@ -44,12 +39,8 @@ import org.apache.hudi.config.HoodieIndexConfig;
 import org.apache.hudi.config.HoodieWriteConfig;
 import org.apache.hudi.hadoop.fs.HadoopFSUtils;
 import org.apache.hudi.index.HoodieIndex;
-import org.apache.orc.CompressionKind;
-import org.apache.orc.OrcFile;
-import org.apache.orc.TypeDescription;
-import org.apache.orc.Writer;
 
-/** Process-isolated, bounded writers. The invoking native owner supplies every path and row. */
+/** Process-isolated, bounded Hudi writer. The invoking native owner supplies every path and row. */
 public final class GeneratorWriters {
   private static final ObjectMapper JSON = new ObjectMapper()
       .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
@@ -104,12 +95,12 @@ public final class GeneratorWriters {
     System.setProperty("org.slf4j.simpleLogger.logFile", "System.err");
     try {
       if (args.length == 1 && args[0].equals("--version")) {
-        protocol.println("prisena-generator-writers/2 orc/2.2.0 hudi/0.15.0 protocol/2");
+        protocol.println("prisena-generator-writers/2 hudi/0.15.0 protocol/2");
         return;
       }
-      if (args.length != 4 || !args[3].equals("--protocol=2") || !List.of("orc", "hudi").contains(args[0])
+      if (args.length != 4 || !args[3].equals("--protocol=2") || !args[0].equals("hudi")
           || !args[2].matches("region|nation|supplier|customer|part|partsupp|orders|lineitem")) {
-        throw new IllegalArgumentException("expected <orc|hudi> <new-output-path> <tpch-table> --protocol=2");
+        throw new IllegalArgumentException("expected hudi <new-output-path> <tpch-table> --protocol=2");
       }
       java.nio.file.Path output = java.nio.file.Path.of(args[1]).toAbsolutePath().normalize();
       if (Files.exists(output, LinkOption.NOFOLLOW_LINKS)) {
@@ -120,8 +111,7 @@ public final class GeneratorWriters {
       }
       try (BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
         Header header = readHeader(input, args[0]);
-        if (args[0].equals("orc")) writeOrc(input, header, output);
-        else writeHudi(input, header, output, args[2]);
+        writeHudi(input, header, output, args[2]);
       }
     } catch (Throwable error) {
       System.err.println("Generator writer failed: " + error.getClass().getSimpleName() + ": " + error.getMessage());
@@ -211,58 +201,6 @@ public final class GeneratorWriters {
     protocol.println("{\"rowsWritten\":" + rows + "}");
     protocol.flush();
     if (protocol.checkError()) throw new IllegalStateException("progress pipe closed");
-  }
-
-  private static void writeOrc(BufferedReader input, Header header, java.nio.file.Path output) throws Exception {
-    GenerationOptions.Orc options = (GenerationOptions.Orc) header.options;
-    TypeDescription schema = TypeDescription.createStruct();
-    for (Column column : header.columns) {
-      TypeDescription type = switch (column.kind) {
-        case "int" -> TypeDescription.createInt();
-        case "long" -> TypeDescription.createLong();
-        case "string" -> TypeDescription.createString();
-        case "date" -> TypeDescription.createDate();
-        case "decimal" -> TypeDescription.createDecimal().withPrecision(column.precision).withScale(column.scale);
-        default -> throw new IllegalArgumentException("unsupported field");
-      };
-      schema.addField(column.name, type);
-    }
-    Configuration conf = localConfiguration();
-    long rows = 0;
-    VectorizedRowBatch batch = schema.createRowBatch(BATCH_ROWS);
-    String bloomColumns = switch (options.bloomColumns()) {
-      case "keys" -> String.join(",", header.primaryKey);
-      case "all" -> String.join(",", header.columns.stream().map(Column::name).toList());
-      default -> "";
-    };
-    try (Writer writer = OrcFile.createWriter(new Path(output.toUri()), OrcFile.writerOptions(conf)
-        .setSchema(schema).compress(CompressionKind.valueOf(options.compression().toUpperCase(Locale.ROOT)))
-        .stripeSize(options.stripeMiB() * 1024L * 1024).bufferSize(options.bufferKiB() * 1024).enforceBufferSize()
-        .rowIndexStride(options.rowIndexStride()).bloomFilterColumns(bloomColumns).bloomFilterFpp(options.bloomFpp())
-        .overwrite(false))) {
-      for (JsonNode row; (row = nextRow(input, header, rows)) != null;) {
-        int index = batch.size++;
-        for (int i = 0; i < header.columns.size(); i++) {
-          Column column = header.columns.get(i);
-          JsonNode value = row.get(i);
-          switch (column.kind) {
-            case "int", "long" -> ((LongColumnVector) batch.cols[i]).vector[index] = value.longValue();
-            case "date" -> ((LongColumnVector) batch.cols[i]).vector[index] = LocalDate.parse(value.textValue()).toEpochDay();
-            case "decimal" -> ((DecimalColumnVector) batch.cols[i]).vector[index].set(HiveDecimal.create(decimal(value, column)));
-            case "string" -> ((BytesColumnVector) batch.cols[i]).setVal(index, value.textValue().getBytes(StandardCharsets.UTF_8));
-            default -> throw new IllegalArgumentException("unsupported field");
-          }
-        }
-        rows++;
-        if (batch.size == BATCH_ROWS) {
-          writer.addRowBatch(batch);
-          batch.reset();
-          progress(rows);
-        }
-      }
-      if (batch.size > 0) writer.addRowBatch(batch);
-    }
-    progress(rows);
   }
 
   private static Schema avroSchema(Header header, String table) {

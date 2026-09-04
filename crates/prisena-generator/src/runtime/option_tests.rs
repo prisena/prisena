@@ -20,7 +20,7 @@ fn invalid_options_never_start_a_worker_or_create_output() {
     let called = Arc::clone(&calls);
     let runtime = GeneratorRuntime {
         registry: Arc::new(Mutex::new(Registry::default())),
-        execute: Arc::new(move |_, _, _, _, _| {
+        execute: Arc::new(move |_, _, _, _, _, _| {
             called.fetch_add(1, Ordering::SeqCst);
             panic!("invalid configuration reached a writer");
         }),
@@ -113,6 +113,33 @@ fn wire_options_are_closed_and_keep_their_declared_units() {
 }
 
 #[test]
+fn missing_native_orc_never_falls_back_to_available_java_resources() {
+    let parent = tempfile::tempdir().unwrap();
+    let resources = tempfile::tempdir().unwrap();
+    let java = JavaRuntime {
+        java: resources.path().join("java"),
+        helper_jar: resources.path().join("writers.jar"),
+    };
+    fs::write(&java.java, "unused").unwrap();
+    fs::write(&java.helper_jar, "unused").unwrap();
+    let runtime = GeneratorRuntime::new(Some(java));
+    let mut requested = spec();
+    requested.formats = vec![OutputFormat::Orc];
+    let failure = runtime
+        .start(
+            "owner",
+            requested,
+            "missing-native".into(),
+            OutputDirectoryAuthorization::new(parent.path().into()).unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(failure.code, "runtimeUnavailable");
+    assert!(runtime.state("owner").is_none());
+    assert!(!runtime.has_active_generation());
+    assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn accepted_options_are_frozen_despite_mutating_returned_snapshots() {
     let parent = tempfile::tempdir().unwrap();
     let entered = Arc::new(Barrier::new(2));
@@ -121,7 +148,7 @@ fn accepted_options_are_frozen_despite_mutating_returned_snapshots() {
     let release_worker = Arc::clone(&release);
     let runtime = GeneratorRuntime {
         registry: Arc::new(Mutex::new(Registry::default())),
-        execute: Arc::new(move |accepted, stage, _, _, observer| {
+        execute: Arc::new(move |accepted, stage, _, _, _, observer| {
             assert_eq!(accepted.format_options.parquet.row_group_rows, 128);
             assert_eq!(
                 accepted.format_options.parquet.bloom_columns,

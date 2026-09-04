@@ -1,12 +1,15 @@
 # Offline Generator writers
 
-The Generator Activity streams TPC-H rows into the official Apache ORC and
-Apache Hudi Java writers through a private child process. This module owns
+The Generator Activity streams TPC-H rows into the official Apache Hudi Java
+writer through a private child process. ORC now uses the separate
+[native writer](../orc-generator/README.md); this Java helper rejects ORC
+invocations. Its Apache ORC dependency remains pinned for the Hudi dependency
+cohort and independent Java ORC readback harness. This module owns
 writer implementation and packaged build inputs. The Rust `prisena-generator`
 module owns output-directory authority, cancellation, cleanup and publication.
 
-The writers use ORC 2.2.0 with native `date` / `decimal(15,2)` columns and Hudi
-0.15.0 nonpartitioned COPY_ON_WRITE version 6, timeline layout 1, Parquet base
+The Hudi writer uses 0.15.0 nonpartitioned COPY_ON_WRITE version 6,
+timeline layout 1, Parquet base
 files, metadata table disabled and one completed commit. Protocol 2 accepts
 explicit format-specific compression, layout and index settings. Hudi uses
 its SIMPLE or BLOOM write index and explicit multiple writes on one instant.
@@ -18,7 +21,9 @@ native owner's staging-directory rename.
 
 ## Format options
 
-Every header carries the complete selected format's `options` object. Unknown,
+Every header carries the complete selected format's `options` object. The ORC
+options below are now consumed by the native helper and retain the same
+contract. Unknown,
 missing, duplicate, incorrectly typed or out-of-range fields are rejected
 before creating output.
 
@@ -60,6 +65,7 @@ Run from the repository root:
 ```sh
 python3 scripts/prepare-generator-runtime.py
 python3 scripts/prepare-generator-runtime.py --verify
+python3 scripts/prepare-orc-generator.py
 ```
 
 The preparation command runs automatically before `tauri dev` and `tauri
@@ -74,8 +80,8 @@ installed JVM, Maven, Spark, Docker, or Python.
 
 Rust-only checks may create an empty `resources/generator-runtime` directory
 without preparing Java. Every native bundle operation, including a separate
-`tauri bundle`, runs `prepare-generator-runtime.py --verify` first and rejects
-that empty or otherwise incomplete runtime before packaging.
+`tauri bundle`, requires both the Hudi and native ORC resource verifiers and
+rejects empty or otherwise incomplete runtimes before packaging.
 
 Maven's repository and build output live in
 `.scratch/generator-runtime/maven-repository/` and
@@ -150,7 +156,7 @@ Invoke the exact executable as:
 
 ```text
 runtime/bin/java -Xmx512m -Djava.awt.headless=true -Dfile.encoding=UTF-8
-  -jar generator-writers.jar <orc|hudi> <new-output-path> <tpch-table-name> --protocol=2
+  -jar generator-writers.jar hudi <new-output-path> <tpch-table-name> --protocol=2
 ```
 
 Arguments are passed directly to the process, without a shell. Both outputs
@@ -183,7 +189,8 @@ These are the configured execution boundaries, not a JVM network sandbox.
 
 ## Writer smoke
 
-The tracked smoke program launches the **bundled** executable with an empty
+The tracked smoke program launches the **bundled** native executable for ORC
+and Java executable for Hudi with an empty
 environment plus an unusable PATH and owned temporary/home directories, streams 16,387 typed
 rows across three batches, reads them back with official ORC/Parquet readers,
 checks exact decimal/date/text/key values, renames the Hudi staging directory,

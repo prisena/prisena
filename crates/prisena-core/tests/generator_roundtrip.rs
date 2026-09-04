@@ -17,8 +17,8 @@ use prisena_core::{
 };
 use prisena_generator::{
     AvroCodec, BloomColumns, CsvLineEnding, CsvQuoteStyle, FormatOptions, GenerationSpec,
-    HudiIndexType, JavaRuntime, MetadataStats, OrcCompression, OutputFormat, PaimonCompression,
-    ParquetCompression, ScaleFactor, StatisticsLevel, TpchTable,
+    HudiIndexType, JavaRuntime, MetadataStats, OrcCompression, OrcRuntime, OutputFormat,
+    PaimonCompression, ParquetCompression, ScaleFactor, StatisticsLevel, TpchTable,
     runtime::{GenerationPhase, GeneratorRuntime},
 };
 use serde_json::Value;
@@ -222,14 +222,20 @@ fn sample_sql(contract: &TableContract) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires the prepared bundled Java resources; run scripts/prepare-generator-runtime.py first"]
+#[ignore = "requires prepared native ORC and Java resources; run both preparation scripts first"]
 async fn all_64_generated_targets_reopen_and_query_with_exact_tpch_fidelity() {
     let _gate = OFFLINE_GATE.lock().await;
-    roundtrip(FormatOptions::default(), TpchTable::ALL.to_vec()).await;
+    roundtrip(
+        FormatOptions::default(),
+        TpchTable::ALL.to_vec(),
+        OutputFormat::ALL.to_vec(),
+        true,
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires the prepared bundled Java resources; run scripts/prepare-generator-runtime.py first"]
+#[ignore = "requires prepared native ORC and Java resources; run both preparation scripts first"]
 async fn advanced_options_across_all_eight_formats_preserve_exact_tpch_rows() {
     let _gate = OFFLINE_GATE.lock().await;
     let mut options = FormatOptions::default();
@@ -277,12 +283,42 @@ async fn advanced_options_across_all_eight_formats_preserve_exact_tpch_rows() {
     roundtrip(
         options,
         vec![TpchTable::Partsupp, TpchTable::Orders, TpchTable::Lineitem],
+        OutputFormat::ALL.to_vec(),
+        true,
     )
     .await;
 }
 
-async fn roundtrip(format_options: FormatOptions, tables: Vec<TpchTable>) {
-    let total_outputs = tables.len() * OutputFormat::ALL.len();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires prepared native ORC resources; run scripts/prepare-orc-generator.py first"]
+async fn native_orc_without_java_reopens_all_eight_tpch_tables() {
+    let _gate = OFFLINE_GATE.lock().await;
+    roundtrip(
+        FormatOptions::default(),
+        TpchTable::ALL.to_vec(),
+        vec![OutputFormat::Parquet, OutputFormat::Orc],
+        false,
+    )
+    .await;
+}
+
+fn prepared_orc() -> OrcRuntime {
+    let writer = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src-tauri/resources/orc-generator/prisena-orc-writer");
+    assert!(
+        writer.is_file(),
+        "prepare native ORC resources before this explicit gate"
+    );
+    OrcRuntime { writer }
+}
+
+async fn roundtrip(
+    format_options: FormatOptions,
+    tables: Vec<TpchTable>,
+    formats: Vec<OutputFormat>,
+    use_java: bool,
+) {
+    let total_outputs = tables.len() * formats.len();
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
@@ -293,13 +329,16 @@ async fn roundtrip(format_options: FormatOptions, tables: Vec<TpchTable>) {
         helper_jar: resources.join("generator-writers.jar"),
     };
     assert!(
-        java.java.is_file() && java.helper_jar.is_file(),
+        !use_java || (java.java.is_file() && java.helper_jar.is_file()),
         "prepare the bundled generator resources before this explicit offline gate"
     );
     let temporary = tempfile::tempdir().unwrap();
     let parent = temporary.path().join("Generator 数据 with spaces");
     fs::create_dir(&parent).unwrap();
-    let generator = GeneratorRuntime::new(Some(java));
+    let generator = GeneratorRuntime::new(use_java.then_some(java));
+    if formats.contains(&OutputFormat::Orc) {
+        generator.configure_orc(prepared_orc());
+    }
     // Drop order drains a failed/canceled writer before TempDir can remove its
     // owner tree. Every successful Session is also closed before assertions.
     let _drain = DrainOnDrop(generator.clone());
@@ -313,7 +352,7 @@ async fn roundtrip(format_options: FormatOptions, tables: Vec<TpchTable>) {
             GenerationSpec {
                 scale_factor: ScaleFactor::Tiny,
                 tables: tables.clone(),
-                formats: OutputFormat::ALL.to_vec(),
+                formats,
                 format_options: format_options.clone(),
             },
             "tpch-0.001".to_owned(),
@@ -489,6 +528,17 @@ async fn roundtrip(format_options: FormatOptions, tables: Vec<TpchTable>) {
 #[ignore = "requires the prepared bundled Java resources; run scripts/prepare-generator-runtime.py first"]
 async fn real_hudi_generation_cancel_drains_before_cleanup() {
     let _gate = OFFLINE_GATE.lock().await;
+    cancel_generation(OutputFormat::Hudi).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires prepared native ORC resources; run scripts/prepare-orc-generator.py first"]
+async fn native_orc_cancel_without_java_drains_before_cleanup() {
+    let _gate = OFFLINE_GATE.lock().await;
+    cancel_generation(OutputFormat::Orc).await;
+}
+
+async fn cancel_generation(format: OutputFormat) {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
@@ -499,13 +549,16 @@ async fn real_hudi_generation_cancel_drains_before_cleanup() {
         helper_jar: resources.join("generator-writers.jar"),
     };
     assert!(
-        java.java.is_file() && java.helper_jar.is_file(),
+        format != OutputFormat::Hudi || (java.java.is_file() && java.helper_jar.is_file()),
         "prepare bundled resources before this explicit offline gate"
     );
     let temporary = tempfile::tempdir().unwrap();
     let parent = temporary.path().join("Cancel 生成 with spaces");
     fs::create_dir(&parent).unwrap();
-    let generator = GeneratorRuntime::new(Some(java));
+    let generator = GeneratorRuntime::new((format == OutputFormat::Hudi).then_some(java));
+    if format == OutputFormat::Orc {
+        generator.configure_orc(prepared_orc());
+    }
     let _drain = DrainOnDrop(generator.clone());
     let directory = generator.select_directory(OWNER, parent.clone()).unwrap();
     let authorization = generator
@@ -517,7 +570,7 @@ async fn real_hudi_generation_cancel_drains_before_cleanup() {
             GenerationSpec {
                 scale_factor: ScaleFactor::Large,
                 tables: vec![TpchTable::Lineitem],
-                formats: vec![OutputFormat::Hudi],
+                formats: vec![format],
                 format_options: Default::default(),
             },
             "tpch-canceled".to_owned(),
@@ -530,7 +583,7 @@ async fn real_hudi_generation_cancel_drains_before_cleanup() {
         assert_eq!(state.job_id, started.job_id);
         assert!(
             !state.phase.is_terminal(),
-            "large Hudi generation ended before cancellation: {state:?}"
+            "large {format:?} generation ended before cancellation: {state:?}"
         );
         assert!(
             state.outputs.is_empty(),
@@ -556,7 +609,7 @@ async fn real_hudi_generation_cancel_drains_before_cleanup() {
         }
         assert!(
             Instant::now() < drain_deadline,
-            "Java generation did not drain after accepted cancellation: {state:?}"
+            "{format:?} generation did not drain after accepted cancellation: {state:?}"
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
     };
@@ -572,9 +625,9 @@ async fn real_hudi_generation_cancel_drains_before_cleanup() {
     assert_eq!(
         fs::read_dir(&parent).unwrap().count(),
         0,
-        "all owned staging and Java temporary output must be gone after drain"
+        "all owned staging and writer temporary output must be gone after drain"
     );
     eprintln!(
-        "PASS: real Hudi SF1 canceled after {acknowledged} acknowledged rows, child drained, no published or partial output"
+        "PASS: real {format:?} SF1 canceled after {acknowledged} acknowledged rows, child drained, no published or partial output"
     );
 }

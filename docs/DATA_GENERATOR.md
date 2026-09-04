@@ -4,13 +4,16 @@ Status: format-specific advanced controls are implemented under
 [ADR-0089](decisions/0089-expose-format-native-generation-options.md). Advanced
 physical-output, Browser Mock and complete core Open/Query checks pass with
 the corrected Java resource cohort and ADR-0090's checked Avro repair.
-Native Window interaction has a partial pass; the remaining steps require an
-unlocked Mac. The 2026-09-04 interaction refinement selects one format and
+Native Window interaction has partial coverage, including the focused native
+ORC replacement pass recorded below. The 2026-09-04 interaction refinement selects one format and
 shows its configuration directly; earlier multi-format UI and batch API
 checks are recorded separately from acceptance of that refinement. This
 remains part of the local macOS inspection prototype.
 [ADR-0091](decisions/0091-add-an-offline-test-data-generator.md)
 records the output authority and module decisions.
+[ADR-0093](decisions/0093-use-a-bundled-native-orc-generator-writer.md)
+replaces ORC generation with a separate bundled Apache C++ writer. Hudi retains
+the Java writer; the native ORC replacement's verification is recorded below.
 [ADR-0092](decisions/0092-show-a-generation-as-a-workbench-tab.md) turns the
 sidebar into a four-step flow and shows each accepted generation as its own
 Workbench Tab; that presentation is implemented behind the frontend gates and
@@ -129,33 +132,40 @@ Logical input is deterministic for the pinned generator/profile and choices.
 Table IDs, commit timestamps, physical files and compression bytes need not be
 identical across generations. Scale factor is not an encoded disk-size promise.
 The native generator's shared text pool is about 300 MiB, in addition to bounded
-row/writer buffers; Java uses a 512 MiB heap limit. These are component costs,
+row/writer buffers; Hudi's Java child uses a 512 MiB heap limit. The ORC child
+uses at most 8,192 input rows or about 8 MiB of text plus one bounded row per
+batch, alongside the native library's configured Stripe/codec buffers. These are component costs,
 not a hard total-process memory bound.
 
 ## Runtime and build
 
-The application bundle includes the required Java runtime and writer helper.
+The application bundle includes an Apache ORC 2.3.1 C++ writer executable and
+the separate Java runtime/helper required by Hudi. ORC-only generation requires
+no Java runtime. Both use the shared bounded Rust child-process owner.
 First use requires no network, installed Java, Maven, Spark, Docker or Python.
 The exact resource layout, dependency checksums, notices and build preparation
-are in [the runtime module](../tools/generator-runtime/README.md).
+are in [the Hudi runtime module](../tools/generator-runtime/README.md) and
+[the native ORC module](../tools/orc-generator/README.md).
 
 Native dev/build hooks prepare and verify resources before the existing icon
-and frontend steps. A developer's first preparation needs Python 3.12+ and network
+and frontend steps. A developer's first preparation needs Python 3.12+, CMake
+3.25+, the native Xcode compiler and network
 access for missing verified build inputs. Subsequent resource verification is
 offline:
 
 ```sh
+python3 scripts/prepare-orc-generator.py --verify
 python3 scripts/prepare-generator-runtime.py --verify
 ```
 
-Rust-only checks create an empty resource directory when the generator runtime
-has not been prepared; they do not download or require Java. The native
+Rust-only checks create empty resource directories when the generator runtimes
+have not been prepared; they do not download or require Java or CMake. The native
 `beforeBundleCommand` requires complete runtime verification, including when
 `tauri bundle` is invoked separately, so that empty build directory cannot be
 packaged as a working generator runtime.
 
-An application bundle never falls back to a developer's source tree or Java on
-PATH. Only an unbundled debug executable can use the fixed build-resource path.
+An application bundle never falls back to a developer's source tree or helpers
+on PATH. Only an unbundled debug executable can use the fixed build-resource paths.
 The private helper receives a clean environment, owned temporary/home directory
 and unusable PATH. It operates only on generated local data through fixed
 writer entry points, not a shell, catalog or Connection.
@@ -169,6 +179,40 @@ updated together; an old helper rejects the new invocation instead of ignoring
 requested options.
 
 ## Verification and limits
+
+The 2026-09-05 native ORC replacement (ADR-0093) passes 1,319 frontend tests
+(7,246 assertions), the frontend production build, 711 locked Rust workspace
+tests, rustfmt and all-target Clippy with warnings denied. The frontend run
+uses a 30-second test timeout for Xcode's native icon compilation; the native
+compiler and loopback fixture tests require execution outside the tool sandbox.
+All five prepared-resource core cases pass: 64 default and 24 advanced targets,
+plus eight ORC targets compared with eight Rust Parquet baselines without a
+Java runtime configured, for 104 generated targets verified through Open and Query.
+Real ORC SF1 cancellation drains after 16,384 writer-acknowledged rows; the
+Hudi case drains after 8,192. Neither leaves published or partial output.
+
+The independent Java readback harness launches the C++ ORC helper and the Hudi
+Java helper with network activity denied. Its baseline preserves 16,387 exact
+rows per format, and its 25 advanced physical/typed cases read 393,067 rows;
+14 rejected protocol/header cases create no output. The ORC cases cover all
+four codecs, Row Index disable/stride, selected Bloom columns/FPP, Stripe
+targets and both 4/256 KiB plus non-power-of-two 5 KiB compression buffers.
+The adapter sets the C++ memory block to the configured compression block so
+every admitted KiB value satisfies the native library's divisibility rule.
+Eight native resource-boundary tests and the existing 18 Java resource tests
+pass, and both prepared resource inventories verify.
+
+The rebuilt macOS debug bundle passes verification of its actual copied ORC
+and Hudi resource inventories. Its native Window then generated all eight ORC
+tables at SF 0.001 through an independent native directory picker, with ZLIB,
+1 MiB Stripes, a 5 KiB compression buffer, 1,000-row indexes and all-column
+Bloom. The completed generation Tab retained those settings and published
+305 KiB. Opening `orders.orc` through the ORC file picker displayed 1,500 rows,
+one Stripe, a 5 KiB compression block, ten Row Index streams and nine Bloom
+streams. Native Query returned `COUNT(*) = 1500`, exact
+`SUM(o_totalprice) = 151008904.55` and `MIN(o_orderdate) = 1992-01-01` in a new
+immutable Run Tab. This is a focused ORC replacement smoke; the wider generation
+Tab/manual matrix and distribution gates remain separate.
 
 The 2026-09-04 flow-and-Tab presentation (ADR-0092) passes the frontend
 type-check and production build and its focused tests: reducer and binding
@@ -293,10 +337,12 @@ The resource-dependent integration tests use the internal batch API to
 generate all 64 default table/format pairs plus 24 advanced targets, publish
 below a parent containing spaces and Unicode, and use Prisena's real
 Open/Query path to compare counts, keys, dates, decimals and selected rows.
-The third case exercises real Java cancellation.
+The Hudi case exercises real Java cancellation. Two native ORC cases separately
+verify eight ORC tables against Rust Parquet baselines with no Java runtime
+configured, and real ORC cancellation/drain with no published or partial output.
 These API checks do not establish acceptance of the single-format Activity.
 They are ignored in ordinary clean-checkout tests because they require the
-prepared bundled Java resources. Browser Mock scenarios are presentation evidence only;
+prepared native ORC and bundled Java resources. Browser Mock scenarios are presentation evidence only;
 `?generatorScenario=failed` supplies an illustrative failure.
 
 There is no saved job history, resumable generation, remote output, arbitrary

@@ -2,8 +2,8 @@ use std::fs;
 use std::path::Path;
 
 use crate::{
-    GenerationError, GenerationObserver, GenerationSpec, JavaRuntime, OutputFormat, WrittenTarget,
-    writers,
+    GenerationError, GenerationObserver, GenerationSpec, JavaRuntime, OrcRuntime, OutputFormat,
+    WrittenTarget, writers,
 };
 
 /// Generate only inside an already-owned staging tree. Publication belongs to
@@ -13,19 +13,21 @@ pub fn generate(
     staging: &Path,
     published: &Path,
     java: Option<&JavaRuntime>,
+    orc: Option<&OrcRuntime>,
     observer: &dyn GenerationObserver,
 ) -> Result<Vec<WrittenTarget>, GenerationError> {
     spec.validate()?;
     observer.checkpoint()?;
-    if spec
-        .formats
-        .iter()
-        .any(|f| matches!(f, OutputFormat::Orc | OutputFormat::Hudi))
-        && java.is_none()
-    {
+    if spec.formats.contains(&OutputFormat::Hudi) && java.is_none() {
         return Err(GenerationError::new(
             "runtimeUnavailable",
             "The bundled generation runtime is unavailable.",
+        ));
+    }
+    if spec.formats.contains(&OutputFormat::Orc) && orc.is_none() {
+        return Err(GenerationError::new(
+            "runtimeUnavailable",
+            "The bundled ORC generation runtime is unavailable.",
         ));
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -67,7 +69,17 @@ pub fn generate(
                         writers::iceberg::write(&context, &output, &final_output).await?
                     }
                     OutputFormat::Delta => writers::delta::write(&context, &output).await?,
-                    OutputFormat::Orc | OutputFormat::Hudi => writers::java::write(
+                    OutputFormat::Orc => writers::orc::write(
+                        &context,
+                        &output,
+                        orc.ok_or_else(|| {
+                            GenerationError::new(
+                                "runtimeUnavailable",
+                                "The bundled ORC generation runtime is unavailable.",
+                            )
+                        })?,
+                    )?,
+                    OutputFormat::Hudi => writers::java::write(
                         &context,
                         &output,
                         java.ok_or_else(|| {

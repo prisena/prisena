@@ -56,6 +56,8 @@ vite.config.*.timestamp-*
 # Verified, reproducible Generator runtime resources and Maven build output.
 /src-tauri/resources/generator-runtime/
 /src-tauri/resources/generator-runtime-*/
+/src-tauri/resources/orc-generator/
+/src-tauri/resources/orc-generator-*/
 /tools/generator-runtime/target/
 
 # Environment files

@@ -46,7 +46,7 @@ and palette crossed over.
 | Sources | User-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and recognizes the same guarded file targets plus snapshot-backed Paimon directories; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
 | Open lifecycle | One non-queued foreground Open Attempt captures, finally validates, admits, and atomically publishes a complete Structure Snapshot plus Retained Account; progress/cancellation are bounded, and Open Budget Policy V2 supplies versioned future-settings defaults. Remote operations additionally freeze Remote Read Budget Policy V2 |
-| Test-data generator | Far-left sidebar for TPC-H table multi-selection and one output format per generation, four scales and new local output directories; selecting a format immediately shows its Row Group/Page, compression, statistics, index and file controls. Native writers and bundled ORC/Hudi Java writers create the outputs. See [generator behavior and verification](docs/DATA_GENERATOR.md) for the working-tree gate status |
+| Test-data generator | Far-left sidebar for TPC-H table multi-selection and one output format per generation, four scales and new local output directories; selecting a format immediately shows its Row Group/Page, compression, statistics, index and file controls. Rust writers, a bundled native Apache ORC writer, and the bundled Hudi Java writer create the outputs. See [generator behavior and verification](docs/DATA_GENERATOR.md) for the working-tree gate status |
 | Parquet inspection | Open retains Footer, nested Schema, every Row Group and Column Chunk, and the complete admitted physical Page inventory; those paged structure routes perform no later source I/O. Bounded logical Preview, explicit-click-only Page Detail, and the direct `Page > Stored payload` depth remain live reads |
 | Paimon inspection | A local table directory selects one latest `main` Snapshot then its exact Schema and publishes one immutable Current Revision Account. It preserves Manifest occurrence/shared-artifact/entry/data-identity layers, exact active/inactive/conflict membership, typed partition/bucket/layout, changelog, Index, DV, statistics, and provider cross-check evidence, and captures every admitted active Parquet, ORC, or Avro child. The Current Revision-to-format-native route chain then performs no source reread. The implementation is not yet native/release accepted |
 | Quick Look | Every Overview and layer page leads with one bounded, zero-I/O picture of the subject's own structure crossed by load (ADR-0087): Parquet Row Groups × leaf Columns and Column Chunks × page positions, ORC stripes × columns and columns × stream kinds, Avro block ranges × size bands, Paimon partitions × buckets and buckets × LSM levels, Iceberg/Delta partition tuples × file classes or size bands, Hudi partition paths × file roles, and CSV as a stated `not applicable`. Colour reads each cell's skew against its even share — the layer's load spread over the member crossings that declare it, so yellow is even, green lighter and red heavier, in a range the reader picks (2× / 4× / 8×) — rather than against the heaviest cell. Heads and cells drill through the app's own routes and ring the Outline. Each picture has two states: folded, where a long axis is drawn as at most 24 row ranges or 48 column ranges with nothing capped beneath, and all, where one "Load all" draws every member un-elided for the Tab's life (bounded at 2,048 rows × 256 columns; beyond that the folded picture stands and says so). The native Quick Look smoke step (AGENTS.md step 14) passed on 2026-09-04 |
@@ -430,6 +430,7 @@ and runs DataFusion.
 - Rust and Cargo compatible with the crate's minimum Rust version, 1.94 —
   `rust-toolchain.toml` pins it, so a checkout selects the right toolchain
   without you choosing one;
+- Python 3.12+ and CMake 3.25+ for native Generator resource preparation;
 - network access to the JavaScript and crates.io registries on the first build,
   or an already populated local dependency cache.
 
@@ -443,8 +444,10 @@ Apache Paimon table inspection pins the `paimon` and `paimon-datafusion`
 `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8`. They use DataFusion `54.1.0`
 under the workspace dependency policy and keep their default features.
 
-The first build downloads JavaScript and Rust dependencies and may create
-several gigabytes of debug output under `target/`.
+The first native build also prepares the checksum-locked ORC C++ helper and
+Hudi Java runtime from their build inputs. See the [native ORC build contract](tools/orc-generator/README.md)
+and [Hudi build contract](tools/generator-runtime/README.md). Build caches can
+occupy several gigabytes under `target/` and `.scratch/`.
 
 ## Quick start
 
