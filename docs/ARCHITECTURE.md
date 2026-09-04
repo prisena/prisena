@@ -33,9 +33,13 @@ ADR-0089 adds a typed `FormatOptions` value to requests and retained snapshots.
 Each writer consumes its own settings; Delta and Iceberg have independent
 nested Parquet options. Native range/combination/structural admission precedes
 creation, and the accepted values remain immutable through progress/results.
-The Java adapter's protocol 2 rejects old helpers rather than ignoring options.
+The child adapters' protocol 2 rejects old helpers rather than ignoring options.
+ADR-0093 separates the bundled Apache ORC C++ writer from Hudi's Java runtime.
+Both adapters share the bounded process owner; ORC-only admission and execution
+require no Java resources. Tauri resolves each exact bundle resource, while
+Rust retains staging, cancellation/drain and publication authority.
 
-See [the complete generator contract](DATA_GENERATOR.md) and ADR-0088, ADR-0089 and ADR-0091
+See [the complete generator contract](DATA_GENERATOR.md) and ADR-0088, ADR-0089, ADR-0091 and ADR-0093
 for profiles, publication, subprocess and dependency decisions. Generation does
 not relax any read-only SQL, remote transport or opened-table interface.
 

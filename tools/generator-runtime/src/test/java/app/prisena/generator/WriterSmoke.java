@@ -60,7 +60,10 @@ public final class WriterSmoke {
     Path home = root.resolve("java-home");
     Files.createDirectories(temporary);
     Files.createDirectories(home);
-    ProcessBuilder builder = new ProcessBuilder(runtime.resolve("runtime/bin/java").toString(), "-Xmx512m",
+    ProcessBuilder builder = format.equals("orc")
+        ? new ProcessBuilder(runtime.resolveSibling("orc-generator").resolve("prisena-orc-writer").toString(),
+            format, output.toString(), "orders", "--protocol=2")
+        : new ProcessBuilder(runtime.resolve("runtime/bin/java").toString(), "-Xmx512m",
         "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8", "-Djava.io.tmpdir=" + temporary,
         "-Duser.home=" + home, "-jar", runtime.resolve("generator-writers.jar").toString(),
         format, output.toString(), "orders", "--protocol=2");

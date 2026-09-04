@@ -1,8 +1,10 @@
 pub(crate) mod avro;
+mod child;
 pub(crate) mod csv;
 pub(crate) mod delta;
 pub(crate) mod iceberg;
 pub(crate) mod java;
+pub(crate) mod orc;
 pub(crate) mod paimon;
 pub(crate) mod parquet;
 

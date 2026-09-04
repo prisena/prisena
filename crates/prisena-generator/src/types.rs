@@ -161,6 +161,11 @@ pub struct JavaRuntime {
 }
 
 #[derive(Clone, Debug)]
+pub struct OrcRuntime {
+    pub writer: PathBuf,
+}
+
+#[derive(Clone, Debug)]
 pub struct WrittenTarget {
     pub table: TpchTable,
     pub format: OutputFormat,

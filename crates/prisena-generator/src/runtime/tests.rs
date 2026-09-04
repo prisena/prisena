@@ -39,7 +39,9 @@ fn with_executor(
 ) -> GeneratorRuntime {
     GeneratorRuntime {
         registry: Arc::new(Mutex::new(Registry::default())),
-        execute: Arc::new(execute),
+        execute: Arc::new(move |spec, stage, published, java, _orc, observer| {
+            execute(spec, stage, published, java, observer)
+        }),
     }
 }
 

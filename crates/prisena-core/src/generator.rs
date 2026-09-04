@@ -4,7 +4,9 @@ pub use prisena_generator::runtime::{
     GenerationDestination, GenerationDirectory, GenerationPhase, GenerationSnapshot,
     GeneratorRuntime, OutputDirectoryAuthorization, StartGenerationRequest,
 };
-pub use prisena_generator::{GenerationError, GenerationSpec, JavaRuntime, OutputFormat};
+pub use prisena_generator::{
+    GenerationError, GenerationSpec, JavaRuntime, OrcRuntime, OutputFormat,
+};
 
 use crate::{CommandResult, FileOverview, Workbench};
 

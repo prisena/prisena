@@ -1,6 +1,6 @@
 export const en = {
-  "shell.generatorActivity": "Test data generator",
-  "generator.title": "Test data generator",
+  "shell.generatorActivity": "Data generator",
+  "generator.title": "Data generator",
   "generator.dataset": "TPC-H",
   "generator.description": "Generate inspection data in a new local folder.",
   "generator.configuration": "Generation configuration",
@@ -200,7 +200,7 @@ export const en = {
   "generator.boundaryRuntime": "Runtime",
   "generator.boundaryRuntimeValue": "bundled offline writers · no network",
   "generator.stale": "This tab keeps the batch's record; its actions moved to the later generation.",
-  "shell.generating": "Generating test data",
+  "shell.generating": "Generating data",
   "commandCenter.generationTab": "Generation",
   "workspace.outlineNoOutline": "A generation has no outline. Its progress and outputs are on the tab itself.",
   "common.nullValue": "NULL",

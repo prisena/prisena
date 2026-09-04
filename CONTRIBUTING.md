@@ -26,6 +26,7 @@ Required tools:
 - Bun 1.4.0;
 - Rust 1.94 or newer and Cargo — `rust-toolchain.toml` selects it for you;
 - Python 3.12+ for verified offline-generator resource preparation;
+- CMake 3.25+ for the native ORC Generator helper;
 - registry access on the first build, or a populated local dependency cache.
 
 Remote-access changes additionally require Docker and the GitHub CLI for the
@@ -35,7 +36,8 @@ start that service.
 Native dev/build hooks prepare the bundled Generator runtime and writer helper
 from pinned, checksum-verified inputs. The first preparation needs network
 access; installed application users require no external runtime or download.
-See [the runtime build contract](tools/generator-runtime/README.md) and
+See [the Hudi runtime build contract](tools/generator-runtime/README.md),
+[the native ORC build contract](tools/orc-generator/README.md), and
 [the 64-output integration gate](docs/DATA_GENERATOR.md). Build caches stay
 in project scratch and generated bundle resources stay untracked.
 

@@ -58,7 +58,7 @@ describe("generation Tab in the Workbench shell", () => {
     expect(markup).toContain('role="tab" id="inspection-tab-generation-tab-1" aria-controls="inspection-panel-generation-tab-1" aria-selected="true"');
     expect(markup).toContain('class="inspection-session-surface is-level-generation" id="inspection-panel-generation-tab-1" role="tabpanel"');
     expect(markup).toContain("workspace-column is-level-generation is-active");
-    expect(markup).toContain("codicon-beaker");
+    expect(markup).toContain("codicon-database");
     expect(markup).toContain("TPC-H generation");
     expect(markup).toContain('class="structural-breadcrumbs__item is-tone-generation" aria-current="page"');
     expect(markup).not.toContain('aria-label="Open Latest Revision"');

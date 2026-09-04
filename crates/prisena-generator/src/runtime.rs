@@ -1,8 +1,8 @@
 //! Window-owned generation with one process-wide worker and exclusive publication.
 
 use crate::{
-    GenerationError, GenerationObserver, GenerationSpec, JavaRuntime, OutputFormat, ScaleFactor,
-    TpchTable, WriterProgress, WrittenTarget,
+    GenerationError, GenerationObserver, GenerationSpec, JavaRuntime, OrcRuntime, OutputFormat,
+    ScaleFactor, TpchTable, WriterProgress, WrittenTarget,
 };
 use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags};
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ type Executor = dyn Fn(
         &Path,
         &Path,
         Option<&JavaRuntime>,
+        Option<&OrcRuntime>,
         &dyn GenerationObserver,
     ) -> Result<Vec<WrittenTarget>>
     + Send
@@ -170,6 +171,7 @@ struct Registry {
     closed_owners: BTreeSet<String>,
     active: Option<String>,
     java: Option<JavaRuntime>,
+    orc: Option<OrcRuntime>,
     shutting_down: bool,
 }
 
@@ -244,6 +246,10 @@ impl GeneratorRuntime {
         lock(&self.registry).java = Some(java);
     }
 
+    pub fn configure_orc(&self, orc: OrcRuntime) {
+        lock(&self.registry).orc = Some(orc);
+    }
+
     pub fn select_directory(&self, owner: &str, path: PathBuf) -> Result<GenerationDirectory> {
         let directory = OutputDirectoryAuthorization::new(path)?;
         let directory_id = random_id("output-directory")?;
@@ -312,10 +318,8 @@ impl GeneratorRuntime {
             ));
         }
         let java = registry.java.clone();
-        if spec
-            .formats
-            .iter()
-            .any(|format| matches!(format, OutputFormat::Orc | OutputFormat::Hudi))
+        let orc = registry.orc.clone();
+        if spec.formats.contains(&OutputFormat::Hudi)
             && !java
                 .as_ref()
                 .is_some_and(|runtime| runtime.java.is_file() && runtime.helper_jar.is_file())
@@ -323,6 +327,14 @@ impl GeneratorRuntime {
             return Err(GenerationError::new(
                 "runtimeUnavailable",
                 "The bundled generation environment is missing. Rebuild or reinstall Prisena with its generator resources.",
+            ));
+        }
+        if spec.formats.contains(&OutputFormat::Orc)
+            && !orc.as_ref().is_some_and(|runtime| runtime.writer.is_file())
+        {
+            return Err(GenerationError::new(
+                "runtimeUnavailable",
+                "The bundled ORC generation environment is missing. Rebuild or reinstall Prisena with its ORC resources.",
             ));
         }
         let job_id = random_id("generation")?;
@@ -359,7 +371,7 @@ impl GeneratorRuntime {
         let spawn = std::thread::Builder::new()
             .name("prisena-generator".into())
             .spawn(move || {
-                runtime.run(thread_job, spec, directory_name, directory, java);
+                runtime.run(thread_job, spec, directory_name, directory, java, orc);
             });
         if let Err(error) = spawn {
             registry.active = None;
@@ -536,6 +548,7 @@ impl GeneratorRuntime {
         name: String,
         directory: OutputDirectoryAuthorization,
         java: Option<JavaRuntime>,
+        orc: Option<OrcRuntime>,
     ) {
         let mut staging = None;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
@@ -549,6 +562,7 @@ impl GeneratorRuntime {
                 &owned.path,
                 &owned.published,
                 java.as_ref(),
+                orc.as_ref(),
                 job.as_ref(),
             )?;
             job.checkpoint()?;

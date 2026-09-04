@@ -52,7 +52,7 @@ fn six_native_formats_publish_all_eight_tables_with_exact_counts_and_types() {
         formats,
         format_options: Default::default(),
     };
-    let outputs = generate(&spec, &stage, &published, None, &Observer).unwrap();
+    let outputs = generate(&spec, &stage, &published, None, None, &Observer).unwrap();
     assert_eq!(outputs.len(), 48);
     fs::rename(&stage, &published).unwrap();
     for output in outputs {

@@ -56,6 +56,7 @@ describe("macOS window chrome", () => {
     expect(config.bundle?.resources).toEqual({
       "icons/Assets.car": "Assets.car",
       "resources/generator-runtime/": "generator-runtime/",
+      "resources/orc-generator/": "orc-generator/",
     });
     expect(config.bundle?.icon).toEqual(["icons/AppIcon.icns"]);
     expect(config.bundle?.externalBin ?? []).toEqual([]);
@@ -78,8 +79,8 @@ describe("macOS window chrome", () => {
   });
 
   test("prepares the offline generator and tracked icon before every native launch/build", () => {
-    expect(config.build?.beforeDevCommand).toBe("python3 scripts/prepare-generator-runtime.py && bun run icon && bun run dev");
-    expect(config.build?.beforeBuildCommand).toBe("python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build");
-    expect(config.build?.beforeBundleCommand).toBe("python3 scripts/prepare-generator-runtime.py --verify");
+    expect(config.build?.beforeDevCommand).toBe("python3 scripts/prepare-orc-generator.py && python3 scripts/prepare-generator-runtime.py && bun run icon && bun run dev");
+    expect(config.build?.beforeBuildCommand).toBe("python3 scripts/prepare-orc-generator.py && python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build");
+    expect(config.build?.beforeBundleCommand).toBe("python3 scripts/prepare-orc-generator.py --verify && python3 scripts/prepare-generator-runtime.py --verify");
   });
 });

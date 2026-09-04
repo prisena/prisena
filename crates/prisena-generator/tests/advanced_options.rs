@@ -49,7 +49,7 @@ fn generated(
         formats,
         format_options: options,
     };
-    let targets = generate(&spec, &staging, &root, None, &Observer).unwrap();
+    let targets = generate(&spec, &staging, &root, None, None, &Observer).unwrap();
     fs::rename(staging, &root).unwrap();
     Generated {
         _temporary: temporary,
