@@ -9,7 +9,7 @@ use prisena_core::workspace_root::{
     PreparedLocalWorkspaceRoot, PreparedMountedWorkspaceRoot,
 };
 use prisena_core::{CommandResult, ProcessWorkbenchRuntime, Workbench};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
@@ -36,6 +36,8 @@ pub(crate) fn build_workbench_window<R: Runtime>(
 #[derive(Clone)]
 pub(crate) struct NativeWindowDirectory {
     process_runtime: ProcessWorkbenchRuntime,
+    generator: prisena_core::generator::GeneratorRuntime,
+    closing_generators: Arc<Mutex<BTreeSet<String>>>,
     workbenches: Arc<Mutex<BTreeMap<String, Arc<Workbench>>>>,
     root_owners: Arc<tokio::sync::Mutex<RootOwners>>,
     next_window_sequence: Arc<AtomicU64>,
@@ -102,6 +104,8 @@ impl Default for NativeWindowDirectory {
     fn default() -> Self {
         Self {
             process_runtime: ProcessWorkbenchRuntime::default(),
+            generator: prisena_core::generator::GeneratorRuntime::default(),
+            closing_generators: Arc::new(Mutex::new(BTreeSet::new())),
             workbenches: Arc::new(Mutex::new(BTreeMap::new())),
             root_owners: Arc::new(tokio::sync::Mutex::new(RootOwners::default())),
             next_window_sequence: Arc::new(AtomicU64::new(0)),
@@ -111,6 +115,17 @@ impl Default for NativeWindowDirectory {
 }
 
 impl NativeWindowDirectory {
+    pub(crate) fn generator(&self) -> &prisena_core::generator::GeneratorRuntime {
+        &self.generator
+    }
+
+    pub(crate) fn claim_generator_close(&self, owner: &str) -> bool {
+        self.closing_generators
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(owner.to_owned())
+    }
+
     pub(crate) fn workbench_for<R: Runtime>(
         &self,
         owner_window: &WebviewWindow<R>,
@@ -141,6 +156,13 @@ impl NativeWindowDirectory {
     /// Releases only one Window's Roots, Sessions, attempts, and registries.
     /// Application-wide Connection settings live under a separate owner.
     pub(crate) async fn close_window(&self, owner_window_label: &str) -> bool {
+        let generator = self.generator.clone();
+        let owner = owner_window_label.to_owned();
+        let _ = tokio::task::spawn_blocking(move || generator.drain_window(&owner)).await;
+        self.closing_generators
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(owner_window_label);
         self.release_root_ownership(owner_window_label).await;
         self.lock_workbenches().remove(owner_window_label).is_some()
     }

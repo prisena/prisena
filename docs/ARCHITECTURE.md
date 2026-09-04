@@ -1,5 +1,32 @@
 # Architecture
 
+## Offline generation module
+
+`prisena-generator` owns the independent Generation Attempt lifecycle, exact
+TPC-H row generation and eight format-native writers. Its small interface
+accepts native directory authority and a validated specification, exposes a
+bounded current snapshot, and resolves only complete published results. One
+process worker limits generator concurrency; Window close and normal app quit
+synchronously revoke late admission and drain active work. Recursive cleanup
+walks retained directory handles and never reopens a substituted staging path.
+
+`prisena-core::generator` resolves the exact local Root only for explicit
+generation and sends published output references through the existing Open
+functions. Tauri's six generator commands derive ownership from the calling
+WebviewWindow and own only the picker, resource location, Finder reveal and
+native lifecycle. The sidebar uses strict decoders and at most four sequential
+polls per second; it owns no source truth or Inspection Session.
+
+ADR-0089 adds a typed `FormatOptions` value to requests and retained snapshots.
+Each writer consumes its own settings; Delta and Iceberg have independent
+nested Parquet options. Native range/combination/structural admission precedes
+creation, and the accepted values remain immutable through progress/results.
+The Java adapter's protocol 2 rejects old helpers rather than ignoring options.
+
+See [the complete generator contract](DATA_GENERATOR.md) and ADR-0088, ADR-0089 and ADR-0091
+for profiles, publication, subprocess and dependency decisions. Generation does
+not relax any read-only SQL, remote transport or opened-table interface.
+
 - **Status:** Describes the accepted File/Run Tab Session Workspace in
   prototype `0.1.0`; ADR-0045's frontend/Rust, production-build, and focused
   1280×720 Browser Mock gates pass, while the complete required-size matrix and
@@ -772,7 +799,7 @@ Session kernel, Workspace discovery, and `FileOverview` as the union across
 formats. It selectively re-exports shell-facing evidence types, so a shell can
 depend on the kernel alone. No crate in this set depends on Tauri. `src-tauri` is one
 consumer of that kernel — its main `tauri::generate_handler!` list registers
-79 commands, and it owns the native
+85 commands, and it owns the native
 pickers that obtain the user's authorization for a path, and the application
 lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
 shell's job because only the shell can obtain that authorization; validating it
@@ -1534,13 +1561,14 @@ successful Latest Run.
 All successful response structs serialize field names as camelCase. Existing
 local failures remain strings; remote-capable Session, Bucket Discovery, and
 Mounted Root Check failures use bounded typed envelopes. The registered surface
-contains 79 entries in the main `tauri::generate_handler!` list, including
+contains 85 entries in the main `tauri::generate_handler!` list, including
 safe Connection registry/authority,
 Bucket Discovery/Root Check, and native-Window lifecycle/Root commands. Each
 Workspace, Session, structure, preview, and query command resolves the invoking
 WebviewWindow's Workbench;
 the renderer cannot select another Window by sending a Window ID. Only the
-query Run gate is shared process-wide.
+query Run gate is shared process-wide for inspection. The independent Generator
+runtime also shares one process-wide generation gate.
 `open_latest_revision` and
 `run_query` dispatch on the existing Session's target kind rather than
 assuming one file format; `close_inspection_session` needs no dispatch, since closing
@@ -1726,7 +1754,10 @@ provider.
 - Avro Open retains exact OCF Header metadata, Writer Schema, and every Data
   Block framing extent and sync marker while skipping complete payloads. The
   synchronous checked Arrow Avro reader is streamed through a bounded channel;
-  its async and `object_store` features are disabled. Presentation uses the
+  the producer returns after its first reader error. ADR-0090's audited
+  `third_party/arrow-avro` source preserves the checked fork's allocation and
+  decompression bounds and correctly assembles fragmented Header/Block sync
+  markers. Its async and `object_store` features are disabled. Presentation uses the
   shared Target Header, four-metric strip, Structure Ledger, paged VirtualTable,
   Structure Route Frame, and typed `Block > Stored payload` child while
   preserving Header/Writer Schema/Data Block terminology. Avro Block Detail is

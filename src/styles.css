@@ -25,6 +25,7 @@
 @import "./styles/quick-look.css";
 @import "./styles/code-viewer.css";
 @import "./styles/settings.css";
+@import "./styles/generator.css";
 @import "./styles/layout-modes.css";
 /* Last: a chosen code theme overrides the default syntax tokens. */
 @import "./styles/code-themes.css";

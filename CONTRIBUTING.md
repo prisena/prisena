@@ -25,11 +25,19 @@ Required tools:
 - macOS and Xcode Command Line Tools;
 - Bun 1.4.0;
 - Rust 1.94 or newer and Cargo — `rust-toolchain.toml` selects it for you;
+- Python 3.12+ for verified offline-generator resource preparation;
 - registry access on the first build, or a populated local dependency cache.
 
 Remote-access changes additionally require Docker and the GitHub CLI for the
 explicit digest-pinned Silo lane. Ordinary local development and tests never
 start that service.
+
+Native dev/build hooks prepare the bundled Generator runtime and writer helper
+from pinned, checksum-verified inputs. The first preparation needs network
+access; installed application users require no external runtime or download.
+See [the runtime build contract](tools/generator-runtime/README.md) and
+[the 64-output integration gate](docs/DATA_GENERATOR.md). Build caches stay
+in project scratch and generated bundle resources stay untracked.
 
 Install the locked frontend dependencies:
 
@@ -206,6 +214,12 @@ New dependencies must earn their interface cost. Prefer platform, React,
 DataFusion, Arrow, Parquet, or Tauri capabilities already present. Explain why
 the dependency belongs in the native or WebView implementation, review its
 license and security posture, and use locked versions.
+
+The checked Avro reader uses the audited source under `third_party/arrow-avro`
+as recorded in [ADR-0090](docs/decisions/0090-fix-fragmented-avro-sync-markers.md).
+Changes there require its source verifier and the checked-reader/core Query
+regressions. Preserve its existing read bounds when replacing or updating that
+snapshot.
 
 ## License
 

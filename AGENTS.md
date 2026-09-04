@@ -24,7 +24,9 @@ source repository.
   arenas, and DataFusion execution; `prisena-capture` owns the shared bounded
   Open lifecycle; and
   `prisena-core` composes them into the `Workbench` Session kernel plus
-  Workspace discovery. The format crates never call each other — `prisena-core`
+  Workspace discovery. `prisena-generator` separately owns bounded offline
+  TPC-H rows/writers and Window-owned generation, composed with normal Open
+  through `prisena-core::generator`. The format crates never call each other — `prisena-core`
   composes them — with one honest exception: a Paimon data file is a Parquet
   file, so `prisena-paimon` reuses the Parquet footer loader. `prisena-core`
   selectively re-exports shell-facing evidence types so a shell can depend on
@@ -42,6 +44,13 @@ source repository.
   exact resolved application graph for all workspace crates and `src-tauri`.
   Do not replace this dependency with a local path or Git revision without an
   explicit dependency-policy decision.
+- ADR-0090 retains the checked Arrow Avro base at
+  `279ffeceeae212a9d795b1a61cf1b20c5da65001` in `third_party/arrow-avro` with
+  narrowly audited Header/Block sync-fragment fixes. Preserve its stored-size,
+  decompression and sync-validation bounds, and terminate core's reader after
+  its first error. This source is distinct from the unrelated crates.io
+  `arrow-avro` dependency. Source changes require the vendored verifier and the
+  focused checked-reader plus core Query gates.
 - ADR-0022 originally accepted published `paimon` and `paimon-datafusion`
   `0.3`; remote Paimon now pins both to immutable community revision
   `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8` (versioned `0.4.0`) for its
@@ -81,6 +90,12 @@ Use the five canonical triage labels with their default names. See `docs/agents/
 Use a single-context layout with `CONTEXT.md` at the repository root and architecture decisions under `docs/decisions/`. See `docs/agents/domain.md`.
 
 ## Product scope
+
+For Generator Activity, output authority, cancellation/publication, bundled
+Java resources, or generated-output verification, read `docs/DATA_GENERATOR.md`
+and ADR-0091/ADR-0089. ADR-0088 records the audited Hudi file-URI conversion patch.
+Generation creates only new local output trees; existing Session providers,
+SQL, remote transports and opened tables remain read-only.
 
 The current supported product claim is a local, multi-Session inspection
 prototype. The locked frontend/Rust/build/Clippy gates and the required-size
@@ -397,7 +412,8 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Native Iceberg table inspection | The `prisena-iceberg` module interface, reached through the matching `prisena-core` Session façade operations | Bind an explicit metadata authority to one exact v1/v2 Snapshot, retain and audit the metadata/Manifest/data/delete inventory, mint admitted Parquet/ORC/Avro member references, and construct the exact static DataFusion provider from caller-owned local or contained storage. Catalog lookup, refresh, v3, encryption, and Puffin DV stay typed terminal outcomes |
 | Native Delta table inspection | The `prisena-delta` module interface, reached through the matching `prisena-core` Session façade operations | Reconcile one exact Bound Version from log/checkpoint/sidecar actions, retain protocol/metadata/action/data/CDF/DV evidence and member references, and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
 | Native Hudi table inspection | The `prisena-hudi` module interface, reached through the matching `prisena-core` Session façade operations | Select one completed Timeline Instant, retain Timeline/File Group/File Slice/log/capability evidence, mint admitted active-base references, and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unsupported table versions and unproved MDT/LSM/native-index paths remain explicit |
-| Native command façade | The 79 entries in the main `tauri::generate_handler!` list in `src-tauri/src/lib.rs` | Derive Window-local Workbench ownership from the invoking WebviewWindow, expose the kernel and safe Connection lifecycle, and own native pickers/credential presentation; hold no inspection, evidence, execution, or S3 transport behaviour of their own |
+| Offline generation | `prisena-generator`, composed through `prisena-core::generator` | Own TPC-H rows, fixed format writers, one process generation, Window-scoped output authority, cancellation/drain, and exclusive complete-batch publication; published targets enter normal Open through opaque results |
+| Native command façade | The 85 entries in the main `tauri::generate_handler!` list in `src-tauri/src/lib.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose kernel, generator and safe Connection lifecycle, and own native pickers/credential presentation; hold no format writer, inspection, evidence, execution, or S3 transport implementation |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/`, with the shared grammar in `src/components/primitives/AccountGridPage.tsx` | Render every ordinary File and Run middle page as an Account Grid with typed identity, coverage, provenance, bounded collections, and source boundary; keep Query and Plan as the two intentional full-bleed exceptions and never invent evidence |
 | Physical Introspect presentation | Parquet/ORC leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position or ORC storage-framing variant in Physical entries; keep Page/Stream Stored payload as a direct typed Editor child with no additional I/O. Avro Detail stays inline and CSV has no Introspect subject |
@@ -443,7 +459,9 @@ native command, PTY/Terminal, extension registry, or detached window.
 - A local or remote Workspace Root is discovery only. It owns no Tab, Inspection
   Session, Revision, Run, route, or evidence, and it is not a directory-backed
   dataset.
-- Only `pick_local_workspace_root` may introduce a local path. A remote path may
+- Only `pick_local_workspace_root` may introduce a local Workspace Root path.
+  The dedicated generator picker grants separate new-output authority without
+  binding a Root. A remote path may
   enter only through `open_mounted_root` for a committed application-wide
   Mounted Root Specification resolved by native authority. The WebView may
   enumerate or activate through opaque process-local Root, Entry, and Cursor
@@ -919,6 +937,7 @@ changes the canonical fixture.
 | Rust metadata or query code | Rust format, unit tests, and Clippy |
 | Tauri command, payload, or capability | All frontend and Rust checks plus native smoke test |
 | Fixture generator or tracked Parquet | Generate and smoke-query a disposable fixture; run Rust checks |
+| Offline Generator | Run generator lifecycle/writer tests, the prepared-resource 64-output core Open/Query and real Java cancellation matrix in `docs/DATA_GENERATOR.md`, resource verification, frontend/native gates and offline `.app` smoke |
 | Paimon table inspection, containment, or query code | Rust format, unit tests including the containment and adversarial-fixture cases, and Clippy; native smoke test (below) before any release claims Paimon support |
 | Iceberg, Delta, or Hudi table inspection/query code | Format-leaf and core deterministic matrices, Rust format/locked workspace tests/Clippy, strict frontend decoder and Account Grid tests, and Browser Mock; additionally require that format's real Silo, native WKWebView, signing/notarization, and shipping-exclusion gates to pass before a remote or release claim |
 | Tracked fixtures under `test-data/paimon/` | Regenerate only through the reference Java Paimon/Spark pipeline in `docs/research/paimon-snapshot-correctness-verification.md`; do not hand-edit tracked Avro/ORC bytes |

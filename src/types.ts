@@ -3016,6 +3016,100 @@ export type PaneId = string;
 
 export type WorkspaceRootKind = "localDirectory" | "objectStore";
 
+/** Window-owned test-data generation. IDs authorize native operations; paths are display-only. */
+export type GenerationScaleFactor = "0.001" | "0.01" | "0.1" | "1";
+export type GenerationTable = "region" | "nation" | "supplier" | "customer" | "part" | "partsupp" | "orders" | "lineitem";
+export type GenerationFormat = "parquet" | "orc" | "avro" | "csv" | "paimon" | "iceberg" | "delta" | "hudi";
+export type GenerationPhase = "preparing" | "generating" | "finalizing" | "completed" | "canceling" | "canceled" | "failed";
+export type GenerationDestination =
+  | { kind: "workspace"; rootId: string }
+  | { kind: "selected"; directoryId: string };
+export interface GenerationDirectory { directoryId: string; displayPath: string }
+export type GenerationParquetCompression = "none" | "snappy" | "zstd" | "gzip";
+export type GenerationBloomColumns = "none" | "keys" | "all";
+export interface GenerationParquetOptions {
+  rowGroupRows: number;
+  pageKiB: number;
+  pageRows: number;
+  compression: GenerationParquetCompression;
+  dictionary: boolean;
+  statistics: "none" | "chunk" | "page";
+  offsetIndex: boolean;
+  bloomColumns: GenerationBloomColumns;
+  bloomFpp: number;
+}
+export interface GenerationOrcOptions {
+  compression: "none" | "zlib" | "snappy" | "zstd";
+  stripeMiB: number;
+  bufferKiB: number;
+  rowIndexStride: number;
+  bloomColumns: GenerationBloomColumns;
+  bloomFpp: number;
+}
+export interface GenerationAvroOptions { blockKiB: number; codec: "null" | "deflate" | "snappy" | "zstandard" }
+export interface GenerationCsvOptions { lineEnding: "lf" | "crlf"; quoteStyle: "necessary" | "always" }
+export interface GenerationPaimonOptions {
+  targetFileMiB: number;
+  parquetBufferMiB: number;
+  bucketCount: number;
+  compression: GenerationParquetCompression | "lz4";
+  metadataStats: "none" | "counts" | "full";
+}
+export interface GenerationTableParquetOptions { dataFileRows: number; parquet: GenerationParquetOptions }
+export interface GenerationHudiOptions {
+  indexType: "simple" | "bloom";
+  compression: GenerationParquetCompression;
+  rowGroupMiB: number;
+  pageKiB: number;
+  maxFileMiB: number;
+}
+export interface GenerationFormatOptions {
+  parquet: GenerationParquetOptions;
+  orc: GenerationOrcOptions;
+  avro: GenerationAvroOptions;
+  csv: GenerationCsvOptions;
+  paimon: GenerationPaimonOptions;
+  iceberg: GenerationTableParquetOptions;
+  delta: GenerationTableParquetOptions;
+  hudi: GenerationHudiOptions;
+}
+export interface GenerationRequest {
+  destination: GenerationDestination;
+  directoryName: string;
+  scaleFactor: GenerationScaleFactor;
+  tables: GenerationTable[];
+  formats: GenerationFormat[];
+  formatOptions: GenerationFormatOptions;
+}
+export type GenerationErrorCode = "invalidRequest" | "busy" | "directoryUnavailable" | "destinationChanged" | "nameConflict" | "runtimeUnavailable" | "writeFailed" | "canceled" | "cleanupFailed" | "notFound";
+export interface GenerationFailure { code: GenerationErrorCode; message: string }
+export interface GeneratedOutput {
+  outputId: string;
+  table: GenerationTable;
+  format: GenerationFormat;
+  rowCount: number;
+  bytes: number;
+  displayPath: string;
+  targetKind: FileOverview["targetKind"];
+}
+export interface GenerationSnapshot {
+  jobId: string;
+  phase: GenerationPhase;
+  scaleFactor: GenerationScaleFactor;
+  tables: GenerationTable[];
+  formats: GenerationFormat[];
+  formatOptions: GenerationFormatOptions;
+  directoryName: string;
+  destinationDisplayPath: string;
+  currentTable: GenerationTable | null;
+  currentFormat: GenerationFormat | null;
+  rowsWritten: number;
+  completedOutputs: number;
+  totalOutputs: number;
+  outputs: GeneratedOutput[];
+  error: GenerationFailure | null;
+}
+
 /** A discovery boundary. It never owns an Inspection Session or evidence. */
 export interface WorkspaceRoot {
   kind: WorkspaceRootKind;
@@ -3412,6 +3506,7 @@ export interface InspectorWorkspaceActions {
   openIcebergTable(): Promise<void>;
   openDeltaTable(): Promise<void>;
   openHudiTable():Promise<void>;
+  openGeneratedTarget(jobId: string, outputId: string): Promise<void>;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(
     rootId: string,

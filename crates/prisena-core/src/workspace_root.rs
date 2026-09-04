@@ -2978,6 +2978,47 @@ pub(super) async fn current_workspace_root(
         .map(|root| root.summary.clone())
 }
 
+/// Called only by explicit native generation, never by discovery itself. A
+/// Root remains a read-only discovery scope; the returned authority admits
+/// creation solely through the generator's new-child output contract.
+pub(super) async fn authorize_generation_output(
+    roots: &RwLock<WorkspaceRootRegistry>,
+    root_id: &str,
+) -> Result<
+    prisena_generator::runtime::OutputDirectoryAuthorization,
+    prisena_generator::GenerationError,
+> {
+    use prisena_generator::GenerationError;
+    let path = {
+        let registry = roots.read().await;
+        let root = registry.roots.get(root_id).ok_or_else(|| {
+            GenerationError::new(
+                "notFound",
+                "The current Workspace directory is no longer open.",
+            )
+        })?;
+        match &root.source {
+            WorkspaceRootSource::Local { path } => path.clone(),
+            WorkspaceRootSource::Remote { .. } => {
+                return Err(GenerationError::new(
+                    "invalidRequest",
+                    "Choose a local output directory when the Workspace is remote.",
+                ));
+            }
+        }
+    };
+    tokio::task::spawn_blocking(move || {
+        prisena_generator::runtime::OutputDirectoryAuthorization::new(path)
+    })
+    .await
+    .map_err(|_| {
+        GenerationError::new(
+            "directoryUnavailable",
+            "Could not inspect the output directory.",
+        )
+    })?
+}
+
 fn open_local_directory_page(
     root_path: PathBuf,
     directory_path: PathBuf,

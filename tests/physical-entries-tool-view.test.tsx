@@ -50,6 +50,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openIcebergTable() {},
   async openDeltaTable() {},
   async openHudiTable(){},
+  async openGeneratedTarget() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},

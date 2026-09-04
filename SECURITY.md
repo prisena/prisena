@@ -1,5 +1,37 @@
 # Security Policy
 
+## Offline generated-output authority
+
+ADR-0091 adds local creation only through the Generator Activity. The native
+caller resolves its exact local Root or a separate native-picker directory
+reference; the WebView cannot submit an arbitrary destination path. Output
+names are constrained and only a new child directory may publish. A retained
+directory handle and exclusive rename protect existing names; complete results
+are addressed by Window-owned opaque references before normal fresh Open.
+
+Cancellation and publication share a terminal claim. Close/quit fence delayed
+admission and drain workers before exit. Cleanup traverses held directory
+handles with no-follow child opens, refuses changed root identity, and reports
+failure instead of walking a substituted pathname. Existing SQL, Session
+providers, opened tables and remote Connections remain read-only.
+
+The bundled Java helper receives a clean environment and owned temporary/home
+directory, no Connection credentials, and no usable command PATH. Its fixed
+ORC/Hudi writer entry points use local storage without catalog/site settings;
+the runtime has been exercised with network activity denied. This is not an OS
+writer sandbox: upstream writers still use local paths, and concurrent local
+path manipulation remains a prototype limitation. Force termination can leave
+unpublished staging. Build-time downloads are checksum-verified and separate
+from offline runtime use; notices and dependency manifests ship with the helper.
+See [the generator contract](docs/DATA_GENERATOR.md) for verification and limits.
+
+ADR-0089's advanced controls are closed typed values, never a free-form writer
+property map. Unknown keys/enums, invalid values and incompatible settings are
+rejected before output creation. Conservative layout limits bound projected
+Parquet Row Groups/pages and table-file counts. Java protocol 2 requires an
+explicit marker and a strictly decoded options object, so an older helper
+cannot silently generate a different configuration.
+
 ## Supported versions
 
 Prisena has no supported production release.
