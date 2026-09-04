@@ -145,7 +145,7 @@ export function StorageTypeTag({
 /**
  * A codec or encoding tag: the mark, then the exact source token.
  *
- * The token is never abbreviated or normalised for display. ADR-0093 collapses
+ * The token is never abbreviated or normalised for display. ADR-0100 collapses
  * fourteen codecs to five drawings on the explicit grounds that the label beside
  * the mark carries the identity, so `LZ4_RAW` and `LZ4` read alike and say
  * different things — which is the whole arrangement working, not a loss.

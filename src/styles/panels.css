@@ -55,7 +55,7 @@
 .storage-type-tag--nested { --storage-tag-color: var(--type-nested); }
 .storage-type-tag--binary { --storage-tag-color: var(--type-binary); }
 /* One colour per namespace, delivered inline from the compiled token, so the
-   per-family rules ADR-0093 replaced are gone. */
+   per-family rules ADR-0100 replaced are gone. */
 .storage-mark--value-encoding,
 .storage-mark--compression-codec { display: inline-flex; align-items: center; gap: 4px; }
 .storage-mark--value-encoding.is-unnamed,

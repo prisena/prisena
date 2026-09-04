@@ -204,7 +204,7 @@ export function AppearanceGlyph({ mode }: { mode: "system" | "dark" | "light" })
  * governs. What changed is only where the geometry comes from — the compiler,
  * rather than a shape typed into this file.
  *
- * The colour is not set here. ADR-0093 gives storage one token per namespace,
+ * The colour is not set here. ADR-0100 gives storage one token per namespace,
  * so the caller carries it and the mark inherits `currentColor`.
  */
 export function StorageMark({ markId }: { markId: string }) {

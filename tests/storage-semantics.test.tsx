@@ -31,7 +31,7 @@ describe("storage semantic tags", () => {
     );
 
     expect(markup).toContain("storage-type-tag--text");
-    // ADR-0093 replaced the per-family class with one token per namespace, so
+    // ADR-0100 replaced the per-family class with one token per namespace, so
     // the codec and encoding tags no longer carry a family in their class at
     // all — the family is in the core drawing and the colour says which column.
     expect(markup).toContain("storage-mark--compression-codec");
