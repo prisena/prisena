@@ -47,6 +47,7 @@ import {
   lutGradient,
   metricLabel,
   metricWord,
+  nestedSegments,
   quickLookFold,
   type QuickLookFold,
   quickLookMaxima,
@@ -56,7 +57,7 @@ import {
   type QuickLookSpan,
   quickLookTotals,
   type QuickLookTranslate,
-  QUICK_LOOK_MAX_DOTS,
+  quickLookColumnTracks,
   QUICK_LOOK_METRICS,
   QUICK_LOOK_SPANS,
   rampSignature,
@@ -295,15 +296,6 @@ export interface PictureNode {
 }
 
 
-/**
- * The narrowest a cell may be drawn, in pixels.
- *
- * Geometry rather than copy, which is why it is here and not a token: it is the
- * width below which a fill stops being a mark a reader can aim at, and it is
- * what turns a 256-column picture into one that scrolls rather than one that
- * shrinks.
- */
-const QUICK_LOOK_CELL_FLOOR = 32;
 /** How long the pointer rests on a node before the Tab is told about it. */
 const QUICK_LOOK_HOVER_REST_MS = 80;
 
@@ -355,6 +347,12 @@ function escapeAttribute(value: string): string {
     : value.replace(/["\\]/g, "\\$&");
 }
 
+/**
+ * No column expanded, as one shared value: the reset an arriving account runs
+ * is then a no-op re-render rather than a fresh set on every account change.
+ */
+const NO_COLUMNS_EXPANDED: ReadonlySet<string> = new Set<string>();
+
 function QuickLookPicture({
   account,
   folded,
@@ -383,6 +381,13 @@ function QuickLookPicture({
   const [metric, setMetric] = useState<QuickLookMetric>("bytes");
   const [span, setSpan] = useState<QuickLookSpan>("4x");
   const [pinned, setPinned] = useState<string | null>(null);
+  // Which columns the reader opened out. A column head is compact by default —
+  // its trailing segment, ellipsized — and one click prints the whole nested
+  // name and widens that one track (ADR-0087, Phase 10). It is a reading of
+  // THIS account and nothing a Tab remembers: the expansion says which name the
+  // reader is currently spelling out, not how the picture should be drawn next
+  // time it opens.
+  const [expandedColumns, setExpandedColumns] = useState<ReadonlySet<string>>(NO_COLUMNS_EXPANDED);
   // The tip's content is React state (it changes when the node under the
   // pointer changes); its position is not. A pointer crossing one cell fires
   // dozens of moves, and a state write per move would re-render every cell of
@@ -427,9 +432,11 @@ function QuickLookPicture({
   // A pin is a reading of one node of THIS account. An account arriving for a
   // new subject, or the same subject drawn in full, has different nodes, and a
   // pin that survived would be a strip stating a reading nothing on screen is
-  // showing any more.
+  // showing any more. An expanded column is the same kind of reading — the
+  // un-elided picture's columns are not the folded one's — so it goes with it.
   useEffect(() => {
     setPinned(null);
+    setExpandedColumns(NO_COLUMNS_EXPANDED);
     tipStore.set(null);
     light(null);
   }, [account]);
@@ -478,6 +485,26 @@ function QuickLookPicture({
     () => indexNodes(account, cells, t, formats),
     [account, cells, t, formats],
   );
+  // The column heads that own their own click: an unfolded head expands, and
+  // its page — if it has one — is the open button's, not the head's. A folded
+  // head is not one of these; it still asks for the whole layer when clicked.
+  const expandableColumns = useMemo(
+    () => new Set(
+      account.columns.filter((column) => column.folded === null).map(columnNodeKey),
+    ),
+    [account.columns],
+  );
+  const columnTracks = useMemo(
+    () => quickLookColumnTracks(account.columns, expandedColumns),
+    [account.columns, expandedColumns],
+  );
+  const toggleColumn = (key: string) => {
+    setExpandedColumns((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  };
 
   const rowsWord = t(axisPluralKey(account.rowKind));
   const columnsWord = t(axisPluralKey(account.columnKind));
@@ -606,7 +633,27 @@ function QuickLookPicture({
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     const key = keyAt(event.target);
     const node = key === null ? null : nodes.get(key) ?? null;
+    // A control inside a node speaks before the node does. A column head is a
+    // div holding its two buttons — the toggle that spells its name out, and
+    // the open button the head's drill moved into — so the delegated click
+    // reads the action first and only then falls back to the node rules that
+    // cells, row heads and folded heads still take.
+    const action = event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-action]")?.dataset.action ?? null
+      : null;
+    if (action === "toggle-column") {
+      if (key !== null) toggleColumn(key);
+      return;
+    }
+    if (action === "open") {
+      if (node !== null && node.identity !== null && onDrill) onDrill(node.identity);
+      return;
+    }
     if (node === null) return;
+    // The head itself is only the frame around those two buttons, so a click
+    // that lands on it rather than on one of them does nothing at all: the same
+    // click cannot both spell a name out and leave the page.
+    if (expandableColumns.has(node.key)) return;
     // A destination wins over a reading: a head that can be opened is a way
     // down, and pinning it would spend the click on the lesser of the two.
     if (node.identity !== null && onDrill) {
@@ -631,14 +678,10 @@ function QuickLookPicture({
   // live ring under it is already drawn by hand.
   const highlighted = pointerInside ? null : hoverKey;
   const pinnedNode = pinned === null ? null : nodes.get(pinned) ?? null;
-  // The cell floor is what makes horizontal scrolling honest: 256 columns
-  // squeezed into a card's width would be a picture nobody can read a cell of,
-  // so a cell keeps its width and the matrix scrolls instead (ADR-0087,
-  // Phase 7). `1fr` still spreads a narrow picture across the card.
-  const gridStyle: CSSProperties = {
-    gridTemplateColumns:
-      `minmax(96px, 168px) repeat(${account.columns.length}, minmax(${QUICK_LOOK_CELL_FLOOR}px, 1fr)) minmax(80px, 150px)`,
-  };
+  // Every column is compact — the 32px cell floor, `1fr` spreading whatever the
+  // card has — except the ones the reader opened out, whose tracks read their
+  // heads' own `max-content` minimum instead (ADR-0087, Phase 10).
+  const gridStyle: CSSProperties = { gridTemplateColumns: columnTracks };
 
   return (
     <div
@@ -784,6 +827,7 @@ function QuickLookPicture({
             columnsWord={columnsWord}
             drills={Boolean(onDrill)}
             revealsAll={revealsAll}
+            expandedColumns={expandedColumns}
             hoverKey={withinColumnHeads(highlighted)}
             t={t}
             formats={formats}
@@ -903,6 +947,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   columnsWord,
   drills,
   revealsAll,
+  expandedColumns,
   hoverKey,
   t,
   formats,
@@ -919,6 +964,8 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   drills: boolean;
   /** Whether a folded head asks for the whole layer when clicked. */
   revealsAll: boolean;
+  /** The node keys of the columns the reader opened out, spelling their names. */
+  expandedColumns: ReadonlySet<string>;
   hoverKey: string | null;
   t: QuickLookTranslate;
   formats: Formatters;
@@ -928,40 +975,95 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
       {columns.map((column) => {
         const key = columnNodeKey(column);
         const folded = column.folded;
-        const opens = drills && folded === null && column.identity !== null;
-        const reveals = revealsAll && folded !== null;
+        // A folded head is the one head that neither expands nor opens: it
+        // stands for its members and the one way past a fold is the whole
+        // layer, which its click asks for exactly as it did before.
+        if (folded !== null) {
+          const reveals = revealsAll;
+          return (
+            <button
+              key={column.key}
+              type="button"
+              className={cx(
+                "quick-look-head",
+                !columnsNative && "is-classified",
+                "is-range",
+                reveals && "is-drill",
+                hoverKey === key && "is-hover",
+              )}
+              data-node={key}
+              aria-label={t(reveals ? "quickLook.foldedOpensAll" : "quickLook.foldedStands", {
+                count: formats.number(folded),
+                kind: columnsWord,
+              })}
+              title={reveals
+                ? t("quickLook.foldedOpensAll", {
+                    count: formats.number(folded),
+                    kind: columnsWord,
+                  })
+                : column.label}
+            >
+              <span className="quick-look-head__label">{column.short}</span>
+            </button>
+          );
+        }
+        const expanded = expandedColumns.has(key);
+        const opens = drills && column.identity !== null;
+        // The head is a frame, not a control: it carries the node key the ring,
+        // the tip and the pointer delegation all read, and holds the two
+        // controls a column has — the toggle that spells its name out, and the
+        // open button its page moved into. A button cannot hold a button, which
+        // is the whole reason the head stopped being one.
         return (
-          <button
+          <div
             key={column.key}
-            type="button"
             className={cx(
               "quick-look-head",
               !columnsNative && "is-classified",
-              folded !== null && "is-range",
-              (opens || reveals) && "is-drill",
+              expanded && "is-expanded",
               hoverKey === key && "is-hover",
             )}
             data-node={key}
-            // Where it goes rather than what it is, exactly as a row head says
-            // it — but with no chevron beside it: a column head is as narrow as
-            // the 32px cell floor, and a mark in it would leave no room for the
-            // evidence the head is there to print.
-            aria-label={folded !== null
-              ? t(reveals ? "quickLook.foldedOpensAll" : "quickLook.foldedStands", {
-                  count: formats.number(folded),
-                  kind: columnsWord,
-                })
-              : opens
-                ? t("quickLook.drill", { label: column.label })
-                : column.label}
-            title={reveals
-              ? t("quickLook.foldedOpensAll", { count: formats.number(folded ?? 0), kind: columnsWord })
-              : opens
-                ? t("quickLook.drill", { label: column.label })
-                : column.label}
           >
-            {column.short}
-          </button>
+            {/* Compact by default: the trailing segment on one ellipsized line,
+              * with the whole name in the tooltip. Expanded, the same button
+              * prints the full nested name a segment to a line — every segment,
+              * because a head that dropped one would be naming a different
+              * address than the one the open button beside it opens. */}
+            <button
+              type="button"
+              className="quick-look-head__toggle"
+              data-action="toggle-column"
+              aria-expanded={expanded}
+              aria-label={t(expanded ? "quickLook.collapseColumn" : "quickLook.expandColumn", {
+                label: column.label,
+              })}
+              title={column.label}
+            >
+              {expanded
+                ? (
+                  <span className="quick-look-head__label is-expanded">
+                    {nestedSegments(column.label).map((segment, index) => (
+                      <span key={`${index}:${segment}`} className="quick-look-head__segment">
+                        {segment}
+                      </span>
+                    ))}
+                  </span>
+                )
+                : <span className="quick-look-head__label">{column.short}</span>}
+            </button>
+            {expanded && opens && (
+              <button
+                type="button"
+                className="quick-look-head__open"
+                data-action="open"
+                aria-label={t("quickLook.drill", { label: column.label })}
+                title={t("quickLook.drill", { label: column.label })}
+              >
+                <WorkbenchIcon name="navigate" />
+              </button>
+            )}
+          </div>
         );
       })}
     </>
@@ -1095,15 +1197,6 @@ const PictureRow = memo(function PictureRow({
               },
             )}
           >
-            <span className="quick-look-dots" aria-hidden="true">
-              {Array.from(
-                { length: Math.min(QUICK_LOOK_MAX_DOTS, cell.load.leaves) },
-                (_unused, dot) => <i key={dot} />,
-              )}
-              {cell.load.leaves > QUICK_LOOK_MAX_DOTS && (
-                <b>{t("quickLook.moreLeaves")}</b>
-              )}
-            </span>
           </button>
         );
       })}

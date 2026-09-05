@@ -361,8 +361,10 @@ describe("a Parquet file wide enough to fold its column axis", () => {
     const markup = picture(true);
 
     // Scrolling is not elision: the wrapper scrolls and every column head the
-    // account carries is drawn inside it, at a width a reader can aim at. One
-    // margin head is left in the grid now, and it is the rows'.
+    // account carries is drawn inside it. One margin head is left in the grid
+    // now, and it is the rows'. Every column is compact until the reader
+    // expands one — the 32px cell floor and `1fr` — so the template is one
+    // repeat and the head prints its trailing segment ellipsized.
     expect(markup).toContain('class="quick-look-scroll"');
     expect((markup.match(/class="quick-look-head[ "]/g) ?? []).length).toBe(COLUMNS + 1);
     expect(markup).toContain(`repeat(${COLUMNS}, minmax(32px, 1fr))`);
@@ -439,10 +441,12 @@ describe("Parquet pages under the Quick Look picture", () => {
     expect(cardTitles(markup)).not.toContain("Quick look");
   });
 
-  test("opens a leaf column's own page from its head, and from its total line", () => {
+  test("opens a leaf column's own page from its total line, and expands its head", () => {
     // The Browser Mock's target picture gives every column head the Schema
-    // field it stands for, so a click on the head — or on the line beneath the
-    // grid, which is the same node — opens the column's page (Phase 10).
+    // field it stands for. The head's own click spells the name out instead of
+    // opening it (Phase 10.4) — the page moved into an open button that appears
+    // inside the expanded head — while the line beneath the grid, which is the
+    // same node, still opens the column outright.
     const overview = render({ page: "overview" }, null, () => undefined);
     const pickup = target.columns[1];
 
@@ -452,10 +456,20 @@ describe("Parquet pages under the Quick Look picture", () => {
       fieldId: "pickup_at",
     });
     expect(target.columns.every((column) => column.identity !== null)).toBe(true);
+    // The head is a div carrying the node key, holding a compact toggle: the
+    // trailing segment on one line, the whole name in the tooltip, and the
+    // collapsed state stated for a reader who cannot see the width change.
     expect(overview).toContain(
-      `class="quick-look-head is-drill" data-node="${columnNodeKey(pickup)}"`
-        + ' aria-label="Open pickup_at"',
+      `<div class="quick-look-head" data-node="${columnNodeKey(pickup)}">`
+        + '<button type="button" class="quick-look-head__toggle"'
+        + ' data-action="toggle-column" aria-expanded="false"'
+        + ' aria-label="Expand pickup_at" title="pickup_at">'
+        + '<span class="quick-look-head__label">pickup_at</span></button></div>',
     );
+    // Nothing is expanded until a reader asks, so no head carries the open
+    // button and no head carries a mark of any kind.
+    expect(overview).not.toContain("quick-look-head__open");
+    expect(overview).not.toContain("quick-look-head__segment");
     expect(overview).toContain(
       `class="quick-look-columns__line is-drill" data-node="${columnNodeKey(pickup)}"`
         + ' aria-label="Open pickup_at"',
@@ -464,11 +478,14 @@ describe("Parquet pages under the Quick Look picture", () => {
 
   test("leaves a Row Group's page positions unopenable, head and line alike", () => {
     // A Row Group's columns are page positions rather than leaf columns: a
-    // position is a reading of where a Page sits, not a node with a page.
+    // position is a reading of where a Page sits, not a node with a page. Their
+    // heads still expand — a name is a name — and they carry no open button
+    // when they do, which is the account's own answer and not the host's.
     const markup = render({ page: "row-group", rowGroup: 0 }, null, () => undefined);
 
     expect(rowGroup.columns.every((column) => column.identity === null)).toBe(true);
     expect(markup).not.toContain("quick-look-head is-drill");
+    expect(markup).not.toContain("quick-look-head__open");
     expect(markup).not.toContain("quick-look-columns__line is-drill");
     // The Column Chunks down the side of the same picture still open theirs.
     expect(markup).toContain("quick-look-rowhead is-drill");

@@ -64,6 +64,39 @@
   one bounded replaceable current-data Preview per File Tab, Session-local Latest Runs,
   and recursive directional main-window Panes
 
+ADR-0094's Modern UI alignment of the Command Center trigger, the Quick
+Access widget, the Pane-local structural picker, and the Welcome page passed
+its automated gates on 2026-09-05 (`bun run build`, 1331 frontend tests
+across 121 files, `git diff --check`) and a Browser Mock smoke at 1440×920 and
+1080×700 in light and dark: the trigger centred on the Window and hidden
+while the 600px widget sits 6px under the window top; 22px rows with
+right-aligned group separators, an accent-filled focused row and highlighted
+matches; ↑↓ wrapping, Home/End, Esc restoring the trigger; the 380px Pane
+picker; the Getting Started Welcome in its two-column and constrained forms;
+no console errors in a fresh tab. Native Window acceptance — the drag region
+under the overlaid widget and the inactive-window dimming — remains pending.
+
+ADR-0095's alignment of the Activity rail, the Explorer and the Tab selection
+with Code-OSS 1.136.1 passed its automated gates on 2026-09-05 (`bun run
+build`, 1334 frontend tests across 121 files, `git diff --check`) and a
+Browser Mock smoke at 1440×920 and 1080×700 in light and dark, measured
+against computed styles: the rail as a 44px card joined flush to the Primary
+Side Bar and closing up with a 4px gap when the side bar is hidden; 36px
+items with 24px icons, the selected item a 32px square in the theme's
+inactive selection fill; Explorer rows at 22px, inset 4px, the active source
+in the same fill; the root as a 28px pane header; regular-weight editor Tabs
+and Tool tabs on the same fills. Native Window acceptance remains pending.
+
+ADR-0096 (editor Tab sizing) and ADR-0097 (Explorer welcome pane, 4px card
+seam) passed their automated gates on 2026-09-05 (`bun run build`, 1341
+frontend tests across 122 files, `git diff --check`) and a Browser Mock
+smoke at 1440×920 and 1080×700 in light and dark: Tabs at label width that
+shrink evenly to 80px before the strip scrolls, the 24px close overlay, the
+3px strip scrollbar, wheel-to-horizontal scrolling and active-Tab reveal; the
+28px "No Folder Opened" pane over the welcome column with two full-width
+primary buttons; every sash 4px and the projected Editor width equal to the
+laid-out one. Native Window acceptance remains pending.
+
 ## Goal
 
 Make the Session-based Plan/Map workbench locally deliverable with IDE-like

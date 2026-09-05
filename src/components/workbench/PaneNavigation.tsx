@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   AvroFileRoute,
@@ -54,6 +54,7 @@ import {
   useWorkbenchPane,
 } from "./WorkbenchProjectionContext";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
+import { tabStripWheelDelta } from "./tabStripWheel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { cx } from "../../shared/classNames";
@@ -76,6 +77,7 @@ export const PaneNavigation = memo(function PaneNavigation({
   // The strip's own actions act on whichever Tab is active, Session-bound or
   // not; only the Session-specific ones below ask which kind it is.
   const activeTab = session?.tab ?? generation;
+  const tabStripRef = useTabStripWheelScrolling();
 
   return (
     <div className="pane-managed-navigation">
@@ -87,6 +89,7 @@ export const PaneNavigation = memo(function PaneNavigation({
         {({ ref: groupRef, dragging: groupDragging }) => (
       <div className={cx("pane-tab-bar", groupDragging && "is-group-dragging")}>
         <div
+          ref={tabStripRef}
           className="pane-local-tabs"
           role="tablist"
           aria-label={t("workspace.columnTabsAria", { column: paneIndex + 1 })}
@@ -227,6 +230,33 @@ export const PaneNavigation = memo(function PaneNavigation({
 });
 
 /**
+ * Upstream gives the Tab strip a `ScrollableElement` with `scrollYToX`, so a
+ * vertical wheel over an overflowing strip scrolls it sideways. React's
+ * `onWheel` is registered passive and so cannot claim the gesture from the
+ * page; the native listener has to be attached with `passive: false`.
+ */
+function useTabStripWheelScrolling() {
+  const strip = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const element = strip.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      const delta = tabStripWheelDelta({
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        overflowing: element.scrollWidth > element.clientWidth,
+      });
+      if (delta === null) return;
+      element.scrollLeft += delta;
+      event.preventDefault();
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
+  return strip;
+}
+
+/**
  * The route strip of a generation Tab. A generation has one address — the
  * folder it creates — so the strip states that address and where the walk
  * is, and offers no Quick Navigation: there is nowhere inside it to go.
@@ -295,6 +325,25 @@ function WorkbenchTab({
   onClose(): void;
 }) {
   const { formats, t } = useI18n();
+  const element = useRef<HTMLDivElement | null>(null);
+  // The Tab's element already belongs to the sortable, which hands its setter
+  // to the render prop. Keeping that setter in a box and binding one stable
+  // callback lets the reveal below read the same element without React
+  // detaching and reattaching the sortable on every render.
+  const sortableElement = useRef<((node: Element | null) => void) | null>(null);
+  const bindElement = useCallback((node: HTMLDivElement | null) => {
+    element.current = node;
+    sortableElement.current?.(node);
+  }, []);
+  // Upstream reveals the active Tab on every layout, so activating a Tab the
+  // strip has scrolled past brings it back into view instead of leaving the
+  // Pane showing a Tab that is not the one it is rendering.
+  useEffect(() => {
+    if (!active || typeof window === "undefined") return;
+    const node = element.current;
+    if (!node || typeof node.scrollIntoView !== "function") return;
+    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
   const title = workbenchTabTitle(tab, t);
   const fact = (label: MessageKey, value: string) => t("workspace.tabTooltipFact", {
     label: t(label),
@@ -326,82 +375,85 @@ function WorkbenchTab({
       index={index}
       title={title}
     >
-      {({ ref, handleRef, dragging, dropTarget }) => (
-        <div
-          ref={ref}
-          data-workspace-tab={tab.tabId}
-          data-workspace-tab-pane={paneId}
-          data-workspace-tab-index={index}
-          data-workspace-tab-title={title}
-          className={cx(
-            "workbench-tab",
-            active && "is-active",
-            dragging && "is-dragging",
-            dropTarget && "is-drop-target",
-          )}
-        >
-          <button
-            ref={handleRef}
-            type="button"
-            role="tab"
-            id={inspectionTabId(tab.tabId)}
-            aria-controls={inspectionPanelId(tab.tabId)}
-            aria-selected={active}
-            aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
-            tabIndex={active ? 0 : -1}
-            title={tooltip}
-            onClick={onActivate}
-            onKeyDown={(event) => {
-              if (
-                event.altKey
-                && event.shiftKey
-                && (event.key === "ArrowLeft" || event.key === "ArrowRight")
-              ) {
+      {({ ref, handleRef, dragging, dropTarget }) => {
+        sortableElement.current = ref;
+        return (
+          <div
+            ref={bindElement}
+            data-workspace-tab={tab.tabId}
+            data-workspace-tab-pane={paneId}
+            data-workspace-tab-index={index}
+            data-workspace-tab-title={title}
+            className={cx(
+              "workbench-tab",
+              active && "is-active",
+              dragging && "is-dragging",
+              dropTarget && "is-drop-target",
+            )}
+          >
+            <button
+              ref={handleRef}
+              type="button"
+              role="tab"
+              id={inspectionTabId(tab.tabId)}
+              aria-controls={inspectionPanelId(tab.tabId)}
+              aria-selected={active}
+              aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
+              tabIndex={active ? 0 : -1}
+              title={tooltip}
+              onClick={onActivate}
+              onKeyDown={(event) => {
+                if (
+                  event.altKey
+                  && event.shiftKey
+                  && (event.key === "ArrowLeft" || event.key === "ArrowRight")
+                ) {
+                  event.preventDefault();
+                  onMove(index + (event.key === "ArrowLeft" ? -1 : 1));
+                  window.requestAnimationFrame(() => {
+                    document.getElementById(inspectionTabId(tab.tabId))?.focus();
+                  });
+                  return;
+                }
+                const nextIndex = nextWorkbenchTabIndex(event.key, index, tabs.length);
+                if (nextIndex === null) return;
                 event.preventDefault();
-                onMove(index + (event.key === "ArrowLeft" ? -1 : 1));
-                window.requestAnimationFrame(() => {
-                  document.getElementById(inspectionTabId(tab.tabId))?.focus();
-                });
-                return;
-              }
-              const nextIndex = nextWorkbenchTabIndex(event.key, index, tabs.length);
-              if (nextIndex === null) return;
-              event.preventDefault();
-              const nextTab = tabs[nextIndex];
-              onActivateTab(nextTab.tabId);
-              document.getElementById(inspectionTabId(nextTab.tabId))?.focus();
-            }}
-          >
-            <span className="workbench-tab__icon" aria-hidden="true"><TabGlyph tab={tab} /></span>
-            <span className="workbench-tab__name">{title}</span>
-            {tab.hasError && (
-              <span
-                className="workbench-tab__error"
-                aria-label={t("workspace.tabHasError")}
-                title={t("workspace.tabHasError")}
-              >
-                <WorkbenchIcon name="error" />
-              </span>
-            )}
-            {tab.kind === "file" && tab.duplicateOrdinal > 1 && (
-              <span className="workbench-tab__duplicate">#{tab.duplicateOrdinal}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="workbench-tab__close"
-            aria-label={t("workspace.closeTab", { name: title })}
-            disabled={closeDisabled}
-            title={closeDisabled ? t("workspace.closeBusy") : undefined}
-            onClick={(event) => {
-              event.stopPropagation();
-              onClose();
-            }}
-          >
-            <WorkbenchIcon name="close" />
-          </button>
-        </div>
-      )}
+                const nextTab = tabs[nextIndex];
+                onActivateTab(nextTab.tabId);
+                document.getElementById(inspectionTabId(nextTab.tabId))?.focus();
+              }}
+            >
+              <span className="workbench-tab__icon" aria-hidden="true"><TabGlyph tab={tab} /></span>
+              <span className="workbench-tab__name">{title}</span>
+              {tab.hasError && (
+                <span
+                  className="workbench-tab__error"
+                  aria-label={t("workspace.tabHasError")}
+                  title={t("workspace.tabHasError")}
+                >
+                  <WorkbenchIcon name="error" />
+                </span>
+              )}
+              {tab.kind === "file" && tab.duplicateOrdinal > 1 && (
+                <span className="workbench-tab__duplicate">#{tab.duplicateOrdinal}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="workbench-tab__close"
+              aria-label={t("workspace.closeTab", { name: title })}
+              disabled={closeDisabled}
+              title={closeDisabled ? t("workspace.closeBusy") : undefined}
+              onClick={(event) => {
+                event.stopPropagation();
+                onClose();
+              }}
+            >
+              <WorkbenchIcon name="close" />
+            </button>
+          </div>
+        );
+      }}
     </SortableWorkspaceTab>
   );
 }

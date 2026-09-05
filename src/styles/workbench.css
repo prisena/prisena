@@ -48,17 +48,17 @@
 .workspace-shell { position: relative; isolation: isolate; width: 100%; height: auto; min-width: 0; min-height: 0; display: grid; gap: 0; padding: 0 8px 2px 4px; overflow: hidden; background: transparent; }
 /* One named track per Panel placement. Named areas — rather than DOM order —
  * keep the Editor on the right track when a Region collapses to zero. */
-.workspace-shell.is-panel-bottom.is-panel-align-justify { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity panel-sash panel-sash panel-sash panel-sash panel-sash" var(--dock-stack-panel-track) "activity panel panel panel panel panel" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
-.workspace-shell.is-panel-bottom.is-panel-align-center { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity primary primary-sash panel-sash secondary-sash secondary" var(--dock-stack-panel-track) "activity primary primary-sash panel secondary-sash secondary" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
-.workspace-shell.is-panel-bottom.is-panel-align-left { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity panel-sash panel-sash panel-sash secondary-sash secondary" var(--dock-stack-panel-track) "activity panel panel panel secondary-sash secondary" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
-.workspace-shell.is-panel-bottom.is-panel-align-right { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity primary primary-sash panel-sash panel-sash panel-sash" var(--dock-stack-panel-track) "activity primary primary-sash panel panel panel" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
+.workspace-shell.is-panel-bottom.is-panel-align-justify { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity panel-sash panel-sash panel-sash panel-sash panel-sash" var(--dock-stack-panel-track) "activity panel panel panel panel panel" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
+.workspace-shell.is-panel-bottom.is-panel-align-center { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity primary primary-sash panel-sash secondary-sash secondary" var(--dock-stack-panel-track) "activity primary primary-sash panel secondary-sash secondary" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
+.workspace-shell.is-panel-bottom.is-panel-align-left { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity panel-sash panel-sash panel-sash secondary-sash secondary" var(--dock-stack-panel-track) "activity panel panel panel secondary-sash secondary" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
+.workspace-shell.is-panel-bottom.is-panel-align-right { grid-template: "activity primary primary-sash center secondary-sash secondary" minmax(0, 1fr) "activity primary primary-sash panel-sash panel-sash panel-sash" var(--dock-stack-panel-track) "activity primary primary-sash panel panel panel" var(--dock-stack-panel-size) / calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
 /* Maximizing a bottom-docked Panel is a temporary workspace mode, independent
  * of its normal horizontal alignment. Keep the App Chrome and Status Bar, but
  * let the Panel replace the complete Shell surface until Restore is pressed. */
 .workspace-shell.is-panel-bottom.is-panel-maximized { grid-template: "panel" minmax(0, 1fr) / minmax(0, 1fr); }
 .workspace-shell.is-panel-bottom.is-panel-maximized > :not(.workbench-dock-region.is-bottomPanel) { display: none; }
-.workspace-shell.is-panel-left { grid-template: "activity primary primary-sash panel panel-sash center secondary-sash secondary" minmax(0, 1fr) / calc(var(--activitybar-width) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) var(--dock-panel-size) var(--dock-panel-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
-.workspace-shell.is-panel-right { grid-template: "activity primary primary-sash center panel-sash panel secondary-sash secondary" minmax(0, 1fr) / calc(var(--activitybar-width) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-panel-track) var(--dock-panel-size) var(--dock-secondary-track) var(--dock-secondary-size); }
+.workspace-shell.is-panel-left { grid-template: "activity primary primary-sash panel panel-sash center secondary-sash secondary" minmax(0, 1fr) / calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) var(--dock-panel-size) var(--dock-panel-track) minmax(0, 1fr) var(--dock-secondary-track) var(--dock-secondary-size); }
+.workspace-shell.is-panel-right { grid-template: "activity primary primary-sash center panel-sash panel secondary-sash secondary" minmax(0, 1fr) / calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)) var(--dock-primary-size) var(--dock-primary-track) minmax(0, 1fr) var(--dock-panel-track) var(--dock-panel-size) var(--dock-secondary-track) var(--dock-secondary-size); }
 .activity-bar { grid-area: activity; }
 .workbench-dock-region.is-primarySidebar { grid-area: primary; }
 .workbench-activity-sidebar.is-primarySidebar { grid-area: primary; }
@@ -71,20 +71,36 @@
 .workbench-dock-region.is-secondarySidebar { grid-area: secondary; }
 .workspace-editor-host { min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-workbench); border: 1px solid var(--card-border); border-radius: var(--card-radius); }
 
-/* Modern UI Activity rail: chrome remains transparent and the selected View is
- * marked by a centred 32px square — the upstream 1.132 replacement for the old
- * 2px leading strip — still drawn in neutral tone so the accent stays budgeted. */
-.activity-bar { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; padding: 0 var(--activitybar-gap) 4px 0; background: transparent; }
-.activity-bar__views { display: flex; flex-direction: column; align-items: stretch; }
-.activity-bar__global { display: flex; flex-direction: column; align-items: stretch; }
-.activity-bar__item { position: relative; display: grid; place-items: center; width: var(--activitybar-width); height: var(--activitybar-item-size); color: var(--text-muted); background: transparent; }
-.activity-bar__item::before { position: absolute; inset: 2px; border-radius: var(--radius-inner); content: ""; pointer-events: none; }
-.activity-bar__item svg { position: relative; width: 20px; height: 20px; }
-.activity-bar__item .codicon { position: relative; width: 20px; font-size: 20px; }
-.activity-bar__item:hover:not(:disabled) { color: var(--text-primary); }
-.activity-bar__item:hover:not(:disabled)::before { background: var(--surface-hover-neutral); }
-.activity-bar__item.is-active { color: var(--text-primary); }
-.activity-bar__item.is-active::before { background: var(--surface-selection-neutral); }
+/* Modern UI Activity rail (1.136.1 `floatingPanels.css`): the rail is the
+ * outermost card of the side bar cluster — a 36px action column inside an 8px
+ * lane — rounded on the window side and square where it meets the Primary Side
+ * Bar, so the two read as one connected surface. The rail keeps its border on
+ * all four sides: the facing one is the single hairline seam, which the Primary
+ * card gives up (upstream keeps the line on the rail so the icon column stays
+ * centred in an even interior). The selected View is a centred
+ * 32px square in the theme's list selection fill, so accent stays budgeted. */
+.activity-bar { width: calc(var(--activitybar-width) + var(--activitybar-lane)); display: flex; flex-direction: column; justify-content: space-between; min-height: 0; margin-right: var(--activitybar-gap); padding: 0; overflow: hidden; background: var(--surface-tool); border: 1px solid var(--card-border); border-radius: var(--card-radius) 0 0 var(--card-radius); }
+/* Nothing stands beside the rail, so it closes up as a standalone card with
+ * every corner rounded (upstream `.nosidebar .part.activitybar`). */
+.workspace-shell:not(.is-rail-joined) .activity-bar { border-radius: var(--card-radius); }
+/* A closed-up rail is a card among cards, so the card after it — Editor or a
+ * left-docked Panel — gets the 4px gap every card owns on its leading edge
+ * (upstream FLOATING_PANEL_MARGIN); the joined rail meets the Primary card at
+ * the 0px inner margin instead. The activity track carries the gap too. */
+.workspace-shell:not(.is-rail-joined) { --activitybar-gap: 4px; }
+/* Half the lane, less the stroke the card's own border already contributes,
+ * insets the first and the last item from the card's ends by the same amount
+ * the lane insets the column from its sides. */
+.activity-bar__views { display: flex; flex-direction: column; align-items: center; gap: var(--activitybar-item-gap); padding-top: calc(var(--activitybar-lane) / 2 - 1px); }
+.activity-bar__global { display: flex; flex-direction: column; align-items: center; padding-bottom: calc(var(--activitybar-lane) / 2 - 1px); }
+.activity-bar__item { position: relative; display: grid; place-items: center; width: var(--activitybar-width); height: var(--activitybar-item-size); color: var(--activity-bar-inactive-fg); background: transparent; }
+.activity-bar__item::before { position: absolute; inset: 2px; border-radius: var(--radius-control); content: ""; pointer-events: none; }
+.activity-bar__item svg { position: relative; width: 24px; height: 24px; }
+.activity-bar__item .codicon { position: relative; width: 24px; font-size: 24px; }
+.activity-bar__item:not(.is-active):hover:not(:disabled) { color: var(--activity-bar-fg); }
+.activity-bar__item:not(.is-active):hover:not(:disabled)::before { background: var(--list-hover-bg); }
+.activity-bar__item.is-active { color: var(--list-selection-fg); }
+.activity-bar__item.is-active::before { background: var(--list-inactive-selection-bg); }
 .activity-bar__item.is-command:disabled { color: var(--text-faint); cursor: not-allowed; }
 
 /* Connections is a fixed Activity projection, not a movable Tool View or an
@@ -186,12 +202,25 @@
 .workbench-dock-region { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; color: var(--text-secondary); background: var(--surface-tool); border: 1px solid var(--card-border); border-radius: var(--card-radius); }
 .workbench-activity-sidebar { min-width: 0; min-height: 0; overflow: hidden; color: var(--text-secondary); background: var(--surface-tool); border: 1px solid var(--card-border); border-radius: var(--card-radius); }
 .workbench-activity-sidebar[hidden] { display: none; }
+/* The Primary Side Bar card meets the Activity rail flush: it gives up its
+ * facing border and its facing corners so the rail and the side bar read as one
+ * connected surface (upstream `.part.sidebar.left`). A Primary card that has no
+ * rail beside it keeps its full frame. */
+.is-rail-joined .workbench-dock-region.is-primarySidebar,
+.is-rail-joined .workbench-activity-sidebar.is-primarySidebar { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+/* Only the Primary card joins the rail. A bottom Panel that spans the Primary
+ * column (justify or left alignment) is a card among cards and keeps upstream's
+ * 4px inter-card margin from the rail's seam, with its own border and corners
+ * (floatingPanels.css `.part.panel` margin). A standalone rail already carries
+ * that gap in its track. */
+.workspace-shell.is-rail-joined.is-panel-bottom.is-panel-align-justify .workbench-dock-region.is-bottomPanel,
+.workspace-shell.is-rail-joined.is-panel-bottom.is-panel-align-left .workbench-dock-region.is-bottomPanel { margin-left: 4px; }
 .workbench-dock-region.is-tabbed { grid-template-rows: 32px minmax(0, 1fr); }
 .workbench-dock-region.is-drop-target::after { position: absolute; z-index: 40; inset: 4px; border: 2px solid var(--accent); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 54%, transparent); content: ""; pointer-events: none; }
 .workbench-dock-hidden-target { position: absolute; z-index: 60; display: grid; place-items: center; color: var(--accent-fg); background: color-mix(in srgb, var(--surface-action) 86%, transparent); border: 1px dashed var(--accent-border); border-radius: var(--radius-inner); opacity: .76; pointer-events: auto; }
-.workbench-dock-hidden-target.is-primarySidebar { top: 8px; bottom: 8px; left: calc(4px + var(--activitybar-width) + var(--activitybar-gap)); width: 44px; }
+.workbench-dock-hidden-target.is-primarySidebar { top: 8px; bottom: 8px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); width: 44px; }
 .workbench-dock-hidden-target.is-secondarySidebar { top: 8px; right: 8px; bottom: 8px; width: 44px; }
-.workbench-dock-hidden-target.is-bottomPanel { right: 58px; bottom: 2px; left: 54px; height: 44px; }
+.workbench-dock-hidden-target.is-bottomPanel { right: 58px; bottom: 2px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap)); height: 44px; }
 .workbench-dock-hidden-target.is-drop-target { color: var(--on-accent); background: var(--accent); border-style: solid; opacity: .94; }
 .workbench-dock-hidden-target .workbench-icon { width: 18px; height: 18px; pointer-events: none; }
 .workbench-dock-region__body { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -211,18 +240,21 @@
  * other candidates stay as faint outlines so the whole choice set is visible. */
 .workbench-panel-drop-target { position: absolute; z-index: 70; border: 1px dashed var(--accent-border); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 30%, transparent); opacity: .5; pointer-events: none; }
 .workbench-panel-drop-target.is-drop-target { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 78%, transparent); opacity: 1; }
-.workbench-panel-drop-target.is-left { top: 4px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-gap)); width: 22%; }
+.workbench-panel-drop-target.is-left { top: 4px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); width: 22%; }
 .workbench-panel-drop-target.is-right { top: 4px; right: 8px; bottom: 4px; width: 22%; }
-.workbench-panel-drop-target.is-bottom { right: 8px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-gap)); height: 26%; }
+.workbench-panel-drop-target.is-bottom { right: 8px; bottom: 4px; left: calc(4px + var(--activitybar-width) + var(--activitybar-lane)); height: 26%; }
 .is-panel-align-center .workbench-panel-drop-target.is-bottom,
-.is-panel-align-right .workbench-panel-drop-target.is-bottom { left: calc(4px + var(--activitybar-width) + var(--activitybar-gap) + var(--dock-primary-size) + var(--dock-primary-track)); }
+.is-panel-align-right .workbench-panel-drop-target.is-bottom { left: calc(4px + var(--activitybar-width) + var(--activitybar-lane) + var(--dock-primary-size) + var(--dock-primary-track)); }
 .is-panel-align-center .workbench-panel-drop-target.is-bottom,
 .is-panel-align-left .workbench-panel-drop-target.is-bottom { right: calc(8px + var(--dock-secondary-size) + var(--dock-secondary-track)); }
 .workbench-dock-drop-position { width: 2px; height: 20px; flex: 0 0 2px; align-self: center; background: var(--accent); border-radius: 2px; }
-.workbench-dock-tabs__tablist > button[role="tab"] { min-width: 72px; max-width: 180px; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 7px; overflow: hidden; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
-.workbench-dock-tabs__tablist > button[role="tab"]:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.workbench-dock-tabs__tablist > button[role="tab"].is-active { color: var(--text-primary); background: var(--surface-selection-neutral); font-weight: 600; }
-.workbench-dock-tabs__tablist > button[role="tab"] > span:not(.workbench-icon) { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+/* Tool tabs are the pane composite pills of `tabs.css`: a 24px pill carried by
+ * the 32px strip, a regular 13px label, and the one selection fill the rail and
+ * the editor Tabs use. */
+.workbench-dock-tabs__tablist > button[role="tab"] { min-width: 72px; max-width: 180px; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 10px; overflow: hidden; color: color-mix(in srgb, var(--text-primary) 50%, transparent); background: transparent; border-radius: var(--radius-control); }
+.workbench-dock-tabs__tablist > button[role="tab"]:hover { color: var(--list-hover-fg); background: var(--list-hover-bg); }
+.workbench-dock-tabs__tablist > button[role="tab"].is-active { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); }
+.workbench-dock-tabs__tablist > button[role="tab"] > span:not(.workbench-icon) { overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-dock-tabs .workbench-icon { flex: 0 0 auto; }
 
 .workbench-tool-view { min-width: 0; min-height: 28px; flex: 1 1 0; display: grid; grid-template-rows: 28px minmax(0, 1fr); overflow: hidden; }

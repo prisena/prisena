@@ -498,6 +498,9 @@ function InspectorWorkbenchLayout({
                   onRemoveRoot={workspaceActions.removeWorkspaceRoot}
                   onEntryDragStart={dragProjection.start}
                   onEntryDragEnd={dragProjection.finish}
+                  // The welcome pane's second action issues the Explorer
+                  // heading's own Connection command, not a second one.
+                  onOpenConnection={openFromConnection}
                 />
               );
             }

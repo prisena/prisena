@@ -341,13 +341,20 @@ describe("Workbench Dock host", () => {
     expect(centerEnd).toBeGreaterThan(closedCenterStack.length - 1);
     expect(sashStart).toBeGreaterThan(centerEnd);
     expect(panelStart).toBeGreaterThan(sashStart);
+    // Every sash track is upstream's inter-card margin and sash size, 4px
+    // (`FLOATING_PANEL_MARGIN`, `--vscode-sash-size`), and a closed Region
+    // still spends nothing at all.
+    expect(markup).toContain("--dock-primary-track:4px");
+    expect(markup).toContain("--dock-secondary-track:4px");
+    expect(markup).toContain("--dock-stack-panel-track:4px");
+    expect(markup).toContain("--dock-panel-track:0px");
     expect(markup.slice(sashStart, panelStart)).toContain(
       'aria-orientation="horizontal"',
     );
-    // 920px viewport - 59px Shell chrome - 6px sash - 35px Editor restore
+    // 920px viewport - 59px Shell chrome - 4px sash - 35px Editor restore
     // strip. This finite accessibility edge is also the actual pointer/End-key
     // edge; it must not fall back to the historical 410px fixed ceiling.
-    expect(markup.slice(sashStart, panelStart)).toContain('aria-valuemax="820"');
+    expect(markup.slice(sashStart, panelStart)).toContain('aria-valuemax="822"');
     expect(markup.slice(sashStart, panelStart)).not.toContain("Infinity");
 
     const tallProjected = projectWorkbenchLayout(state, { width: 1440, height: 1079 });
@@ -365,7 +372,7 @@ describe("Workbench Dock host", () => {
       </I18nProvider>,
     );
     expect(tallMarkup).toMatch(
-      /aria-label="Resize Bottom Panel"[^>]*aria-valuemax="979"/,
+      /aria-label="Resize Bottom Panel"[^>]*aria-valuemax="981"/,
     );
   });
 

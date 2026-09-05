@@ -759,6 +759,38 @@ floor, bounded Command Center, navigation relocation, and named editor-frame
 flattening from #77–#79 are current and passed the #80 native acceptance gate
 on 2026-08-08.
 
+[ADR-0094](docs/decisions/0094-align-the-command-center-quick-access-and-welcome-with-the-1132-modern-ui.md)
+draws that Command Center, its Quick Access widget, the Pane-local structural
+picker, and the Welcome page to the Code-OSS 1.132 Modern UI. The trigger is
+transparent at rest inside a hairline and keeps `⌘P` in its tooltip; the
+widget opens 6px under the window top over the title bar at up to 600px,
+with 22px rows, inline descriptions, right-aligned group separators, an
+accent-filled focused row, highlighted matches, and no footer; the Welcome
+page is the Getting Started composition of a product name, subtitle, Start
+rows, Supported targets rows, and a footnote. What the Command Center
+searches is unchanged. The ADR's status line records which gates that pass
+has cleared.
+
+[ADR-0095](docs/decisions/0095-align-the-activity-rail-side-bar-and-tab-selection-with-the-1136-modern-ui.md)
+brings the navigation surfaces to Code-OSS 1.136.1's Modern UI: the Activity
+rail is a bordered card joined flush to the Primary Side Bar, with 24px
+icons and a 32px rounded square for the selected and hovered item; the
+Explorer's rows are 22px, inset and rounded, and its active source, the
+editor Tabs and the Tool tabs all select with the theme's one neutral
+selection fill instead of accent or a translucent tint. The ADR's status
+line records which gates that pass has cleared.
+[ADR-0096](docs/decisions/0096-size-editor-tabs-to-their-labels-and-shrink-before-scrolling.md)
+then sizes editor Tabs to their labels: a Tab is as wide as its name while
+the strip has room and every Tab shrinks evenly to 80px before the strip
+scrolls; the close button is a 24px overlay in a reserved trailing column;
+the strip has a 3px hover-visible scrollbar, scrolls sideways under a
+vertical wheel, and reveals the active Tab.
+[ADR-0097](docs/decisions/0097-make-the-empty-explorer-a-welcome-pane-and-close-the-card-seam.md)
+makes the empty Explorer a welcome pane — a 28px "No Folder Opened" header
+over left-aligned paragraphs and full-width Open Folder and Open from
+Connection buttons in the 2026 themes' button colours — and closes the gap
+between the Shell's cards to upstream's 4px.
+
 The Workbench preloads a deferred CodeMirror 6 chunk after its first paint so
 the first Query Route does not swap through the former editor. The reducer-owned
 Session SQL draft remains authoritative; CodeMirror retains only Session-scoped

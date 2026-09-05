@@ -8,10 +8,12 @@ import {
   type ReactElement,
 } from "react";
 import { useI18n } from "../../i18n";
+import { cx } from "../../shared/classNames";
 import { Popover } from "../overlays/Popover";
 import type { InspectionRoute, InspectionSessionBinding } from "../../types";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { HighlightedText } from "./CommandCenter";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
   projectQuickInspectionNavigation,
@@ -101,10 +103,11 @@ export function StructuralQuickNavigation({
       open={open}
       onOpenChange={setOpen}
       modal
-      contentClassName="structural-quick-navigation"
+      contentClassName="quick-input quick-input--anchored"
       ariaLabel={t("workspace.structureNavigationAria", {
         name: workbenchTabTitle(session.tab, t),
       })}
+      side="bottom"
       align="center"
       sideOffset={5}
       initialFocusRef={inputRef}
@@ -123,56 +126,66 @@ export function StructuralQuickNavigation({
         </button>
       )}
     >
-          <label className="structural-quick-navigation__input">
-            <WorkbenchIcon name="search" />
-            <input
-              ref={inputRef}
-              value={query}
-              role="combobox"
-              aria-autocomplete="list"
-              aria-controls={listboxId}
-              aria-expanded="true"
-              aria-activedescendant={selected
-                ? `${listboxId}-${selected.id}`
-                : undefined}
-              placeholder={t("workspace.structureNavigationPlaceholder")}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={onInputKeyDown}
-            />
-          </label>
-          <div
-            id={listboxId}
-            className="structural-quick-navigation__results"
-            role="listbox"
-          >
-            {filtered.length === 0 ? (
-              <p>{t("workspace.structureNavigationNoResults")}</p>
-            ) : filtered.map((item, index) => (
-              <button
-                key={item.id}
-                id={`${listboxId}-${item.id}`}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={index === selectedIndex}
-                className={index === selectedIndex ? "is-highlighted" : ""}
-                onPointerMove={() => setHighlighted(index)}
-                onClick={() => execute(item.route)}
-              >
-                <WorkbenchIcon name="navigate" />
-                <span className="structural-quick-navigation__copy">
-                  <span>{item.label}</span>
-                  <small>{item.path}</small>
-                </span>
-              </button>
-            ))}
-          </div>
-          <footer>
-            <span>{t("commandCenter.keyboardHelp")}</span>
-            <span aria-live="polite">
-              {t("commandCenter.resultCount", { count: filtered.length })}
+      <div className="quick-input__header">
+        <div className="quick-input__filter">
+          <input
+            className="quick-input__input"
+            ref={inputRef}
+            value={query}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls={listboxId}
+            aria-expanded="true"
+            aria-activedescendant={selected
+              ? `${listboxId}-${selected.id}`
+              : undefined}
+            placeholder={t("workspace.structureNavigationPlaceholder")}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={onInputKeyDown}
+          />
+        </div>
+      </div>
+      <div id={listboxId} className="quick-input__list" role="listbox">
+        {filtered.length === 0 ? (
+          <div className="quick-input__row is-empty" role="option" aria-disabled="true">
+            <span className="quick-input__label">
+              <span className="quick-input__name">
+                {t("workspace.structureNavigationNoResults")}
+              </span>
             </span>
-          </footer>
+          </div>
+        ) : filtered.map((item, index) => (
+          <button
+            key={item.id}
+            id={`${listboxId}-${item.id}`}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            aria-selected={index === selectedIndex}
+            className={cx(
+              "quick-input__row",
+              index === selectedIndex && "is-focused",
+            )}
+            onPointerMove={() => setHighlighted(index)}
+            onClick={() => execute(item.route)}
+          >
+            <span className="quick-input__icon" aria-hidden="true">
+              <WorkbenchIcon name="navigate" />
+            </span>
+            <span className="quick-input__label">
+              <span className="quick-input__name">
+                <HighlightedText text={item.label} query={query} />
+              </span>
+              <span className="quick-input__description">
+                <HighlightedText text={item.path} query={query} />
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <span className="quick-input__visible-count visually-hidden" aria-live="polite">
+        {t("commandCenter.resultCount", { count: filtered.length })}
+      </span>
     </Popover>
   );
 }

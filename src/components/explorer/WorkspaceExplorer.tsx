@@ -58,6 +58,12 @@ interface WorkspaceExplorerProps {
   onRemoveRoot(rootId: string): Promise<boolean>;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
   onEntryDragEnd(): void;
+  /**
+   * Opens the Connection Quick Pick — the same command the Explorer heading
+   * and the Welcome page issue. A bare render without it simply omits the
+   * welcome pane's Connection paragraph and its action.
+   */
+  onOpenConnection?(): void;
 }
 
 export interface WorkspaceExplorerPresentation {
@@ -130,6 +136,7 @@ export function WorkspaceExplorer({
   onRemoveRoot,
   onEntryDragStart,
   onEntryDragEnd,
+  onOpenConnection,
 }: WorkspaceExplorerProps) {
   const { t } = useI18n();
   const {
@@ -234,23 +241,88 @@ export function WorkspaceExplorer({
             onEntryDragEnd={onEntryDragEnd}
           />
         ) : (
-          <div className="workspace-explorer__empty">
-            <ExplorerIcon name="folder" />
-            <strong>{t("explorer.emptyTitle")}</strong>
-            <p>{t("explorer.emptyMessage")}</p>
-            <button
-              type="button"
-              disabled={opening}
-              onClick={() => void onAddRoot()}
-            >
-              <ExplorerIcon name="folderOpen" />
-              {t("explorer.openFolder")}
-            </button>
-          </div>
+          <WorkspaceExplorerWelcomePane
+            opening={opening}
+            onAddRoot={onAddRoot}
+            onOpenConnection={onOpenConnection}
+          />
         )}
       </div>
       <span className="visually-hidden" aria-live="polite">{announcement}</span>
     </aside>
+  );
+}
+
+/**
+ * With no Root bound the Explorer is still a pane, not a notice: a collapsible
+ * 28px header at the Root's own grammar (`EmptyView.NAME`, `paneview.css`)
+ * over upstream's `welcome-view-content` column — left-aligned paragraphs at
+ * full width and full-width primary actions capped at 300px (`views.css`,
+ * `button.css`). Its disclosure is local: there is no Root to remember it for.
+ */
+function WorkspaceExplorerWelcomePane({
+  opening,
+  onAddRoot,
+  onOpenConnection,
+}: {
+  opening: boolean;
+  onAddRoot(): Promise<void>;
+  onOpenConnection?(): void;
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(true);
+
+  return (
+    <section className="workspace-explorer-root workspace-explorer__welcome-pane">
+      <header>
+        <button
+          type="button"
+          className="workspace-explorer-root__toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
+          <span>
+            <strong>{t("explorer.emptyTitle")}</strong>
+          </span>
+        </button>
+      </header>
+      {expanded && (
+        <div className="workspace-explorer__welcome">
+          <p>{t("explorer.emptyLead")}</p>
+          <div className="workspace-explorer__welcome-actions">
+            <button
+              type="button"
+              className="workspace-explorer__welcome-button"
+              disabled={opening}
+              onClick={() => void onAddRoot()}
+            >
+              {t("explorer.openFolder")}
+            </button>
+          </div>
+          <p>{t("explorer.emptyMessage")}</p>
+          {onOpenConnection && (
+            <>
+              <p>{t("explorer.emptyConnectionLead")}</p>
+              <div className="workspace-explorer__welcome-actions">
+                <button
+                  type="button"
+                  className="workspace-explorer__welcome-button"
+                  disabled={opening}
+                  title={t("explorer.openFromConnectionHelp")}
+                  // The Quick Pick is an overlay: opening it from inside this
+                  // click would hand it a focus target that is about to move.
+                  // Deferring one turn lets this activation settle first.
+                  onClick={() => window.setTimeout(onOpenConnection, 0)}
+                >
+                  {t("explorer.openFromConnection")}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -305,9 +377,10 @@ function WorkspaceRootSection({
         >
           <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
           <ExplorerIcon name="folder" />
+          {/* One line: the Root's own path is this control's title, and a pane
+              header has room for the name alone. */}
           <span>
             <strong>{root.displayName}</strong>
-            <small>{root.displayPath}</small>
           </span>
         </button>
         <span className="workspace-explorer-root__kind">
@@ -361,8 +434,8 @@ function WorkspaceRootSection({
   );
 }
 
-const EXPLORER_ENTRY_ROW_HEIGHT = 28;
-const EXPLORER_STATE_ROW_HEIGHT = 34;
+const EXPLORER_ENTRY_ROW_HEIGHT = 22;
+const EXPLORER_STATE_ROW_HEIGHT = 22;
 const EXPLORER_ERROR_ROW_HEIGHT = 52;
 const EXPLORER_OVERSCAN_PX = 224;
 /**
@@ -1492,6 +1565,6 @@ function toggleSetMember(current: ReadonlySet<string>, value: string) {
 
 function explorerDepthStyle(depth: number) {
   return {
-    "--explorer-indent": `${Math.min(5, Math.max(0, depth)) * 14}px`,
+    "--explorer-indent": `${Math.min(5, Math.max(0, depth)) * 8}px`,
   } as CSSProperties;
 }

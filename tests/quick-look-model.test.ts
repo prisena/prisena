@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   EMPTY_LOAD,
+  QUICK_LOOK_COLUMN_EXPANDED_CAP,
+  QUICK_LOOK_COLUMN_FLOOR,
   QUICK_LOOK_FALLBACK_RAMP,
   QUICK_LOOK_LUT_STEPS,
   axisMembers,
@@ -16,6 +18,8 @@ import {
   headCrossings,
   headMembers,
   loadValue,
+  nestedSegments,
+  quickLookColumnTracks,
   lutGradient,
   evenShare,
   QUICK_LOOK_EVEN_POSITION,
@@ -580,5 +584,74 @@ describe("the Quick Look fold and twin", () => {
 
     expect(twinRows(drawn, "leaves")[0].values).toEqual([2, 1]);
     expect(twinRows(drawn, "records")[1].values).toEqual([5, 5]);
+  });
+});
+
+describe("Quick Look column tracks", () => {
+  const columns = [
+    head("0", "vendor_id", load(10, 1, 1)),
+    head("1", "payment.tip_amount", load(10, 1, 1)),
+    head("2", "trip_id", load(10, 1, 1)),
+  ];
+
+  test("draws every column compact while nothing is expanded", () => {
+    // One repeat for the whole axis: the 32px cell floor, and `1fr` spreading
+    // whatever the card has across columns that are all the same width.
+    expect(quickLookColumnTracks(columns, new Set())).toBe(
+      `minmax(96px, 168px) repeat(3, minmax(${QUICK_LOOK_COLUMN_FLOOR}px, 1fr)) minmax(80px, 150px)`,
+    );
+    expect(quickLookColumnTracks([], new Set())).toBe(
+      "minmax(96px, 168px) repeat(0, minmax(32px, 1fr)) minmax(80px, 150px)",
+    );
+  });
+
+  test("widens the expanded column's track and no other", () => {
+    // The tracks are listed one by one so the expanded one can read its head's
+    // own `max-content` minimum; the other two stay on the floor, which is what
+    // makes this one column widening rather than the picture re-laying out.
+    expect(quickLookColumnTracks(columns, new Set([columnNodeKey(columns[1])]))).toBe(
+      "minmax(96px, 168px)"
+        + " minmax(32px, 1fr) minmax(auto, 1fr) minmax(32px, 1fr)"
+        + " minmax(80px, 150px)",
+    );
+  });
+
+  test("reads column node keys, and ignores a key no column carries", () => {
+    // The set holds what the card's click delegation resolves — a node key —
+    // and an account whose columns changed under a stale key is compact again
+    // rather than listing three tracks that all say the same thing.
+    expect(quickLookColumnTracks(columns, new Set(["1"]))).toBe(
+      quickLookColumnTracks(columns, new Set()),
+    );
+    expect(quickLookColumnTracks(columns, new Set(["column:2"]))).toContain(
+      "minmax(32px, 1fr) minmax(32px, 1fr) minmax(auto, 1fr)",
+    );
+  });
+
+  test("names the cap an expanded head prints inside", () => {
+    // The sheet applies it (`.quick-look-head.is-expanded`); the number lives
+    // beside the floor so the two bounds of a column have one home.
+    expect(QUICK_LOOK_COLUMN_EXPANDED_CAP).toBe(320);
+    expect(QUICK_LOOK_COLUMN_EXPANDED_CAP).toBeGreaterThan(QUICK_LOOK_COLUMN_FLOOR);
+  });
+});
+
+describe("Quick Look nested segments", () => {
+  test("splits a nested name on its dots and keeps every segment", () => {
+    expect(nestedSegments("a.b.c")).toEqual(["a", "b", "c"]);
+    expect(nestedSegments("route_segments.list.element"))
+      .toEqual(["route_segments", "list", "element"]);
+  });
+
+  test("makes one segment of a name with no dot", () => {
+    expect(nestedSegments("vendor_id")).toEqual(["vendor_id"]);
+  });
+
+  test("prints no empty segment, and never nothing at all", () => {
+    expect(nestedSegments("payment..type")).toEqual(["payment", "type"]);
+    expect(nestedSegments(".leading")).toEqual(["leading"]);
+    // A label that is nothing but dots keeps its verbatim self: evidence the
+    // account carried is printed as it stands rather than swallowed.
+    expect(nestedSegments(".")).toEqual(["."]);
   });
 });

@@ -11,6 +11,7 @@ import {
   type ConnectionRegistryRuntime,
 } from "../../api";
 import { useI18n, type MessageKey } from "../../i18n";
+import { cx } from "../../shared/classNames";
 import { Popover } from "../overlays/Popover";
 import type {
   InspectionRoute,
@@ -27,6 +28,7 @@ import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
   projectQuickInspectionNavigation,
 } from "./inspectionNavigationModel";
+import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
@@ -517,17 +519,27 @@ export function CommandCenter({
         setOpen(nextOpen);
       }}
       modal
-      contentClassName="command-center-popover"
+      contentClassName="quick-input"
       ariaLabel={t("commandCenter.dialogLabel")}
+      // The widget belongs to the Window, not to the control that opened it:
+      // upstream draws it 6px under the top edge, centred, over the title bar.
+      anchor={<span className="quick-input-anchor" aria-hidden="true" />}
+      side="bottom"
       align="center"
-      sideOffset={6}
-      collisionPadding={10}
+      sideOffset={0}
+      avoidCollisions={false}
       initialFocusRef={inputRef}
       onClosed={() => setQuery("")}
       trigger={(
         <button
           type="button"
-          className="command-center"
+          className={cx("command-center", open && "is-hidden")}
+          title={triggerRoute
+            ? t("commandCenter.triggerTitleWithRoute", {
+              title: triggerTitle,
+              route: triggerRoute,
+            })
+            : t("commandCenter.triggerTitle", { title: triggerTitle })}
           aria-label={t("commandCenter.ariaLabel", {
             title: triggerTitle,
             route: triggerRoute,
@@ -536,30 +548,40 @@ export function CommandCenter({
         >
           <WorkbenchIcon name="search" />
           <span>{triggerTitle}</span>
-          <kbd aria-hidden="true">⌘P</kbd>
         </button>
       )}
     >
-          <label className="command-center-popover__input">
-            <WorkbenchIcon name="search" />
-            <input
-              ref={inputRef}
-              value={query}
-              role="combobox"
-              aria-autocomplete="list"
-              aria-controls={listboxId}
-              aria-expanded="true"
-              aria-activedescendant={selected ? `${listboxId}-${selected.id}` : undefined}
-              placeholder={mode === "connections"
-                ? t("commandCenter.connectionPlaceholder")
-                : t("commandCenter.placeholder")}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={onInputKeyDown}
-            />
-          </label>
-          <div className="command-center-popover__results" id={listboxId} role="listbox">
-            {filtered.length === 0 ? (
-              <p className="command-center-popover__empty">
+      {mode === "connections" ? (
+        <div className="quick-input__titlebar">
+          <span className="quick-input__title">
+            {t("commandCenter.groupConnections")}
+          </span>
+        </div>
+      ) : null}
+      <div className="quick-input__header">
+        <div className="quick-input__filter">
+          <input
+            className="quick-input__input"
+            ref={inputRef}
+            value={query}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls={listboxId}
+            aria-expanded="true"
+            aria-activedescendant={selected ? `${listboxId}-${selected.id}` : undefined}
+            placeholder={mode === "connections"
+              ? t("commandCenter.connectionPlaceholder")
+              : t("commandCenter.placeholder")}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={onInputKeyDown}
+          />
+        </div>
+      </div>
+      <div className="quick-input__list" id={listboxId} role="listbox">
+        {filtered.length === 0 ? (
+          <div className="quick-input__row is-empty" role="option" aria-disabled="true">
+            <span className="quick-input__label">
+              <span className="quick-input__name">
                 {mode === "connections"
                   ? connectionsLoading
                     ? t("commandCenter.connectionsLoading")
@@ -567,46 +589,74 @@ export function CommandCenter({
                       ? t("commandCenter.noConnectionPaths")
                       : t("commandCenter.connectionsUnavailable")
                   : t("commandCenter.noResults")}
-              </p>
-            ) : (Object.keys(groupLabels) as CommandGroup[]).map((group) => {
-              const groupItems = filtered.filter((item) => item.group === group);
-              if (groupItems.length === 0) return null;
-              return (
-                <section key={group} role="group" aria-label={t(groupLabels[group])}>
-                  <h2>{t(groupLabels[group])}</h2>
-                  {groupItems.map((item) => {
-                    const index = filtered.indexOf(item);
-                    return (
-                      <button
-                        key={item.id}
-                        id={`${listboxId}-${item.id}`}
-                        type="button"
-                        role="option"
-                        tabIndex={-1}
-                        aria-selected={index === selectedIndex}
-                        className={index === selectedIndex ? "is-highlighted" : ""}
-                        onPointerMove={() => setHighlighted(index)}
-                        onClick={() => execute(item)}
-                      >
-                        <span className="command-center-popover__icon" aria-hidden="true">
-                          <WorkbenchIcon name={item.icon} />
-                        </span>
-                        <span>
-                          <strong>{item.label}</strong>
-                          <small>{item.description}</small>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </section>
-              );
-            })}
+              </span>
+            </span>
           </div>
-          <footer>
-            <span>{t("commandCenter.keyboardHelp")}</span>
-            <span aria-live="polite">{t("commandCenter.resultCount", { count: filtered.length })}</span>
-          </footer>
+        ) : filtered.map((item, index) => {
+          // The four groups arrive in order, so a group starts wherever the
+          // previous row belonged to a different one. Its name is drawn on
+          // that row; the list's own first row draws no hairline above it.
+          const startsGroup = index === 0 || filtered[index - 1].group !== item.group;
+          const group = t(groupLabels[item.group]);
+          return (
+            <button
+              key={item.id}
+              id={`${listboxId}-${item.id}`}
+              type="button"
+              role="option"
+              tabIndex={-1}
+              aria-selected={index === selectedIndex}
+              aria-label={startsGroup
+                ? t("commandCenter.optionInGroup", { label: item.label, group })
+                : undefined}
+              className={cx(
+                "quick-input__row",
+                startsGroup && index > 0 && "has-separator",
+                index === selectedIndex && "is-focused",
+              )}
+              onPointerMove={() => setHighlighted(index)}
+              onClick={() => execute(item)}
+            >
+              <span className="quick-input__icon" aria-hidden="true">
+                <WorkbenchIcon name={item.icon} />
+              </span>
+              <span className="quick-input__label">
+                <span className="quick-input__name">
+                  <HighlightedText text={item.label} query={query} />
+                </span>
+                <span className="quick-input__description">
+                  <HighlightedText text={item.description} query={query} />
+                </span>
+              </span>
+              {startsGroup ? (
+                <span className="quick-input__separator" aria-hidden="true">
+                  {group}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+      <span className="quick-input__visible-count visually-hidden" aria-live="polite">
+        {t("commandCenter.resultCount", { count: filtered.length })}
+      </span>
     </Popover>
+  );
+}
+
+/**
+ * The matched run of a row's text, drawn bold. Shared by both pickers so one
+ * query cannot look like two different matches depending on which one is open.
+ */
+export function HighlightedText({ text, query }: { text: string; query: string }) {
+  const range = matchRange(text, query);
+  if (!range) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, range[0])}
+      <span className="quick-input__highlight">{text.slice(range[0], range[1])}</span>
+      {text.slice(range[1])}
+    </>
   );
 }
 

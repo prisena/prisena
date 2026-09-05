@@ -183,8 +183,8 @@
 }
 
 .quick-look-chip.is-hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  background: var(--list-hover-bg);
 }
 
 .quick-look-chip.is-compact {
@@ -247,9 +247,9 @@
 /*
  * An un-elided picture may be 256 columns wide, so the matrix scrolls sideways
  * inside the card and a tall one grows the page (ADR-0087, Phase 7).
- * Scrolling is not elision: every column the reader asked for is here, and the
- * cell floor below keeps each one wide enough to read rather than shrinking
- * 256 of them into the card's width.
+ * Scrolling is not elision: every column the reader asked for is here, compact
+ * at the cell's 32px floor, and the one column the reader opened out widens
+ * inside the same scroller rather than squeezing the rest of them.
  */
 .quick-look-scroll {
   position: relative;
@@ -259,10 +259,15 @@
 }
 
 /*
- * The live pointer ring. Three overlays on their own compositor layer, moved by
- * a transform over the node under the pointer and its two heads: nothing in
+ * The live pointer hover. Three overlays on their own compositor layer, moved
+ * by a transform over the node under the pointer and its two heads: nothing in
  * the grid itself changes on a pointer move, because a class or a style change
  * on one of thousands of cells repaints the whole picture.
+ *
+ * They paint the Shell's own row hover (`list.hoverBackground`) rather than an
+ * accent ring, so a pointer in the picture reads exactly as a pointer on an
+ * Explorer row does: over a cell a veil at the cell's radius, over a head the
+ * hover fill at the control radius. Accent stays on focus and selection.
  */
 .quick-look-ring {
   position: absolute;
@@ -270,14 +275,15 @@
   left: 0;
   visibility: hidden;
   border-radius: 3px;
-  box-shadow: 0 0 0 2px var(--focus-ring);
+  background: var(--list-hover-bg);
+  box-shadow: none;
   pointer-events: none;
   will-change: transform;
   z-index: 2;
 }
 
 .quick-look-ring.is-head {
-  border-radius: 2px;
+  border-radius: var(--radius-control);
 }
 
 /*
@@ -304,6 +310,20 @@
   font-size: var(--font-size-2xs);
 }
 
+/*
+ * A column head is compact, and one of them at a time is not (ADR-0087,
+ * Phase 10).
+ *
+ * By default the head prints the name's trailing segment on one ellipsized line
+ * over a 32px track, because a picture is read across its cells and not across
+ * its headings, and 256 names at their full width would leave no picture. The
+ * whole name is a tooltip away and one click away: the head's toggle spells it
+ * out segment by segment and widens that track alone.
+ *
+ * The head is a `div` around its own controls — a folded head is still the
+ * button it always was, which is why the reset of a button's border and
+ * background stays here rather than moving into the toggle.
+ */
 .quick-look-head {
   display: grid;
   place-items: end center;
@@ -315,14 +335,94 @@
   font-size: var(--font-size-2xs);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
+}
+
+/* The whole head is the toggle's hit area, and the toggle is the head's own
+ * text: no border, no fill and no font of its own, so a head reads exactly as
+ * it did when it was one button. */
+.quick-look-head__toggle {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.quick-look-head__label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/*
+ * The one column the reader opened out. `min-width: max-content` is what the
+ * track's `minmax(auto, 1fr)` reads to widen itself, up to a cap past which the
+ * segments wrap inside the head rather than spending the whole card on one
+ * name; the header row grows to the tallest head, and every other track stays
+ * where it was.
+ */
+.quick-look-head.is-expanded {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 2px;
+  min-width: max-content;
+  max-width: 320px;
+}
+
+/* A nested name, printed a segment to a line: `payment.tip_amount` is two
+ * lines, `route_segments.list.element` is three, and a name with no dot is one.
+ * Nothing is elided — the head names the address the open button opens. */
+.quick-look-head__label.is-expanded {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.quick-look-head__segment {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Where the head's drill went. A head that is spelling its name out has room
+ * for the arrow the compact head never had, so the column's page is one button
+ * inside the expanded head instead of the head's own click — which now belongs
+ * to the toggle. One button may take a `:hover`: Phase 7's rule is about the
+ * thousands of cells in the grid, not about a control the pointer is on.
+ */
+.quick-look-head__open {
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.quick-look-head__open:hover {
+  color: var(--text-primary);
+  background: var(--list-hover-bg);
+}
+
+.quick-look-head__open > .workbench-icon {
+  font-size: 13px;
+}
 
 .quick-look-head.is-margin {
   place-items: end start;
   padding-inline-start: 6px;
+  white-space: nowrap;
 }
 
 /* An axis the account computed rather than one the source wrote. The picture
@@ -340,22 +440,25 @@
 }
 
 /*
- * A column head that opens the column's own page (ADR-0087, Phase 10).
+ * A folded column head, which asks for the whole layer when clicked.
  *
- * The row head's drill is a chevron; this one cannot be. A column head is as
- * narrow as the 32px cell floor, and a mark inside it would take the room the
- * head is there to print evidence in — so the affordance is the cursor and one
- * step of tone off the axis's muted rail, and the `aria-label` says where the
- * head goes. Not a `:hover` rule: Phase 7's third rule is that nothing in the
- * grid changes under a moving pointer.
+ * It is the one head left with a gesture of its own, and it is 32px wide, so
+ * the affordance is the cursor and one step of tone off the axis's muted rail,
+ * with the `aria-label` saying what the click does. Not a `:hover` rule:
+ * Phase 7's third rule is that nothing in the grid changes under a moving
+ * pointer.
  */
 .quick-look-head.is-drill {
   color: var(--text-secondary);
   cursor: pointer;
 }
 
+/* The rested reading of the same hover the overlay above draws live: the Shell's
+ * row hover, at the control radius the Explorer's rows use. */
 .quick-look-head.is-hover {
   color: var(--text-primary);
+  background: var(--list-hover-bg);
+  border-radius: var(--radius-control);
 }
 
 .quick-look-rowhead {
@@ -381,15 +484,18 @@
 }
 
 
-.quick-look-rowhead.is-pinned {
-  background: var(--surface-selection-neutral);
+.quick-look-rowhead.is-hover {
   color: var(--text-primary);
+  background: var(--list-hover-bg);
+  box-shadow: none;
 }
 
-.quick-look-rowhead.is-hover {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
-  color: var(--text-primary);
+/* A pin is a selection, so it takes the Shell's selection fill — and it is
+ * declared after the hover above, because upstream's selected row keeps its own
+ * fill under the pointer rather than trading it for the weaker hover one. */
+.quick-look-rowhead.is-pinned {
+  color: var(--list-selection-fg);
+  background: var(--list-inactive-selection-bg);
 }
 
 .quick-look-rowhead > .workbench-icon {
@@ -403,10 +509,11 @@
 
 .quick-look-cell {
   position: relative;
-  /* A track may shrink to the cell floor: the dots and the size text inside
-   * clip rather than widen the column, so twelve columns fill the card and
-   * only a picture with more columns than the width holds scrolls sideways. */
-  min-width: 0;
+  /* The floor, and the only thing a cell says about its column's width: the
+   * width below which a fill stops being a mark a reader can aim at. The dots
+   * and the flag inside are absolutely positioned and never widen a track, so a
+   * column narrower than its own name is one whose head asked for less. */
+  min-width: 32px;
   min-height: 26px;
   padding: 0;
   border: 0;
@@ -415,13 +522,22 @@
 }
 
 /*
- * No `:hover` rule on a cell and no stacking change on a ring: either would
- * repaint every cell of the picture. The pointer's ring is the overlay above;
+ * No `:hover` rule on a cell and no stacking change on an overlay: either would
+ * repaint every cell of the picture. The pointer's hover is the overlay above;
  * these classes are the rested and the pinned readings, drawn inset so they
  * change nothing but the cell's own paint.
+ *
+ * The rested hover is the same veil the overlay draws, laid over the cell's
+ * inline heat colour rather than replacing it — an inset spread, because a
+ * `background` here would take the reading away. The pin is a selection and
+ * keeps the focus ring, which is where ADR-0031 leaves accent; it is declared
+ * last so a pinned cell under the pointer still reads as pinned.
  */
-.quick-look-cell.is-pinned,
 .quick-look-cell.is-hover {
+  box-shadow: inset 0 0 0 100vmax var(--list-hover-bg);
+}
+
+.quick-look-cell.is-pinned {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
@@ -449,29 +565,6 @@
   background: var(--quick-look-ink);
 }
 
-.quick-look-dots {
-  position: absolute;
-  inset-inline-start: 4px;
-  inset-block-end: 3px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.quick-look-dots i {
-  display: block;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--quick-look-ink);
-}
-
-.quick-look-dots b {
-  color: var(--quick-look-ink);
-  font-size: var(--font-size-2xs);
-  font-weight: 600;
-  line-height: .6;
-}
 
 /* ---- the margins --------------------------------------------------------- */
 
@@ -629,15 +722,14 @@
  * the grid's own column head, and a class that changed per move would repaint
  * a list as long as the axis.
  */
-.quick-look-columns__line.is-pinned {
-  background: var(--surface-selection-neutral);
+.quick-look-columns__line.is-hover {
+  background: var(--list-hover-bg);
   color: var(--text-primary);
 }
 
-.quick-look-columns__line.is-hover {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
-  color: var(--text-primary);
+.quick-look-columns__line.is-pinned {
+  background: var(--list-inactive-selection-bg);
+  color: var(--list-selection-fg);
 }
 
 /* ---- the fold strip ------------------------------------------------------ */
@@ -918,15 +1010,15 @@
 /*
  * The other end of the Tab's one hover id.
  *
- * The picture rings a head with `--accent-soft` and a 2px inset bar; the
- * Outline row the same node addresses rings the same way, so a pointer in
- * either surface lights one node in both. Distinct from `.is-current`, which
- * is where the Route is: current draws its accent bar on the row's left edge
- * from a selection surface, and a ring is a softer fill with the bar on the
+ * The picture fills a hovered head with `list.hoverBackground`; the Outline row
+ * the same node addresses takes the same fill, so a pointer in either surface
+ * lights one node in both. Distinct from `.is-current`, which is where the
+ * Route is: current draws its accent bar on the row's left edge from a
+ * selection surface, and this is the lighter hover fill with a bar on the
  * inline end, so a row that is both stays readable as both.
  */
 .inspection-session-outline__row.is-quick-look-hover {
   color: var(--text-primary);
-  background: var(--accent-soft);
+  background: var(--list-hover-bg);
   box-shadow: inset -2px 0 0 var(--accent);
 }
