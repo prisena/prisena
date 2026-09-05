@@ -102,6 +102,16 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Parquet Target Icon is a pictorial mark — a herringbone parquet tile,
+  the floor the word names, drawn on whole pixels: a rounded 4×4-cell window
+  of 2×1 planks with 2-unit gaps at `standard`, a 3×3-cell window at
+  `compact-12` — in place of the framed `PQ` mnemonic, on the owner's finding
+  that two letters are too hard to tell apart in a tree. ADR-0106 amends
+  ADR-0100 and migrates the targets one at a time: ORC, Avro, CSV, Paimon,
+  Iceberg, Hudi and Delta Lake keep the framed mnemonic until their own pass.
+  The mark depicts a floor, not the Apache Software Foundation's logo, and
+  ADR-0106 makes that a rule for every target: no Target Icon derives from a
+  project's logo without written approval on file.
 - The last 23 literal characters standing for marks — sort direction, add,
   zoom, previous/next result, back, the Phase Pair pairing, the Tab drag
   overlay, absent readings and the arrows between a physical and a logical

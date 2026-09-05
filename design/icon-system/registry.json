@@ -24,9 +24,10 @@
       "decisions": [
         "ADR-0099",
         "ADR-0100",
-        "ADR-0101"
+        "ADR-0101",
+        "ADR-0106"
       ],
-      "note": "Identity spends its own hue and two letters. The frame is dropped at compact-12; that is a separate authored rendition, not this one scaled."
+      "note": "Identity spends its own hue and a pictorial mark, migrated one target at a time (ADR-0106): Parquet draws a herringbone parquet tile, from the word's own meaning rather than the project's logo; the seven others still draw ADR-0100's two-letter mnemonic in a frame until their own pass. The frame is dropped at compact-12; every compact-12 is a separate authored rendition, not the standard one scaled."
     },
     "structure": {
       "admitted": true,
