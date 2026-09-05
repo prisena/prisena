@@ -37,11 +37,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thrift::protocol::TCompactInputProtocol;
 
-use prisena_model::{CommandResult, ParquetOpenBudget, truncate_chars};
+use prisena_model::{CommandResult, DataTypeFamily, ParquetOpenBudget, truncate_chars};
 
 use bytes::BytesMut;
 
-use crate::{ParquetRandomAccess, ParquetSubject, ensure_unchanged, read_random_access_range};
+use crate::{
+    ParquetRandomAccess, ParquetSubject, ensure_unchanged, parquet_physical_family,
+    read_random_access_range,
+};
 
 const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;
 const MAX_PAGE_METADATA_LIMIT: usize = 500;
@@ -187,6 +190,9 @@ pub struct ParquetPageDetail {
     page: usize,
     column_path: String,
     physical_type: String,
+    /// The family of `physical_type`, so the Page view draws its mark from a
+    /// fact rather than from the label.
+    physical_type_family: DataTypeFamily,
     max_definition_level: i16,
     max_repetition_level: i16,
     header: PageDetailHeader,
@@ -369,6 +375,9 @@ pub struct PreviewColumn {
     name: String,
     #[serde(rename = "type")]
     data_type: String,
+    /// The family of `data_type`, classified from the Arrow type rather than
+    /// from the label, so no presentation seam has to parse the label.
+    type_family: DataTypeFamily,
 }
 
 #[derive(Debug)]
@@ -533,6 +542,7 @@ pub fn inspect_parquet_page_detail(
         page,
         column_path: descriptor.path().string(),
         physical_type: format!("{:?}", descriptor.physical_type()),
+        physical_type_family: parquet_physical_family(descriptor.physical_type()),
         max_definition_level: descriptor.max_def_level(),
         max_repetition_level: descriptor.max_rep_level(),
         header,
@@ -634,6 +644,7 @@ pub async fn inspect_parquet_page_detail_from_random_access(
         page,
         column_path: descriptor.path().string(),
         physical_type: format!("{:?}", descriptor.physical_type()),
+        physical_type_family: parquet_physical_family(descriptor.physical_type()),
         max_definition_level: descriptor.max_def_level(),
         max_repetition_level: descriptor.max_rep_level(),
         header,
@@ -1686,6 +1697,7 @@ pub fn preview_parquet_data(
         .map(|field| PreviewColumn {
             name: field.name().clone(),
             data_type: field.data_type().to_string(),
+            type_family: DataTypeFamily::of_arrow(field.data_type()),
         })
         .collect::<Vec<_>>();
     let outcome = build_preview_response(
@@ -1769,6 +1781,7 @@ pub async fn preview_parquet_data_from_random_access(
         .map(|field| PreviewColumn {
             name: field.name().clone(),
             data_type: field.data_type().to_string(),
+            type_family: DataTypeFamily::of_arrow(field.data_type()),
         })
         .collect::<Vec<_>>();
     build_preview_response(
@@ -3271,17 +3284,33 @@ mod tests {
         assert!(warnings.last().unwrap().contains("omitted"));
     }
 
+    /// The Preview column's family rides beside its label under the name
+    /// the frontend resolves the mark from.
+    #[test]
+    fn a_preview_column_serialises_its_family_beside_its_label() {
+        let column = PreviewColumn {
+            name: "value".to_string(),
+            data_type: "Utf8".to_string(),
+            type_family: DataTypeFamily::Text,
+        };
+        let json = serde_json::to_value(column).expect("preview column should serialize");
+        assert_eq!(json["type"], "Utf8");
+        assert_eq!(json["typeFamily"], "text");
+    }
+
     #[test]
     fn oversized_arrow_column_metadata_cannot_enter_a_preview_response() {
         let small = vec![PreviewColumn {
             name: "value".to_string(),
             data_type: "Utf8".to_string(),
+            type_family: DataTypeFamily::Text,
         }];
         assert!(preview_metadata_budget(&small).unwrap().is_some());
 
         let oversized = vec![PreviewColumn {
             name: "x".repeat(MAX_PREVIEW_RESPONSE_BYTES),
             data_type: "Utf8".to_string(),
+            type_family: DataTypeFamily::Text,
         }];
         assert!(preview_metadata_budget(&oversized).unwrap().is_none());
     }

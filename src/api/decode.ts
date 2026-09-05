@@ -7,26 +7,27 @@
  * malformed response from reaching a view as a half-typed object.
  */
 import type {
-  AvroFileEvidence,
-  OrcFileEvidence,
   ArrowBatchSummary,
   AvroBlock,
   AvroBlockDetail,
+  AvroFileEvidence,
   AvroFileOverview,
   AvroHeaderEvidence,
   AvroSchemaNode,
+  BoundedPage,
   ColumnChunk,
   ContainmentReport,
   CsvFileOverview,
-  FileOverview,
-  IcebergTableOverview,
+  DataTypeFamily,
   DeltaTableOverview,
+  FileOverview,
   HudiTableOverview,
+  IcebergTableOverview,
   OpenAttemptPhase,
   OpenAttemptSnapshot,
   OrcColumn,
+  OrcFileEvidence,
   OrcFileOverview,
-  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStreamDetail,
@@ -351,7 +352,9 @@ function normalizeSchemaField(value: unknown, prefix = "field"): SchemaField {
     id: text(raw.id, `${prefix}.${name}`),
     name,
     logicalType: text(raw.dataType ?? raw.logicalType, "Unknown"),
+    logicalTypeFamily: dataTypeFamily(raw.logicalTypeFamily),
     physicalType: text(raw.physicalType, "DERIVED"),
+    physicalTypeFamily: dataTypeFamily(raw.physicalTypeFamily),
     repetition:
       repetition === "REQUIRED" || repetition === "REPEATED"
         ? repetition
@@ -651,7 +654,12 @@ export function normalizeAvroHeader(value: unknown): AvroHeaderEvidence {
 
 export function normalizeAvroSchemaNode(value: unknown): AvroSchemaNode {
   const raw = record(value);
-  return { pointer: text(raw.pointer), kind: text(raw.kind, "unknown"), name: optionalText(raw.name) };
+  return {
+    pointer: text(raw.pointer),
+    kind: text(raw.kind, "unknown"),
+    typeFamily: dataTypeFamily(raw.typeFamily),
+    name: optionalText(raw.name),
+  };
 }
 
 export function normalizeAvroBlock(value: unknown): AvroBlock {
@@ -733,6 +741,7 @@ export function normalizeOrcSchemaNode(value: unknown): OrcSchemaNode {
     columnId: number(raw.columnId),
     fieldName: optionalText(raw.fieldName),
     kind: text(raw.kind, "UNKNOWN"),
+    typeFamily: dataTypeFamily(raw.typeFamily),
     children: array(raw.children).map((item) => number(item)),
     maximumLength: optionalNumber(raw.maximumLength),
     precision: optionalNumber(raw.precision),
@@ -1027,6 +1036,7 @@ function normalizePaimonOverview(
         id: number(field.id),
         name: text(field.name),
         dataType: text(field.dataType, "Unknown"),
+        typeFamily: dataTypeFamily(field.typeFamily),
         nullable: field.nullable !== false,
         description: optionalText(field.description),
         primaryKey: field.primaryKey === true,
@@ -1163,6 +1173,30 @@ function requiredCanonicalDecimalString(value: unknown, field: string): string {
     throw new Error(`Workspace response has invalid ${field}`);
   }
   return value;
+}
+
+const DATA_TYPE_FAMILIES: readonly DataTypeFamily[] = [
+  "number",
+  "text",
+  "temporal",
+  "boolean",
+  "nested",
+  "binary",
+  "other",
+];
+
+/**
+ * The Data Type family the Format Adapter reported beside a type label.
+ *
+ * A payload that states none, or states something outside the registry's
+ * seven identities, decodes as `other`: the namespace's own fallback mark, which
+ * says "not placed" rather than guessing from the label. The label itself is
+ * decoded separately and never consulted here.
+ */
+function dataTypeFamily(value: unknown): DataTypeFamily {
+  return typeof value === "string" && (DATA_TYPE_FAMILIES as readonly string[]).includes(value)
+    ? (value as DataTypeFamily)
+    : "other";
 }
 
 function optionalText(value: unknown): string | undefined {
@@ -1630,7 +1664,9 @@ export function normalizeColumnChunk(value: unknown, rowGroup: number): ColumnCh
     ordinal: number(raw.index ?? raw.ordinal),
     path: text(raw.path, `column_${number(raw.index ?? raw.ordinal)}`),
     physicalType: text(raw.physicalType, "UNKNOWN"),
+    physicalTypeFamily: dataTypeFamily(raw.physicalTypeFamily),
     logicalType: text(raw.logicalType, "—"),
+    logicalTypeFamily: dataTypeFamily(raw.logicalTypeFamily),
     codec: text(raw.compression ?? raw.codec, "UNCOMPRESSED"),
     encodings: array(raw.encodings).map((item) => text(item)).filter(Boolean),
     values: number(raw.numValues ?? raw.values),
@@ -2292,6 +2328,7 @@ export function normalizeParquetPageDetail(
     page,
     columnPath: requiredText(raw.columnPath, "Page Detail columnPath"),
     physicalType: requiredText(raw.physicalType, "Page Detail physicalType"),
+    physicalTypeFamily: dataTypeFamily(raw.physicalTypeFamily),
     maxDefinitionLevel,
     maxRepetitionLevel,
     header,
@@ -2342,6 +2379,7 @@ export function normalizeParquetPreview(
     return {
       name: requiredText(column.name, "preview column name"),
       type: requiredText(column.type ?? column.dataType, "preview column type"),
+      typeFamily: dataTypeFamily(column.typeFamily),
     };
   });
   const rows = requiredArray(raw.rows, "preview rows").map((candidate) => {
@@ -2533,6 +2571,7 @@ export function normalizeFormatPreview(
     return {
       name: requiredText(column.name, "format preview column name"),
       type: requiredText(column.type ?? column.dataType, "format preview column type"),
+      typeFamily: dataTypeFamily(column.typeFamily),
     };
   });
   const rows = requiredArray(raw.rows, "format preview rows").map((candidate) => {
@@ -2690,6 +2729,7 @@ function normalizeResultColumn(value: unknown): ResultColumn {
   return {
     name: text(raw.name, "column"),
     type: text(raw.dataType ?? raw.type, "Unknown"),
+    typeFamily: dataTypeFamily(raw.typeFamily),
   };
 }
 

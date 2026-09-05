@@ -909,6 +909,14 @@ Build and type-check the frontend:
 bun run build
 ```
 
+Validate the Semantic Mark source graph and confirm its generated outputs are
+current, or regenerate them after editing `design/icon-system/`:
+
+```bash
+bun run marks:check
+bun run marks:write
+```
+
 Verify Rust from the repository root. The root manifest is the authoritative
 workspace-member list, including every format leaf and the `src-tauri` adapter:
 
@@ -1061,6 +1069,12 @@ minimum `1080 x 700` window in both light and dark modes.
 - Do not hand-edit generated Tauri schemas or build output. The application
   icon's tracked source is `src-tauri/AppIcon.icon/`; change that document, not
   compiled files under `src-tauri/icons/`.
+- `src/generated/semanticMarks.ts`, `src/generated/semanticMarks.css`,
+  `design/icon-system/audit.json` and `design/icon-system/specimens.html` are
+  tracked generated outputs of `scripts/semantic-marks/compile.ts`. Change the
+  source graph under `design/icon-system/`, run `bun run marks:write`, and
+  commit the regenerated files together; `bun run marks:check` and the
+  registry test fail on drift.
 - Never commit secrets or machine-specific credentials.
 - Preserve unrelated user changes and keep changes focused.
 
@@ -1075,6 +1089,12 @@ minimum `1080 x 700` window in both light and dark modes.
   layer split, appearances, palette, source and build contract, and the
   acceptance gate. It is a specification, not a description of current
   behavior.
+- `docs/SEMANTIC_MARK_SYSTEM.md` owns every other mark: the source graph under
+  `design/icon-system/`, the namespaces and what each may spend, Render
+  Profiles, colour derivation, bindings, the compiler's rules and generated
+  outputs, the product seams that read them, the gates, and the implementation
+  handoff. A change to a mark's meaning, Semantic Role or Color Owner is a new
+  decision record, not an edit there.
 - `CONTRIBUTING.md` owns setup, checks, and review workflow.
 - `SECURITY.md` owns the threat model, known risks, and release blockers.
 - `docs/decisions/` contains immutable decision records. Supersede an accepted

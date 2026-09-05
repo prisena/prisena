@@ -14,9 +14,10 @@
  *
  * What it deliberately does NOT do: migrate callers. ADR-0098 keeps ADR-0032's
  * local `WorkbenchIcon` seam in force and says the generated interface "does not
- * authorize a repository-wide caller migration". The generated module is
- * therefore a catalog nothing imports yet, and that is the correct state for it
- * to be in.
+ * authorize a repository-wide caller migration". The generated module is read
+ * behind that seam — `WorkbenchIcon` for Target and Structure marks,
+ * `storageMarkAdapter` for Value Encoding and Compression Codec — and by nothing
+ * that asks for a mark by anything other than a name or a typed source token.
  *
  *   bun run scripts/semantic-marks/compile.ts check
  *   bun run scripts/semantic-marks/compile.ts write
@@ -25,11 +26,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { contrastRatio, deriveTargetColour, hexToRgb } from "./oklab";
+import { buildSpecimenCatalog, profileSizes } from "./specimens";
 
 const ROOT = "design/icon-system";
 const OUT_TS = "src/generated/semanticMarks.ts";
 const OUT_CSS = "src/generated/semanticMarks.css";
 const OUT_AUDIT = "design/icon-system/audit.json";
+const OUT_SPECIMENS = "design/icon-system/specimens.html";
 
 type Rendition =
   | { kind: "authored"; source: string }
@@ -43,6 +46,12 @@ type Mark = {
   colorOwner: string | null;
   drawnFor?: string[];
   renditions: Record<string, Rendition>;
+  /**
+   * Named states of the one mark — a disclosure expanded, a sort descending —
+   * each covering the namespace's profiles like the default rendition does.
+   * A variant changes geometry and never the id or the Color Owner (#203).
+   */
+  variants?: Record<string, Record<string, Rendition>>;
 };
 
 type Namespace = {
@@ -59,6 +68,8 @@ type Registry = {
   schemaVersion: number;
   surfaces: Record<string, string>;
   contrastFloor: number;
+  /** What the specimen catalog draws a colourless mark in, per surface. */
+  specimen: { ink: Record<string, string>; note?: string };
   namespaces: Record<string, Namespace>;
 };
 
@@ -101,6 +112,17 @@ function loadMarks(registry: Registry) {
  * the product, which is exactly the shape of supply chain where a script tag or
  * an external reference should never be able to arrive unnoticed.
  */
+/**
+ * The glyphs the pinned Codicons package actually ships, read from its
+ * stylesheet. A provider rendition names one of these; a typo would otherwise
+ * publish a mark that renders as an empty span, which nothing else catches.
+ */
+const CODICON_CSS = "node_modules/@vscode/codicons/dist/codicon.css";
+const codiconNames = (): Set<string> | null => {
+  if (!existsSync(CODICON_CSS)) return null;
+  return new Set([...readFileSync(CODICON_CSS, "utf8").matchAll(/\.codicon-([a-z0-9-]+):before/g)].map((m) => m[1]));
+};
+
 const UNSAFE: { pattern: RegExp; what: string }[] = [
   { pattern: /<script\b/i, what: "a <script> element" },
   { pattern: /<foreignObject\b/i, what: "a <foreignObject> element" },
@@ -114,8 +136,16 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
   const violations: Violation[] = [];
   const fail = (rule: string, where: string, detail: string) => violations.push({ rule, where, detail });
 
+  // The registry migrates through sequential N → N+1 transformations, so a
+  // version this compiler does not know is refused rather than read as if it
+  // were the one it does (#203, ADR-0098).
+  if (registry.schemaVersion !== 1) {
+    fail("schema-version", "registry.json", `schemaVersion ${String(registry.schemaVersion)} is not 1, the only version this compiler reads`);
+  }
+
   const retired = new Set(read<{ retired: string[] }>("tombstones.json").retired);
   const seen = new Set<string>();
+  const codicons = codiconNames();
 
   for (const { mark, dir } of marks) {
     const where = relative(ROOT, dir);
@@ -146,29 +176,44 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
 
     // Every legal profile has an explicit rendition or a fixed provider. A
     // missing entry is the implicit cross-profile fallback ADR-0098 forbids.
-    for (const profile of ns.renderProfiles) {
-      const r = mark.renditions[profile];
-      if (!r) {
-        fail("profile-coverage", where, `no rendition for profile "${profile}"; ADR-0098 forbids falling back to another profile`);
-        continue;
-      }
-      if (r.kind === "authored") {
-        const svgPath = join(dir, r.source);
-        if (!existsSync(svgPath)) {
-          fail("rendition-present", where, `profile "${profile}" names ${r.source}, which does not exist`);
+    // A variant is held to exactly the same rule, because a state with no
+    // drawing at some profile would fall back to the default state silently.
+    const checkRenditions = (renditions: Record<string, Rendition>, label: string, rule: string) => {
+      for (const profile of ns.renderProfiles) {
+        const r = renditions[profile];
+        if (!r) {
+          fail(rule, where, `${label} has no rendition for profile "${profile}"; ADR-0098 forbids falling back to another profile`);
           continue;
         }
-        const svg = readFileSync(svgPath, "utf8");
-        for (const u of UNSAFE) if (u.pattern.test(svg)) fail("svg-safety", `${where}/${r.source}`, `contains ${u.what}`);
-        if (!/viewBox="/.test(svg)) fail("svg-safety", `${where}/${r.source}`, "has no viewBox, so it cannot be sized by a consumer");
-      } else if (!r.provider || !r.name) {
-        fail("rendition-present", where, `profile "${profile}" declares a provider with no provider or name`);
+        if (r.kind === "authored") {
+          const svgPath = join(dir, r.source);
+          if (!existsSync(svgPath)) {
+            fail("rendition-present", where, `${label} profile "${profile}" names ${r.source}, which does not exist`);
+            continue;
+          }
+          const svg = readFileSync(svgPath, "utf8");
+          for (const u of UNSAFE) if (u.pattern.test(svg)) fail("svg-safety", `${where}/${r.source}`, `contains ${u.what}`);
+          if (!/viewBox="/.test(svg)) fail("svg-safety", `${where}/${r.source}`, "has no viewBox, so it cannot be sized by a consumer");
+        } else if (!r.provider || !r.name) {
+          fail("rendition-present", where, `${label} profile "${profile}" declares a provider with no provider or name`);
+        } else if (r.provider !== "codicon") {
+          fail("provider-known", where, `${label} names provider "${r.provider}"; the only pinned provider is codicon`);
+        } else if (codicons === null) {
+          fail("provider-known", where, `${label} names codicon "${r.name}", but ${CODICON_CSS} is not installed to check it against; run bun install`);
+        } else if (!codicons.has(r.name)) {
+          fail("provider-known", where, `${label} names codicon "${r.name}", which @vscode/codicons does not ship`);
+        }
       }
-    }
-    for (const profile of Object.keys(mark.renditions)) {
-      if (!ns.renderProfiles.includes(profile)) {
-        fail("profile-declared", where, `rendition "${profile}" is not a legal profile of namespace "${mark.namespace}"`);
+      for (const profile of Object.keys(renditions)) {
+        if (!ns.renderProfiles.includes(profile)) {
+          fail("profile-declared", where, `${label} rendition "${profile}" is not a legal profile of namespace "${mark.namespace}"`);
+        }
       }
+    };
+    checkRenditions(mark.renditions, "the default rendition", "profile-coverage");
+    for (const [variant, renditions] of Object.entries(mark.variants ?? {})) {
+      if (!/^[a-z][a-z0-9-]*$/.test(variant)) fail("variant-named", where, `variant "${variant}" is not a kebab-case name`);
+      checkRenditions(renditions, `variant "${variant}"`, "variant-coverage");
     }
 
     // Provenance is not optional: a mark whose origin is unrecorded cannot be
@@ -222,6 +267,33 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
     }
   }
 
+  // The specimen catalog needs a neutral ink per surface for the namespaces
+  // that spend no colour, and that ink has to be legible on the surface it is
+  // named for, or the catalog would show structure marks nobody could read.
+  for (const [tone, surface] of Object.entries(registry.surfaces)) {
+    const ink = registry.specimen?.ink?.[tone];
+    if (!ink || !/^#[0-9a-f]{6}$/i.test(ink)) {
+      fail("specimen-ink", "registry.json specimen", `no six-digit hex ink for surface "${tone}"`);
+      continue;
+    }
+    const ratio = contrastRatio(hexToRgb(ink), hexToRgb(surface));
+    if (ratio + 1e-9 < registry.contrastFloor) {
+      fail("specimen-ink", "registry.json specimen", `ink ${ink} on ${tone} reaches only ${ratio.toFixed(2)}:1`);
+    }
+  }
+  // And every legal profile has to say what size it is authored for, because
+  // the catalog draws each rendition at that size and never guesses one.
+  for (const [nsId, ns] of Object.entries(registry.namespaces)) {
+    if (!ns.admitted) continue;
+    for (const profile of ns.renderProfiles) {
+      try {
+        profileSizes(profile);
+      } catch (error) {
+        fail("profile-sized", `registry.json ${nsId}`, (error as Error).message);
+      }
+    }
+  }
+
   // Bindings resolve, and no two kinds of one format share a mark (ADR-0103).
   const structure = read<{ bindings: { format: string; nativeKind: string; role: string; mark: string }[] }>("bindings/structure.json");
   const perFormat = new Map<string, Map<string, string>>();
@@ -238,6 +310,17 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
   const target = read<{ bindings: Record<string, string> }>("bindings/target.json");
   for (const [kind, markId] of Object.entries(target.bindings)) {
     if (!seen.has(markId)) fail("binding-resolves", "bindings/target.json", `${kind} names unknown mark "${markId}"`);
+  }
+
+  // The Shell's icon names (ADR-0032's vocabulary) resolve to marks, and the
+  // generated table is what `WorkbenchIcon` derives its name type from, so a
+  // name here is the only way a name comes to exist.
+  const workbench = existsSync(join(ROOT, "bindings/workbench.json"))
+    ? read<{ bindings: Record<string, string> }>("bindings/workbench.json")
+    : { bindings: {} };
+  for (const [name, markId] of Object.entries(workbench.bindings)) {
+    if (!/^[a-z][A-Za-z0-9]*$/.test(name)) fail("binding-named", "bindings/workbench.json", `"${name}" is not a camelCase icon name`);
+    if (!seen.has(markId)) fail("binding-resolves", "bindings/workbench.json", `${name} names unknown mark "${markId}"`);
   }
 
   const storage = existsSync(join(ROOT, "bindings/storage.json"))
@@ -280,7 +363,7 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
     }
   }
 
-  return { violations, structure, target, storage };
+  return { violations, structure, target, storage, workbench };
 }
 
 // --------------------------------------------------------------- compile ----
@@ -290,7 +373,14 @@ function compile(registry: Registry, marks: { mark: Mark; dir: string }[], bindi
     .filter(({ mark }) => registry.namespaces[mark.namespace]?.admitted)
     .sort((a, b) => a.mark.id.localeCompare(b.mark.id));
 
-  const colours: { id: string; token: string; byTone: Record<string, string> }[] = [];
+  const colours: { id: string; token: string; byTone: Record<string, string>; ratios: Record<string, number> }[] = [];
+  const ratiosOf = (byTone: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(byTone).map(([tone, value]) => [
+        tone,
+        Number(contrastRatio(hexToRgb(value), hexToRgb(registry.surfaces[tone])).toFixed(2)),
+      ]),
+    );
   for (const ns of Object.values(registry.namespaces)) {
     if (!ns.admitted || ns.colorOwner !== "per-namespace") continue;
     for (const [group, { seed }] of Object.entries(ns.colours ?? {})) {
@@ -298,7 +388,7 @@ function compile(registry: Registry, marks: { mark: Mark; dir: string }[], bindi
       for (const [tone, surface] of Object.entries(registry.surfaces)) {
         byTone[tone] = deriveTargetColour(seed, surface, registry.contrastFloor);
       }
-      colours.push({ id: group, token: `--mark-${group.replace(/\./g, "-")}`, byTone });
+      colours.push({ id: group, token: `--mark-${group.replace(/\./g, "-")}`, byTone, ratios: ratiosOf(byTone) });
     }
   }
   for (const { mark, dir } of admitted) {
@@ -308,10 +398,25 @@ function compile(registry: Registry, marks: { mark: Mark; dir: string }[], bindi
     for (const [tone, surface] of Object.entries(registry.surfaces)) {
       byTone[tone] = deriveTargetColour(seed, surface, registry.contrastFloor);
     }
-    colours.push({ id: mark.id, token: `--mark-${mark.id.replace(/\./g, "-")}`, byTone });
+    colours.push({ id: mark.id, token: `--mark-${mark.id.replace(/\./g, "-")}`, byTone, ratios: ratiosOf(byTone) });
   }
 
   colours.sort((a, b) => a.id.localeCompare(b.id));
+
+  // An authored rendition carries its own viewBox out, so a consumer that
+  // wraps the inner markup in an element of its own sizes it to the drawing
+  // rather than to an assumed 16-unit box.
+  const compileRenditions = (dir: string, renditions: Record<string, Rendition>) =>
+    Object.fromEntries(
+      Object.entries(renditions)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([profile, r]) => {
+          if (r.kind !== "authored") return [profile, { kind: "provider" as const, provider: r.provider, name: r.name }];
+          const svg = readFileSync(join(dir, r.source), "utf8").trim();
+          const viewBox = svg.match(/viewBox="([^"]+)"/)?.[1] ?? "0 0 16 16";
+          return [profile, { kind: "authored" as const, svg, viewBox }];
+        }),
+    );
 
   const catalog = admitted.map(({ mark, dir }) => ({
     id: mark.id,
@@ -320,16 +425,16 @@ function compile(registry: Registry, marks: { mark: Mark; dir: string }[], bindi
     ...(mark.mnemonic ? { mnemonic: mark.mnemonic } : {}),
     ...(mark.drawnFor?.length ? { drawnFor: mark.drawnFor } : {}),
     colorOwner: mark.colorOwner,
-    renditions: Object.fromEntries(
-      Object.entries(mark.renditions)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([profile, r]) => [
-          profile,
-          r.kind === "authored"
-            ? { kind: "authored" as const, svg: readFileSync(join(dir, r.source), "utf8").trim() }
-            : { kind: "provider" as const, provider: r.provider, name: r.name },
-        ]),
-    ),
+    renditions: compileRenditions(dir, mark.renditions),
+    ...(mark.variants
+      ? {
+          variants: Object.fromEntries(
+            Object.entries(mark.variants)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([variant, renditions]) => [variant, compileRenditions(dir, renditions)]),
+          ),
+        }
+      : {}),
   }));
 
   const banner = (hash: string) => `// Generated by scripts/semantic-marks/compile.ts from design/icon-system.
@@ -341,7 +446,7 @@ function compile(registry: Registry, marks: { mark: Mark; dir: string }[], bindi
   const ts = `${banner("__HASH__")}
 /** One mark's drawing at one Render Profile. */
 export type SemanticMarkRendition =
-  | { readonly kind: "authored"; readonly svg: string }
+  | { readonly kind: "authored"; readonly svg: string; readonly viewBox: string }
   | { readonly kind: "provider"; readonly provider: string; readonly name: string };
 
 /**
@@ -360,6 +465,8 @@ export interface SemanticMark {
   readonly drawnFor?: readonly string[];
   readonly colorOwner: string | null;
   readonly renditions: Readonly<Record<string, SemanticMarkRendition>>;
+  /** Named states of this one mark, each total over the same profiles. The default state is \`renditions\`. */
+  readonly variants?: Readonly<Record<string, Readonly<Record<string, SemanticMarkRendition>>>>;
 }
 
 export const SEMANTIC_MARKS: readonly SemanticMark[] = ${JSON.stringify(catalog, null, 2)};
@@ -369,6 +476,13 @@ export const SEMANTIC_MARK_BY_ID: Readonly<Record<string, SemanticMark>> =
 
 /** Target kind to mark id, as the Format Adapter resolves it. */
 export const TARGET_MARK_BY_KIND: Readonly<Record<string, string>> = ${JSON.stringify(bindings.target.bindings, null, 2)};
+
+/**
+ * The Shell's icon names to mark ids (ADR-0032's vocabulary under ADR-0105).
+ * \`as const\`, because \`WorkbenchIconName\` is derived from these keys: a name
+ * exists exactly when the registry binds it.
+ */
+export const WORKBENCH_ICON_BINDINGS = ${JSON.stringify(bindings.workbench.bindings, null, 2)} as const;
 
 /** Native Kind to mark id, per format. */
 export const STRUCTURE_MARK_BINDINGS: readonly {
@@ -410,6 +524,9 @@ ${cssBody}
           profiles: ns.renderProfiles,
           marks: admitted.filter(({ mark }) => mark.namespace === id).length,
           renditions: admitted.filter(({ mark }) => mark.namespace === id).length * ns.renderProfiles.length,
+          variants: admitted
+            .filter(({ mark }) => mark.namespace === id)
+            .reduce((n, { mark }) => n + Object.keys(mark.variants ?? {}).length, 0),
         },
       ]),
     ),
@@ -448,16 +565,44 @@ ${cssBody}
       id: c.id,
       token: c.token,
       ...Object.fromEntries(
-        Object.entries(c.byTone).map(([tone, value]) => [
-          tone,
-          { value, ratio: Number(contrastRatio(hexToRgb(value), hexToRgb(registry.surfaces[tone])).toFixed(2)) },
-        ]),
+        Object.entries(c.byTone).map(([tone, value]) => [tone, { value, ratio: c.ratios[tone] }]),
       ),
     })),
   };
 
+  const specimens = buildSpecimenCatalog({
+    surfaces: registry.surfaces,
+    ink: registry.specimen.ink,
+    contrastFloor: registry.contrastFloor,
+    namespaces: Object.fromEntries(
+      Object.entries(registry.namespaces)
+        .filter(([, ns]) => ns.admitted)
+        .map(([id, ns]) => [id, { renderProfiles: ns.renderProfiles, colorOwner: ns.colorOwner, note: ns.note }]),
+    ),
+    marks: catalog,
+    colours,
+    structureBindings: bindings.structure.bindings,
+    storageBindings: bindings.storage.bindings,
+    counts: {
+      marks: admitted.length,
+      renditions: admitted.reduce(
+        (n, { mark }) =>
+          n + registry.namespaces[mark.namespace].renderProfiles.length * (1 + Object.keys(mark.variants ?? {}).length),
+        0,
+      ),
+    },
+  });
+
   const hash = createHash("sha256")
-    .update(JSON.stringify({ catalog, colours, bindings: bindings.structure.bindings, target: bindings.target.bindings }))
+    .update(JSON.stringify({
+      catalog,
+      colours,
+      bindings: bindings.structure.bindings,
+      target: bindings.target.bindings,
+      storage: bindings.storage.bindings,
+      workbench: bindings.workbench.bindings,
+      specimen: registry.specimen,
+    }))
     .digest("hex")
     .slice(0, 16);
 
@@ -467,6 +612,7 @@ ${cssBody}
       { path: OUT_TS, body: ts.replaceAll("__HASH__", hash) },
       { path: OUT_CSS, body: css.replaceAll("__HASH__", hash) },
       { path: OUT_AUDIT, body: `${JSON.stringify({ graph: hash, ...audit }, null, 2)}\n` },
+      { path: OUT_SPECIMENS, body: specimens.replaceAll("__HASH__", hash) },
     ],
   };
 }

@@ -1107,6 +1107,36 @@ Frontend and Rust gates pass, the Browser Mock walks every format, and the
 native smoke step 14 in `AGENTS.md` passed on the demo Parquet file and the
 `partitioned_buckets` Paimon table.
 
+### Implemented Semantic Mark System
+
+Every in-application mark — the eight framed two-letter Target Icons, the
+fifty neutral Structure Glyphs and the twenty Data Type, Value Encoding and
+Compression Codec marks — is owned by one versioned source graph under
+`design/icon-system/` (ADR-0098) and compiled, validated and drift-checked by
+`scripts/semantic-marks/compile.ts` into the typed catalog, the per-theme
+colour tokens, an audit and a specimen catalog. Identity spends hue and two
+letters, structure stays quiet and shares a silhouette wherever formats share
+a concept, storage spends one colour per sub-namespace and collapses fourteen
+codecs to five drawings without merging their identities (ADR-0099 through
+ADR-0104). The Shell still asks for a mark by name through ADR-0032's one
+`WorkbenchIcon` seam; Value Encoding and Compression Codec tags resolve exact
+source tokens through the registry's bindings, and Data Type tags resolve the
+family each Format Adapter reports as a typed fact beside the label
+(`prisena_model::DataTypeFamily`, from the Parquet, ORC, Avro and Paimon crates
+and from every Arrow preview and result column); no literal character stands
+for a mark, no presentation module classifies a rendered string, and the
+Shell's identity colour tokens alias the registry's. ADR-0105 admitted the
+Shell's own marks as a fourth namespace — 57 provider renditions of the pinned
+Codicons and the ten hand-drawn glyphs, four with named variants — and made
+the `WorkbenchIcon` names a registry binding table, so all 145 in-application
+marks change through one workflow: edit `design/icon-system/`, run
+`bun run marks:write`.
+`docs/SEMANTIC_MARK_SYSTEM.md` is the specification. Decided and not yet
+wired, and named there as the handoff: the macOS Document Icon profile and the
+Document Associations wait on the association decision and its
+disposable-environment spike; the operational-state companion grammar is
+prototype-only.
+
 ### Candidate next slice: local safety and evidence depth
 
 These items are candidates, not accepted commitments:

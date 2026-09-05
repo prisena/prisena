@@ -348,6 +348,8 @@
 .parquet-page-detail__value-flow > span.is-decision { border-color: color-mix(in srgb, var(--level-page) 42%, var(--border-subtle)); }
 .parquet-page-detail__value-flow > span.is-values { border-color: color-mix(in srgb, var(--semantic-data) 42%, var(--border-subtle)); }
 .parquet-page-detail__value-flow > span.is-decoded { border-color: color-mix(in srgb, var(--evidence-derived) 42%, var(--border-subtle)); }
+.parquet-page-detail__value-flow > i { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--text-faint); }
+.parquet-page-detail__value-flow > i > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
 .parquet-page-detail__value-flow small { color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 650; }
 .parquet-page-detail__value-flow code { max-width: 280px; overflow: hidden; color: var(--text-code); font: var(--font-size-xs) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .parquet-page-detail__value-flow > i { align-self: center; color: var(--text-faint); font-style: normal; }

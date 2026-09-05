@@ -115,7 +115,8 @@
 .connections-sidebar__route-header > button { width: 25px; height: 25px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); }
 .connections-sidebar__header-actions > button:hover:not(:disabled),
 .connections-sidebar__route-header > button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.connections-sidebar__header-actions .workbench-icon { width: 15px; height: 15px; }
+.connections-sidebar__header-actions .workbench-icon,
+.connections-sidebar__route-header > button > .workbench-icon { width: 15px; height: 15px; font-size: 15px; }
 .connections-sidebar__body { min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
 .connections-sidebar__footer { min-width: 0; min-height: 25px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; color: var(--text-faint); border-top: 1px solid var(--border-tool); font-size: 11px; }
 .connections-sidebar__state { min-height: 180px; display: grid; place-content: center; justify-items: center; gap: 7px; padding: 18px; color: var(--text-muted); text-align: center; }

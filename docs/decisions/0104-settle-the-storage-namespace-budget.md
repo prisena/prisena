@@ -4,8 +4,10 @@
   namespace is admitted with 20 marks and 80 authored renditions, three colour
   tokens, and 32 source identities bound. The Compression Codec and Value
   Encoding marks reach the product through a binding lookup that replaced the
-  regex classifier; Data Type does not yet, because its source arrives as a
-  rendered label rather than a typed fact.
+  regex classifier. Data Type followed on 2026-09-05: every Format Adapter now
+  reports the seven-way family as a typed fact beside the rendered label
+  (`prisena_model::DataTypeFamily`), the type tags draw the family's mark in
+  the namespace colour, and the last regular expression over a label is gone.
 - **Decision owners:** Repository owner
 - **Depends on:** [ADR-0099](0099-give-identity-weight-and-keep-structure-quiet.md),
   which gave identity the colour budget and left structure with none. This

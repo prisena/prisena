@@ -1,0 +1,13 @@
+{
+  "id": "workbench.arrow-down",
+  "namespace": "workbench",
+  "meaning": "Down: the next find result, a descending sort, the selection below the viewport.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "arrow-down"
+    }
+  }
+}

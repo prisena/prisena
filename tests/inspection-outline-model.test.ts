@@ -211,8 +211,8 @@ function orcSession(page: unknown): InspectionSessionBinding {
         limit: 100,
         total: 2,
         items: [
-          { columnId: 0, kind: "STRUCT", children: [1] },
-          { columnId: 1, fieldName: "id", kind: "INT", children: [] },
+          { columnId: 0, kind: "STRUCT", typeFamily: "nested", children: [1] },
+          { columnId: 1, fieldName: "id", kind: "INT", typeFamily: "number", children: [] },
         ],
       },
       stripes: {

@@ -1468,7 +1468,7 @@ describe("Inspector Workbench shell", () => {
         offset: 0,
         limit: 2,
         total: 4,
-        columns: [{ name: "vendor_id", type: "Int32" }],
+        columns: [{ name: "vendor_id", type: "Int32", typeFamily: "number" }],
         rows: [[1], [2]],
         rowGroupOrdinals: [0, 0],
         pageOrdinals: [1, 1],
@@ -1686,8 +1686,8 @@ describe("Inspector Workbench shell", () => {
         limit: 2,
         total: 2,
         columns: [
-          { name: "vendor_id", type: "Int32" },
-          { name: "pickup_at", type: "Timestamp(Microsecond, UTC)" },
+          { name: "vendor_id", type: "Int32", typeFamily: "number" },
+          { name: "pickup_at", type: "Timestamp(Microsecond, UTC)", typeFamily: "temporal" },
         ],
         rows: [[1, "2025-01-01T00:00:00Z"], [2, "2025-01-01T00:01:00Z"]],
         rowGroupOrdinals: [11, 12],
@@ -1764,7 +1764,7 @@ describe("Inspector Workbench shell", () => {
         offset: 64,
         limit: 2,
         total: 100,
-        columns: [{ name: chunks[6].path, type: chunks[6].logicalType }],
+        columns: [{ name: chunks[6].path, type: chunks[6].logicalType, typeFamily: chunks[6].logicalTypeFamily }],
         rows: [["Cash"], ["Credit card"]],
         rowGroupOrdinals: [0, 0],
         pageOrdinals: [4, 4],
@@ -3485,9 +3485,9 @@ const paimonOverview: PaimonTableOverview = {
   primaryKeys: ["vendor_id", "trip_id"],
   partitionKeys: [],
   fields: [
-    { id: 0, name: "vendor_id", dataType: "INT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
-    { id: 1, name: "trip_id", dataType: "BIGINT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
-    { id: 2, name: "fare_amount", dataType: "DECIMAL(10, 2)", nullable: true, primaryKey: false, partitionKey: false },
+    { id: 0, name: "vendor_id", dataType: "INT NOT NULL", typeFamily: "number", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 1, name: "trip_id", dataType: "BIGINT NOT NULL", typeFamily: "number", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 2, name: "fare_amount", dataType: "DECIMAL(10, 2)", typeFamily: "number", nullable: true, primaryKey: false, partitionKey: false },
   ],
   options: [],
   containment: {
@@ -3741,8 +3741,8 @@ function paimonSession(
             limit: 100,
             total: 2,
             items: [
-              { columnId: 0, kind: "STRUCT", children: [1] },
-              { columnId: 1, fieldName: "id", kind: "INT", children: [] },
+              { columnId: 0, kind: "STRUCT", typeFamily: "nested", children: [1] },
+              { columnId: 1, fieldName: "id", kind: "INT", typeFamily: "number", children: [] },
             ],
           },
           stripes: {

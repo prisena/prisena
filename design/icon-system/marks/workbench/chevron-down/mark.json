@@ -1,0 +1,13 @@
+{
+  "id": "workbench.chevron-down",
+  "namespace": "workbench",
+  "meaning": "Disclosed: a folded region that is open.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "chevron-down"
+    }
+  }
+}

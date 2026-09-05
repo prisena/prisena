@@ -319,7 +319,7 @@ export function DataInlinePreview({
     return (
       <section className="data-inline-preview data-inline-preview--tool">
         <div className="data-inline-preview__state is-unavailable" role="status">
-          <span aria-hidden="true">∅</span>
+          <WorkbenchIcon name="unavailable" />
           <div>
             <strong>{t("preview.unavailable")}</strong>
             <p>{data.message}</p>

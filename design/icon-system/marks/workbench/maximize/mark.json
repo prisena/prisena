@@ -1,0 +1,13 @@
+{
+  "id": "workbench.maximize",
+  "namespace": "workbench",
+  "meaning": "Maximize the Panel.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "screen-full"
+    }
+  }
+}

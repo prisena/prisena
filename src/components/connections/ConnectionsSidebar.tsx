@@ -110,7 +110,7 @@ export function ConnectionsSidebar({
               disabled={busy !== null || registry.connections.length >= 256}
               onClick={() => go({ kind: "create" })}
             >
-              <span aria-hidden="true">＋</span>
+              <WorkbenchIcon name="add" />
             </button>
           )}
         </div>
@@ -1068,7 +1068,7 @@ function RouteHeader({ title, onBack }: { title: string; onBack(): void }) {
   return (
     <header className="connections-sidebar__route-header">
       <button type="button" aria-label={t("connections.back")} onClick={onBack}>
-        <span aria-hidden="true">←</span>
+        <WorkbenchIcon name="arrowLeft" />
       </button>
       <h3>{title}</h3>
     </header>

@@ -1,0 +1,13 @@
+{
+  "id": "workbench.flow",
+  "namespace": "workbench",
+  "meaning": "Becomes: a physical type read as a logical one, an encoding stage feeding the next, a query table bound to its file.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "arrow-right"
+    }
+  }
+}

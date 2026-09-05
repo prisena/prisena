@@ -1222,6 +1222,7 @@ mod tests {
             column_id: 0,
             field_name: None,
             kind: "STRUCT".to_string(),
+            type_family: prisena_model::DataTypeFamily::Nested,
             children: Vec::new(),
             maximum_length: None,
             precision: None,

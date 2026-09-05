@@ -1,0 +1,13 @@
+{
+  "id": "workbench.arrow-left",
+  "namespace": "workbench",
+  "meaning": "Back: the previous route, or the Phase Pair overview.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "arrow-left"
+    }
+  }
+}

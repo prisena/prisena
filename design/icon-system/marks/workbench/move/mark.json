@@ -1,0 +1,13 @@
+{
+  "id": "workbench.move",
+  "namespace": "workbench",
+  "meaning": "Move without rereading: a Tab to another Pane, a Tool to another Region.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "arrow-swap"
+    }
+  }
+}

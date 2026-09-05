@@ -35,7 +35,7 @@
 .plan-pane__phase-pair-button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
 .plan-pane__phase-pair-button:disabled { color: var(--text-faint); background: var(--surface-header); border-color: var(--border-subtle); }
 .plan-pane__unavailable { min-height: 300px; display: grid; place-content: center; justify-items: center; color: var(--text-muted); }
-.plan-pane__unavailable > span { font-size: 24px; }
+.plan-pane__unavailable > .workbench-icon { width: 24px; height: 24px; font-size: 24px; }
 .plan-pane__unavailable p { max-width: 370px; text-align: center; }
 .plan-pane__toolbar { min-width: 0; min-height: 43px; display: flex; align-items: stretch; justify-content: space-between; gap: 10px; padding: 5px 7px; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); }
 .plan-phase-tabs { min-width: 0; display: flex; gap: 3px; overflow-x: auto; scrollbar-width: thin; }
@@ -86,6 +86,8 @@
 .plan-map-control-group button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
 .plan-map-control-group button.is-active { color: var(--accent-fg); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-border); }
 .plan-map-control-group svg { width: 13px; height: 13px; }
+.plan-map-search button > .workbench-icon,
+.plan-map-control-group button > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
 .plan-map-scale button:nth-child(2) { min-width: 43px; font:  11px var(--font-mono); }
 .plan-map-path { min-width: 0; height: 32px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; padding: 3px 7px; overflow: hidden; color: var(--text-muted); background: var(--surface-table-footer); border-bottom: 1px solid var(--border-subtle); }
 .plan-map-path__meta { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
@@ -116,7 +118,8 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .plan-map-overview__match { position: absolute; z-index: 1; left: 2px; right: 2px; min-height: 2px; background: var(--plan-search-match); border-radius: 2px; opacity: .86; pointer-events: none; }
 .plan-map-overview__viewport { position: absolute; z-index: 2; left: -1px; right: -1px; min-height: 8px; background: color-mix(in srgb, var(--evidence-derived) 17%, transparent); border: 1px solid color-mix(in srgb, var(--evidence-derived) 78%, var(--border-strong)); border-radius: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--surface-code) 48%, transparent); pointer-events: none; }
 .plan-map-overview__selected { position: absolute; z-index: 3; left: -1px; right: -1px; height: 2px; margin-top: -1px; background: var(--accent); box-shadow: 0 0 0 1px var(--surface-code); border-radius: 1px; pointer-events: none; }
-.plan-map-overview__return { position: absolute; z-index: 4; left: 2px; width: 16px; height: 17px; display: grid; place-items: center; padding: 0; color: var(--accent-fg); background: var(--surface-overlay-strong); border: 1px solid var(--accent-border); border-radius: var(--radius-control); box-shadow: var(--shadow-control); font:  11px var(--font-mono); }
+.plan-map-overview__return { position: absolute; z-index: 4; left: 2px; width: 16px; height: 17px; display: grid; place-items: center; padding: 0; color: var(--accent-fg); background: var(--surface-overlay-strong); border: 1px solid var(--accent-border); border-radius: var(--radius-control); box-shadow: var(--shadow-control); }
+.plan-map-overview__return > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
 .plan-map-overview__return.is-above { top: 2px; }
 .plan-map-overview__return.is-below { bottom: 2px; }
 .plan-map-overview__return:hover { color: var(--text-primary); background: var(--surface-hover); }

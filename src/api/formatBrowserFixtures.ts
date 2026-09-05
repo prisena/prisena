@@ -61,9 +61,9 @@ export const mockOrcOverview: OrcFileOverview = {
 };
 
 export const mockOrcSchema: OrcSchemaNode[] = [
-  { columnId: 0, kind: "STRUCT", children: [1, 2] },
-  { columnId: 1, fieldName: "id", kind: "INT", children: [] },
-  { columnId: 2, fieldName: "name", kind: "STRING", children: [] },
+  { columnId: 0, kind: "STRUCT", typeFamily: "nested", children: [1, 2] },
+  { columnId: 1, fieldName: "id", kind: "INT", typeFamily: "number", children: [] },
+  { columnId: 2, fieldName: "name", kind: "STRING", typeFamily: "text", children: [] },
 ];
 
 export const mockOrcStripes: OrcStripe[] = [{
@@ -122,9 +122,9 @@ export const mockAvroHeader: AvroHeaderEvidence = {
 };
 
 export const mockAvroSchema: AvroSchemaNode[] = [
-  { pointer: "/", kind: "record", name: "BrowserRow" },
-  { pointer: "/fields/0", kind: "int", name: "id" },
-  { pointer: "/fields/1", kind: "string", name: "name" },
+  { pointer: "/", kind: "record", typeFamily: "nested", name: "BrowserRow" },
+  { pointer: "/fields/0", kind: "int", typeFamily: "number", name: "id" },
+  { pointer: "/fields/1", kind: "string", typeFamily: "text", name: "name" },
 ];
 
 export const mockAvroBlocks: AvroBlock[] = [{
@@ -248,11 +248,11 @@ export function mockFormatPreview(
 ): ParquetDataPreview {
   const columns: ResultColumn[] = targetKind === "csvFile"
     ? [
-        { name: "id", type: "Utf8" },
-        { name: "name", type: "Utf8" },
-        { name: "note", type: "Utf8" },
+        { name: "id", type: "Utf8", typeFamily: "text" },
+        { name: "name", type: "Utf8", typeFamily: "text" },
+        { name: "note", type: "Utf8", typeFamily: "text" },
       ]
-    : [{ name: "id", type: "Int32" }, { name: "name", type: "Utf8" }];
+    : [{ name: "id", type: "Int32", typeFamily: "number" }, { name: "name", type: "Utf8", typeFamily: "text" }];
   const allRows = targetKind === "orcFile"
     ? [[2, "b"], [3, "c"]]
     : targetKind === "avroFile"

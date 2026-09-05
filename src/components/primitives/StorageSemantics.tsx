@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../../shared/classNames";
 import { StorageMark } from "./Glyphs";
-import { storageMarkFor, storageMarkToken, storageTokenIsNamed } from "./storageMarkAdapter";
+import { storageMarkFor, storageTokenIsNamed } from "./storageMarkAdapter";
+import { WorkbenchIcon } from "./WorkbenchIcon";
+import type { DataTypeFamily } from "../../types";
 
 type TypeLayer = "physical" | "logical";
 
@@ -27,7 +29,7 @@ export function StorageCodecEncodingSummary({
     >
       <span className="storage-summary-evidence__visual" aria-hidden="true">
         {values.map((value, index) => {
-          const namespace = storageSummaryKind(value) === "encoding" ? "value-encoding" : "compression-codec";
+          const namespace = storageSummaryNamespace(value);
           const markId = storageMarkFor(namespace, value);
           return (
             <span key={`${value}-${index}`} className="storage-summary-evidence__part">
@@ -40,7 +42,6 @@ export function StorageCodecEncodingSummary({
                   `storage-mark--${namespace}`,
                   !storageTokenIsNamed(namespace, value) && "is-unnamed",
                 )}
-                style={{ color: `var(${storageMarkToken(markId)})` }}
               >
                 <StorageMark markId={markId} />
                 <code>{value}</code>
@@ -55,11 +56,15 @@ export function StorageCodecEncodingSummary({
 
 export function StorageTypePair({
   physical,
+  physicalFamily,
   logical,
+  logicalFamily,
   scrollable = false,
 }: {
   physical: string;
+  physicalFamily: DataTypeFamily;
   logical: string;
+  logicalFamily: DataTypeFamily;
   /**
    * Makes the exact pair a keyboard-scrollable evidence region when its
    * compact visual tags cannot fit in a bounded card.
@@ -117,27 +122,43 @@ export function StorageTypePair({
           }
         : undefined}
     >
-      <StorageTypeTag value={physical} layer="physical" />
-      <span className="storage-type-pair__arrow" aria-hidden="true">→</span>
-      <StorageTypeTag value={logical} layer="logical" />
+      <StorageTypeTag value={physical} family={physicalFamily} layer="physical" />
+      <span className="storage-type-pair__arrow" aria-hidden="true"><WorkbenchIcon name="flow" /></span>
+      <StorageTypeTag value={logical} family={logicalFamily} layer="logical" />
     </span>
   );
 }
 
+/**
+ * A type tag: the family's mark, then the exact type label.
+ *
+ * The family is the Format Adapter's typed fact, reported beside the label
+ * (`DataTypeFamily`), so nothing here reads the label to decide. What this
+ * replaces did: a regular expression over the rendered text picked the
+ * temporal mark for a column called `interval_notes`, and a physical
+ * `FIXED_LEN_BYTE_ARRAY(5)` had its parameter torn back off to be classified.
+ * The label stays exactly what the decoder rendered.
+ *
+ * Physical and logical layers share one family vocabulary and one colour —
+ * ADR-0104 gives the Data Type namespace a single token — and differ only in
+ * the corner radius, which is what tells the two halves of a pair apart.
+ */
 export function StorageTypeTag({
   value,
+  family,
   layer,
 }: {
   value: string;
+  family: DataTypeFamily;
   layer: TypeLayer;
 }) {
-  const family = storageTypeFamily(value);
   return (
     <code
-      className={`storage-type-tag storage-type-tag--${family} is-${layer}`}
+      className={cx("storage-type-tag", "storage-mark--data-type", `is-${layer}`)}
       title={value}
     >
-      {value}
+      <StorageMark markId={storageMarkFor("data-type", family)} />
+      <span className="storage-tag__label">{value}</span>
     </code>
   );
 }
@@ -164,11 +185,10 @@ function StorageTag({
   return (
     <code
       className={cx(className, `storage-mark--${namespace}`, !named && "is-unnamed")}
-      style={{ color: `var(${storageMarkToken(markId)})` }}
       title={named ? value : `${value} — not named by the mark vocabulary`}
     >
       <StorageMark markId={markId} />
-      {value}
+      <span className="storage-tag__label">{value}</span>
     </code>
   );
 }
@@ -181,21 +201,17 @@ export function StorageEncodingTag({ encoding }: { encoding: string }) {
   return <StorageTag namespace="value-encoding" value={encoding} className="storage-encoding-tag" />;
 }
 
-function storageTypeFamily(value: string) {
-  const normalized = value.toUpperCase();
-  if (/TIMESTAMP|DATE|TIME|INTERVAL/.test(normalized)) return "temporal";
-  if (/BOOLEAN|\bBOOL\b/.test(normalized)) return "boolean";
-  if (/UTF8|STRING|CHAR|VARCHAR/.test(normalized)) return "text";
-  if (/DECIMAL|INT|FLOAT|DOUBLE|NUMBER|UINT/.test(normalized)) return "number";
-  if (/STRUCT|LIST|MAP|GROUP|UNION/.test(normalized)) return "nested";
-  if (/BYTE_ARRAY|BINARY|FIXED_LEN/.test(normalized)) return "binary";
-  return "other";
-}
-
-function storageSummaryKind(value: string): "codec" | "encoding" {
-  const normalized = value.toUpperCase();
-  return /(?:DICTIONARY|DELTA|(?:^|_)RLE(?:_|$)|PLAIN|BIT_PACKED|BYTE_STREAM_SPLIT)/.test(normalized)
-    ? "encoding"
-    : "codec";
+/**
+ * Which sub-namespace a footer summary token belongs to.
+ *
+ * The footer's `codecSummary` is one list holding both the codecs and the
+ * encodings a file uses, so the token has to be placed before it can be
+ * drawn. It is placed by the registry's own bindings — a token the Value
+ * Encoding vocabulary names is an encoding, otherwise it is read as a codec,
+ * which is where an unnamed token draws its `other` mark and says so — rather
+ * than by the regular expression that used to guess from its spelling.
+ */
+function storageSummaryNamespace(value: string): "value-encoding" | "compression-codec" {
+  return storageTokenIsNamed("value-encoding", value) ? "value-encoding" : "compression-codec";
 }
 

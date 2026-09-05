@@ -1,0 +1,20 @@
+{
+  "id": "workbench.null-placement",
+  "namespace": "workbench",
+  "meaning": "Where nulls land in a sort: a lone dot above or below the run of values. The default rendition is nulls first.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  },
+  "variants": {
+    "last": {
+      "standard": {
+        "kind": "authored",
+        "source": "renditions/last.svg"
+      }
+    }
+  }
+}

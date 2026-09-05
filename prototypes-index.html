@@ -265,12 +265,13 @@
               <header>
                 <h3><a href="/mark-sheet-prototype.html">Complete mark sheet</a></h3>
                 <code>prototypes/mark-sheet</code>
-                <span class="status is-settled">Sign-off</span>
+                <span class="status is-settled">Superseded</span>
               </header>
               <p class="question">
                 Every mark the system needs — 110 of them — on one page, in the language ADR-0099
                 decided. Drawn by the prototypes that authored them, not transcribed.
               </p>
+              <p class="outcome">Replaced as the review sheet by <code>design/icon-system/specimens.html</code>, which the compiler generates from the catalog the product reads.</p>
               <ul class="variants">
                 <li><a href="/mark-sheet-prototype.html"><b>14</b><strong>Target identity</strong><span>Weighted fills · 5 current, 9 roster</span></a></li>
                 <li><a href="/mark-sheet-prototype.html"><b>43</b><strong>Structure</strong><span>Native Kind silhouettes under 11 Structure Roles, neutral</span></a></li>
@@ -328,13 +329,14 @@
               <header>
                 <h3><a href="/storage-semantic-glyphs-prototype.html?variant=A">Storage Semantic Glyphs</a></h3>
                 <code>storage-semantic-glyphs</code>
-                <span class="status is-open">Open</span>
+                <span class="status is-settled">Settled</span>
               </header>
               <p class="question">
                 Which silhouettes, optical profiles, family colours, context treatment and boundary
                 behaviour should represent Data Type, Value Encoding and Compression Codec without
                 merging their semantics?
               </p>
+              <p class="outcome">ADR-0104 took one colour per sub-namespace and five codec drawings for fourteen identities; the cores are in the registry and the schema table draws them. Data Type waits on a typed Adapter fact.</p>
               <ul class="variants">
                 <li><a href="/storage-semantic-glyphs-prototype.html?variant=A"><b>A</b><strong>Workbench</strong><span>Exact type, encoding, and codec facts inside a real-density schema inspector</span></a></li>
                 <li><a href="/storage-semantic-glyphs-prototype.html?variant=B"><b>B</b><strong>Typed Atlas</strong><span>170/19/27 exhaustive fixtures, explicit optical profile candidates, provisional codec relationships</span></a></li>
@@ -347,12 +349,13 @@
               <header>
                 <h3><a href="/semantic-state-grammar-prototype.html?variant=A">Semantic State Grammar</a></h3>
                 <code>semantic-state-grammar</code>
-                <span class="status is-open">Open</span>
+                <span class="status is-open">Settled in part</span>
               </header>
               <p class="question">
                 How should operational state compose around a stable Semantic Mark without letting
                 origin, evidence, availability, activity, selection or danger repaint the thing itself?
               </p>
+              <p class="outcome">ADR-0099 adopted the one rule that stands alone: state composes as neutral companions and never repaints the mark. The fixed-slot grammar itself is undecided (#208).</p>
               <ul class="variants">
                 <li><a href="/semantic-state-grammar-prototype.html?variant=A"><b>A</b><strong>Workbench</strong><span>Fixed companion slots at real 32 px row, 28 px header, and 22 px action density</span></a></li>
                 <li><a href="/semantic-state-grammar-prototype.html?variant=B"><b>B</b><strong>Composition Lab</strong><span>Typed axes, size pressure, legal/illegal compositions, and perceptual stress</span></a></li>
@@ -365,13 +368,14 @@
               <header>
                 <h3><a href="/data-format-icons-prototype.html?variant=A">Structure Role System</a></h3>
                 <code>data-format-icons</code>
-                <span class="status is-open">Open</span>
+                <span class="status is-settled">Settled</span>
               </header>
               <p class="question">
                 Which cross-format roles, Native Kind mappings, silhouettes and same-role colours make
                 the five current formats scannable — without turning tree depth, Target identity,
                 Evidence or Status into Structure semantics?
               </p>
+              <p class="outcome">ADR-0099 kept the roles and silhouettes and reversed the colour: structure is neutral. ADR-0103 shares a silhouette across formats. The 50 marks are in the registry and the product draws them.</p>
               <ul class="variants">
                 <li><a href="/data-format-icons-prototype.html?variant=A"><b>A</b><strong>Workbench Tree</strong><span>A real-density current-five Outline where depth, selection, and evidence never own role colour</span></a></li>
                 <li><a href="/data-format-icons-prototype.html?variant=B"><b>B</b><strong>Role Atlas</strong><span>A role-first atlas and five-format mapping matrix with exact native terms and glyph asset IDs</span></a></li>
@@ -384,13 +388,14 @@
               <header>
                 <h3><a href="/product-document-icons-prototype.html?variant=A">Product &amp; Document Icons</a></h3>
                 <code>product-document-icons</code>
-                <span class="status is-open">Open</span>
+                <span class="status is-open">Settled in part</span>
               </header>
               <p class="question">
                 How should compact Workbench Target Marks and macOS Finder Document Icons relate to the
                 accepted three-plate fanned-glass App Icon, while keeping all three asset classes
                 semantically honest?
               </p>
+              <p class="outcome">The Target half is decided (ADR-0099, ADR-0100: framed two-letter mnemonic, derived colour) and shipping. The Document Icon half waits on the macOS Document Association decision (#212) and its disposable-environment spike (#217).</p>
               <ul class="variants">
                 <li><a href="/product-document-icons-prototype.html?variant=A"><b>A</b><strong>Fanned Family</strong><span>Recommended · related rhythm, separate assets</span></a></li>
                 <li><a href="/product-document-icons-prototype.html?variant=B"><b>B</b><strong>Native Sheet</strong><span>Finder-first optical and association atlas</span></a></li>

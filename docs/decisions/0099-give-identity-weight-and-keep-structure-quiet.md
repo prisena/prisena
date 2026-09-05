@@ -2,7 +2,10 @@
 
 - **Status:** Accepted 2026-08-28; the Target namespace implemented 2026-09-02
   — `WorkbenchIcon` draws the framed mnemonic, and `--icon-*` carries a derived
-  value per surface. Structure and Storage remain prototype-only.
+  value per surface. Structure marks reached the product from the compiled
+  registry the same day (ADR-0103 extends the rule to shape), and the Storage
+  namespace on 2026-09-03 (ADR-0104). Since 2026-09-05 `--icon-*` is an alias
+  of the registry's `--mark-target-*` tokens rather than a copy of their values.
 - **Decision owners:** Repository owner
 - **Depends on:** [ADR-0098](0098-own-semantic-marks-through-a-compiled-source-graph.md),
   which settled the Semantic Mark Registry infrastructure and stated that

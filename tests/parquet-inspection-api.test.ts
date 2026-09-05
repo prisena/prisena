@@ -597,6 +597,7 @@ describe("Parquet inspection browser adapter", () => {
       page: 0,
       columnPath: "payment.type",
       physicalType: "BYTE_ARRAY",
+      physicalTypeFamily: "binary",
       maxDefinitionLevel: 1,
       maxRepetitionLevel: 0,
       header: {

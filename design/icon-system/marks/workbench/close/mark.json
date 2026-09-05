@@ -1,0 +1,13 @@
+{
+  "id": "workbench.close",
+  "namespace": "workbench",
+  "meaning": "Close a Tab, a Panel or a popover.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "close"
+    }
+  }
+}

@@ -304,7 +304,7 @@ describe("a Parquet file wide enough to fold its column axis", () => {
     rowGroups: mockRowGroups.slice(0, 4),
     leafFields: Array.from(
       { length: COLUMNS },
-      (_unused, index) => [`c${index}`, "INT32", "Int32"] as const,
+      (_unused, index) => [`c${index}`, "INT32", "number", "Int32", "number"] as const,
     ),
   };
   const folded = browserParquetQuickLookAccount(wide, targetRequest);

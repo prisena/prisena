@@ -1,5 +1,5 @@
 {
-  "graph": "7df3be17f38f0105",
+  "graph": "956be3188a411d66",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -9,7 +9,8 @@
         "standard"
       ],
       "marks": 8,
-      "renditions": 16
+      "renditions": 16,
+      "variants": 0
     },
     "structure": {
       "admitted": true,
@@ -17,7 +18,8 @@
         "standard"
       ],
       "marks": 50,
-      "renditions": 50
+      "renditions": 50,
+      "variants": 0
     },
     "storage": {
       "admitted": true,
@@ -28,7 +30,17 @@
         "presentation-32"
       ],
       "marks": 20,
-      "renditions": 80
+      "renditions": 80,
+      "variants": 0
+    },
+    "workbench": {
+      "admitted": true,
+      "profiles": [
+        "standard"
+      ],
+      "marks": 67,
+      "renditions": 67,
+      "variants": 5
     }
   },
   "sharedMarks": {

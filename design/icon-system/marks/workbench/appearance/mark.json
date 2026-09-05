@@ -1,0 +1,26 @@
+{
+  "id": "workbench.appearance",
+  "namespace": "workbench",
+  "meaning": "An appearance mode as one shape: the default rendition is system (a screen), dark is a filled crescent, light a sun. The crescent is filled and its siblings are strokes, which no font can do.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  },
+  "variants": {
+    "dark": {
+      "standard": {
+        "kind": "authored",
+        "source": "renditions/dark.svg"
+      }
+    },
+    "light": {
+      "standard": {
+        "kind": "authored",
+        "source": "renditions/light.svg"
+      }
+    }
+  }
+}

@@ -179,7 +179,7 @@
 .inspection-session-outline { min-width: 0; min-height: 0; padding: var(--space-2) 7px 14px; overflow: auto; color: var(--text-secondary); scrollbar-gutter: stable; scrollbar-width: thin; }
 .pane-empty-breadcrumb { height: 24px; background: var(--surface-panel); }
 .workspace-tab-drag-overlay { max-width: 230px; display: flex; align-items: center; gap: 7px; padding: 7px 10px; overflow: hidden; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-action); border-radius: var(--radius-control); box-shadow: var(--shadow-popover); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-tab-drag-overlay span { color: var(--accent-fg); }
+.workspace-tab-drag-overlay > .workbench-icon { width: 14px; height: 14px; color: var(--accent-fg); font-size: 14px; }
 .workspace-tab-drag-overlay.is-group { font-weight: 600; box-shadow: var(--shadow-popover), 4px 4px 0 -1px var(--surface-action), 4px 4px 0 var(--border-action); }
 .inspection-session-outline__list { min-width: 0; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .inspection-session-outline__list .inspection-session-outline__list { position: relative; margin: 2px 0 2px 9px; padding-left: 9px; }

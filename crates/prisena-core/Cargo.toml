@@ -16,7 +16,7 @@ prisena-delta = { path = "../prisena-delta" }
 prisena-generator = { path = "../prisena-generator" }
 prisena-iceberg = { path = "../prisena-iceberg" }
 prisena-hudi = { path = "../prisena-hudi" }
-prisena-model = { path = "../prisena-model" }
+prisena-model = { path = "../prisena-model", features = ["arrow"] }
 prisena-orc = { path = "../prisena-orc" }
 prisena-paimon = { path = "../prisena-paimon" }
 prisena-parquet = { path = "../prisena-parquet" }

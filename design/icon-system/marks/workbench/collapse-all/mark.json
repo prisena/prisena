@@ -1,0 +1,12 @@
+{
+  "id": "workbench.collapse-all",
+  "namespace": "workbench",
+  "meaning": "Collapse every branch: three rules narrowing to a point. The Codicon pair draws folder chevrons, which read as directories beside a tree of operators.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

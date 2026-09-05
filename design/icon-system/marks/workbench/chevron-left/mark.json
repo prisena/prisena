@@ -1,0 +1,13 @@
+{
+  "id": "workbench.chevron-left",
+  "namespace": "workbench",
+  "meaning": "A step back: the previous page.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "chevron-left"
+    }
+  }
+}

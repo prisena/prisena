@@ -3,13 +3,19 @@
 - **Status:** Accepted 2026-08-27; source graph, compiler and drift check built
   2026-09-02. `design/icon-system/` holds 8 target and 50 structure marks;
   `scripts/semantic-marks/compile.ts` offers `check` and atomic `write` and
-  emits `src/generated/semanticMarks.{ts,css}` plus an audit. Unbuilt: the
-  macOS Document Icon and specimen targets. All three namespaces are now
-  admitted — 78 marks and 146 renditions — after ADR-0104 settled the storage
-  budget. Callers are unmigrated by design:
-  `WorkbenchIcon` reads the compiled catalog behind its own unchanged signature,
-  so all 111 call sites still ask for a name and no repository-wide migration
-  has happened.
+  emits `src/generated/semanticMarks.{ts,css}` plus an audit. All three
+  namespaces are now admitted — 78 marks and 146 renditions — after ADR-0104
+  settled the storage budget. The specimen target was built 2026-09-05:
+  `design/icon-system/specimens.html` draws every rendition from the compiled
+  catalog and is drift-checked with the rest. Unbuilt: the macOS Document Icon
+  target, which waits on the Document Association decision. Callers are
+  unmigrated by design: `WorkbenchIcon` reads the compiled catalog behind its
+  own unchanged signature, so every call site still asks for a name and no
+  repository-wide migration has happened. ADR-0105 (2026-09-05) admitted the
+  Shell's own marks as a fourth namespace and made the names themselves
+  registry bindings, so the catalog now holds 145 marks and every icon the
+  application draws. `docs/SEMANTIC_MARK_SYSTEM.md` records the whole system
+  and its handoff.
 - **Decision owners:** Repository owner
 
 Prisena will own one versioned Semantic Mark Registry under

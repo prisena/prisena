@@ -1,0 +1,13 @@
+{
+  "id": "workbench.run",
+  "namespace": "workbench",
+  "meaning": "Run the query.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "run"
+    }
+  }
+}

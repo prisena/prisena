@@ -1,0 +1,13 @@
+{
+  "id": "workbench.explorer",
+  "namespace": "workbench",
+  "meaning": "The Explorer Activity.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "files"
+    }
+  }
+}

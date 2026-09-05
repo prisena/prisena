@@ -16,17 +16,19 @@ import { SEMANTIC_MARK_BY_ID, STORAGE_MARK_BINDINGS } from "../../generated/sema
  * with a real drawing rather than a guess — the same rule `structure.role.other`
  * follows.
  *
- * Only the two namespaces whose source vocabulary is a closed set of exact
- * tokens go through here. Data Type does not: a Parquet physical type arrives
- * with its parameter concatenated into the display string,
- * `FIXED_LEN_BYTE_ARRAY(5)`, and a logical type is parameterised by nature,
- * `Timestamp(Microsecond, UTC)`. Splitting either back apart is the string
- * parsing this exists to remove, so Data Type keeps its current path until the
- * Adapter reports a typed fact instead of a rendered label.
+ * All three namespaces go through here. Value Encoding and Compression Codec
+ * bind the exact source token — `RLE_DICTIONARY`, `ZSTD` — because those
+ * vocabularies are closed sets. Data Type binds the family itself, because a
+ * type label is parameterised by nature (`FIXED_LEN_BYTE_ARRAY(5)`,
+ * `Timestamp(Microsecond, UTC)`) and splitting it back apart would be the
+ * string parsing this exists to remove; so the Adapter reports the family as a
+ * typed fact beside the label (`DataTypeFamily` in `types.ts`), and the label
+ * stays exactly what the decoder rendered.
  */
-export type StorageNamespace = "value-encoding" | "compression-codec";
+export type StorageNamespace = "data-type" | "value-encoding" | "compression-codec";
 
 const BY_TOKEN: Record<StorageNamespace, Map<string, string>> = {
+  "data-type": new Map(),
   "value-encoding": new Map(),
   "compression-codec": new Map(),
 };
@@ -50,10 +52,4 @@ export function storageMarkSvg(markId: string, profile = "compact-16"): string |
   const rendition = SEMANTIC_MARK_BY_ID[markId]?.renditions[profile];
   if (rendition?.kind !== "authored") return null;
   return rendition.svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
-}
-
-/** The CSS custom property carrying this mark's namespace colour. */
-export function storageMarkToken(markId: string): string | null {
-  const owner = SEMANTIC_MARK_BY_ID[markId]?.colorOwner;
-  return owner ? `--mark-${owner.replace(/\./g, "-")}` : null;
 }

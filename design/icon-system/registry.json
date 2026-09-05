@@ -6,6 +6,13 @@
     "light": "#fafafd"
   },
   "contrastFloor": 4.5,
+  "specimen": {
+    "ink": {
+      "dark": "#dfdfdf",
+      "light": "#3b3b3b"
+    },
+    "note": "What specimens.html draws a mark in when its namespace spends no colour: the Workbench's --text-primary on each surface, held to the same floor as any token."
+  },
   "namespaces": {
     "target": {
       "admitted": true,
@@ -59,6 +66,18 @@
         "ADR-0104"
       ],
       "note": "ADR-0104 settled the budget: one colour per sub-namespace rather than per family, and Compression Codec collapsed to five visual families while all fourteen source identities survive in the bindings. Four profiles, because the cores branch on size and draw real detail per profile."
+    },
+    "workbench": {
+      "admitted": true,
+      "renderProfiles": [
+        "standard"
+      ],
+      "colorOwner": "none",
+      "decisions": [
+        "ADR-0032",
+        "ADR-0105"
+      ],
+      "note": "The Shell's own marks: verbs, chrome, layout, Tools, routes, companions and options, none of which name a format, a structure, a type, an encoding or a codec. One drawing at every size the Shell renders, 11px to 24px, sized by the surface — as the pinned Codicons have always been drawn. Most are provider renditions of those Codicons; the hand-drawn few spend no colour of their own and take the surface's."
     }
   }
 }

@@ -1,0 +1,13 @@
+{
+  "id": "workbench.outline",
+  "namespace": "workbench",
+  "meaning": "The Outline Tool.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "list-tree"
+    }
+  }
+}

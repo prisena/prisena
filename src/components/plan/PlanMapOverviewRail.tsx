@@ -8,6 +8,7 @@ import { useI18n } from "../../i18n";
 import { clamp } from "../../shared/math";
 import { derivePlanMapOverview } from "./planMapModel";
 import { planMapViewportRange } from "./planMapViewGeometry";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 export function PlanMapOverviewRail({
   treeId,
@@ -191,7 +192,7 @@ export function PlanMapOverviewRail({
           data-plan-overview-return={selectedDirection}
           onClick={onReturnToSelection}
         >
-          {selectedDirection === "above" ? "↑" : "↓"}
+          <WorkbenchIcon name={selectedDirection === "above" ? "arrowUp" : "arrowDown"} />
         </button>
       )}
     </div>

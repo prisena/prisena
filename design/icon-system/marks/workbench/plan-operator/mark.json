@@ -1,0 +1,12 @@
+{
+  "id": "workbench.plan-operator",
+  "namespace": "workbench",
+  "meaning": "One Plan operator: a node box with its two summary lines, inside the accent tile that tints and outlines it.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

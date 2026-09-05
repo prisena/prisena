@@ -1,0 +1,13 @@
+{
+  "id": "workbench.arrow",
+  "namespace": "workbench",
+  "meaning": "The Arrow batches page of a Run.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "symbol-array"
+    }
+  }
+}

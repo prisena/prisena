@@ -320,7 +320,7 @@ export function useRowGroupPage(withClaims: boolean): GradientPage {
       grow: 1,
       sortValue: (chunk) => chunk.physicalType,
       render: (chunk) => (
-        <StorageTypePair physical={chunk.physicalType} logical={chunk.logicalType} scrollable />
+        <StorageTypePair physical={chunk.physicalType} physicalFamily={chunk.physicalTypeFamily} logical={chunk.logicalType} logicalFamily={chunk.logicalTypeFamily} scrollable />
       ),
     },
     measured.number({

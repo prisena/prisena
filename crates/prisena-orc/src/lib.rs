@@ -22,7 +22,7 @@ use orc_rust::reader::metadata::{CheckedMetadata, CheckedMetadataLimits};
 use prisena_capture::{
     CaptureCheckpoint, CapturePhase, CaptureRuntime, ResourceDelta, RetainedAudit,
 };
-use prisena_model::{CommandResult, OrcOpenBudget, page_bounds};
+use prisena_model::{CommandResult, DataTypeFamily, OrcOpenBudget, page_bounds};
 use prost::Message;
 use serde::Serialize;
 
@@ -136,10 +136,34 @@ pub struct OrcSchemaNode {
     pub column_id: u32,
     pub field_name: Option<String>,
     pub kind: String,
+    pub type_family: DataTypeFamily,
     pub children: Vec<u32>,
     pub maximum_length: Option<u32>,
     pub precision: Option<u32>,
     pub scale: Option<u32>,
+}
+
+/// The Data Type family of an ORC type, from the proto `Kind` the Footer
+/// decoded rather than from the name it prints as `kind` (ADR-0098).
+///
+/// Matched without a wildcard so a `Kind` the dependency adds is a compile
+/// error here rather than a node that silently lands in `Other`.
+fn type_family_of(kind: proto::r#type::Kind) -> DataTypeFamily {
+    use proto::r#type::Kind;
+    match kind {
+        Kind::Boolean => DataTypeFamily::Boolean,
+        Kind::Byte
+        | Kind::Short
+        | Kind::Int
+        | Kind::Long
+        | Kind::Float
+        | Kind::Double
+        | Kind::Decimal => DataTypeFamily::Number,
+        Kind::String | Kind::Varchar | Kind::Char => DataTypeFamily::Text,
+        Kind::Binary => DataTypeFamily::Binary,
+        Kind::Timestamp | Kind::TimestampInstant | Kind::Date => DataTypeFamily::Temporal,
+        Kind::List | Kind::Map | Kind::Struct | Kind::Union => DataTypeFamily::Nested,
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -468,6 +492,7 @@ pub async fn stage_orc_open<I: OrcInput>(
                     .get(&(u32::try_from(column).unwrap_or(u32::MAX)))
                     .cloned(),
                 kind: kind.as_str_name().to_owned(),
+                type_family: type_family_of(kind),
                 children: value.subtypes.clone(),
                 maximum_length: value.maximum_length,
                 precision: value.precision,
@@ -1643,5 +1668,60 @@ mod tests {
             Ok(_) => panic!("source budget must reject Open"),
         };
         assert!(error.contains("MetadataSourceReadBytes"));
+    }
+
+    /// Every `Kind` the dependency can decode has a family. The exhaustive
+    /// match already makes a new `Kind` a compile error; walking the raw proto
+    /// numbers keeps this table honest should that match ever be loosened.
+    #[test]
+    fn every_orc_type_kind_has_a_family() {
+        use proto::r#type::Kind;
+        let expected = [
+            (Kind::Boolean, DataTypeFamily::Boolean),
+            (Kind::Byte, DataTypeFamily::Number),
+            (Kind::Short, DataTypeFamily::Number),
+            (Kind::Int, DataTypeFamily::Number),
+            (Kind::Long, DataTypeFamily::Number),
+            (Kind::Float, DataTypeFamily::Number),
+            (Kind::Double, DataTypeFamily::Number),
+            (Kind::Decimal, DataTypeFamily::Number),
+            (Kind::String, DataTypeFamily::Text),
+            (Kind::Varchar, DataTypeFamily::Text),
+            (Kind::Char, DataTypeFamily::Text),
+            (Kind::Binary, DataTypeFamily::Binary),
+            (Kind::Timestamp, DataTypeFamily::Temporal),
+            (Kind::TimestampInstant, DataTypeFamily::Temporal),
+            (Kind::Date, DataTypeFamily::Temporal),
+            (Kind::List, DataTypeFamily::Nested),
+            (Kind::Map, DataTypeFamily::Nested),
+            (Kind::Struct, DataTypeFamily::Nested),
+            (Kind::Union, DataTypeFamily::Nested),
+        ];
+        for (kind, family) in expected {
+            assert_eq!(type_family_of(kind), family, "{}", kind.as_str_name());
+        }
+        // The proto numbers its kinds densely from zero, so decoding upward
+        // until one fails enumerates every kind the dependency knows.
+        let known = (0..).map_while(|raw| Kind::try_from(raw).ok()).count();
+        assert_eq!(known, expected.len(), "a Kind is missing from this table");
+    }
+
+    /// The family travels under the name the frontend contract reads, and
+    /// the exact `kind` label beside it is untouched.
+    #[test]
+    fn a_schema_node_serialises_its_family_beside_the_kind() {
+        let node = OrcSchemaNode {
+            column_id: 3,
+            field_name: Some("created_at".to_owned()),
+            kind: "TIMESTAMP_INSTANT".to_owned(),
+            type_family: DataTypeFamily::Temporal,
+            children: Vec::new(),
+            maximum_length: None,
+            precision: None,
+            scale: None,
+        };
+        let json = serde_json::to_value(&node).expect("a node serialises");
+        assert_eq!(json["kind"], "TIMESTAMP_INSTANT");
+        assert_eq!(json["typeFamily"], "temporal");
     }
 }

@@ -998,7 +998,7 @@ function PaimonFieldTable({ overview }: { overview: PaimonTableOverview }) {
       minWidth: 150,
       maxWidth: 400,
       sortValue: (field) => field.dataType,
-      render: (field) => <StorageTypeTag value={field.dataType} layer="logical" />,
+      render: (field) => <StorageTypeTag value={field.dataType} family={field.typeFamily} layer="logical" />,
     },
     {
       key: "role",

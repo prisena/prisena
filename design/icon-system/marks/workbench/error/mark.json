@@ -1,0 +1,13 @@
+{
+  "id": "workbench.error",
+  "namespace": "workbench",
+  "meaning": "Failed: an operation that did not complete. A Status Glyph companion, coloured by the surface.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "error-small"
+    }
+  }
+}

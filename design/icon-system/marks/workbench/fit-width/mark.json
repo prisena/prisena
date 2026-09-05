@@ -1,0 +1,12 @@
+{
+  "id": "workbench.fit-width",
+  "namespace": "workbench",
+  "meaning": "Fit the Plan Map to the Pane's width: four corners closing on the content between them.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

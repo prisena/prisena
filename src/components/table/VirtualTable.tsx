@@ -24,6 +24,7 @@ import {
   type VirtualSortValue,
 } from "./virtualTableModel";
 import { cx } from "../../shared/classNames";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 export type { VirtualSortValue } from "./virtualTableModel";
 
@@ -380,7 +381,7 @@ export function VirtualTable<T>({
                     >
                       <span className="virtual-table__header-label">{column.label}</span>
                       <span className={cx("virtual-table__sort-indicator", isActiveSort && "is-active")} aria-hidden="true">
-                        {sortDirection === "ascending" ? "↑" : sortDirection === "descending" ? "↓" : "↕"}
+                        <WorkbenchIcon name={sortDirection === "ascending" ? "arrowUp" : sortDirection === "descending" ? "arrowDown" : "sortable"} />
                       </span>
                     </button>
                   ) : (

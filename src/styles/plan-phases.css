@@ -17,6 +17,9 @@
 .plan-phase-pair__close,
 .plan-phase-pair__toolbar > button {
   min-height: 27px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 0 9px;
   color: var(--text-secondary);
   background: var(--surface-raised);
@@ -24,6 +27,7 @@
   border-radius: var(--radius-control);
   font-size: 11px;
 }
+.plan-phase-pair__toolbar > button > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
 .plan-phase-pair__close:hover,
 .plan-phase-pair__toolbar > button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
 .plan-phase-pair__policy {
@@ -56,6 +60,7 @@
 .plan-phase-overview__intro > div:first-child strong { color: var(--text-primary); font-size: 11px; }
 .plan-phase-overview__intro > div:first-child span { color: var(--text-muted); font-size: var(--font-size-xs); line-height: 1.4; }
 .plan-phase-overview__pair { min-width: 0; display: flex; align-items: center; gap: 7px; color: var(--text-faint); }
+.plan-phase-overview__pair > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .plan-phase-overview__chip {
   min-width: 0;
   max-width: 210px;
@@ -296,7 +301,7 @@
 @container (max-width: 520px) {
   .plan-phase-pair__header-actions { width: 100%; justify-content: space-between; }
   .plan-phase-overview__pair { align-items: stretch; flex-direction: column; overflow: visible; }
-  .plan-phase-overview__pair > span[aria-hidden="true"] { display: none; }
+  .plan-phase-overview__pair > .workbench-icon { display: none; }
   .plan-phase-overview__chip { width: 100%; max-width: none; }
   .plan-phase-overview__footer { align-items: stretch; flex-direction: column; }
   .plan-phase-overview__footer .primary-button { width: 100%; }
@@ -343,7 +348,8 @@
 .query-source-binding { min-width: 0; flex: 0 0 auto; display: grid; grid-template-columns: auto auto 14px minmax(0, 1fr); align-items: center; gap: 7px; margin-bottom: 9px; padding: 7px 9px; color: var(--text-muted); background: color-mix(in srgb, var(--accent-soft) 38%, var(--surface-code)); border: 1px solid var(--accent-border); border-radius: var(--radius-control); }
 .query-source-binding__label { font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; white-space: nowrap; }
 .query-source-binding > code { padding: 2px 6px; color: var(--accent-fg); background: var(--surface-panel); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 680; }
-.query-source-binding__arrow { color: var(--text-faint); font:  11px var(--font-mono); text-align: center; }
+.query-source-binding__arrow { display: inline-flex; align-items: center; justify-content: center; color: var(--text-faint); }
+.query-source-binding__arrow > .workbench-icon { width: 11px; height: 11px; font-size: 11px; }
 .query-source-binding__target { min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; }
 .query-source-binding__target strong { min-width: 0; overflow: hidden; color: var(--text-primary); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .query-source-binding__target small { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; white-space: nowrap; }

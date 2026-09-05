@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { SEMANTIC_MARK_BY_ID, WORKBENCH_ICON_BINDINGS } from "../src/generated/semanticMarks";
 import { stylesheet as styles } from "./stylesheet";
+
+/** The Codicon a Shell icon name draws, through the registry, or null for an authored mark. */
+const codiconFor = (name: keyof typeof WORKBENCH_ICON_BINDINGS) => {
+  const rendition = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]]?.renditions.standard;
+  return rendition?.kind === "provider" ? rendition.name : null;
+};
 
 const darkTheme = styles.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
 const lightTheme = styles.match(/\[data-theme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "";
@@ -67,9 +74,14 @@ describe("VS Code-shaped Shell visual contract", () => {
   test("pins official Codicons behind one local adapter", () => {
     expect(packageJson.dependencies["@vscode/codicons"]).toBe("0.0.46-28");
     expect(main).toContain('import "@vscode/codicons/dist/codicon.css"');
-    expect(iconAdapter).toContain("const codiconByName");
-    expect(iconAdapter).toContain('explorer: "files"');
-    expect(iconAdapter).toContain('split: "split-horizontal"');
+    // The adapter holds no table of its own (ADR-0105): a name is a registry
+    // binding, and the Codicon it draws is that mark's provider rendition.
+    expect(iconAdapter).toContain("WORKBENCH_ICON_BINDINGS");
+    expect(iconAdapter).not.toContain("codiconByName");
+    expect(iconAdapter).not.toContain("SEMANTIC_MARK_ID");
+    expect(codiconFor("explorer")).toBe("files");
+    expect(codiconFor("split")).toBe("split-horizontal");
+    expect(codiconFor("parquet")).toBeNull();
   });
 
   test("declares distinct semantic roles for both resolved themes", () => {
@@ -1492,31 +1504,20 @@ describe("VS Code-shaped Shell visual contract", () => {
     //
     // The ledger is every site left, from a full non-ASCII census of src/. It
     // exists so the set can only shrink: a new character used as a mark fails
-    // here, and a migrated one has to be struck off. 23 marks across 11 files
-    // remain, each needing a companion `.workbench-icon` sizing rule in the
-    // same change. The Welcome's `＋` left with the "other formats" menu row
-    // the Getting Started page replaced, so that file is struck off.
+    // here, and a migrated one has to be struck off. It once held 23 marks
+    // across 11 files. The chevron family went first, because its replacements
+    // already existed; the rest needed names `WorkbenchIcon` did not have and
+    // got them on 2026-09-05 — `add`, `zoomIn`/`zoomOut`, `arrowUp`/`arrowDown`/
+    // `arrowLeft`, `sortable`, `compare`, `tabGroup`, `unavailable` and `flow` — each
+    // with a companion sizing rule, because a codicon is a `<span>` sized by
+    // `font-size` and the rule it replaced almost always sized text.
     //
-    // The chevron family went first, because it is the one whose replacements
-    // already existed: a destination, a step and a disclosure were all spelled
-    // `›`, and they are now `chevron`, `chevronLeft`/`chevron` and
-    // `chevron`/`chevronDown` — three marks that differ where the meanings do.
-    // What is left needs a name `WorkbenchIcon` does not have yet (a sort
-    // direction, an add, a zoom-out) or is arguably type rather than an icon
-    // (the `→` between a physical and a logical type, the `∅` for an
-    // absent reading), and neither is a mechanical swap.
+    // One entry remains and is not a mark: `StorageTypePair` spells
+    // "physical → logical" into its accessible name and tooltip, which is text a
+    // reader is meant to read, and the same arrow drawn between the two tags is
+    // now `flow`.
     const remaining = new Map([
-      ["src/components/parquet/ParquetDetailInspector.tsx", 4],
-      ["src/components/plan/PlanMapControls.tsx", 3],
-      ["src/components/table/VirtualTable.tsx", 3],
-      ["src/components/connections/ConnectionsSidebar.tsx", 2],
-      ["src/components/plan/PlanComparePane.tsx", 2],
-      ["src/components/plan/PlanMapOverviewRail.tsx", 2],
-      ["src/components/primitives/StorageSemantics.tsx", 2],
-      ["src/components/workbench/WorkspaceTabDnd.tsx", 2],
-      ["src/components/parquet/ParquetPageViews.tsx", 1],
-      ["src/components/plan/PlanPane.tsx", 1],
-      ["src/components/query/QueryViews.tsx", 1],
+      ["src/components/primitives/StorageSemantics.tsx", 1],
     ]);
 
     // Only characters that stand for something. A middot inside a sentence, an
@@ -1545,6 +1546,59 @@ describe("VS Code-shaped Shell visual contract", () => {
     const pager = sourceFiles.find((file) => file.path.endsWith("Pager.tsx"))?.text ?? "";
     expect(pager).toContain('<WorkbenchIcon name="chevronLeft" />');
     expect(pager).toContain('<WorkbenchIcon name="chevron" />');
+
+    // The names the last migration added, each pinned to its codicon so a
+    // rebinding in the registry cannot quietly redraw a control.
+    for (const [name, codicon] of [
+      ["add", "add"],
+      ["arrowDown", "arrow-down"],
+      ["arrowLeft", "arrow-left"],
+      ["arrowUp", "arrow-up"],
+      ["compare", "arrow-swap"],
+      ["flow", "arrow-right"],
+      ["sortable", "unfold"],
+      ["tabGroup", "multiple-windows"],
+      ["unavailable", "circle-slash"],
+      ["zoomIn", "zoom-in"],
+      ["zoomOut", "zoom-out"],
+    ] as const) {
+      expect(codiconFor(name)).toBe(codicon);
+    }
+
+    // And their companion sizing rules. Without one, `.workbench-icon.codicon`
+    // draws the glyph at 16px inside controls that were laid out for 11px text.
+    for (const rule of [
+      ".plan-map-control-group button > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }",
+      ".plan-map-overview__return > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }",
+      ".plan-pane__unavailable > .workbench-icon { width: 24px; height: 24px; font-size: 24px; }",
+      ".plan-phase-overview__pair > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }",
+      ".plan-phase-pair__toolbar > button > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }",
+      ".query-source-binding__arrow > .workbench-icon { width: 11px; height: 11px; font-size: 11px; }",
+      ".workspace-tab-drag-overlay > .workbench-icon { width: 14px; height: 14px; color: var(--accent-fg); font-size: 14px; }",
+      ".connections-sidebar__header-actions .workbench-icon,\n.connections-sidebar__route-header > button > .workbench-icon { width: 15px; height: 15px; font-size: 15px; }",
+      ".virtual-table__sort-indicator > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }",
+      ".storage-type-pair__arrow > .workbench-icon { width: 11px; height: 11px; font-size: 11px; }",
+      ".parquet-page-detail__value-flow > i > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }",
+    ]) {
+      expect(styles).toContain(rule);
+    }
+    expect(styles).toMatch(/\.data-inline-preview__state\.is-unavailable > \.workbench-icon \{[^}]*font-size: 16px/);
+  });
+
+  test("chooses a storage mark from a typed fact, never from the label beside it", () => {
+    // ADR-0098: adapters classify typed native facts; the mark module never
+    // regex-classifies evidence strings. The type tags used to run
+    // `/TIMESTAMP|DATE|TIME|INTERVAL/` over whatever label was on screen, so a
+    // column called `interval_notes` wore the temporal mark. The family now
+    // arrives from the Format Adapter as `DataTypeFamily`, and the footer's
+    // mixed codec summary is placed by the registry's bindings, so neither
+    // module has a reason to test a string against a pattern.
+    const storageSemantics = sourceFiles
+      .find((file) => file.path.endsWith("primitives/StorageSemantics.tsx"))?.text ?? "";
+    expect(storageSemantics.length).toBeGreaterThan(0);
+    expect(storageSemantics).not.toMatch(/\.test\(|toUpperCase\(|new RegExp/);
+    expect(storageSemantics).toContain('storageMarkFor("data-type", family)');
+    expect(storageSemantics).toContain('storageTokenIsNamed("value-encoding", value)');
   });
 
   test("draws a hand-drawn mark from one module, and only where a font cannot", () => {
@@ -1568,6 +1622,26 @@ describe("VS Code-shaped Shell visual contract", () => {
     // mistake — at (0,1,1) it outranks the single-class rules that resize
     // these, and every one would snap back to 16px.
     expect(glyphs).not.toMatch(/className="[^"]*workbench-icon/);
+
+    // And since ADR-0105 it holds no geometry either: every path lives under
+    // design/icon-system/marks/workbench and arrives through the compiled
+    // catalog, so a redraw there is the only redraw.
+    expect(glyphs).not.toMatch(/<path|<circle|<rect/);
+    for (const id of [
+      "workbench.warning",
+      "workbench.disclosure",
+      "workbench.find",
+      "workbench.collapse-all",
+      "workbench.expand-all",
+      "workbench.fit-width",
+      "workbench.plan-operator",
+      "workbench.sort-direction",
+      "workbench.null-placement",
+      "workbench.appearance",
+    ]) {
+      expect(glyphs).toContain(`id="${id}"`);
+      expect(SEMANTIC_MARK_BY_ID[id]?.renditions.standard.kind).toBe("authored");
+    }
 
     // An inline `<svg>` outside that module is a mark with no home. Element
     // count, not a class, because the drift arrived as raw markup — five files

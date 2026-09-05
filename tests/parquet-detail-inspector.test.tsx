@@ -162,6 +162,7 @@ describe("ParquetDetailInspector", () => {
       page: page.ordinal,
       columnPath: chunks[6].path,
       physicalType: "INT64",
+      physicalTypeFamily: "number",
       maxDefinitionLevel: 0,
       maxRepetitionLevel: 0,
       header: {
@@ -436,6 +437,7 @@ describe("ParquetDetailInspector", () => {
       page: page.ordinal,
       columnPath: chunks[6].path,
       physicalType: "BYTE_ARRAY",
+      physicalTypeFamily: "binary",
       maxDefinitionLevel: 1,
       maxRepetitionLevel: 0,
       header: {
@@ -610,7 +612,7 @@ describe("ParquetDetailInspector", () => {
     expect(nestedMarkup).not.toContain("Repetition-level stream");
     expect(nestedProvenanceMarkup).toContain("Repetition-level stream");
     expect(nestedProvenanceMarkup).toContain("Definition-level stream");
-    expect(nestedProvenanceMarkup.match(/>RLE<\/code>/g)).toHaveLength(2);
+    expect(nestedProvenanceMarkup.match(/>RLE<\/span>/g)).toHaveLength(2);
 
     const flatMarkup = renderToStaticMarkup(
       <I18nProvider locale="en">

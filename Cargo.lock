@@ -5783,6 +5783,7 @@ dependencies = [
 name = "prisena-model"
 version = "0.1.0"
 dependencies = [
+ "arrow-schema",
  "serde",
  "serde_json",
 ]

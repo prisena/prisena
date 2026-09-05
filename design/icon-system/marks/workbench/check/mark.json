@@ -1,0 +1,13 @@
+{
+  "id": "workbench.check",
+  "namespace": "workbench",
+  "meaning": "Chosen: the option a menu currently holds.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "check"
+    }
+  }
+}

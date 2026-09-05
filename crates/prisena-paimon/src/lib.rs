@@ -52,7 +52,7 @@ use chrono::{SecondsFormat, TimeZone, Utc};
 use paimon::catalog::Identifier;
 use paimon::io::FileIO;
 use paimon::spec::{
-    DataFileMeta, FileKind, IndexManifest, IndexManifestEntry, Manifest, ManifestEntry,
+    DataFileMeta, DataType, FileKind, IndexManifest, IndexManifestEntry, Manifest, ManifestEntry,
     ManifestFileMeta, ManifestList, Snapshot, TableSchema,
 };
 use paimon::table::{SchemaManager, SnapshotManager, Table};
@@ -65,8 +65,8 @@ use prisena_capture::{
 };
 use prisena_model::quick_look::{QuickLookAccount, QuickLookRequest};
 use prisena_model::{
-    CommandResult, FileStamp, OpenBudgetPolicy, PaimonOpenBudget, PaimonResourceVector, file_stamp,
-    fnv1a, make_scoped_id, truncate_chars,
+    CommandResult, DataTypeFamily, FileStamp, OpenBudgetPolicy, PaimonOpenBudget,
+    PaimonResourceVector, file_stamp, fnv1a, make_scoped_id, truncate_chars,
 };
 use prisena_parquet::ParquetSubject;
 
@@ -248,11 +248,45 @@ pub struct PaimonField {
     id: i32,
     name: String,
     data_type: String,
+    type_family: DataTypeFamily,
     nullable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     primary_key: bool,
     partition_key: bool,
+}
+
+/// The Data Type family of a Paimon field, from the typed `DataType` the
+/// schema decoded rather than from the `data_type` label printed from it
+/// (ADR-0098).
+///
+/// Matched without a wildcard so a type the dependency adds is a compile
+/// error here rather than a field that silently lands in `Other`.
+fn type_family_of(data_type: &DataType) -> DataTypeFamily {
+    match data_type {
+        DataType::Boolean(_) => DataTypeFamily::Boolean,
+        DataType::TinyInt(_)
+        | DataType::SmallInt(_)
+        | DataType::Int(_)
+        | DataType::BigInt(_)
+        | DataType::Decimal(_)
+        | DataType::Double(_)
+        | DataType::Float(_) => DataTypeFamily::Number,
+        DataType::Binary(_) | DataType::VarBinary(_) | DataType::Blob(_) => DataTypeFamily::Binary,
+        DataType::Char(_) | DataType::VarChar(_) => DataTypeFamily::Text,
+        DataType::Date(_)
+        | DataType::LocalZonedTimestamp(_)
+        | DataType::Time(_)
+        | DataType::Timestamp(_) => DataTypeFamily::Temporal,
+        // A Variant carries typed values with their own metadata, so it sits
+        // with the containers rather than with the byte strings it is stored as.
+        DataType::Array(_)
+        | DataType::Map(_)
+        | DataType::Multiset(_)
+        | DataType::Row(_)
+        | DataType::Vector(_)
+        | DataType::Variant(_) => DataTypeFamily::Nested,
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -3426,6 +3460,7 @@ fn build_overview(
             id: field.id(),
             name: field.name().to_string(),
             data_type: format!("{:?}", field.data_type()),
+            type_family: type_family_of(field.data_type()),
             nullable: field.data_type().is_nullable(),
             description: field.description().map(str::to_string),
             primary_key: primary_keys.iter().any(|key| key == field.name()),
@@ -3908,5 +3943,65 @@ mod tests {
         };
         assert_eq!(walk.status(), ContainmentStatus::BoundExceeded);
         assert_eq!(walk.query_block().as_deref(), Some("too large"));
+    }
+
+    /// One type per family Paimon can express, plus the two whose family is
+    /// not obvious from the name: a Blob is bytes and a Variant is a container.
+    #[test]
+    fn paimon_data_types_classify_by_their_typed_variant() {
+        use paimon::spec::{
+            ArrayType, BinaryType, BlobType, BooleanType, DateType, IntType, VarCharType,
+            VariantType,
+        };
+        let element = DataType::Int(IntType::new());
+        for (data_type, family) in [
+            (
+                DataType::Boolean(BooleanType::new()),
+                DataTypeFamily::Boolean,
+            ),
+            (DataType::Int(IntType::new()), DataTypeFamily::Number),
+            (
+                DataType::VarChar(VarCharType::new(16).expect("a length")),
+                DataTypeFamily::Text,
+            ),
+            (DataType::Date(DateType::new()), DataTypeFamily::Temporal),
+            (
+                DataType::Array(ArrayType::new(element)),
+                DataTypeFamily::Nested,
+            ),
+            (
+                DataType::Binary(BinaryType::new(8).expect("a length")),
+                DataTypeFamily::Binary,
+            ),
+            (DataType::Blob(BlobType::new()), DataTypeFamily::Binary),
+            (
+                DataType::Variant(VariantType::new()),
+                DataTypeFamily::Nested,
+            ),
+        ] {
+            assert_eq!(type_family_of(&data_type), family, "{data_type:?}");
+        }
+    }
+
+    /// The family travels under the name the frontend contract reads, and
+    /// the exact `dataType` label beside it is untouched.
+    #[test]
+    fn a_field_serialises_its_family_beside_the_exact_label() {
+        let field = PaimonField {
+            id: 4,
+            name: "created_at".to_string(),
+            data_type: "Timestamp(TimestampType { nullable: true, precision: 6 })".to_string(),
+            type_family: DataTypeFamily::Temporal,
+            nullable: true,
+            description: None,
+            primary_key: false,
+            partition_key: false,
+        };
+        let json = serde_json::to_value(&field).expect("a field serialises");
+        assert_eq!(
+            json["dataType"],
+            "Timestamp(TimestampType { nullable: true, precision: 6 })"
+        );
+        assert_eq!(json["typeFamily"], "temporal");
     }
 }

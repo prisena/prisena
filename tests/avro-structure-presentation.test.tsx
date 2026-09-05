@@ -56,9 +56,9 @@ const data: AvroInspectorData = {
     limit: 100,
     total: 3,
     items: [
-      { pointer: "", kind: "record", name: "Row" },
-      { pointer: "/fields/0", kind: "field", name: "id" },
-      { pointer: "/fields/0/type", kind: "int" },
+      { pointer: "", kind: "record", typeFamily: "nested", name: "Row" },
+      { pointer: "/fields/0", kind: "field", typeFamily: "other", name: "id" },
+      { pointer: "/fields/0/type", kind: "int", typeFamily: "number" },
     ],
   },
   blocks: {

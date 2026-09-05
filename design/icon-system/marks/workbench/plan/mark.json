@@ -1,0 +1,13 @@
+{
+  "id": "workbench.plan",
+  "namespace": "workbench",
+  "meaning": "The Plan phases of a Run.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "type-hierarchy"
+    }
+  }
+}
