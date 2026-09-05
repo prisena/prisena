@@ -172,6 +172,17 @@ interfaces are still experimental.
 - Query planning, exact-plan execution, complete drain, and terminal-metric
   capture now live behind a focused Execution Run module.
 
+### Removed
+
+- The icon line's prototypes — the concept board, the Target Mark, mark-scheme,
+  mnemonic, target-colour, Render Profile and Data Page choosers, the mark
+  sheet, and the Structure Role, storage-glyph, product/document-icon and
+  state-grammar routes — with their entry pages, `prototype:*` scripts and the
+  seeding scripts that imported them, on the owner's instruction once every
+  mark lived in `design/icon-system/`. They are archived on the throwaway
+  branch `archive/icon-prototypes`; the registry, the ADRs and
+  `docs/SEMANTIC_MARK_SYSTEM.md` carry the decisions.
+
 ### Fixed
 
 - The fused macOS title surface now authorizes Tauri's main-window

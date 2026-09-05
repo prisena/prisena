@@ -3,9 +3,10 @@
  * surfaces, in the colour it owns, beside the text it ships with.
  *
  * ADR-0098 names specimens as a compiler target and, until this existed, the
- * only sheet of the whole system was `prototypes/mark-sheet`, which draws the
- * prototypes' components rather than the registry. That is the wrong thing to
- * sign off against: the sketch, not the record. This page is generated from the
+ * only sheet of the whole system was the mark-sheet prototype (archived on
+ * branch `archive/icon-prototypes`), which drew the prototypes' components
+ * rather than the registry. That is the wrong thing to sign off against: the
+ * sketch, not the record. This page is generated from the
  * same catalog the product reads, so what it shows is what ships, and a change
  * to any rendition or seed changes these bytes and trips `marks:check`.
  *

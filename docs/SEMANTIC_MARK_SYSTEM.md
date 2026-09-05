@@ -24,8 +24,9 @@ mark.
 
 `design/icon-system/` is the one versioned source of every in-application mark.
 Nothing else is authoritative: the generated TypeScript, CSS, audit and
-specimen catalog are projections of it, and the prototypes under `prototypes/`
-are the sketches it was seeded from, not a second copy.
+specimen catalog are projections of it. The prototypes it was seeded from were
+archived on 2026-09-05 to the throwaway branch `archive/icon-prototypes`; the
+SVG files under `marks/` are the drawings now, and a redraw is an edit to them.
 
 | Path | Holds | Edited by |
 | --- | --- | --- |
@@ -33,12 +34,12 @@ are the sketches it was seeded from, not a second copy.
 | `tombstones.json` | retired Semantic Mark IDs; an ID here may never be claimed again | hand |
 | `bindings/target.json` | typed target kind → Target mark | hand |
 | `bindings/structure.json` | `format`, `nativeKind`, cross-format `role` → Structure mark, 66 rows | hand |
-| `bindings/storage.json` | storage sub-namespace, exact source identity → Storage mark, 32 rows | hand, or `seed-storage.ts` |
+| `bindings/storage.json` | storage sub-namespace, exact source identity → Storage mark, 32 rows | hand |
 | `bindings/workbench.json` | `WorkbenchIcon` name → mark, 84 rows: the Shell's whole icon vocabulary, from which `WorkbenchIconName` is derived | hand |
 | `marks/<namespace>/<slug>/mark.json` | the mark: `id`, `namespace`, `meaning`, optional `mnemonic`, `colorOwner`, `drawnFor`, one rendition per legal profile, and optional `variants` — named states, each total over the same profiles | hand |
 | `marks/…/provenance.json` | where the drawing and any brand seed came from, and the decisions that admitted it; required | hand |
 | `marks/…/color.json` | the seed and its derivation, only where the namespace gives each mark a colour | hand |
-| `marks/…/renditions/<profile>.svg` | one optically authored drawing per legal profile (a variant's drawing sits beside it under the variant's name); a provider rendition has no file and names a pinned Codicon in `mark.json` instead | the seeding scripts or a hand edit |
+| `marks/…/renditions/<profile>.svg` | one optically authored drawing per legal profile (a variant's drawing sits beside it under the variant's name); a provider rendition has no file and names a pinned Codicon in `mark.json` instead | hand |
 | `audit.json` | generated: counts, shared marks, derived colours with their ratios, and the three closest colour pairs per surface | `bun run marks:write` |
 | `specimens.html` | generated: every rendition at the size its profile is authored for, on both surfaces, in its own colour, beside the text it ships with | `bun run marks:write` |
 
@@ -278,13 +279,13 @@ Generated outputs, all tracked, all mechanically regenerated and drift-checked:
 
 Compiled binary macOS resources, when they exist, remain ignored build output.
 
-The seeding scripts are how the graph was populated and how a component-authored
-rendition is re-rendered: `bootstrap.ts` ran once and would clear the whole
-graph if run again; `seed-targets.ts` rewrites only the Target renditions from
-`DecidedTargetMark`; `seed-storage.ts` writes only under `marks/storage/` and
-`bindings/storage.json`; `seed-workbench.ts` ran once and records the Shell's
-vocabulary as it stood on 2026-09-05. Any of them is followed by
-`marks:write`.
+The graph was populated by seeding scripts that rendered the prototypes'
+components rather than transcribing them — `bootstrap.ts` for Target and
+Structure, `seed-storage.ts` for Storage — and those left the tree with the
+prototypes they imported (branch `archive/icon-prototypes`). One remains:
+`seed-workbench.ts`, self-contained, which ran once and records the Shell's
+vocabulary as it stood on 2026-09-05. A rendition is now changed by editing
+its SVG under `marks/` and running `marks:write`.
 
 ## 7. Where the product reads it
 
@@ -400,7 +401,9 @@ performing it, as #216 asks.
    `type.temporal` first, then `type.boolean` / `encoding.direct`,
    `codec.uncompressed` / `codec.block-sort`, `encoding.plain` /
    `encoding.direct`; and `parquet.Page.dictionary` against `Page.unknown` at
-   24% at 12px (ADR-0101). Redraw, re-measure on `profile-sheet`, `marks:write`.
+   24% at 12px (ADR-0101). Redraw under `marks/`, re-measure with the
+   calibrated instrument on branch `archive/icon-prototypes` (`profile-sheet`),
+   `marks:write`.
 4. **The repository-wide caller migration** ADR-0098 withholds: a decision
    that either retires the name-based `WorkbenchIcon` seam in favour of
    Semantic Mark IDs at the call site, or records why names stay. Since
@@ -429,9 +432,9 @@ performing it, as #216 asks.
   [`research/data-type-encoding-codec-vocabularies.md`](research/data-type-encoding-codec-vocabularies.md),
   [`research/target-identity-colors-and-trademark-boundaries.md`](research/target-identity-colors-and-trademark-boundaries.md),
   [`research/macos-document-icons-and-associations.md`](research/macos-document-icons-and-associations.md).
-- Prototypes: the icon line's routes are listed with their decision state in
-  [`PROTOTYPE_GOVERNANCE.md`](PROTOTYPE_GOVERNANCE.md) and on
-  `prototypes-index.html`.
+- Prototypes: the icon line's routes are archived on the throwaway branch
+  `archive/icon-prototypes` and listed with their decision state in
+  [`PROTOTYPE_GOVERNANCE.md`](PROTOTYPE_GOVERNANCE.md).
 - Issues: map #202; #203–#206 closed; #207, #208, #212, #215, #217 open on the
   handoff; #209, #210, #211, #213, #214 and #216 are answered by the decisions
   and gates above and await the owner's closing note.
