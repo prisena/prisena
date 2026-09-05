@@ -99,7 +99,7 @@ export function ActivePreviewContextRail({
                         content: (
                           <span className="preview-data-type">
                             <WorkbenchIcon name="columnChunk" />
-                            <StorageTypeTag value={previewColumn.type} layer="logical" />
+                            <StorageTypeTag value={previewColumn.type} family={previewColumn.typeFamily} layer="logical" />
                           </span>
                         ),
                       }

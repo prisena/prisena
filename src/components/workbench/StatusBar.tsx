@@ -3,6 +3,7 @@ import { Spinner } from "../primitives/Spinner";
 import { Tag } from "../primitives/Tag";
 import type { FileOverview } from "../../types";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { targetKindIcon } from "../primitives/targetKindIcon";
 import { cx } from "../../shared/classNames";
 
 /**
@@ -23,21 +24,13 @@ export function StatusBar({
   browserPreview: boolean;
 }) {
   const { t, formats } = useI18n();
-  const formatIcon = overview?.targetKind === "paimonTable"
-    ? "paimon"
-    : overview?.targetKind === "icebergTable"
-      ? "iceberg"
-    : overview?.targetKind === "deltaTable"
-      ? "delta"
-    : overview?.targetKind === "hudiTable"
-      ? "hudi"
-    : overview?.targetKind === "orcFile"
-      ? "orc"
-      : overview?.targetKind === "avroFile"
-        ? "avro"
-        : overview?.targetKind === "csvFile"
-          ? "csv"
-          : "parquet";
+  // The shared exhaustive map rather than a local ladder. The ladder ended in
+  // `: "parquet"`, so a target kind it did not name was drawn as Parquet — the
+  // same silent fallback ADR-0099 removes from WorkbenchIcon and the Outline.
+  // The map is the surface that already knows about Iceberg, Delta and Hudi, so
+  // reading it here is also what keeps this one from needing a fourth edit the
+  // next time the union grows.
+  const formatIcon = overview ? targetKindIcon[overview.targetKind] : "parquet";
   return (
     <footer className="status-bar" aria-label={t("shell.statusBar")}>
       <div className="status-bar__group status-bar__group--left">
@@ -45,12 +38,7 @@ export function StatusBar({
           <>
             <span className="status-bar__item status-bar__source">
               <span
-                className={cx(
-                  "status-bar__kind",
-                  overview.targetKind === "paimonTable" || overview.targetKind === "icebergTable"
-                    ? "is-paimon"
-                    : "is-file-format",
-                )}
+                className={cx("status-bar__kind", `is-${formatIcon}`)}
                 aria-hidden="true"
               >
                 <WorkbenchIcon name={formatIcon} />

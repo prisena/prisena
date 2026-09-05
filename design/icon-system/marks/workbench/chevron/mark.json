@@ -1,0 +1,13 @@
+{
+  "id": "workbench.chevron",
+  "namespace": "workbench",
+  "meaning": "A destination or a step forward: the drill on a link, the next page.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "chevron-right"
+    }
+  }
+}

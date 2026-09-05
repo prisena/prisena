@@ -7,9 +7,13 @@
  * table grids, plain folders. The teal is a file-icon color, not an
  * evidence, status, or coverage semantic. */
 .workspace-explorer-entry.is-file > .workbench-icon--parquet { width: 16px; height: 16px; color: var(--icon-parquet); }
-.workspace-explorer-entry.is-file > .workbench-icon--orc,
-.workspace-explorer-entry.is-file > .workbench-icon--avro,
-.workspace-explorer-entry.is-file > .workbench-icon--csv { width: 16px; height: 16px; color: var(--icon-parquet); }
+/* Each format carries its own identity token, as the Tab strip already does in
+   panes.css. These three shared the Parquet token, so three of the five targets
+   claimed a fourth's identity colour — ADR-0099 makes that a contradiction of a
+   decided rule rather than an inconsistency. */
+.workspace-explorer-entry.is-file > .workbench-icon--orc { width: 16px; height: 16px; color: var(--icon-orc); }
+.workspace-explorer-entry.is-file > .workbench-icon--avro { width: 16px; height: 16px; color: var(--icon-avro); }
+.workspace-explorer-entry.is-file > .workbench-icon--csv { width: 16px; height: 16px; color: var(--icon-csv); }
 .workspace-explorer-entry.is-table > .workbench-icon--paimon { width: 16px; height: 16px; color: var(--icon-paimon); }
 
 /* Status Bar: ambient redundancy only; nothing critical lives here. Items
@@ -28,8 +32,17 @@
    replaced the letter overflowed its border. */
 .status-bar__kind { display: inline-grid; place-items: center; width: 16px; height: 16px; }
 .status-bar__kind > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
-.status-bar__kind.is-file-format { color: var(--icon-parquet); }
+/* Each format keeps its own identity colour. */
+.status-bar__kind.is-parquet { color: var(--icon-parquet); }
+.status-bar__kind.is-orc { color: var(--icon-orc); }
+.status-bar__kind.is-avro { color: var(--icon-avro); }
+.status-bar__kind.is-csv { color: var(--icon-csv); }
 .status-bar__kind.is-paimon { color: var(--icon-paimon); }
+/* The three table formats arrived after this block and now have derived tokens
+   of their own, so none of them borrows another format's identity colour. */
+.status-bar__kind.is-iceberg { color: var(--icon-iceberg); }
+.status-bar__kind.is-hudi { color: var(--icon-hudi); }
+.status-bar__kind.is-delta { color: var(--icon-delta); }
 .status-bar__revision { color: var(--text-muted); }
 .status-bar__busy { color: var(--text-primary); }
 .status-bar .tag { font-size: 11px; }
@@ -155,7 +168,14 @@
 .workspace-explorer-table__disclosure > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 /* The row's own column already spent the indent and the twistie box. */
 .workspace-explorer-entry.is-table { grid-template-columns: 16px minmax(0, 1fr); padding-left: 0; }
-.workspace-explorer-entry.is-table > .workbench-icon { width: 16px; height: 16px; color: var(--icon-paimon); font-size: 16px; }
+/* Every table format, not only Paimon — this rule used to paint Iceberg, Delta
+   and Hudi with Paimon's identity colour, which ADR-0099 makes a contradiction
+   rather than an inconsistency. */
+.workspace-explorer-entry.is-table > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
+.workspace-explorer-entry.is-table > .workbench-icon--paimon { color: var(--icon-paimon); }
+.workspace-explorer-entry.is-table > .workbench-icon--iceberg { color: var(--icon-iceberg); }
+.workspace-explorer-entry.is-table > .workbench-icon--delta { color: var(--icon-delta); }
+.workspace-explorer-entry.is-table > .workbench-icon--hudi { color: var(--icon-hudi); }
 .workspace-explorer-entry.is-table > span:first-of-type { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-explorer-table__badge { flex: 0 0 auto; padding: 1px 5px; color: var(--level-manifest); background: color-mix(in srgb, var(--level-manifest) 15%, transparent); border-radius: 999px; font-size: 11px; font-weight: 720; letter-spacing: .06em; text-transform: uppercase; }
 /* A state row is one 22px line on the same left rail the icons stand on, so a
@@ -328,6 +348,8 @@
 .parquet-page-detail__value-flow > span.is-decision { border-color: color-mix(in srgb, var(--level-page) 42%, var(--border-subtle)); }
 .parquet-page-detail__value-flow > span.is-values { border-color: color-mix(in srgb, var(--semantic-data) 42%, var(--border-subtle)); }
 .parquet-page-detail__value-flow > span.is-decoded { border-color: color-mix(in srgb, var(--evidence-derived) 42%, var(--border-subtle)); }
+.parquet-page-detail__value-flow > i { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--text-faint); }
+.parquet-page-detail__value-flow > i > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
 .parquet-page-detail__value-flow small { color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 650; }
 .parquet-page-detail__value-flow code { max-width: 280px; overflow: hidden; color: var(--text-code); font: var(--font-size-xs) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .parquet-page-detail__value-flow > i { align-self: center; color: var(--text-faint); font-style: normal; }

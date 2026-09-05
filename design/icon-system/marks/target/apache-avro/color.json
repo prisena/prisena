@@ -1,0 +1,10 @@
+{
+  "seed": "#000094",
+  "seedSource": "observed-reference-seed",
+  "derivation": {
+    "space": "oklab",
+    "move": "lightness-only",
+    "floor": 4.5,
+    "note": "Hue and chroma are left alone so the value stays recognisably the brand's; only lightness moves, and only until it clears the floor against the surface."
+  }
+}

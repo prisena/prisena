@@ -1,0 +1,16 @@
+{
+  "id": "structure.symbol-variable",
+  "namespace": "structure",
+  "meaning": "Stripe-scoped physical field segment",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.Column"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "symbol-variable"
+    }
+  }
+}

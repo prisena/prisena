@@ -433,7 +433,7 @@ function AvroSchemaPage({ page, overview, hostClaims, scrollTop, onScrollTopChan
   const { formats, t } = useI18n();
   const columns: VirtualColumn<AvroSchemaNode>[] = [
     { key: "pointer", label: t("avro.pointer"), width: 280, minWidth: 180, maxWidth: 520, grow: 2, sortValue: (node) => node.pointer, render: (node) => <code>{node.pointer}</code> },
-    { key: "kind", label: t("avro.kind"), width: 190, minWidth: 130, maxWidth: 300, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} layer="physical" /> },
+    { key: "kind", label: t("avro.kind"), width: 190, minWidth: 130, maxWidth: 300, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} family={node.typeFamily} layer="physical" /> },
     { key: "name", label: t("avro.name"), width: 240, minWidth: 150, maxWidth: 440, grow: 1, sortValue: (node) => node.name, render: (node) => node.name ? <code>{node.name}</code> : <span className="muted">—</span> },
   ];
   const schemaCoverage = pageCoverage(page, {

@@ -9,30 +9,60 @@ import {
 } from "../src/components/primitives/StorageSemantics";
 
 describe("storage semantic tags", () => {
-  test("keeps native type evidence unchanged while assigning visual families", () => {
+  test("draws the family the Adapter reported, and keeps the label exactly", () => {
     const markup = renderToStaticMarkup(
-      <StorageTypePair physical="INT32" logical="Timestamp(μs, UTC)" />,
+      <StorageTypePair
+        physical="INT32"
+        physicalFamily="number"
+        logical="Timestamp(μs, UTC)"
+        logicalFamily="temporal"
+      />,
     );
 
-    expect(markup).toContain(">INT32</code>");
-    expect(markup).toContain(">Timestamp(μs, UTC)</code>");
-    expect(markup).toContain("storage-type-tag--number");
-    expect(markup).toContain("storage-type-tag--temporal");
+    expect(markup).toContain(">INT32</span>");
+    expect(markup).toContain(">Timestamp(μs, UTC)</span>");
+    // One namespace class and one token for both halves of the pair (ADR-0104);
+    // the family lives in the drawing, never in a per-family class.
+    expect(markup.match(/storage-mark--data-type/g)?.length).toBe(2);
+    expect(markup).not.toContain("storage-type-tag--");
+    expect(markup.match(/storage-summary-evidence__icon/g)?.length).toBe(2);
     expect(markup).toContain("storage-type-pair__arrow");
+    expect(markup).toContain('aria-label="INT32 → Timestamp(μs, UTC)"');
+  });
+
+  test("never reads the label to choose a family", () => {
+    // The label says "interval" and the Adapter says text: the Adapter wins,
+    // because the regular expression this replaced would have drawn the
+    // temporal mark for a column that merely mentions an interval.
+    const text = renderToStaticMarkup(
+      <StorageTypeTag value="interval_notes" family="text" layer="logical" />,
+    );
+    const other = renderToStaticMarkup(
+      <StorageTypeTag value="Timestamp(μs, UTC)" family="other" layer="logical" />,
+    );
+    expect(text).toContain(">interval_notes</span>");
+    expect(text).not.toBe(other);
+    expect(other).toContain(">Timestamp(μs, UTC)</span>");
+    expect(other).toContain("storage-mark--data-type");
   });
 
   test("distinguishes logical text, codecs, and encodings without status tones", () => {
     const markup = renderToStaticMarkup(
       <div>
-        <StorageTypeTag value="Dictionary(Int8, Utf8)" layer="logical" />
+        <StorageTypeTag value="Dictionary(Int8, Utf8)" family="text" layer="logical" />
         <StorageCodecTag codec="ZSTD" />
         <StorageEncodingTag encoding="RLE_DICTIONARY" />
       </div>,
     );
 
-    expect(markup).toContain("storage-type-tag--text");
-    expect(markup).toContain("storage-codec-tag--zstd");
-    expect(markup).toContain("storage-encoding-tag--dictionary");
+    expect(markup).toContain("storage-mark--data-type");
+    expect(markup).toContain("storage-mark--compression-codec");
+    expect(markup).toContain("storage-mark--value-encoding");
+    // Colour comes from the namespace class, not an inline declaration, so the
+    // selected-row rule in table.css can still take the tag's colour.
+    expect(markup).not.toContain("style=");
+    expect(markup).not.toContain("storage-codec-tag--");
+    expect(markup).not.toContain("storage-encoding-tag--");
     expect(markup).not.toContain("tag--positive");
     expect(markup).not.toContain("tag--warning");
   });
@@ -41,7 +71,9 @@ describe("storage semantic tags", () => {
     const markup = renderToStaticMarkup(
       <StorageTypePair
         physical="BYTE_ARRAY"
+        physicalFamily="binary"
         logical="Dictionary(Int8, Utf8)"
+        logicalFamily="text"
         scrollable
       />,
     );
@@ -52,8 +84,8 @@ describe("storage semantic tags", () => {
     expect(markup).toContain(
       'aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"',
     );
-    expect(markup).toContain(">BYTE_ARRAY</code>");
-    expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
+    expect(markup).toContain(">BYTE_ARRAY</span>");
+    expect(markup).toContain(">Dictionary(Int8, Utf8)</span>");
   });
 
   test("projects codec and encoding summary with icons while retaining exact evidence", () => {
@@ -63,12 +95,26 @@ describe("storage semantic tags", () => {
 
     expect(markup).toContain('aria-label="ZSTD · RLE_DICTIONARY"');
     expect(markup).toContain('title="ZSTD · RLE_DICTIONARY"');
-    expect(markup).toContain("storage-codec-tag--zstd");
-    expect(markup).toContain("storage-encoding-tag--dictionary");
+    expect(markup).toContain("storage-mark--compression-codec");
+    expect(markup).toContain("storage-mark--value-encoding");
+    // The exact source token is never abbreviated, which is what lets the
+    // drawing be shared: RLE_DICTIONARY and PLAIN_DICTIONARY read alike and say
+    // different things.
     expect(markup).toContain(">ZSTD</code>");
     expect(markup).toContain(">RLE_DICTIONARY</code>");
     expect(markup.match(/storage-summary-evidence__icon/g)?.length).toBe(2);
     expect(markup).toContain('aria-hidden="true"');
+  });
+
+  test("places a summary token by the registry's bindings, not its spelling", () => {
+    // An unnamed token is read as a codec and wears the codec namespace's
+    // `other` mark with the unnamed flag; a named encoding is placed as one
+    // even though nothing in its spelling says so.
+    const markup = renderToStaticMarkup(
+      <StorageCodecEncodingSummary values={["BIT_PACKED", "SOMETHING_NEW"]} />,
+    );
+    expect(markup).toContain("storage-mark--value-encoding");
+    expect(markup).toContain("storage-mark--compression-codec is-unnamed");
   });
 
   test("does not render empty-looking summary evidence", () => {

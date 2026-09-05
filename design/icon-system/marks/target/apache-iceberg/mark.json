@@ -1,0 +1,17 @@
+{
+  "id": "target.apache-iceberg",
+  "namespace": "target",
+  "meaning": "Apache Iceberg as an inspection target.",
+  "mnemonic": "IB",
+  "colorOwner": "target.apache-iceberg",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

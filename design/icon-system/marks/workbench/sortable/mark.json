@@ -1,0 +1,13 @@
+{
+  "id": "workbench.sortable",
+  "namespace": "workbench",
+  "meaning": "A sortable column at rest.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "unfold"
+    }
+  }
+}

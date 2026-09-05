@@ -32,7 +32,7 @@ use datafusion::parquet::arrow::arrow_reader::{
     ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
 };
 use datafusion::parquet::arrow::async_reader::MetadataFetch;
-use datafusion::parquet::basic::{ConvertedType, Repetition, Type as PhysicalType};
+use datafusion::parquet::basic::{ConvertedType, LogicalType, Repetition, Type as PhysicalType};
 use datafusion::parquet::errors::{ParquetError, Result as ParquetResult};
 use datafusion::parquet::file::metadata::{
     PageIndexPolicy, ParquetMetaData, ParquetMetaDataReader,
@@ -42,8 +42,8 @@ use datafusion::parquet::schema::types::Type as ParquetType;
 use serde::Serialize;
 
 use prisena_model::{
-    CommandResult, FileStamp, OpenBudgetPolicy, ParquetOpenBudget, coverage, file_stamp,
-    make_scoped_id, nonnegative, page_bounds, source_revision, truncate_chars,
+    CommandResult, DataTypeFamily, FileStamp, OpenBudgetPolicy, ParquetOpenBudget, coverage,
+    file_stamp, make_scoped_id, nonnegative, page_bounds, source_revision, truncate_chars,
 };
 
 const REMOTE_METADATA_RANGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -243,7 +243,12 @@ pub struct SchemaField {
     pub id: String,
     pub name: String,
     pub logical_type: String,
+    /// The family of `logical_type`, derived by the label's own precedence so
+    /// the two can never disagree.
+    pub logical_type_family: DataTypeFamily,
     pub physical_type: String,
+    /// The family of `physical_type`; a group is `Nested`.
+    pub physical_type_family: DataTypeFamily,
     pub repetition: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field_id: Option<i32>,
@@ -295,7 +300,12 @@ pub struct ColumnChunk {
     pub ordinal: usize,
     pub path: String,
     pub physical_type: String,
+    /// The family of `physical_type`.
+    pub physical_type_family: DataTypeFamily,
     pub logical_type: String,
+    /// The family of `logical_type`, derived by the label's own precedence so
+    /// the two can never disagree.
+    pub logical_type_family: DataTypeFamily,
     pub codec: String,
     pub encodings: Vec<String>,
     pub values: u64,
@@ -1421,12 +1431,24 @@ fn parquet_schema_field(field: &ParquetType, id: &str, path: &str) -> SchemaFiel
         Vec::new()
     };
     let field_id = info.has_id().then(|| info.id());
+    // A group has no physical type: its physical family is `Nested`, and so
+    // is its logical family unless an annotation places it elsewhere.
+    let physical = match field {
+        ParquetType::PrimitiveType { physical_type, .. } => Some(*physical_type),
+        ParquetType::GroupType { .. } => None,
+    };
 
     SchemaField {
         id: path.to_string(),
         name: field.name().to_string(),
         logical_type: parquet_logical_type(field),
+        logical_type_family: parquet_logical_family(
+            info.logical_type_ref(),
+            info.converted_type(),
+            physical,
+        ),
         physical_type: parquet_physical_type(field),
+        physical_type_family: physical.map_or(DataTypeFamily::Nested, parquet_physical_family),
         repetition: repetition_name(if info.has_repetition() {
             info.repetition()
         } else {
@@ -1461,6 +1483,74 @@ fn parquet_physical_type(field: &ParquetType) -> String {
         } => format!("FIXED_LEN_BYTE_ARRAY({type_length})"),
         ParquetType::PrimitiveType { physical_type, .. } => format!("{physical_type:?}"),
         ParquetType::GroupType { .. } => "GROUP".to_string(),
+    }
+}
+
+/// The family behind [`parquet_physical_type`]: what the bytes of a leaf
+/// column are before any annotation says what they mean.
+pub(crate) fn parquet_physical_family(physical: PhysicalType) -> DataTypeFamily {
+    match physical {
+        PhysicalType::BOOLEAN => DataTypeFamily::Boolean,
+        PhysicalType::INT32
+        | PhysicalType::INT64
+        | PhysicalType::INT96
+        | PhysicalType::FLOAT
+        | PhysicalType::DOUBLE => DataTypeFamily::Number,
+        PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY => DataTypeFamily::Binary,
+    }
+}
+
+/// The family behind [`parquet_logical_type`], following the label's own
+/// precedence — logical type, then converted type, then the physical type —
+/// so a label and its family can never disagree. `physical` is `None` for a
+/// group, which is `Nested` when nothing annotates it.
+///
+/// `Unknown`, `Variant`, `Geometry` and `Geography` annotate bytes the seven
+/// families do not place, so they say `Other` instead of borrowing the
+/// physical family and hiding that.
+fn parquet_logical_family(
+    logical: Option<&LogicalType>,
+    converted: ConvertedType,
+    physical: Option<PhysicalType>,
+) -> DataTypeFamily {
+    if let Some(logical) = logical {
+        return match logical {
+            LogicalType::String | LogicalType::Enum | LogicalType::Json | LogicalType::Uuid => {
+                DataTypeFamily::Text
+            }
+            LogicalType::Map | LogicalType::List => DataTypeFamily::Nested,
+            LogicalType::Decimal { .. } | LogicalType::Integer { .. } | LogicalType::Float16 => {
+                DataTypeFamily::Number
+            }
+            LogicalType::Date | LogicalType::Time { .. } | LogicalType::Timestamp { .. } => {
+                DataTypeFamily::Temporal
+            }
+            LogicalType::Bson => DataTypeFamily::Binary,
+            _ => DataTypeFamily::Other,
+        };
+    }
+    match converted {
+        ConvertedType::UTF8 | ConvertedType::ENUM | ConvertedType::JSON => DataTypeFamily::Text,
+        ConvertedType::MAP | ConvertedType::MAP_KEY_VALUE | ConvertedType::LIST => {
+            DataTypeFamily::Nested
+        }
+        ConvertedType::DECIMAL
+        | ConvertedType::UINT_8
+        | ConvertedType::UINT_16
+        | ConvertedType::UINT_32
+        | ConvertedType::UINT_64
+        | ConvertedType::INT_8
+        | ConvertedType::INT_16
+        | ConvertedType::INT_32
+        | ConvertedType::INT_64 => DataTypeFamily::Number,
+        ConvertedType::DATE
+        | ConvertedType::TIME_MILLIS
+        | ConvertedType::TIME_MICROS
+        | ConvertedType::TIMESTAMP_MILLIS
+        | ConvertedType::TIMESTAMP_MICROS
+        | ConvertedType::INTERVAL => DataTypeFamily::Temporal,
+        ConvertedType::BSON => DataTypeFamily::Binary,
+        ConvertedType::NONE => physical.map_or(DataTypeFamily::Nested, parquet_physical_family),
     }
 }
 
@@ -1553,7 +1643,13 @@ fn column_chunk_summary(
         ordinal,
         path: column.column_path().string(),
         physical_type: format!("{:?}", column.column_type()),
+        physical_type_family: parquet_physical_family(column.column_type()),
         logical_type,
+        logical_type_family: parquet_logical_family(
+            descriptor.logical_type_ref(),
+            descriptor.converted_type(),
+            Some(descriptor.physical_type()),
+        ),
         codec: format!("{:?}", column.compression()),
         encodings: column
             .encodings()
@@ -1697,6 +1793,297 @@ mod tests {
 
     fn opened(session_number: u64) -> (ParquetSubject, ParquetOverview) {
         inspect_parquet_file(&parquet_fixture(), session_number).expect("fixture should open")
+    }
+
+    /// The physical family follows the bytes: every width of integer and
+    /// float is a number, and both byte-array shapes are binary. The table
+    /// covers the whole enum so a new physical type reaches this test.
+    #[test]
+    fn every_physical_type_has_the_family_of_its_bytes() {
+        let cases = [
+            (PhysicalType::BOOLEAN, DataTypeFamily::Boolean),
+            (PhysicalType::INT32, DataTypeFamily::Number),
+            (PhysicalType::INT64, DataTypeFamily::Number),
+            (PhysicalType::INT96, DataTypeFamily::Number),
+            (PhysicalType::FLOAT, DataTypeFamily::Number),
+            (PhysicalType::DOUBLE, DataTypeFamily::Number),
+            (PhysicalType::BYTE_ARRAY, DataTypeFamily::Binary),
+            (PhysicalType::FIXED_LEN_BYTE_ARRAY, DataTypeFamily::Binary),
+        ];
+        assert_eq!(cases.len(), PhysicalType::VARIANTS.len());
+        for (physical, family) in cases {
+            assert_eq!(parquet_physical_family(physical), family, "{physical:?}");
+        }
+    }
+
+    /// A logical type names the family the annotation means, whatever bytes
+    /// it sits on, and it wins over any converted type beside it.
+    #[test]
+    fn a_logical_type_names_the_family_over_its_bytes_and_converted_type() {
+        use datafusion::parquet::basic::TimeUnit;
+
+        let family = |logical: LogicalType| {
+            parquet_logical_family(
+                Some(&logical),
+                ConvertedType::UTF8,
+                Some(PhysicalType::FIXED_LEN_BYTE_ARRAY),
+            )
+        };
+        assert_eq!(family(LogicalType::String), DataTypeFamily::Text);
+        assert_eq!(family(LogicalType::Enum), DataTypeFamily::Text);
+        assert_eq!(family(LogicalType::Json), DataTypeFamily::Text);
+        assert_eq!(family(LogicalType::Uuid), DataTypeFamily::Text);
+        assert_eq!(family(LogicalType::Map), DataTypeFamily::Nested);
+        assert_eq!(family(LogicalType::List), DataTypeFamily::Nested);
+        assert_eq!(
+            family(LogicalType::Decimal {
+                scale: 2,
+                precision: 18
+            }),
+            DataTypeFamily::Number
+        );
+        assert_eq!(
+            family(LogicalType::Integer {
+                bit_width: 32,
+                is_signed: false
+            }),
+            DataTypeFamily::Number
+        );
+        assert_eq!(family(LogicalType::Float16), DataTypeFamily::Number);
+        assert_eq!(family(LogicalType::Date), DataTypeFamily::Temporal);
+        assert_eq!(
+            family(LogicalType::Time {
+                is_adjusted_to_u_t_c: true,
+                unit: TimeUnit::MILLIS
+            }),
+            DataTypeFamily::Temporal
+        );
+        assert_eq!(
+            family(LogicalType::Timestamp {
+                is_adjusted_to_u_t_c: false,
+                unit: TimeUnit::MICROS
+            }),
+            DataTypeFamily::Temporal
+        );
+        assert_eq!(family(LogicalType::Bson), DataTypeFamily::Binary);
+        assert_eq!(family(LogicalType::Unknown), DataTypeFamily::Other);
+        assert_eq!(
+            family(LogicalType::Variant {
+                specification_version: None
+            }),
+            DataTypeFamily::Other
+        );
+        assert_eq!(
+            family(LogicalType::Geometry { crs: None }),
+            DataTypeFamily::Other
+        );
+    }
+
+    /// Without a logical type the converted type speaks, family by family.
+    #[test]
+    fn a_converted_type_names_the_family_when_no_logical_type_does() {
+        let family = |converted| parquet_logical_family(None, converted, Some(PhysicalType::INT32));
+        for converted in [
+            ConvertedType::UTF8,
+            ConvertedType::ENUM,
+            ConvertedType::JSON,
+        ] {
+            assert_eq!(family(converted), DataTypeFamily::Text, "{converted:?}");
+        }
+        for converted in [
+            ConvertedType::MAP,
+            ConvertedType::MAP_KEY_VALUE,
+            ConvertedType::LIST,
+        ] {
+            assert_eq!(family(converted), DataTypeFamily::Nested, "{converted:?}");
+        }
+        for converted in [
+            ConvertedType::DECIMAL,
+            ConvertedType::UINT_8,
+            ConvertedType::UINT_16,
+            ConvertedType::UINT_32,
+            ConvertedType::UINT_64,
+            ConvertedType::INT_8,
+            ConvertedType::INT_16,
+            ConvertedType::INT_32,
+            ConvertedType::INT_64,
+        ] {
+            assert_eq!(family(converted), DataTypeFamily::Number, "{converted:?}");
+        }
+        for converted in [
+            ConvertedType::DATE,
+            ConvertedType::TIME_MILLIS,
+            ConvertedType::TIME_MICROS,
+            ConvertedType::TIMESTAMP_MILLIS,
+            ConvertedType::TIMESTAMP_MICROS,
+            ConvertedType::INTERVAL,
+        ] {
+            assert_eq!(family(converted), DataTypeFamily::Temporal, "{converted:?}");
+        }
+        assert_eq!(family(ConvertedType::BSON), DataTypeFamily::Binary);
+    }
+
+    /// With neither annotation the family is the physical family, which is
+    /// exactly what the label falls back to; a bare group is a struct.
+    #[test]
+    fn an_unannotated_type_takes_the_family_of_its_bytes_or_nested_for_a_group() {
+        let bare = |physical| parquet_logical_family(None, ConvertedType::NONE, physical);
+        assert_eq!(bare(Some(PhysicalType::DOUBLE)), DataTypeFamily::Number);
+        assert_eq!(bare(Some(PhysicalType::BOOLEAN)), DataTypeFamily::Boolean);
+        assert_eq!(bare(Some(PhysicalType::BYTE_ARRAY)), DataTypeFamily::Binary);
+        assert_eq!(bare(None), DataTypeFamily::Nested);
+    }
+
+    /// The schema and the Column Chunks carry each family beside the label it
+    /// was derived with: a decimal on fixed bytes says `number` beside a
+    /// `binary` physical family, and a bare boolean says `boolean` twice.
+    #[test]
+    fn the_schema_and_column_chunks_report_a_family_beside_every_label() {
+        use datafusion::arrow::array::{
+            BinaryArray, BooleanArray, Date32Array, Decimal128Array, ListArray, StringArray,
+            TimestampMicrosecondArray,
+        };
+        use datafusion::arrow::datatypes::{Int64Type, TimeUnit as ArrowTimeUnit};
+
+        let scratch = ScratchParquet(unique_scratch_path("families"));
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int32, false),
+            Field::new("name", DataType::Utf8, true),
+            Field::new(
+                "seen_at",
+                DataType::Timestamp(ArrowTimeUnit::Microsecond, None),
+                true,
+            ),
+            Field::new("active", DataType::Boolean, true),
+            Field::new("blob", DataType::Binary, true),
+            Field::new(
+                "tags",
+                DataType::List(Arc::new(Field::new("item", DataType::Int64, true))),
+                true,
+            ),
+            // Precision above 18 is what puts a decimal on fixed-length bytes.
+            Field::new("amount", DataType::Decimal128(28, 4), true),
+            Field::new("day", DataType::Date32, true),
+        ]));
+        let tags = ListArray::from_iter_primitive::<Int64Type, _, _>(vec![
+            Some(vec![Some(1), Some(2)]),
+            None,
+        ]);
+        let amount = Decimal128Array::from(vec![Some(1_000_000), None])
+            .with_precision_and_scale(28, 4)
+            .expect("decimal precision and scale should be valid");
+        let batch = RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![
+                Arc::new(Int32Array::from(vec![1, 2])),
+                Arc::new(StringArray::from(vec![Some("a"), None])),
+                Arc::new(TimestampMicrosecondArray::from(vec![Some(1), None])),
+                Arc::new(BooleanArray::from(vec![Some(true), None])),
+                Arc::new(BinaryArray::from(vec![Some(b"x".as_slice()), None])),
+                Arc::new(tags),
+                Arc::new(amount),
+                Arc::new(Date32Array::from(vec![Some(1), None])),
+            ],
+        )
+        .expect("family fixture batch should be valid");
+        let file = File::create(&scratch.0).expect("family fixture should be created");
+        let mut writer =
+            ArrowWriter::try_new(file, schema, None).expect("family fixture writer should open");
+        writer
+            .write(&batch)
+            .expect("family fixture batch should write");
+        writer.close().expect("family fixture should close");
+        let (subject, overview) =
+            inspect_parquet_file(&scratch.0, 41).expect("family fixture should open");
+
+        let field = |name: &str| {
+            overview
+                .schema
+                .iter()
+                .find(|field| field.name == name)
+                .expect(name)
+        };
+        let assert_families =
+            |field: &SchemaField, logical: DataTypeFamily, physical: DataTypeFamily| {
+                assert_eq!(
+                    (field.logical_type_family, field.physical_type_family),
+                    (logical, physical),
+                    "{} is {} on {}",
+                    field.name,
+                    field.logical_type,
+                    field.physical_type
+                );
+            };
+        assert_families(field("id"), DataTypeFamily::Number, DataTypeFamily::Number);
+        assert_families(field("name"), DataTypeFamily::Text, DataTypeFamily::Binary);
+        assert_families(
+            field("seen_at"),
+            DataTypeFamily::Temporal,
+            DataTypeFamily::Number,
+        );
+        assert_families(
+            field("active"),
+            DataTypeFamily::Boolean,
+            DataTypeFamily::Boolean,
+        );
+        assert_families(
+            field("blob"),
+            DataTypeFamily::Binary,
+            DataTypeFamily::Binary,
+        );
+        assert_families(
+            field("amount"),
+            DataTypeFamily::Number,
+            DataTypeFamily::Binary,
+        );
+        assert_families(
+            field("day"),
+            DataTypeFamily::Temporal,
+            DataTypeFamily::Number,
+        );
+        let tags = field("tags");
+        assert_families(tags, DataTypeFamily::Nested, DataTypeFamily::Nested);
+        let repeated = &tags.children[0];
+        assert_families(repeated, DataTypeFamily::Nested, DataTypeFamily::Nested);
+        assert_families(
+            &repeated.children[0],
+            DataTypeFamily::Number,
+            DataTypeFamily::Number,
+        );
+
+        let chunks = get_column_chunks(&subject, 0, 0, 0).expect("Column Chunks should load");
+        let chunk = |path: &str| {
+            chunks
+                .items
+                .iter()
+                .find(|chunk| chunk.path == path)
+                .expect(path)
+        };
+        let families =
+            |chunk: &ColumnChunk| (chunk.logical_type_family, chunk.physical_type_family);
+        assert_eq!(
+            families(chunk("amount")),
+            (DataTypeFamily::Number, DataTypeFamily::Binary)
+        );
+        assert_eq!(
+            families(chunk("seen_at")),
+            (DataTypeFamily::Temporal, DataTypeFamily::Number)
+        );
+        assert_eq!(
+            families(chunk("active")),
+            (DataTypeFamily::Boolean, DataTypeFamily::Boolean)
+        );
+        assert_eq!(
+            families(chunk("tags.list.item")),
+            (DataTypeFamily::Number, DataTypeFamily::Number)
+        );
+
+        let json = serde_json::to_value(field("amount")).expect("schema field should serialize");
+        assert_eq!(json["logicalTypeFamily"], "number");
+        assert_eq!(json["physicalTypeFamily"], "binary");
+        let json = serde_json::to_value(chunk("name")).expect("column chunk should serialize");
+        assert_eq!(json["logicalTypeFamily"], "text");
+        assert_eq!(json["physicalTypeFamily"], "binary");
     }
 
     #[test]
@@ -1988,6 +2375,13 @@ mod tests {
             detail["physicalType"]
                 .as_str()
                 .is_some_and(|physical| !physical.is_empty())
+        );
+        assert!(
+            DataTypeFamily::ALL
+                .iter()
+                .any(|family| detail["physicalTypeFamily"] == family.as_str()),
+            "{}",
+            detail["physicalTypeFamily"]
         );
         assert!(
             detail["header"]["kind"] == "dataPageV1" || detail["header"]["kind"] == "dataPageV2"

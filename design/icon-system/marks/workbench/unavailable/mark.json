@@ -1,0 +1,13 @@
+{
+  "id": "workbench.unavailable",
+  "namespace": "workbench",
+  "meaning": "Absent: no Plan for this Tab, no preview for this Page. A Status Glyph companion, coloured by the surface.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "circle-slash"
+    }
+  }
+}

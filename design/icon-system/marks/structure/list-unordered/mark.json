@@ -1,0 +1,18 @@
+{
+  "id": "structure.list-unordered",
+  "namespace": "structure",
+  "meaning": "Revision-scoped occurrence identity",
+  "colorOwner": null,
+  "drawnFor": [
+    "paimon.ManifestOccurrence",
+    "iceberg.ManifestOccurrence",
+    "delta.ProviderInventory"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "list-unordered"
+    }
+  }
+}

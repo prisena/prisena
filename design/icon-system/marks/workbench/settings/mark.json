@@ -1,0 +1,13 @@
+{
+  "id": "workbench.settings",
+  "namespace": "workbench",
+  "meaning": "Application Settings.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "settings-gear"
+    }
+  }
+}

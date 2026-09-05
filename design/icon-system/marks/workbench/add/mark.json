@@ -1,0 +1,13 @@
+{
+  "id": "workbench.add",
+  "namespace": "workbench",
+  "meaning": "Add: a new Connection in the Connections Activity.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "add"
+    }
+  }
+}

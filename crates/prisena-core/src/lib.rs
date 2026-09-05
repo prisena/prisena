@@ -212,9 +212,9 @@ use prisena_iceberg::{
 pub use prisena_model::CommandResult;
 use prisena_model::quick_look::{QuickLookAccount, QuickLookRequest, QuickLookSubject};
 use prisena_model::{
-    DeltaResourceVector, FileStamp, HudiResourceVector, IcebergResourceVector, OpenBudgetPolicy,
-    PaimonResourceVector, ParquetOpenBudget, elapsed_millis, file_stamp, make_scoped_id,
-    page_bounds, source_revision, truncate_chars,
+    DataTypeFamily, DeltaResourceVector, FileStamp, HudiResourceVector, IcebergResourceVector,
+    OpenBudgetPolicy, PaimonResourceVector, ParquetOpenBudget, elapsed_millis, file_stamp,
+    make_scoped_id, page_bounds, source_revision, truncate_chars,
 };
 use prisena_orc::{
     LocalOrcInput, OrcColumnEvidence, OrcOpenPolicy, OrcOverview, OrcPage, OrcSchemaNode,
@@ -2112,6 +2112,9 @@ pub struct OrcPreviewColumn {
     name: String,
     #[serde(rename = "type")]
     data_type: String,
+    /// The family of `data_type`, classified from the Arrow type rather than
+    /// from the label, so no presentation seam has to parse the label.
+    type_family: DataTypeFamily,
 }
 
 #[derive(Debug, Serialize)]
@@ -4164,6 +4167,7 @@ async fn preview_orc_input<I: prisena_orc::OrcInput + 'static>(
         .map(|field| OrcPreviewColumn {
             name: field.name().clone(),
             data_type: field.data_type().to_string(),
+            type_family: DataTypeFamily::of_arrow(field.data_type()),
         })
         .collect();
     let mut rows = Vec::with_capacity(end.saturating_sub(start));
@@ -4424,6 +4428,7 @@ where
         .map(|field| OrcPreviewColumn {
             name: field.name().clone(),
             data_type: field.data_type().to_string(),
+            type_family: DataTypeFamily::of_arrow(field.data_type()),
         })
         .collect();
     let mut absolute = 0_usize;
@@ -4520,6 +4525,7 @@ pub async fn preview_csv_data(
             .map(|field| OrcPreviewColumn {
                 name: field.name().clone(),
                 data_type: field.data_type().to_string(),
+                type_family: DataTypeFamily::of_arrow(field.data_type()),
             })
             .collect();
         let mut absolute = 0_usize;
@@ -12212,6 +12218,21 @@ mod tests {
         open_parquet_file(state, parquet_fixture())
             .await
             .expect("fixture should pass process admission")
+    }
+
+    /// A preview column's family rides beside its label under the name the
+    /// frontend resolves the mark from, for every format previewing through
+    /// this struct.
+    #[test]
+    fn a_preview_column_serialises_its_family_beside_its_label() {
+        let column = OrcPreviewColumn {
+            name: "value".to_string(),
+            data_type: "Utf8".to_string(),
+            type_family: DataTypeFamily::Text,
+        };
+        let json = serde_json::to_value(column).expect("preview column should serialize");
+        assert_eq!(json["type"], "Utf8");
+        assert_eq!(json["typeFamily"], "text");
     }
 
     #[test]

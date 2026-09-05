@@ -98,9 +98,9 @@ const data: OrcInspectorData = {
     limit: 100,
     total: 3,
     items: [
-      { columnId: 0, kind: "STRUCT", children: [1, 2] },
-      { columnId: 1, fieldName: "id", kind: "INT", children: [] },
-      { columnId: 2, fieldName: "name", kind: "STRING", children: [] },
+      { columnId: 0, kind: "STRUCT", typeFamily: "nested", children: [1, 2] },
+      { columnId: 1, fieldName: "id", kind: "INT", typeFamily: "number", children: [] },
+      { columnId: 2, fieldName: "name", kind: "STRING", typeFamily: "text", children: [] },
     ],
   },
   stripes: {

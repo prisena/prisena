@@ -1,0 +1,7 @@
+{
+  "seedNote": "no upstream project color; Prisena-authored candidate",
+  "decisions": [
+    "ADR-0099",
+    "ADR-0100"
+  ]
+}

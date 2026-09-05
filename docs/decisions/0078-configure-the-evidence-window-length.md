@@ -1,7 +1,7 @@
 # ADR-0078: Make the evidence window one configurable length, defaulting to 50
 
 - **Status:** Accepted 2026-08-26
-- **Amends:** ADR-0059, which adopted Application Settings across three domains;
+- **Amends:** ADR-0102, which adopted Application Settings across three domains;
   this adds a fourth
 
 ## Context

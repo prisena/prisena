@@ -7,7 +7,7 @@ edition = "2024"
 rust-version = "1.91"
 
 [dependencies]
-prisena-model = { path = "../prisena-model" }
+prisena-model = { path = "../prisena-model", features = ["arrow"] }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion = { workspace = true }

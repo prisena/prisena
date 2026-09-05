@@ -38,6 +38,19 @@ design record and a way to view the mark off macOS. None of its glass ships:
 specular, shadow, blur and refraction belong to the system, and only the geometry
 and palette crossed over.
 
+Every other mark the application draws — the eight framed two-letter Target
+Icons, the fifty neutral Structure Glyphs, the twenty Data Type, Value Encoding
+and Compression Codec marks, and the Shell's own sixty-seven verbs, chrome,
+Tools, routes and companions — comes from one versioned source graph under
+[`design/icon-system/`](design/icon-system/), compiled by
+`bun run marks:write` into a typed catalog, the per-theme identity and storage
+colour tokens, an audit and a specimen catalog, and drift-checked by
+`bun run marks:check`. [`docs/SEMANTIC_MARK_SYSTEM.md`](docs/SEMANTIC_MARK_SYSTEM.md)
+is the specification; the Shell still asks for a mark by name through the one
+`WorkbenchIcon` seam, whose names are the registry's own binding table, and
+the pinned Codicons draw the Shell marks as provider renditions the registry
+records.
+
 ## Project status
 
 | Area | Current state |
@@ -56,6 +69,7 @@ and palette crossed over.
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
 | Implemented, not release-accepted remote slice | Named Connections, non-secret persisted Mounts, Keychain-backed native credentials, optional bounded Bucket Discovery plus manual Mount, and zero/one path per native Window are wired through the Connections Activity and Tauri commands. One guarded `object_store` S3 data plane opens remote Parquet, ORC, Avro OCF, `csv-standard-v1`, and remote Paimon through the ordinary Root/Session seam under Remote Read Budget Policy V2. Remote Paimon transactionally freezes a table-rooted read-only positive/negative object closure, audits its retained bytes, retains Manifest plus Parquet/ORC/Avro child structure, and performs guarded Preview/Query/Open Latest without Paimon `storage-s3`. Deterministic PK/DV/schema-evolution/ORC tests and the digest-pinned append-only Silo gate pass. Broader provider/adversarial coverage, signed native macOS/WKWebView acceptance, distribution signing/notarization, and the final delivered-artifact audit remain blocked, so the supported product claim stays local-only. See [Connection-based S3-compatible remote reading](docs/S3_REMOTE_READING.md) |
+| Semantic marks | Every in-application mark — Target, Structure, Storage and the Shell's own — is drawn from the compiled Semantic Mark Registry (145 marks, per-surface derived colour, ADR-0098 through ADR-0105) behind the one `WorkbenchIcon` seam, whose 84 names are the registry's binding table; no literal character stands for a mark, no module holds a path or an icon table of its own, and every type, encoding and codec tag resolves a typed fact the Format Adapter reported rather than a regular expression over the label. The macOS Document Icon profile waits on the Document Association decision — see the handoff in [`docs/SEMANTIC_MARK_SYSTEM.md`](docs/SEMANTIC_MARK_SYSTEM.md) |
 | Distribution | `tauri build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred

@@ -1,0 +1,13 @@
+{
+  "id": "workbench.primary-sidebar",
+  "namespace": "workbench",
+  "meaning": "The Primary Side Bar.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "layout-sidebar-left"
+    }
+  }
+}

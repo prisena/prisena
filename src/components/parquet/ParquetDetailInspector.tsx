@@ -516,7 +516,7 @@ export function ParquetPhysicalValueProvenance({
                 ? <StorageEncodingTag encoding={detail.header.repetitionLevelEncoding} />
                 : <code>{t("inspector.notReported")}</code>}
             </span>
-            <i aria-hidden="true">→</i>
+            <i aria-hidden="true"><WorkbenchIcon name="flow" /></i>
           </>
         )}
         {detail.maxDefinitionLevel > 0 && (
@@ -527,26 +527,26 @@ export function ParquetPhysicalValueProvenance({
                 ? <StorageEncodingTag encoding={detail.header.definitionLevelEncoding} />
                 : <code>{t("inspector.notReported")}</code>}
             </span>
-            <i aria-hidden="true">→</i>
+            <i aria-hidden="true"><WorkbenchIcon name="flow" /></i>
             <span className="is-decision">
               <small>{t("pages.detailValueDecision")}</small>
               <code>{t("pages.detailValueProvenanceDefinitions")}</code>
             </span>
-            <i aria-hidden="true">→</i>
+            <i aria-hidden="true"><WorkbenchIcon name="flow" /></i>
           </>
         )}
         <span className="is-values">
           <small>{t("pages.detailValueStream")}</small>
           <StorageEncodingTag encoding={valueEncoding} />
         </span>
-        <i aria-hidden="true">→</i>
+        <i aria-hidden="true"><WorkbenchIcon name="flow" /></i>
         {/* The chain reads encoding → encoding → type. The terminal link is
           * where the stream stops being encoded bytes and becomes a Parquet
           * physical type, so it wears the storage type semantics rather than
           * dropping to an unclassified span of code. */}
         <span className="is-decoded">
           <small>{t("pages.detailDecodedOutput")}</small>
-          <StorageTypeTag value={detail.physicalType} layer="physical" />
+          <StorageTypeTag value={detail.physicalType} family={detail.physicalTypeFamily} layer="physical" />
         </span>
       </div>
       <p>{t("pages.detailValueProvenanceStream")}</p>
@@ -783,7 +783,7 @@ function ParquetPageDetailEvidenceForIdentity({
               value: {
                 kind: "rendered",
                 label: detail.physicalType,
-                content: <StorageTypeTag value={detail.physicalType} layer="physical" />,
+                content: <StorageTypeTag value={detail.physicalType} family={detail.physicalTypeFamily} layer="physical" />,
               },
             },
             {
@@ -1374,7 +1374,7 @@ export function columnChunkIdentityRows(
       value: {
         kind: "rendered",
         label: chunk.physicalType,
-        content: <StorageTypeTag value={chunk.physicalType} layer="physical" />,
+        content: <StorageTypeTag value={chunk.physicalType} family={chunk.physicalTypeFamily} layer="physical" />,
       },
     },
     {
@@ -1383,7 +1383,7 @@ export function columnChunkIdentityRows(
       value: {
         kind: "rendered",
         label: chunk.logicalType,
-        content: <StorageTypeTag value={chunk.logicalType} layer="logical" />,
+        content: <StorageTypeTag value={chunk.logicalType} family={chunk.logicalTypeFamily} layer="logical" />,
       },
     },
     {

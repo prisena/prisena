@@ -11,10 +11,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness } from "../harness/PrototypeHarness";
 
 type VariantKey = "A" | "B" | "C";
 type ArtifactId = "logical.optimized.mock" | "physical.executed.mock";
@@ -115,68 +113,33 @@ const artifacts: Record<ArtifactId, DemoArtifact> = {
 };
 
 const artifactOrder = Object.keys(artifacts) as ArtifactId[];
-const isDevelopment = Boolean(
-  (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV,
-);
 
-export function PlanMapSeamPrototype() {
-  const [variant, setVariant] = useState<VariantKey>(readVariant);
-
-  const moveVariant = useCallback((offset: number) => {
-    const currentIndex = variants.findIndex((item) => item.key === variant);
-    const next = variants[(currentIndex + offset + variants.length) % variants.length];
-    setVariant(next.key);
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", next.key);
-    window.history.replaceState(null, "", url);
-  }, [variant]);
-
-  useEffect(() => {
-    const onPopState = () => setVariant(readVariant());
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isInteractiveTarget(event.target)) return;
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      moveVariant(event.key === "ArrowLeft" ? -1 : 1);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [moveVariant]);
-
-  const metadata = variants.find((item) => item.key === variant) ?? variants[0];
-
+export function PlanMapSeamPrototype(): ReactNode {
   return (
-    <main className={`pmp-root pmp-root--${variant.toLowerCase()}`}>
-      <header className="pmp-lab-banner">
-        <div>
-          <span className="pmp-badge">PROPOSED · MOCK · THROWAWAY</span>
-          <strong>Plan Map interaction &amp; viewport seam</strong>
-        </div>
-        <p>
-          Generated Projection fixtures · Raw remains separate · no Tauri or DataFusion execution
-        </p>
-      </header>
+    <PrototypeHarness variants={variants} switcherClassName="pmp-switcher">
+      {(variant) => {
+        const metadata = variants.find((item) => item.key === variant) ?? variants[0];
+        return (
+          <main className={`pmp-root pmp-root--${variant.toLowerCase()}`}>
+            <header className="pmp-lab-banner">
+              <div>
+                <span className="pmp-badge">PROPOSED · MOCK · THROWAWAY</span>
+                <strong>Plan Map interaction &amp; viewport seam</strong>
+              </div>
+              <p>
+                Generated Projection fixtures · Raw remains separate · no Tauri or DataFusion execution
+              </p>
+            </header>
 
-      <section className="pmp-stage" aria-label={`${metadata.name} prototype`}>
-        {variant === "A" ? <VariantA /> : null}
-        {variant === "B" ? <VariantB /> : null}
-        {variant === "C" ? <VariantC /> : null}
-      </section>
-
-      {isDevelopment ? (
-        <PrototypeSwitcher
-          current={metadata}
-          onPrevious={() => moveVariant(-1)}
-          onNext={() => moveVariant(1)}
-          className="pmp-switcher"
-        />
-      ) : null}
-    </main>
+            <section className="pmp-stage" aria-label={`${metadata.name} prototype`}>
+              {variant === "A" ? <VariantA /> : null}
+              {variant === "B" ? <VariantB /> : null}
+              {variant === "C" ? <VariantC /> : null}
+            </section>
+          </main>
+        );
+      }}
+    </PrototypeHarness>
   );
 }
 
@@ -1380,17 +1343,6 @@ function shortMetric(node: DemoNode) {
 
 function shortNodeId(nodeId: string) {
   return nodeId.split(":").slice(-2).join(":");
-}
-
-function readVariant(): VariantKey {
-  const value = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
-  return variants.some((variant) => variant.key === value) ? value as VariantKey : "A";
-}
-
-function isInteractiveTarget(target: EventTarget | null) {
-  return target instanceof HTMLElement && Boolean(
-    target.closest("input, textarea, select, button, [contenteditable='true'], [data-map-surface]"),
-  );
 }
 
 function capitalize(value: string) {

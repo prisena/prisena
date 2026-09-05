@@ -1,0 +1,18 @@
+{
+  "id": "structure.history",
+  "namespace": "structure",
+  "meaning": "Bound main-branch revision",
+  "colorOwner": null,
+  "drawnFor": [
+    "paimon.Snapshot",
+    "iceberg.SnapshotSummary",
+    "hudi.TimelineOccurrence"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "history"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "workbench.disclosure",
+  "namespace": "workbench",
+  "meaning": "A Panel's disclosure marker, drawn square to the axis in each state rather than rotated through a diagonal. The default rendition is collapsed.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  },
+  "variants": {
+    "expanded": {
+      "standard": {
+        "kind": "authored",
+        "source": "renditions/expanded.svg"
+      }
+    }
+  }
+}

@@ -132,7 +132,7 @@ describe("additional format target contracts", () => {
       offset: 0,
       limit: 100,
       totalRows: 2,
-      columns: [{ name: "id", type: "Int64" }, { name: "name", type: "Utf8" }],
+      columns: [{ name: "id", type: "Int64", typeFamily: "number" }, { name: "name", type: "Utf8", typeFamily: "text" }],
       rows: [[1, "a"], [2, ""]],
       warnings: [],
       remoteReadSummary: {

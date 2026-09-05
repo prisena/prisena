@@ -1,0 +1,13 @@
+{
+  "id": "workbench.panel-align-justify",
+  "namespace": "workbench",
+  "meaning": "Bottom Panel Alignment: justify.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "layout-panel-justify"
+    }
+  }
+}

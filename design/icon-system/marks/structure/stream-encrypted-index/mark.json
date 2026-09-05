@@ -1,0 +1,15 @@
+{
+  "id": "structure.stream-encrypted-index",
+  "namespace": "structure",
+  "meaning": "Pinned enum; currently missing dedicated UI copy",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.Stream.ENCRYPTED_INDEX"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

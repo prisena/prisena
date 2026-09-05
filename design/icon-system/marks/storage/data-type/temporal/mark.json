@@ -1,0 +1,27 @@
+{
+  "id": "storage.data-type.temporal",
+  "namespace": "storage",
+  "meaning": "Temporal",
+  "colorOwner": "storage.data-type",
+  "drawnFor": [
+    "temporal"
+  ],
+  "renditions": {
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    },
+    "compact-16": {
+      "kind": "authored",
+      "source": "renditions/compact-16.svg"
+    },
+    "presentation-24": {
+      "kind": "authored",
+      "source": "renditions/presentation-24.svg"
+    },
+    "presentation-32": {
+      "kind": "authored",
+      "source": "renditions/presentation-32.svg"
+    }
+  }
+}

@@ -99,7 +99,9 @@ describe("ParquetDetailInspector", () => {
     // is all the legend carries — and it wears storage semantics rather than
     // borrowing the shape of the badges it used to sit among.
     expect(markup).toContain(
-      '<code class="storage-codec-tag storage-codec-tag--zstd" title="ZSTD">ZSTD</code>',
+      // One namespace class, no family class: ADR-0093. The mark is an <svg>
+      // from the registry rather than a per-codec colour on the text.
+      'class="storage-codec-tag storage-mark--compression-codec"',
     );
     expect(markup).not.toContain('<span class="tag tag--neutral">ZSTD</span>');
   });
@@ -160,6 +162,7 @@ describe("ParquetDetailInspector", () => {
       page: page.ordinal,
       columnPath: chunks[6].path,
       physicalType: "INT64",
+      physicalTypeFamily: "number",
       maxDefinitionLevel: 0,
       maxRepetitionLevel: 0,
       header: {
@@ -233,7 +236,7 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("parquet-detail-header is-tone-row-group");
     expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(3);
     expect(markup).toContain("structure-ledger__group is-row-group");
-    expect(markup).toContain("codicon-table");
+    expect(markup).toContain("workbench-icon--rowGroup");
     expect(markup).toContain("Total byte size");
     expect(markup).toContain("Index coverage");
     expect(markup).toContain("Bloom coverage");
@@ -315,7 +318,7 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Physical ordinal");
     expect(markup).toContain("Data Page ordinal");
     expect(markup).toContain("evidence-kind-badge is-dataPageV1");
-    expect(markup).toContain("codicon-file-binary");
+    expect(markup).toContain("workbench-icon--dataFile");
     expect(markup).toContain("compression-ratio-indicator");
     expect(markup).toContain("Parquet Offset Index");
     expect(markup).toContain("Bounded rows for this physical Page");
@@ -434,6 +437,7 @@ describe("ParquetDetailInspector", () => {
       page: page.ordinal,
       columnPath: chunks[6].path,
       physicalType: "BYTE_ARRAY",
+      physicalTypeFamily: "binary",
       maxDefinitionLevel: 1,
       maxRepetitionLevel: 0,
       header: {
@@ -608,7 +612,7 @@ describe("ParquetDetailInspector", () => {
     expect(nestedMarkup).not.toContain("Repetition-level stream");
     expect(nestedProvenanceMarkup).toContain("Repetition-level stream");
     expect(nestedProvenanceMarkup).toContain("Definition-level stream");
-    expect(nestedProvenanceMarkup.match(/>RLE<\/code>/g)).toHaveLength(2);
+    expect(nestedProvenanceMarkup.match(/>RLE<\/span>/g)).toHaveLength(2);
 
     const flatMarkup = renderToStaticMarkup(
       <I18nProvider locale="en">

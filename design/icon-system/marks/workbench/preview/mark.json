@@ -1,0 +1,13 @@
+{
+  "id": "workbench.preview",
+  "namespace": "workbench",
+  "meaning": "The Preview Tool.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "preview"
+    }
+  }
+}

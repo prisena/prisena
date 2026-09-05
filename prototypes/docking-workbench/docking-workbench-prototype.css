@@ -1,7 +1,8 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   color: #202020;
-  background: #eef0f2;
+  /* Follows the harness tone, so the page around the window mock matches it. */
+  background: var(--harness-page-bg, #eef0f2);
   font-synthesis: none;
 }
 
@@ -179,12 +180,9 @@ button:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid #0069cc;
 .dwp-statusbar { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 0 10px 0 14px; overflow: hidden; color: var(--dwp-muted); background: transparent; border: 0; font-size: 11px; }
 .dwp-statusbar > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dwp-state-readout { color: var(--dwp-foreground); text-align: center; }
-.dwp-switcher { position: fixed; z-index: 1000; bottom: 33px; left: 50%; display: grid; grid-template-columns: 34px minmax(230px, auto) 34px; align-items: center; transform: translateX(-50%); overflow: hidden; color: #f4f7fa; background: rgba(22, 25, 29, .94); border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; box-shadow: 0 10px 34px rgba(0, 0, 0, .28); backdrop-filter: blur(12px); }
-.dwp-switcher button { height: 38px; color: #fff; background: transparent; border: 0; font-size: 18px; }
-.dwp-switcher button:hover { background: rgba(255, 255, 255, .12); }
-.dwp-switcher > div { display: grid; padding: 4px 12px; text-align: center; }
-.dwp-switcher strong { font-size: 11px; }
-.dwp-switcher span { color: #b9c0c7; font-size: 11px; }
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a bottom-centre bar that sat on top of the Status Bar and the Bottom Panel —
+   two of the workbench regions this prototype exists to judge. */
 
 .dwp-prototype.is-variant-b .dwp-view > header > span { display: none; }
 .dwp-prototype.is-variant-c .dwp-region.is-primary,
@@ -204,7 +202,7 @@ button:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid #0069cc;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root { color: #bfbfbf; background: #0d0e0f; }
+  :root { color: #bfbfbf; background: var(--harness-page-bg, #0d0e0f); }
   .dwp-prototype {
     --dwp-border: #2a2b2c;
     --dwp-border-strong: #333536;

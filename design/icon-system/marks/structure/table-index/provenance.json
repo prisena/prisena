@@ -1,0 +1,12 @@
+{
+  "formats": [
+    "paimon"
+  ],
+  "roles": [
+    "pruning-structure"
+  ],
+  "decisions": [
+    "ADR-0099"
+  ],
+  "note": "Drawn for one format's node kind."
+}

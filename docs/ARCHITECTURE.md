@@ -287,6 +287,31 @@ Workspace Shell backdrop
         └── continuous evidence editor
 ```
 
+Marks are a presentation contract of their own. ADR-0098 puts every
+in-application Target, Structure and Storage mark under one versioned source
+graph, `design/icon-system/`, which `scripts/semantic-marks/compile.ts`
+validates against eighteen rules and compiles into `src/generated/semanticMarks.ts`
+(the typed catalog and the target, structure and storage binding tables),
+`src/generated/semanticMarks.css` (one derived colour token per Color Owner,
+per theme), an audit and a specimen catalog; `bun run marks:check` fails on
+drift. Format Adapters classify typed native facts into Semantic Mark IDs —
+a target kind, a native structure kind, an exact codec or encoding token, and
+the Data Type family (`prisena_model::DataTypeFamily`, serialised as
+`physicalTypeFamily` / `logicalTypeFamily` on Parquet schema fields, Column
+Chunks and Page Detail and as `typeFamily` on ORC, Avro and Paimon schema
+nodes and fields and on preview and result columns) — and no presentation
+module classifies a rendered string; the frontend decoder reads a family it
+does not recognise as `other`. ADR-0032's single
+`WorkbenchIcon` seam stays the way a caller asks for a mark by name, and
+since ADR-0105 the names are the registry's own binding table
+(`bindings/workbench.json`, emitted `as const`): 27 resolve to Target and
+Structure drawings and 57 to `workbench.*` marks whose renditions are the
+pinned Codicons, while `Glyphs.tsx`'s ten hand-drawn marks read their
+authored renditions and named variants from the same catalog. Neither module
+holds a table or a path; the visual contract test forbids a literal character
+or a stray inline `<svg>` as a mark. `docs/SEMANTIC_MARK_SYSTEM.md` is the specification
+and names what is decided but not wired.
+
 Editor, Tool, and transient Action are semantic presentation roles, not new
 domain modules. The required Tab Outline is a single contextual projection:
 it follows the active Pane and active File/Run Tab and never becomes part of
@@ -852,6 +877,7 @@ to the implementation.
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route plus one replaceable route-local Preview slot, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route. A Page remains its ordinary Route through Introspect; Stored payload is its one direct typed child |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
+| Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |
 | Native Session registry | The Window-owned `Workbench` plus concrete `ProcessWorkbenchRuntime` in `crates/prisena-core/src/lib.rs` | Own one non-queued foreground Open Attempt per Window, Window-local atomic cancellation/publication, Session/account insertion, lookup, target-kind dispatch, and final close; share only the process-wide query Run gate |

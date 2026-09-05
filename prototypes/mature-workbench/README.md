@@ -24,7 +24,7 @@ Open:
 http://127.0.0.1:1420/mature-workbench-prototype.html?variant=A
 ```
 
-Use the floating switcher or the Left and Right Arrow keys to compare:
+Use the corner switcher or the shared `Alt+←` / `Alt+→` chord to compare:
 
 - **A — Docked Inspector:** tabs-first source explorer, optional independent
   editor split, an explicit `Compare in Studio` transition, bottom evidence

@@ -831,3 +831,79 @@ _Avoid_: Logical schema, field model
 **Physical File Rows**:
 The rows as one Parquet, ORC, or Avro data file stores them, before any table-level merge, delete-marker application, deletion-vector masking, or schema-evolution mapping, and including whatever system columns the format writes. They are evidence about that file, not the rows of the Paimon target that contains it; standalone CSV rows have no Paimon ancestry.
 _Avoid_: Table rows, current data, query results
+
+**Semantic Mark System**:
+The complete Prisena-owned visual vocabulary for application identity, system document identity, Inspection Target identity, structure, data types, encodings, codecs, evidence, operational state, actions, and parameterized transitions. It includes icons, glyphs, badges, tags, and quantitative indicators rather than forcing every semantic value into an icon.
+_Avoid_: icon pack, logo set, file icon theme
+
+**Semantic Mark ID**:
+The stable, never-reused identity of one semantic mark across every Render Profile, appearance, and optical asset revision. It names meaning rather than an SVG path, Codicon name, CSS class, generated symbol, or support state.
+_Avoid_: asset name, icon class, provider glyph, file path
+
+**Semantic Mark Registry**:
+The versioned canonical design-source graph declaring Semantic Mark IDs, color ownership, legal variants, Render Profiles, provenance, and tracked master assets. Generated catalogs and consumer-specific outputs are projections of it and never independent sources of truth.
+_Avoid_: runtime plugin registry, generated icon map, asset directory alone
+
+**Color Owner**:
+The single semantic color token and namespace that belongs to one mark, such as Product Identity, Structure Role, Data Type, Value Encoding, Compression Codec, Evidence, Status, or Action. Appearance resolution may change the rendered value but never the ownership relationship.
+_Avoid_: raw hex color, inherited format color, CSS selector
+
+**App Icon**:
+The authored multicolor Prisena application identity shown by macOS for the application itself. It owns the brand palette and is never recolored by target, structure, type, encoding, codec, evidence, or status tokens.
+_Avoid_: Document Icon, Target Icon, format logo
+
+**Document Icon**:
+The macOS document or package identity associated with one supported local file or directory kind. It combines a Prisena-owned document-family silhouette with the matching Product Identity Color and is distinct from both the App Icon and in-application Target Icon.
+_Avoid_: App Icon, Target Icon, Finder thumbnail
+
+**Document Association**:
+The macOS Alternate Viewer registration through which Prisena may appear in Open With and receive a supported local file for an explicit Open lifecycle. It does not imply format support beyond the registered current file kinds and does not turn a table directory into a package.
+_Avoid_: default editor, Workspace discovery, directory package
+
+**Product Identity Color**:
+The theme-resolved categorical color belonging to one format, engine, database, or store identity across its Document and Target Icons. It references product identity only and never expresses structure, evidence, operational status, or support availability.
+_Avoid_: brand endorsement, Structure Role Color, status color
+
+**Target Icon**:
+The in-application identity of one Inspection Target, engine, database, or store. It shares identity grammar and Product Identity Color with any corresponding Document Icon but says nothing about structural role, evidence state, or support availability.
+_Avoid_: Structure Glyph, official project logo, status badge
+
+**Structure Glyph**:
+The visual symbol for one native or cross-format Semantic Role within an Inspection Target. Its Structure Role Color is shared across formats and does not inherit the Target Icon's Product Identity Color.
+_Avoid_: Target Icon, tree-depth color, format badge
+
+**Structure Role Color**:
+The theme-resolved categorical color assigned to one cross-format Semantic Role such as schema contract, revision, metadata inventory, data artifact, physical group, field segment, encoded unit, or stored payload. It follows semantic role rather than raw tree depth or Native Kind.
+_Avoid_: depth color, Product Identity Color, status color
+
+**Data Type Glyph**:
+The compact projection of one logical or physical value-type family such as number, text, temporal, boolean, nested, binary, or other. Exact source type text remains authoritative, and physical-versus-logical presentation does not create a different family color.
+_Avoid_: exact type name, Structure Glyph, Encoding Glyph
+
+**Value Encoding Glyph**:
+The compact projection of a value-encoding family such as plain, dictionary, run-length, delta, bit-packed, byte-stream-split, or other. It owns an Encoding Family Color and remains distinct from both Data Type and Compression Codec semantics.
+_Avoid_: Compression Codec Glyph, Data Type Glyph, compression ratio
+
+**Compression Codec Glyph**:
+The compact projection of a compression-codec family such as Zstandard, Snappy, Gzip, Brotli, LZ4/LZO, uncompressed, or other. Exact codec text remains authoritative, and its Codec Family Color never implies compression quality or operational health.
+_Avoid_: Value Encoding Glyph, compression ratio, success state
+
+**Evidence Glyph**:
+The supplementary mark for evidence provenance or completeness, kept separate from operational success or failure. It overlays or accompanies an identity glyph without recoloring that base identity.
+_Avoid_: Status Glyph, Target Icon, authoritative color
+
+**Status Glyph**:
+The supplementary mark for operational success, warning, danger, loading, disabled, unavailable, or neutral state. It never substitutes for evidence provenance or the semantic identity of the marked object.
+_Avoid_: Evidence Glyph, format color, structure color
+
+**Action Icon**:
+The neutral or shell-accented symbol for a user verb such as Open, Run, Inspect, Refresh, Reveal, Move, or Close. It owns no format, structure, type, encoding, codec, or evidence color; destructive or warning-bearing actions may additionally use status presentation.
+_Avoid_: Target Icon, Structure Glyph, command status
+
+**Parametric Glyph Variant**:
+A typed visual variation of one semantic mark for direction, expansion, selection, availability, or transition state without changing the mark's identity or color owner. Motion is supplementary, respects reduced-motion preferences, and is never the only expression of state.
+_Avoid_: separate semantic icon, animation-only state, decorative motion
+
+**Semantic Mark Render Profile**:
+One optically authored rendition of a Semantic Mark for a bounded size and consumer, such as compact Workbench, presentation, macOS Document, or App Icon. Profiles share semantic identity and color ownership but are not required to share one scalable drawing.
+_Avoid_: automatic SVG scaling, separate semantic icon, responsive CSS size

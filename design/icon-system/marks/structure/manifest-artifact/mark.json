@@ -1,0 +1,18 @@
+{
+  "id": "structure.manifest-artifact",
+  "namespace": "structure",
+  "meaning": "Shared artifact identity",
+  "colorOwner": null,
+  "drawnFor": [
+    "paimon.ManifestArtifact",
+    "iceberg.ManifestArtifact",
+    "delta.LogArtifact",
+    "hudi.InstantMetadata"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

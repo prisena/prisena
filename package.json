@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prototype:index": "vite --open '/prototypes-index.html'",
     "prototype:sidebar": "vite --open '/sidebar-workbench-prototype.html?variant=A'",
     "prototype:workbench": "vite --open '/mature-workbench-prototype.html?variant=A'",
     "prototype:plan-map": "vite --open '/plan-map-prototype.html?variant=A'",
@@ -19,6 +20,8 @@
     "prototype:account-gradient": "vite --open '/account-gradient-prototype.html?variant=A'",
     "build": "tsc -b && vite build",
     "typecheck:prototypes": "tsc -p tsconfig.prototypes.json",
+    "marks:check": "bun run scripts/semantic-marks/compile.ts check",
+    "marks:write": "bun run scripts/semantic-marks/compile.ts write",
     "icon": "bun run scripts/generate-app-icon.ts",
     "test:frontend": "bun test tests",
     "test:silo": "scripts/ci/run-silo-integration.sh",

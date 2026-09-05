@@ -1,0 +1,15 @@
+{
+  "id": "structure.log-block",
+  "namespace": "structure",
+  "meaning": "One framed block inside a log file",
+  "colorOwner": null,
+  "drawnFor": [
+    "hudi.LogBlock"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

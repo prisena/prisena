@@ -1,0 +1,18 @@
+{
+  "id": "structure.list-ordered",
+  "namespace": "structure",
+  "meaning": "ADD membership claim",
+  "colorOwner": null,
+  "drawnFor": [
+    "paimon.ManifestEntryOccurrence",
+    "iceberg.ManifestEntry",
+    "delta.ActionOccurrence"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "list-ordered"
+    }
+  }
+}

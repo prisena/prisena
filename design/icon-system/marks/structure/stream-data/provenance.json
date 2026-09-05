@@ -1,0 +1,12 @@
+{
+  "formats": [
+    "orc"
+  ],
+  "roles": [
+    "encoded-unit"
+  ],
+  "decisions": [
+    "ADR-0099"
+  ],
+  "note": "Drawn for one format's node kind."
+}

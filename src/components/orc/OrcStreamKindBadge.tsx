@@ -19,12 +19,40 @@ const messageKeyByKind: Record<string, MessageKey> = {
   BLOOM_FILTER_UTF8: "orc.streamKindBloomFilterUtf8",
 };
 
-const iconByFamily: Record<OrcStreamKindFamily, WorkbenchIconName> = {
-  index: "pageIndex",
-  dictionary: "pageDictionary",
-  data: "pageData",
-  unknown: "pageUnknown",
+/**
+ * One mark per Stream kind, from the registry.
+ *
+ * This was four icons chosen by family, and all four were Parquet Page marks.
+ * That is two rules broken at once: a cross-format borrow, which ADR-0103
+ * forbids because the concepts are unrelated, and a within-format collapse,
+ * which it forbids because these nine stand side by side in one Stripe. The
+ * vocabulary draws each of the nine and they measure clear of each other, so
+ * the badge can simply ask for them.
+ *
+ * The family survives, because the CSS class still groups index from data and
+ * that grouping is a real reading. Only the icon stops being family-shaped.
+ */
+const iconByKind: Record<string, WorkbenchIconName> = {
+  PRESENT: "streamPresent",
+  DATA: "streamData",
+  LENGTH: "streamLength",
+  DICTIONARY_DATA: "streamDictionaryData",
+  DICTIONARY_COUNT: "streamDictionaryCount",
+  SECONDARY: "streamSecondary",
+  ROW_INDEX: "streamRowIndex",
+  BLOOM_FILTER: "streamBloomFilter",
+  BLOOM_FILTER_UTF8: "streamBloomFilterUtf8",
 };
+
+/**
+ * A Stream kind this build has no drawing for.
+ *
+ * ORC's enum is open, so a file may carry a token this vocabulary does not
+ * name. `structure.role.other` is the mark for exactly that — a node really
+ * retained whose Native Kind is outside the vocabulary — and it is deliberately
+ * not the Status shape a missing rendition gets.
+ */
+const UNNAMED_KIND: WorkbenchIconName = "pageUnknown";
 
 /**
  * ORC writes Stream kinds as an open proto enum, so a kind this build has no
@@ -67,7 +95,7 @@ export function OrcStreamKindBadge({ kind }: { kind: string }) {
   const family = streamKindFamily(kind);
   return (
     <span className={`evidence-kind-badge is-${family}`} title={kind}>
-      <WorkbenchIcon name={iconByFamily[family]} />
+      <WorkbenchIcon name={iconByKind[kind] ?? UNNAMED_KIND} />
       <span>{label}</span>
     </span>
   );

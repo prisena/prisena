@@ -19,11 +19,32 @@ export type InspectorErrorCategory =
   | "query"
   | "sessionLifecycle";
 
+/**
+ * The Data Type family a Format Adapter reports beside a rendered type label.
+ *
+ * These seven are the source identities the Semantic Mark Registry binds under
+ * `storage.data-type` (`design/icon-system/bindings/storage.json`), and they
+ * arrive from the Adapter as a typed fact: the Parquet, ORC, Avro and Paimon
+ * crates classify their own type enums, and every preview classifies its Arrow
+ * type. Nothing on this side reads a label to decide; a family the payload does
+ * not state decodes as `other`, which is a real mark rather than a guess.
+ */
+export type DataTypeFamily =
+  | "number"
+  | "text"
+  | "temporal"
+  | "boolean"
+  | "nested"
+  | "binary"
+  | "other";
+
 export interface SchemaField {
   id: string;
   name: string;
   logicalType: string;
+  logicalTypeFamily: DataTypeFamily;
   physicalType: string;
+  physicalTypeFamily: DataTypeFamily;
   repetition: "REQUIRED" | "OPTIONAL" | "REPEATED";
   fieldId?: number;
   children?: SchemaField[];
@@ -260,6 +281,7 @@ export interface AvroHeaderEvidence {
 export interface AvroSchemaNode {
   pointer: string;
   kind: string;
+  typeFamily: DataTypeFamily;
   name?: string;
 }
 
@@ -316,6 +338,7 @@ export interface OrcSchemaNode {
   columnId: number;
   fieldName?: string;
   kind: string;
+  typeFamily: DataTypeFamily;
   children: number[];
   maximumLength?: number;
   precision?: number;
@@ -427,6 +450,7 @@ export interface PaimonField {
   id: number;
   name: string;
   dataType: string;
+  typeFamily: DataTypeFamily;
   nullable: boolean;
   description?: string;
   primaryKey: boolean;
@@ -1734,7 +1758,9 @@ export interface ColumnChunk {
   ordinal: number;
   path: string;
   physicalType: string;
+  physicalTypeFamily: DataTypeFamily;
   logicalType: string;
+  logicalTypeFamily: DataTypeFamily;
   codec: string;
   encodings: string[];
   values: number;
@@ -1882,6 +1908,7 @@ export interface ParquetPageDetail {
   page: number;
   columnPath: string;
   physicalType: string;
+  physicalTypeFamily: DataTypeFamily;
   maxDefinitionLevel: number;
   maxRepetitionLevel: number;
   header: ParquetPageHeaderDetail;
@@ -1982,6 +2009,7 @@ export interface InspectionPreviewState {
 export interface ResultColumn {
   name: string;
   type: string;
+  typeFamily: DataTypeFamily;
 }
 
 export interface ArrowBatchSummary {

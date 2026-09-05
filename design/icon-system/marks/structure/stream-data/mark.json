@@ -1,0 +1,15 @@
+{
+  "id": "structure.stream-data",
+  "namespace": "structure",
+  "meaning": "Exact Stream.Kind token",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.Stream.DATA"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

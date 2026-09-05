@@ -1,0 +1,13 @@
+{
+  "id": "workbench.page",
+  "namespace": "workbench",
+  "meaning": "A physical Page route.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "file-binary"
+    }
+  }
+}

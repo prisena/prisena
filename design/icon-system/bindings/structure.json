@@ -1,0 +1,451 @@
+{
+  "note": "Native Kind to mark, per format. Several kinds may resolve to one mark across formats; ADR-0103 forbids two kinds of the SAME format sharing one.",
+  "roles": {
+    "schema-contract": {
+      "semanticId": "structure.role.schema-contract",
+      "label": "Schema contract"
+    },
+    "revision": {
+      "semanticId": "structure.role.revision",
+      "label": "Revision"
+    },
+    "metadata-inventory": {
+      "semanticId": "structure.role.metadata-inventory",
+      "label": "Metadata inventory"
+    },
+    "data-artifact": {
+      "semanticId": "structure.role.data-artifact",
+      "label": "Data artifact"
+    },
+    "layout-coordinate": {
+      "semanticId": "structure.role.layout-coordinate",
+      "label": "Layout coordinate"
+    },
+    "physical-group": {
+      "semanticId": "structure.role.physical-group",
+      "label": "Physical group"
+    },
+    "field-segment": {
+      "semanticId": "structure.role.field-segment",
+      "label": "Field segment"
+    },
+    "encoded-unit": {
+      "semanticId": "structure.role.encoded-unit",
+      "label": "Encoded unit"
+    },
+    "pruning-structure": {
+      "semanticId": "structure.role.pruning-structure",
+      "label": "Pruning structure"
+    },
+    "deletion-vector": {
+      "semanticId": "structure.role.deletion-vector",
+      "label": "Deletion vector"
+    },
+    "stored-payload": {
+      "semanticId": "structure.role.stored-payload",
+      "label": "Stored payload"
+    },
+    "other": {
+      "semanticId": "structure.role.other",
+      "label": "Other"
+    }
+  },
+  "bindings": [
+    {
+      "format": "avro",
+      "nativeKind": "avro.block-stored-payload",
+      "role": "stored-payload",
+      "mark": "structure.block-payload"
+    },
+    {
+      "format": "avro",
+      "nativeKind": "avro.DataBlock",
+      "role": "physical-group",
+      "mark": "structure.avro-block"
+    },
+    {
+      "format": "avro",
+      "nativeKind": "avro.Header",
+      "role": "metadata-inventory",
+      "mark": "structure.avro-header"
+    },
+    {
+      "format": "avro",
+      "nativeKind": "avro.SchemaNode",
+      "role": "schema-contract",
+      "mark": "structure.symbol-class"
+    },
+    {
+      "format": "csv",
+      "nativeKind": "csv.ReadContract",
+      "role": "schema-contract",
+      "mark": "structure.bracket-dot"
+    },
+    {
+      "format": "deltaLake",
+      "nativeKind": "delta.ActionOccurrence",
+      "role": "metadata-inventory",
+      "mark": "structure.list-ordered"
+    },
+    {
+      "format": "deltaLake",
+      "nativeKind": "delta.ActiveFile",
+      "role": "data-artifact",
+      "mark": "structure.data-file"
+    },
+    {
+      "format": "deltaLake",
+      "nativeKind": "delta.LogArtifact",
+      "role": "metadata-inventory",
+      "mark": "structure.manifest-artifact"
+    },
+    {
+      "format": "deltaLake",
+      "nativeKind": "delta.ProviderInventory",
+      "role": "metadata-inventory",
+      "mark": "structure.list-unordered"
+    },
+    {
+      "format": "deltaLake",
+      "nativeKind": "delta.Tombstone",
+      "role": "data-artifact",
+      "mark": "structure.tombstone"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.ActiveBaseFile",
+      "role": "data-artifact",
+      "mark": "structure.data-file"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.Artifact",
+      "role": "data-artifact",
+      "mark": "structure.artifact-bundle"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.FileGroup",
+      "role": "physical-group",
+      "mark": "structure.file-group"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.FileSlice",
+      "role": "physical-group",
+      "mark": "structure.file-slice"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.InstantMetadata",
+      "role": "metadata-inventory",
+      "mark": "structure.manifest-artifact"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.LogBlock",
+      "role": "encoded-unit",
+      "mark": "structure.log-block"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.Partition",
+      "role": "layout-coordinate",
+      "mark": "structure.partition"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.raw-values",
+      "role": "stored-payload",
+      "mark": "structure.stored-payload"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.TimelineOccurrence",
+      "role": "revision",
+      "mark": "structure.history"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.FileIdentity",
+      "role": "data-artifact",
+      "mark": "structure.data-file"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.ManifestArtifact",
+      "role": "metadata-inventory",
+      "mark": "structure.manifest-artifact"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.ManifestEntry",
+      "role": "metadata-inventory",
+      "mark": "structure.list-ordered"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.ManifestOccurrence",
+      "role": "metadata-inventory",
+      "mark": "structure.list-unordered"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.PartitionSpec",
+      "role": "layout-coordinate",
+      "mark": "structure.partition-spec"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.retained-values",
+      "role": "stored-payload",
+      "mark": "structure.stored-payload"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.SchemaField",
+      "role": "schema-contract",
+      "mark": "structure.symbol-property"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.SnapshotSummary",
+      "role": "revision",
+      "mark": "structure.history"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.SortOrder",
+      "role": "layout-coordinate",
+      "mark": "structure.sort-order"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Column",
+      "role": "field-segment",
+      "mark": "structure.symbol-variable"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.SchemaNode",
+      "role": "schema-contract",
+      "mark": "structure.symbol-interface"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.stream-stored-payload",
+      "role": "stored-payload",
+      "mark": "structure.stream-payload"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.BLOOM_FILTER",
+      "role": "pruning-structure",
+      "mark": "structure.stream-bloom-filter"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.BLOOM_FILTER_UTF8",
+      "role": "pruning-structure",
+      "mark": "structure.stream-bloom-filter-utf8"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.DATA",
+      "role": "encoded-unit",
+      "mark": "structure.stream-data"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.DICTIONARY_COUNT",
+      "role": "encoded-unit",
+      "mark": "structure.stream-dictionary-count"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.DICTIONARY_DATA",
+      "role": "encoded-unit",
+      "mark": "structure.stream-dictionary-data"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.ENCRYPTED_DATA",
+      "role": "encoded-unit",
+      "mark": "structure.stream-encrypted-data"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.ENCRYPTED_INDEX",
+      "role": "pruning-structure",
+      "mark": "structure.stream-encrypted-index"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.FILE_STATISTICS",
+      "role": "metadata-inventory",
+      "mark": "structure.stream-file-statistics"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.LENGTH",
+      "role": "encoded-unit",
+      "mark": "structure.stream-length"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.PRESENT",
+      "role": "encoded-unit",
+      "mark": "structure.stream-present"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.ROW_INDEX",
+      "role": "pruning-structure",
+      "mark": "structure.stream-row-index"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.SECONDARY",
+      "role": "encoded-unit",
+      "mark": "structure.stream-secondary"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stream.STRIPE_STATISTICS",
+      "role": "metadata-inventory",
+      "mark": "structure.stream-stripe-statistics"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stripe",
+      "role": "physical-group",
+      "mark": "structure.stripe"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.BucketCoordinate",
+      "role": "layout-coordinate",
+      "mark": "structure.package"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.ChangelogEntryOccurrence",
+      "role": "metadata-inventory",
+      "mark": "structure.changelog-entry"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.DataFileIdentity",
+      "role": "data-artifact",
+      "mark": "structure.data-file"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.DeletionVectorDeclaration",
+      "role": "deletion-vector",
+      "mark": "structure.deletion-vector"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.Field",
+      "role": "schema-contract",
+      "mark": "structure.symbol-property"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.IndexEntryOccurrence",
+      "role": "pruning-structure",
+      "mark": "structure.table-index"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.ManifestArtifact",
+      "role": "metadata-inventory",
+      "mark": "structure.manifest-artifact"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.ManifestEntryOccurrence",
+      "role": "metadata-inventory",
+      "mark": "structure.list-ordered"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.ManifestOccurrence",
+      "role": "metadata-inventory",
+      "mark": "structure.list-unordered"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.PartitionIdentity",
+      "role": "layout-coordinate",
+      "mark": "structure.partition"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.Schema",
+      "role": "schema-contract",
+      "mark": "structure.symbol-namespace"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.Snapshot",
+      "role": "revision",
+      "mark": "structure.history"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.ColumnChunk",
+      "role": "field-segment",
+      "mark": "structure.column-chunk"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.page-stored-payload",
+      "role": "stored-payload",
+      "mark": "structure.stored-payload"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.Page.dataPageV1",
+      "role": "encoded-unit",
+      "mark": "structure.data-page-v1"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.Page.dataPageV2",
+      "role": "encoded-unit",
+      "mark": "structure.data-page-v2"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.Page.dictionary",
+      "role": "encoded-unit",
+      "mark": "structure.dictionary-page"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.Page.index",
+      "role": "pruning-structure",
+      "mark": "structure.page-index"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.Page.unknown",
+      "role": "encoded-unit",
+      "mark": "structure.unknown-page"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.RowGroup",
+      "role": "physical-group",
+      "mark": "structure.row-group"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.SchemaField",
+      "role": "schema-contract",
+      "mark": "structure.symbol-field"
+    }
+  ]
+}

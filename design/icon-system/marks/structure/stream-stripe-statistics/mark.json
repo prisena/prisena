@@ -1,0 +1,15 @@
+{
+  "id": "structure.stream-stripe-statistics",
+  "namespace": "structure",
+  "meaning": "Pinned enum; metadata inventory, not data encoding",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.Stream.STRIPE_STATISTICS"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

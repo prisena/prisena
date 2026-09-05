@@ -1,0 +1,12 @@
+{
+  "id": "workbench.find",
+  "namespace": "workbench",
+  "meaning": "Find within a Plan: the Map's search field, the Metric Profile's, and the count of matches hidden inside a collapsed node, where it is drawn at seven pixels and two strokes still read as a lens.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

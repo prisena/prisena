@@ -1,0 +1,13 @@
+{
+  "id": "workbench.generator",
+  "namespace": "workbench",
+  "meaning": "The Data generator Activity.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "database"
+    }
+  }
+}

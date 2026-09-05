@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use bytes::Bytes;
 use prisena_capture::{CaptureRuntime, RetainedAudit};
-use prisena_model::{AvroOpenBudget, CommandResult, page_bounds};
+use prisena_model::{AvroOpenBudget, CommandResult, DataTypeFamily, page_bounds};
 use serde::Serialize;
 
 #[async_trait]
@@ -77,6 +77,7 @@ pub struct AvroSchemaNode {
     pub pointer: String,
     pub kind: String,
     pub name: Option<String>,
+    pub type_family: DataTypeFamily,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -474,6 +475,69 @@ async fn read_bytes<I: AvroInput>(
     Ok(bytes)
 }
 
+/// The Data Type family of one writer-schema node, read from the Avro
+/// specification's own vocabulary rather than from the `kind` label
+/// (ADR-0098): a `logicalType` first, because a `timestamp-micros` is a
+/// `long` only in storage, then the type keyword.
+///
+/// A keyword the specification does not define is a reference to a named
+/// type, whose definition this node does not carry, so it lands in `Other`
+/// and says so rather than being guessed from the name.
+fn type_family_of(value: &serde_json::Value) -> DataTypeFamily {
+    match value {
+        serde_json::Value::String(keyword) => type_family_of_keyword(keyword),
+        // A union is only ever written as the array of its branches.
+        serde_json::Value::Array(_) => DataTypeFamily::Nested,
+        serde_json::Value::Object(object) => object
+            .get("logicalType")
+            .and_then(serde_json::Value::as_str)
+            .and_then(type_family_of_logical_type)
+            .unwrap_or_else(|| {
+                object
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .map_or(DataTypeFamily::Other, type_family_of_keyword)
+            }),
+        // The collector refuses these shapes before a family is asked for.
+        _ => DataTypeFamily::Other,
+    }
+}
+
+/// The family a logical type fixes, or `None` for one the specification does
+/// not define, which leaves the underlying type keyword to speak.
+fn type_family_of_logical_type(logical_type: &str) -> Option<DataTypeFamily> {
+    match logical_type {
+        "date"
+        | "time-millis"
+        | "time-micros"
+        | "timestamp-millis"
+        | "timestamp-micros"
+        | "timestamp-nanos"
+        | "local-timestamp-millis"
+        | "local-timestamp-micros"
+        | "local-timestamp-nanos"
+        | "duration" => Some(DataTypeFamily::Temporal),
+        "decimal" | "big-decimal" => Some(DataTypeFamily::Number),
+        "uuid" => Some(DataTypeFamily::Text),
+        _ => None,
+    }
+}
+
+/// The family of a type keyword: the specification's primitive and complex
+/// names, plus the `union` label the collector gives an array node.
+fn type_family_of_keyword(keyword: &str) -> DataTypeFamily {
+    match keyword {
+        "boolean" => DataTypeFamily::Boolean,
+        "int" | "long" | "float" | "double" => DataTypeFamily::Number,
+        "bytes" | "fixed" => DataTypeFamily::Binary,
+        "string" | "enum" => DataTypeFamily::Text,
+        "record" | "array" | "map" | "union" => DataTypeFamily::Nested,
+        // `null` is a real type with no family; anything else names a type
+        // defined elsewhere in the schema.
+        _ => DataTypeFamily::Other,
+    }
+}
+
 fn collect_schema_nodes(
     value: &serde_json::Value,
     pointer: &str,
@@ -503,6 +567,7 @@ fn collect_schema_nodes(
         pointer: pointer.to_owned(),
         kind,
         name,
+        type_family: type_family_of(value),
     });
     match value {
         serde_json::Value::Array(items) => {
@@ -614,5 +679,85 @@ mod tests {
         )
         .unwrap();
         assert!(!reader.schema().fields().is_empty());
+    }
+
+    #[test]
+    fn writer_schema_nodes_classify_from_the_specification_vocabulary() {
+        let classify = |text: &str| {
+            type_family_of(&serde_json::from_str::<serde_json::Value>(text).expect("valid JSON"))
+        };
+        assert_eq!(classify(r#""string""#), DataTypeFamily::Text);
+        assert_eq!(classify(r#""long""#), DataTypeFamily::Number);
+        assert_eq!(classify(r#""boolean""#), DataTypeFamily::Boolean);
+        assert_eq!(classify(r#""bytes""#), DataTypeFamily::Binary);
+        assert_eq!(classify(r#""null""#), DataTypeFamily::Other);
+        assert_eq!(classify(r#"["null", "string"]"#), DataTypeFamily::Nested);
+        assert_eq!(
+            classify(r#"{"type": "long", "logicalType": "timestamp-micros"}"#),
+            DataTypeFamily::Temporal
+        );
+        assert_eq!(
+            classify(r#"{"type": "fixed", "name": "d", "size": 12, "logicalType": "duration"}"#),
+            DataTypeFamily::Temporal
+        );
+        assert_eq!(
+            classify(r#"{"type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2}"#),
+            DataTypeFamily::Number
+        );
+        assert_eq!(
+            classify(r#"{"type": "string", "logicalType": "uuid"}"#),
+            DataTypeFamily::Text
+        );
+        // An unknown logical type is an annotation, not a type: the keyword speaks.
+        assert_eq!(
+            classify(r#"{"type": "int", "logicalType": "house-number"}"#),
+            DataTypeFamily::Number
+        );
+        assert_eq!(
+            classify(r#"{"type": "record", "name": "r", "fields": []}"#),
+            DataTypeFamily::Nested
+        );
+        assert_eq!(classify(r#"{"name": "orphan"}"#), DataTypeFamily::Other);
+        assert_eq!(classify(r#""com.example.Address""#), DataTypeFamily::Other);
+    }
+
+    /// The family travels under the name the frontend contract reads, and
+    /// the `kind` label beside it is exactly what it was before.
+    #[test]
+    fn collected_schema_nodes_carry_the_family_beside_the_kind() {
+        let schema: serde_json::Value = serde_json::from_str(
+            r#"{"type": "record", "name": "event", "fields": [
+                {"name": "at", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+                {"name": "tags", "type": ["null", {"type": "array", "items": "string"}]},
+                {"name": "home", "type": "com.example.Address"},
+                {"name": "shape", "type": {"name": "no-type"}}
+            ]}"#,
+        )
+        .expect("valid JSON");
+        let mut nodes = Vec::new();
+        collect_schema_nodes(&schema, "", &mut nodes, 64).expect("a small schema collects");
+        let json = serde_json::to_value(&nodes).expect("nodes serialise");
+        let node = |pointer: &str| {
+            json.as_array()
+                .expect("an array of nodes")
+                .iter()
+                .find(|node| node["pointer"] == pointer)
+                .unwrap_or_else(|| panic!("no node at {pointer}"))
+                .clone()
+        };
+        for (pointer, kind, family) in [
+            ("", "record", "nested"),
+            ("/fields/0", "long", "temporal"),
+            ("/fields/1", "union", "nested"),
+            ("/fields/1/0", "null", "other"),
+            ("/fields/1/1", "array", "nested"),
+            ("/fields/1/1/items", "string", "text"),
+            ("/fields/2", "com.example.Address", "other"),
+            ("/fields/3", "complex", "other"),
+        ] {
+            let node = node(pointer);
+            assert_eq!(node["kind"], kind, "kind at {pointer}");
+            assert_eq!(node["typeFamily"], family, "family at {pointer}");
+        }
     }
 }

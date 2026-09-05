@@ -1,0 +1,12 @@
+{
+  "id": "workbench.expand-all",
+  "namespace": "workbench",
+  "meaning": "Expand every branch: the plus that collapse-all narrows away from.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

@@ -3,14 +3,11 @@ import {
   useEffect,
   useMemo,
   useReducer,
-  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 import {
   NewPaneEdgeDrop,
   PaneDropSurface,
@@ -49,16 +46,19 @@ interface PageManager {
   reset(): void;
 }
 
+// B is listed first because the harness route falls back to VARIANTS[0], and B
+// is this prototype's selected primary direction — the default the deleted local
+// `useVariant` reader hardcoded.
 const VARIANTS: readonly PrototypeVariant<VariantKey>[] = [
-  {
-    key: "A",
-    name: "Classic Editor Tabs",
-    stance: "familiar horizontal tabs; preview state is encoded in title styling",
-  },
   {
     key: "B",
     name: "Pinned + Preview",
     stance: "stable pages and the reusable preview slot are visibly separated",
+  },
+  {
+    key: "A",
+    name: "Classic Editor Tabs",
+    stance: "familiar horizontal tabs; preview state is encoded in title styling",
   },
   {
     key: "C",
@@ -68,34 +68,27 @@ const VARIANTS: readonly PrototypeVariant<VariantKey>[] = [
 ] as const;
 
 export function TabManagementPrototype() {
-  const [variantKey, setVariantKey] = useVariant();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  return (
+    <PrototypeHarness variants={VARIANTS} defaultTone="dark" switcherClassName="tpm-switcher">
+      {(variantKey) => <TabManagementWorkbench variantKey={variantKey} />}
+    </PrototypeHarness>
+  );
+}
+
+// `data-theme` stays this prototype's contract because its tokens key off it,
+// but the harness now owns the value, so one toggle moves both `data-theme` and
+// the page-level `data-prototype-tone`.
+function TabManagementWorkbench({ variantKey }: { variantKey: VariantKey }) {
+  const { tone, toggleTone } = useSurfaceTone();
   const manager = usePageManager();
   const variant = VARIANTS.find((item) => item.key === variantKey) ?? VARIANTS[0];
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = tone;
     return () => {
       delete document.documentElement.dataset.theme;
     };
-  }, [theme]);
-
-  const moveVariant = useCallback((direction: -1 | 1) => {
-    const index = VARIANTS.findIndex((item) => item.key === variant.key);
-    const next = VARIANTS[(index + direction + VARIANTS.length) % VARIANTS.length];
-    setVariantKey(next.key);
-  }, [setVariantKey, variant.key]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && target.closest("button, input, textarea, [contenteditable], [role='tab']")) return;
-      if (event.key === "ArrowLeft") moveVariant(-1);
-      if (event.key === "ArrowRight") moveVariant(1);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [moveVariant]);
+  }, [tone]);
 
   const previews = manager.pages.filter((page) => !page.pinned);
   const preview = previews[0] ?? null;
@@ -110,8 +103,8 @@ export function TabManagementPrototype() {
         </div>
         <div className="tpm-header__actions">
           <span>{manager.pages.length} open · {manager.state.panes.length} pane{manager.state.panes.length === 1 ? "" : "s"} · {previews.length ? `${previews.length} preview` : "no preview"}</span>
-          <button type="button" onClick={() => setTheme((value) => value === "dark" ? "light" : "dark")}>
-            {theme === "dark" ? "Light" : "Dark"} mode
+          <button type="button" onClick={toggleTone}>
+            {tone === "dark" ? "Light" : "Dark"} mode
           </button>
         </div>
       </header>
@@ -150,13 +143,6 @@ export function TabManagementPrototype() {
           {variant.key === "C" && <RailVariant manager={manager} />}
         </div>
       </section>
-
-      <PrototypeSwitcher
-        current={variant}
-        onPrevious={() => moveVariant(-1)}
-        onNext={() => moveVariant(1)}
-        className="tpm-switcher"
-      />
     </main>
   );
 }
@@ -669,19 +655,4 @@ function usePageManager(): PageManager {
     movePageToNewPane,
     reset,
   };
-}
-
-function useVariant(): [VariantKey, (key: VariantKey) => void] {
-  const read = () => {
-    const value = new URLSearchParams(window.location.search).get("variant");
-    return value === "A" || value === "B" || value === "C" ? value : "B";
-  };
-  const [variant, setVariantState] = useState<VariantKey>(read);
-  const setVariant = useCallback((key: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", key);
-    window.history.replaceState(null, "", url);
-    setVariantState(key);
-  }, []);
-  return [variant, setVariant];
 }

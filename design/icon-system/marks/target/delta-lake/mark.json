@@ -1,0 +1,17 @@
+{
+  "id": "target.delta-lake",
+  "namespace": "target",
+  "meaning": "Delta Lake as an inspection target.",
+  "mnemonic": "DL",
+  "colorOwner": "target.delta-lake",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

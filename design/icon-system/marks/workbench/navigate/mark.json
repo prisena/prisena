@@ -1,0 +1,13 @@
+{
+  "id": "workbench.navigate",
+  "namespace": "workbench",
+  "meaning": "Go to the route.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "arrow-right"
+    }
+  }
+}

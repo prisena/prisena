@@ -1,0 +1,13 @@
+{
+  "id": "workbench.connections",
+  "namespace": "workbench",
+  "meaning": "The Connections Activity.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "plug"
+    }
+  }
+}

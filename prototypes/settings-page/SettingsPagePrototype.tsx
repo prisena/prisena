@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
-import { PrototypeSwitcher } from "../PrototypeSwitcher";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness } from "../harness/PrototypeHarness";
 
 // PROPOSED · MOCK — Wayfinder ticket "Prototype the settings page information
 // architecture and disclosure" (prisena/prisena#194). Fixture data only: no
@@ -169,23 +169,12 @@ function domainMeta(id: DomainId): DomainMeta {
   return found;
 }
 
-function readVariant(): VariantKey {
-  const raw = new URLSearchParams(window.location.search).get("variant");
-  return raw === "B" ? "B" : "A";
-}
-
 // `?desktop=1` marks a run inside the native Tauri window (overlay title bar):
 // the real macOS traffic lights render there, so the mock ones step aside.
 const DESKTOP_HOST = new URLSearchParams(window.location.search).has("desktop");
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  return (
-    target.isContentEditable ||
-    ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName)
-  );
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }
 
 function matchesQuery(setting: SettingDescriptor, query: string): boolean {
@@ -231,7 +220,6 @@ function projectDocument(configured: ReadonlyMap<string, SettingValue>, revision
 }
 
 export function SettingsPagePrototype(): ReactNode {
-  const [variant, setVariant] = useState<VariantKey>(readVariant);
   const [configured, setConfigured] = useState<ReadonlyMap<string, SettingValue>>(new Map());
   const [revision, setRevision] = useState(1);
   const [query, setQuery] = useState("");
@@ -240,14 +228,9 @@ export function SettingsPagePrototype(): ReactNode {
   const [advancedRevealed, setAdvancedRevealed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [maximized, setMaximized] = useState(false);
-
-  const variantIndex = VARIANTS.findIndex((candidate) => candidate.key === variant);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", variant);
-    window.history.replaceState(null, "", url);
-  }, [variant]);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragOrigin = useRef<{ pointerX: number; pointerY: number; x: number; y: number } | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -257,20 +240,17 @@ export function SettingsPagePrototype(): ReactNode {
         setSettingsOpen(true);
         return;
       }
-      if (isEditableTarget(event.target)) {
-        return;
-      }
+      // Esc closes from anywhere, like ⌘, opens from anywhere. It used to sit
+      // behind a guard that counted BUTTON as a text field, so the window
+      // stopped closing after any click on a chip, a TOC entry or a row action.
       if (event.key === "Escape") {
         setSettingsOpen(false);
-      } else if (event.key === "ArrowLeft") {
-        setVariant(VARIANTS[(variantIndex + VARIANTS.length - 1) % VARIANTS.length]!.key);
-      } else if (event.key === "ArrowRight") {
-        setVariant(VARIANTS[(variantIndex + 1) % VARIANTS.length]!.key);
+        setAdvancedRevealed(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [variantIndex]);
+  }, []);
 
   const effective = (setting: SettingDescriptor): SettingValue => {
     const value = configured.get(setting.key);
@@ -302,6 +282,40 @@ export function SettingsPagePrototype(): ReactNode {
     }
   };
 
+  // The header is a real title bar: the window moves by it, so the floating
+  // presentation can be judged as a window rather than a modal wearing window
+  // chrome. Maximizing re-docks it to the centre.
+  const startDrag = (event: PointerEvent<HTMLElement>) => {
+    if (maximized || (event.target as Element).closest("button")) {
+      return;
+    }
+    dragOrigin.current = { pointerX: event.clientX, pointerY: event.clientY, x: offset.x, y: offset.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  };
+
+  const moveDrag = (event: PointerEvent<HTMLElement>) => {
+    const origin = dragOrigin.current;
+    if (!origin) {
+      return;
+    }
+    setOffset({
+      x: clamp(origin.x + event.clientX - origin.pointerX, -window.innerWidth / 2, window.innerWidth / 2),
+      y: clamp(origin.y + event.clientY - origin.pointerY, -12, window.innerHeight - 140),
+    });
+  };
+
+  const endDrag = (event: PointerEvent<HTMLElement>) => {
+    if (!dragOrigin.current) {
+      return;
+    }
+    dragOrigin.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
   const searchMode = query.trim().length > 0 || modifiedOnly;
 
   const visibleByFilters = useMemo(
@@ -323,11 +337,13 @@ export function SettingsPagePrototype(): ReactNode {
     ? visibleByFilters
     : visibleByFilters.filter((setting) => !domainMeta(setting.domain).guarded);
 
-  const countForDomain = (domain: DomainId): number =>
-    visibleByFilters.filter(
-      (setting) =>
-        setting.domain === domain && (advancedRevealed || !domainMeta(domain).guarded),
-    ).length;
+  // Guard-aware: a category whose matches are withheld reports "0/2" rather than
+  // a bare "0" that contradicts the guard card's own "2 matches hidden".
+  const countLabelForDomain = (domain: DomainId): string => {
+    const matched = visibleByFilters.filter((setting) => setting.domain === domain).length;
+    const shown = visible.filter((setting) => setting.domain === domain).length;
+    return shown === matched ? `(${matched})` : `(${shown}/${matched})`;
+  };
 
   const modeValue = effective(SETTINGS[0]!);
   const themeAttribute = modeValue === "light" || modeValue === "dark" ? modeValue : undefined;
@@ -354,7 +370,7 @@ export function SettingsPagePrototype(): ReactNode {
             <p>
               These limits bound what an Open Attempt may retain. Lowering them can make large
               sources fail to open; raising them lets one source hold more memory. Changes apply
-              at the next Open.
+              at the next Open. Revealing them lasts until the Settings window closes.
             </p>
             <button type="button" className="spp-guard-reveal" onClick={() => setAdvancedRevealed(true)}>
               Show advanced capacity settings
@@ -369,7 +385,14 @@ export function SettingsPagePrototype(): ReactNode {
     }
     return (
       <section key={domain.id} className="spp-group" aria-label={domain.label}>
-        <h2 className="spp-group-title">{domain.label}</h2>
+        <h2 className="spp-group-title">
+          {domain.label}
+          {domain.guarded ? (
+            <button type="button" className="spp-group-hide" onClick={() => setAdvancedRevealed(false)}>
+              Hide advanced capacity settings
+            </button>
+          ) : null}
+        </h2>
         {rows.map((setting) => (
           <SettingRow
             key={setting.key}
@@ -397,7 +420,7 @@ export function SettingsPagePrototype(): ReactNode {
           <span className="spp-cat-label">{entry.label}</span>
           {entry.guarded ? <span className="spp-cat-guard">advanced</span> : null}
           {searchMode && entry.id !== "all" ? (
-            <span className="spp-cat-count">({countForDomain(entry.id as DomainId)})</span>
+            <span className="spp-cat-count">{countLabelForDomain(entry.id as DomainId)}</span>
           ) : null}
         </button>
       ))}
@@ -407,147 +430,169 @@ export function SettingsPagePrototype(): ReactNode {
   const listEmpty = visible.length === 0 && guardHiddenMatches === 0;
 
   return (
-    <div
-      className={DESKTOP_HOST ? "spp-page is-desktop" : "spp-page"}
-      data-spp-theme={themeAttribute}
-    >
-      {/* Mock Workbench shell: transparent title/status strips over the backdrop,
-          per the floating-panels treatment (bars blend into the shell). */}
-      <div className="spp-shell-titlebar" role="presentation">
-        <span className="spp-traffic">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="spp-command-pill">prisena — Search</span>
-      </div>
-      <div className="spp-shell-content">
-        <div className="spp-backdrop-card" role="presentation" aria-hidden="true">
-          <div className="spp-backdrop-tabs">
-            <span className="spp-tab is-active">orders.parquet</span>
-            <span className="spp-tab">plan · Run 14</span>
+    <PrototypeHarness variants={VARIANTS} switcherClassName="spp-prototype-switcher">
+      {(variant) => (
+        <div
+          className={DESKTOP_HOST ? "spp-page is-desktop" : "spp-page"}
+          data-spp-theme={themeAttribute}
+        >
+          {/* Mock Workbench shell: transparent title/status strips over the backdrop,
+              per the floating-panels treatment (bars blend into the shell). */}
+          <div className="spp-shell-titlebar" role="presentation">
+            <span className="spp-traffic">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="spp-command-pill">prisena — Search</span>
           </div>
-          <div className="spp-backdrop-lines">
-            <i style={{ width: "42%" }} />
-            <i style={{ width: "63%" }} />
-            <i style={{ width: "55%" }} />
-            <i style={{ width: "71%" }} />
-            <i style={{ width: "38%" }} />
-          </div>
-        </div>
-        {settingsOpen ? (
-          <section
-            className={maximized ? "spp-window is-maximized" : "spp-window"}
-            role="dialog"
-            aria-label="Settings"
-          >
-            <header className="spp-window-header">
-              <span className="spp-window-title">
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                  <path
-                    fill="currentColor"
-                    d="M3 4.5h6.05a1.75 1.75 0 0 0 3.4 0H14v-1h-1.55a1.75 1.75 0 0 0-3.4 0H3v1Zm0 8h1.55a1.75 1.75 0 0 0 3.4 0H14v-1H7.95a1.75 1.75 0 0 0-3.4 0H3v1Zm8-4.75a.75.75 0 1 1 0 .01ZM2 8h6.05a1.75 1.75 0 0 0 3.4 0H14v1h-2.55a.76.76 0 0 1 0-.01A1.75 1.75 0 0 0 8.05 9H2V8Z"
-                  />
-                </svg>
-                Settings
-              </span>
-              <span className="spp-window-controls">
+          <div className="spp-shell-content">
+            <div className="spp-backdrop-card" role="presentation" aria-hidden="true">
+              <div className="spp-backdrop-tabs">
+                <span className="spp-tab is-active">orders.parquet</span>
+                <span className="spp-tab">plan · Run 14</span>
+              </div>
+              <div className="spp-backdrop-lines">
+                <i style={{ width: "42%" }} />
+                <i style={{ width: "63%" }} />
+                <i style={{ width: "55%" }} />
+                <i style={{ width: "71%" }} />
+                <i style={{ width: "38%" }} />
+              </div>
+            </div>
+            {settingsOpen ? (
+              <section
+                className={maximized ? "spp-window is-maximized" : "spp-window"}
+                role="dialog"
+                aria-label="Settings"
+                style={
+                  maximized
+                    ? undefined
+                    : { transform: `translateX(-50%) translate(${offset.x}px, ${offset.y}px)` }
+                }
+              >
+                <header
+                  className={dragging ? "spp-window-header is-dragging" : "spp-window-header"}
+                  onPointerDown={startDrag}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                >
+                  <span className="spp-window-title">
+                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                      <path
+                        fill="currentColor"
+                        d="M3 4.5h6.05a1.75 1.75 0 0 0 3.4 0H14v-1h-1.55a1.75 1.75 0 0 0-3.4 0H3v1Zm0 8h1.55a1.75 1.75 0 0 0 3.4 0H14v-1H7.95a1.75 1.75 0 0 0-3.4 0H3v1Zm8-4.75a.75.75 0 1 1 0 .01ZM2 8h6.05a1.75 1.75 0 0 0 3.4 0H14v1h-2.55a.76.76 0 0 1 0-.01A1.75 1.75 0 0 0 8.05 9H2V8Z"
+                      />
+                    </svg>
+                    Settings
+                  </span>
+                  <span className="spp-window-controls">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMaximized((previous) => !previous);
+                        setOffset({ x: 0, y: 0 });
+                      }}
+                      title={maximized ? "Restore window size" : "Maximize"}
+                      aria-pressed={maximized}
+                    >
+                      {maximized ? "⤡" : "⤢"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setAdvancedRevealed(false);
+                      }}
+                      title="Close (Esc)"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </header>
+                <div className="spp-editor">
+            <header className="spp-header">
+              <div className="spp-search-row">
+                <input
+                  type="search"
+                  className="spp-search"
+                  placeholder="Search settings"
+                  aria-label="Search settings"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
                 <button
                   type="button"
-                  onClick={() => setMaximized((previous) => !previous)}
-                  title={maximized ? "Restore window size" : "Maximize"}
-                  aria-pressed={maximized}
+                  className={modifiedOnly ? "spp-filter-chip is-selected" : "spp-filter-chip"}
+                  aria-pressed={modifiedOnly}
+                  onClick={() => setModifiedOnly((previous) => !previous)}
+                  title="Show only settings configured in the document (@modified)"
                 >
-                  {maximized ? "⤡" : "⤢"}
+                  Modified
                 </button>
-                <button type="button" onClick={() => setSettingsOpen(false)} title="Close (Esc)">
-                  ✕
-                </button>
-              </span>
+                {searchMode ? (
+                  <span className="spp-count" role="status">
+                    {guardHiddenMatches > 0
+                      ? `${visible.length} of ${visibleByFilters.length} Settings Found`
+                      : `${visible.length} Setting${visible.length === 1 ? "" : "s"} Found`}
+                  </span>
+                ) : null}
+              </div>
             </header>
-            <div className="spp-editor">
-        <header className="spp-header">
-          <div className="spp-search-row">
-            <input
-              type="search"
-              className="spp-search"
-              placeholder="Search settings"
-              aria-label="Search settings"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <button
-              type="button"
-              className={modifiedOnly ? "spp-filter-chip is-selected" : "spp-filter-chip"}
-              aria-pressed={modifiedOnly}
-              onClick={() => setModifiedOnly((previous) => !previous)}
-              title="Show only settings configured in the document (@modified)"
-            >
-              Modified
-            </button>
-            {searchMode ? (
-              <span className="spp-count" role="status">
-                {visible.length} Setting{visible.length === 1 ? "" : "s"} Found
-              </span>
-            ) : null}
+            <div className={variant === "A" ? "spp-editor-body has-toc" : "spp-editor-body"}>
+              {variant === "A" ? categoryPicker("toc") : categoryPicker("chips")}
+              <main className="spp-list" aria-label="Settings">
+                {listEmpty ? (
+                  <div className="spp-empty">
+                    <p>No Settings Found</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        setModifiedOnly(false);
+                        setCategory("all");
+                      }}
+                    >
+                      Clear Filters
+                    </button>
+                  </div>
+                ) : (
+                  DOMAINS.map((domain) =>
+                    category === "all" || category === domain.id ? renderGroup(domain) : null,
+                  )
+                )}
+                {category === "all" && !searchMode ? (
+                  <section className="spp-group spp-connections" aria-label="Connections">
+                    <h2 className="spp-group-title">Connections</h2>
+                    <p>
+                      Connection registry settings (export, import, reset) stay in the Connections
+                      sidebar. <a href="#connections" onClick={(event) => event.preventDefault()}>Open Connections</a>
+                    </p>
+                  </section>
+                ) : null}
+              </main>
+            </div>
           </div>
-        </header>
-        <div className={variant === "A" ? "spp-editor-body has-toc" : "spp-editor-body"}>
-          {variant === "A" ? categoryPicker("toc") : categoryPicker("chips")}
-          <main className="spp-list" aria-label="Settings">
-            {listEmpty ? (
-              <div className="spp-empty">
-                <p>No Settings Found</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setModifiedOnly(false);
-                    setCategory("all");
-                  }}
-                >
-                  Clear Filters
+              </section>
+            ) : (
+              <div className="spp-reopen">
+                <p>The Settings window is closed.</p>
+                <button type="button" onClick={() => setSettingsOpen(true)}>
+                  Open Settings <kbd>⌘,</kbd>
                 </button>
               </div>
-            ) : (
-              DOMAINS.map((domain) =>
-                category === "all" || category === domain.id ? renderGroup(domain) : null,
-              )
             )}
-            {category === "all" && !searchMode ? (
-              <section className="spp-group spp-connections" aria-label="Connections">
-                <h2 className="spp-group-title">Connections</h2>
-                <p>
-                  Connection registry settings (export, import, reset) stay in the Connections
-                  sidebar. <a href="#connections" onClick={(event) => event.preventDefault()}>Open Connections</a>
-                </p>
-              </section>
-            ) : null}
-          </main>
-        </div>
-      </div>
-          </section>
-        ) : (
-          <div className="spp-reopen">
-            <p>The Settings window is closed.</p>
-            <button type="button" onClick={() => setSettingsOpen(true)}>
-              Open Settings <kbd>⌘,</kbd>
-            </button>
           </div>
-        )}
-      </div>
-      <div className="spp-shell-statusbar" role="presentation">
-        <span>read-only</span>
-        <span className="spp-shell-spacer" />
-        <span>orders.parquet · Parquet · Revision 7f3a</span>
-      </div>
-      <DocumentPanel document={projectDocument(configured, revision)} />
-      <PrototypeSwitcher
-        current={VARIANTS[variantIndex]!}
-        onPrevious={() => setVariant(VARIANTS[(variantIndex + VARIANTS.length - 1) % VARIANTS.length]!.key)}
-        onNext={() => setVariant(VARIANTS[(variantIndex + 1) % VARIANTS.length]!.key)}
-      />
-    </div>
+          <div className="spp-shell-statusbar" role="presentation">
+            <span>read-only</span>
+            <span className="spp-shell-spacer" />
+            <span>orders.parquet · Parquet · Revision 7f3a</span>
+          </div>
+          <DocumentPanel document={projectDocument(configured, revision)} />
+        </div>
+      )}
+    </PrototypeHarness>
   );
 }
 
@@ -565,6 +610,10 @@ function SettingRow({
   onReset(): void;
 }): ReactNode {
   const badge = TIMING_BADGE[setting.timing];
+  // The description is a paragraph, not a label. Held to one line the row stays
+  // skimmable and the value stays near the title instead of under three lines
+  // of prose; the full text is one click (or a hover) away.
+  const [described, setDescribed] = useState(false);
   const copy = (text: string) => {
     void navigator.clipboard?.writeText(text).catch(() => undefined);
   };
@@ -573,6 +622,15 @@ function SettingRow({
       <div className="spp-row-head">
         <span className="spp-row-title">{setting.label}</span>
         {badge ? <span className="spp-timing">{badge}</span> : null}
+        <button
+          type="button"
+          className="spp-row-more"
+          aria-expanded={described}
+          title={described ? "Collapse description" : "Expand description"}
+          onClick={() => setDescribed((previous) => !previous)}
+        >
+          {described ? "Less" : "More"}
+        </button>
         <span className="spp-row-tools" role="toolbar" aria-label={`${setting.label} actions`}>
           <button type="button" onClick={onReset} disabled={!configured} title="Reset to default">
             Reset
@@ -589,7 +647,7 @@ function SettingRow({
           </button>
         </span>
       </div>
-      <p className="spp-row-description">{setting.description}</p>
+      <p className={described ? "spp-row-description is-open" : "spp-row-description"}>{setting.description}</p>
       <SettingControl setting={setting} value={value} onCommit={onCommit} />
       {setting.scopeNote ? <p className="spp-row-scope">{setting.scopeNote}</p> : null}
     </article>

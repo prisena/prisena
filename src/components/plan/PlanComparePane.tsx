@@ -273,7 +273,7 @@ function PhasePairOverview({
         <div><strong>{t("plan.phasePairOverviewTitle")}</strong><span>{t("plan.phasePairOverviewDetail")}</span></div>
         <div className="plan-phase-overview__pair" aria-label={t("plan.phasePairSelectedAria")}>
           <PairChip side="A" artifact={leftArtifact} />
-          <span aria-hidden="true">⇄</span>
+          <WorkbenchIcon name="compare" />
           <PairChip side="B" artifact={rightArtifact} />
         </div>
       </div>
@@ -432,7 +432,7 @@ function PhasePairCanvas({
   return (
     <div className="plan-phase-pair__side-by-side">
       <div className="plan-phase-pair__toolbar">
-        <button type="button" onClick={onShowOverview}>← {t("plan.phasePairOverview")}</button>
+        <button type="button" onClick={onShowOverview}><WorkbenchIcon name="arrowLeft" />{t("plan.phasePairOverview")}</button>
         <button type="button" onClick={onSwap}>{t("plan.phasePairSwap")}</button>
         <div className="plan-phase-pair__view-control" role="toolbar" aria-label={t("plan.phasePairViewAria")}>
           <button

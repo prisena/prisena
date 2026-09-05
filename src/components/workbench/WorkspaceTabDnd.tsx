@@ -13,6 +13,7 @@ import { PointerActivationConstraints } from "@dnd-kit/dom";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { useRef, type ReactNode } from "react";
 import type { PaneId, WorkspaceSplitDirection } from "../../types";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 const TAB_DRAG_TYPE = "workspace-tab";
 const GROUP_DRAG_TYPE = "workspace-group";
@@ -194,12 +195,12 @@ export function WorkspaceTabDnd({
         {(source) => {
           const data = source.data as WorkspaceTabDndData;
           if (data.kind === "tab") {
-            return <div className="workspace-tab-drag-overlay"><span aria-hidden="true">↔</span>{data.title}</div>;
+            return <div className="workspace-tab-drag-overlay"><WorkbenchIcon name="move" />{data.title}</div>;
           }
           if (data.kind === "group") {
             return (
               <div className="workspace-tab-drag-overlay is-group">
-                <span aria-hidden="true">▤</span>
+                <WorkbenchIcon name="tabGroup" />
                 {data.count > 1 ? `${data.title} +${data.count - 1}` : data.title}
               </div>
             );

@@ -1,0 +1,20 @@
+{
+  "id": "workbench.sort-direction",
+  "namespace": "workbench",
+  "meaning": "Which way a sort key runs, beside the key's exact text. The default rendition is ascending; each direction is its own drawing so both keep one head shape.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  },
+  "variants": {
+    "descending": {
+      "standard": {
+        "kind": "authored",
+        "source": "renditions/descending.svg"
+      }
+    }
+  }
+}

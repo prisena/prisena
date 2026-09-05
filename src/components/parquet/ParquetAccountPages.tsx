@@ -843,7 +843,7 @@ function ParquetSchemaFieldPage({
                     onClick={() => onOpenField?.(child.id)}
                   >
                     <span>{child.name}</span>
-                    <StorageTypeTag value={child.logicalType} layer="logical" />
+                    <StorageTypeTag value={child.logicalType} family={child.logicalTypeFamily} layer="logical" />
                   </DrillLink>
                 ))}
               </div>
@@ -1863,7 +1863,7 @@ function ParquetColumnChunkCollection({
   const columns: VirtualColumn<ColumnChunk>[] = [
     { key: "ordinal", label: t("columns.ordinal"), width: 84, minWidth: 70, maxWidth: 120, align: "end", tone: "column-chunk", sortValue: (chunk) => chunk.ordinal, render: (chunk) => <code>#{chunk.ordinal}</code> },
     { key: "path", label: t("columns.path"), width: 220, minWidth: 150, maxWidth: 460, grow: 2, sortValue: (chunk) => chunk.path, render: (chunk) => <DrillLink aria-label={t("columns.open", { path: chunk.path })} onClick={() => onSelect(chunk)}><span className="field-symbol">F</span><span>{chunk.path}</span></DrillLink> },
-    { key: "type", label: t("columns.physicalLogical"), width: 220, minWidth: 150, maxWidth: 420, grow: 1, sortValue: (chunk) => chunk.physicalType, render: (chunk) => <StorageTypePair physical={chunk.physicalType} logical={chunk.logicalType} scrollable /> },
+    { key: "type", label: t("columns.physicalLogical"), width: 220, minWidth: 150, maxWidth: 420, grow: 1, sortValue: (chunk) => chunk.physicalType, render: (chunk) => <StorageTypePair physical={chunk.physicalType} physicalFamily={chunk.physicalTypeFamily} logical={chunk.logicalType} logicalFamily={chunk.logicalTypeFamily} scrollable /> },
     measured.number({ key: "values", label: t("columns.values"), width: 116, minWidth: 90, maxWidth: 180, value: (chunk) => chunk.values }),
     { key: "codec", label: t("columns.codec"), width: 130, minWidth: 100, maxWidth: 200, sortValue: (chunk) => chunk.codec, render: (chunk) => <StorageCodecTag codec={chunk.codec} /> },
     measured.bytes({ key: "compressed", label: t("columns.compressed"), width: 118, minWidth: 94, maxWidth: 180, value: (chunk) => chunk.compressedBytes }),
@@ -2035,8 +2035,8 @@ function SchemaFieldTree({
         </div>
       ),
     },
-    { key: "logical", label: t("schema.logicalType"), width: "240px", minWidth: 150, maxWidth: 420, grow: 1, sortValue: (item) => item.field.logicalType, render: (item) => <StorageTypeTag value={item.field.logicalType} layer="logical" /> },
-    { key: "physical", label: t("schema.physicalType"), width: "190px", minWidth: 130, maxWidth: 280, sortValue: (item) => item.field.physicalType, render: (item) => <StorageTypeTag value={item.field.physicalType} layer="physical" /> },
+    { key: "logical", label: t("schema.logicalType"), width: "240px", minWidth: 150, maxWidth: 420, grow: 1, sortValue: (item) => item.field.logicalType, render: (item) => <StorageTypeTag value={item.field.logicalType} family={item.field.logicalTypeFamily} layer="logical" /> },
+    { key: "physical", label: t("schema.physicalType"), width: "190px", minWidth: 130, maxWidth: 280, sortValue: (item) => item.field.physicalType, render: (item) => <StorageTypeTag value={item.field.physicalType} family={item.field.physicalTypeFamily} layer="physical" /> },
     // Repetition is a declared property of the field, not a judgement about it,
     // so it reads as text here exactly as it does in the field ledger. A Tag
     // toned off the value said REQUIRED and OPTIONAL differ in standing, when
@@ -2115,7 +2115,7 @@ function schemaFieldRows(
       value: {
         kind: "rendered",
         label: field.logicalType,
-        content: <StorageTypeTag value={field.logicalType} layer="logical" />,
+        content: <StorageTypeTag value={field.logicalType} family={field.logicalTypeFamily} layer="logical" />,
       },
     },
     {
@@ -2123,7 +2123,7 @@ function schemaFieldRows(
       value: {
         kind: "rendered",
         label: field.physicalType,
-        content: <StorageTypeTag value={field.physicalType} layer="physical" />,
+        content: <StorageTypeTag value={field.physicalType} family={field.physicalTypeFamily} layer="physical" />,
       },
     },
     // Repetition is a declared property of the field, not a judgement about it.

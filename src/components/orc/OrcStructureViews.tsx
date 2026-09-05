@@ -563,7 +563,7 @@ function OrcSchemaPage({
   const columns: VirtualColumn<OrcSchemaNode>[] = [
     { key: "column", label: t("orc.column"), width: 96, minWidth: 78, maxWidth: 140, align: "end", tone: "encoded", sortValue: (node) => node.columnId, render: (node) => <code>#{node.columnId}</code> },
     { key: "field", label: t("orc.field"), width: 220, minWidth: 150, maxWidth: 420, grow: 2, sortValue: (node) => node.fieldName, render: (node) => node.fieldName ?? <span className="muted">{t("orc.rootType")}</span> },
-    { key: "kind", label: t("orc.kind"), width: 170, minWidth: 120, maxWidth: 280, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} layer="physical" /> },
+    { key: "kind", label: t("orc.kind"), width: 170, minWidth: 120, maxWidth: 280, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} family={node.typeFamily} layer="physical" /> },
     { key: "children", label: t("orc.children"), width: 190, minWidth: 120, maxWidth: 360, grow: 1, render: (node) => node.children.length ? node.children.map((child) => `#${child}`).join(", ") : "—" },
     { key: "shape", label: t("orc.typeShape"), width: 170, minWidth: 120, maxWidth: 280, render: (node) => typeShape(node, formats, t) },
   ];
@@ -1994,7 +1994,7 @@ function columnIdentityRows(
     {
       term: t("orc.kind"),
       value: field
-        ? { kind: "rendered", label: field.kind, content: <StorageTypeTag value={field.kind} layer="physical" /> }
+        ? { kind: "rendered", label: field.kind, content: <StorageTypeTag value={field.kind} family={field.typeFamily} layer="physical" /> }
         : { kind: "missing", label: t("inspector.notReported") },
     },
   ];

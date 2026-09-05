@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { useI18n } from "../../i18n";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   CollapseGlyph,
   ExpandGlyph,
@@ -90,14 +91,14 @@ export function PlanMapControls({
           aria-label={t("plan.mapPreviousSearchResult")}
           title={t("plan.mapPreviousSearchResult")}
           onClick={() => onMoveToResult(-1)}
-        >↑</button>
+        ><WorkbenchIcon name="arrowUp" /></button>
         <button
           type="button"
           disabled={matchCount === 0}
           aria-label={t("plan.mapNextSearchResult")}
           title={t("plan.mapNextSearchResult")}
           onClick={() => onMoveToResult(1)}
-        >↓</button>
+        ><WorkbenchIcon name="arrowDown" /></button>
       </div>
 
       <div className="plan-map-control-group" role="group" aria-label={t("plan.mapBranchVisibility")}>
@@ -124,7 +125,7 @@ export function PlanMapControls({
           aria-label={t("plan.mapZoomOut")}
           title={t("plan.mapZoomOut")}
           onClick={() => onApplyScale(scale - PLAN_MAP_SCALE_STEP)}
-        >−</button>
+        ><WorkbenchIcon name="zoomOut" /></button>
         <button
           type="button"
           className={!fitWidth && scale === 1 ? "is-active" : ""}
@@ -140,7 +141,7 @@ export function PlanMapControls({
           aria-label={t("plan.mapZoomIn")}
           title={t("plan.mapZoomIn")}
           onClick={() => onApplyScale(scale + PLAN_MAP_SCALE_STEP)}
-        >+</button>
+        ><WorkbenchIcon name="zoomIn" /></button>
         <button
           type="button"
           className={fitWidth ? "is-active" : ""}

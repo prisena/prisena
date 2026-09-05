@@ -1,0 +1,13 @@
+{
+  "id": "workbench.arrow-up",
+  "namespace": "workbench",
+  "meaning": "Up: the previous find result, an ascending sort, the selection above the viewport.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "arrow-up"
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "decision": "ADR-0098",
+  "surfaces": {
+    "dark": "#191a1b",
+    "light": "#fafafd"
+  },
+  "contrastFloor": 4.5,
+  "specimen": {
+    "ink": {
+      "dark": "#dfdfdf",
+      "light": "#3b3b3b"
+    },
+    "note": "What specimens.html draws a mark in when its namespace spends no colour: the Workbench's --text-primary on each surface, held to the same floor as any token."
+  },
+  "namespaces": {
+    "target": {
+      "admitted": true,
+      "renderProfiles": [
+        "compact-12",
+        "standard"
+      ],
+      "colorOwner": "per-mark",
+      "decisions": [
+        "ADR-0099",
+        "ADR-0100",
+        "ADR-0101"
+      ],
+      "note": "Identity spends its own hue and two letters. The frame is dropped at compact-12; that is a separate authored rendition, not this one scaled."
+    },
+    "structure": {
+      "admitted": true,
+      "renderProfiles": [
+        "standard"
+      ],
+      "colorOwner": "none",
+      "decisions": [
+        "ADR-0099",
+        "ADR-0101",
+        "ADR-0103"
+      ],
+      "note": "One drawing serving 16px and above. ADR-0101 measured one pair of 1225 merging only at 12px and declined to buy a compact profile for it."
+    },
+    "storage": {
+      "admitted": true,
+      "renderProfiles": [
+        "compact-12",
+        "compact-16",
+        "presentation-24",
+        "presentation-32"
+      ],
+      "colorOwner": "per-namespace",
+      "colours": {
+        "storage.data-type": {
+          "seed": "#4FA8A0"
+        },
+        "storage.value-encoding": {
+          "seed": "#9A7BD4"
+        },
+        "storage.compression-codec": {
+          "seed": "#B08268"
+        }
+      },
+      "decisions": [
+        "ADR-0101",
+        "ADR-0104"
+      ],
+      "note": "ADR-0104 settled the budget: one colour per sub-namespace rather than per family, and Compression Codec collapsed to five visual families while all fourteen source identities survive in the bindings. Four profiles, because the cores branch on size and draw real detail per profile."
+    },
+    "workbench": {
+      "admitted": true,
+      "renderProfiles": [
+        "standard"
+      ],
+      "colorOwner": "none",
+      "decisions": [
+        "ADR-0032",
+        "ADR-0105"
+      ],
+      "note": "The Shell's own marks: verbs, chrome, layout, Tools, routes, companions and options, none of which name a format, a structure, a type, an encoding or a codec. One drawing at every size the Shell renders, 11px to 24px, sized by the surface — as the pinned Codicons have always been drawn. Most are provider renditions of those Codicons; the hand-drawn few spend no colour of their own and take the surface's."
+    }
+  }
+}

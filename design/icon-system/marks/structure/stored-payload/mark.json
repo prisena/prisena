@@ -1,0 +1,17 @@
+{
+  "id": "structure.stored-payload",
+  "namespace": "structure",
+  "meaning": "Typed Live Detail route child; 64-byte retained sample",
+  "colorOwner": null,
+  "drawnFor": [
+    "parquet.page-stored-payload",
+    "iceberg.retained-values",
+    "hudi.raw-values"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

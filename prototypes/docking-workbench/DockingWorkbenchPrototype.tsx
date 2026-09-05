@@ -4,17 +4,14 @@
 // PROTOTYPE — in-memory Browser Mock only; no native reads or shell execution.
 import {
   useCallback,
-  useEffect,
   useMemo,
   useState,
   type DragEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness } from "../harness/PrototypeHarness";
 
 type VariantKey = "A" | "B" | "C";
 type DockRegionId = "primary" | "secondary" | "panel";
@@ -75,39 +72,21 @@ const REGION_META: Record<DockRegionId, { label: string; short: string }> = {
   panel: { label: "Bottom Panel", short: "Bottom" },
 };
 
-export function DockingWorkbenchPrototype() {
-  const [variant, setVariant] = useState(readVariant);
+export function DockingWorkbenchPrototype(): ReactNode {
+  return (
+    <PrototypeHarness variants={VARIANTS} switcherClassName="dwp-switcher">
+      {(variant) => <DockingWorkbench key={variant} variant={variant} />}
+    </PrototypeHarness>
+  );
+}
+
+// Keyed by variant in the harness callback, so switching remounts this subtree
+// and rebuilds the dock from `initialDockState` — what the old `selectVariant`
+// did by hand when it also reset the drag state.
+function DockingWorkbench({ variant }: { variant: VariantKey }) {
   const [dock, setDock] = useState(() => initialDockState(variant));
   const [draggedView, setDraggedView] = useState<WorkbenchViewId | null>(null);
   const [dropRegion, setDropRegion] = useState<DockRegionId | null>(null);
-
-  const selectVariant = useCallback((next: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", next);
-    window.history.replaceState(null, "", url);
-    setVariant(next);
-    setDock(initialDockState(next));
-    setDraggedView(null);
-    setDropRegion(null);
-  }, []);
-
-  const cycleVariant = useCallback((offset: number) => {
-    const index = VARIANTS.findIndex((candidate) => candidate.key === variant);
-    const next = VARIANTS[(index + offset + VARIANTS.length) % VARIANTS.length];
-    selectVariant(next.key);
-  }, [selectVariant, variant]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("button, input, textarea, [contenteditable='true'], [role='separator']")) return;
-      event.preventDefault();
-      cycleVariant(event.key === "ArrowRight" ? 1 : -1);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cycleVariant]);
 
   const moveView = useCallback((viewId: WorkbenchViewId, region: DockRegionId) => {
     setDock((current) => moveDockView(current, viewId, region));
@@ -133,8 +112,6 @@ export function DockingWorkbenchPrototype() {
     }));
   }, []);
 
-  const currentVariant = VARIANTS.find((candidate) => candidate.key === variant)
-    ?? VARIANTS[0];
   const stateSummary = useMemo(() => (
     (Object.keys(VIEW_META) as WorkbenchViewId[]).map((viewId) => {
       const region = findViewRegion(dock, viewId);
@@ -244,14 +221,6 @@ export function DockingWorkbenchPrototype() {
         <span className="dwp-state-readout">{stateSummary}</span>
         <span>Browser Mock · presentation only</span>
       </div>
-      {import.meta.env.DEV && (
-        <PrototypeSwitcher
-          current={currentVariant}
-          onPrevious={() => cycleVariant(-1)}
-          onNext={() => cycleVariant(1)}
-          className="dwp-switcher"
-        />
-      )}
     </div>
   );
 }
@@ -764,11 +733,6 @@ function findViewRegion(state: DockState, viewId: WorkbenchViewId): DockRegionId
   return (Object.keys(state.regions) as DockRegionId[]).find(
     (region) => state.regions[region].includes(viewId),
   ) ?? null;
-}
-
-function readVariant(): VariantKey {
-  const value = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
-  return value === "B" || value === "C" ? value : "A";
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {

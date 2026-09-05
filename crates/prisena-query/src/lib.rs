@@ -24,7 +24,7 @@ use futures::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 
-use prisena_model::{CommandResult, fnv1a, truncate_chars};
+use prisena_model::{CommandResult, DataTypeFamily, fnv1a, truncate_chars};
 
 const MAX_PREVIEW_ROWS: usize = 500;
 const MAX_BATCH_SUMMARIES: usize = 64;
@@ -53,6 +53,9 @@ pub struct ResultColumn {
     pub name: String,
     #[serde(rename = "type")]
     pub data_type: String,
+    /// The family of `data_type`, classified from the Arrow type rather than
+    /// from the label, so no presentation seam has to parse the label.
+    pub type_family: DataTypeFamily,
 }
 
 #[derive(Serialize)]
@@ -408,6 +411,7 @@ pub async fn execute_datafusion_run(
         .map(|field| ResultColumn {
             name: field.name().clone(),
             data_type: field.data_type().to_string(),
+            type_family: DataTypeFamily::of_arrow(field.data_type()),
         })
         .collect();
 
@@ -1192,6 +1196,17 @@ mod tests {
             ]
         );
         assert_eq!(output.columns.len(), 5);
+        // Every result column states its family beside its Arrow type label,
+        // under the name the frontend resolves the mark from.
+        let trips = output
+            .columns
+            .iter()
+            .find(|column| column.name == "trips")
+            .expect("the smoke query names its count");
+        assert_eq!(trips.type_family, DataTypeFamily::Number);
+        let json = serde_json::to_value(trips).expect("result column should serialize");
+        assert_eq!(json["type"], trips.data_type);
+        assert_eq!(json["typeFamily"], "number");
         assert!(output.total_rows > 0);
         assert!(output.total_batches > 0);
         assert!(output.rows.len() <= 500);

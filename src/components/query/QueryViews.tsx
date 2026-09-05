@@ -11,6 +11,7 @@ import { Tag } from "../primitives/Tag";
 import { SqlEditor } from "../sql-editor/SqlEditor";
 import { evidenceColumns } from "../table/columns";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   VirtualTable,
   type ViewportHeight,
@@ -79,7 +80,7 @@ export function QueryEditor({
       >
         <span className="query-source-binding__label">{t("query.tableBinding")}</span>
         <code>data</code>
-        <span className="query-source-binding__arrow" aria-hidden="true">→</span>
+        <span className="query-source-binding__arrow" aria-hidden="true"><WorkbenchIcon name="flow" /></span>
         <span className="query-source-binding__target">
           <strong title={sourceLabel}>{sourceLabel}</strong>
           <small>{t("query.currentFileRevision")}</small>

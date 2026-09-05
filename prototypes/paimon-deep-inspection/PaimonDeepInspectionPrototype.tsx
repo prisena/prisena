@@ -3,6 +3,7 @@
 // PROTOTYPE ONLY: in-memory Browser Mock evidence, no native bridge or mutation.
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -11,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { mockPaimonOverview } from "../../src/mockData";
+import { useTheme } from "../../src/theme";
 import type { PaimonTableOverview } from "../../src/types";
 import {
   createWorkbenchLayout,
@@ -27,10 +29,8 @@ import { WorkbenchLayoutControls } from "../../src/components/workbench/Workbenc
 import { AppearanceMenu } from "../../src/components/overlays/AppearanceMenu";
 import { StatusBar } from "../../src/components/workbench/StatusBar";
 import { WorkbenchIcon } from "../../src/components/primitives/WorkbenchIcon";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 
 type VariantKey = "A" | "B" | "C";
 type FileRoute = "current" | "history" | "change" | "layout" | "physical";
@@ -68,6 +68,10 @@ interface FileSpec {
   schemaId: number;
   revision: string;
   purpose: string;
+  /** Unique active Parquet identities admitted by this Session's Manifest ledger. */
+  activeIdentities: string;
+  /** Independent query-readable cross-check outcome for this exact Revision. */
+  providerInventory: "agrees" | "disagrees";
 }
 
 interface PrototypeState {
@@ -97,6 +101,19 @@ const VARIANTS: ReadonlyArray<PrototypeVariant<VariantKey>> = [
   },
 ];
 
+// The walkthrough fixture is deliberately a table worth arguing about: 214
+// committed Snapshots, an Open-retained inventory generation bounded at 200 (so
+// the branch tail is *not* retained), 186 active identities at head, and a
+// historical Session whose provider cross-check disagrees. Nothing here is
+// complete-by-construction; each variant has to say so before drill-in.
+const HEAD_SNAPSHOT = 214;
+const RETAINED_SNAPSHOTS = 200;
+const OLDEST_RETAINED_SNAPSHOT = HEAD_SNAPSHOT - RETAINED_SNAPSHOTS + 1;
+const HEAD_IDENTITIES = "186";
+const HISTORICAL_IDENTITIES = "44 mock";
+const HISTORICAL_PROVIDER_IDENTITIES = "41 mock";
+const HEAD_RECORDS = "4.28 M";
+
 const HEAD_TAB: FileTab = {
   id: "file-head",
   kind: "file",
@@ -107,8 +124,8 @@ const HEAD_TAB: FileTab = {
 const HISTORY_TAB: FileTab = {
   id: "file-history",
   kind: "file",
-  label: "partitioned_buckets · s1",
-  sessionId: "session-partitioned-s1",
+  label: `partitioned_buckets · s${OLDEST_RETAINED_SNAPSHOT}`,
+  sessionId: `session-partitioned-s${OLDEST_RETAINED_SNAPSHOT}`,
 };
 
 const RUN_TAB: RunTab = {
@@ -145,19 +162,23 @@ const FILE_SPECS: Record<FileTabId, FileSpec> = {
     tab: HEAD_TAB,
     sourceName: "partitioned_buckets",
     branch: "main",
-    snapshotId: 3,
+    snapshotId: HEAD_SNAPSHOT,
     schemaId: 0,
-    revision: "main@snapshot-3·schema-0",
+    revision: `main@snapshot-${HEAD_SNAPSHOT}·schema-0`,
     purpose: "Current Revision Account and partition/bucket diagnosis",
+    activeIdentities: HEAD_IDENTITIES,
+    providerInventory: "agrees",
   },
   "file-history": {
     tab: HISTORY_TAB,
     sourceName: "partitioned_buckets",
     branch: "main",
-    snapshotId: 1,
+    snapshotId: OLDEST_RETAINED_SNAPSHOT,
     schemaId: 0,
-    revision: "main@snapshot-1·schema-0",
-    purpose: "Independent historical Session opened from retained inventory",
+    revision: `main@snapshot-${OLDEST_RETAINED_SNAPSHOT}·schema-0`,
+    purpose: "Independent historical Session opened from the retained inventory",
+    activeIdentities: HISTORICAL_IDENTITIES,
+    providerInventory: "disagrees",
   },
   "file-avro": {
     tab: ARTIFACT_TABS.avro,
@@ -167,6 +188,8 @@ const FILE_SPECS: Record<FileTabId, FileSpec> = {
     schemaId: 0,
     revision: "main@snapshot-2·schema-0",
     purpose: "Avro child structure and Physical File Rows",
+    activeIdentities: "4 mock",
+    providerInventory: "agrees",
   },
   "file-dv": {
     tab: ARTIFACT_TABS.dv,
@@ -176,6 +199,8 @@ const FILE_SPECS: Record<FileTabId, FileSpec> = {
     schemaId: 0,
     revision: "main@snapshot-4·schema-0",
     purpose: "Historical non-empty deletion-vector declaration",
+    activeIdentities: "2 mock",
+    providerInventory: "agrees",
   },
   "file-hash": {
     tab: ARTIFACT_TABS.hash,
@@ -185,8 +210,41 @@ const FILE_SPECS: Record<FileTabId, FileSpec> = {
     schemaId: 0,
     revision: "main@snapshot-1·schema-0",
     purpose: "Dynamic buckets and HASH payload shards",
+    activeIdentities: "6 mock",
+    providerInventory: "agrees",
   },
 };
+
+/** Open-retained Snapshot generation, newest first, bounded before the tail. */
+const RETAINED_HISTORY: ReadonlyArray<{ snapshot: number; commitKind: string }> =
+  Array.from({ length: RETAINED_SNAPSHOTS }, (_, index) => {
+    const snapshot = HEAD_SNAPSHOT - index;
+    return { snapshot, commitKind: snapshot % 5 === 0 ? "COMPACT" : "APPEND" };
+  });
+
+const PARTITIONS: ReadonlyArray<{
+  id: "east" | "west";
+  label: string;
+  files: number;
+  records: string;
+  bytes: string;
+}> = [
+  { id: "east", label: "region=east / ingest_date=2026-02-14", files: 104, records: "2.41 M", bytes: "mock 3.9 GiB" },
+  { id: "west", label: "region=west / ingest_date=NULL", files: 82, records: "1.87 M", bytes: "mock 3.1 GiB" },
+];
+
+function partitionSpec(id: "east" | "west") {
+  return PARTITIONS.find((partition) => partition.id === id) ?? PARTITIONS[0];
+}
+
+/** One retained bucket's active Data File Identities — a real ledger length. */
+function fileLedgerFor(partition: "east" | "west", bucket: 0 | 1) {
+  const total = Math.floor(partitionSpec(partition).files / 2);
+  return Array.from({ length: total }, (_, index) => ({
+    name: `data-evidence-${partition}-b${bucket}-${String(index).padStart(4, "0")}-9f3c17d2a4e8.parquet`,
+    level: index < 3 ? "L0" : "L5",
+  }));
+}
 
 const INITIAL_STATE: PrototypeState = {
   tabs: [HEAD_TAB, RUN_TAB],
@@ -197,15 +255,26 @@ const INITIAL_STATE: PrototypeState = {
   selectedBucket: 0,
 };
 
-const isDevelopment = import.meta.env.DEV;
-
 export function PaimonDeepInspectionPrototype() {
-  const [variant, setVariant] = useState<VariantKey>(readVariant);
+  return (
+    <PrototypeHarness variants={VARIANTS} switcherClassName="pdi-switcher">
+      {(variant) => <PrototypeWorkbench variant={variant} />}
+    </PrototypeHarness>
+  );
+}
+
+function PrototypeWorkbench({ variant }: { variant: VariantKey }) {
+  const { resolvedMode } = useTheme();
+  const { setTone } = useSurfaceTone();
   const [workspace, setWorkspace] = useState<PrototypeState>(INITIAL_STATE);
   const [dockState, setDockState] = useState<WorkbenchLayoutState>(
     createWorkbenchLayout,
   );
   const [viewport, setViewport] = useState({ width: 1280, height: 720 });
+  // The cross-Tab fixture jumper is review scaffolding, not one of the three
+  // navigation hypotheses. It stays folded away so each variant has to reach
+  // all six accounts through its own affordances.
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const activeTab = workspace.tabs.find(
@@ -242,44 +311,19 @@ export function PaimonDeepInspectionPrototype() {
     return () => observer.disconnect();
   }, []);
 
+  // The product ThemeProvider owns `data-theme`, and the Appearance menu below
+  // is the only tone control on this page. Mirroring its resolved mode keeps
+  // the harness tone — and so the review chrome — on the same page as the
+  // Workbench instead of following the OS independently.
+  useEffect(() => {
+    setTone(resolvedMode);
+  }, [resolvedMode, setTone]);
+
   const transitionDock = useCallback((transition: WorkbenchLayoutTransition) => {
     setDockState((current) => {
       const outcome = transitionWorkbenchLayout(current, transition);
       return outcome.ok ? outcome.state : current;
     });
-  }, []);
-
-  const selectVariant = useCallback((next: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", next);
-    window.history.replaceState(null, "", url);
-    setVariant(next);
-  }, []);
-
-  const cycleVariant = useCallback((offset: number) => {
-    const index = VARIANTS.findIndex((item) => item.key === variant);
-    const next = VARIANTS[(index + offset + VARIANTS.length) % VARIANTS.length];
-    selectVariant(next.key);
-  }, [selectVariant, variant]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest(
-        "input, textarea, select, button, [contenteditable='true'], [role='tab'], [role='treeitem'], [role='separator']",
-      )) return;
-      event.preventDefault();
-      cycleVariant(event.key === "ArrowRight" ? 1 : -1);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cycleVariant]);
-
-  useEffect(() => {
-    const onPopState = () => setVariant(readVariant());
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   const activateFileRoute = useCallback((tabId: FileTabId, route: FileRoute) => {
@@ -385,7 +429,7 @@ export function PaimonDeepInspectionPrototype() {
     branch: activeSpec.branch,
     snapshotId: activeSpec.snapshotId,
     schemaId: activeSpec.schemaId,
-    partitionKeys: activeSpec.sourceName === "partitioned_buckets" ? ["region"] : [],
+    partitionKeys: activeSpec.sourceName === "partitioned_buckets" ? ["region", "ingest_date"] : [],
     warnings: [
       "PROTOTYPE / Browser Mock only. No native source, decoder, planner, or remote request was used.",
     ],
@@ -404,6 +448,7 @@ export function PaimonDeepInspectionPrototype() {
     onOpenHistorical: openHistoricalSession,
     onOpenChange: () => openHistoricalSession("change"),
     onArtifact: selectArtifact,
+    onRevealPreview: () => transitionDock({ type: "view.reveal", view: "preview" }),
     onPartition(partition) {
       setWorkspace((current) => ({ ...current, selectedPartition: partition }));
     },
@@ -461,13 +506,27 @@ export function PaimonDeepInspectionPrototype() {
               onClose={closeTab}
             >
               <PrototypeBanner />
-              <ScenarioRail
-                active={scenario}
-                activeTab={activeTab}
-                activeSpec={activeSpec}
-                artifact={workspace.artifact}
-                onSelect={selectWalkthroughScenario}
-              />
+              <div className="pdi-walkthrough">
+                <button
+                  type="button"
+                  className="pdi-walkthrough-toggle"
+                  aria-expanded={walkthroughOpen}
+                  onClick={() => setWalkthroughOpen((open) => !open)}
+                >
+                  <WorkbenchIcon name={walkthroughOpen ? "chevronDown" : "chevron"} />
+                  <span>Fixture walkthrough</span>
+                  <small>Review scaffolding · every variant must reach these six accounts on its own</small>
+                </button>
+                {walkthroughOpen && (
+                  <ScenarioRail
+                    active={scenario}
+                    activeTab={activeTab}
+                    activeSpec={activeSpec}
+                    artifact={workspace.artifact}
+                    onSelect={selectWalkthroughScenario}
+                  />
+                )}
+              </div>
               {variant === "A" && <VariantA {...variantProps} />}
               {variant === "B" && <VariantB {...variantProps} />}
               {variant === "C" && <VariantC {...variantProps} />}
@@ -526,15 +585,6 @@ export function PaimonDeepInspectionPrototype() {
 
         <StatusBar overview={overview} queryRunning={false} browserPreview />
       </div>
-
-      {isDevelopment && (
-        <PrototypeSwitcher
-          current={currentVariant}
-          onPrevious={() => cycleVariant(-1)}
-          onNext={() => cycleVariant(1)}
-          className="pdi-switcher"
-        />
-      )}
     </div>
   );
 }
@@ -550,30 +600,55 @@ interface VariantProps {
   onOpenHistorical(route?: FileRoute): void;
   onOpenChange(): void;
   onArtifact(artifact: ArtifactKind): void;
+  onRevealPreview(): void;
   onPartition(partition: "east" | "west"): void;
   onBucket(bucket: 0 | 1): void;
 }
 
 function VariantA(props: VariantProps) {
+  const stageRef = useRef<HTMLElement>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const steps = spineFor(props.scenario);
+  const limitAnchor = limitAnchorFor(props.scenario);
+  // The spine is variant A's whole hypothesis, so each step has to actually
+  // land on the evidence it names instead of describing it from a distance.
+  useEffect(() => setFocused(null), [props.scenario]);
+  useEffect(() => {
+    const target = focused
+      ? stageRef.current?.querySelector<HTMLElement>(`[data-pdi-anchor="${focused}"]`)
+      : null;
+    if (!target) return;
+    target.classList.add("is-spine-focus");
+    target.scrollIntoView({ block: "nearest" });
+    return () => target.classList.remove("is-spine-focus");
+  }, [focused]);
   return (
     <div className="pdi-variant pdi-variant-a">
       <aside className="pdi-explanation-spine" aria-label="Evidence explanation spine">
         <span className="pdi-kicker">WHY THIS CLAIM HOLDS</span>
-        {spineFor(props.scenario).map((step, index) => (
-          <div className="pdi-spine-step" key={step.title}>
+        {steps.map((step, index) => (
+          <button
+            type="button"
+            className={`pdi-spine-step ${focused === step.anchor ? "is-active" : ""}`}
+            key={step.title}
+            aria-label={`Step ${index + 1}: ${step.title} — reveal ${step.target}`}
+            onClick={() => setFocused(step.anchor)}
+          >
             <span>{index + 1}</span>
             <div>
               <strong>{step.title}</strong>
               <small>{step.detail}</small>
+              <i>{step.target} →</i>
             </div>
-          </div>
+          </button>
         ))}
         <div className="pdi-spine-limit">
           <strong>Causal limit</strong>
           <span>{limitFor(props.scenario)}</span>
+          <button type="button" className={focused === limitAnchor ? "is-active" : ""} onClick={() => setFocused(limitAnchor)}>Show the account that excludes it →</button>
         </div>
       </aside>
-      <section className="pdi-route-stage">
+      <section className="pdi-route-stage" ref={stageRef}>
         <RouteHeading {...props} mode="spine" />
         <RouteEvidence {...props} presentation="spine" />
       </section>
@@ -634,20 +709,33 @@ function VariantB(props: VariantProps) {
 
 function VariantC(props: VariantProps) {
   const rows = denseRowsFor(props);
+  const [selectedTerm, setSelectedTerm] = useState<string | null>(null);
+  // Master/detail is the whole claim of this variant, so the ledger row — not
+  // the account chosen elsewhere — is what the right rail inspects.
+  const selected = rows.find((row) => row.term === selectedTerm) ?? rows[0];
   return (
     <div className="pdi-variant pdi-variant-c">
       <nav className="pdi-dense-index" aria-label="Diagnostic ledger index">
-        <span className="pdi-kicker">LEDGER</span>
-        {SCENARIOS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={props.scenario === item.key ? "is-active" : ""}
-            onClick={() => props.onWalkthrough(item.key)}
-          >
-            <WorkbenchIcon name={item.icon} />
-            <span>{item.short}<small>{scenarioTarget(item.key, props.activeTab, props.activeSpec, props.state.artifact)}</small></span>
-          </button>
+        {(["owned", "foreign"] as const).map((group) => (
+          <Fragment key={group}>
+            <span className="pdi-kicker">{group === "owned" ? "THIS SESSION" : "OPENS ANOTHER SESSION"}</span>
+            {SCENARIOS.filter((item) => ownedByActiveTab(item.key, props.activeTab) === (group === "owned")).map((item) => {
+              const target = scenarioTarget(item.key, props.activeTab, props.activeSpec, props.state.artifact);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={props.scenario === item.key ? "is-active" : ""}
+                  aria-current={props.scenario === item.key ? "page" : undefined}
+                  aria-label={`${item.label} · ${target}`}
+                  onClick={() => props.onWalkthrough(item.key)}
+                >
+                  <WorkbenchIcon name={item.icon} />
+                  <span><em>{item.short}</em><small>{target}</small></span>
+                </button>
+              );
+            })}
+          </Fragment>
         ))}
       </nav>
       <section className="pdi-dense-ledger">
@@ -660,7 +748,14 @@ function VariantC(props: VariantProps) {
             <span role="columnheader">Coverage</span>
           </div>
           {rows.map((row) => (
-            <button type="button" role="row" key={row.term}>
+            <button
+              type="button"
+              role="row"
+              key={row.term}
+              aria-selected={row.term === selected.term}
+              className={row.term === selected.term ? "is-selected" : ""}
+              onClick={() => setSelectedTerm(row.term)}
+            >
               <strong role="cell">{row.term}</strong>
               <code role="cell">{row.value}</code>
               <span role="cell">{row.provenance}</span>
@@ -670,13 +765,16 @@ function VariantC(props: VariantProps) {
         </div>
       </section>
       <aside className="pdi-dense-inspector">
-        <span className="pdi-kicker">SELECTED ACCOUNT</span>
-        <strong>{titleFor(props.scenario)}</strong>
+        <span className="pdi-kicker">SELECTED EVIDENCE</span>
+        <strong>{selected.term}</strong>
         <dl>
+          <div><dt>Account</dt><dd>{titleFor(props.scenario)}</dd></div>
+          <div><dt>Value</dt><dd><code>{selected.value}</code></dd></div>
+          <div><dt>Provenance</dt><dd>{selected.provenance}</dd></div>
+          <div><dt>Coverage</dt><dd><span className={`pdi-status is-${selected.tone}`}>{selected.coverage}</span></dd></div>
           <div><dt>Owner</dt><dd>{props.activeTab.kind === "run" ? "Run Tab" : "File Tab / Session"}</dd></div>
           <div><dt>Identity</dt><dd><code>{props.activeTab.kind === "run" ? props.activeTab.runId : props.activeSpec.revision}</code></dd></div>
-          <div><dt>Source reads</dt><dd>0 · retained mock projection</dd></div>
-          <div><dt>Authority</dt><dd>Browser Mock only</dd></div>
+          <div><dt>Authority</dt><dd>Browser Mock only · 0 source reads</dd></div>
         </dl>
         <p>{limitFor(props.scenario)}</p>
         <RouteActions {...props} compact />
@@ -798,11 +896,23 @@ function scenarioTarget(
         ? activeSpec.sourceName
         : "source partitioned_buckets";
     case "history": return "partitioned_buckets";
-    case "change": return "partitioned_buckets · s1 → s3";
+    case "change": return `partitioned_buckets · s${OLDEST_RETAINED_SNAPSHOT} → s${HEAD_SNAPSHOT}`;
     case "layout": return "partitioned_buckets";
     case "scan": return "Run 01 · partitioned_buckets";
     case "physical": return artifactSpec(artifact).sourceName;
   }
+}
+
+/**
+ * Whether the active Tab already owns this account, or reaching it means
+ * opening or focusing a different Session. Variant C's index is scoped by this
+ * rather than being a flat list of the whole fixture.
+ */
+function ownedByActiveTab(scenario: ScenarioKey, activeTab: PrototypeTab): boolean {
+  if (activeTab.kind === "run") return scenario === "scan";
+  if (activeTab.id === HEAD_TAB.id) return scenario === "current" || scenario === "history" || scenario === "layout";
+  if (activeTab.id === HISTORY_TAB.id) return scenario === "current" || scenario === "change";
+  return scenario === "current" || scenario === "physical";
 }
 
 function artifactSpec(artifact: ArtifactKind): FileSpec {
@@ -861,6 +971,7 @@ function ScenarioRail({
 }
 
 function RouteHeading(props: VariantProps & { mode: "spine" | "question" | "dense" }) {
+  const envelope = envelopeFor(props.scenario, props.activeSpec);
   return (
     <header className={`pdi-route-heading is-${props.mode}`}>
       <div>
@@ -870,7 +981,7 @@ function RouteHeading(props: VariantProps & { mode: "spine" | "question" | "dens
       </div>
       <div className="pdi-heading-badges">
         <span className="pdi-status is-mock">MOCK</span>
-        <span className="pdi-status is-complete">complete envelope</span>
+        <span className={`pdi-status is-${envelope.tone}`} title={envelope.detail}>{envelope.label}</span>
         <code>{props.activeTab.kind === "run" ? props.activeTab.runId : props.activeSpec.revision}</code>
       </div>
     </header>
@@ -890,22 +1001,62 @@ function RouteEvidence(props: VariantProps & { presentation: "spine" | "canvas" 
 
 function CurrentRevisionEvidence(props: VariantProps) {
   const historical = props.activeSpec.tab.id === HISTORY_TAB.id;
+  const head = props.activeSpec.tab.id === HEAD_TAB.id;
+  const agrees = props.activeSpec.providerInventory === "agrees";
   return (
     <div className="pdi-evidence-stack">
       <div className="pdi-metric-grid">
         <Metric label="Bound Snapshot" value={`#${props.activeSpec.snapshotId}`} note="selected root" tone="snapshot" />
         <Metric label="Exact Schema" value={`#${props.activeSpec.schemaId}`} note="referenced by Snapshot" tone="schema" />
-        <Metric label="Active identities" value={historical ? "3 mock" : "7"} note="Manifest-derived" tone="data" />
-        <Metric label="Query gate" value="Enabled" note="provider inventory agrees" tone="positive" />
+        <Metric label="Active identities" value={props.activeSpec.activeIdentities} note="Manifest-derived" tone="data" />
+        <Metric label="Query gate" value={agrees ? "Enabled" : "Withheld"} note={`provider inventory ${props.activeSpec.providerInventory}`} tone={agrees ? "positive" : "limit"} />
       </div>
       <section className="pdi-account-panel">
         <PanelTitle icon="evidence" title="Current Revision Account" subtitle="Sections remain distinct even when shown together" />
         <div className="pdi-account-sections">
-          <AccountSection title="Revision roots" status="complete" detail={`${props.activeSpec.revision} · immutable for this Session`} />
-          <AccountSection title="Manifest ledger" status="complete" detail="Occurrence → shared Artifact → Entry occurrence → Data identity" />
-          <AccountSection title="Active-file account" status="complete" detail={historical ? "Snapshot 1 membership, independent from head" : "7 unique active Parquet identities; membership is not drill-in capability"} />
-          <AccountSection title="Layout account" status="complete" detail={historical ? "Historical physical layout retained" : "east/west · buckets 0/1 · 15 physical records"} />
-          <AccountSection title="Provider cross-check" status="agrees" detail="Query-readable inventory is an independent check, not the membership authority" />
+          <AccountSection
+            title="Revision roots"
+            status="complete"
+            anchor="revision-roots"
+            detail={`${props.activeSpec.revision} · immutable for this Session`}
+            openLabel={historical ? "ordered Revision Change" : "History Inventory"}
+            onOpen={historical
+              ? () => props.onFileRoute(HISTORY_TAB.id, "change")
+              : head ? () => props.onFileRoute(HEAD_TAB.id, "history") : undefined}
+          />
+          <AccountSection
+            title="Manifest ledger"
+            status="complete"
+            anchor="manifest-ledger"
+            detail="Occurrence → shared Artifact → Entry occurrence → Data identity"
+            openLabel="Data File Identity ledger"
+            onOpen={head ? () => props.onFileRoute(HEAD_TAB.id, "layout") : undefined}
+          />
+          <AccountSection
+            title="Active-file account"
+            status="complete"
+            anchor="active-files"
+            detail={historical
+              ? `Snapshot ${OLDEST_RETAINED_SNAPSHOT} membership, independent from head`
+              : `${props.activeSpec.activeIdentities} unique active Parquet identities; membership is not drill-in capability`}
+          />
+          <AccountSection
+            title="Layout account"
+            status="complete"
+            anchor="layout-account"
+            detail={historical ? "Historical physical layout retained" : `east/west · buckets 0/1 · ${HEAD_RECORDS} physical records`}
+            openLabel="Partition / bucket + Preview"
+            onOpen={head ? () => { props.onFileRoute(HEAD_TAB.id, "layout"); props.onRevealPreview(); } : undefined}
+          />
+          <AccountSection
+            title="Provider cross-check"
+            status={props.activeSpec.providerInventory}
+            tone={agrees ? "complete" : "limit"}
+            anchor="cross-check"
+            detail={agrees
+              ? "Query-readable inventory is an independent check, not the membership authority"
+              : `Provider lists ${HISTORICAL_PROVIDER_IDENTITIES} identities against ${props.activeSpec.activeIdentities} admitted; the Manifest ledger stays authoritative and the Query gate stays shut`}
+          />
         </div>
       </section>
       <RouteActions {...props} />
@@ -919,37 +1070,47 @@ function HistoryEvidence(props: VariantProps) {
     <div className="pdi-evidence-stack">
       <section className="pdi-account-panel">
         <PanelTitle icon="snapshot" title="Paimon History Inventory" subtitle="Open-retained selection evidence · zero source I/O on this route" />
-        <div className="pdi-history-summary">
-          <div><span>Inventory identity</span><code>history.mock.partitioned.3</code></div>
+        <div className="pdi-history-summary" data-pdi-anchor="inventory">
+          <div><span>Inventory identity</span><code>history.mock.partitioned.{HEAD_SNAPSHOT}</code></div>
           <div><span>Selected branch</span><strong>main</strong></div>
-          <div><span>Observed head</span><strong>Snapshot 3</strong></div>
-          <div><span>Coverage</span><strong className="pdi-positive">complete 1…3</strong></div>
+          <div><span>Observed head</span><strong>Snapshot {HEAD_SNAPSHOT}</strong></div>
+          <div><span>Coverage</span><strong className="pdi-limit">terminal {HEAD_SNAPSHOT}…{OLDEST_RETAINED_SNAPSHOT}</strong></div>
         </div>
-        <div className="pdi-history-table" role="table" aria-label="Mock retained Snapshot history">
+        <div className="pdi-history-table" role="table" aria-label="Mock retained Snapshot history" data-pdi-anchor="selectors">
           <div role="row" className="pdi-history-row is-header">
             <span>Snapshot</span><span>Schema</span><span>Commit kind</span><span>Selection</span>
           </div>
-          {[3, 2, 1].map((snapshot) => (
-            <div role="row" className={snapshot === 3 ? "pdi-history-row is-current" : "pdi-history-row"} key={snapshot}>
-              <strong>#{snapshot}</strong>
+          {RETAINED_HISTORY.map((entry) => (
+            <div role="row" className={entry.snapshot === HEAD_SNAPSHOT ? "pdi-history-row is-current" : "pdi-history-row"} key={entry.snapshot}>
+              <strong>#{entry.snapshot}</strong>
               <code>schema-0</code>
-              <span>APPEND</span>
-              {snapshot === 3 ? (
+              <span>{entry.commitKind}</span>
+              {entry.snapshot === HEAD_SNAPSHOT ? (
                 <span className="pdi-status is-complete">bound Session</span>
-              ) : snapshot === 1 ? (
+              ) : entry.snapshot === OLDEST_RETAINED_SNAPSHOT ? (
                 <button type="button" onClick={() => props.onOpenHistorical("current")}>
                   {opened ? "Focus Session" : "Open as new Session"}
                 </button>
               ) : (
-                <button type="button" disabled title="Only Snapshot 1 is wired in this compact walkthrough">Retained selector</button>
+                <button type="button" disabled title={`Only Snapshot ${OLDEST_RETAINED_SNAPSHOT} is wired in this compact walkthrough`}>Retained selector</button>
               )}
             </div>
           ))}
+          <div role="row" className="pdi-history-row is-terminal">
+            <strong>—</strong>
+            <code>—</code>
+            <span>Snapshots {OLDEST_RETAINED_SNAPSHOT - 1}…1 expired</span>
+            <span className="pdi-status is-limit">terminal</span>
+          </div>
         </div>
       </section>
-      <div className="pdi-callout is-info">
+      <div className="pdi-callout is-warning" data-pdi-anchor="terminal">
+        <WorkbenchIcon name="error" />
+        <div><strong>This generation is terminal, not complete.</strong><span>{RETAINED_SNAPSHOTS} of {HEAD_SNAPSHOT} committed Snapshots are retained. The branch tail is gone, so no Revision Change against Snapshot 1 can be admitted from here.</span></div>
+      </div>
+      <div className="pdi-callout is-info" data-pdi-anchor="new-session">
         <WorkbenchIcon name="duplicate" />
-        <div><strong>Selection never rebinds this File Tab.</strong><span>Snapshot 1 opens a complete, independent Session and mints new opaque references.</span></div>
+        <div><strong>Selection never rebinds this File Tab.</strong><span>Snapshot {OLDEST_RETAINED_SNAPSHOT} opens a complete, independent Session and mints new opaque references.</span></div>
       </div>
       <RouteActions {...props} />
     </div>
@@ -959,18 +1120,18 @@ function HistoryEvidence(props: VariantProps) {
 function RevisionChangeEvidence(props: VariantProps) {
   return (
     <div className="pdi-evidence-stack">
-      <div className="pdi-revision-pair">
-        <RevisionCard role="BASELINE" snapshot={1} files="3 mock" rows="physical mock" />
-        <div className="pdi-revision-link"><WorkbenchIcon name="arrow" /><span>ordered on main</span></div>
-        <RevisionCard role="SUBJECT" snapshot={3} files="7" rows="15 physical" />
+      <div className="pdi-revision-pair" data-pdi-anchor="endpoints">
+        <RevisionCard role="BASELINE" snapshot={OLDEST_RETAINED_SNAPSHOT} files={HISTORICAL_IDENTITIES} rows="physical mock" />
+        <div className="pdi-revision-link" data-pdi-anchor="ordering"><WorkbenchIcon name="arrow" /><span>ordered on main · {RETAINED_SNAPSHOTS - 1} commits apart</span></div>
+        <RevisionCard role="SUBJECT" snapshot={HEAD_SNAPSHOT} files={HEAD_IDENTITIES} rows={`${HEAD_RECORDS} physical`} />
       </div>
       <section className="pdi-account-panel">
         <PanelTitle icon="duplicate" title="Revision Change Account" subtitle="Pure derivation over two independently admitted Current Revision Accounts" />
-        <div className="pdi-change-grid">
+        <div className="pdi-change-grid" data-pdi-anchor="derived">
           <ChangeRow area="Schema" claim="Unchanged · Schema 0" basis="stable field IDs" />
           <ChangeRow area="Membership" claim="Added and removed identity sets" basis="full Paimon Data File Identity" />
           <ChangeRow area="Layout" claim="east/west and buckets 0/1 at subject" basis="compatible Partition Identity + Bucket Coordinate" />
-          <ChangeRow area="Compaction" claim="No input/output lineage claimed" basis="commit kind + membership changes only" tone="limit" />
+          <ChangeRow area="Compaction" claim="No input/output lineage claimed" basis="commit kind + membership changes only" tone="limit" anchor="compaction" />
         </div>
       </section>
       <div className="pdi-callout is-warning"><WorkbenchIcon name="error" /><div><strong>Not general Comparison</strong><span>Closing either Session removes this derived relationship; side-by-side Tabs alone prove nothing.</span></div></div>
@@ -980,15 +1141,13 @@ function RevisionChangeEvidence(props: VariantProps) {
 }
 
 function LayoutEvidence(props: VariantProps) {
-  const partitions = [
-    { id: "east" as const, files: 4, rows: 8, bytes: "mock 14.2 KiB" },
-    { id: "west" as const, files: 3, rows: 7, bytes: "mock 10.3 KiB" },
-  ];
+  const selected = partitionSpec(props.state.selectedPartition);
+  const ledger = fileLedgerFor(props.state.selectedPartition, props.state.selectedBucket);
   return (
     <div className="pdi-layout-account">
-      <div className="pdi-partition-list" role="listbox" aria-label="Partition identities">
+      <div className="pdi-partition-list" role="listbox" aria-label="Partition identities" data-pdi-anchor="partition">
         <span className="pdi-kicker">PARTITION IDENTITIES</span>
-        {partitions.map((partition) => (
+        {PARTITIONS.map((partition) => (
           <button
             key={partition.id}
             type="button"
@@ -997,14 +1156,14 @@ function LayoutEvidence(props: VariantProps) {
             className={props.state.selectedPartition === partition.id ? "is-active" : ""}
             onClick={() => props.onPartition(partition.id)}
           >
-            <span><WorkbenchIcon name="folderOpen" /><strong>region = {partition.id}</strong></span>
-            <small>{partition.files} files · {partition.rows} physical records</small>
+            <span><WorkbenchIcon name="folderOpen" /><strong>{partition.label}</strong></span>
+            <small>{partition.files} files · {partition.records} physical records · {partition.bytes}</small>
           </button>
         ))}
       </div>
       <section className="pdi-account-panel">
-        <PanelTitle icon="dataFile" title={`region = ${props.state.selectedPartition}`} subtitle="Typed value derived from raw BinaryRow + Schema 0" />
-        <div className="pdi-bucket-grid">
+        <PanelTitle icon="dataFile" title={selected.label} subtitle="Typed values derived from raw BinaryRow + Schema 0 · NULL is a partition value, not a missing one" />
+        <div className="pdi-bucket-grid" data-pdi-anchor="bucket">
           {[0, 1].map((bucket) => (
             <button
               key={bucket}
@@ -1013,16 +1172,17 @@ function LayoutEvidence(props: VariantProps) {
               onClick={() => props.onBucket(bucket as 0 | 1)}
             >
               <span>Bucket {bucket}</span>
-              <strong>{bucket === 0 ? "2 active files" : "2 active files"}</strong>
+              <strong>{fileLedgerFor(props.state.selectedPartition, bucket as 0 | 1).length} active files</strong>
               <small>fixed mode · file totalBuckets 2</small>
             </button>
           ))}
         </div>
-        <div className="pdi-file-ledger">
-          <div><code>data-evidence-{props.state.selectedPartition}-{props.state.selectedBucket}-a.parquet</code><span>L0</span><span>active</span></div>
-          <div><code>data-evidence-{props.state.selectedPartition}-{props.state.selectedBucket}-b.parquet</code><span>L0</span><span>active</span></div>
+        <div className="pdi-file-ledger" data-pdi-anchor="physical">
+          {ledger.map((file) => (
+            <div key={file.name}><code>{file.name}</code><span>{file.level}</span><span>active</span></div>
+          ))}
         </div>
-        <p className="pdi-panel-note">Preview owns the bounded <strong>Physical File Rows</strong>. This Editor account owns identity and layout evidence, not logical table rows.</p>
+        <p className="pdi-panel-note">{ledger.length} retained Data File Identities in this bucket. Preview owns the bounded <strong>Physical File Rows</strong>. This Editor account owns identity and layout evidence, not logical table rows.</p>
       </section>
     </div>
   );
@@ -1037,7 +1197,7 @@ function ScanEvidence(props: VariantProps) {
       </div>
       <section className="pdi-account-panel">
         <PanelTitle icon="query" title="Pushed Scan Input" subtitle="Captured from this provider invocation, not reconstructed from SQL" />
-        <div className="pdi-scan-input">
+        <div className="pdi-scan-input" data-pdi-anchor="run-input">
           <code>SELECT region, id, payload FROM data WHERE region = 'east' AND id = 2</code>
           <div><span>Projection</span><strong>field IDs 0, 1, 2</strong></div>
           <div><span>Translated predicate</span><strong>AND(eq(field#0,"east"), eq(field#1,2))</strong></div>
@@ -1046,14 +1206,14 @@ function ScanEvidence(props: VariantProps) {
       </section>
       <section className="pdi-account-panel">
         <PanelTitle icon="plan" title="Metadata Planning Funnel" subtitle="Applicability, producer reporting, and collection coverage stay orthogonal" />
-        <div className="pdi-funnel">
-          <FunnelStage label="Manifest candidates" before="3 mock" after="2 mock" state="applied · reported" />
+        <div className="pdi-funnel" data-pdi-anchor="planning">
+          <FunnelStage label="Manifest candidates" before="38 mock" after="2 mock" state="applied · reported" />
           <FunnelStage label="Partition identities" before="2" after="1 mock" state="applied · reported" />
           <FunnelStage label="Bucket coordinates" before="2" after="1 mock" state="applied · reported" />
           <FunnelStage label="Planned splits" before="—" after="1 mock" state="complete · illustrative" />
         </div>
       </section>
-      <div className="pdi-plane-strip">
+      <div className="pdi-plane-strip" data-pdi-anchor="observations">
         <Plane label="Planned file" value="identity-ref.mock.east.b0" status="reported" />
         <Plane label="Observed read" value="no value" status="notReported" />
         <Plane label="Runtime index use" value="no value" status="notReported" />
@@ -1066,7 +1226,7 @@ function ScanEvidence(props: VariantProps) {
 function PhysicalEvidence(props: VariantProps) {
   return (
     <div className="pdi-evidence-stack">
-      <div className="pdi-artifact-tabs" role="tablist" aria-label="Physical artifact families">
+      <div className="pdi-artifact-tabs" role="tablist" aria-label="Physical artifact families" data-pdi-anchor="artifact">
         {(["avro", "dv", "hash"] as const).map((artifact) => (
           <button
             key={artifact}
@@ -1093,7 +1253,7 @@ function AvroDetail() {
     <div className="pdi-physical-grid">
       <section className="pdi-account-panel">
         <PanelTitle icon="dataFile" title="Avro container structure" subtitle="File Tab: avro_append · retained structure mock" />
-        <div className="pdi-definition-grid">
+        <div className="pdi-definition-grid" data-pdi-anchor="capability">
           <Definition term="Capability basis" value="prisenaOwnedPinnedFormat · proposed" />
           <Definition term="Magic / codec" value="Obj\u0001 / snappy · illustrative" />
           <Definition term="Writer Schema" value="record{id:int,payload:string}" />
@@ -1104,7 +1264,7 @@ function AvroDetail() {
           <div><b>Block 1</b><span>2 declared records</span><code>stored 51 B · MOCK</code></div>
         </div>
       </section>
-      <section className="pdi-account-panel pdi-live-detail">
+      <section className="pdi-account-panel pdi-live-detail" data-pdi-anchor="live">
         <PanelTitle icon="introspect" title="Block 0 · Live Detail" subtitle="Explicit, replaceable, bounded source-read shape" />
         <span className="pdi-status is-mock">MOCK RESULT</span>
         <pre>4f 62 6a 01 04 14 61 76 72 6f 2e 63 6f 64 65 63</pre>
@@ -1120,14 +1280,14 @@ function DeletionVectorDetail() {
     <div className="pdi-physical-grid">
       <section className="pdi-account-panel">
         <PanelTitle icon="introspect" title="Deletion Vector Declaration" subtitle="pk_dv · Snapshot 4 · Index Manifest evidence" />
-        <div className="pdi-definition-grid">
+        <div className="pdi-definition-grid" data-pdi-anchor="capability">
           <Definition term="Associated identity" value="data-b628…parquet · exact reference" />
           <Definition term="Declared range" value="offset 1 · length 22" />
           <Definition term="Declared cardinality" value="1 physical position" />
           <Definition term="Index file" value="31 bytes · retained witness" />
         </div>
       </section>
-      <section className="pdi-account-panel pdi-live-detail">
+      <section className="pdi-account-panel pdi-live-detail" data-pdi-anchor="live">
         <PanelTitle icon="range" title="DV payload detail" subtitle="Proposed typed Live Source Read · no row Preview" />
         <span className="pdi-status is-mock">ILLUSTRATIVE DECODE</span>
         <div className="pdi-position-list"><span>#0</span><strong>physical row position 2</strong><small>MOCK · not a primary key or logical deleted row</small></div>
@@ -1143,14 +1303,14 @@ function HashDetail() {
     <div className="pdi-physical-grid">
       <section className="pdi-account-panel">
         <PanelTitle icon="range" title="Dynamic HASH shard" subtitle="dynamic_pk · bucket 3 · Index Manifest evidence" />
-        <div className="pdi-definition-grid">
+        <div className="pdi-definition-grid" data-pdi-anchor="capability">
           <Definition term="Bucket mode" value="dynamic primary-key · bucket=-1" />
           <Definition term="Actual buckets" value="0, 1, 2, 3" />
           <Definition term="Shard coverage" value="bucket 3 · 2 declared rows" />
           <Definition term="Capability basis" value="prisenaOwnedPinnedFormat · proposed" />
         </div>
       </section>
-      <section className="pdi-account-panel pdi-live-detail">
+      <section className="pdi-account-panel pdi-live-detail" data-pdi-anchor="live">
         <PanelTitle icon="introspect" title="HASH payload values" subtitle="Signed big-endian i32 · bounded ordered page" />
         <span className="pdi-status is-mock">MOCK RESULT</span>
         <div className="pdi-hash-values"><code>-183742914</code><code>614903275</code></div>
@@ -1163,7 +1323,7 @@ function HashDetail() {
 function RouteActions(props: VariantProps & { compact?: boolean }) {
   const fileTabId = props.activeTab.kind === "file" ? props.activeTab.id : null;
   if (props.scenario === "history") {
-    return <button className="pdi-primary-action" type="button" onClick={() => props.onOpenHistorical("current")}><WorkbenchIcon name="duplicate" />Open Snapshot 1 as a new Session</button>;
+    return <button className="pdi-primary-action" type="button" onClick={() => props.onOpenHistorical("current")}><WorkbenchIcon name="duplicate" />Open Snapshot {OLDEST_RETAINED_SNAPSHOT} as a new Session</button>;
   }
   if (props.scenario === "current") {
     if (fileTabId === HISTORY_TAB.id) {
@@ -1175,7 +1335,7 @@ function RouteActions(props: VariantProps & { compact?: boolean }) {
     return <div className="pdi-action-row"><button type="button" onClick={() => props.onWalkthrough("history")}>Browse partitioned_buckets History</button><button type="button" onClick={() => props.onWalkthrough("layout")}>Explore partitioned_buckets layout</button></div>;
   }
   if (props.scenario === "change") {
-    return <div className="pdi-action-row"><button type="button" onClick={() => props.onFileRoute(HISTORY_TAB.id, "current")}>Focus Snapshot 1 Current Account</button><button type="button" onClick={() => props.onWalkthrough("history")}>Open partitioned_buckets History Inventory</button></div>;
+    return <div className="pdi-action-row"><button type="button" onClick={() => props.onFileRoute(HISTORY_TAB.id, "current")}>Focus Snapshot {OLDEST_RETAINED_SNAPSHOT} Current Account</button><button type="button" onClick={() => props.onWalkthrough("history")}>Open partitioned_buckets History Inventory</button></div>;
   }
   if (props.scenario === "layout") {
     return <button className="pdi-primary-action" type="button" onClick={() => props.onWalkthrough("scan")}><WorkbenchIcon name="run" />Open immutable pruned Run</button>;
@@ -1200,7 +1360,7 @@ function PrototypeExplorer({
     <div className="pdi-tool pdi-explorer">
       <div className="pdi-tool-banner">PROTOTYPE FIXTURES · MOCK</div>
       <div className="pdi-tree-row is-folder"><WorkbenchIcon name="folderOpen" /><strong>paimon</strong></div>
-      <button type="button" className={activeSpec.sourceName === "partitioned_buckets" ? "is-active" : ""} onClick={onOpenCurrent}><WorkbenchIcon name="paimon" /><span>partitioned_buckets</span><small>s3</small></button>
+      <button type="button" className={activeSpec.sourceName === "partitioned_buckets" ? "is-active" : ""} onClick={onOpenCurrent}><WorkbenchIcon name="paimon" /><span>partitioned_buckets</span><small>s{HEAD_SNAPSHOT}</small></button>
       <button type="button" className={activeSpec.sourceName === "avro_append" ? "is-active" : ""} onClick={() => onArtifact("avro")}><WorkbenchIcon name="paimon" /><span>avro_append</span><small>s2</small></button>
       <button type="button" className={activeSpec.sourceName === "pk_dv" ? "is-active" : ""} onClick={() => onArtifact("dv")}><WorkbenchIcon name="paimon" /><span>pk_dv · history</span><small>s4</small></button>
       <button type="button" className={activeSpec.sourceName === "dynamic_pk" ? "is-active" : ""} onClick={() => onArtifact("hash")}><WorkbenchIcon name="paimon" /><span>dynamic_pk</span><small>s1</small></button>
@@ -1344,16 +1504,16 @@ function PanelTitle({ icon, title, subtitle }: { icon: Parameters<typeof Workben
   return <header className="pdi-panel-title"><WorkbenchIcon name={icon} /><div><strong>{title}</strong><span>{subtitle}</span></div><span className="pdi-status is-mock">MOCK</span></header>;
 }
 
-function AccountSection({ title, status, detail }: { title: string; status: string; detail: string }) {
-  return <div className="pdi-account-section"><span className="pdi-status is-complete">{status}</span><strong>{title}</strong><p>{detail}</p><button type="button" aria-label={`Open ${title}`}>→</button></div>;
+function AccountSection({ title, status, tone = "complete", anchor, detail, openLabel, onOpen }: { title: string; status: string; tone?: "complete" | "mock" | "limit"; anchor?: string; detail: string; openLabel?: string; onOpen?(): void }) {
+  return <div className="pdi-account-section" data-pdi-anchor={anchor}><span className={`pdi-status is-${tone}`}>{status}</span><strong>{title}</strong><p>{detail}</p>{onOpen ? <button type="button" aria-label={`Open ${openLabel ?? title}`} onClick={onOpen}>→</button> : <span aria-hidden="true" />}</div>;
 }
 
 function RevisionCard({ role, snapshot, files, rows }: { role: string; snapshot: number; files: string; rows: string }) {
   return <article className="pdi-revision-card"><span>{role}</span><strong>Snapshot {snapshot}</strong><code>main@snapshot-{snapshot}·schema-0</code><small>{files} identities · {rows}</small></article>;
 }
 
-function ChangeRow({ area, claim, basis, tone = "normal" }: { area: string; claim: string; basis: string; tone?: "normal" | "limit" }) {
-  return <div className={tone === "limit" ? "is-limit" : ""}><strong>{area}</strong><span>{claim}</span><small>{basis}</small></div>;
+function ChangeRow({ area, claim, basis, tone = "normal", anchor }: { area: string; claim: string; basis: string; tone?: "normal" | "limit"; anchor?: string }) {
+  return <div className={tone === "limit" ? "is-limit" : ""} data-pdi-anchor={anchor}><strong>{area}</strong><span>{claim}</span><small>{basis}</small></div>;
 }
 
 function FunnelStage({ label, before, after, state }: { label: string; before: string; after: string; state: string }) {
@@ -1388,27 +1548,27 @@ function denseRowsFor(props: VariantProps): Array<{ term: string; value: string;
   switch (props.scenario) {
     case "current": return [
       { term: "Target Revision", value: props.activeSpec.revision, provenance: "Snapshot + Schema roots", coverage: "complete", tone: "complete" },
-      { term: "Active identities", value: props.activeSpec.tab.id === HISTORY_TAB.id ? "3 mock" : "7", provenance: "Manifest-derived", coverage: "complete", tone: "complete" },
-      { term: "Provider inventory", value: "agrees", provenance: "pinned provider", coverage: "complete", tone: "complete" },
+      { term: "Active identities", value: props.activeSpec.activeIdentities, provenance: "Manifest-derived", coverage: "complete", tone: "complete" },
+      { term: "Provider inventory", value: props.activeSpec.providerInventory, provenance: "pinned provider", coverage: props.activeSpec.providerInventory === "agrees" ? "complete" : "disagrees", tone: props.activeSpec.providerInventory === "agrees" ? "complete" : "limit" },
       { term: "Logical row count", value: "not in this account", provenance: "causal limit", coverage: "n/a", tone: "limit" },
     ];
     case "history": return [
-      { term: "Inventory identity", value: "history.mock.partitioned.3", provenance: "Open retained", coverage: "complete", tone: "complete" },
-      { term: "Snapshot roots", value: "1, 2, 3", provenance: "selected main branch", coverage: "complete", tone: "complete" },
+      { term: "Inventory identity", value: `history.mock.partitioned.${HEAD_SNAPSHOT}`, provenance: "Open retained", coverage: "terminal", tone: "limit" },
+      { term: "Snapshot roots", value: `${OLDEST_RETAINED_SNAPSHOT}…${HEAD_SNAPSHOT} of ${HEAD_SNAPSHOT}`, provenance: "selected main branch", coverage: `${RETAINED_SNAPSHOTS} retained`, tone: "limit" },
       { term: "Schema roots", value: "0", provenance: "fixed upper bound", coverage: "complete", tone: "complete" },
       { term: "Historical graphs", value: "not retained here", provenance: "new Session on selection", coverage: "n/a", tone: "limit" },
     ];
     case "change": return [
-      { term: "Relationship", value: "Snapshot 1 → 3", provenance: "ordered same branch", coverage: "complete", tone: "complete" },
+      { term: "Relationship", value: `Snapshot ${OLDEST_RETAINED_SNAPSHOT} → ${HEAD_SNAPSHOT}`, provenance: "ordered same branch", coverage: "complete", tone: "complete" },
       { term: "Schema", value: "unchanged Schema 0", provenance: "stable field IDs", coverage: "complete", tone: "complete" },
       { term: "Membership", value: "identity set difference", provenance: "full native keys", coverage: "complete mock", tone: "mock" },
       { term: "Compaction lineage", value: "not claimed", provenance: "causal limit", coverage: "n/a", tone: "limit" },
     ];
     case "layout": return [
-      { term: "Partition", value: `region=${props.state.selectedPartition}`, provenance: "BinaryRow + Schema 0", coverage: "complete", tone: "complete" },
+      { term: "Partition", value: partitionSpec(props.state.selectedPartition).label, provenance: "BinaryRow + Schema 0", coverage: "complete", tone: "complete" },
       { term: "Bucket", value: `${props.state.selectedBucket} / total 2`, provenance: "file-written coordinate", coverage: "complete", tone: "complete" },
-      { term: "Physical records", value: "15 at head", provenance: "unique active identities", coverage: "complete", tone: "complete" },
-      { term: "Logical rows", value: "12 via Query", provenance: "separate provider oracle", coverage: "separate", tone: "limit" },
+      { term: "Physical records", value: `${HEAD_RECORDS} at head`, provenance: "unique active identities", coverage: "complete", tone: "complete" },
+      { term: "Logical rows", value: "separate Query oracle", provenance: "provider read after merge and DV masking", coverage: "separate", tone: "limit" },
     ];
     case "scan": return [
       { term: "Pushed predicate", value: "region=east AND id=2", provenance: "same-pass provider", coverage: "illustrative", tone: "mock" },
@@ -1425,38 +1585,91 @@ function denseRowsFor(props: VariantProps): Array<{ term: string; value: string;
   }
 }
 
-function spineFor(scenario: ScenarioKey): Array<{ title: string; detail: string }> {
+/**
+ * Each step names the evidence it rests on, so variant A's spine can put that
+ * evidence on screen rather than describing it from a distance.
+ */
+function spineFor(scenario: ScenarioKey): Array<{ title: string; detail: string; target: string; anchor: string }> {
   switch (scenario) {
     case "current": return [
-      { title: "Bind one Revision", detail: "Snapshot + exact Schema inside one Session" },
-      { title: "Replay retained ledgers", detail: "Occurrence, Artifact, Entry, and identity stay distinct" },
-      { title: "Explain admitted state", detail: "Membership and provider readability are separate" },
+      { title: "Bind one Revision", detail: "Snapshot + exact Schema inside one Session", target: "Revision roots", anchor: "revision-roots" },
+      { title: "Replay retained ledgers", detail: "Occurrence, Artifact, Entry, and identity stay distinct", target: "Manifest ledger", anchor: "manifest-ledger" },
+      { title: "Explain admitted state", detail: "Membership and provider readability are separate", target: "Provider cross-check", anchor: "cross-check" },
     ];
     case "history": return [
-      { title: "Freeze the inventory", detail: "One Open-retained complete-or-terminal generation" },
-      { title: "Choose an opaque selector", detail: "No path, tag text, or lazy source read crosses UI" },
-      { title: "Open a new Session", detail: "Historical Revision gets a complete independent account" },
+      { title: "Freeze the inventory", detail: "One Open-retained complete-or-terminal generation", target: "Inventory identity", anchor: "inventory" },
+      { title: "Choose an opaque selector", detail: "No path, tag text, or lazy source read crosses UI", target: "Retained selectors", anchor: "selectors" },
+      { title: "Open a new Session", detail: "Historical Revision gets a complete independent account", target: "Independent Session", anchor: "new-session" },
     ];
     case "change": return [
-      { title: "Admit both endpoints", detail: "Each has its own Current Revision Account" },
-      { title: "Prove branch order", detail: "One retained Inventory relates Snapshot 1 and 3" },
-      { title: "Derive differences", detail: "Stable field IDs and exact native comparison keys only" },
+      { title: "Admit both endpoints", detail: "Each has its own Current Revision Account", target: "Baseline / subject", anchor: "endpoints" },
+      { title: "Prove branch order", detail: `One retained Inventory relates Snapshot ${OLDEST_RETAINED_SNAPSHOT} and ${HEAD_SNAPSHOT}`, target: "Ordering", anchor: "ordering" },
+      { title: "Derive differences", detail: "Stable field IDs and exact native comparison keys only", target: "Derived claims", anchor: "derived" },
     ];
     case "layout": return [
-      { title: "Decode partition identity", detail: "Raw BinaryRow remains authority" },
-      { title: "Bind bucket coordinate", detail: "Mode + partition + ID + file-written total" },
-      { title: "Project physical account", detail: "File/record aggregates count unique active identities" },
+      { title: "Decode partition identity", detail: "Raw BinaryRow remains authority", target: "Partition identities", anchor: "partition" },
+      { title: "Bind bucket coordinate", detail: "Mode + partition + ID + file-written total", target: "Bucket coordinates", anchor: "bucket" },
+      { title: "Project physical account", detail: "File/record aggregates count unique active identities", target: "Identity ledger", anchor: "physical" },
     ];
     case "scan": return [
-      { title: "Freeze Run input", detail: "One immutable Run and exact Target Binding" },
-      { title: "Capture same-pass planning", detail: "Pushed inputs, trace, splits, and identity links" },
-      { title: "Separate observations", detail: "Planned, opened, and runtime-pruned never collapse" },
+      { title: "Freeze Run input", detail: "One immutable Run and exact Target Binding", target: "Pushed Scan Input", anchor: "run-input" },
+      { title: "Capture same-pass planning", detail: "Pushed inputs, trace, splits, and identity links", target: "Planning funnel", anchor: "planning" },
+      { title: "Separate observations", detail: "Planned, opened, and runtime-pruned never collapse", target: "Observation planes", anchor: "observations" },
     ];
     case "physical": return [
-      { title: "Identify artifact role", detail: "Paimon owns semantic ancestry" },
-      { title: "Resolve family capability", detail: "Avro, DV, and HASH keep distinct contracts" },
-      { title: "Admit explicit Live detail", detail: "Typed reference + fixed bounds + post-validation" },
+      { title: "Identify artifact role", detail: "Paimon owns semantic ancestry", target: "Artifact family", anchor: "artifact" },
+      { title: "Resolve family capability", detail: "Avro, DV, and HASH keep distinct contracts", target: "Capability basis", anchor: "capability" },
+      { title: "Admit explicit Live detail", detail: "Typed reference + fixed bounds + post-validation", target: "Live Detail", anchor: "live" },
     ];
+  }
+}
+
+/**
+ * How complete the retained evidence behind this route actually is.
+ *
+ * The fixture is deliberately not complete-by-construction: the retained
+ * Snapshot generation is terminal, and the historical Session's provider
+ * cross-check disagrees. A variant earns its recommendation by saying so in
+ * the heading, before a reviewer follows a deeper link.
+ */
+function envelopeFor(scenario: ScenarioKey, spec: FileSpec): { label: string; tone: "complete" | "mock" | "limit"; detail: string } {
+  if (scenario === "history") {
+    return {
+      label: `terminal ${HEAD_SNAPSHOT}…${OLDEST_RETAINED_SNAPSHOT}`,
+      tone: "limit",
+      detail: `${RETAINED_SNAPSHOTS} of ${HEAD_SNAPSHOT} committed Snapshots are retained; the branch tail expired.`,
+    };
+  }
+  if (scenario === "scan" || scenario === "physical") {
+    return {
+      label: "illustrative envelope",
+      tone: "mock",
+      detail: "Deliberate mock counts and decodes; never current product evidence.",
+    };
+  }
+  if (spec.providerInventory === "disagrees") {
+    return {
+      label: "provider disagrees",
+      tone: "limit",
+      detail: `The query-readable inventory lists ${HISTORICAL_PROVIDER_IDENTITIES} identities against ${spec.activeIdentities} admitted by the Manifest ledger.`,
+    };
+  }
+  return {
+    label: "complete envelope",
+    tone: "complete",
+    detail: "Every retained ledger this account replays is bounded and fully enumerated.",
+  };
+}
+
+/** The evidence element that owns the excluded claim named by `limitFor`. */
+function limitAnchorFor(scenario: ScenarioKey): string {
+  switch (scenario) {
+    case "current": return "layout-account";
+    case "history": return "selectors";
+    case "change": return "compaction";
+    case "layout": return "bucket";
+    case "scan": return "observations";
+    case "physical": return "live";
   }
 }
 
@@ -1504,11 +1717,6 @@ function projectLayoutOrMinimum(
   const fallback = projectWorkbenchLayout(state, { width: 576, height: 422 }, available);
   if (fallback.ok) return fallback.projection;
   throw new Error(fallback.error.message);
-}
-
-function readVariant(): VariantKey {
-  const value = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
-  return value === "B" || value === "C" ? value : "A";
 }
 
 function assertNever(value: never): never {

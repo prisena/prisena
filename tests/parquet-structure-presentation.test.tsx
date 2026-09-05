@@ -224,19 +224,25 @@ describe("Parquet structure presentation", () => {
       id: "payment",
       name: "payment",
       logicalType: "Struct",
+      logicalTypeFamily: "nested",
       physicalType: "GROUP",
+      physicalTypeFamily: "nested",
       repetition: "OPTIONAL",
       children: [{
         id: "payment.card",
         name: "card",
         logicalType: "Struct",
+        logicalTypeFamily: "nested",
         physicalType: "GROUP",
+        physicalTypeFamily: "nested",
         repetition: "OPTIONAL",
         children: [{
           id: "payment.card.brand",
           name: "brand",
           logicalType: "Utf8",
+          logicalTypeFamily: "text",
           physicalType: "BYTE_ARRAY",
+          physicalTypeFamily: "binary",
           repetition: "OPTIONAL",
         }],
       }],
@@ -421,7 +427,7 @@ describe("Parquet structure presentation", () => {
     expect(pairs.length).toBeGreaterThan(0);
     for (const pair of pairs) expect(pair).not.toContain("tabindex");
     expect(markup).toContain('aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"');
-    expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
+    expect(markup).toContain(">Dictionary(Int8, Utf8)</span>");
   });
 
   // Moved off `ColumnChunkTable` and `ParquetPageTable`, whose in-place spinner

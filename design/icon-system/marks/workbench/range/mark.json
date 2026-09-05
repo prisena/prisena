@@ -1,0 +1,13 @@
+{
+  "id": "workbench.range",
+  "namespace": "workbench",
+  "meaning": "A folded range of members.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "list-ordered"
+    }
+  }
+}

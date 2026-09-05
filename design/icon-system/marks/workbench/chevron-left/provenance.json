@@ -1,0 +1,7 @@
+{
+  "seedNote": "Codicon \"chevron-left\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), the drawing WorkbenchIcon has named \"chevronLeft\" since ADR-0032.",
+  "decisions": [
+    "ADR-0032",
+    "ADR-0105"
+  ]
+}

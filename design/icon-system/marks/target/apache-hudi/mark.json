@@ -1,0 +1,17 @@
+{
+  "id": "target.apache-hudi",
+  "namespace": "target",
+  "meaning": "Apache Hudi as an inspection target.",
+  "mnemonic": "HU",
+  "colorOwner": "target.apache-hudi",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

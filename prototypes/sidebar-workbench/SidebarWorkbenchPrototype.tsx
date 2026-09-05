@@ -4,7 +4,6 @@
 // Run, and Scan Binding below is an in-memory fixture.
 
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -12,6 +11,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { PrototypeHarness } from "../harness/PrototypeHarness";
 
 type VariantKey = "A" | "B" | "C";
 type PaneId = "left" | "right";
@@ -316,12 +316,15 @@ const queryRoutes: QueryRoute[] = [
   "batch-17",
 ];
 
-const isDevelopment = Boolean(
-  (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV,
-);
-
 export function SidebarWorkbenchPrototype({ app }: { app: ReactNode }) {
-  const [variant, setVariant] = useState<VariantKey>(readVariant);
+  return (
+    <PrototypeHarness variants={variants} switcherClassName="sbp-prototype-switcher">
+      {(variant) => <SidebarWorkbench app={app} variant={variant} />}
+    </PrototypeHarness>
+  );
+}
+
+function SidebarWorkbench({ app, variant }: { app: ReactNode; variant: VariantKey }) {
   const [tabs, setTabs] = useState<Record<string, WorkTab>>(initialTabs);
   const [paneTabs, setPaneTabs] = useState<PaneState>({
     left: ["query-revenue", "inspect-zones"],
@@ -354,39 +357,12 @@ export function SidebarWorkbenchPrototype({ app }: { app: ReactNode }) {
   const focusedTabId = active[focusedPane] ?? active[otherPane(focusedPane)];
   const focusedTab = focusedTabId ? tabs[focusedTabId] : undefined;
 
-  const selectVariant = useCallback((next: VariantKey) => {
-    setVariant(next);
+  // Selecting a variant used to close both Tab Outlines as part of the same
+  // handler. The route now belongs to the harness, so the reset follows the
+  // variant it is a reaction to.
+  useEffect(() => {
     setOutlineOpen({ left: false, right: false });
-    writeVariant(next);
-  }, []);
-
-  const moveVariant = useCallback((offset: number) => {
-    const current = variants.findIndex((item) => item.key === variant);
-    const next = (current + offset + variants.length) % variants.length;
-    selectVariant(variants[next].key);
-  }, [selectVariant, variant]);
-
-  useEffect(() => {
-    const onPopState = () => setVariant(readVariant());
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (isEditableTarget(event.target)) return;
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        moveVariant(-1);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        moveVariant(1);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [moveVariant]);
+  }, [variant]);
 
   const selectTab = (paneId: PaneId, tabId: string) => {
     setActive((current) => ({ ...current, [paneId]: tabId }));
@@ -698,7 +674,6 @@ export function SidebarWorkbenchPrototype({ app }: { app: ReactNode }) {
         {variant === "B" ? <VariantB model={model} /> : null}
         {variant === "C" ? <VariantC model={model} /> : null}
       </section>
-      {isDevelopment ? <PrototypeSwitcher variant={variant} onMove={moveVariant} /> : null}
     </div>
   );
 }
@@ -1653,11 +1628,6 @@ function EmptyNavigator() {
   return <div className="sbp-nav-empty">Focus a Pane and select a Tab to project its hierarchy here.</div>;
 }
 
-function PrototypeSwitcher({ variant, onMove }: { variant: VariantKey; onMove: (offset: number) => void }) {
-  const metadata = variants.find((item) => item.key === variant) ?? variants[0];
-  return <div className="sbp-switcher" role="toolbar" aria-label="Prototype variants"><button type="button" onClick={() => onMove(-1)} aria-label="Previous variant">←</button><div><strong>{metadata.key} — {metadata.name}</strong><span>{metadata.stance} · use ← →</span></div><button type="button" onClick={() => onMove(1)} aria-label="Next variant">→</button></div>;
-}
-
 function breadcrumbItems(tab: WorkTab): Array<{ label: string; route: InspectionRoute | QueryRoute }> {
   if (tab.kind === "inspection") {
     const source = sources[tab.sourceId];
@@ -1817,23 +1787,6 @@ function capitalize(value: string) {
 
 function variantName(variant: VariantKey) {
   return variants.find((item) => item.key === variant)?.name ?? variants[0].name;
-}
-
-function readVariant(): VariantKey {
-  const value = new URL(window.location.href).searchParams.get("variant")?.toUpperCase();
-  return value === "B" || value === "C" ? value : "A";
-}
-
-function writeVariant(variant: VariantKey) {
-  const url = new URL(window.location.href);
-  url.searchParams.set("variant", variant);
-  window.history.pushState({ prototypeVariant: variant }, "", url);
-}
-
-function isEditableTarget(target: EventTarget | null) {
-  if (!(target instanceof HTMLElement)) return false;
-  return target.matches("button, input, textarea, select, [role='tab'], [contenteditable], [contenteditable='true']")
-    || Boolean(target.closest("button, input, textarea, select, [role='tab'], [contenteditable], [contenteditable='true']"));
 }
 
 function Icon({ name }: { name: IconName }) {

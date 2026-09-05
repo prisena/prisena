@@ -1,0 +1,12 @@
+{
+  "formats": [
+    "iceberg"
+  ],
+  "roles": [
+    "layout-coordinate"
+  ],
+  "decisions": [
+    "ADR-0099"
+  ],
+  "note": "Drawn for one format's node kind."
+}

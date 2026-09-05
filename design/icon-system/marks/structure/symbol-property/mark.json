@@ -1,0 +1,17 @@
+{
+  "id": "structure.symbol-property",
+  "namespace": "structure",
+  "meaning": "Bound Schema field",
+  "colorOwner": null,
+  "drawnFor": [
+    "paimon.Field",
+    "iceberg.SchemaField"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "symbol-property"
+    }
+  }
+}

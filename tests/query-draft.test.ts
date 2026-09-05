@@ -27,7 +27,9 @@ function field(name: string, children?: SchemaField[]): SchemaField {
     id: name,
     name,
     logicalType: children ? "Struct" : "Utf8",
+    logicalTypeFamily: children ? "nested" : "text",
     physicalType: children ? "GROUP" : "BYTE_ARRAY",
+    physicalTypeFamily: children ? "nested" : "binary",
     repetition: "OPTIONAL",
     children,
   };

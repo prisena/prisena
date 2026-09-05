@@ -1,0 +1,13 @@
+{
+  "id": "workbench.compare",
+  "namespace": "workbench",
+  "meaning": "Paired: Phase Pair Artifact A against Artifact B.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "arrow-swap"
+    }
+  }
+}

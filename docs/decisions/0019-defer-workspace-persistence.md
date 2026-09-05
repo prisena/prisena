@@ -4,7 +4,7 @@
 - **Date:** 2026-08-05
 - **Superseded in part by:** ADR-0053 for non-secret Connection metadata,
   Mounted Root Specifications, and cleanup/revocation state only, and by
-  ADR-0059, which accepts theme persistence as design through this decision's
+  ADR-0102, which accepts theme persistence as design through this decision's
   pre-authorized settings seam; Workspace, Root, Session, Tab, Run, evidence,
   and layout persistence remain deferred
 

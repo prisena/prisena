@@ -1,0 +1,15 @@
+{
+  "id": "structure.table-index",
+  "namespace": "structure",
+  "meaning": "Index account occurrence",
+  "colorOwner": null,
+  "drawnFor": [
+    "paimon.IndexEntryOccurrence"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

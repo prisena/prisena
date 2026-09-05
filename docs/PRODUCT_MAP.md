@@ -883,7 +883,7 @@ its execution. Neither Tabs nor Run snapshots persist across process restart.
 - System/light/dark themes with one fixed semantic accent palette, persisted in
   the Application Settings Document and applied in every Window on commit;
   user-selectable accent colors are parked pending a separate appearance redesign.
-- An application settings surface (ADR-0059) covering appearance, a bounded
+- An application settings surface (ADR-0102) covering appearance, a bounded
   DataFusion set applied at the next run, and the Open budget limits applied at
   the next open.
 - Typed English catalog and locale-aware formatting seam.
@@ -1025,7 +1025,7 @@ the test runner rather than this product contract:
 - one non-queued foreground Open Attempt with progress/cancellation/drain,
   atomic Session plus Retained Account publication, and versioned policy-based
   per-Session/process admission. Policy replacement applies to future Opens and
-  is the native seam the accepted-next settings design binds (ADR-0059,
+  is the native seam the accepted-next settings design binds (ADR-0102,
   [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md)).
 
 Paimon catalogs, writes, branch and tag
@@ -1106,6 +1106,36 @@ Heads and cells drill through the app's own routes and ring the Outline.
 Frontend and Rust gates pass, the Browser Mock walks every format, and the
 native smoke step 14 in `AGENTS.md` passed on the demo Parquet file and the
 `partitioned_buckets` Paimon table.
+
+### Implemented Semantic Mark System
+
+Every in-application mark — the eight framed two-letter Target Icons, the
+fifty neutral Structure Glyphs and the twenty Data Type, Value Encoding and
+Compression Codec marks — is owned by one versioned source graph under
+`design/icon-system/` (ADR-0098) and compiled, validated and drift-checked by
+`scripts/semantic-marks/compile.ts` into the typed catalog, the per-theme
+colour tokens, an audit and a specimen catalog. Identity spends hue and two
+letters, structure stays quiet and shares a silhouette wherever formats share
+a concept, storage spends one colour per sub-namespace and collapses fourteen
+codecs to five drawings without merging their identities (ADR-0099 through
+ADR-0104). The Shell still asks for a mark by name through ADR-0032's one
+`WorkbenchIcon` seam; Value Encoding and Compression Codec tags resolve exact
+source tokens through the registry's bindings, and Data Type tags resolve the
+family each Format Adapter reports as a typed fact beside the label
+(`prisena_model::DataTypeFamily`, from the Parquet, ORC, Avro and Paimon crates
+and from every Arrow preview and result column); no literal character stands
+for a mark, no presentation module classifies a rendered string, and the
+Shell's identity colour tokens alias the registry's. ADR-0105 admitted the
+Shell's own marks as a fourth namespace — 57 provider renditions of the pinned
+Codicons and the ten hand-drawn glyphs, four with named variants — and made
+the `WorkbenchIcon` names a registry binding table, so all 145 in-application
+marks change through one workflow: edit `design/icon-system/`, run
+`bun run marks:write`.
+`docs/SEMANTIC_MARK_SYSTEM.md` is the specification. Decided and not yet
+wired, and named there as the handoff: the macOS Document Icon profile and the
+Document Associations wait on the association decision and its
+disposable-environment spike; the operational-state companion grammar is
+prototype-only.
 
 ### Candidate next slice: local safety and evidence depth
 
@@ -1250,7 +1280,7 @@ The following decisions should be made only when their milestone begins:
 | Complete-Page binary viewer | Session + optional walk-minted File Reference + structural Page identity + opaque bounded cursor | The accepted viewer intentionally transforms only the retained 64-byte prefix. Full bytes need explicit response/aggregate budgets, cursor lifetime, stored/decoded modes, security review, and native acceptance; the WebView must never submit a file offset or byte range |
 | Query control | Cooperative cancel plus timeout before arbitrary large-file use | Requires a DataFusion execution and state-lifetime design |
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
-| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Decided as accepted-next design: ADR-0059 and [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md) place four cross-format limits behind a guarded reveal of the settings page; the runtime is unchanged until implementation |
+| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Decided as accepted-next design: ADR-0102 and [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md) place four cross-format limits behind a guarded reveal of the settings page; the runtime is unchanged until implementation |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
 | Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
 | Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |
@@ -1260,7 +1290,7 @@ The following decisions should be made only when their milestone begins:
 ADR-0019 has already decided the adjacent persistence question for this
 milestone: layout, Tabs, and recent sources remain process-local until a
 versioned native restoration and authorization contract is accepted, while
-ADR-0059's theme persistence is implemented through the Application Settings
+ADR-0102's theme persistence is implemented through the Application Settings
 Document alongside the query-engine and Open-budget settings. ADR-0020
 likewise records English-only UI copy as the current explicit language scope.
 ADR-0021 records that an Apache Paimon table directory is one Inspection Target,

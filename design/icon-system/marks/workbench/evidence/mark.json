@@ -1,0 +1,13 @@
+{
+  "id": "workbench.evidence",
+  "namespace": "workbench",
+  "meaning": "The Evidence Tool.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "output"
+    }
+  }
+}

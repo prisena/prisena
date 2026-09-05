@@ -1,0 +1,15 @@
+{
+  "id": "structure.tombstone",
+  "namespace": "structure",
+  "meaning": "A file the version removed; the identity survives, the membership does not",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.Tombstone"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

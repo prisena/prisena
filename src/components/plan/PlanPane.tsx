@@ -35,6 +35,7 @@ import {
   type PlanRepresentation,
 } from "./planModel";
 import { cx } from "../../shared/classNames";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 export function PlanPane({
   query,
@@ -50,7 +51,7 @@ export function PlanPane({
     return (
       <UnavailablePlanPanel title={t("plan.unavailableTitle")}>
         <div className="plan-pane__unavailable">
-          <span aria-hidden="true">∅</span>
+          <WorkbenchIcon name="unavailable" />
           <p>{t("plan.unavailableMessage")}</p>
         </div>
       </UnavailablePlanPanel>

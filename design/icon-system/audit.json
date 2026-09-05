@@ -1,0 +1,384 @@
+{
+  "graph": "956be3188a411d66",
+  "schemaVersion": 1,
+  "namespaces": {
+    "target": {
+      "admitted": true,
+      "profiles": [
+        "compact-12",
+        "standard"
+      ],
+      "marks": 8,
+      "renditions": 16,
+      "variants": 0
+    },
+    "structure": {
+      "admitted": true,
+      "profiles": [
+        "standard"
+      ],
+      "marks": 50,
+      "renditions": 50,
+      "variants": 0
+    },
+    "storage": {
+      "admitted": true,
+      "profiles": [
+        "compact-12",
+        "compact-16",
+        "presentation-24",
+        "presentation-32"
+      ],
+      "marks": 20,
+      "renditions": 80,
+      "variants": 0
+    },
+    "workbench": {
+      "admitted": true,
+      "profiles": [
+        "standard"
+      ],
+      "marks": 67,
+      "renditions": 67,
+      "variants": 5
+    }
+  },
+  "sharedMarks": {
+    "structure.block-payload": [
+      "avro"
+    ],
+    "structure.avro-block": [
+      "avro"
+    ],
+    "structure.avro-header": [
+      "avro"
+    ],
+    "structure.symbol-class": [
+      "avro"
+    ],
+    "structure.bracket-dot": [
+      "csv"
+    ],
+    "structure.list-ordered": [
+      "deltaLake",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.data-file": [
+      "deltaLake",
+      "hudi",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.manifest-artifact": [
+      "deltaLake",
+      "hudi",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.list-unordered": [
+      "deltaLake",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.tombstone": [
+      "deltaLake"
+    ],
+    "structure.artifact-bundle": [
+      "hudi"
+    ],
+    "structure.file-group": [
+      "hudi"
+    ],
+    "structure.file-slice": [
+      "hudi"
+    ],
+    "structure.log-block": [
+      "hudi"
+    ],
+    "structure.partition": [
+      "hudi",
+      "paimon"
+    ],
+    "structure.stored-payload": [
+      "hudi",
+      "iceberg",
+      "parquet"
+    ],
+    "structure.history": [
+      "hudi",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.partition-spec": [
+      "iceberg"
+    ],
+    "structure.symbol-property": [
+      "iceberg",
+      "paimon"
+    ],
+    "structure.sort-order": [
+      "iceberg"
+    ],
+    "structure.symbol-variable": [
+      "orc"
+    ],
+    "structure.symbol-interface": [
+      "orc"
+    ],
+    "structure.stream-payload": [
+      "orc"
+    ],
+    "structure.stream-bloom-filter": [
+      "orc"
+    ],
+    "structure.stream-bloom-filter-utf8": [
+      "orc"
+    ],
+    "structure.stream-data": [
+      "orc"
+    ],
+    "structure.stream-dictionary-count": [
+      "orc"
+    ],
+    "structure.stream-dictionary-data": [
+      "orc"
+    ],
+    "structure.stream-encrypted-data": [
+      "orc"
+    ],
+    "structure.stream-encrypted-index": [
+      "orc"
+    ],
+    "structure.stream-file-statistics": [
+      "orc"
+    ],
+    "structure.stream-length": [
+      "orc"
+    ],
+    "structure.stream-present": [
+      "orc"
+    ],
+    "structure.stream-row-index": [
+      "orc"
+    ],
+    "structure.stream-secondary": [
+      "orc"
+    ],
+    "structure.stream-stripe-statistics": [
+      "orc"
+    ],
+    "structure.stripe": [
+      "orc"
+    ],
+    "structure.package": [
+      "paimon"
+    ],
+    "structure.changelog-entry": [
+      "paimon"
+    ],
+    "structure.deletion-vector": [
+      "paimon"
+    ],
+    "structure.table-index": [
+      "paimon"
+    ],
+    "structure.symbol-namespace": [
+      "paimon"
+    ],
+    "structure.column-chunk": [
+      "parquet"
+    ],
+    "structure.data-page-v1": [
+      "parquet"
+    ],
+    "structure.data-page-v2": [
+      "parquet"
+    ],
+    "structure.dictionary-page": [
+      "parquet"
+    ],
+    "structure.page-index": [
+      "parquet"
+    ],
+    "structure.unknown-page": [
+      "parquet"
+    ],
+    "structure.row-group": [
+      "parquet"
+    ],
+    "structure.symbol-field": [
+      "parquet"
+    ]
+  },
+  "colourProximity": {
+    "dark": [
+      {
+        "a": "target.apache-avro",
+        "b": "target.apache-paimon",
+        "distance": 28.2
+      },
+      {
+        "a": "target.apache-iceberg",
+        "b": "target.apache-parquet",
+        "distance": 28.6
+      },
+      {
+        "a": "storage.data-type",
+        "b": "target.apache-hudi",
+        "distance": 48.4
+      }
+    ],
+    "light": [
+      {
+        "a": "target.apache-iceberg",
+        "b": "target.apache-parquet",
+        "distance": 21.3
+      },
+      {
+        "a": "target.apache-iceberg",
+        "b": "target.delta-lake",
+        "distance": 23
+      },
+      {
+        "a": "target.apache-parquet",
+        "b": "target.delta-lake",
+        "distance": 32.9
+      }
+    ]
+  },
+  "colours": [
+    {
+      "id": "storage.compression-codec",
+      "token": "--mark-storage-compression-codec",
+      "dark": {
+        "value": "#B08268",
+        "ratio": 5.18
+      },
+      "light": {
+        "value": "#966a51",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.data-type",
+      "token": "--mark-storage-data-type",
+      "dark": {
+        "value": "#4FA8A0",
+        "ratio": 6.18
+      },
+      "light": {
+        "value": "#208179",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.value-encoding",
+      "token": "--mark-storage-value-encoding",
+      "dark": {
+        "value": "#9A7BD4",
+        "ratio": 5.11
+      },
+      "light": {
+        "value": "#8363ba",
+        "ratio": 4.52
+      }
+    },
+    {
+      "id": "target.apache-avro",
+      "token": "--mark-target-apache-avro",
+      "dark": {
+        "value": "#417aff",
+        "ratio": 4.53
+      },
+      "light": {
+        "value": "#000094",
+        "ratio": 14.12
+      }
+    },
+    {
+      "id": "target.apache-hudi",
+      "token": "--mark-target-apache-hudi",
+      "dark": {
+        "value": "#5484c0",
+        "ratio": 4.51
+      },
+      "light": {
+        "value": "#06376D",
+        "ratio": 11.36
+      }
+    },
+    {
+      "id": "target.apache-iceberg",
+      "token": "--mark-target-apache-iceberg",
+      "dark": {
+        "value": "#68C1EA",
+        "ratio": 8.64
+      },
+      "light": {
+        "value": "#177ca3",
+        "ratio": 4.53
+      }
+    },
+    {
+      "id": "target.apache-orc",
+      "token": "--mark-target-apache-orc",
+      "dark": {
+        "value": "#63D14E",
+        "ratio": 8.93
+      },
+      "light": {
+        "value": "#008700",
+        "ratio": 4.51
+      }
+    },
+    {
+      "id": "target.apache-paimon",
+      "token": "--mark-target-apache-paimon",
+      "dark": {
+        "value": "#257dff",
+        "ratio": 4.53
+      },
+      "light": {
+        "value": "#0666FF",
+        "ratio": 4.63
+      }
+    },
+    {
+      "id": "target.apache-parquet",
+      "token": "--mark-target-apache-parquet",
+      "dark": {
+        "value": "#55ACEE",
+        "ratio": 7.07
+      },
+      "light": {
+        "value": "#1979b8",
+        "ratio": 4.51
+      }
+    },
+    {
+      "id": "target.csv",
+      "token": "--mark-target-csv",
+      "dark": {
+        "value": "#c26a40",
+        "ratio": 4.51
+      },
+      "light": {
+        "value": "#b25c32",
+        "ratio": 4.51
+      }
+    },
+    {
+      "id": "target.delta-lake",
+      "token": "--mark-target-delta-lake",
+      "dark": {
+        "value": "#00ADD4",
+        "ratio": 6.58
+      },
+      "light": {
+        "value": "#007da3",
+        "ratio": 4.52
+      }
+    }
+  ]
+}

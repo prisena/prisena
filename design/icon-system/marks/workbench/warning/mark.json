@@ -1,0 +1,12 @@
+{
+  "id": "workbench.warning",
+  "namespace": "workbench",
+  "meaning": "A hazard. Paired with role=\"alert\" copy and never the only signal; a Status Glyph companion, coloured by the surface.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

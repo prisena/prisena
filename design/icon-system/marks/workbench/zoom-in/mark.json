@@ -1,0 +1,13 @@
+{
+  "id": "workbench.zoom-in",
+  "namespace": "workbench",
+  "meaning": "Zoom the Plan Map in.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "zoom-in"
+    }
+  }
+}

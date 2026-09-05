@@ -8,6 +8,7 @@ use std::fmt::Debug;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+mod data_type_family;
 mod evidence_contract;
 mod open_budget;
 mod physical_detail_budget;
@@ -22,6 +23,7 @@ mod remote_read_budget;
 mod resource_vector;
 mod run_evidence_budget;
 
+pub use data_type_family::DataTypeFamily;
 pub use evidence_contract::{
     CapabilityBasis, CapabilityDisposition, CapabilityReason, CapabilitySupport, CapacityLimit,
     CollectionCoverage, CollectionCoverageStatus, EvidenceProvenance, ProducerReporting,
