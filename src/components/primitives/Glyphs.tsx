@@ -53,18 +53,6 @@ export function DisclosureGlyph({
 }
 
 /**
- * A chevron that does rotate — the caller's CSS turns it when its menu opens,
- * so it must stay one path.
- */
-export function MenuChevronGlyph({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 16 16" aria-hidden="true">
-      <path d="m4.5 6.5 3.5 3 3.5-3" />
-    </svg>
-  );
-}
-
-/**
  * A magnifier, for the Plan Map's search field and for the count of matches
  * hidden inside a collapsed node.
  *

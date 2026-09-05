@@ -486,9 +486,12 @@ describe("the Quick Look card", () => {
       .toContain('class="quick-look-columns__line"');
   });
 
-  test("draws a column head with a page of its own as a drill, and never a chevron", () => {
-    // Every leaf column of the Parquet target opens the Schema field page, so
-    // the head says where it goes rather than what it is (ADR-0087, Phase 10).
+  test("draws a column head compact, as a toggle that spells its name out", () => {
+    // Every leaf column of the Parquet target opens the Schema field page, and
+    // none of them says so on the head itself: the head is compact — the name's
+    // trailing segment, ellipsized, with the whole name in the tooltip — and
+    // its click expands that one column (ADR-0087, Phase 10.4). The head is a
+    // div because it holds buttons and a button cannot.
     const markup = render({ folded: state(target), onDrill: noop });
     const first = target.columns[0];
 
@@ -498,24 +501,31 @@ describe("the Quick Look card", () => {
       fieldId: first.label,
     });
     expect(markup).toContain(
-      `class="quick-look-head is-drill" data-node="${columnNodeKey(first)}"`
-        + ` aria-label="Open ${first.label}" title="Open ${first.label}"`,
+      `<div class="quick-look-head" data-node="${columnNodeKey(first)}">`
+        + '<button type="button" class="quick-look-head__toggle"'
+        + ' data-action="toggle-column" aria-expanded="false"'
+        + ` aria-label="Expand ${first.label}" title="${first.label}">`
+        + `<span class="quick-look-head__label">${first.short}</span></button></div>`,
     );
-    // A head is as narrow as the 32px cell floor, so the affordance is the
-    // tone and the cursor: a mark inside it would take the room the head is
-    // there to print evidence in. Nothing but the row heads carries a chevron.
-    for (const head of markup.match(/<button [^>]*class="quick-look-head[^"]*".*?<\/button>/g) ?? []) {
+    // The head still carries the node key the ring, the tip and the pointer
+    // delegation read, and nothing but the row heads carries a mark: the open
+    // button belongs to an expanded head, and nothing is expanded on arrival.
+    expect(markup).not.toContain("quick-look-head__open");
+    expect(markup).not.toContain("quick-look-head__segment");
+    for (const head of markup.match(/<div class="quick-look-head[^"]*".*?<\/div>/g) ?? []) {
       expect(head).not.toContain("workbench-icon");
     }
   });
 
-  test("draws no column head as a drill without an identity or without a host", () => {
-    // The account's own answer, and the host's: a picture whose columns are page
-    // positions opens nothing, and neither does one on a page that cannot
-    // navigate at all.
+  test("draws no column head as a drill, with a host or without one", () => {
+    // The head's own drill is gone: a picture whose columns are page positions
+    // opens nothing, one whose columns are leaf columns opens them from the
+    // open button inside an expanded head, and neither states a drill on the
+    // head. Only a folded head keeps a gesture — the strip's own ask.
     const positions = render({ folded: state(skewed), onDrill: noop });
     expect(skewed.columns.every((column) => column.identity === null)).toBe(true);
     expect(positions).not.toContain("quick-look-head is-drill");
+    expect(positions).toContain('class="quick-look-head__toggle"');
     expect(render({ folded: state(target) })).not.toContain("quick-look-head is-drill");
   });
 

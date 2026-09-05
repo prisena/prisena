@@ -1,0 +1,66 @@
+/*
+ * Quick Access and the Pane-local structural picker (ADR-0094).
+ *
+ * One grammar, two hosts. The Command Center's widget floats over the title
+ * bar at the window top; the structural picker stays anchored to its own
+ * breadcrumb trigger at upstream's anchored-picker geometry. Everything below
+ * is the Code-OSS 1.132 Modern UI quick input read through Prisena tokens —
+ * no Quick Input service, List widget, or vendored upstream code.
+ */
+
+/* A fixed 0x0 point 6px under the window top. Radix centres the widget on it,
+ * which is upstream's `quickPickTop = 6` and `left = width / 2 - 600 / 2`. */
+.quick-input-anchor { position: fixed; top: 6px; left: 50%; width: 0; height: 0; pointer-events: none; }
+
+.quick-input { z-index: 1400; width: min(62vw, 600px); display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-widget); border-radius: var(--radius-outer); box-shadow: var(--shadow-widget); -webkit-app-region: no-drag; transform-origin: top center; }
+.quick-input[data-state="open"] { animation: quick-input-open 250ms cubic-bezier(.22, 1, .36, 1) both; }
+.quick-input[data-state="closed"] { animation: quick-input-close 150ms cubic-bezier(.22, 1, .36, 1) both; pointer-events: none; }
+@keyframes quick-input-open { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: scale(1); } }
+@keyframes quick-input-close { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.99); } }
+@media (prefers-reduced-motion: reduce) {
+  .quick-input[data-state="open"],
+  .quick-input[data-state="closed"] { animation: none; }
+}
+
+/* Only a picker that carries a title draws this row; the default pick has none. */
+.quick-input__titlebar { display: flex; align-items: center; padding: 2px 0 0; background: var(--surface-action); }
+.quick-input__title { flex: 1; padding: 3px 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.quick-input__header { display: flex; padding: 6px 6px 4px; }
+.quick-input__filter { position: relative; flex: 1; display: flex; }
+.quick-input__input { flex: 1; min-width: 0; height: 26px; padding: 4px 6px; color: var(--text-primary); background: var(--input-background); border: 1px solid var(--input-border); border-radius: var(--radius-inner); font-size: 13px; line-height: 16px; text-overflow: ellipsis; }
+.quick-input__input::placeholder { color: var(--input-placeholder); }
+/* Upstream's `synthetic-focus`: the ring sits inside the box, not around it. */
+.quick-input__input:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+
+.quick-input__list { max-height: calc(20 * 22px); overflow: auto; padding: 0 6px 7px; line-height: 22px; }
+/* Exactly one 22px list row, as upstream's fixed-height virtual row: a group's
+ * hairline is drawn inside that height rather than adding to it. */
+.quick-input__row { width: 100%; height: 22px; min-height: 22px; display: flex; align-items: center; padding: 0 4px; overflow: hidden; color: inherit; background: transparent; border: 0; border-radius: var(--radius-control); text-align: left; font-size: 13px; }
+/* A group's name is drawn on its first row above a hairline, the way
+ * `quickInputList.ts` renders a separator without buttons. The list's own
+ * first row draws no hairline. */
+.quick-input__row.has-separator { border-top: 1px solid var(--picker-group-border); }
+.quick-input__row.is-focused.has-separator { border-top-color: transparent; }
+.quick-input__icon { width: 16px; height: 22px; margin-right: 6px; display: grid; place-items: center; }
+.quick-input__icon > .workbench-icon { font-size: 16px; }
+.quick-input__label { flex: 1; min-width: 0; margin-left: 5px; display: flex; align-items: baseline; overflow: hidden; }
+.quick-input__name { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+/* `line-height: normal` is upstream's own rule for the description. Without it
+ * the two baselines sit in 22px line boxes of different half-leading and the
+ * row grows past 22px. */
+.quick-input__description { margin-left: .5em; font-size: .9em; line-height: normal; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-input__separator { margin-left: 4px; color: var(--picker-group-fg); font-size: 11px; white-space: nowrap; }
+.quick-input__row:hover { background: var(--surface-hover-neutral); }
+.quick-input__row.is-focused { color: var(--quick-input-focus-fg); background: var(--quick-input-focus-bg); }
+.quick-input__row.is-focused .quick-input__description { opacity: 1; }
+.quick-input__row.is-focused .quick-input__separator { color: inherit; }
+.quick-input__highlight { color: var(--list-highlight-fg); font-weight: 700; }
+.quick-input__row.is-focused .quick-input__highlight { color: inherit; }
+.quick-input__row.is-empty { color: var(--text-muted); white-space: nowrap; text-overflow: ellipsis; }
+.quick-input__row.is-empty:hover { background: transparent; }
+
+/* The Pane-local picker: upstream's anchored-picker geometry from
+ * `quickInputController.updateLayout` — 380px wide, list capped at 200px. */
+.quick-input--anchored { width: 380px; }
+.quick-input--anchored .quick-input__list { max-height: 200px; }

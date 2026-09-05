@@ -75,6 +75,34 @@ interfaces are still experimental.
 
 ### Changed
 
+- Quick Look pictures keep compact columns whose heads ellipsize and name the
+  whole column on hover; a click on a head expands that one column to its
+  full name (a nested name prints segment by segment) and a second click
+  collapses it, with the column's page behind an open button inside the
+  expanded head; the per-cell tally dots are gone; hover is the Shell's
+  neutral fill instead of an accent ring, and the Outline hover mirror,
+  ribbon chip, column-total lines and pinned heads follow the same tokens.
+- The empty Explorer is a welcome pane (ADR-0097): a 28px "No Folder Opened"
+  header over left-aligned paragraphs and full-width Open Folder and Open
+  from Connection buttons in the 2026 themes' button colours; the Shell's
+  cards stand 4px apart.
+- Editor Tabs are sized to their labels and shrink evenly to 80px before the
+  strip scrolls (ADR-0096), with the close button as a 24px overlay in a
+  reserved trailing column, a 3px hover-visible strip scrollbar, vertical
+  wheel to horizontal scrolling, and active-Tab reveal.
+- The Activity rail, editor Tabs, Tool tabs and Explorer follow the Code-OSS
+  1.136.1 Modern UI recorded in ADR-0095: the rail is a bordered card joined
+  flush to the Primary Side Bar with 24px icons and a 32px rounded selected
+  square; Explorer rows are 22px, inset and rounded; and every selected and
+  hovered navigation state uses the theme's one neutral selection and hover
+  fill instead of accent or a translucent tint.
+- The Command Center trigger, Quick Access widget, Pane-local structural
+  picker, and Welcome page follow the Code-OSS 1.132 Modern UI presentation
+  recorded in ADR-0094: a transparent-at-rest trigger without a `⌘P` chip, a
+  600px widget over the title bar with 22px rows, separator labels, an
+  accent-filled focused row and highlighted matches, and a Getting
+  Started-shaped Welcome with Start and Supported targets link rows. The
+  Command Center's search bound is unchanged.
 - The full local gate now passes with a frontend build, 151 frontend tests and
   945 assertions, Rust formatting, 27 Rust tests, and Clippy warnings denied.
   Browser Mock interaction checks also pass at both supported sizes in light and

@@ -76,7 +76,7 @@ describe("Workbench Layout", () => {
       .toMatchObject({
         ok: true,
         projection: {
-          editor: { width: 1386, height: 861 },
+          editor: { width: 1380, height: 861 },
           responsiveSuppression: [],
           regions: {
             primarySidebar: {
@@ -722,12 +722,14 @@ describe("Workbench Layout", () => {
     }));
 
     expect(resized.regions.bottomPanel.requestedSize).toBe(10_000);
+    // Each height less the 59px Shell chrome, the 4px sash, and the 35px
+    // Editor restore strip.
     for (const viewport of [
-      { height: 419, effectiveSize: 319 },
-      { height: 544, effectiveSize: 444 },
-      { height: 545, effectiveSize: 445 },
-      { height: 920, effectiveSize: 820 },
-      { height: 1079, effectiveSize: 979 },
+      { height: 419, effectiveSize: 321 },
+      { height: 544, effectiveSize: 446 },
+      { height: 545, effectiveSize: 447 },
+      { height: 920, effectiveSize: 822 },
+      { height: 1079, effectiveSize: 981 },
     ]) {
       expect(projectWorkbenchLayout(resized, {
         width: 1440,
@@ -824,9 +826,10 @@ describe("Workbench Layout", () => {
         ok: true,
         projection: {
           panelPosition: "right",
-          // Width pays for three columns: 1800 - 54 chrome - 3 gaps - 280 -
-          // 360 - 320. Height only pays for the 59px chrome.
-          editor: { width: 768, height: 861 },
+          // Width pays for three columns: 1800 - 56 chrome (the joined rail
+          // card) - 3 4px sashes - 280 - 360 - 320. Height only pays for the
+          // 59px chrome.
+          editor: { width: 772, height: 861 },
           regions: { bottomPanel: { effectiveSize: 320, visible: true } },
         },
       });
@@ -935,8 +938,8 @@ describe("Workbench Layout", () => {
       ok: true,
       projection: {
         editor: {
-          width: 734,
-          height: 635,
+          width: 736,
+          height: 637,
           minimumWidth: 520,
           minimumHeight: 360,
         },
@@ -979,11 +982,11 @@ describe("Workbench Layout", () => {
     expect(compact).toMatchObject({
       ok: true,
       projection: {
-        editor: { width: 520, height: 415 },
+        editor: { width: 520, height: 417 },
         responsiveSuppression: [],
         regions: {
           primarySidebar: { effectiveSize: 280, visible: true },
-          secondarySidebar: { effectiveSize: 214, visible: true },
+          secondarySidebar: { effectiveSize: 216, visible: true },
           bottomPanel: { effectiveSize: 220, visible: true },
         },
       },
@@ -996,7 +999,7 @@ describe("Workbench Layout", () => {
     expect(narrow).toMatchObject({
       ok: true,
       projection: {
-        editor: { width: 560, height: 215 },
+        editor: { width: 560, height: 217 },
         responsiveSuppression: ["secondarySidebar"],
         regions: {
           primarySidebar: { effectiveSize: 280, visible: true },
@@ -1019,13 +1022,15 @@ describe("Workbench Layout", () => {
   });
 
   test("suppresses both Sidebars in a stable order at the minimum projection", () => {
+    // With both Sidebars suppressed the rail stands alone, so the smallest
+    // Window spends 56px of chrome plus the rail's 4px inter-card gap.
     expect(projectWorkbenchLayout(createWorkbenchLayout(), {
-      width: 574,
+      width: 580,
       height: 419,
     })).toMatchObject({
       ok: true,
       projection: {
-        editor: { width: 520, height: 134 },
+        editor: { width: 520, height: 136 },
         responsiveSuppression: [
           "secondarySidebar",
           "primarySidebar",
@@ -1039,15 +1044,15 @@ describe("Workbench Layout", () => {
 
   test("returns a typed outcome when a viewport cannot preserve the Editor", () => {
     expect(projectWorkbenchLayout(createWorkbenchLayout(), {
-      width: 573,
+      width: 579,
       height: 700,
     })).toEqual({
       ok: false,
       error: {
         code: "viewport-too-small",
         message: "Viewport cannot preserve the 520x360px Editor minimum.",
-        viewport: { width: 573, height: 700 },
-        minimumViewport: { width: 574, height: 419 },
+        viewport: { width: 579, height: 700 },
+        minimumViewport: { width: 580, height: 419 },
       },
     });
   });
