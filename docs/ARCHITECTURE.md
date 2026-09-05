@@ -784,8 +784,23 @@ explicit no-drag islands. The Command Center projects open Tabs, the active
 Tab's fixed valid roots, and a finite action union through existing Workspace
 actions. It owns only transient overlay/filter/highlight state, never accepts
 an arbitrary path or evidence query, and adds no native command or history
-owner. The Activity Bar reveals only Workspace Explorer; title controls expose
+owner. ADR-0094 fixes its presentation to the 1.132 Modern UI: a
+transparent-at-rest trigger that hides while the widget is open, a
+`min(62vw, 600px)` widget anchored 6px under the window top over the title
+bar through the Popover seam's fixed anchor, 22px rows carrying group
+separator labels, an accent-filled focused row, highlighted matches, and an
+off-screen live result count; the Pane-local structural picker shares that
+grammar at the anchored 380px width. The Activity Bar reveals only Workspace Explorer; title controls expose
 the named Tool regions, and Tool headers/menus handle the other fixed Views.
+ADR-0095 draws the Activity Bar as a `--surface-tool` card framed by
+`--card-border`, 44px wide (a 36px action column in an 8px lane), whose
+outer corners are rounded and whose inner edge is flat against the Primary
+Side Bar card, which drops its facing border and corners; the selected and
+hovered item is a 32px, 4px-radius square filled with the theme's
+`list.inactiveSelectionBackground` and `list.hoverBackground` tokens, the
+same two fills the editor Tabs, the Tool tabs and the Explorer's active
+source use. This is presentation only: Tool Dock placement, Workspace and
+Session ownership are unchanged.
 ADR-0030's shared backdrop, rounded hosts, radius, and gutter remain
 current. Issue #77 maps Tool regions to `--surface-tool`, each Pane to
 `--surface-workbench`, and transient menus to `--surface-action`, with

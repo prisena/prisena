@@ -1,5 +1,5 @@
 {
-  "note": "Native Kind to mark, per format. Several kinds may resolve to one mark across formats; ADR-0099 forbids two kinds of the SAME format sharing one.",
+  "note": "Native Kind to mark, per format. Several kinds may resolve to one mark across formats; ADR-0103 forbids two kinds of the SAME format sharing one.",
   "roles": {
     "schema-contract": {
       "semanticId": "structure.role.schema-contract",

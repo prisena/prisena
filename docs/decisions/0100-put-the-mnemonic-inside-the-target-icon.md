@@ -1,4 +1,4 @@
-# ADR-0096: Put the mnemonic inside the Target Icon
+# ADR-0100: Put the mnemonic inside the Target Icon
 
 - **Status:** Accepted 2026-08-28; implemented 2026-09-02. The letters were
   lightened from bold to medium on 2026-09-03, and the framed profile's letters
@@ -8,18 +8,18 @@
   renders a Target below 13px, so the compact-12 bare-letter rendition is not
   reached and is deliberately not approximated by scaling the framed one.
 - **Decision owners:** Repository owner
-- **Amends:** [ADR-0095](0095-give-identity-weight-and-keep-structure-quiet.md), which
+- **Amends:** [ADR-0099](0099-give-identity-weight-and-keep-structure-quiet.md), which
   decided that a Target Icon is a filled block with its class silhouette knocked
   out. Both halves of that change: the mnemonic replaces the silhouette, and the
-  filled block becomes an outlined frame. ADR-0095's two tiers survive, but the
+  filled block becomes an outlined frame. ADR-0099's two tiers survive, but the
   channel that carries them is restated below — it is enclosure, not weight.
-- **Depends on:** [ADR-0094](0094-own-semantic-marks-through-a-compiled-source-graph.md),
+- **Depends on:** [ADR-0098](0098-own-semantic-marks-through-a-compiled-source-graph.md),
   whose per-Render-Profile rendition requirement this relies on rather than
   works around.
 
 ## Context
 
-ADR-0095 chose the Weighted scheme after a comparison that stripped labels and
+ADR-0099 chose the Weighted scheme after a comparison that stripped labels and
 colour, on the grounds that the file-versus-structure distinction has no textual
 fallback while format identity always has one in the file extension. That
 reasoning held, but it left a consequence unaddressed: with hue removed, the
@@ -55,7 +55,7 @@ The container is an outline, not a fill. A column of solid blocks reads as heavy
 in a dense tree, and the mark has to sit in a long list without dominating it.
 Frame and letters take the same derived value, so one colour governs the mark.
 
-**The two tiers are carried by enclosure, not weight.** ADR-0095 separated
+**The two tiers are carried by enclosure, not weight.** ADR-0099 separated
 identity from structure by giving identity visual weight, which an outlined
 frame gives up: rasterised at 16px, a framed target lays down 32.4% ink against
 a 30.7% mean for the neutral structure glyphs, so total weight no longer
@@ -63,7 +63,7 @@ separates them. What does separate them is where the ink sits. In the outer ring
 of the box the target puts 10.3% and the structure glyphs 1.1%, roughly nine
 times apart, because a frame is a closed form and the structure silhouettes are
 open ones. Enclosure survives colour removal as reliably as weight would have,
-and it costs the tree far less. ADR-0095's principle stands; its stated
+and it costs the tree far less. ADR-0099's principle stands; its stated
 mechanism does not, and this replaces it.
 
 **The frame is dropped at the compact-12 profile.** At 12px the mark is the bare
@@ -71,7 +71,7 @@ mnemonic in the identity colour, set in the monospace face, with no container.
 The measurements leave no third option at that size: bare monospace letters
 reach a 7.97px cap height where letters inside a frame reach 4.98px and inside a
 filled block 3.92px, and a single letter would merge Parquet with Paimon,
-LanceDB with LevelDB, and Vortex with Velox. This is ADR-0094's per-profile rendition requirement working as
+LanceDB with LevelDB, and Vortex with Velox. This is ADR-0098's per-profile rendition requirement working as
 intended rather than an exception to it — the container appears only where it is
 affordable, and no profile is a scaled copy of another.
 
@@ -89,7 +89,7 @@ it, worst case 4.50.
 ## Considered options
 
 - **Keep the class silhouette and accept that hue carries format identity.**
-  Rejected: it is the failure ADR-0095's own comparison exposed, and it fails
+  Rejected: it is the failure ADR-0099's own comparison exposed, and it fails
   hardest on the surfaces that have no other channel.
 - **A single letter inside the block.** Legible at every profile — 8.16px cap at
   12px — but three pairs share a first letter, so it makes Parquet/Paimon,
@@ -116,7 +116,7 @@ so it is the only candidate that fixes contrast without spending separation.
 
 ## Consequences
 
-Every Target Icon needs two rendered values rather than one, and ADR-0094's
+Every Target Icon needs two rendered values rather than one, and ADR-0098's
 compiler is the right place to derive them: the registry stores the seed and the
 floor, and the compiler emits the per-tone pair, so the values cannot drift from
 the rule that produced them.

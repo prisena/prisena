@@ -1,12 +1,12 @@
-# ADR-0097: Give each namespace its own Render Profile set
+# ADR-0101: Give each namespace its own Render Profile set
 
 - **Status:** Accepted 2026-08-28
 - **Decision owners:** Repository owner
-- **Depends on:** [ADR-0094](0094-own-semantic-marks-through-a-compiled-source-graph.md),
+- **Depends on:** [ADR-0098](0098-own-semantic-marks-through-a-compiled-source-graph.md),
   which requires an explicit rendition for every legal Render Profile and forbids
   implicit cross-profile scaling or fallback. That requirement is what makes the
   profile set expensive, and this decides how large it has to be.
-- **Completes:** [ADR-0096](0096-put-the-mnemonic-inside-the-target-icon.md), which
+- **Completes:** [ADR-0100](0100-put-the-mnemonic-inside-the-target-icon.md), which
   created two Target profiles that differ in construction without saying what the
   legal set is.
 
@@ -23,7 +23,7 @@ which is a different kind of statement again.
 
 The cost of getting this wrong is large and one-directional. There are 86 in-app
 marks: 14 Target identities, 43 Native Kind silhouettes and 29 storage marks.
-Because ADR-0094 forbids implicit scaling, every profile in the legal set is
+Because ADR-0098 forbids implicit scaling, every profile in the legal set is
 another 86 drawings someone has to author. A uniform four-profile set is 344.
 
 The question is therefore not which sizes the product renders but which sizes are
@@ -39,7 +39,7 @@ hold one global list; it holds a list per namespace, and the compiler requires a
 authored rendition for each entry of that namespace's own set.
 
 **Target identity takes two profiles.** Between 12px and 16px, 5 of 5 marks
-change and the median change is 66% of ink, because ADR-0096 drops the frame at
+change and the median change is 66% of ink, because ADR-0100 drops the frame at
 the compact size. Above that nothing changes: 10% at 16→24 and 2% at 24→32, both
 well inside the noise. The set is `compact-12` and `standard`.
 
@@ -69,7 +69,7 @@ because each wrong answer arrived looking like a clean result:
 That one pair is `orc.Stream.FILE_STATISTICS` against `paimon.DataFileIdentity`,
 47% apart at 32px and 6% at 12px, and it is a real collapse rather than a
 rounding. It is not worth a profile. A `compact-12` profile costs 43 authored
-drawings under ADR-0094's no-implicit-scaling rule; redrawing one of these two
+drawings under ADR-0098's no-implicit-scaling rule; redrawing one of these two
 glyphs buys the same distinction for one. The cheaper fix is the correct one, and
 the profile boundary stays closed.
 
@@ -92,7 +92,7 @@ Structure 43x1, Storage 29x4.
 - **One global four-profile set.** Rejected at 344 renditions, of which the
   measurements say roughly 157 would be redrawings of a mark that did not change.
 - **One global two-profile set.** Rejected because it merges `compact-12` with
-  `compact-16`, which ADR-0096 has already decided differ in construction, and
+  `compact-16`, which ADR-0100 has already decided differ in construction, and
   because it would strip storage of detail levels its cores genuinely author.
 - **Dropping the storage 24→32 boundary.** A defensible reading of its own
   numbers and not taken: only 2 of 10 rows change there, but those cores carry
@@ -154,7 +154,7 @@ defect; the collision sheet groups them that way.
 blocker rather than making a new decision: the role already existed and already
 meant "a retained node whose Native Kind is outside the vocabulary", but it had
 no rendition and fell through the drawing chain to a circle with an exclamation.
-That is both the implicit fallback ADR-0094 forbids and a Status shape on a mark
+That is both the implicit fallback ADR-0098 forbids and a Status shape on a mark
 that carries no Status — an unrecognised node looked broken. It is now three
 solid dots: the ellipsis is the existing notation for "and others", it borrows no
 hazard or interrogative geometry, and dots are area rather than line so they hold

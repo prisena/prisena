@@ -437,8 +437,9 @@ export function projectWorkbenchLayout(
     };
   }
 
+  // The smallest Window keeps only the Editor, so the rail stands alone.
   const minimumViewport = {
-    width: HORIZONTAL_CHROME + MINIMUM_EDITOR_WIDTH,
+    width: horizontalChrome(false) + MINIMUM_EDITOR_WIDTH,
     height: VERTICAL_CHROME + MINIMUM_EDITOR_HEIGHT,
   };
   if (
@@ -500,10 +501,12 @@ export function projectWorkbenchLayout(
     (region) => state.regions[region].visible
       && !suppressed.includes(region),
   ).length;
+  const primaryColumnVisible = state.regions.primarySidebar.visible
+    && !suppressed.includes("primarySidebar");
   const editorWidth = state.panelMaximized
     ? 0
     : viewport.width
-    - HORIZONTAL_CHROME
+    - horizontalChrome(primaryColumnVisible)
     - visibleColumnCount * REGION_GAP
     - effectiveSizes.primarySidebar
     - effectiveSizes.secondarySidebar
@@ -609,11 +612,22 @@ const MINIMUM_EDITOR_HEIGHT = 360;
 // deliberately drags a bottom-docked Panel upward. Maximize is the distinct
 // mode that replaces this final Editor restore strip as well.
 export const WORKBENCH_EDITOR_RESTORE_HEIGHT = 35;
-// 4px Shell inset + 36px Activity rail + 6px rail gap + 8px trailing inset.
-const HORIZONTAL_CHROME = 54;
+// 4px Shell inset + the 44px Activity rail card (a 36px action column in an
+// 8px lane) + 8px trailing inset. The rail meets the Primary Side Bar flush;
+// when no Primary card stands beside it the Shell spends the 4px inter-card
+// margin after the rail as well (`--activitybar-gap` in the sheet).
+const HORIZONTAL_CHROME = 56;
+const RAIL_STANDALONE_GAP = 4;
+function horizontalChrome(primaryVisible: boolean): number {
+  return HORIZONTAL_CHROME + (primaryVisible ? 0 : RAIL_STANDALONE_GAP);
+}
 // 35px title + 22px status + 2px Dock host bottom inset.
 const VERTICAL_CHROME = 59;
-const REGION_GAP = 6;
+// The sash track the Dock host emits between two cards: upstream's
+// `FLOATING_PANEL_MARGIN` and `--vscode-sash-size`, both 4px. Projection has to
+// spend exactly what the Shell grid spends, or the Editor's projected size
+// would disagree with the one the browser lays out.
+const REGION_GAP = 4;
 
 /**
  * Width projection for every Region that occupies a column. A side-docked
@@ -643,7 +657,7 @@ function projectSideRegions(
 
   while (true) {
     const budget = viewportWidth
-      - HORIZONTAL_CHROME
+      - horizontalChrome(active.includes("primarySidebar"))
       - active.length * REGION_GAP
       - MINIMUM_EDITOR_WIDTH;
     const minimumTotal = active.reduce(
@@ -713,7 +727,7 @@ function maximizedSidePanelSize(
     0,
   );
   return viewportWidth
-    - HORIZONTAL_CHROME
+    - horizontalChrome(visibleSidebars.includes("primarySidebar"))
     - (visibleSidebars.length + 1) * REGION_GAP
     - sidebarWidth;
 }

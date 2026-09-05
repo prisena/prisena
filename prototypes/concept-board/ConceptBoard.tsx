@@ -15,7 +15,7 @@ import { deriveTargetColour } from "../mark-sheet/deriveTargetColour";
 //
 // So this page states each rule and puts the evidence for it directly beside the
 // sentence, at the size the product renders. Nothing here is a new decision;
-// every claim is one of ADR-0094 through 0092 with its specimens attached.
+// every claim is one of ADR-0098 through 0092 with its specimens attached.
 
 const SURFACE = { dark: "#191a1b", light: "#fafafd" } as const;
 const PROFILE_SIZES = [12, 16, 24, 32] as const;
@@ -129,7 +129,7 @@ function Board(): ReactNode {
           Every mark in the product belongs to exactly one of three namespaces, and the whole design
           is the rule about what each may use to tell things apart. Identity may spend colour and
           letters. Structure may spend neither and has only its outline. Storage spends one colour
-          per namespace and puts the family in the core, which ADR-0100 settled by measuring that
+          per namespace and puts the family in the core, which ADR-0104 settled by measuring that
           the cores already separate where it matters and that nothing separates fourteen codecs at
           the compact size. A row is readable because the three are not competing for one channel.
         </p>
@@ -270,7 +270,7 @@ function Board(): ReactNode {
         >
           The format is one fact per open file and the reader needs it once; the structure is
           hundreds of rows and the reader scans it. So identity takes the enclosure and the hue, and
-          structure takes neither — <b>ADR-0095</b>. Hue was measured off the structure marks, not
+          structure takes neither — <b>ADR-0099</b>. Hue was measured off the structure marks, not
           merely reduced: a Structure Role no longer resolves to a colour in a tree row at all.
         </Rule>
 
@@ -289,7 +289,7 @@ function Board(): ReactNode {
           }
         >
           Colour alone does not separate fourteen formats, so each carries two letters —{" "}
-          <b>ADR-0096</b>. The container is a frame rather than a filled block, because a column of
+          <b>ADR-0100</b>. The container is a frame rather than a filled block, because a column of
           filled blocks is louder than a tree can carry. At the compact size the frame is dropped and
           the letters stand bare: measured cap height forces a choice between the container and the
           second letter, and the second letter wins.
@@ -311,7 +311,7 @@ function Board(): ReactNode {
           }
         >
           An Iceberg Snapshot is a Paimon Snapshot; the format is already carried by the icon above
-          it — <b>ADR-0099</b>. Sharing took the three new formats from 23 drawings to 7 and kept the
+          it — <b>ADR-0103</b>. Sharing took the three new formats from 23 drawings to 7 and kept the
           silhouette space at {glyphCount} rather than 66. {shared.length} silhouettes now serve more
           than one node.
         </Rule>
@@ -368,8 +368,8 @@ function Board(): ReactNode {
             </span>
           }
         >
-          <b>ADR-0094</b> forbids implicit scaling, so every profile costs another drawing of every
-          mark. <b>ADR-0097</b> therefore sets the count per namespace by measurement rather than by
+          <b>ADR-0098</b> forbids implicit scaling, so every profile costs another drawing of every
+          mark. <b>ADR-0101</b> therefore sets the count per namespace by measurement rather than by
           taste: identity changes construction at 12px and nowhere else, structure changes nowhere,
           and storage cores branch on size three times. Two, one and four — 187 renditions rather
           than a uniform 344.
@@ -410,7 +410,7 @@ function Board(): ReactNode {
         <p className="cb-lede cb-caveat">
           None of this is in the product yet. The app still draws document outlines for the file
           formats, a square for Paimon and a hexagon for Iceberg, and there is no compiled registry —
-          the marks live here, in the prototypes, and ADR-0099 says so in as many words.
+          the marks live here, in the prototypes, and ADR-0103 says so in as many words.
         </p>
       </section>
     </div>

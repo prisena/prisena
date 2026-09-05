@@ -17,6 +17,7 @@ import type { ReactElement, ReactNode, RefObject } from "react";
  */
 export function Popover({
   trigger,
+  anchor,
   children,
   contentClassName,
   ariaLabel,
@@ -25,13 +26,21 @@ export function Popover({
   open,
   onOpenChange,
   modal = false,
+  side = "bottom",
   align = "end",
   sideOffset = 7,
   collisionPadding = 8,
+  avoidCollisions = true,
   initialFocusRef,
   onClosed,
 }: {
   trigger: ReactElement;
+  /**
+   * Positions the content against this element instead of the trigger — for a
+   * surface that belongs to the Window rather than to the control that opened
+   * it. The trigger keeps its own role and its `data-state`.
+   */
+  anchor?: ReactElement;
   children: ReactNode;
   contentClassName: string;
   ariaDescribedBy?: string;
@@ -40,9 +49,12 @@ export function Popover({
   onOpenChange?(open: boolean): void;
   /** Takes the page inert while open. For popovers that own the keyboard. */
   modal?: boolean;
+  side?: "top" | "bottom";
   align?: "start" | "center" | "end";
   sideOffset?: number;
   collisionPadding?: number;
+  /** Off for a placement that is the point, not a preference. */
+  avoidCollisions?: boolean;
   /**
    * Focused on open instead of the content's first tabbable element — for a
    * popover that opens onto a search field rather than onto a list.
@@ -63,6 +75,11 @@ export function Popover({
       <PopoverPrimitive.Trigger asChild>
         {trigger}
       </PopoverPrimitive.Trigger>
+      {anchor ? (
+        <PopoverPrimitive.Anchor asChild>
+          {anchor}
+        </PopoverPrimitive.Anchor>
+      ) : null}
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           className={contentClassName}
@@ -70,9 +87,11 @@ export function Popover({
           aria-labelledby={ariaLabelledBy}
           aria-describedby={ariaDescribedBy}
           role="dialog"
+          side={side}
           align={align}
           sideOffset={sideOffset}
           collisionPadding={collisionPadding}
+          avoidCollisions={avoidCollisions}
           onOpenAutoFocus={initialFocusRef && ((event) => {
             // Radix would focus the first tabbable child. These popovers open
             // onto a query field that is not always first in the DOM.

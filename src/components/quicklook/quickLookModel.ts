@@ -84,8 +84,60 @@ export const QUICK_LOOK_EVEN_POSITION = 0.25;
 /** How finely the ramp is sampled. Enough steps that a band reads as a ramp. */
 export const QUICK_LOOK_LUT_STEPS = 48;
 
-/** Dots drawn in a cell before the count becomes a mark instead of a tally. */
-export const QUICK_LOOK_MAX_DOTS = 6;
+/** The narrowest a column may be: below this a fill stops being a mark to aim at. */
+export const QUICK_LOOK_COLUMN_FLOOR = 32;
+
+/**
+ * The widest an EXPANDED column head prints before its segments wrap inside it.
+ * The number lives here beside the floor and is applied by the sheet
+ * (`.quick-look-head.is-expanded`), because one expanded head is the only thing
+ * on the picture allowed to spend the card's width on a name.
+ */
+export const QUICK_LOOK_COLUMN_EXPANDED_CAP = 320;
+
+/**
+ * The picture's grid template: the row-head track, one track per column, and
+ * the row-margin track.
+ *
+ * Every column is compact — the 32px cell floor, `1fr` spreading whatever the
+ * card has — and prints its trailing name segment ellipsized, because a picture
+ * is read across its cells and not across its headings. The one column the
+ * reader expanded takes `minmax(auto, 1fr)` instead, so the head's own
+ * `max-content` minimum widens THAT track and no other; a picture whose tracks
+ * add up to more than the card scrolls sideways inside it, as it already does
+ * (ADR-0087, Phase 10).
+ *
+ * `expanded` holds column NODE keys (`columnNodeKey`), which is what the card's
+ * click delegation resolves, so nothing has to translate between the two.
+ */
+export function quickLookColumnTracks(
+  columns: readonly QuickLookHead[],
+  expanded: ReadonlySet<string>,
+): string {
+  const compact = `minmax(${QUICK_LOOK_COLUMN_FLOOR}px, 1fr)`;
+  const anyExpanded = columns.some((column) => expanded.has(columnNodeKey(column)));
+  const body = anyExpanded
+    ? columns
+        .map((column) => (expanded.has(columnNodeKey(column)) ? "minmax(auto, 1fr)" : compact))
+        .join(" ")
+    : `repeat(${columns.length}, ${compact})`;
+  return `minmax(96px, 168px) ${body} minmax(80px, 150px)`;
+}
+
+/**
+ * A nested name as the segments an expanded head prints, one per line.
+ *
+ * The split is on the dot the projections already address leaves by
+ * (`payment.tip_amount`, `route_segments.list.element`), and every segment is
+ * printed: a head that dropped one would be printing a different address than
+ * the one the reader is about to open. A name with no dot is one segment, and
+ * a name that is nothing but dots keeps its verbatim self rather than printing
+ * as nothing at all.
+ */
+export function nestedSegments(label: string): string[] {
+  const segments = label.split(".").filter((segment) => segment.length > 0);
+  return segments.length === 0 ? [label] : segments;
+}
 
 /**
  * A load that contributes nothing: the sum of no members.

@@ -438,7 +438,7 @@ const CURRENT_STRUCTURE_BY_FORMAT: Record<CurrentFormatId, readonly StructureNod
   // Iceberg, Delta and Hudi below share silhouettes with Paimon wherever they
   // share a concept, which is most of the time. A Snapshot is a Snapshot; the
   // format is carried by the Target Icon in the tab and the breadcrumb, and
-  // ADR-0095 already decided the structure mark spends no hue on identity. Two
+  // ADR-0099 already decided the structure mark spends no hue on identity. Two
   // structure nodes from different formats are never siblings in one tree, so a
   // shared drawing costs a reader nothing and saves the vocabulary the thing it
   // is shortest of — separation. What is NOT allowed is two node kinds of the
@@ -792,7 +792,7 @@ export function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
     return <><circle cx="4" cy="8" r="1.35" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1.35" fill="currentColor" stroke="none" /><circle cx="12" cy="8" r="1.35" fill="currentColor" stroke="none" /></>;
   }
   // Not a semantic mark. Reaching here means a glyphId has no authored rendition,
-  // which ADR-0094 forbids outright, so it should read as the bug it is. This is
+  // which ADR-0098 forbids outright, so it should read as the bug it is. This is
   // the shape `role-other` used to fall through to, and conflating the two is
   // what made an unrecognised-but-retained node look broken.
   return <><circle cx="8" cy="8" r="5" /><path d="M8 5.5v3M8 11h.01" /></>;

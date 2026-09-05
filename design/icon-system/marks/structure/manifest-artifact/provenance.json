@@ -9,8 +9,8 @@
     "metadata-inventory"
   ],
   "decisions": [
-    "ADR-0095",
-    "ADR-0099"
+    "ADR-0099",
+    "ADR-0103"
   ],
-  "note": "Shared across formats under ADR-0099: the concept is the same, and the format is carried by the Target Icon."
+  "note": "Shared across formats under ADR-0103: the concept is the same, and the format is carried by the Target Icon."
 }

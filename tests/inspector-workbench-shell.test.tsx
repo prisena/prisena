@@ -136,26 +136,24 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain(
       "Open Parquet, ORC, Avro, CSV, Paimon, Iceberg, Delta Lake, or Hudi directly, or add a local or mounted S3 path for bounded discovery.",
     );
-    expect(markup).toContain("Open local target");
-    expect(markup).toContain("Open workspace");
+    expect(markup).toContain('class="workspace-welcome__container"');
     expect(markup).toContain(">Open File…<");
     expect(markup).toContain(">Open Folder…<");
-    expect(markup).toContain('class="workspace-welcome__commands"');
-    expect(markup).toContain(
-      'class="open-source-menu workspace-welcome-command workspace-welcome-command--target"',
-    );
-    expect(markup).toContain('class="workspace-welcome-command__primary"');
-    expect(markup).toContain(
-      'class="open-source-menu workspace-welcome-command workspace-welcome-command--workspace"',
-    );
-    expect(markup).toContain('class="workspace-welcome-command__menu"');
-    expect(markup.match(/workspace-welcome-command--(?:target|workspace)/g) ?? [])
-      .toHaveLength(2);
+    expect(markup).toContain(">Open from Connection…<");
+    expect(markup).toContain("Supported targets");
+    // Three Start rows and eight target rows, every one a flat link.
+    expect(markup.match(/class="workspace-welcome__link"/g) ?? [])
+      .toHaveLength(11);
+    expect(markup).toContain("<dt>Quick Access</dt>");
+    expect(markup).toContain("<dd><kbd>⌘</kbd><kbd>P</kbd></dd>");
+    // The split-button cards and both of their menus are gone, so the empty
+    // Workspace offers no menu at all.
+    expect(markup).not.toContain('workspace-welcome-command');
     expect(markup).not.toContain('workspace-welcome__action-card');
     expect(markup).not.toContain('open-source-split-button__separator');
-    expect(markup).toContain('aria-label="Open File… options"');
-    expect(markup).toContain('aria-label="Open workspace options"');
-    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).not.toContain('aria-label="Open File… options"');
+    expect(markup).not.toContain('aria-label="Open workspace options"');
+    expect(markup).not.toContain('aria-haspopup="menu"');
     expect(markup).not.toContain('aria-label="Open local source"');
     expect(markup).toContain('data-tauri-drag-region="deep"');
     expect(markup).toContain('class="app-chrome__native-controls"');
@@ -164,6 +162,15 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-keyshortcuts="Meta+P"');
     expect(markup).toContain('aria-expanded="false"');
     expect(markup).toContain('aria-haspopup="dialog"');
+    // The keybinding moved out of the trigger and into its tooltip. The scope
+    // is the trigger itself, not the page: the Welcome's own Quick Access row
+    // draws the same shortcut as two `kbd` chips on purpose.
+    expect(markup).toContain(
+      'title="Search Open a Workspace Root or target… (⌘P)"',
+    );
+    expect(markup.match(/<button[^>]*class="command-center"[\s\S]*?<\/button>/)?.[0] ?? "")
+      .not.toContain("<kbd");
+    expect(markup).toContain('class="quick-input-anchor"');
     expect(markup).toContain("Open a Workspace Root or target…");
     expect(markup).not.toContain("Open Parquet…");
     expect(markup).not.toContain('data-workspace-tab=');
@@ -184,7 +191,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("Running query…");
   });
 
-  test("disables both Welcome command surfaces while another Run owns admission", () => {
+  test("disables every Welcome command while another Run owns admission", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [],
@@ -199,17 +206,16 @@ describe("Inspector Workbench shell", () => {
       "session-running",
     );
 
-    const target = markup.match(
-      /<div class="open-source-menu workspace-welcome-command workspace-welcome-command--target is-disabled"[\s\S]*?<\/div>/,
-    )?.[0] ?? "";
-    const folder = markup.match(
-      /<div class="open-source-menu workspace-welcome-command workspace-welcome-command--workspace is-disabled"[\s\S]*?<\/div>/,
+    const welcome = markup.match(
+      /<div class="workspace-welcome__container">[\s\S]*?<\/div>/,
     )?.[0] ?? "";
 
-    expect(target).toContain('aria-busy="true"');
-    expect(target.match(/ disabled=""/g) ?? []).toHaveLength(2);
-    expect(folder).toContain('aria-busy="true"');
-    expect(folder.match(/ disabled=""/g) ?? []).toHaveLength(2);
+    // Both lists announce the wait, and no row can start a second Open.
+    expect(welcome.match(/<ul class="workspace-welcome__list" aria-busy="true">/g) ?? [])
+      .toHaveLength(2);
+    expect(welcome.match(/ disabled=""/g) ?? []).toHaveLength(11);
+    // The spinner marks the one command whose attempt is running, not all.
+    expect(welcome.match(/class="spinner"/g) ?? []).toHaveLength(1);
   });
 
   test("shows one central busy status while source access is opening", () => {
@@ -780,6 +786,54 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("events.parquet");
     expect(markup).not.toContain("opaque-entry");
     expect(markup).not.toContain('data-workspace-tab=');
+  });
+
+  test("renders the Explorer without a Root as an upstream welcome pane", () => {
+    const only = session("session-welcome-pane", {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    });
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [only.tab],
+      activeTabId: only.tab.tabId,
+      activeSession: only,
+      activeGeneration: null,
+    };
+    const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
+
+    // A pane, not a notice: the Root header's own 28px grammar, collapsible,
+    // titled with `EmptyView.NAME`.
+    expect(markup).toContain(
+      'class="workspace-explorer-root workspace-explorer__welcome-pane"',
+    );
+    expect(markup).toMatch(
+      /class="workspace-explorer-root__toggle" aria-expanded="true"[^>]*>[\s\S]*?<strong>No Folder Opened<\/strong>/,
+    );
+    // The welcome column, in upstream's order: lead, primary action, the
+    // discovery sentence, the Connection lead, the Connection action.
+    const welcomeStart = markup.indexOf('class="workspace-explorer__welcome"');
+    const welcome = markup.slice(welcomeStart, markup.indexOf("</section>", welcomeStart));
+    expect(welcome).toContain("<p>You have not yet opened a folder.</p>");
+    expect(welcome).toContain(
+      "<p>Open a local folder to discover Parquet, ORC, Avro, CSV, Paimon, Iceberg, Delta Lake, and Hudi candidates without reading them yet.</p>",
+    );
+    expect(welcome).toContain(
+      "<p>You can also open a mounted S3 path from a Connection.</p>",
+    );
+    const actions = [...welcome.matchAll(
+      /class="workspace-explorer__welcome-button"[^>]*>([^<]*)</g,
+    )].map((match) => match[1]);
+    expect(actions).toEqual(["Open Folder", "Open from Connection"]);
+    expect(welcome.indexOf("You have not yet opened a folder."))
+      .toBeLessThan(welcome.indexOf("Open Folder"));
+    expect(welcome.indexOf("You can also open a mounted S3 path from a Connection."))
+      .toBeLessThan(welcome.indexOf("Open from Connection"));
+    // The heading keeps its own open-folder control and its focus target.
+    expect(markup).toContain('id="workspace-open-folder-button"');
+    // Nothing is left of the centred glyph-and-chip empty state.
+    expect(markup).not.toContain("workspace-explorer__empty");
+    expect(markup).not.toContain("No folder open<");
   });
 
   test("keeps File Tab titles stable while routes change inside them", () => {
@@ -2069,8 +2123,9 @@ describe("Explorer indentation and open-path highlighting", () => {
     )?.[0];
 
     // Depth 1, not depth 0 — a child row flush with its Root's own row gives
-    // no visual evidence of the hierarchy at all.
-    expect(fileRow).toContain("--explorer-indent:14px");
+    // no visual evidence of the hierarchy at all. One level is the tree's
+    // 8px step, `workbench.tree.indent`'s own default.
+    expect(fileRow).toContain("--explorer-indent:8px");
   });
 
   test("keeps discovered file rows free of hover actions", () => {
@@ -2115,8 +2170,10 @@ describe("Explorer indentation and open-path highlighting", () => {
       root,
     );
 
+    // 100 rows of 22px: the scroll range is the row height's own arithmetic,
+    // so a denser row shortens the range instead of stranding the listing.
     expect(markup).toContain(
-      'class="workspace-explorer-tree__spacer" role="presentation" style="height:2800px;width:100%',
+      'class="workspace-explorer-tree__spacer" role="presentation" style="height:2200px;width:100%',
     );
     expect(markup.match(/workspace-explorer-file workspace-explorer-tree__row/g)?.length).toBeLessThan(20);
     expect(markup).toContain("entry-0.parquet");

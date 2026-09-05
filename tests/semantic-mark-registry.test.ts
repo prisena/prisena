@@ -6,7 +6,7 @@ import { SEMANTIC_MARKS, SEMANTIC_MARK_BY_ID, STORAGE_MARK_BINDINGS, STRUCTURE_M
 /**
  * The registry's contract, checked from outside the compiler.
  *
- * ADR-0094 asks for generated text outputs that are "tracked but mechanically
+ * ADR-0098 asks for generated text outputs that are "tracked but mechanically
  * regenerated and drift-checked". Tracking them without a check is the worse of
  * the two states: the file looks authoritative and can be edited by hand, and
  * nothing notices until a consumer reads a mark the source graph no longer
@@ -55,7 +55,7 @@ describe("semantic mark registry", () => {
   });
 
   test("no format draws two of its own node kinds with one mark", () => {
-    // ADR-0099 lets formats share a silhouette because their nodes are never
+    // ADR-0103 lets formats share a silhouette because their nodes are never
     // siblings. Two kinds of one format are, so this is the constraint that
     // replaced one-drawing-per-node rather than a nicety on top of it.
     const perFormat = new Map<string, Map<string, string>>();
@@ -77,7 +77,7 @@ describe("semantic mark registry", () => {
   });
 
   test("each namespace owns colour the way its budget says", () => {
-    // ADR-0095 and ADR-0100: identity owns one colour per mark, structure owns
+    // ADR-0099 and ADR-0104: identity owns one colour per mark, structure owns
     // none, and storage owns one per sub-namespace shared by every mark in it.
     const storageGroups = new Set<string>();
     for (const mark of SEMANTIC_MARKS) {
@@ -101,7 +101,7 @@ describe("semantic mark registry", () => {
   });
 
   test("storage collapses codecs without merging their identities", () => {
-    // ADR-0100 draws fourteen source codecs with five marks. Asserted against
+    // ADR-0104 draws fourteen source codecs with five marks. Asserted against
     // the bindings rather than against `drawnFor` alone: the first version of
     // this read a field the compiler was not emitting, so it compared an empty
     // array with itself and would have passed however the codecs were bound.

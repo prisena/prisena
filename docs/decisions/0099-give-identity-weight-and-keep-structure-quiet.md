@@ -1,10 +1,10 @@
-# ADR-0095: Give identity weight and keep structure quiet
+# ADR-0099: Give identity weight and keep structure quiet
 
 - **Status:** Accepted 2026-08-28; the Target namespace implemented 2026-09-02
   — `WorkbenchIcon` draws the framed mnemonic, and `--icon-*` carries a derived
   value per surface. Structure and Storage remain prototype-only.
 - **Decision owners:** Repository owner
-- **Depends on:** [ADR-0094](0094-own-semantic-marks-through-a-compiled-source-graph.md),
+- **Depends on:** [ADR-0098](0098-own-semantic-marks-through-a-compiled-source-graph.md),
   which settled the Semantic Mark Registry infrastructure and stated that
   changes to meaning, Semantic Role, or Color Owner require a new decision.
   This is one of those.
@@ -121,7 +121,7 @@ unmapped name silently became Parquet.
 This ADR decides the visual language, not its implementation. Authoring the
 filled Target Icon masters, extending the typed structure vocabulary, and
 migrating callers remain ordered work under the Semantic Mark System, and
-ADR-0094's compiler still requires an explicit rendition for every legal Render
+ADR-0098's compiler still requires an explicit rendition for every legal Render
 Profile before any of it compiles. The Render Profile enumeration itself is
 still contested — three prototypes use three incompatible vocabularies — and is
 not settled here.

@@ -19,6 +19,7 @@
    whatever the surface inherits. */
 @import "../src/generated/semanticMarks.css";
 @import "./styles/chrome.css";
+@import "./styles/quick-input.css";
 @import "./styles/panels.css";
 @import "./styles/table.css";
 @import "./styles/plan.css";

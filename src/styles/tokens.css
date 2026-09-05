@@ -57,14 +57,57 @@
   --radius-outer: 8px;
   --card-radius: var(--radius-outer);
 
-  /* Shell part metrics surveyed from Code-OSS 1.132 Modern UI: a 35px custom
-   * title bar, a 22px status bar, and a 36px floating Activity rail whose
-   * selection is a 32px centred square rather than a full-bleed strip. */
+  /* Shell part metrics surveyed from Code-OSS 1.136.1 Modern UI: a 35px custom
+   * title bar, a 22px status bar, and an Activity rail card whose 36px action
+   * column sits in an 8px lane, its selection a 32px centred square rather
+   * than a full-bleed strip. The lane and the item gap are theme-independent
+   * geometry, so they are declared once here beside the other part metrics. */
   --titlebar-height: 35px;
   --statusbar-height: 22px;
   --activitybar-width: 36px;
   --activitybar-item-size: 36px;
-  --activitybar-gap: 6px;
+  --activitybar-lane: 8px; /* activitybarPart.ts FLOATING_LANE; floatingPanels.css --modern-ui-activitybar-lane */
+  --activitybar-item-gap: 8px; /* activitybarPart.ts FLOATING_ACTION_GAP, published as --activity-bar-action-gap */
+  --activitybar-gap: 0px; /* activitybarPart.ts FLOATING_PANEL_INNER_MARGIN: the rail meets the Primary card flush */
+
+  /* Navigation selection, mapped from the 2026 themes' `list.*` ids. Code-OSS
+   * 1.136.1 chains every Modern UI selected state (`modernActivityBarItem.
+   * activeBackground`, `modernTab.activeBackground`, `modernEditorTab.
+   * activeBackground`) to `list.inactiveSelectionBackground` and every hover to
+   * `list.hoverBackground`, so the rail, the Explorer, the editor Tabs and the
+   * Tool tabs select with one colour and accent stays budgeted. */
+  --list-inactive-selection-bg: #2c2d2e; /* list.inactiveSelectionBackground */
+  --list-active-selection-bg: rgba(255, 255, 255, .13); /* list.activeSelectionBackground (#FFFFFF22) */
+  --list-selection-fg: #ededed; /* list.activeSelectionForeground = list.inactiveSelectionForeground */
+  --list-hover-bg: rgba(255, 255, 255, .08); /* list.hoverBackground (#FFFFFF14) */
+  --list-hover-fg: #bfbfbf; /* list.hoverForeground */
+  --activity-bar-fg: #bfbfbf; /* activityBar.foreground */
+  --activity-bar-inactive-fg: #8c8c8c; /* activityBar.inactiveForeground */
+
+  /* Command Center, Quick Access and the Getting Started page, mapped from the
+   * Code-OSS 1.132 Modern UI themes (`2026-dark.json` / `2026-light.json`) or
+   * from the registered default where a theme leaves the colour unset. */
+  --command-center-fg: #bfbfbf; /* commandCenter.foreground */
+  --command-center-active-fg: #bfbfbf; /* commandCenter.activeForeground */
+  --command-center-active-bg: rgba(255, 255, 255, .06); /* commandCenter.activeBackground (#FFFFFF0F) */
+  --command-center-border: #2e3031; /* commandCenter.border */
+  --command-center-active-border: #333536; /* commandCenter.activeBorder */
+  --border-widget: #2a2b2c; /* widget.border */
+  --shadow-widget: 0 0 20px rgba(0, 0, 0, .15); /* --vscode-shadow-xl: the quick input's elevation, static in both themes */
+  --input-background: #191a1b; /* input.background */
+  --input-border: #333536; /* input.border */
+  --input-placeholder: #555555; /* input.placeholderForeground */
+  --picker-group-fg: #bfbfbf; /* pickerGroup.foreground */
+  --picker-group-border: #2a2b2c; /* pickerGroup.border */
+  --quick-input-focus-bg: #297aa0; /* quickInputList.focusBackground */
+  --quick-input-focus-fg: #ffffff; /* quickInputList.focusForeground and focusHighlightForeground */
+  --list-highlight-fg: #48a0c7; /* list.highlightForeground */
+  --text-link: #48a0c7; /* textLink.foreground */
+  --text-link-active: #53a5ca; /* textLink.activeForeground */
+  --keybinding-bg: rgba(128, 128, 128, .17); /* keybindingLabel.background default */
+  --keybinding-fg: #cccccc; /* keybindingLabel.foreground default */
+  --keybinding-border: rgba(51, 51, 51, .6); /* keybindingLabel.border default */
+  --keybinding-bottom-border: rgba(68, 68, 68, .6); /* keybindingLabel.bottomBorder default */
 
   --surface-canvas: #121314;
   --surface-sidebar: #191a1b;
@@ -100,17 +143,20 @@
   --titlebar-foreground: #cccccc;
   --on-accent: #ffffff;
 
-  /* Code-OSS 1.132 ButtonWithDropdown colors. Keep the Welcome primary
-   * action flat and distinct from Prisena's accent-tinted evidence controls. */
-  --button-primary-background: #0078d4;
-  --button-primary-hover: #026ec1;
-  --button-primary-foreground: #ffffff;
-  --button-primary-border: rgba(255, 255, 255, .1);
-  --button-primary-separator: rgba(255, 255, 255, .4);
-  --button-secondary-background: transparent;
-  --button-secondary-hover: #2b2b2b;
-  --button-secondary-foreground: #cccccc;
-  --button-secondary-border: rgba(255, 255, 255, .1);
+  /* The 2026 theme's `button.*` colors, which the Explorer welcome pane's
+   * full-width actions carry. Flat, and deliberately distinct from Prisena's
+   * accent-tinted evidence controls. The 2026 dark theme leaves
+   * `button.secondaryBackground` and `button.secondaryForeground` undefined,
+   * so those two keep the dark defaults the rest of this block reads with. */
+  --button-primary-background: #297aa0; /* button.background */
+  --button-primary-hover: #2b7da3; /* button.hoverBackground */
+  --button-primary-foreground: #ffffff; /* button.foreground */
+  --button-primary-border: #297aa0; /* button.border */
+  --button-primary-separator: rgba(255, 255, 255, .4); /* button.separator default */
+  --button-secondary-background: transparent; /* button.secondaryBackground */
+  --button-secondary-hover: rgba(255, 255, 255, .06); /* button.secondaryHoverBackground #FFFFFF10 */
+  --button-secondary-foreground: #bfbfbf; /* button.secondaryForeground */
+  --button-secondary-border: #333536; /* button.secondaryBorder */
 
   --control-top: #333333;
   --control-bottom: #2b2b2b;
@@ -221,7 +267,7 @@
 
   /* One rendered value per format, derived rather than picked.
    *
-   * ADR-0095 pairs each target with a seed taken from the project's own brand,
+   * ADR-0099 pairs each target with a seed taken from the project's own brand,
    * and those seeds are not usable as-is: half of them miss 4.5:1 against one
    * surface or the other, and the miss is worse on light. So each is carried
    * into OKLab, its lightness moved until it clears the floor against the
@@ -229,7 +275,7 @@
    * recognisably the brand's, and legible, which picking by eye did not
    * achieve for both themes at once.
    *
-   * The floor is 4.5:1 rather than 3:1 because ADR-0096 made the mark a frame
+   * The floor is 4.5:1 rather than 3:1 because ADR-0100 made the mark a frame
    * around two letters. A 1px stroke and a 10px glyph have far less area to be
    * seen by than the 16px block this used to be.
    *
@@ -301,6 +347,38 @@
   --border-titlebar: transparent;
   --card-border: #e4e5e6;
 
+  /* The same `list.*` ids, read from `2026-light.json`. */
+  --list-inactive-selection-bg: rgba(218, 218, 218, .6); /* list.inactiveSelectionBackground (#DADADA99) */
+  --list-active-selection-bg: rgba(0, 0, 0, .15); /* list.activeSelectionBackground (#00000025) */
+  --list-selection-fg: #202020; /* list.activeSelectionForeground = list.inactiveSelectionForeground */
+  --list-hover-bg: rgba(0, 0, 0, .08); /* list.hoverBackground (#00000014) */
+  --list-hover-fg: #202020; /* list.hoverForeground */
+  --activity-bar-fg: #202020; /* activityBar.foreground */
+  --activity-bar-inactive-fg: #606060; /* activityBar.inactiveForeground */
+
+  /* The same Modern UI ids, read from `2026-light.json`. */
+  --command-center-fg: #202020; /* commandCenter.foreground */
+  --command-center-active-fg: #202020; /* commandCenter.activeForeground */
+  --command-center-active-bg: rgba(218, 218, 218, .31); /* commandCenter.activeBackground (#DADADA4F) */
+  --command-center-border: rgba(216, 216, 216, .67); /* commandCenter.border (#D8D8D8AA) */
+  --command-center-active-border: #d8d8d8; /* commandCenter.activeBorder */
+  --border-widget: #e2e2e5; /* widget.border */
+  --shadow-widget: 0 0 20px rgba(0, 0, 0, .15); /* --vscode-shadow-xl: the quick input's elevation, static in both themes */
+  --input-background: #ffffff; /* input.background */
+  --input-border: rgba(216, 216, 216, .4); /* input.border (#D8D8D866) */
+  --input-placeholder: #999999; /* input.placeholderForeground */
+  --picker-group-fg: #202020; /* pickerGroup.foreground */
+  --picker-group-border: #eeeef1; /* pickerGroup.border */
+  --quick-input-focus-bg: #0069cc; /* quickInputList.focusBackground */
+  --quick-input-focus-fg: #ffffff; /* quickInputList.focusForeground and focusHighlightForeground */
+  --list-highlight-fg: #0069cc; /* list.highlightForeground */
+  --text-link: #0069cc; /* textLink.foreground */
+  --text-link-active: #0069cc; /* textLink.activeForeground */
+  --keybinding-bg: rgba(221, 221, 221, .4); /* keybindingLabel.background default */
+  --keybinding-fg: #555555; /* keybindingLabel.foreground default */
+  --keybinding-border: rgba(204, 204, 204, .4); /* keybindingLabel.border default */
+  --keybinding-bottom-border: rgba(187, 187, 187, .4); /* keybindingLabel.bottomBorder default */
+
   --surface-canvas: #ffffff;
   --surface-sidebar: #fafafd;
   --surface-panel: #ffffff;
@@ -332,15 +410,15 @@
   --text-heading: #1f1f1f;
   --titlebar-foreground: #1e1e1e;
 
-  --button-primary-background: #005fb8;
-  --button-primary-hover: #0258a8;
-  --button-primary-foreground: #ffffff;
-  --button-primary-border: rgba(0, 0, 0, .1);
-  --button-primary-separator: rgba(255, 255, 255, .4);
-  --button-secondary-background: #e5e5e5;
-  --button-secondary-hover: #cccccc;
-  --button-secondary-foreground: #3b3b3b;
-  --button-secondary-border: rgba(0, 0, 0, .1);
+  --button-primary-background: #0069cc; /* button.background */
+  --button-primary-hover: #0063c1; /* button.hoverBackground */
+  --button-primary-foreground: #ffffff; /* button.foreground */
+  --button-primary-border: #0069cc; /* button.border */
+  --button-primary-separator: rgba(255, 255, 255, .4); /* button.separator default */
+  --button-secondary-background: #eaeaea; /* button.secondaryBackground */
+  --button-secondary-hover: #f2f3f4; /* button.secondaryHoverBackground */
+  --button-secondary-foreground: #202020; /* button.secondaryForeground */
+  --button-secondary-border: #eaeaea; /* button.secondaryBorder */
 
   /* Derived against --surface-sidebar #fafafd; see the dark block for the
    * method. Measured: PQ 4.51, OR 4.51, AV 14.12, CS 4.51, PM 4.63, IB 4.53,
@@ -521,7 +599,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
  * Five surfaces painted it with a hierarchy tone instead — --level-file in the
  * breadcrumb, the emblem, the KPI strip, the account card and the outline — so
  * a Parquet file's mark said "this is a file" in the same blue every file gets,
- * while the mnemonic inside it said Parquet. ADR-0095 gives identity its own
+ * while the mnemonic inside it said Parquet. ADR-0099 gives identity its own
  * hue precisely so that it does not have to borrow one.
  *
  * One rule per format rather than per surface, which works because all five set

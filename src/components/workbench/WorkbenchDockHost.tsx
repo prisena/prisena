@@ -155,7 +155,7 @@ export function WorkbenchDockHost({
     ? primary.effectiveSize
     : state.regions.primarySidebar.requestedSize;
   const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
-  const panelTrack = panel.visible && !projection.panelMaximized ? "6px" : "0px";
+  const panelTrack = panel.visible && !projection.panelMaximized ? "4px" : "0px";
   const panelStateBounds = workbenchRegionSizeBounds(state, "bottomPanel");
   const panelResizeBounds = Number.isFinite(panelStateBounds.maximum)
     ? panelStateBounds
@@ -250,14 +250,17 @@ export function WorkbenchDockHost({
         `is-panel-${position}`,
         `is-panel-align-${projection.panelAlignment}`,
         projection.panelMaximized && "is-panel-maximized",
+        // Presentation only: the Activity rail joins the Primary card into one
+        // connected surface, and closes up as a standalone card without it.
+        primaryColumnVisible && !projection.panelMaximized && "is-rail-joined",
         draggedView && "is-dragging-tool-view",
         panelDragTarget && "is-moving-panel",
       )}
       style={{
         "--dock-primary-size": `${primaryColumnVisible ? primarySize : 0}px`,
-        "--dock-primary-track": primaryColumnVisible ? "6px" : "0px",
+        "--dock-primary-track": primaryColumnVisible ? "4px" : "0px",
         "--dock-secondary-size": `${secondary.visible ? secondary.effectiveSize : 0}px`,
-        "--dock-secondary-track": secondary.visible ? "6px" : "0px",
+        "--dock-secondary-track": secondary.visible ? "4px" : "0px",
         // The Panel occupies a Shell column or a Shell row, never both.
         "--dock-panel-size": panelIsColumn ? panelSize : "0px",
         "--dock-panel-track": panelIsColumn ? panelTrack : "0px",
@@ -920,11 +923,14 @@ function DockResizeHandle({
 
 /**
  * Edge zones that mirror the `.workbench-dock-hidden-target` rectangles in
- * styles.css. They must move together: 4px Shell inset + 36px Activity rail +
- * 6px rail gap ahead of a 44px target, and a 44px target inset 8px from the
- * trailing edge or 2px from the bottom.
+ * styles.css. They must move together: 4px Shell inset + a 44px Activity rail
+ * card (a 36px action column in an 8px lane) ahead of a 44px target, and a 44px
+ * target inset 8px from the trailing edge or 2px from the bottom.
  */
-const HIDDEN_TARGET_LEADING_ZONE = 4 + 36 + 6 + 44;
+// Shell padding, the rail's column and lane, the 4px gap a closed-up rail
+// leaves before the next card (the Primary card is hidden whenever this zone
+// is consulted), and the hidden target's own width.
+const HIDDEN_TARGET_LEADING_ZONE = 4 + 36 + 8 + 4 + 44;
 const HIDDEN_TARGET_TRAILING_ZONE = 8 + 44;
 const HIDDEN_TARGET_BOTTOM_ZONE = 2 + 44 + 4;
 

@@ -5,7 +5,7 @@ import { ALL_CURRENT_NODES, StructureGlyph } from "../data-format-icons/DataForm
 // from the file, whose Native Kind is not in Prisena's vocabulary. It has no
 // authored silhouette, so today it falls through LocalStructureGlyph's final
 // return to a circle with an exclamation — a Status shape on a mark that carries
-// no Status. ADR-0094 forbids implicit fallback, so it has to be drawn before
+// no Status. ADR-0098 forbids implicit fallback, so it has to be drawn before
 // the registry can compile.
 //
 // The test that matters is not how it looks alone but whether it is distinct

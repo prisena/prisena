@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "decision": "ADR-0094",
+  "decision": "ADR-0098",
   "surfaces": {
     "dark": "#191a1b",
     "light": "#fafafd"
@@ -15,9 +15,9 @@
       ],
       "colorOwner": "per-mark",
       "decisions": [
-        "ADR-0095",
-        "ADR-0096",
-        "ADR-0097"
+        "ADR-0099",
+        "ADR-0100",
+        "ADR-0101"
       ],
       "note": "Identity spends its own hue and two letters. The frame is dropped at compact-12; that is a separate authored rendition, not this one scaled."
     },
@@ -28,11 +28,11 @@
       ],
       "colorOwner": "none",
       "decisions": [
-        "ADR-0095",
-        "ADR-0097",
-        "ADR-0099"
+        "ADR-0099",
+        "ADR-0101",
+        "ADR-0103"
       ],
-      "note": "One drawing serving 16px and above. ADR-0097 measured one pair of 1225 merging only at 12px and declined to buy a compact profile for it."
+      "note": "One drawing serving 16px and above. ADR-0101 measured one pair of 1225 merging only at 12px and declined to buy a compact profile for it."
     },
     "storage": {
       "admitted": true,
@@ -55,10 +55,10 @@
         }
       },
       "decisions": [
-        "ADR-0097",
-        "ADR-0100"
+        "ADR-0101",
+        "ADR-0104"
       ],
-      "note": "ADR-0100 settled the budget: one colour per sub-namespace rather than per family, and Compression Codec collapsed to five visual families while all fourteen source identities survive in the bindings. Four profiles, because the cores branch on size and draw real detail per profile."
+      "note": "ADR-0104 settled the budget: one colour per sub-namespace rather than per family, and Compression Codec collapsed to five visual families while all fourteen source identities survive in the bindings. Four profiles, because the cores branch on size and draw real detail per profile."
     }
   }
 }

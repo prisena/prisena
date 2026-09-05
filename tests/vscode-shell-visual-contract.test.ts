@@ -22,6 +22,11 @@ const layoutControls = await Bun.file(
 const commandCenter = await Bun.file(
   new URL("../src/components/workbench/CommandCenter.tsx", import.meta.url),
 ).text();
+// `stylesheet` inlines the imports, so the order the cascade depends on is only
+// visible in the manifest itself.
+const styleManifest = await Bun.file(
+  new URL("../src/styles.css", import.meta.url),
+).text();
 const workspaceExplorer = await Bun.file(
   new URL("../src/components/explorer/WorkspaceExplorer.tsx", import.meta.url),
 ).text();
@@ -104,7 +109,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
     expect(styles).not.toMatch(/\.app-chrome \{[^}]*background: transparent/);
     expect(styles).toMatch(
-      /\.command-center \{[^}]*border: 1px solid var\(--border-action\)/,
+      /\.command-center \{[^}]*border: 1px solid var\(--command-center-border\)/,
     );
     expect(styles).toMatch(
       /\.status-bar \{[^}]*background: transparent/,
@@ -112,38 +117,208 @@ describe("VS Code-shaped Shell visual contract", () => {
   });
 
   test("uses the Code-OSS 1.132 regular single-label Command Center typography", () => {
+    // Transparent at rest inside a hairline; the fill and the stronger border
+    // arrive only on hover or while the widget is open.
     expect(styles).toMatch(
-      /\.command-center \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\) auto[^}]*color: var\(--titlebar-foreground\)[^}]*font-size: 12px[^}]*font-weight: 400[^}]*line-height: 22px/,
+      /\.app-chrome__center \{[^}]*width: min\(38vw, 600px\)/,
+    );
+    expect(styles).toMatch(
+      /\.command-center \{[^}]*height: 22px[^}]*color: var\(--command-center-fg\)[^}]*background: transparent[^}]*font-size: 12px[^}]*font-weight: 400[^}]*line-height: 22px/,
+    );
+    expect(styles).toMatch(
+      /\.command-center:hover,\s*\.command-center\[data-state="open"\] \{[^}]*color: var\(--command-center-active-fg\)[^}]*background: var\(--command-center-active-bg\)[^}]*border-color: var\(--command-center-active-border\)/,
+    );
+    expect(styles).toMatch(
+      /\.command-center > \.workbench-icon \{[^}]*font-size: 14px[^}]*opacity: \.8/,
     );
     expect(styles).toMatch(
       /\.command-center > span \{[^}]*font: inherit/,
     );
+    expect(styles).toContain(".command-center.is-hidden { visibility: hidden; }");
+    expect(styles).toContain(".app-chrome.is-inactive > * { opacity: .6; }");
     expect(styles).not.toContain(".command-center > small");
-    expect(commandCenter).not.toContain("{triggerRoute && <small");
+    expect(styles).not.toContain(".command-center kbd");
+    // The keybinding lives in the tooltip, not in a chip inside the trigger.
+    expect(commandCenter).not.toContain("<kbd");
+    expect(commandCenter).toContain('t("commandCenter.triggerTitle"');
+    expect(commandCenter).toContain('t("commandCenter.triggerTitleWithRoute"');
   });
 
-  test("uses two flat, full-row Welcome commands without nested cards", () => {
+  test("frames Quick Access as the 1.132 quick input", () => {
+    // The widget belongs to the Window: a fixed anchor 6px under the top edge
+    // carries it over the title bar, centred, at upstream's 600px cap.
     expect(styles).toMatch(
-      /\.workspace-welcome__commands \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
+      /\.quick-input-anchor \{[^}]*position: fixed; top: 6px; left: 50%/,
+    );
+    expect(commandCenter).toContain('className="quick-input-anchor"');
+    expect(commandCenter).toContain("avoidCollisions={false}");
+    expect(commandCenter).toContain("sideOffset={0}");
+    expect(styles).toMatch(
+      /\.quick-input \{[^}]*width: min\(62vw, 600px\)[^}]*border: 1px solid var\(--border-widget\)[^}]*border-radius: var\(--radius-outer\)[^}]*box-shadow: var\(--shadow-widget\)/,
     );
     expect(styles).toMatch(
-      /\.workspace-welcome-command \{[^}]*min-height: 76px[^}]*border: 1px solid var\(--border-subtle\)/,
+      /\.quick-input\[data-state="open"\] \{ animation: quick-input-open 250ms/,
     );
     expect(styles).toMatch(
-      /\.workspace-welcome-command--target,\s*\.workspace-welcome-command--workspace \{[^}]*grid-template-columns: minmax\(0, 1fr\) 35px/,
+      /\.quick-input\[data-state="closed"\] \{ animation: quick-input-close 150ms/,
     );
-    expect(styles).toContain(".workspace-welcome-command__primary");
-    expect(styles).toContain(".workspace-welcome-command__menu");
+    expect(styles).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.quick-input\[data-state="open"\],\s*\.quick-input\[data-state="closed"\] \{ animation: none; \}/,
+    );
+    // A 26px input box on the `input.*` colours with an inset focus ring.
+    expect(styles).toMatch(
+      /\.quick-input__header \{[^}]*padding: 6px 6px 4px/,
+    );
+    expect(styles).toMatch(
+      /\.quick-input__input \{[^}]*height: 26px; padding: 4px 6px[^}]*background: var\(--input-background\); border: 1px solid var\(--input-border\)/,
+    );
+    expect(styles).toMatch(
+      /\.quick-input__input:focus-visible \{[^}]*outline: 1px solid var\(--focus-ring\); outline-offset: -1px/,
+    );
+    // 22px rows, an inline description, and the accent-filled focused row.
+    expect(styles).toMatch(
+      /\.quick-input__list \{[^}]*max-height: calc\(20 \* 22px\)[^}]*line-height: 22px/,
+    );
+    expect(styles).toMatch(
+      /\.quick-input__row \{[^}]*min-height: 22px[^}]*border-radius: var\(--radius-control\)/,
+    );
+    expect(styles).toContain(
+      ".quick-input__row.has-separator { border-top: 1px solid var(--picker-group-border); }",
+    );
+    expect(styles).toContain(
+      ".quick-input__row.is-focused.has-separator { border-top-color: transparent; }",
+    );
+    expect(styles).toMatch(
+      /\.quick-input__row\.is-focused \{[^}]*color: var\(--quick-input-focus-fg\); background: var\(--quick-input-focus-bg\)/,
+    );
+    expect(styles).toMatch(
+      /\.quick-input__highlight \{[^}]*color: var\(--list-highlight-fg\); font-weight: 700/,
+    );
+    // Upstream's anchored-picker geometry for the Pane-local host.
+    expect(styles).toMatch(/\.quick-input--anchored \{[^}]*width: 380px/);
+    expect(styles).toMatch(
+      /\.quick-input--anchored \.quick-input__list \{[^}]*max-height: 200px/,
+    );
+    // The sheet is one file, imported directly after the title bar's own.
+    expect(styleManifest).toMatch(
+      /@import "\.\/styles\/chrome\.css";\n@import "\.\/styles\/quick-input\.css";/,
+    );
+    expect(styles).not.toContain(".command-center-popover");
+    expect(styles).not.toContain(".structural-quick-navigation");
+    // No footer and no visible count: the count is an off-screen live region.
+    expect(commandCenter).not.toContain("commandCenter.keyboardHelp");
+    expect(commandCenter).toContain(
+      'className="quick-input__visible-count visually-hidden" aria-live="polite"',
+    );
+  });
+
+  test("lays the Welcome out as the 1.132 Getting Started page", () => {
+    // Upstream's `.gettingStartedCategoriesContainer`: 90% of the host capped
+    // at 1200px, five columns so the two lists sit either side of a gutter,
+    // and a 25% top band the header hangs from.
+    expect(styles).toMatch(
+      /\.workspace-welcome__container \{[^}]*width: 90%; max-width: 1200px[^}]*grid-template-columns: 1fr 6fr 1fr 6fr 1fr[^}]*grid-template-rows: 25% minmax\(min-content, auto\) min-content/,
+    );
+    expect(styles).toContain(
+      'grid-template-areas: ". header header header ." ". left . right ." ". footer footer footer .";',
+    );
+    // The constrained forms are container queries, not media queries: upstream
+    // reads the Editor part's own size, and with both Sidebars and the Bottom
+    // Panel open it is the Pane, not the Window, that turns constrained. Width
+    // 400px stacks the columns and drops the header; height 600px drops the
+    // header alone. The padding sits inside the grid so the query sees the
+    // whole Pane.
+    expect(styles).toContain(".workspace-welcome { container-type: size; }");
+    expect(styles).toMatch(
+      /\.workspace-empty-column \{[^}]*overflow: auto;[^}]*\}/,
+    );
+    expect(styles).not.toMatch(/\.workspace-empty-column \{[^}]*padding:/);
+    expect(styles).toMatch(
+      /@container \(max-width: 400px\) \{\s*\.workspace-welcome__container \{[^}]*grid-template-areas: "left" "right" "footer"/,
+    );
+    expect(styles).toMatch(
+      /@container \(max-width: 400px\) \{[\s\S]*?\.workspace-welcome__header \{ display: none; \}/,
+    );
+    expect(styles).toMatch(
+      /@container \(max-height: 600px\) \{[\s\S]*?\.workspace-welcome__header \{ display: none; \}/,
+    );
+    // A row is one flex line, so a link and its hint share a baseline.
+    expect(styles).toMatch(
+      /\.workspace-welcome__list > li \{[^}]*display: flex; align-items: center/,
+    );
+
+    // The `fontRamp.css` steps the plan pinned: Heading 1, Heading 2, Body 1.
+    expect(styles).toMatch(
+      /\.workspace-welcome__header h1 \{[^}]*font-size: 26px; font-weight: 600/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-welcome__subtitle \{[^}]*font-size: 18px; font-weight: 600/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-welcome__description \{ max-width: 590px;[^}]*font-size: 13px/,
+    );
+
+    // 24px rows of link, not cards: one line-height governs the list and the
+    // control inside it, so a row never grows a second box.
+    expect(styles).toMatch(/\.workspace-welcome__list \{[^}]*line-height: 24px/);
+    expect(styles).toMatch(
+      /\.workspace-welcome__link \{[^}]*color: var\(--text-link\)[^}]*background: transparent; border: 0; font-size: 13px; line-height: 24px/,
+    );
+    // Hover recolours the glyph with the label; upstream draws no underline.
+    expect(styles).toMatch(
+      /\.workspace-welcome__link:hover:not\(:disabled\),\s*\.workspace-welcome__link:hover:not\(:disabled\) > \.workbench-icon \{ color: var\(--text-link-active\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-welcome__link \{[^}]*text-decoration: none/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-welcome__link > \.workbench-icon \{ padding-right: 8px; font-size: 20px; \}/,
+    );
+    expect(styles).toContain(
+      ".workspace-welcome__path { flex: 1; min-width: 0; padding-left: 1em; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; }",
+    );
+
+    // `keybindingLabel.css`, every colour through a token. The 3px corner is
+    // upstream's literal and sits below the ramp rather than inside it, so the
+    // stray-radius guard has nothing to catch.
+    expect(styles).toMatch(
+      /\.workspace-welcome__shortcuts \{[^}]*display: flex; justify-content: space-between/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-welcome__shortcuts kbd \{ min-width: 12px; margin: 0 2px; padding: 3px 5px;[^}]*color: var\(--keybinding-fg\); background: var\(--keybinding-bg\); border: 1px solid var\(--keybinding-border\); border-bottom-color: var\(--keybinding-bottom-border\); border-radius: 3px;[^}]*font-size: 11px/,
+    );
+
+    // The split-button cards and their menus are gone from the component, so
+    // the popover they opened has no caller left in it either.
+    const welcome = sourceFiles
+      .find((file) => file.path.endsWith("WorkspaceWelcome.tsx"))?.text ?? "";
+    expect(welcome).not.toContain("DropdownMenu");
+    expect(welcome).not.toContain("open-source-popover");
+    expect(welcome).not.toContain("open-source-menu");
+    expect(welcome).not.toContain("MenuChevronGlyph");
+    expect(styles).not.toContain(".workspace-welcome-command");
     expect(styles).not.toContain(".workspace-welcome__action-card");
     expect(styles).not.toContain(".open-source-split-button");
   });
 
   test("keeps Explorer hierarchy free of rasterized background guide lines", () => {
+    // `explorerviewlet.css` rows in a 16px twistie box (`tree.css`) with the
+    // 6px pad it spends to the right of the chevron, and the row's own inset
+    // instead of a left padding: the indent is the whole of the left offset.
     expect(styles).toMatch(
-      /\.workspace-explorer-entry \{[^}]*height: 100%[^}]*min-height: 0[^}]*padding: 0 7px 0 calc\(8px \+ var\(--explorer-indent, 0px\)\)/,
+      /\.workspace-explorer-entry \{[^}]*height: 100%[^}]*min-height: 0[^}]*grid-template-columns: 16px 16px minmax\(0, 1fr\) auto;[^}]*gap: 6px; padding: 0 4px 0 var\(--explorer-indent, 0px\)/,
     );
     expect(styles).not.toMatch(
       /\.workspace-explorer-entry \{[^}]*background-image:/,
+    );
+    // `padding.css`: the row box itself is inset from both pane edges, which is
+    // what leaves the fill and its corners clear of the card's own edge.
+    expect(styles).toMatch(
+      /\.workspace-explorer-tree__row \{[^}]*left: 4px; right: 4px; width: auto;/,
+    );
+    // The `workbench.tree.indent` default, not a private step.
+    expect(workspaceExplorer).toContain(
+      '"--explorer-indent": `${Math.min(5, Math.max(0, depth)) * 8}px`',
     );
     // A name too long for the sidebar has to be reachable by scrolling, and the
     // width that makes it reachable is measured from the rendered row — a name
@@ -159,8 +334,11 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(workspaceExplorer).toContain("range.selectNodeContents(label)");
     expect(workspaceExplorer).not.toContain("label.scrollWidth");
     expect(workspaceExplorer).not.toMatch(/name\)\.length \* [\d.]+/);
+    // A table row spends the same 16px twistie box and 6px pad on its
+    // disclosure, so a table and a directory at one depth start at one x: the
+    // indent, then 16 + 6 to the icon, then 16 + 6 to the label.
     expect(styles).toMatch(
-      /\.workspace-explorer-table \{[^}]*height: 100%[^}]*grid-template-columns: calc\(24px \+ var\(--explorer-indent, 0px\)\)[^}]*align-items: stretch[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure \{[^}]*height: 100%[^}]*margin-left: calc\(6px \+ var\(--explorer-indent, 0px\)\)[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure > \.workbench-icon \{[^}]*font-size: 14px[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\)[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table > \.workbench-icon \{[^}]*font-size: 16px/,
+      /\.workspace-explorer-table \{[^}]*height: 100%[^}]*grid-template-columns: calc\(22px \+ var\(--explorer-indent, 0px\)\)[^}]*align-items: stretch[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure \{ width: 16px;[^}]*height: 100%[^}]*margin-left: var\(--explorer-indent, 0px\)[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure > \.workbench-icon \{[^}]*font-size: 14px[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\); padding-left: 0[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table > \.workbench-icon \{[^}]*font-size: 16px/,
     );
   });
 
@@ -184,12 +362,161 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(workspaceExplorer).not.toContain(
       'cx("workspace-explorer-entry", "is-table", isActive',
     );
+    // One neutral fill, no bar: `listWidget.ts` paints a selected row that owns
+    // no focus with `list.inactiveSelectionBackground`, and nothing else.
     expect(styles).toMatch(
-      /\.workspace-explorer-table\.is-active-source \{[^}]*background: var\(--accent-soft\)[^}]*box-shadow: inset 2px 0 var\(--accent\)/,
+      /\.workspace-explorer-table\.is-active-source \{ color: var\(--list-selection-fg\); background: var\(--list-inactive-selection-bg\); box-shadow: none; \}/,
     );
+    expect(styles).toMatch(
+      /\.workspace-explorer-table\.is-active-source:hover \{ background: var\(--list-inactive-selection-bg\); \}/,
+    );
+    // The container paints the row once; the controls inside it stay clear so
+    // the fill does not double where they overlap.
     expect(styles).toMatch(
       /\.workspace-explorer-table\.is-active-source \.workspace-explorer-entry \{[^}]*background: transparent/,
     );
+    expect(styles).toMatch(
+      /\.workspace-explorer-table\.is-active-source \.workspace-explorer-entry:hover \{ background: transparent; \}/,
+    );
+  });
+
+  test("selects and hovers Explorer rows with the list's own fills", () => {
+    expect(styles).toMatch(
+      /\.workspace-explorer-entry:hover \{ color: var\(--list-hover-fg\); background: var\(--list-hover-bg\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-entry\.is-active-source \{ color: var\(--list-selection-fg\); background: var\(--list-inactive-selection-bg\); box-shadow: none; \}/,
+    );
+    // Upstream's `.selected:hover` keeps the selected fill rather than trading
+    // it for the weaker hover one.
+    expect(styles).toMatch(
+      /\.workspace-explorer-entry\.is-active-source:hover \{ color: var\(--list-selection-fg\); background: var\(--list-inactive-selection-bg\); \}/,
+    );
+    // The row is a 4px-cornered box now, not a full-bleed strip with a bar.
+    expect(styles).toMatch(
+      /\.workspace-explorer-entry \{[^}]*border-left: 0; border-radius: var\(--radius-control\)/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-table \{[^}]*border-radius: var\(--radius-control\)/,
+    );
+    // Forced colors paints neither the fill nor a bar that is no longer there,
+    // so the selected row has to state itself in the system pair or say
+    // nothing at all about which row is open.
+    expect(styles).toMatch(
+      /@media \(forced-colors: active\) \{[\s\S]*?\.workspace-explorer-entry\.is-active-source,\s*\.workspace-explorer-table\.is-active-source \{ color: HighlightText; background: Highlight; \}/,
+    );
+    expect(styles).toMatch(
+      /@media \(forced-colors: active\) \{[\s\S]*?\.workspace-explorer-table\.is-active-source \.workspace-explorer-entry,\s*\.workspace-explorer-table\.is-active-source \.workspace-explorer-table__disclosure \{ color: HighlightText; \}/,
+    );
+    // Accent left the Explorer's rows with ADR-0095 and its empty state with
+    // ADR-0097, whose welcome actions carry the themes' own `button.*` colours.
+    // No Explorer rule reaches for accent now; it stays on focus and on drag.
+    const explorerRules = [...styles.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+      .map((rule) => ({ selector: rule[1].trim(), declarations: rule[2] }))
+      .filter((rule) => rule.selector.includes(".workspace-explorer"));
+    expect(explorerRules.length).toBeGreaterThan(20);
+    expect(
+      explorerRules
+        .filter((rule) => /var\(--accent(?:-soft)?[,)]/.test(rule.declarations))
+        .map((rule) => rule.selector),
+    ).toEqual([]);
+  });
+
+  test("makes the Workspace Root a Modern UI pane header", () => {
+    // `paneHeaders.css`: 28px, inset onto the rows' own column, filled only on
+    // hover, and cornered at the control step.
+    expect(styles).toMatch(
+      /\.workspace-explorer-root > header \{[^}]*min-height: 28px;[^}]*margin: 0 4px; padding: 0 4px; border-radius: var\(--radius-control\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-root > header:hover \{ background: var\(--list-hover-bg\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-root__toggle \{[^}]*min-height: 28px;[^}]*grid-template-columns: 16px 16px minmax\(0, 1fr\);[^}]*gap: 6px;/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-root__toggle strong \{[^}]*font-size: 12px; font-weight: 600; \}/,
+    );
+    // The header carries the fill; a second one on the toggle would paint the
+    // same hover twice over the same pixels.
+    expect(styles).not.toMatch(
+      /\.workspace-explorer-root__toggle:hover \{[^}]*background:/,
+    );
+    // The path is the toggle's title, so a 28px header keeps one line of text.
+    expect(styles).not.toContain(".workspace-explorer-root__toggle small");
+    expect(workspaceExplorer).toContain("title={root.displayPath}");
+    expect(workspaceExplorer).not.toContain("<small>{root.displayPath}</small>");
+    // Product information the folder name does not carry, kept at the type
+    // floor, and actions that stay reachable without hover.
+    expect(styles).toMatch(
+      /\.workspace-explorer-root__kind \{[^}]*font-size: var\(--font-size-2xs\)/,
+    );
+    expect(styles).toContain("--font-size-2xs: 11px;");
+  });
+
+  test("makes the empty Explorer a Modern UI welcome pane", () => {
+    // `emptyView.ts`: the pane is titled, not captioned, and it collapses like
+    // a Root — so it reuses the Root header's own 28px grammar rather than
+    // restating it. Nothing is left of the centred glyph-and-chip notice.
+    expect(styles).not.toContain(".workspace-explorer__empty {");
+    expect(workspaceExplorer).not.toContain('className="workspace-explorer__empty"');
+    expect(workspaceExplorer).toContain('t("explorer.emptyTitle")');
+    expect(workspaceExplorer).toContain("aria-expanded={expanded}");
+    expect(workspaceExplorer).toContain(
+      'className="workspace-explorer-root workspace-explorer__welcome-pane"',
+    );
+    // `views.css` `welcome-view-content`: 20px of side padding, one blank line
+    // before every child, left-aligned 13px paragraphs at full width.
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome \{ display: flex; flex-direction: column; align-items: center; padding: 0 20px 1em; \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome > \* \{ width: 100%; margin-block-start: 1em; margin-block-end: 0; \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome p \{ color: var\(--text-primary\); font-size: 13px; line-height: 1\.4; text-align: left; \}/,
+    );
+    // `button.css` `monaco-text-button`, in the 2026 themes' `button.*`: full
+    // width up to 300px, one 16px line, and the ring held off the fill.
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome-actions \{ width: 100%; max-width: 300px; \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome-button \{ width: 100%; max-width: 300px; display: flex;[^}]*padding: 4px 8px; color: var\(--button-primary-foreground\); background: var\(--button-primary-background\); border: 1px solid var\(--button-primary-border\); border-radius: var\(--radius-control\); font-size: 12px; line-height: 16px; \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome-button:hover:not\(:disabled\) \{ background: var\(--button-primary-hover\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome-button:disabled \{ opacity: \.4; \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__welcome-button:focus-visible \{ outline-offset: 2px; \}/,
+    );
+    // The second action issues the Explorer heading's own Connection command,
+    // deferred one turn so this activation settles before the overlay takes
+    // focus — exactly as the Welcome page issues it.
+    expect(workspaceExplorer).toContain("window.setTimeout(onOpenConnection, 0)");
+    expect(inspectorWorkbench).toContain("onOpenConnection={openFromConnection}");
+  });
+
+  test("carries the 2026 themes' button colours as tokens", () => {
+    expect(darkTheme).toContain("--button-primary-background: #297aa0;");
+    expect(darkTheme).toContain("--button-primary-hover: #2b7da3;");
+    expect(darkTheme).toContain("--button-primary-border: #297aa0;");
+    expect(darkTheme).toContain("--button-primary-foreground: #ffffff;");
+    expect(darkTheme).toContain("--button-secondary-background: transparent;");
+    expect(darkTheme).toContain("--button-secondary-hover: rgba(255, 255, 255, .06);");
+    expect(darkTheme).toContain("--button-secondary-foreground: #bfbfbf;");
+    expect(darkTheme).toContain("--button-secondary-border: #333536;");
+    expect(lightTheme).toContain("--button-primary-background: #0069cc;");
+    expect(lightTheme).toContain("--button-primary-hover: #0063c1;");
+    expect(lightTheme).toContain("--button-primary-border: #0069cc;");
+    expect(lightTheme).toContain("--button-primary-foreground: #ffffff;");
+    expect(lightTheme).toContain("--button-secondary-background: #eaeaea;");
+    expect(lightTheme).toContain("--button-secondary-hover: #f2f3f4;");
+    expect(lightTheme).toContain("--button-secondary-foreground: #202020;");
+    expect(lightTheme).toContain("--button-secondary-border: #eaeaea;");
   });
 
   test("keeps Explorer row paint stable throughout pointer activation", () => {
@@ -221,8 +548,20 @@ describe("VS Code-shaped Shell visual contract", () => {
     // Every row clips its own overflow, so an outline drawn outside a focused
     // control is never painted at all. Anchored to this one selector list so a
     // later rule elsewhere in the sheet cannot satisfy it by accident.
+    // `keyboardFocusOnly.css` leaves a pointer press with no ring at all, which
+    // `:focus-visible` already gives.
     expect(styles).toMatch(
-      /\.workspace-explorer-entry:focus-visible,(?:[^{}]*:focus-visible,)*[^{}]*:focus-visible \{ outline-offset: -2px; \}/,
+      /\.workspace-explorer-entry:focus-visible,(?:[^{}]*:focus-visible,)*[^{}]*:focus-visible \{ outline: 1px solid var\(--focus-ring\); outline-offset: -1px; \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__state\[tabindex\]:focus-visible \{ outline: 1px solid var\(--focus-ring\); outline-offset: -1px; \}/,
+    );
+    // 22px rows, the same height `explorerviewlet.css` gives a tree item, and
+    // one constant the page size and the virtual offsets both derive from.
+    expect(workspaceExplorer).toContain("const EXPLORER_ENTRY_ROW_HEIGHT = 22;");
+    expect(workspaceExplorer).toContain("const EXPLORER_STATE_ROW_HEIGHT = 22;");
+    expect(workspaceExplorer).toContain(
+      "Math.floor(viewportHeight / EXPLORER_ENTRY_ROW_HEIGHT) - 1,",
     );
     expect(styles).not.toMatch(
       /\.workspace-explorer-entry\.is-active-source \.workspace-explorer-entry__name \{[^}]*font-weight:/,
@@ -234,7 +573,8 @@ describe("VS Code-shaped Shell visual contract", () => {
       ".workspace-column.is-active { border-color: var(--card-border); box-shadow: none; }",
     );
     const activeTab = styles.match(/\.workbench-tab\.is-active \{[^}]+\}/)?.[0] ?? "";
-    expect(activeTab).toContain("background: var(--surface-selection-neutral)");
+    expect(activeTab).toContain("color: var(--list-selection-fg)");
+    expect(activeTab).toContain("background: var(--list-inactive-selection-bg)");
     expect(activeTab).not.toContain("accent");
   });
 
@@ -370,20 +710,155 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain("--statusbar-height: 22px;");
     expect(styles).toContain("--activitybar-width: 36px;");
     expect(styles).toContain("--activitybar-item-size: 36px;");
+    expect(styles).toContain("--activitybar-lane: 8px;");
+    expect(styles).toContain("--activitybar-item-gap: 8px;");
     expect(styles).toMatch(
       /\.app-chrome \{[^}]*position: relative;[^}]*height: var\(--titlebar-height\)/,
     );
     expect(styles).toContain(
       "grid-template-rows: var(--titlebar-height) minmax(0, 1fr) var(--statusbar-height);",
     );
+    // The rail is the outermost card of the side bar cluster: a 36px action
+    // column inside an 8px lane, rounded on the window side and flat where the
+    // Primary card meets it.
+    expect(styles).toMatch(
+      /\.activity-bar \{[^}]*width: calc\(var\(--activitybar-width\) \+ var\(--activitybar-lane\)\)[^}]*background: var\(--surface-tool\); border: 1px solid var\(--card-border\); border-radius: var\(--card-radius\) 0 0 var\(--card-radius\)/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-shell:not\(\.is-rail-joined\) \.activity-bar \{[^}]*border-radius: var\(--card-radius\)/,
+    );
+    // The rail keeps all four borders — its facing edge is the one hairline
+    // seam — and a bottom Panel spanning the Primary column keeps the 4px
+    // inter-card margin instead of joining the rail.
+    expect(styles).not.toMatch(/\.activity-bar \{ width:[^}]*border-right: 0/);
+    expect(styles).toMatch(
+      /\.workspace-shell\.is-rail-joined\.is-panel-bottom\.is-panel-align-justify \.workbench-dock-region\.is-bottomPanel,\s*\.workspace-shell\.is-rail-joined\.is-panel-bottom\.is-panel-align-left \.workbench-dock-region\.is-bottomPanel \{ margin-left: 4px; \}/,
+    );
+    expect(styles).toMatch(
+      /\.is-rail-joined \.workbench-dock-region\.is-primarySidebar,\s*\.is-rail-joined \.workbench-activity-sidebar\.is-primarySidebar \{ border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; \}/,
+    );
+    expect(dockHost).toContain('"is-rail-joined"');
+    // Half the lane, less the card's own stroke, insets the first and the last
+    // item from the ends by what the lane insets the column from the sides.
+    expect(styles).toMatch(
+      /\.activity-bar__views \{[^}]*align-items: center; gap: var\(--activitybar-item-gap\); padding-top: calc\(var\(--activitybar-lane\) \/ 2 - 1px\)/,
+    );
+    expect(styles).toMatch(
+      /\.activity-bar__global \{[^}]*align-items: center; padding-bottom: calc\(var\(--activitybar-lane\) \/ 2 - 1px\)/,
+    );
     // The selected Activity item is a centred 32px square inside the 36px
-    // rail, not a full-bleed strip.
+    // action column, not a full-bleed strip, and carries no indicator bar.
     expect(styles).toMatch(
-      /\.activity-bar__item::before \{[^}]*inset: 2px[^}]*border-radius: var\(--radius-inner\)/,
+      /\.activity-bar__item::before \{[^}]*inset: 2px[^}]*border-radius: var\(--radius-control\)/,
     );
     expect(styles).toMatch(
-      /\.activity-bar__item\.is-active::before \{[^}]*background: var\(--surface-selection-neutral\)/,
+      /\.activity-bar__item \.codicon \{[^}]*width: 24px; font-size: 24px/,
     );
+    expect(styles).toMatch(
+      /\.activity-bar__item:not\(\.is-active\):hover:not\(:disabled\)::before \{[^}]*background: var\(--list-hover-bg\)/,
+    );
+    expect(styles).toMatch(
+      /\.activity-bar__item\.is-active::before \{[^}]*background: var\(--list-inactive-selection-bg\)/,
+    );
+    const railRules = styles.match(/\.activity-bar[^{]*\{[^}]*\}/g) ?? [];
+    expect(railRules.filter((rule) => rule.includes("accent"))).toEqual([]);
+  });
+
+  test("maps one navigation selection fill from the themes' list colours", () => {
+    // 1.136.1 chains every Modern UI selected state to
+    // `list.inactiveSelectionBackground` and every hover to
+    // `list.hoverBackground`, so one pair of tokens carries the rail, the
+    // Explorer, the editor Tabs and the Tool tabs.
+    expect(darkTheme).toContain("--list-inactive-selection-bg: #2c2d2e;");
+    expect(darkTheme).toContain("--list-active-selection-bg: rgba(255, 255, 255, .13);");
+    expect(darkTheme).toContain("--list-selection-fg: #ededed;");
+    expect(darkTheme).toContain("--list-hover-bg: rgba(255, 255, 255, .08);");
+    expect(darkTheme).toContain("--list-hover-fg: #bfbfbf;");
+    expect(darkTheme).toContain("--activity-bar-fg: #bfbfbf;");
+    expect(darkTheme).toContain("--activity-bar-inactive-fg: #8c8c8c;");
+    expect(lightTheme).toContain("--list-inactive-selection-bg: rgba(218, 218, 218, .6);");
+    expect(lightTheme).toContain("--list-active-selection-bg: rgba(0, 0, 0, .15);");
+    expect(lightTheme).toContain("--list-selection-fg: #202020;");
+    expect(lightTheme).toContain("--list-hover-bg: rgba(0, 0, 0, .08);");
+    expect(lightTheme).toContain("--list-hover-fg: #202020;");
+    expect(lightTheme).toContain("--activity-bar-fg: #202020;");
+    expect(lightTheme).toContain("--activity-bar-inactive-fg: #606060;");
+  });
+
+  test("draws Quick Look columns compact until one expands, and hovers them with the Shell's fill", () => {
+    // A column is compact — the cell's 32px floor, below which a fill stops
+    // being a mark to aim at — and its head prints the name's trailing segment
+    // on one ellipsized line. The head asks for no width of its own until the
+    // reader expands it, and the cells carry no tally dots.
+    expect(styles).toMatch(/\.quick-look-head \{[^}]*min-width: 0;/);
+    expect(styles).not.toMatch(/\.quick-look-head \{[^}]*min-width: max-content/);
+    expect(styles).not.toContain(".quick-look-dots");
+    expect(styles).toMatch(
+      /\.quick-look-head__label \{[^}]*max-width: 100%;[^}]*text-overflow: ellipsis;/,
+    );
+    // The one expanded head is what widens its own track — `max-content` is
+    // what the track's `minmax(auto, 1fr)` reads — up to the cap past which its
+    // segments wrap, one nested segment to a line.
+    expect(styles).toMatch(
+      /\.quick-look-head\.is-expanded \{[^}]*min-width: max-content;\s*max-width: 320px;/,
+    );
+    expect(styles).toMatch(/\.quick-look-head__segment \{\s*display: block;/);
+    expect(styles).toMatch(/\.quick-look-cell \{[^}]*min-width: 32px;/);
+
+    // The three transform-moved overlays are the live pointer hover, and they
+    // paint the Shell's row fill rather than an accent ring: a veil at the
+    // cell's radius, a head at the Explorer row's control radius.
+    expect(styles).toMatch(
+      /\.quick-look-ring \{[^}]*background: var\(--list-hover-bg\);[^}]*box-shadow: none;/,
+    );
+    expect(styles).toMatch(
+      /\.quick-look-ring\.is-head \{\s*border-radius: var\(--radius-control\);\s*\}/,
+    );
+
+    // The rested readings say the same thing: the heads fill, the cell takes an
+    // inset veil so the heat colour underneath survives, and the Outline row
+    // that mirrors the picture's hover takes the identical fill.
+    expect(styles).toMatch(
+      /\.quick-look-head\.is-hover \{[^}]*background: var\(--list-hover-bg\);\s*border-radius: var\(--radius-control\);/,
+    );
+    expect(styles).toMatch(
+      /\.quick-look-rowhead\.is-hover \{[^}]*background: var\(--list-hover-bg\);/,
+    );
+    expect(styles).toMatch(
+      /\.quick-look-cell\.is-hover \{\s*box-shadow: inset 0 0 0 100vmax var\(--list-hover-bg\);/,
+    );
+    expect(styles).toMatch(
+      /\.inspection-session-outline__row\.is-quick-look-hover \{[^}]*background: var\(--list-hover-bg\);/,
+    );
+
+    // Selection keeps its own two answers: the row head takes the navigation
+    // selection fill, and a pinned cell keeps the focus ring, which is the one
+    // place ADR-0031 leaves accent on the picture's nodes.
+    expect(styles).toMatch(
+      /\.quick-look-rowhead\.is-pinned \{[^}]*background: var\(--list-inactive-selection-bg\);/,
+    );
+    expect(styles).toMatch(
+      /\.quick-look-cell\.is-pinned \{\s*box-shadow: inset 0 0 0 2px var\(--focus-ring\);/,
+    );
+
+    // No node of the picture hovers in accent any more — the matrix, the ribbon
+    // chip and the column-total lines all take the one hover fill, and a pinned
+    // line takes the selection fill like the pinned row head. The drill chevron
+    // may still tint on its own `:hover`.
+    const rules = [...styles.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+      .map((rule) => ({ selector: rule[1].trim(), declarations: rule[2] }))
+      .filter((rule) => /\.quick-look-(?:ring|head|rowhead|cell|chip|columns__line)\b/.test(rule.selector));
+    const hovers = rules.filter((rule) => rule.selector.includes("is-hover"));
+    expect(hovers.length).toBe(5);
+    expect(styles).toMatch(
+      /\.quick-look-columns__line\.is-pinned \{[^}]*background: var\(--list-inactive-selection-bg\);/,
+    );
+    expect(
+      rules
+        .filter((rule) =>
+          /var\(--accent-soft\)|inset 2px 0 0 var\(--accent\)/.test(rule.declarations))
+        .map((rule) => rule.selector),
+    ).toEqual([]);
   });
 
   test("collapses the corner ramp to the three Modern UI steps", () => {
@@ -426,6 +901,20 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain('"activity primary primary-sash panel panel panel"');
     expect(styles).toContain('.workspace-shell.is-panel-left { grid-template: "activity primary primary-sash panel panel-sash center secondary-sash secondary"');
     expect(styles).toContain('.workspace-shell.is-panel-right { grid-template: "activity primary primary-sash center panel-sash panel secondary-sash secondary"');
+    // Every template that names an `activity` area reserves the same 44px
+    // track — the rail's action column plus the lane inside its card.
+    const shellTemplates = [
+      ...styles.matchAll(/\.workspace-shell\.is-panel-[^{]*\{ grid-template: "activity[^}]*\}/g),
+    ].map((match) => match[0]);
+    expect(shellTemplates).toHaveLength(6);
+    expect(shellTemplates.filter((rule) => (
+      !rule.includes("/ calc(var(--activitybar-width) + var(--activitybar-lane) + var(--activitybar-gap))")
+    ))).toEqual([]);
+    expect(styles).not.toContain("var(--activitybar-width) + var(--activitybar-gap)");
+    // A closed-up rail leaves the 4px inter-card gap before the next card; the
+    // joined rail meets the Primary card at the 0px inner margin.
+    expect(styles).toContain(".workspace-shell:not(.is-rail-joined) { --activitybar-gap: 4px; }");
+    expect(styles).toMatch(/\.activity-bar \{[^}]*margin-right: var\(--activitybar-gap\)/);
     expect(dockHost).toContain('type: "panel.move"');
     expect(dockHost).toContain("is-panel-align-${projection.panelAlignment}");
     expect(dockHost).toContain("panelPositionAt");
@@ -443,23 +932,81 @@ describe("VS Code-shaped Shell visual contract", () => {
 
   test("pins Modern UI Tab, Tool header, and named Shell slot geometry", () => {
     expect(styles).toContain(".workspace-center-stack { grid-area: center;");
-    expect(styles).toMatch(/\.pane-tab-bar \{[^}]*height: 32px[^}]*padding: 4px 0 4px 4px/);
+    // The strip, not the bar, carries the 4px gutters, so its scrollbar has a
+    // place to sit without moving the pills.
+    expect(styles).toMatch(/\.pane-tab-bar \{[^}]*height: 32px[^}]*padding: 0 0 0 4px/);
+    expect(styles).toMatch(
+      /\.pane-local-tabs \{[^}]*height: 32px[^}]*padding: 4px 0[^}]*overflow-x: auto/,
+    );
+    // Upstream `tabSizing: shrink`: label width while the strip has room, then
+    // every Tab gives up width evenly to 80px before the strip scrolls.
     expect(styles).toMatch(/\.workbench-tab \{[^}]*height: 24px[^}]*margin: 0 4px 0 0/);
     expect(styles).toMatch(
-      /\.workbench-tab__name \{[^}]*font-family: -apple-system, BlinkMacSystemFont, sans-serif;[^}]*font-size: 13px; font-weight: 600/,
+      /\.workbench-tab \{[^}]*min-width: 80px; max-width: fit-content[^}]*flex: 1 1 0/,
+    );
+    const tabRule = styles.match(/\.workbench-tab \{[^}]+\}/)?.[0] ?? "";
+    expect(tabRule).not.toContain("200px");
+    expect(tabRule).not.toContain("240px");
+    // The reserved 28px trailing column, and the 24px close overlay inside it.
+    expect(styles).toMatch(
+      /\.workbench-tab > button:first-child \{[^}]*padding: 0 28px 0 6px/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-tab__close \{ position: absolute; top: 0; right: 0; bottom: 0; width: 24px; height: auto; margin: 0 2px/,
+    );
+    // A 3px scrollbar in the strip's bottom gutter, revealed on hover the way
+    // upstream's `ScrollbarVisibility.Auto` does.
+    expect(styles).toContain(".pane-local-tabs::-webkit-scrollbar { height: 3px; }");
+    expect(styles).toContain(
+      ".pane-local-tabs::-webkit-scrollbar-thumb { background: transparent;",
     );
     expect(styles).toContain(
-      ".workbench-tab.is-active .workbench-tab__name { font-weight: 700; }",
+      ".pane-tab-bar:hover .pane-local-tabs::-webkit-scrollbar-thumb { background: var(--surface-selection-neutral); }",
+    );
+    expect(styles.match(/\.pane-local-tabs \{[^}]+\}/)?.[0] ?? "")
+      .not.toContain("scrollbar-width: none");
+    // Regular-weight labels: the Tab carries its identity in the fill, not in
+    // a heavier face, so no weight changes when a Tab becomes active.
+    expect(styles).toMatch(
+      /\.workbench-tab__name \{[^}]*font-family: -apple-system, BlinkMacSystemFont, sans-serif;[^}]*font-size: 13px; font-weight: 400/,
+    );
+    expect(styles).not.toMatch(
+      /\.workbench-tab\.is-active \.workbench-tab__name \{[^}]*font-weight:/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-tab:hover:not\(\.is-active\) \{ color: var\(--list-hover-fg\); background: var\(--list-hover-bg\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-tab\.is-active:hover \{ background: var\(--list-hover-bg\); \}/,
     );
     expect(styles).toMatch(/\.pane-tab-bar__actions \{[^}]*padding: 0 5px;\s*\}/);
     expect(styles).not.toMatch(/\.pane-tab-bar__actions \{[^}]*border-left/);
     expect(styles).toMatch(/\.workbench-tool-view > header \{[^}]*height: 28px/);
+    // The Status Bar format mark is a bare 16px glyph, never a 13px lettered
+    // box the glyph would overflow.
+    expect(styles).toMatch(/\.status-bar__kind \{ display: inline-grid; place-items: center; width: 16px; height: 16px; \}/);
+    expect(styles).not.toMatch(/\.status-bar__kind \{[^}]*border: 1px solid currentColor/);
     expect(styles).toMatch(/\.workbench-tool-view > header > strong \{[^}]*font-size: 12px; font-weight: 600/);
     expect(styles).toContain(".workbench-tool-view > header > small { display: none; }");
     expect(styles).toContain('.workbench-dock-tabs__tablist > button[role="tab"] {');
     expect(styles).not.toContain(".workbench-dock-tabs button { min-width: 72px");
     expect(styles).toMatch(
       /\.workbench-dock-tabs__actions > button,[^}]*min-width: 22px; max-width: 22px/,
+    );
+    // Tool tabs are the same pill: a 24px chip on the 32px strip, a regular
+    // 13px label, and the one selection fill the rail and the Tabs use.
+    expect(styles).toMatch(/\.workbench-dock-tabs \{[^}]*height: 32px[^}]*padding: 4px;/);
+    expect(styles).toMatch(
+      /\.workbench-dock-tabs__tablist > button\[role="tab"\] \{[^}]*height: 24px[^}]*padding: 0 10px[^}]*color: color-mix\(in srgb, var\(--text-primary\) 50%, transparent\)/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-dock-tabs__tablist > button\[role="tab"\]:hover \{ color: var\(--list-hover-fg\); background: var\(--list-hover-bg\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-dock-tabs__tablist > button\[role="tab"\]\.is-active \{ color: var\(--list-selection-fg\); background: var\(--list-inactive-selection-bg\); \}/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-dock-tabs__tablist > button\[role="tab"\] > span:not\(\.workbench-icon\) \{[^}]*font-size: 13px; font-weight: 400/,
     );
   });
 
@@ -945,9 +1492,10 @@ describe("VS Code-shaped Shell visual contract", () => {
     //
     // The ledger is every site left, from a full non-ASCII census of src/. It
     // exists so the set can only shrink: a new character used as a mark fails
-    // here, and a migrated one has to be struck off. 24 marks across 12 files
+    // here, and a migrated one has to be struck off. 23 marks across 11 files
     // remain, each needing a companion `.workbench-icon` sizing rule in the
-    // same change.
+    // same change. The Welcome's `＋` left with the "other formats" menu row
+    // the Getting Started page replaced, so that file is struck off.
     //
     // The chevron family went first, because it is the one whose replacements
     // already existed: a destination, a step and a disclosure were all spelled
@@ -969,7 +1517,6 @@ describe("VS Code-shaped Shell visual contract", () => {
       ["src/components/parquet/ParquetPageViews.tsx", 1],
       ["src/components/plan/PlanPane.tsx", 1],
       ["src/components/query/QueryViews.tsx", 1],
-      ["src/components/workbench/WorkspaceWelcome.tsx", 1],
     ]);
 
     // Only characters that stand for something. A middot inside a sentence, an

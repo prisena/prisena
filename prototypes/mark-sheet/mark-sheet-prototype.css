@@ -102,7 +102,7 @@ body.ms-body {
 .ms-text-rule b { color: var(--ms-text); font-size: 9px; font-weight: 760; letter-spacing: .1em; text-transform: uppercase; }
 .ms-count { display: inline-block; margin-top: 7px; color: var(--ms-faint); font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 
-/* Taking the text away is the sheet's other honesty check. Under ADR-0095 the
+/* Taking the text away is the sheet's other honesty check. Under ADR-0099 the
    structure marks spend no hue, so this asks the sharper question: what do
    forty-three silhouettes carry once their exact term is gone? */
 .ms-sheet.is-textless .ms-term,

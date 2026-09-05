@@ -1,5 +1,5 @@
 {
-  "note": "Source identity to mark, per storage namespace. Several identities may draw the same mark — ADR-0100 collapses fourteen codecs to five families — but the identity itself is never merged, and the exact label is always visible beside the mark.",
+  "note": "Source identity to mark, per storage namespace. Several identities may draw the same mark — ADR-0104 collapses fourteen codecs to five families — but the identity itself is never merged, and the exact label is always visible beside the mark.",
   "bindings": [
     {
       "namespace": "compression-codec",

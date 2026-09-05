@@ -26,7 +26,7 @@ export function StatusBar({
   const { t, formats } = useI18n();
   // The shared exhaustive map rather than a local ladder. The ladder ended in
   // `: "parquet"`, so a target kind it did not name was drawn as Parquet — the
-  // same silent fallback ADR-0095 removes from WorkbenchIcon and the Outline.
+  // same silent fallback ADR-0099 removes from WorkbenchIcon and the Outline.
   // The map is the surface that already knows about Iceberg, Delta and Hudi, so
   // reading it here is also what keeps this one from needing a fourth edit the
   // next time the union grows.

@@ -3,7 +3,7 @@ import { SEMANTIC_MARK_BY_ID, STORAGE_MARK_BINDINGS } from "../../generated/sema
 /**
  * The Format Adapter seam for storage semantics.
  *
- * ADR-0094 is explicit that adapters "classify typed native facts into Semantic
+ * ADR-0098 is explicit that adapters "classify typed native facts into Semantic
  * Mark IDs before presentation" and that "the mark module never regex-classifies
  * arbitrary evidence strings". What this replaces did exactly that: it matched
  * `/TIMESTAMP|DATE|TIME|INTERVAL/` against whatever text was on screen and chose

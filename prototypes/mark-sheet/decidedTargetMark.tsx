@@ -24,7 +24,7 @@ import type { CSSProperties, ReactNode } from "react";
  *
  * The frame is dropped at the compact-12 profile. Measured, two letters inside a
  * framed 12px box get a 4.98px cap height against a working floor near 7px; bare
- * monospace letters at the same size get 7.97px. ADR-0094 already requires an
+ * monospace letters at the same size get 7.97px. ADR-0098 already requires an
  * explicit rendition per Render Profile and forbids implicit cross-profile
  * scaling, so this is the contract working as intended rather than an exception
  * to it: the container appears only where it is affordable.

@@ -1,11 +1,11 @@
-# ADR-0094: Own semantic marks through a compiled source graph
+# ADR-0098: Own semantic marks through a compiled source graph
 
 - **Status:** Accepted 2026-08-27; source graph, compiler and drift check built
   2026-09-02. `design/icon-system/` holds 8 target and 50 structure marks;
   `scripts/semantic-marks/compile.ts` offers `check` and atomic `write` and
   emits `src/generated/semanticMarks.{ts,css}` plus an audit. Unbuilt: the
   macOS Document Icon and specimen targets. All three namespaces are now
-  admitted — 78 marks and 146 renditions — after ADR-0100 settled the storage
+  admitted — 78 marks and 146 renditions — after ADR-0104 settled the storage
   budget. Callers are unmigrated by design:
   `WorkbenchIcon` reads the compiled catalog behind its own unchanged signature,
   so all 111 call sites still ask for a name and no repository-wide migration

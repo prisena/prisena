@@ -1,11 +1,11 @@
-# ADR-0099: Share a structure silhouette wherever two formats share a concept
+# ADR-0103: Share a structure silhouette wherever two formats share a concept
 
 - **Status:** Accepted 2026-09-02
 - **Decision owners:** Repository owner
-- **Depends on:** [ADR-0094](0094-own-semantic-marks-through-a-compiled-source-graph.md),
+- **Depends on:** [ADR-0098](0098-own-semantic-marks-through-a-compiled-source-graph.md),
   which requires an authored rendition per legal Render Profile and forbids
   implicit fallback, and
-  [ADR-0095](0095-give-identity-weight-and-keep-structure-quiet.md), which took
+  [ADR-0099](0099-give-identity-weight-and-keep-structure-quiet.md), which took
   hue off the structure marks on the grounds that format identity is carried
   elsewhere. This extends that argument from colour to shape.
 - **Extends:** [ADR-0082](0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md),
@@ -43,7 +43,7 @@ Snapshot is drawn with the mark Paimon's Snapshot uses; so are the manifest
 trio, the file identity and the retained-values payload. Delta's active files
 and Hudi's partitions likewise.
 
-The reasoning is ADR-0095's, one step further. That ADR spends no hue on
+The reasoning is ADR-0099's, one step further. That ADR spends no hue on
 structure because the format is already known from the Target Icon in the tab and
 the breadcrumb. If format identity does not need to be encoded in the mark's
 colour, it does not need to be encoded in its shape either.
@@ -69,7 +69,7 @@ That takes the vocabulary to 66 structure nodes drawn by 50 silhouettes, and the
 in-app total to 110 marks. Against the calibrated instrument, **no pair of the
 1225 sits under 25% at 32px**, and one pair merges only at the compact size —
 the same `orc.Stream.FILE_STATISTICS` against `paimon.DataFileIdentity` that
-ADR-0097 already declined to buy a whole profile for.
+ADR-0101 already declined to buy a whole profile for.
 
 Iceberg, Delta and Hudi also move from the Target roster to shipping, which is a
 data change: their mnemonics were authored when the roster was drawn.
@@ -84,7 +84,7 @@ data change: their mnemonics were authored when the roster was drawn.
   a manifest artifact, a manifest entry and an Avro header, and collapsing those
   to one mark would lose distinctions inside a single format's tree.
 - **Give the three formats no structure marks and let them fall back.** Rejected
-  outright by ADR-0094, and it is the failure that made an unrecognised node look
+  outright by ADR-0098, and it is the failure that made an unrecognised node look
   broken before `structure.role.other` was authored.
 
 ## Consequences
@@ -121,6 +121,6 @@ updated from 5 and 9 to 8 and 6.
 Adoption is staged, and the Target namespace went first on 2026-09-02: the eight
 shipping formats now draw the framed mnemonic in the product, with a colour
 derived per surface. The Structure and Storage namespaces are still
-prototype-only, and no compiled Semantic Mark Registry exists yet — ADR-0094's
+prototype-only, and no compiled Semantic Mark Registry exists yet — ADR-0098's
 infrastructure is unbuilt, so nothing today enforces that every legal profile has
 an authored rendition.

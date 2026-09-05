@@ -1,4 +1,4 @@
-# ADR-0100: Settle what the Storage namespace spends
+# ADR-0104: Settle what the Storage namespace spends
 
 - **Status:** Accepted 2026-09-03; seeded into the registry the same day. The
   namespace is admitted with 20 marks and 80 authored renditions, three colour
@@ -7,13 +7,13 @@
   regex classifier; Data Type does not yet, because its source arrives as a
   rendered label rather than a typed fact.
 - **Decision owners:** Repository owner
-- **Depends on:** [ADR-0095](0095-give-identity-weight-and-keep-structure-quiet.md),
+- **Depends on:** [ADR-0099](0099-give-identity-weight-and-keep-structure-quiet.md),
   which gave identity the colour budget and left structure with none. This
   settles the third namespace, which that ADR did not reach.
-- **Amends:** [ADR-0097](0097-give-each-namespace-its-own-render-profile-set.md),
+- **Amends:** [ADR-0101](0101-give-each-namespace-its-own-render-profile-set.md),
   which set storage at four Render Profiles on the strength of cores that branch
   on size. The profiles stand; what changes is how many marks they cover.
-- **Unblocked:** [ADR-0094](0094-own-semantic-marks-through-a-compiled-source-graph.md)'s
+- **Unblocked:** [ADR-0098](0098-own-semantic-marks-through-a-compiled-source-graph.md)'s
   registry declared `storage` as not admitted for want of this decision. It is
   admitted now, so all three namespaces are under the compiler.
 
@@ -27,7 +27,7 @@ now the concept board began asserting that storage spends one shared token per
 namespace, which was a proposal of mine written as settled fact and is corrected
 in the same pass as this decision.
 
-The question is not aesthetic. Under ADR-0094 every mark needs an authored
+The question is not aesthetic. Under ADR-0098 every mark needs an authored
 rendition per legal profile, so 29 families across four profiles is 116
 drawings, and a colour per family is 29 seeds to derive and hold at contrast on
 two surfaces.
@@ -119,7 +119,7 @@ was rejected at 44 from danger in favour of clay at 59.
 - **Fourteen codec families, with the compact-12 profile dropped.** A real
   option: codec appears in a schema table, not a tree, so 24 and 32 may be all it
   needs. Rejected because it leaves six pairs under the floor at 16px and because
-  narrowing a profile set to fit a drawing is the wrong way round — ADR-0097 set
+  narrowing a profile set to fit a drawing is the wrong way round — ADR-0101 set
   the profiles from what the cores genuinely do at each size.
 - **Fourteen codec families, redrawn to clear 12px.** Rejected on evidence: the
   Data Page pair took twenty-five measured candidates to separate one pair at
