@@ -1158,3 +1158,72 @@ export function declaresMetric(
   return account.cells.some((cell) => cell.load.records !== null)
     || account.rows.some((row) => row.load.records !== null);
 }
+
+/**
+ * Every hint the picture used to print around itself, as paragraphs
+ * (ADR-0087, Phase 11).
+ *
+ * The owner's reading of a 480px card was that 180px of preamble stood between
+ * the controls and the matrix, and that most of it was instruction rather than
+ * evidence: how to read the axes, what the ramp means, which palette fails
+ * whom, that an axis is a reading, and how to pin one. None of those is a state
+ * of THIS account — they are the same words on every picture — so they moved
+ * behind the card's ⓘ and the flow kept only what changes: the absent metric,
+ * the fold, the notes, the totals and the pinned reading.
+ *
+ * Pure, and here rather than in the popover, because the same five sentences
+ * are what a printed or exported picture would have to carry: a host that had
+ * to reassemble them out of six catalog keys would assemble a different guide
+ * than the one on screen.
+ *
+ * The order is the order a reader meets the picture in: what a cell is, what
+ * its colour is measured against, who the colour fails, whether an axis is an
+ * address at all, and what a click does.
+ */
+export function quickLookInfoParagraphs(
+  account: QuickLookAccount,
+  metric: QuickLookMetric,
+  span: QuickLookSpan,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): string[] {
+  const rows = t(axisPluralKey(account.rowKind));
+  const columns = t(axisPluralKey(account.columnKind));
+  const even = evenShare(account, metric);
+  // The axes say where a cell is; the second sentence says what its colour
+  // means. One paragraph, because a reader who has to look elsewhere for the
+  // second one reads the picture wrong.
+  const guide = cellsAreLeaves(account)
+    ? t("quickLook.captionAxes", { rows, columns, leaf: t(leafKey(account.leafKind)) })
+    : t("quickLook.captionAxesSummed", {
+        rows,
+        columns,
+        leaves: t(leafPluralKey(account.leafKind)),
+      });
+  const paragraphs = [
+    `${guide} ${t("quickLook.captionColour")}`,
+    // What 1× stands for and where the ramp's ends are, in one sentence: the
+    // legend beside the controls is now the ramp and its two marks alone, and
+    // the marks are only readable against the share they are a share OF.
+    even === null
+      ? t("quickLook.infoLegendAbsent", { metric: metricWord(metric, account, t) })
+      : t("quickLook.infoLegend", {
+          even: formatMetric(formats, metric, even),
+          row: t(axisKey(account.rowKind)),
+          column: t(axisKey(account.columnKind)),
+          factor: formats.number(spanFactor(span)),
+        }),
+    t("quickLook.colourCaveat"),
+  ];
+  // A classified axis is a reading the account computed, not a layer the source
+  // wrote — so it is stated only where it is true, and the picture keeps its
+  // own mark on the heads themselves.
+  if (!account.columnsNative) {
+    paragraphs.push(t("quickLook.classified", {
+      kind: columns,
+      leaves: t(leafPluralKey(account.leafKind)),
+    }));
+  }
+  paragraphs.push(t("quickLook.selectionEmpty"));
+  return paragraphs;
+}

@@ -501,7 +501,9 @@ describe("Iceberg pages under the Quick Look picture", () => {
 
     expect(markup).toContain("Partitions ↓");
     expect(markup).toContain("File classes →");
-    expect(markup).toContain("File classes is a reading of the files in this account");
+    // The sentence moved behind the card's ⓘ (ADR-0087, Phase 11); the
+    // picture keeps its own mark on a classified axis.
+    expect(markup).toContain("quick-look-head is-classified");
     expect(markup).toContain("Metadata lineage");
     expect(markup).toContain("delete files");
   });

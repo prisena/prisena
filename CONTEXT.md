@@ -325,7 +325,7 @@ One foreground effort to capture and admit an Open-time Structure Snapshot for a
 _Avoid_: Open Session, background job, open queue item
 
 **Open Budget Policy**:
-The versioned capacity policy frozen by one Open Attempt and used to decide whether its complete Open-time Structure Snapshot may be captured and admitted. Its adjustable limits are distinct from fixed parser-safety and bounded-projection protocol rules.
+The versioned capacity policy frozen by one Open Attempt and used to decide whether its complete Open-time Structure Snapshot may be captured and admitted. Its process Session-count and retained-byte allowances apply to the aggregate published accounts across all Prisena Windows; capture and Session limits keep their own scopes. Its adjustable limits are distinct from fixed parser-safety and bounded-projection protocol rules.
 _Avoid_: hard-coded format limit, Retained Account, RSS limit, parser safety rule
 
 **Run Evidence Budget Policy**:
@@ -341,7 +341,7 @@ The one boundary at which a complete, coherent, and admitted Open-time Structure
 _Avoid_: partial registration, first visible metadata page, UI completion
 
 **Retained Account**:
-The audited representation-accounted resource ownership carried by one published Inspection Session until its final close. Shared backing buffers and unique Paimon Physical Children are charged once at their real owner rather than once per view, slice, occurrence, or File Reference. It measures the retained native snapshot contract rather than allocator overhead, operating-system cache, WebView memory, or process RSS.
+The audited representation-accounted resource ownership carried by one published Inspection Session until its final close. Its process admission permit contributes to the shared count and byte ledger while the Session and evidence remain Window-owned; closing the Session or dropping its Window's Workbench releases that permit. Shared backing buffers and unique Paimon Physical Children are charged once at their real owner rather than once per view, slice, occurrence, or File Reference. It measures the retained native snapshot contract rather than allocator overhead, operating-system cache, WebView memory, or process RSS.
 _Avoid_: RSS, heap profile, Open Budget Policy, query memory
 
 **Operation Resource Account**:
@@ -877,7 +877,7 @@ The theme-resolved categorical color assigned to one cross-format Semantic Role 
 _Avoid_: depth color, Product Identity Color, status color
 
 **Data Type Glyph**:
-The compact projection of one logical or physical value-type family such as number, text, temporal, boolean, nested, binary, or other. Exact source type text remains authoritative, and physical-versus-logical presentation does not create a different family color.
+The compact projection of one logical or physical value-type family such as number, text, temporal, boolean, nested, binary, or other. Each family owns a distinct categorical color. Exact source type text remains authoritative, and physical-versus-logical presentation does not create a different family color.
 _Avoid_: exact type name, Structure Glyph, Encoding Glyph
 
 **Value Encoding Glyph**:

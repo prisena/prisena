@@ -15956,6 +15956,61 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn full_process_rejects_remote_parquet_open_before_any_http_request() {
+        let process = crate::ProcessWorkbenchRuntime::default();
+        let mut policy = prisena_model::OpenBudgetPolicy::default();
+        policy.process.sessions = 1;
+        let local_window = process
+            .new_window_workbench_with_policy(policy.clone())
+            .expect("local Window process policy");
+        let remote_window = process
+            .new_window_workbench_with_policy(policy)
+            .expect("remote Window shares the process allowance");
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/prisena-demo.parquet");
+        let local = crate::open_parquet_file(&local_window, path)
+            .await
+            .expect("local Session fills the process allowance");
+
+        let service = QueryHttpService::new();
+        let (_directory, lease) = test_access_lease("http://query-storage.example.test:9443").await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            lease,
+            RemoteReadBudgetPolicy::default(),
+            system_remote_runtime(),
+            Some(service.client()),
+        )
+        .expect("prepare the existing injected remote Parquet fixture");
+        let error = crate::open_remote_parquet_file_with_scope(
+            &remote_window,
+            client.mounted_scope(),
+            "prisena-demo.parquet".to_owned(),
+        )
+        .await
+        .err()
+        .expect("full process capacity refuses remote Open before capture");
+        assert!(error.contains("Session count"), "{error}");
+        assert!(
+            service.requests().is_empty(),
+            "an already-full process must issue neither HEAD nor GET"
+        );
+
+        assert!(crate::close_inspection_session(&local_window, local.session_id()).await);
+        let remote = crate::open_remote_parquet_file_with_scope(
+            &remote_window,
+            client.mounted_scope(),
+            "prisena-demo.parquet".to_owned(),
+        )
+        .await
+        .expect("a fresh remote Open uses the slot released by the other Window");
+        assert!(
+            !service.requests().is_empty(),
+            "the same prepared fixture serves actual capture after admission"
+        );
+        assert!(crate::close_inspection_session(&remote_window, remote.session_id()).await);
+    }
+
     async fn open_query_test_session(
         policy: RemoteReadBudgetPolicy,
         runtime: Arc<dyn RemoteExecutionRuntime>,

@@ -240,8 +240,8 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
         }
       }
     } else if (ns.colorOwner === "per-namespace") {
-      // ADR-0104: storage spends one colour per namespace rather than per
-      // family, so a mark names the group it belongs to and cannot invent one.
+      // A storage mark names a declared colour group: Data Type families and
+      // the codec/encoding namespaces have their own owners (ADR-0107).
       if (!ns.colours || !mark.colorOwner || !(mark.colorOwner in ns.colours)) {
         fail(
           "colour-owned",

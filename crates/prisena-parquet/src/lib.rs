@@ -4,8 +4,11 @@
 //! bounded inline preview. Knows nothing about Sessions or Workspaces — the
 //! kernel composes this with its siblings.
 
+mod capture;
 mod inspection;
 pub mod quick_look;
+
+pub use capture::ParquetCaptureControl;
 
 pub use inspection::{
     ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope, PreviewColumn,
@@ -40,6 +43,8 @@ use datafusion::parquet::file::metadata::{
 use datafusion::parquet::file::statistics::{Statistics, ValueStatistics};
 use datafusion::parquet::schema::types::Type as ParquetType;
 use serde::Serialize;
+
+use capture::{CaptureFile, CaptureReads, RequiredRetention, UncontrolledCapture, serialized_len};
 
 use prisena_model::{
     CommandResult, DataTypeFamily, FileStamp, OpenBudgetPolicy, ParquetOpenBudget, coverage,
@@ -351,8 +356,13 @@ pub fn load_parquet_subject_in_optional_pool(
     policy: &ParquetOpenBudget,
     optional_pool_remaining: u64,
 ) -> CommandResult<ParquetSubject> {
-    load_parquet_subject_with_evidence(path, policy, optional_pool_remaining)
-        .map(|(subject, _, _)| subject)
+    load_parquet_subject_with_evidence(
+        path,
+        policy,
+        optional_pool_remaining,
+        Arc::new(UncontrolledCapture),
+    )
+    .map(|(subject, _, _)| subject)
 }
 
 /// Open one standalone Parquet target and construct its complete overview.
@@ -370,8 +380,26 @@ pub fn inspect_parquet_file_with_policy(
     session_number: u64,
     policy: &ParquetOpenBudget,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
-    let (subject, footer_bytes, offset_index_warning) =
-        load_parquet_subject_with_evidence(path, policy, policy.offset_index_bytes_per_session)?;
+    inspect_parquet_file_with_control(path, session_number, policy, Arc::new(UncontrolledCapture))
+}
+
+/// Capture a local target under caller-owned cancellation, deadline and shared
+/// metadata-read admission. The control is used only during capture and is not
+/// retained by the resulting Subject. Existing uncontrolled entry points retain
+/// their format-policy bounds.
+pub fn inspect_parquet_file_with_control(
+    path: &Path,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+    control: Arc<dyn ParquetCaptureControl>,
+) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+    let (subject, footer_bytes, offset_index_warning) = load_parquet_subject_with_evidence(
+        path,
+        policy,
+        policy.offset_index_bytes_per_session,
+        Arc::clone(&control),
+    )?;
+    control.check_live()?;
     let mut overview = build_overview(
         &subject.path,
         subject.stamp,
@@ -382,6 +410,7 @@ pub fn inspect_parquet_file_with_policy(
     if let Some(warning) = offset_index_warning {
         overview.warnings.push(warning);
     }
+    control.check_live()?;
     Ok((subject, overview))
 }
 
@@ -873,7 +902,13 @@ fn load_parquet_subject_with_evidence(
     path: &Path,
     policy: &ParquetOpenBudget,
     optional_pool_remaining: u64,
+    control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
+    let reads = CaptureReads::new(control);
+    reads.check_live()?;
+    // Every valid Parquet footer needs at least its length/magic trailer. A
+    // zero-headroom attempt can stop before opening a descriptor at all.
+    reads.check_retained_bytes(policy.subject_retained_bytes, 8)?;
     let path = path
         .canonicalize()
         .map_err(|error| format!("Could not resolve selected path: {error}"))?;
@@ -885,7 +920,7 @@ fn load_parquet_subject_with_evidence(
     }
     let path_witness = opened_file_witness(&path_metadata)?;
 
-    let mut file = File::open(&path)
+    let file = File::open(&path)
         .map_err(|error| format!("Could not open selected Parquet file: {error}"))?;
     let opened_metadata = file
         .metadata()
@@ -901,24 +936,31 @@ fn load_parquet_subject_with_evidence(
         );
     }
     let stamp = opened_witness.stamp;
+    let mut file = CaptureFile::new(file, stamp.bytes, Arc::clone(&reads));
     let footer_bytes = read_footer_size(&mut file, stamp.bytes)?;
     enforce_limit("Parquet footer bytes", footer_bytes, policy.footer_bytes)?;
+    reads.check_retained_bytes(policy.subject_retained_bytes, footer_bytes)?;
+    reads.check_live()?;
     let mut footer_subject = file
         .try_clone()
         .map_err(|error| format!("Could not clone opened Parquet subject: {error}"))?;
     footer_subject
         .seek(SeekFrom::Start(0))
         .map_err(|error| format!("Could not rewind selected file: {error}"))?;
-    let builder = ParquetRecordBatchReaderBuilder::try_new(footer_subject)
-        .map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(footer_subject);
+    reads.check_live()?;
+    let builder =
+        builder.map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
     let initial_metadata = Arc::clone(builder.metadata());
     let mut retention = retain_bounded_offset_indexes(
         &file,
         Arc::clone(&initial_metadata),
-        footer_bytes,
         policy,
         optional_pool_remaining,
     )?;
+    // Optional index decoding may downgrade a format error, but cancellation,
+    // deadline and source-read refusal must always terminate the whole Open.
+    reads.check_live()?;
 
     let mut subject = ParquetSubject {
         path,
@@ -932,18 +974,17 @@ fn load_parquet_subject_with_evidence(
         offset_index_retained_bytes: 0,
         live_reads_invalid: Arc::new(AtomicBool::new(false)),
     };
-    let (mut structure, mut page_header_bytes) = capture_structure_arena(&subject, &file, policy)?;
+    let (mut structure, _) = capture_structure_arena(&subject, &file, policy, &reads)?;
     let mut required_bytes =
         measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
     // Required closure is admitted on its own. Only a required arena that does
     // not fit may refuse the Open.
-    enforce_limit(
-        "Parquet subject retained bytes",
-        required_bytes,
-        policy.subject_retained_bytes,
-    )?;
+    reads.check_retained_bytes(policy.subject_retained_bytes, required_bytes)?;
     let mut retained_bytes = checked_total(required_bytes, retention.retained_bytes)?;
-    if retained_bytes > policy.subject_retained_bytes && retention.retained_bytes > 0 {
+    if let Some(limit_description) =
+        reads.retention_limit_description(policy.subject_retained_bytes, retained_bytes)
+        && retention.retained_bytes > 0
+    {
         // Optional Offset Index content may never displace required evidence,
         // so release it and recapture rather than refusing this Open.
         retention = OffsetIndexRetention::not_retained(
@@ -951,29 +992,22 @@ fn load_parquet_subject_with_evidence(
             retention.declared_bytes,
             retention.source_bytes,
             format!(
-                "Offset Index contents were not retained because the complete required structure needs {required_bytes} of this Open policy's {}-byte per-subject retention.",
-                policy.subject_retained_bytes
+                "Offset Index contents were not retained because the complete required structure needs {required_bytes} of {limit_description}."
             ),
         );
         subject.metadata = Arc::clone(&retention.metadata);
-        let (recaptured, extra_header_bytes) = capture_structure_arena(&subject, &file, policy)?;
-        page_header_bytes = checked_total(page_header_bytes, extra_header_bytes)?;
+        let (recaptured, _) = capture_structure_arena(&subject, &file, policy, &reads)?;
         structure = recaptured;
         required_bytes = measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
-        enforce_limit(
-            "Parquet subject retained bytes",
-            required_bytes,
-            policy.subject_retained_bytes,
-        )?;
+        reads.check_retained_bytes(policy.subject_retained_bytes, required_bytes)?;
         retained_bytes = required_bytes;
     }
     subject.structure = Arc::new(structure);
     subject.retained_bytes = retained_bytes;
-    subject.metadata_source_read_bytes = checked_total(8, footer_bytes)
-        .and_then(|bytes| checked_total(bytes, retention.source_bytes))
-        .and_then(|bytes| checked_total(bytes, page_header_bytes))?;
+    subject.metadata_source_read_bytes = reads.delivered_bytes();
     subject.offset_index_retained_bytes = retention.retained_bytes;
-    ensure_open_witness_unchanged(&subject, &file, opened_witness)?;
+    reads.check_live()?;
+    ensure_open_witness_unchanged(&subject, file.file(), opened_witness)?;
 
     Ok((subject, footer_bytes, retention.warning))
 }
@@ -989,7 +1023,8 @@ struct OffsetIndexRetention {
     warning: Option<String>,
     /// Retained representation bytes; zero whenever the content was released.
     retained_bytes: u64,
-    /// Bytes the source delivered while deciding, retained or not.
+    /// Bytes delivered by local optional reads, retained or not. Remote capture
+    /// accounts all delivered ranges separately through CountingRandomAccess.
     source_bytes: u64,
     declared_bytes: u64,
 }
@@ -1028,9 +1063,8 @@ impl OffsetIndexRetention {
 /// terminal not-retained disposition naming the declared size and the axis
 /// that bound it (ADR-0052).
 fn retain_bounded_offset_indexes(
-    capture_file: &File,
+    capture_file: &CaptureFile,
     initial_metadata: Arc<ParquetMetaData>,
-    footer_bytes: u64,
     policy: &ParquetOpenBudget,
     optional_pool_remaining: u64,
 ) -> CommandResult<OffsetIndexRetention> {
@@ -1080,29 +1114,32 @@ fn retain_bounded_offset_indexes(
             ));
         }
     };
-    let source_bytes = checked_total(footer_bytes, declared_bytes)?;
     let options = ArrowReaderOptions::new()
         .with_column_index_policy(PageIndexPolicy::Skip)
         .with_offset_index_policy(PageIndexPolicy::Optional);
-    Ok(
-        match ParquetRecordBatchReaderBuilder::try_new_with_options(file, options) {
-            Ok(builder) => OffsetIndexRetention {
-                metadata: Arc::clone(builder.metadata()),
-                warning: None,
-                retained_bytes: declared_bytes,
-                source_bytes,
-                declared_bytes,
-            },
-            Err(error) => OffsetIndexRetention::not_retained(
-                initial_metadata,
-                declared_bytes,
-                source_bytes,
-                format!(
-                    "Offset Index contents could not be retained; Page row ranges will use header evidence where possible: {error}"
-                ),
-            ),
+    let before_read_bytes = capture_file.delivered_bytes();
+    let decoded = ParquetRecordBatchReaderBuilder::try_new_with_options(file, options);
+    let source_bytes = capture_file
+        .delivered_bytes()
+        .checked_sub(before_read_bytes)
+        .ok_or_else(|| "Parquet optional source-read accounting regressed".to_owned())?;
+    Ok(match decoded {
+        Ok(builder) => OffsetIndexRetention {
+            metadata: Arc::clone(builder.metadata()),
+            warning: None,
+            retained_bytes: declared_bytes,
+            source_bytes,
+            declared_bytes,
         },
-    )
+        Err(error) => OffsetIndexRetention::not_retained(
+            initial_metadata,
+            declared_bytes,
+            source_bytes,
+            format!(
+                "Offset Index contents could not be retained; Page row ranges will use header evidence where possible: {error}"
+            ),
+        ),
+    })
 }
 
 fn declared_offset_index_bytes(metadata: &ParquetMetaData) -> Result<Option<u64>, String> {
@@ -1135,9 +1172,11 @@ fn declared_offset_index_bytes(metadata: &ParquetMetaData) -> Result<Option<u64>
 
 fn capture_structure_arena(
     subject: &ParquetSubject,
-    capture_file: &File,
+    capture_file: &CaptureFile,
     policy: &ParquetOpenBudget,
+    reads: &CaptureReads,
 ) -> CommandResult<(ParquetStructureArena, u64)> {
+    reads.check_live()?;
     let schema_fields = count_schema_fields(subject.metadata.file_metadata().schema());
     enforce_limit("Parquet schema fields", schema_fields, policy.schema_fields)?;
 
@@ -1145,11 +1184,18 @@ fn capture_structure_arena(
         .map_err(|_| "Parquet Row Group count does not fit the capture counter".to_string())?;
     enforce_limit("Parquet Row Groups", row_group_count, policy.row_groups)?;
 
+    reads.begin_row_group_pass(row_group_count)?;
+
+    let mut required =
+        RequiredRetention::new(subject.footer_bytes, policy.subject_retained_bytes, reads)?;
     let mut column_chunk_count = 0_u64;
-    let mut row_groups = Vec::with_capacity(subject.metadata.num_row_groups());
-    let mut column_chunks = Vec::with_capacity(subject.metadata.num_row_groups());
+    let mut row_groups = Vec::new();
+    let mut column_chunks = Vec::new();
     for (row_group_ordinal, row_group) in subject.metadata.row_groups().iter().enumerate() {
-        row_groups.push(row_group_summary(row_group_ordinal, row_group));
+        reads.check_live()?;
+        let summary = row_group_summary(row_group_ordinal, row_group);
+        required.retain(&summary)?;
+        row_groups.push(summary);
         column_chunk_count = column_chunk_count
             .checked_add(u64::try_from(row_group.num_columns()).map_err(|_| {
                 "Parquet Column Chunk count does not fit the capture counter".to_string()
@@ -1160,11 +1206,12 @@ fn capture_structure_arena(
             column_chunk_count,
             policy.column_chunks,
         )?;
-        let chunks = row_group
+        let chunks: CommandResult<Vec<_>> = row_group
             .columns()
             .iter()
             .enumerate()
             .map(|(ordinal, column)| {
+                reads.check_live()?;
                 let offset_index_loaded = column.offset_index_offset().is_some()
                     && subject
                         .metadata
@@ -1172,13 +1219,17 @@ fn capture_structure_arena(
                         .and_then(|groups| groups.get(row_group_ordinal))
                         .and_then(|columns| columns.get(ordinal))
                         .is_some();
-                column_chunk_summary(row_group_ordinal, ordinal, column, offset_index_loaded)
+                let summary =
+                    column_chunk_summary(row_group_ordinal, ordinal, column, offset_index_loaded);
+                required.retain(&summary)?;
+                Ok(summary)
             })
             .collect();
-        column_chunks.push(chunks);
+        column_chunks.push(chunks?);
     }
 
-    let captured = inspection::capture_page_inventories(subject, capture_file, policy)?;
+    let captured =
+        inspection::capture_page_inventories(subject, capture_file, policy, &mut required)?;
     Ok((
         ParquetStructureArena {
             row_groups,
@@ -1261,10 +1312,9 @@ fn measure_subject_retained_bytes(
     path: &Path,
     arena: &ParquetStructureArena,
 ) -> CommandResult<u64> {
-    let normalized_bytes = serde_json::to_vec(arena)
-        .map_err(|error| format!("Could not measure normalized Parquet structure: {error}"))?;
+    let normalized_bytes = serialized_len(arena)?;
     footer_bytes
-        .checked_add(u64::try_from(normalized_bytes.len()).unwrap_or(u64::MAX))
+        .checked_add(normalized_bytes)
         .and_then(|bytes| {
             bytes.checked_add(u64::try_from(path.as_os_str().len()).unwrap_or(u64::MAX))
         })
@@ -1708,7 +1758,7 @@ fn formatted_min_max<T: Debug>(values: &ValueStatistics<T>) -> (String, String) 
     (min, max)
 }
 
-fn read_footer_size(file: &mut File, file_bytes: u64) -> CommandResult<u64> {
+fn read_footer_size(file: &mut (impl Read + Seek), file_bytes: u64) -> CommandResult<u64> {
     if file_bytes < 8 {
         return Err("The selected file is too short to contain a Parquet footer".to_string());
     }
@@ -1734,6 +1784,341 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_SCRATCH_FILE: AtomicU64 = AtomicU64::new(1);
+
+    #[derive(Default)]
+    struct TestCaptureControl {
+        requests: std::sync::Mutex<Vec<u64>>,
+        completions: std::sync::Mutex<Vec<(u64, u64)>>,
+        progress: std::sync::Mutex<Vec<(u64, Option<u64>)>>,
+        retained_limit: Option<u64>,
+        retained_limit_reads: AtomicU64,
+        fail_at_read: Option<usize>,
+        fail_after_read: bool,
+        cancel_at_header_read: Option<u64>,
+        header_reads: AtomicU64,
+        canceled: AtomicBool,
+    }
+
+    impl ParquetCaptureControl for TestCaptureControl {
+        fn check_live(&self) -> CommandResult<()> {
+            if self.canceled.load(Ordering::Acquire) {
+                Err("test capture canceled".to_owned())
+            } else {
+                Ok(())
+            }
+        }
+
+        fn checkpoint(&self, completed_units: u64, total_units: Option<u64>) -> CommandResult<()> {
+            self.check_live()?;
+            self.progress
+                .lock()
+                .unwrap()
+                .push((completed_units, total_units));
+            Ok(())
+        }
+
+        fn before_metadata_read(&self, bytes: u64) -> CommandResult<()> {
+            self.check_live()?;
+            let mut requests = self.requests.lock().expect("capture requests");
+            requests.push(bytes);
+            if self.fail_at_read == Some(requests.len()) {
+                return Err("test metadata read allowance exhausted".to_owned());
+            }
+            // Progress starts only after footer/index reads. Every subsequent
+            // source read belongs to Page scanning, including the bounded
+            // prefix and a long header's unbuffered continuation.
+            if !self.progress.lock().unwrap().is_empty() {
+                let count = self.header_reads.fetch_add(1, Ordering::AcqRel) + 1;
+                if self.cancel_at_header_read == Some(count) {
+                    self.canceled.store(true, Ordering::Release);
+                }
+            }
+            Ok(())
+        }
+
+        fn after_metadata_read(&self, requested: u64, delivered: u64) -> CommandResult<()> {
+            self.completions
+                .lock()
+                .unwrap()
+                .push((requested, delivered));
+            if self.fail_after_read {
+                Err("test metadata completion refused".to_owned())
+            } else {
+                Ok(())
+            }
+        }
+
+        fn retained_byte_limit(&self) -> Option<u64> {
+            self.retained_limit_reads.fetch_add(1, Ordering::Relaxed);
+            self.retained_limit
+        }
+    }
+
+    #[test]
+    fn local_capture_control_accounts_reads_and_leaves_structure_independent() {
+        let control = Arc::new(TestCaptureControl::default());
+        let policy = OpenBudgetPolicy::default();
+        let (subject, _) = inspect_parquet_file_with_control(
+            &parquet_fixture(),
+            80,
+            &policy.parquet,
+            control.clone(),
+        )
+        .expect("controlled local fixture should capture");
+        let charged = control.requests.lock().unwrap().iter().sum::<u64>();
+        assert_eq!(subject.metadata_source_read_bytes(), charged);
+        assert!(control.header_reads.load(Ordering::Acquire) > 0);
+        let request_count = control.requests.lock().unwrap().len();
+        let group_count = subject.structure_counts().row_groups as u64;
+        let progress = control.progress.lock().unwrap().clone();
+        assert_eq!(progress.first(), Some(&(0, Some(group_count))));
+        assert_eq!(progress.last(), Some(&(group_count, Some(group_count))));
+        assert!(progress.iter().any(|(completed, _)| *completed > 0));
+        assert_eq!(progress.len(), group_count as usize + 1);
+        assert!(progress.windows(2).all(|pair| pair[0].0 < pair[1].0));
+
+        control.canceled.store(true, Ordering::Release);
+        assert!(!get_row_groups(&subject, 0, 1).unwrap().items.is_empty());
+        assert!(get_parquet_pages(&subject, 0, 0, 0, 1).is_ok());
+        assert_eq!(control.requests.lock().unwrap().len(), request_count);
+    }
+
+    #[test]
+    fn local_capture_control_refuses_a_read_before_file_io() {
+        let control = Arc::new(TestCaptureControl {
+            fail_at_read: Some(1),
+            ..Default::default()
+        });
+        let file = File::open(parquet_fixture()).unwrap();
+        let length = file.metadata().unwrap().len();
+        let reads = CaptureReads::new(control.clone());
+        let mut reader = CaptureFile::new(file, length, Arc::clone(&reads));
+        let error = reader
+            .read(&mut [0_u8; 8])
+            .expect_err("read must be refused");
+        assert!(error.to_string().contains("allowance exhausted"));
+        assert_eq!(reads.delivered_bytes(), 0);
+        assert_eq!(reader.stream_position().unwrap(), 0);
+        assert!(control.completions.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn local_capture_control_completes_short_reads_with_delivered_bytes() {
+        let control = Arc::new(TestCaptureControl::default());
+        let file = File::open(parquet_fixture()).unwrap();
+        let length = file.metadata().unwrap().len();
+        let reads = CaptureReads::new(control.clone());
+        let mut reader = CaptureFile::new(file, length, Arc::clone(&reads));
+        reader.seek(SeekFrom::End(-3)).unwrap();
+        assert_eq!(reader.read(&mut [0_u8; 8]).unwrap(), 3);
+        assert_eq!(reads.delivered_bytes(), 3);
+        assert_eq!(control.requests.lock().unwrap().as_slice(), &[8]);
+        assert_eq!(control.completions.lock().unwrap().as_slice(), &[(8, 3)]);
+    }
+
+    #[test]
+    fn local_capture_control_completes_failed_reads_with_zero_delivered_bytes() {
+        let path = unique_scratch_path("failed-capture-read");
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        let control = Arc::new(TestCaptureControl::default());
+        let reads = CaptureReads::new(control.clone());
+        let mut reader = CaptureFile::new(file, 0, Arc::clone(&reads));
+        let result = reader.read(&mut [0_u8; 8]);
+        drop(reader);
+        std::fs::remove_file(path).unwrap();
+        assert!(result.is_err(), "a write-only descriptor cannot read bytes");
+        assert_eq!(reads.delivered_bytes(), 0);
+        assert_eq!(control.completions.lock().unwrap().as_slice(), &[(8, 0)]);
+    }
+
+    #[test]
+    fn local_capture_control_latches_completion_failure_after_counting_delivery() {
+        let control = Arc::new(TestCaptureControl {
+            fail_after_read: true,
+            ..Default::default()
+        });
+        let file = File::open(parquet_fixture()).unwrap();
+        let length = file.metadata().unwrap().len();
+        let reads = CaptureReads::new(control.clone());
+        let mut reader = CaptureFile::new(file, length, Arc::clone(&reads));
+        for _ in 0..2 {
+            let error = reader.read(&mut [0_u8; 8]).unwrap_err();
+            assert!(error.to_string().contains("completion refused"));
+        }
+        assert_eq!(reads.delivered_bytes(), 8);
+        assert_eq!(reader.stream_position().unwrap(), 8);
+        assert_eq!(control.requests.lock().unwrap().len(), 1);
+        assert_eq!(control.completions.lock().unwrap().as_slice(), &[(8, 8)]);
+    }
+
+    #[test]
+    fn local_capture_control_failure_during_optional_indexes_terminates_open() {
+        let control = Arc::new(TestCaptureControl {
+            // The first three reads are the explicit footer-size check and
+            // dependency footer trailer/body. The next read starts the optional
+            // Offset Index reader, whose ordinary decode errors may downgrade.
+            fail_at_read: Some(4),
+            ..Default::default()
+        });
+        let policy = OpenBudgetPolicy::default();
+        let error = inspect_parquet_file_with_control(
+            &parquet_fixture(),
+            81,
+            &policy.parquet,
+            control.clone(),
+        )
+        .err()
+        .expect("shared read refusal must not become an optional warning");
+        assert!(
+            error.contains("test metadata read allowance exhausted"),
+            "{error}"
+        );
+        assert_eq!(control.requests.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn local_capture_control_cancels_inside_page_header_scanning() {
+        let control = Arc::new(TestCaptureControl {
+            cancel_at_header_read: Some(3),
+            ..Default::default()
+        });
+        let policy = OpenBudgetPolicy::default();
+        let error = inspect_parquet_file_with_control(
+            &parquet_fixture(),
+            82,
+            &policy.parquet,
+            control.clone(),
+        )
+        .err()
+        .expect("cancellation must stop the in-progress header scan");
+        assert!(error.contains("test capture canceled"), "{error}");
+        assert_eq!(control.header_reads.load(Ordering::Acquire), 3);
+    }
+
+    #[test]
+    fn local_capture_checks_required_retention_before_scanning_pages() {
+        let mut file = File::open(parquet_fixture()).unwrap();
+        let length = file.metadata().unwrap().len();
+        let footer_bytes = read_footer_size(&mut file, length).unwrap();
+        let mut policy = OpenBudgetPolicy::default();
+        policy.parquet.subject_retained_bytes = footer_bytes + 1;
+        let control = Arc::new(TestCaptureControl::default());
+        let error = inspect_parquet_file_with_control(
+            &parquet_fixture(),
+            83,
+            &policy.parquet,
+            control.clone(),
+        )
+        .err()
+        .expect("the first retained record exceeds the required allowance");
+        assert!(error.contains("Parquet subject retained bytes"), "{error}");
+        assert_eq!(control.header_reads.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn local_capture_process_hint_is_frozen_once_and_zero_stops_before_reads() {
+        let control = Arc::new(TestCaptureControl {
+            retained_limit: Some(0),
+            ..Default::default()
+        });
+        let policy = OpenBudgetPolicy::default();
+        let error = inspect_parquet_file_with_control(
+            &parquet_fixture(),
+            84,
+            &policy.parquet,
+            control.clone(),
+        )
+        .err()
+        .expect("no process headroom must stop local capture");
+        assert!(error.contains("process retained bytes"), "{error}");
+        assert!(error.contains("attempt start"), "{error}");
+        assert!(control.requests.lock().unwrap().is_empty());
+        assert_eq!(control.retained_limit_reads.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn local_capture_process_hint_refuses_the_footer_before_decoding_it() {
+        let mut file = File::open(parquet_fixture()).unwrap();
+        let length = file.metadata().unwrap().len();
+        let footer_bytes = read_footer_size(&mut file, length).unwrap();
+        let control = Arc::new(TestCaptureControl {
+            retained_limit: Some(footer_bytes - 1),
+            ..Default::default()
+        });
+        let policy = OpenBudgetPolicy::default();
+        let error = inspect_parquet_file_with_control(
+            &parquet_fixture(),
+            85,
+            &policy.parquet,
+            control.clone(),
+        )
+        .err()
+        .expect("known oversized footer must not enter the dependency decoder");
+        assert!(error.contains("process retained bytes"), "{error}");
+        assert_eq!(control.requests.lock().unwrap().as_slice(), &[8]);
+    }
+
+    #[test]
+    fn local_capture_process_hint_drops_optional_indexes_and_preserves_monotone_progress() {
+        let (scratch, baseline) = large_dictionary_fixture(4_096);
+        assert!(baseline.offset_index_retained_bytes() > 0);
+        let limit = baseline.retained_bytes() - 1;
+        let control = Arc::new(TestCaptureControl {
+            retained_limit: Some(limit),
+            ..Default::default()
+        });
+        let policy = OpenBudgetPolicy::default();
+        let (subject, overview) =
+            inspect_parquet_file_with_control(&scratch.0, 86, &policy.parquet, control.clone())
+                .expect("required structure must survive optional index release");
+        assert_eq!(subject.offset_index_retained_bytes(), 0);
+        assert!(subject.retained_bytes() <= limit);
+        assert_eq!(subject.structure_counts(), baseline.structure_counts());
+        assert!(
+            overview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("process retained bytes at attempt start"))
+        );
+        let groups = subject.structure_counts().row_groups as u64;
+        let progress = control.progress.lock().unwrap();
+        assert_eq!(progress.first(), Some(&(0, Some(groups))));
+        assert!(progress.contains(&(groups, Some(groups * 2))));
+        assert_eq!(progress.last(), Some(&(groups * 2, Some(groups * 2))));
+        assert!(progress.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+        assert_eq!(control.retained_limit_reads.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn local_capture_process_hint_also_checks_the_final_complete_measure() {
+        let mut policy = OpenBudgetPolicy::default();
+        policy.parquet.offset_index_bytes_per_subject = 1;
+        policy.parquet.offset_index_bytes_per_session = 1;
+        let (baseline, _) =
+            inspect_parquet_file_with_policy(&parquet_fixture(), 87, &policy.parquet).unwrap();
+        let control = Arc::new(TestCaptureControl {
+            retained_limit: Some(baseline.retained_bytes() - 1),
+            ..Default::default()
+        });
+        let error = inspect_parquet_file_with_control(
+            &parquet_fixture(),
+            88,
+            &policy.parquet,
+            control.clone(),
+        )
+        .err()
+        .expect("container/path/warning bytes must also fit the process hint");
+        assert!(error.contains("process retained bytes"), "{error}");
+        let groups = baseline.structure_counts().row_groups as u64;
+        assert_eq!(
+            control.progress.lock().unwrap().last(),
+            Some(&(groups, Some(groups)))
+        );
+    }
 
     fn unique_scratch_path(stem: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -2099,9 +2484,13 @@ mod tests {
 
         // A Session pool with nothing left is the Paimon case: a later child in
         // stable active-identity order must still open completely.
-        let (exhausted, _, warning) =
-            load_parquet_subject_with_evidence(&parquet_fixture(), &policy.parquet, 0)
-                .expect("an exhausted optional pool must not refuse the Open");
+        let (exhausted, _, warning) = load_parquet_subject_with_evidence(
+            &parquet_fixture(),
+            &policy.parquet,
+            0,
+            Arc::new(UncontrolledCapture),
+        )
+        .expect("an exhausted optional pool must not refuse the Open");
 
         assert_eq!(exhausted.offset_index_retained_bytes(), 0);
         let warning = warning.expect("the released optional content should be explained");

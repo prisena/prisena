@@ -407,9 +407,11 @@ describe("Avro pages under the Quick Look picture", () => {
 
     expect(markup).toContain("Block ranges ↓");
     expect(markup).toContain("Size bands →");
-    // A classified axis is a reading the account computed, and the card names
-    // it as one rather than letting it read as a layer Avro wrote.
-    expect(markup).toContain("Size bands is a reading of the blocks in this account");
+    // A classified axis is a reading the account computed, and the picture
+    // marks it as one rather than letting it read as a layer Avro wrote. The
+    // sentence itself moved behind the card's ⓘ (ADR-0087, Phase 11), where
+    // `quickLookInfoParagraphs` composes it.
+    expect(markup).toContain("quick-look-head is-classified");
     expect(markup).toContain("Metadata lineage");
   });
 

@@ -617,7 +617,7 @@ describe("VS Code-shaped Shell visual contract", () => {
       /@container data-tool \(max-width: 460px\) \{[\s\S]*?\.data-tool-frame \{[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*grid-template-rows: minmax\(104px, \.38fr\) minmax\(0, 1fr\);[^}]*gap: 4px;[^}]*\}[\s\S]*?\.data-tool-frame__separator \{ display: none; \}/,
     );
     expect(styles).toMatch(
-      /\.file-data-tool-metadata-rail \{[^}]*grid-template-rows: 29px minmax\(0, 1fr\)[^}]*overflow: hidden/,
+      /\.file-data-tool-metadata-rail \{[^}]*grid-template-rows: max-content minmax\(0, 1fr\)[^}]*overflow: hidden/,
     );
     expect(styles).toMatch(
       /\.workbench-dock-tabs__leading > \.file-data-tool-metadata-toggle\.is-restore,[\s\S]*?max-width: none; padding: 0 6px;/,
@@ -1208,10 +1208,12 @@ describe("VS Code-shaped Shell visual contract", () => {
     // The 11px floor, via the token rather than a literal.
     expect(grid).not.toMatch(/font-size:\s*\d+px/);
 
-    // The identity bar's alignment law: the copy stack lays two rails and the
-    // status column stretches between them — tags hang from the headline rail,
-    // the revision hash is pushed onto the address rail where it shares the
-    // path's line. These are the declarations that hold the law up; losing any
+    // The identity bar's alignment law: the copy stack lays two rails — the
+    // eyebrow's cap and the path's line — and every piece of chrome centres
+    // between them on one axis: the emblem, the status row (tags, then the
+    // revision hash) and the action buttons. The status column used to stretch
+    // rail to rail instead, which put its tag twelve pixels above the button
+    // beside it. These are the declarations that hold the law up; losing any
     // one of them silently restores the panel form's three-anchor float.
     expect(grid).toMatch(
       /\.account-page__identity \.source-heading \{[^}]*align-items: stretch/,
@@ -1220,13 +1222,16 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.account-page__identity \.source-heading h1 \{[^}]*margin: 0/,
     );
     expect(grid).toMatch(
-      /\.account-page__identity \.source-path \{[^}]*margin-block-start: auto/,
+      /\.account-page__identity \.source-address \{[^}]*margin-block-start: auto/,
     );
     expect(grid).toMatch(
-      /\.account-page__identity \.source-heading__status \{[^}]*align-self: stretch/,
+      /\.account-page__identity \.source-heading__status \{[^}]*align-self: center/,
     );
     expect(grid).toMatch(
-      /\.account-page__identity \.source-heading__status > span:last-child \{[^}]*margin-block-start: auto/,
+      /\.account-page__identity \.source-heading__status \{[^}]*flex-direction: row/,
+    );
+    expect(grid).not.toMatch(
+      /\.account-page__identity \.source-heading__status > span:last-child/,
     );
     // The subject bar's address sits on its h1's baseline — the two-row form of
     // the same address rail.

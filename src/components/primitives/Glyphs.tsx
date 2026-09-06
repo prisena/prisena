@@ -172,8 +172,7 @@ export function AppearanceGlyph({ mode }: { mode: "system" | "dark" | "light" })
  * registry exists: a drawing loose in a feature file is a drawing nothing
  * governs.
  *
- * The colour is not set here. ADR-0104 gives storage one token per namespace,
- * so the caller carries it and the mark inherits `currentColor`.
+ * The caller carries the registry-owned colour and the mark inherits it.
  */
 export function StorageMark({ markId }: { markId: string }) {
   const svg = storageMarkSvg(markId);

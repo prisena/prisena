@@ -1,6 +1,6 @@
 import { useI18n } from "../../i18n";
 import { parquetPreviewScopeForRoute } from "../../workbench/previewScope";
-import { DataInlinePreview } from "../parquet/ParquetPageViews";
+import { DataInlinePreview, openPreviewRowGroup } from "../parquet/ParquetPageViews";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
@@ -76,6 +76,7 @@ export function PreviewToolView() {
               offset,
             )}
             onDismiss={session.actions.dismissPreview}
+            onOpenRowGroup={(rowGroup) => openPreviewRowGroup(rowGroup, session.actions)}
           />
         )}
       >

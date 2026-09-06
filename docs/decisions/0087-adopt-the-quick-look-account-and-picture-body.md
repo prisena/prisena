@@ -273,6 +273,31 @@ rejected rather than answered.
   switch with two honest states instead.
 - **Any source I/O for a picture.** A picture is always a projection.
 
+## Amendment 2026-09-06
+
+The card narrows to its own container, and its guidance moves behind one ⓘ.
+Measured on a 480px card, 180px stood between the controls and the matrix, and
+almost all of it was instruction rather than evidence: how to read the axes,
+what the ramp is measured against, whom the palette fails, that an axis is a
+classified reading, and how to pin one. Those five sentences are the same words
+on every picture, so they left the flow for a popover on the card header's
+`actions` slot — one icon-only trigger, opened by a pointer resting on it and
+pinned by a click — and `quickLookInfoParagraphs` composes them once so the
+surface and any future host print the identical guide. The flow keeps only what
+is true of the account in front of the reader: the undeclared-metric caveat, the
+notes, the fold strip, the column totals, and a pinned reading when there is
+one; with nothing pinned the strip draws nothing at all. The compact column
+head keeps the shape Phase 10 settled — one horizontal ellipsized line, every
+track the same width, the whole name in `title`, and a click that opens ONE
+column out to its segments. This amendment first turned that label to
+`vertical-rl` so a 32px track could carry a whole name, and the owner withdrew
+it the same day: a rotated label reads as a different kind of thing from every
+other label in the product, and an ellipsis a gesture can undo is a default
+rather than a truncation. And the narrow-layout rules are keyed to `@container
+account-card` rather than to the viewport, because what they were always about
+is how much width the CARD has: a picture in a narrow pane of a wide window used
+to keep the wide layout and draw bars it had no room for.
+
 ## Rejected alternatives
 
 - **Declaring the card `bodyKind="facts"` and `wide`, as the prototype did.**

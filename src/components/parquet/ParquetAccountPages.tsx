@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { quickLookKey } from "../../api/quickLookDecode";
 import { useI18n } from "../../i18n";
-import { findSchemaTrace } from "../../workbench/schemaTrace";
+import { findSchemaTrace, summarizeParquetSchema } from "../../workbench/schemaTrace";
 import type {
   BoundedPage,
   ColumnChunk,
@@ -65,6 +65,7 @@ import {
   type VirtualColumn,
 } from "../table/VirtualTable";
 import { ByteSampleView } from "./ByteSampleView";
+import { ParquetRepetitionBadge } from "./ParquetRepetitionBadge";
 import {
   columnChunkIdentityRows,
   columnChunkIndexRows,
@@ -694,7 +695,8 @@ function ParquetSchemaPage({
     new Set(schema.filter((field) => field.children?.length).map((field) => field.id)),
   );
   const rows = useMemo(() => flattenSchema(schema, expanded), [schema, expanded]);
-  const declared = useMemo(() => countSchemaNodes(schema), [schema]);
+  const metrics = useMemo(() => summarizeParquetSchema(schema), [schema]);
+  const declared = metrics.nodes;
 
   return (
     <AccountGridPage
@@ -708,7 +710,12 @@ function ParquetSchemaPage({
           address={t("schema.declaredNodes", { count: formats.number(declared) })}
         />
       )}
-      claims={parquetFileClaims({ overview, formats, t })}
+      claims={[
+        { id: "top-level-fields", icon: "schema", tone: "schema", label: t("schema.topLevelFields"), value: formats.number(metrics.topLevelFields), of: t("schema.declaredNodes", { count: formats.number(declared) }) },
+        { id: "leaf-fields", icon: "columnChunk", tone: "schema", label: t("schema.leafFields"), value: formats.number(metrics.leafFields), of: t("schema.leafFieldsDetail") },
+        { id: "schema-groups", icon: "tabGroup", tone: "schema", label: t("schema.groups"), value: formats.number(metrics.groups), of: t("schema.groupsDetail") },
+        { id: "schema-depth", icon: "outline", tone: "schema", label: t("schema.maxDepth"), value: formats.number(metrics.maxDepth), of: t("schema.depthDetail") },
+      ]}
     >
       {/* A collapsed subtree is evidence the reader put away, not evidence the
         * account lost: the tree keeps every node it was given, and the header
@@ -2037,11 +2044,7 @@ function SchemaFieldTree({
     },
     { key: "logical", label: t("schema.logicalType"), width: "240px", minWidth: 150, maxWidth: 420, grow: 1, sortValue: (item) => item.field.logicalType, render: (item) => <StorageTypeTag value={item.field.logicalType} family={item.field.logicalTypeFamily} layer="logical" /> },
     { key: "physical", label: t("schema.physicalType"), width: "190px", minWidth: 130, maxWidth: 280, sortValue: (item) => item.field.physicalType, render: (item) => <StorageTypeTag value={item.field.physicalType} family={item.field.physicalTypeFamily} layer="physical" /> },
-    // Repetition is a declared property of the field, not a judgement about it,
-    // so it reads as text here exactly as it does in the field ledger. A Tag
-    // toned off the value said REQUIRED and OPTIONAL differ in standing, when
-    // they only differ in what the schema declares.
-    { key: "repetition", label: t("schema.repetition"), width: "112px", minWidth: 92, maxWidth: 180, sortValue: (item) => item.field.repetition, render: (item) => item.field.repetition },
+    { key: "repetition", label: t("schema.repetition"), width: "136px", minWidth: 116, maxWidth: 190, sortValue: (item) => item.field.repetition, render: (item) => <ParquetRepetitionBadge value={item.field.repetition} /> },
     { key: "id", label: t("schema.fieldId"), width: "80px", minWidth: 64, maxWidth: 120, align: "end", sortValue: (item) => item.field.fieldId, render: (item) => item.field.fieldId ?? "—" },
   ];
 
@@ -2127,7 +2130,7 @@ function schemaFieldRows(
       },
     },
     // Repetition is a declared property of the field, not a judgement about it.
-    { term: t("schema.repetition"), value: { kind: "text", value: field.repetition } },
+    { term: t("schema.repetition"), value: { kind: "rendered", label: field.repetition, content: <ParquetRepetitionBadge value={field.repetition} /> } },
     {
       term: t("schema.fieldId"),
       rank: "trace",

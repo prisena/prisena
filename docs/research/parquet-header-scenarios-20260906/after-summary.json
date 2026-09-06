@@ -1,0 +1,463 @@
+{
+  "phase": "after 256-byte buffered tail",
+  "profile": "release",
+  "binary": "/tmp/prisena-measure-parquet-header-scenarios-after-20260906",
+  "binarySha256": "fea7faa1f0bb77e66d4ca946418efe55fb56a2ac121416399669d0a4dabd3b79",
+  "scenarios": {
+    "int32-no-header-stats": {
+      "rawJsonl": "/tmp/prisena-parquet-header-scenarios-20260906/after-int32-no-header-stats.jsonl",
+      "configuration": {
+        "architecture": "aarch64",
+        "fileBytes": 5162842,
+        "fixture": "/private/tmp/prisena-parquet-open-100k-20260906.parquet",
+        "fixtureGeneratedBeforeTiming": false,
+        "headerEvidence": {
+          "dataPages": 100000,
+          "declaredScenario": null,
+          "headerBytesMax": 22,
+          "headerBytesMean": 22.0,
+          "headerBytesMin": 22,
+          "headerBytesP50": 22,
+          "headerBytesP95": 22,
+          "pagesOver320Bytes": 0,
+          "pagesOver64Bytes": 0,
+          "pagesWithHeaderStats": 0,
+          "totalHeaderBytes": 2200000,
+          "validatedValueRows": 100000
+        },
+        "headerStats": false,
+        "iterationsPerLane": 3,
+        "kind": "configuration",
+        "order": "alternating leaf/core and core/leaf",
+        "profile": "release",
+        "scenario": "int32-no-header-stats",
+        "timingExcludes": [
+          "fixture generation",
+          "source/scenario validation",
+          "evidence projection",
+          "JSON output"
+        ],
+        "utf8Bytes": null,
+        "warmupsPerLane": 1
+      },
+      "diagnostic": {
+        "checkpoints": 101,
+        "completedUnits": 100,
+        "deliveredBytes": 7476913,
+        "deliveredBytesPerPage": 63.95876,
+        "evidence": {
+          "columnChunks": 100,
+          "metadataSourceReadBytes": 7476913,
+          "pages": 100000,
+          "retainedBytes": 32948795,
+          "rowGroups": 100
+        },
+        "includedInTimings": false,
+        "kind": "instrumented_leaf_diagnostic",
+        "liveChecks": 300611,
+        "pageDeliveredBytes": 6395876,
+        "pageReadRequests": 100000,
+        "readCompletions": 100006,
+        "readRequests": 100006,
+        "readRequestsPerPage": 1.0,
+        "requestedBytes": 7476913,
+        "totalUnits": 100
+      },
+      "fixtureSha256": "318b7c576d1ac2eb3a61a5d930e59c15fd23753aa194a6867cb60382bba21c44",
+      "lanes": {
+        "leaf_noop_control": {
+          "openMs": [
+            146.928625,
+            146.604792,
+            146.69554100000002
+          ],
+          "openCloseMs": [
+            148.88220900000002,
+            148.771167,
+            148.97641600000003
+          ],
+          "medianOpenMs": 146.69554100000002,
+          "medianOpenCloseMs": 148.88220900000002
+        },
+        "core_open_close": {
+          "openMs": [
+            155.338625,
+            155.864167,
+            154.950291
+          ],
+          "openCloseMs": [
+            157.339458,
+            157.976584,
+            156.920707
+          ],
+          "medianOpenMs": 155.338625,
+          "medianOpenCloseMs": 157.339458
+        }
+      }
+    },
+    "int32-header-stats": {
+      "rawJsonl": "/tmp/prisena-parquet-header-scenarios-20260906/after-int32-header-stats.jsonl",
+      "configuration": {
+        "architecture": "aarch64",
+        "fileBytes": 6977083,
+        "fixture": "/private/tmp/prisena-parquet-header-scenarios-20260906/int32-header-stats.parquet",
+        "fixtureGeneratedBeforeTiming": false,
+        "headerEvidence": {
+          "dataPages": 100000,
+          "declaredScenario": "int32-header-stats",
+          "headerBytesMax": 40,
+          "headerBytesMean": 40.0,
+          "headerBytesMin": 40,
+          "headerBytesP50": 40,
+          "headerBytesP95": 40,
+          "pagesOver320Bytes": 0,
+          "pagesOver64Bytes": 0,
+          "pagesWithHeaderStats": 100000,
+          "totalHeaderBytes": 4000000,
+          "validatedValueRows": 100000
+        },
+        "headerStats": true,
+        "iterationsPerLane": 3,
+        "kind": "configuration",
+        "order": "alternating leaf/core and core/leaf",
+        "profile": "release",
+        "scenario": "int32-header-stats",
+        "timingExcludes": [
+          "fixture generation",
+          "source/scenario validation",
+          "evidence projection",
+          "JSON output"
+        ],
+        "utf8Bytes": null,
+        "warmupsPerLane": 1
+      },
+      "diagnostic": {
+        "checkpoints": 101,
+        "completedUnits": 100,
+        "deliveredBytes": 7493738,
+        "deliveredBytesPerPage": 63.98292,
+        "evidence": {
+          "columnChunks": 100,
+          "metadataSourceReadBytes": 7493738,
+          "pages": 100000,
+          "retainedBytes": 32977959,
+          "rowGroups": 100
+        },
+        "includedInTimings": false,
+        "kind": "instrumented_leaf_diagnostic",
+        "liveChecks": 300611,
+        "pageDeliveredBytes": 6398292,
+        "pageReadRequests": 100000,
+        "readCompletions": 100006,
+        "readRequests": 100006,
+        "readRequestsPerPage": 1.0,
+        "requestedBytes": 7493738,
+        "totalUnits": 100
+      },
+      "fixtureSha256": "2f78c112fbdbcf52ce940db271d53ed9e06238843827fb887b9a47094a0e6c24",
+      "lanes": {
+        "leaf_noop_control": {
+          "openMs": [
+            164.839291,
+            167.825792,
+            164.996208
+          ],
+          "openCloseMs": [
+            166.678,
+            169.954542,
+            166.975917
+          ],
+          "medianOpenMs": 164.996208,
+          "medianOpenCloseMs": 166.975917
+        },
+        "core_open_close": {
+          "openMs": [
+            172.80445799999998,
+            174.028875,
+            174.054958
+          ],
+          "openCloseMs": [
+            174.70704199999997,
+            176.022042,
+            176.107125
+          ],
+          "medianOpenMs": 174.028875,
+          "medianOpenCloseMs": 176.022042
+        }
+      }
+    },
+    "utf8-40-header-stats": {
+      "rawJsonl": "/tmp/prisena-parquet-header-scenarios-20260906/after-utf8-40-header-stats.jsonl",
+      "configuration": {
+        "architecture": "aarch64",
+        "fileBytes": 25908508,
+        "fixture": "/private/tmp/prisena-parquet-header-scenarios-20260906/utf8-40-header-stats.parquet",
+        "fixtureGeneratedBeforeTiming": false,
+        "headerEvidence": {
+          "dataPages": 100000,
+          "declaredScenario": "utf8-40-header-stats",
+          "headerBytesMax": 112,
+          "headerBytesMean": 112.0,
+          "headerBytesMin": 112,
+          "headerBytesP50": 112,
+          "headerBytesP95": 112,
+          "pagesOver320Bytes": 0,
+          "pagesOver64Bytes": 100000,
+          "pagesWithHeaderStats": 100000,
+          "totalHeaderBytes": 11200000,
+          "validatedValueRows": 100000
+        },
+        "headerStats": true,
+        "iterationsPerLane": 3,
+        "kind": "configuration",
+        "order": "alternating leaf/core and core/leaf",
+        "profile": "release",
+        "scenario": "utf8-40-header-stats",
+        "timingExcludes": [
+          "fixture generation",
+          "source/scenario validation",
+          "evidence projection",
+          "JSON output"
+        ],
+        "utf8Bytes": 40,
+        "warmupsPerLane": 1
+      },
+      "diagnostic": {
+        "checkpoints": 101,
+        "completedUnits": 100,
+        "deliveredBytes": 33309441,
+        "deliveredBytesPerPage": 319.842,
+        "evidence": {
+          "columnChunks": 100,
+          "metadataSourceReadBytes": 33309441,
+          "pages": 100000,
+          "retainedBytes": 33268948,
+          "rowGroups": 100
+        },
+        "includedInTimings": false,
+        "kind": "instrumented_leaf_diagnostic",
+        "liveChecks": 300611,
+        "pageDeliveredBytes": 31984200,
+        "pageReadRequests": 200000,
+        "readCompletions": 200006,
+        "readRequests": 200006,
+        "readRequestsPerPage": 2.0,
+        "requestedBytes": 33309441,
+        "totalUnits": 100
+      },
+      "fixtureSha256": "b97a9b44ac2cc07ad009815fbf900c08a19e88338fdb9f2942fb0d3b661ef654",
+      "lanes": {
+        "leaf_noop_control": {
+          "openMs": [
+            213.405958,
+            211.0425,
+            209.74641699999998
+          ],
+          "openCloseMs": [
+            215.249541,
+            212.821958,
+            211.400084
+          ],
+          "medianOpenMs": 211.0425,
+          "medianOpenCloseMs": 212.821958
+        },
+        "core_open_close": {
+          "openMs": [
+            224.461042,
+            223.834709,
+            224.15616699999998
+          ],
+          "openCloseMs": [
+            226.422708,
+            225.824042,
+            226.032459
+          ],
+          "medianOpenMs": 224.15616699999998,
+          "medianOpenCloseMs": 226.032459
+        }
+      }
+    },
+    "utf8-200-header-stats": {
+      "rawJsonl": "/tmp/prisena-parquet-header-scenarios-20260906/after-utf8-200-header-stats.jsonl",
+      "configuration": {
+        "architecture": "aarch64",
+        "fileBytes": 79345608,
+        "fixture": "/private/tmp/prisena-parquet-header-scenarios-20260906/utf8-200-header-stats.parquet",
+        "fixtureGeneratedBeforeTiming": false,
+        "headerEvidence": {
+          "dataPages": 100000,
+          "declaredScenario": "utf8-200-header-stats",
+          "headerBytesMax": 436,
+          "headerBytesMean": 436.0,
+          "headerBytesMin": 436,
+          "headerBytesP50": 436,
+          "headerBytesP95": 436,
+          "pagesOver320Bytes": 100000,
+          "pagesOver64Bytes": 100000,
+          "pagesWithHeaderStats": 100000,
+          "totalHeaderBytes": 43600000,
+          "validatedValueRows": 100000
+        },
+        "headerStats": true,
+        "iterationsPerLane": 3,
+        "kind": "configuration",
+        "order": "alternating leaf/core and core/leaf",
+        "profile": "release",
+        "scenario": "utf8-200-header-stats",
+        "timingExcludes": [
+          "fixture generation",
+          "source/scenario validation",
+          "evidence projection",
+          "JSON output"
+        ],
+        "utf8Bytes": 200,
+        "warmupsPerLane": 1
+      },
+      "diagnostic": {
+        "checkpoints": 101,
+        "completedUnits": 100,
+        "deliveredBytes": 59094551,
+        "deliveredBytesPerPage": 576.0,
+        "evidence": {
+          "columnChunks": 100,
+          "metadataSourceReadBytes": 59094551,
+          "pages": 100000,
+          "retainedBytes": 33689565,
+          "rowGroups": 100
+        },
+        "includedInTimings": false,
+        "kind": "instrumented_leaf_diagnostic",
+        "liveChecks": 300611,
+        "pageDeliveredBytes": 57600000,
+        "pageReadRequests": 300000,
+        "readCompletions": 300006,
+        "readRequests": 300006,
+        "readRequestsPerPage": 3.0,
+        "requestedBytes": 59094551,
+        "totalUnits": 100
+      },
+      "fixtureSha256": "2fed0eb9a3c011c6dd3d17a819b438d190fec14ced75b44ae5000589de1c334d",
+      "lanes": {
+        "leaf_noop_control": {
+          "openMs": [
+            256.459875,
+            254.99462499999998,
+            256.660958
+          ],
+          "openCloseMs": [
+            258.270333,
+            256.78774999999996,
+            258.27475
+          ],
+          "medianOpenMs": 256.459875,
+          "medianOpenCloseMs": 258.270333
+        },
+        "core_open_close": {
+          "openMs": [
+            273.588958,
+            274.37725,
+            273.118375
+          ],
+          "openCloseMs": [
+            275.31370799999996,
+            276.169,
+            275.115625
+          ],
+          "medianOpenMs": 273.588958,
+          "medianOpenCloseMs": 275.31370799999996
+        }
+      }
+    },
+    "utf8-40-no-header-stats": {
+      "rawJsonl": "/tmp/prisena-parquet-header-scenarios-20260906/after-utf8-40-no-header-stats.jsonl",
+      "configuration": {
+        "architecture": "aarch64",
+        "fileBytes": 16900338,
+        "fixture": "/private/tmp/prisena-parquet-header-scenarios-20260906/utf8-40-no-header-stats.parquet",
+        "fixtureGeneratedBeforeTiming": false,
+        "headerEvidence": {
+          "dataPages": 100000,
+          "declaredScenario": "utf8-40-no-header-stats",
+          "headerBytesMax": 22,
+          "headerBytesMean": 22.0,
+          "headerBytesMin": 22,
+          "headerBytesP50": 22,
+          "headerBytesP95": 22,
+          "pagesOver320Bytes": 0,
+          "pagesOver64Bytes": 0,
+          "pagesWithHeaderStats": 0,
+          "totalHeaderBytes": 2200000,
+          "validatedValueRows": 100000
+        },
+        "headerStats": false,
+        "iterationsPerLane": 3,
+        "kind": "configuration",
+        "order": "alternating leaf/core and core/leaf",
+        "profile": "release",
+        "scenario": "utf8-40-no-header-stats",
+        "timingExcludes": [
+          "fixture generation",
+          "source/scenario validation",
+          "evidence projection",
+          "JSON output"
+        ],
+        "utf8Bytes": 40,
+        "warmupsPerLane": 1
+      },
+      "diagnostic": {
+        "checkpoints": 101,
+        "completedUnits": 100,
+        "deliveredBytes": 7717055,
+        "deliveredBytesPerPage": 64.0,
+        "evidence": {
+          "columnChunks": 100,
+          "metadataSourceReadBytes": 7717055,
+          "pages": 100000,
+          "retainedBytes": 33113346,
+          "rowGroups": 100
+        },
+        "includedInTimings": false,
+        "kind": "instrumented_leaf_diagnostic",
+        "liveChecks": 300611,
+        "pageDeliveredBytes": 6400000,
+        "pageReadRequests": 100000,
+        "readCompletions": 100006,
+        "readRequests": 100006,
+        "readRequestsPerPage": 1.0,
+        "requestedBytes": 7717055,
+        "totalUnits": 100
+      },
+      "fixtureSha256": "daf69d9b48764414744e52d166008f7e1a7baa0d6ff99818ab7c6b19f8a39ca3",
+      "lanes": {
+        "leaf_noop_control": {
+          "openMs": [
+            147.548,
+            146.511709,
+            146.559209
+          ],
+          "openCloseMs": [
+            149.628584,
+            148.465209,
+            148.419417
+          ],
+          "medianOpenMs": 146.559209,
+          "medianOpenCloseMs": 148.465209
+        },
+        "core_open_close": {
+          "openMs": [
+            156.319375,
+            156.38625000000002,
+            155.432292
+          ],
+          "openCloseMs": [
+            158.338084,
+            158.32520900000003,
+            157.41395799999998
+          ],
+          "medianOpenMs": 156.319375,
+          "medianOpenCloseMs": 158.32520900000003
+        }
+      }
+    }
+  }
+}

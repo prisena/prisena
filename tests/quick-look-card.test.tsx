@@ -25,6 +25,7 @@ import {
   headMembers,
   loadValue,
   metricWord,
+  quickLookInfoParagraphs,
   quickLookMaxima,
   quickLookTotals,
   QUICK_LOOK_FALLBACK_RAMP,
@@ -321,15 +322,13 @@ describe("the Quick Look card", () => {
     // Head labels are the account's own verbatim evidence, never translated.
     expect(markup).toContain('title="vendor_id"');
     expect(markup).toContain("#0–#12");
-    // The format's own words come from the catalog by the account's enums, and
-    // a cell that holds many Pages is named as their sum, never as one of them.
-    expect(markup).toContain("each cell sums its pages");
+    // The format's own words come from the catalog by the account's enums.
     expect(markup).toContain("Bytes per cell");
     expect(markup).toContain(">Values</button>");
     expect(markup).toContain(">Pages</button>");
 
-    // The colour rules, stated where a reader meets them.
-    expect(markup).toContain("Not colour-blind safe");
+    // The ramp is drawn from the same lookup table the cells take their fills
+    // from; what the ramp MEANS is one gesture away (Phase 11).
     expect(markup).toContain("--quick-look-ink:");
     expect(markup).toContain("linear-gradient(to right, #2e9848 0.0%");
 
@@ -346,11 +345,13 @@ describe("the Quick Look card", () => {
     // 1× is a load per ONE crossing of the two axes — the singular words —
     // because that is the unit the share is taken over, and a range that
     // stands for thirteen Row Groups is expected to carry thirteen of them.
-    expect(markup).toContain(`1× = ${formats.bytes(even)} per Row Group × Column`);
+    // Since Phase 11 the legend prints the ramp and its two marks alone, so the
+    // sentence lives in the group's accessible name and behind the ⓘ.
     expect(markup).toContain(
       `aria-label="Bytes against the even share: 1× is ${formats.bytes(even)}`
         + ` per Row Group × Column."`,
     );
+    expect(markup).not.toContain("quick-look-legend__even");
     // The ends of the ramp are the chosen range, on both sides of even.
     expect(markup).toContain("≤ 1/4×");
     expect(markup).toContain("≥ 4×");
@@ -365,13 +366,54 @@ describe("the Quick Look card", () => {
     }
     expect(markup).toContain('aria-pressed="true" aria-label="Red at 4×');
 
-    // And the sentence beside the axes, in the same caption and the same
-    // rhythm: the axes say where a cell is, this says what its colour means.
-    expect(markup).toContain(
-      "each cell sums its pages"
-        + " · Colour reads each cell against its even share:"
-        + " yellow is even, green is lighter, red is heavier.",
+    // And the sentence the ⓘ prints for that choice, in one line rather than
+    // three fragments: what 1× is, and where both ends of the ramp are.
+    expect(quickLookInfoParagraphs(target, "bytes", "4x", t, formats)).toContain(
+      `1× is ${formats.bytes(even)} per Row Group × Column`
+        + " · green at 1/4 of it or less · red at 4× or more",
     );
+  });
+
+  test("moves every hint behind one ⓘ and keeps the states in the flow", () => {
+    const markup = render({ folded: state(target) });
+
+    // The trigger is a control on the card's header, named by its words rather
+    // than by the letter it draws.
+    expect(markup).toContain(
+      '<button type="button" class="quick-look-info__trigger"'
+        + ' aria-label="About this picture" title="About this picture"',
+    );
+    // Radix's surface is a portal that a closed popover does not render, which
+    // is exactly why the words are a pure function and not markup: the five
+    // sentences are asserted in the model's own test.
+    expect(markup).not.toContain('class="quick-look-info"');
+
+    // None of the five is in the flow any more. They are guidance — the same
+    // words on every picture — and the owner measured what they cost above a
+    // 480px card.
+    for (const hint of [
+      "Colour reads each cell against its even share",
+      "each cell sums its pages",
+      "Not colour-blind safe",
+      "not a layer the source wrote",
+      "Click a cell or a head to pin its reading here",
+    ]) {
+      expect(markup).not.toContain(hint);
+    }
+    // Nothing pinned draws nothing at all rather than an empty strip.
+    expect(markup).not.toContain("quick-look-selection");
+
+    // What stays is what is true of THIS account and nothing else: the labels
+    // it had to fold, and — on a metric no layer declares — why every cell is
+    // empty. The fold strip and the column totals stay with them.
+    expect(markup).toContain('class="quick-look-caption quick-look-notes"');
+    expect(markup).toContain("Folded or omitted in this account");
+    expect(markup).toContain('class="quick-look-fold"');
+    expect(markup).toContain('class="quick-look-columns"');
+    // The one caveat left in the flow is the `metricAbsent` one, and it is a
+    // state of the metric on screen: a picture drawn by Bytes never shows it,
+    // so a card in its opening state now carries no caveat rail at all.
+    expect(markup).not.toContain("quick-look-caption is-caveat");
   });
 
   test("says how far from its even share a pinned node sits, for a head and a cell alike", () => {
@@ -741,7 +783,7 @@ describe("the Quick Look card", () => {
     const markup = render({ folded: state(target) });
     const ribbon = markup.slice(
       markup.indexOf('class="quick-look-ribbon"'),
-      markup.indexOf('<p class="quick-look-caption">'),
+      markup.indexOf('class="quick-look-scroll"'),
     );
 
     expect(ribbon).toContain('data-node="ribbon:footer"');
@@ -760,9 +802,12 @@ describe("the Quick Look card", () => {
       detail: "folded",
     });
     expect(pages.cells.every((cell) => cell.load.leaves <= 1)).toBe(true);
-    const markup = render({ folded: state(pages) });
-    expect(markup).toContain("Columns down · Page positions across · one cell is one page");
-    expect(markup).not.toContain("each cell sums");
+    // The reading guide is behind the card's ⓘ since Phase 11, so the words
+    // are read where they are composed rather than out of the markup.
+    const guide = quickLookInfoParagraphs(pages, "bytes", "4x", t, formats)[0];
+    expect(guide).toContain("Columns down · Page positions across · one cell is one page");
+    expect(guide).not.toContain("each cell sums");
+    expect(render({ folded: state(pages) })).toContain("quick-look-info__trigger");
   });
 
   test("declares a picture body for whichever account is on screen", () => {
@@ -789,14 +834,21 @@ describe("the Quick Look card", () => {
     const native = render({ folded: state(paimon) });
     // Paimon's buckets are a layer Paimon wrote, so nothing is claimed here.
     expect(paimon.columnsNative).toBe(true);
-    expect(native).not.toContain("not a layer the source wrote");
+    expect(native).not.toContain("is-classified");
+    expect(quickLookInfoParagraphs(paimon, "bytes", "4x", t, formats)
+      .join(" ")).not.toContain("not a layer the source wrote");
     // A Bucket coordinate holds its data files, so the cell is named as their sum.
-    expect(native).toContain("each cell sums its data files");
+    expect(quickLookInfoParagraphs(paimon, "bytes", "4x", t, formats)[0])
+      .toContain("each cell sums its data files");
     // A zero-load crossing is a gap in the matrix, never the ramp's first step.
     expect(native).toContain('class="quick-look-cell is-empty"');
 
-    const classified = render({ folded: state({ ...paimon, columnsNative: false }) });
-    expect(classified).toContain(
+    // The sentence moved behind the ⓘ (Phase 11), and the picture keeps its own
+    // mark on the heads so a reader can still tell an address from a reading
+    // without opening anything.
+    const reading = { ...paimon, columnsNative: false };
+    expect(render({ folded: state(reading) })).toContain("quick-look-head is-classified");
+    expect(quickLookInfoParagraphs(reading, "bytes", "4x", t, formats)).toContain(
       "Buckets is a reading of the data files in this account, not a layer the source wrote.",
     );
   });

@@ -709,6 +709,10 @@ function routeMetadataBusy(
   if (!request) return null;
   if (route.root === "run") return null;
   if (route.root === "query") return metadataRequestBusyKind(request);
+  // The Revision page projects the Session's own binding and asks for no
+  // structure, so a structural read in flight elsewhere leaves it readable —
+  // the opposite of Query, which is the surface that read is for (ADR-0109).
+  if (route.root === "revision") return null;
 
   switch (request.kind) {
     case "rowGroups": {
@@ -910,6 +914,12 @@ function projectWorkspaceEntryCollection(
 
 function sectionFromRoute(route: InspectionRoute): SectionKey {
   if (route.root === "query") return "query";
+  // `SectionKey` is the Detail Inspector's vocabulary — which Row Group and
+  // Column the reader is inside — and the Revision page is inside neither.
+  // `overview` is this union's word for "no structural selection", so the page
+  // gets no section of its own rather than a synthetic one that would have to
+  // be answered everywhere a section becomes a Route (ADR-0109).
+  if (route.root === "revision") return "overview";
   if (route.root === "run") {
     if (route.page === "results") return "results";
     if (route.page === "arrow") return "arrow";

@@ -17,6 +17,7 @@ import {
   orcStreamSectionLabel,
 } from "../orc/OrcStreamKindBadge";
 import { StorageTypeTag } from "../primitives/StorageSemantics";
+import { DrillLink } from "../primitives/DrillLink";
 import { EvidenceValueView } from "../primitives/StructureLedger";
 import type { EvidenceValue } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
@@ -37,10 +38,12 @@ export function ActivePreviewContextRail({
   context,
   onPageChange,
   onDismiss,
+  onOpenRowGroup,
 }: {
   context: ActivePreviewContext;
   onPageChange(offset: number): void;
   onDismiss(): void;
+  onOpenRowGroup?(rowGroup: number): void;
 }) {
   const { formats, t } = useI18n();
   const data = context.preview.data;
@@ -54,13 +57,16 @@ export function ActivePreviewContextRail({
       })
     : null;
   const previewColumn = data?.kind === "rows" ? data.columns[0] : undefined;
+  const rowGroups = context.showRowGroupColumn && data?.kind === "rows"
+    ? [...new Set(data.rowGroupOrdinals)].sort((a, b) => a - b)
+    : [];
   const facts: ContextRailFact[] = [
     {
       label: t("preview.scope"),
       value: {
         kind: "rendered",
         label: t("preview.scope"),
-        content: <ParquetScopeTrail scope={context.preview.scope} />,
+        content: <ParquetScopeTrail scope={context.preview.scope} fileName={context.fileName} />,
       },
     },
     {
@@ -70,6 +76,31 @@ export function ActivePreviewContextRail({
         value: previewWindowLabel(context.preview, formats.number, t),
       },
     },
+    ...(rowGroups.length > 0 ? [{
+      label: t("preview.rowGroupsInWindow"),
+      value: {
+        kind: "rendered" as const,
+        label: t("preview.rowGroupsInWindow"),
+        content: (
+          <div className="preview-row-group-links">
+            {rowGroups.map((rowGroup) => {
+              const label = t("inspector.rowGroup", { rowGroup: formats.number(rowGroup) });
+              const identity = (
+                <span className="preview-row-group-identity" title={label}>
+                  <WorkbenchIcon name="rowGroup" />
+                  <span>{label}</span>
+                </span>
+              );
+              return onOpenRowGroup ? (
+                <DrillLink key={rowGroup} aria-label={t("preview.openRowGroup", { rowGroup })} onClick={() => onOpenRowGroup(rowGroup)}>
+                  {identity}
+                </DrillLink>
+              ) : <span key={rowGroup}>{identity}</span>;
+            })}
+          </div>
+        ),
+      },
+    }] : []),
     ...(data?.kind === "rows"
       ? [
           {

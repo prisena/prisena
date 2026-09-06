@@ -8,6 +8,9 @@
   representation-vector audit, typed multi-axis diagnostic ordering,
   loop-level deadline/parallelism acceptance, settings presentation and
   persistence, and native WKWebView acceptance remain pending.
+- **Implementation follow-up:** The 2026-09-06 work below places the published
+  Session ledger at process scope and connects local Parquet reads to common
+  admission. The dated automated acceptance claim above remains historical.
 - **Amends:** ADR-0010's missing open-Session limit, ADR-0015's independent
   Page and Offset Index limits, ADR-0023's walk-byte and admission bounds while
   preserving its unbounded-decoder residual risk, ADR-0024's retained-value
@@ -44,6 +47,110 @@ format axis as one exhaustive representation vector. The normative fixture,
 diagnostic-order, deadline-drain, checked-boundary, and final-layout acceptance
 matrix below remains accepted follow-up work rather than evidence already
 claimed by the current gate.
+
+## Implementation follow-up on 2026-09-06
+
+Multi-Window composition had retained the admission maps inside each Window's
+`Workbench`; those maps alone could not enforce this decision's aggregate
+process allowance. `ProcessWorkbenchRuntime` now shares
+[`ProcessSessionAdmission`](../../crates/prisena-core/src/session_admission.rs)
+as well as Query serialization. Under one synchronous ledger lock, publication
+checks and reserves the candidate's Session count and retained bytes against
+that Open Attempt's frozen policy. Session lookup and evidence remain in each
+Window's registry. The published account owns one permit, released by Session
+close or Workbench drop without an asynchronous cleanup task. The existing
+cancellation/publication claim still governs insertion of the Session and its
+account together. This implements the existing process scope; it does not
+change default limits, share evidence across Windows, or add eviction.
+
+### Attempt-start headroom for independent local Parquet Opens
+
+The second 2026-09-06 iteration takes one additional read-only process ledger
+snapshot when an independent local Parquet Open Attempt starts. If the frozen
+process Session-count allowance is already full, Open fails before source
+capture. Otherwise `remaining_at_open` supplies the nonnegative difference
+between that attempt's process byte allowance and the currently published byte
+sum. This hint occupies no process slot or bytes: concurrent candidates can
+observe the same capacity, and final atomic `admit` remains authoritative.
+
+The hint stays frozen for the attempt and bounds required Parquet retention
+alongside the format's subject limit. A concurrent close does not enlarge it.
+Consequently an already-started Open can be conservatively refused even if a
+different Window frees enough capacity before final publication; an explicit
+new Open observes the new headroom. This accepted tradeoff avoids completing
+capture that could not fit when it began, without introducing a reservation
+queue or changing the final admission contract.
+
+The scoped entry point is
+[`stage_standalone_parquet_session`](../../crates/prisena-core/src/parquet_open.rs):
+native-picker Open, local Explorer activation, local Open Latest, and an admitted
+local Parquet table member opened as its own new Session use it. Capturing
+physical children as part of a whole table does not give each child another copy
+of the process headroom; those children retain their table-owned capture and
+admission budgets. Remote and other-format Opens retain their existing byte
+capture policies; the later common Session-count preflight below applies to them.
+
+Published permit destruction now saturates both ledger decrements and releases
+the ledger lock before a debug-only invariant check. When already unwinding it
+skips that check so cleanup cannot turn an earlier panic into a double-panic
+abort. This affects cleanup diagnostics, not normal admission arithmetic.
+
+### Shared count preflight and typed local capture in the third iteration
+
+All format builders now enter the same `begin_open_attempt_with_runtime`
+Session-count preflight. It runs after request validation and the Window's
+busy/terminal-request checks, before a format capture is started. A full process
+therefore refuses a new Parquet, ORC, Avro, CSV, Paimon, Iceberg, Delta or Hudi
+Open without first completing that target's capture; prepared remote Opens use
+the same gate. This does not replace source authorization or Workspace
+recognition that precedes the Open lifecycle.
+
+Only `LocalParquetOpenAttempt` retains the returned byte-headroom value. This
+private concrete type is required by `stage_standalone_parquet_session`; the
+generic `OpenAttempt` has no optional headroom field and cannot be passed to
+that seam accidentally. The typed attempt converts back to the common attempt
+for publication and terminal cleanup. Whole-table children and remote or
+non-Parquet capture do not receive a standalone copy of the byte hint. Both
+process axes are still checked atomically at final publication.
+
+The controlled local Parquet lane now admits each actual `Read` before it
+begins through [`parquet_open.rs`](../../crates/prisena-core/src/parquet_open.rs)
+and the leaf's [`CaptureFile`](../../crates/prisena-parquet/src/capture.rs).
+The common ledger reserves the requested byte count before the read and
+`finish_metadata_source_read` returns the unused part when the read completes.
+Short reads retain only delivered bytes, and a failed read returns its entire
+reservation; completion remains callable after cancellation. While a read is
+pending its requested bytes occupy the allowance. After drain the settled
+counter and the subject's independent observation both count delivered bytes,
+preserving the source-read semantics below. Core does not charge the subject's
+observation again after capture.
+
+Local Page-header capture now reads a stack prefix of at most 64 bytes, then
+continues the same decoder through the remaining bounded source if needed.
+The fourth iteration wraps that continuation in a 256-byte `BufReader`, with
+`Take` inside the buffer so prefetch cannot exceed the source end or header cap.
+All bytes delivered by that read-ahead count toward metadata-source reads,
+including any Page payload or following header inside the Column Chunk. Parser
+consumption determines the retained `headerBytes`; it cannot be substituted for
+delivered source bytes in this account. Read-ahead stays inside both the source
+end and header cap, but it can use more source budget than byte-at-a-time header
+reads. The prior measurement's delivered-byte total is historical, not a fixed
+expected value for this implementation.
+
+Before required Row Group, Column Chunk and Page records enter their vectors,
+local capture applies a serialized-record lower bound against the subject
+allowance. Complete final accounting still includes container overhead and the
+other retained owners, using a streaming counting sink rather than a temporary
+arena-sized JSON buffer. A record can already have allocated its own strings
+before this check, and dependency decode allocations remain outside an exact
+allocation ledger. These guards do not establish a hard working-memory, RSS,
+or syscall-duration bound.
+
+Focused cross-Window regressions are in
+[`process_admission.rs`](../../crates/prisena-core/tests/process_admission.rs).
+This note records implementation and test locations, not new passing results;
+the normative representation, diagnostic-order, deadline/parallelism and native
+acceptance matrix remains separately required.
 
 ## Context
 

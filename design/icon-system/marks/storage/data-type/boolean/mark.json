@@ -2,7 +2,7 @@
   "id": "storage.data-type.boolean",
   "namespace": "storage",
   "meaning": "Boolean",
-  "colorOwner": "storage.data-type",
+  "colorOwner": "storage.data-type.boolean",
   "drawnFor": [
     "boolean"
   ],

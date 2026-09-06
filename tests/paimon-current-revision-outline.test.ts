@@ -67,6 +67,7 @@ const labels: InspectionNavigationLabels = {
   schema: "Bound schema",
   formatSchema: "Schema",
   rowGroups: "Row Groups",
+  revision: "Revision",
   query: "Query",
   run: "Run",
   runSummary: "Summary",
@@ -1017,7 +1018,7 @@ describe("Bound Revision Outline projection", () => {
   test("keeps account sections default-collapsed and exposes retained partition addresses", () => {
     const current = session();
     expect(projectInspectionOutline(current, labels, new Set()).map((row) => row.id))
-      .toEqual(["file", "query"]);
+      .toEqual(["file", "revision", "query"]);
     const rows = projectInspectionOutline(
       current,
       labels,

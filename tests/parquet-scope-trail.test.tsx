@@ -6,6 +6,17 @@ import { stylesheet as styles } from "./stylesheet";
 
 
 describe("ParquetScopeTrail", () => {
+  test("names a file scope without changing its structural kind", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ParquetScopeTrail scope={{ kind: "file" }} fileName="trips & fares.parquet" />
+      </I18nProvider>,
+    );
+    expect(markup).toContain('class="parquet-scope-trail__segment is-file"');
+    expect(markup).toContain('title="File · trips &amp; fares.parquet"');
+    expect(markup).toContain('<span>File · trips &amp; fares.parquet</span>');
+  });
+
   test("preserves each structural level as an ordered scope row", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">

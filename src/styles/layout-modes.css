@@ -90,7 +90,7 @@
 .parquet-scope-trail__part { min-width: 0; display: inline-flex; align-items: center; gap: 2px; }
 .parquet-scope-trail__part > .workbench-icon { width: 11px; height: 11px; flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
 .parquet-scope-trail__segment { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
-.parquet-scope-trail__segment > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
+.parquet-scope-trail__segment > .workbench-icon { width: 12px; height: 12px; flex: 0 0 auto; font-size: 12px; }
 .parquet-scope-trail__segment > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .parquet-scope-trail__segment.is-file { color: var(--text-secondary); background: var(--surface-code); }
 .parquet-scope-trail__segment.is-schema { color: var(--type-text); background: color-mix(in srgb, var(--type-text) 7%, var(--surface-panel)); }

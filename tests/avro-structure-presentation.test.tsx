@@ -144,7 +144,9 @@ describe("Avro structure presentation", () => {
     // The Overview's subject is the target, so identity stays TargetHeader and
     // readiness and revision survive the shell.
     expect(markup).toContain("source-heading is-avroFile");
-    expect(markup).toContain("Metadata ready");
+    // Silence is the ready state: a published page already says its snapshot
+    // was admitted, so no positive readiness tag restates it (2026-09-06).
+    expect(markup).not.toContain("Metadata ready");
     expect(markup).toContain("file:287:1");
     expect(markup).not.toContain("account-subject");
 

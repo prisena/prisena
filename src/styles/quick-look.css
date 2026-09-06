@@ -101,6 +101,68 @@
   border-radius: 2px;
 }
 
+/* ---- the ⓘ, and everything the flow no longer says ----------------------- */
+
+/*
+ * One trigger in the card's header, and one popover behind it (ADR-0087,
+ * Phase 11).
+ *
+ * The mark is drawn rather than registered: the icon system has no `info` mark,
+ * and a letter in a circle is the one glyph a stylesheet can draw without
+ * inventing a vocabulary. It is a control at rest — the muted rail and a
+ * hairline, never the accent — and it takes the neutral hover every other
+ * icon-only control in the Shell takes.
+ */
+.quick-look-info__host {
+  display: inline-flex;
+  align-items: center;
+}
+
+.quick-look-info__trigger {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  font-style: italic;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.quick-look-info__trigger:hover,
+.quick-look-info__trigger[data-state="open"] {
+  color: var(--text-primary);
+  background: var(--surface-hover-neutral);
+}
+
+/*
+ * The guide itself, on the Action plane the other popovers use. Narrow on
+ * purpose: five sentences at a readable measure, not a second card.
+ */
+.quick-look-info {
+  z-index: 1200;
+  display: grid;
+  gap: var(--space-2);
+  max-width: 360px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  background: var(--surface-action);
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-outer);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.quick-look-info p {
+  margin: 0;
+}
+
 /* ---- captions ------------------------------------------------------------ */
 
 .quick-look-caption {
@@ -151,6 +213,19 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+/*
+ * A chained head and the arrow that leads it, as one flex item. The arrow used
+ * to be an item of its own, so a chain that wrapped inside a narrow card left
+ * it dangling at the end of a row with the head it pointed at alone on the
+ * next — which is a chain drawn as two broken ones.
+ */
+.quick-look-ribbon__link {
+  display: inline-flex;
+  align-items: center;
   gap: 5px;
   min-width: 0;
 }
@@ -359,6 +434,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/*
+ * A compact head stays horizontal, and stays the width of every other head.
+ *
+ * Phase 11 turned the label to `vertical-rl` so a 32px track could carry a
+ * whole name, and the owner refused it on sight (2026-09-06): the heads read
+ * as a different kind of thing from every other label in the product, and a
+ * reader tilts their head to use them. The rule is the one Phase 10 settled
+ * and it is restored unchanged — one ellipsized line over a track equal to
+ * every other track, the whole name in `title`, and the click that opens ONE
+ * column out to its segments when the reader wants all of it. An ellipsis a
+ * gesture can undo is not a truncation; it is a default.
+ */
 
 /*
  * The one column the reader opened out. `min-width: max-content` is what the
@@ -859,10 +947,6 @@
   font-size: var(--font-size-2xs);
 }
 
-.quick-look-selection.is-empty {
-  color: var(--text-faint);
-}
-
 .quick-look-selection__kind {
   color: var(--text-muted);
   letter-spacing: .06em;
@@ -982,12 +1066,20 @@
 }
 
 /*
- * The minimum window. Below it the row margin's bar is the first thing to go:
- * the picture's own reading survives without a bar beside every row total, and
- * the numbers stay. The column totals keep theirs — that list is the card's
- * width at any window, and its bar is the only place a column's shape is drawn.
+ * The card is the container, not the window (ADR-0087, Phase 11).
+ *
+ * These rules were keyed to the viewport, so a picture in a narrow pane of a
+ * wide window kept the wide layout and drew the row-margin bars it had no room
+ * for, while a picture filling a 900px window gave them up for nothing. What
+ * they are actually about is how much width the CARD has, and `.account-card`
+ * already names itself `account-card` as a size container.
+ *
+ * Below the first step the row margin's bar is the first thing to go: the
+ * picture's own reading survives without a bar beside every row total, and the
+ * numbers stay. The column totals keep theirs — that list is the card's width
+ * at any size, and its bar is the only place a column's shape is drawn.
  */
-@media (max-width: 900px) {
+@container account-card (max-width: 640px) {
   .quick-look-legend {
     margin-inline-start: 0;
   }
@@ -1004,6 +1096,28 @@
   .quick-look-columns__note {
     grid-template-columns: minmax(72px, 120px) minmax(0, 1fr) auto auto;
     gap: 6px;
+  }
+}
+
+/* The ramp is a scale and not a picture, so it is the one thing in the control
+ * row that may simply be shorter. It stays a ramp at 96px — the same lookup
+ * table, the same two marks — down to the narrowest card. */
+@container account-card (max-width: 560px) {
+  .quick-look-legend__ramp {
+    width: 96px;
+  }
+}
+
+/* The narrowest step. The segmented groups drop their standing labels — they
+ * keep their `aria-label`, and "Colour by" is a heading for two words a reader
+ * can already see — and the row closes up to the inner gap. */
+@container account-card (max-width: 480px) {
+  .quick-look-controls {
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .quick-look-segmented__label {
+    display: none;
   }
 }
 

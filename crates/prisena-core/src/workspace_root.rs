@@ -27,8 +27,8 @@ use super::{
     make_scoped_id, next_internal_open_request_id, publish_open, remote_operation_error,
     remote_operation_error_from_access, settle_open_result, source_revision, stage_avro_session,
     stage_csv_session, stage_delta_session, stage_orc_session, stage_paimon_session,
-    stage_parquet_session, stage_remote_format_session_with_typed_error,
-    stage_remote_paimon_session_with_typed_error, stage_remote_parquet_session_with_typed_error,
+    stage_remote_format_session_with_typed_error, stage_remote_paimon_session_with_typed_error,
+    stage_remote_parquet_session_with_typed_error, stage_standalone_parquet_session,
 };
 use prisena_delta::DeltaCurrentLocalOpen;
 
@@ -1649,78 +1649,93 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
     let path = validated.path;
     let policy = state.open_budget_policy().await;
     let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
-    let attempt = if snapshot.kind == WorkspaceEntryKind::IcebergMetadataCandidate {
-        super::begin_iceberg_open_attempt(state, request_id, policy).await?
-    } else {
-        begin_open_attempt(state, request_id, policy).await?
-    };
-    let session_number = state
-        .session_sequence
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        + 1;
-    let result = async {
-        let (opened, audit, opened_path) = match snapshot.kind {
-            WorkspaceEntryKind::ParquetCandidate => {
-                let (current, audit) = stage_parquet_session(
-                    path,
-                    session_number,
-                    &attempt.policy,
-                    &attempt.runtime,
-                )
-                .await?;
-                let opened_path = current.subject.path().to_path_buf();
-                (
-                    InspectionSession::Parquet(Box::new(current)),
-                    PublicationAudit::parquet(audit),
-                    opened_path,
-                )
-            }
-            WorkspaceEntryKind::OrcCandidate => {
-                let (current, audit) = stage_orc_session(
-                    path,
-                    session_number,
-                    &attempt.policy,
-                    &attempt.runtime,
-                )
-                .await?;
+    let (attempt, staged) = match snapshot.kind {
+        WorkspaceEntryKind::ParquetCandidate => {
+            let attempt =
+                super::begin_local_parquet_open_attempt(state, request_id, policy).await?;
+            let session_number = state
+                .session_sequence
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
+            let staged = stage_standalone_parquet_session(path, session_number, &attempt)
+                .await
+                .map(|(current, audit)| {
+                    let opened_path = current.subject.path().to_path_buf();
+                    (
+                        InspectionSession::Parquet(Box::new(current)),
+                        PublicationAudit::parquet(audit),
+                        opened_path,
+                    )
+                });
+            (attempt.into_attempt(), staged)
+        }
+        WorkspaceEntryKind::OrcCandidate => {
+            let attempt = begin_open_attempt(state, request_id, policy).await?;
+            let session_number = state
+                .session_sequence
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
+            let staged = async {
+                let (current, audit) =
+                    stage_orc_session(path, session_number, &attempt.policy, &attempt.runtime)
+                        .await?;
                 let opened_path = current.source.local_path()?;
-                (
+                Ok((
                     InspectionSession::Orc(Arc::new(current)),
                     PublicationAudit::parquet(audit),
                     opened_path,
-                )
+                ))
             }
-            WorkspaceEntryKind::AvroCandidate => {
-                let (current, audit) = stage_avro_session(
-                    path,
-                    session_number,
-                    &attempt.policy,
-                    &attempt.runtime,
-                )
-                .await?;
+            .await;
+            (attempt, staged)
+        }
+        WorkspaceEntryKind::AvroCandidate => {
+            let attempt = begin_open_attempt(state, request_id, policy).await?;
+            let session_number = state
+                .session_sequence
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
+            let staged = async {
+                let (current, audit) =
+                    stage_avro_session(path, session_number, &attempt.policy, &attempt.runtime)
+                        .await?;
                 let opened_path = current.source.local_path()?;
-                (
+                Ok((
                     InspectionSession::Avro(Arc::new(current)),
                     PublicationAudit::parquet(audit),
                     opened_path,
-                )
+                ))
             }
-            WorkspaceEntryKind::CsvCandidate => {
-                let (current, audit) = stage_csv_session(
-                    path,
-                    session_number,
-                    &attempt.policy,
-                    &attempt.runtime,
-                )
-                .await?;
+            .await;
+            (attempt, staged)
+        }
+        WorkspaceEntryKind::CsvCandidate => {
+            let attempt = begin_open_attempt(state, request_id, policy).await?;
+            let session_number = state
+                .session_sequence
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
+            let staged = async {
+                let (current, audit) =
+                    stage_csv_session(path, session_number, &attempt.policy, &attempt.runtime)
+                        .await?;
                 let opened_path = current.source.local_path()?;
-                (
+                Ok((
                     InspectionSession::Csv(Arc::new(current)),
                     PublicationAudit::parquet(audit),
                     opened_path,
-                )
+                ))
             }
-            WorkspaceEntryKind::IcebergMetadataCandidate => {
+            .await;
+            (attempt, staged)
+        }
+        WorkspaceEntryKind::IcebergMetadataCandidate => {
+            let attempt = super::begin_iceberg_open_attempt(state, request_id, policy).await?;
+            let session_number = state
+                .session_sequence
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
+            let staged = async {
                 let (current, audit) = super::stage_iceberg_session(
                     local_root_path,
                     path,
@@ -1730,14 +1745,28 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                 )
                 .await?;
                 let (_, opened_path, _) = current.source.local_source()?;
-                (
+                Ok((
                     InspectionSession::Iceberg(Arc::new(current)),
                     audit,
                     opened_path,
-                )
+                ))
             }
-            _ => return Err("The Workspace file is not an inspectable candidate".to_owned()),
-        };
+            .await;
+            (attempt, staged)
+        }
+        _ => {
+            let attempt = begin_open_attempt(state, request_id, policy).await?;
+            state
+                .session_sequence
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            (
+                attempt,
+                Err("The Workspace file is not an inspectable candidate".to_owned()),
+            )
+        }
+    };
+    let result = async {
+        let (opened, audit, opened_path) = staged?;
         ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
         if opened_path != entry_path {
             return Err(

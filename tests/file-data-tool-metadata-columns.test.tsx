@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ParquetPageDecodedEntriesView } from "../src/components/parquet/ParquetDetailInspector";
-import { DataInlinePreview } from "../src/components/parquet/ParquetPageViews";
+import { DataInlinePreview, openPreviewRowGroup } from "../src/components/parquet/ParquetPageViews";
+import { ActivePreviewContextRail } from "../src/components/workbench/ActiveDataContextRail";
+import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
 import { I18nProvider } from "../src/i18n";
 import {
   makeMockColumnChunks,
@@ -13,6 +15,35 @@ import type { InspectorActions } from "../src/types";
 const actions = {} as InspectorActions;
 
 describe("File data Tool metadata columns", () => {
+  test("file Preview exposes exact row ownership in its table and distinct rail links", () => {
+    const data = makeMockParquetPreview({ kind: "file" }, 0, 3);
+    if (data.kind !== "rows") throw new Error("fixture must contain rows");
+    data.rowGroupOrdinals = [6, 7, 7];
+    const context: ActivePreviewContext = {
+      kind: "filePreview", sessionId: "session", tabId: "file", sourceName: "test.parquet", sourceRevision: "rev",
+      fileName: "test.parquet",
+      showRowGroupColumn: true,
+      preview: { requestId: "preview", scope: { kind: "file" }, scopeKey: "file", offset: 0, limit: 3, data, loading: false, error: null },
+    };
+    const markup = renderToStaticMarkup(<I18nProvider locale="en"><>
+      <ActivePreviewContextRail context={context} onPageChange={() => {}} onDismiss={() => {}} onOpenRowGroup={() => {}} />
+      <DataInlinePreview state={context.preview} actions={actions} showRowGroupColumn />
+    </></I18nProvider>);
+    expect(markup).toContain("Row Groups in this window");
+    expect(markup.match(/aria-label="Open Row Group #6 metadata"/g)).toHaveLength(2);
+    expect(markup.match(/aria-label="Open Row Group #7 metadata"/g)).toHaveLength(3);
+    expect(markup).toContain('aria-label="Sort current window by Row Group"');
+    expect(markup.match(/data-column-tone="row-group"/g)).toHaveLength(4);
+    expect(markup).toContain('title="File · test.parquet"');
+    expect(markup).toContain("<span>Row Group #6</span>");
+    expect(markup).toContain("<span>Row Group #7</span>");
+    const invoked: string[] = [];
+    openPreviewRowGroup(7, {
+      dismissPreview: () => invoked.push("dismiss"),
+      selectRowGroup: async (rowGroup: number) => { invoked.push(`row-group:${rowGroup}`); },
+    } as unknown as InspectorActions);
+    expect(invoked).toEqual(["dismiss", "row-group:7"]);
+  });
   test("Preview can hide structural ownership columns without hiding data columns", () => {
     const data = makeMockParquetPreview(
       { kind: "columnChunk", rowGroup: 6, column: 0 },

@@ -1,5 +1,5 @@
 {
-  "graph": "8aafa73584525eaa",
+  "graph": "fc9309f38f07afaa",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -38,8 +38,8 @@
       "profiles": [
         "standard"
       ],
-      "marks": 67,
-      "renditions": 67,
+      "marks": 70,
+      "renditions": 70,
       "variants": 5
     }
   },
@@ -214,6 +214,11 @@
   "colourProximity": {
     "dark": [
       {
+        "a": "storage.data-type.nested",
+        "b": "storage.value-encoding",
+        "distance": 20.5
+      },
+      {
         "a": "target.apache-avro",
         "b": "target.apache-paimon",
         "distance": 28.2
@@ -222,14 +227,14 @@
         "a": "target.apache-iceberg",
         "b": "target.apache-parquet",
         "distance": 28.6
-      },
-      {
-        "a": "storage.data-type",
-        "b": "target.apache-hudi",
-        "distance": 48.4
       }
     ],
     "light": [
+      {
+        "a": "storage.data-type.nested",
+        "b": "storage.value-encoding",
+        "distance": 20
+      },
       {
         "a": "target.apache-iceberg",
         "b": "target.apache-parquet",
@@ -239,11 +244,6 @@
         "a": "target.apache-iceberg",
         "b": "target.delta-lake",
         "distance": 23
-      },
-      {
-        "a": "target.apache-parquet",
-        "b": "target.delta-lake",
-        "distance": 32.9
       }
     ]
   },
@@ -261,8 +261,44 @@
       }
     },
     {
-      "id": "storage.data-type",
-      "token": "--mark-storage-data-type",
+      "id": "storage.data-type.binary",
+      "token": "--mark-storage-data-type-binary",
+      "dark": {
+        "value": "#C49A50",
+        "ratio": 6.71
+      },
+      "light": {
+        "value": "#956c1d",
+        "ratio": 4.54
+      }
+    },
+    {
+      "id": "storage.data-type.boolean",
+      "token": "--mark-storage-data-type-boolean",
+      "dark": {
+        "value": "#C981B2",
+        "ratio": 6.03
+      },
+      "light": {
+        "value": "#a15d8c",
+        "ratio": 4.52
+      }
+    },
+    {
+      "id": "storage.data-type.nested",
+      "token": "--mark-storage-data-type-nested",
+      "dark": {
+        "value": "#A38CCD",
+        "ratio": 5.97
+      },
+      "light": {
+        "value": "#7f68a7",
+        "ratio": 4.54
+      }
+    },
+    {
+      "id": "storage.data-type.number",
+      "token": "--mark-storage-data-type-number",
       "dark": {
         "value": "#4FA8A0",
         "ratio": 6.18
@@ -270,6 +306,42 @@
       "light": {
         "value": "#208179",
         "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.data-type.other",
+      "token": "--mark-storage-data-type-other",
+      "dark": {
+        "value": "#9CA2AB",
+        "ratio": 6.78
+      },
+      "light": {
+        "value": "#6f747d",
+        "ratio": 4.51
+      }
+    },
+    {
+      "id": "storage.data-type.temporal",
+      "token": "--mark-storage-data-type-temporal",
+      "dark": {
+        "value": "#739DCA",
+        "ratio": 6.15
+      },
+      "light": {
+        "value": "#4e77a1",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.data-type.text",
+      "token": "--mark-storage-data-type-text",
+      "dark": {
+        "value": "#97AB63",
+        "ratio": 6.91
+      },
+      "light": {
+        "value": "#687b33",
+        "ratio": 4.51
       }
     },
     {

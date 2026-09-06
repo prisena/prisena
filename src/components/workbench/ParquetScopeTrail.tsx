@@ -21,8 +21,10 @@ interface ScopeSegment {
  */
 export function ParquetScopeTrail({
   scope,
+  fileName,
 }: {
   scope: ParquetPreviewScope;
+  fileName?: string | null;
 }) {
   const { t } = useI18n();
   const segments: ScopeSegment[] = [];
@@ -30,7 +32,9 @@ export function ParquetScopeTrail({
   if (scope.kind === "file") {
     segments.push({
       key: "file",
-      label: t("preview.scopeFile"),
+      label: fileName
+        ? t("preview.scopeNamedFile", { name: fileName })
+        : t("preview.scopeFile"),
       icon: "parquet",
       tone: "file",
     });
@@ -83,7 +87,7 @@ export function ParquetScopeTrail({
             {index > 0 && (
               <WorkbenchIcon name="chevron" />
             )}
-            <span className={`parquet-scope-trail__segment is-${segment.tone}`}>
+            <span className={`parquet-scope-trail__segment is-${segment.tone}`} title={segment.label}>
               <WorkbenchIcon name={segment.icon} />
               <span>{segment.label}</span>
             </span>

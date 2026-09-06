@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
@@ -56,14 +55,22 @@ export function QuickLookRibbon({
       {groups.map((group) => (
         <div className="quick-look-ribbon__group" key={group[0].key}>
           {group.map((head, index) => (
-            <Fragment key={head.key}>
-              {index > 0 && (
-                <span className="quick-look-ribbon__arrow" aria-hidden="true">
-                  {t("quickLook.chainArrow")}
+            // An arrow leads its chip and never trails one (ADR-0087,
+            // Phase 11). It used to be a flex item of its own, so a chain that
+            // wrapped left the arrow dangling at the end of a row with the head
+            // it pointed at alone on the next. Joined to the following chip it
+            // wraps with it: a wrapped row starts with "→" and no row ends
+            // with one.
+            index === 0
+              ? <RibbonHeadChip key={head.key} head={head} hoverKey={hoverKey} />
+              : (
+                <span className="quick-look-ribbon__link" key={head.key}>
+                  <span className="quick-look-ribbon__arrow" aria-hidden="true">
+                    {t("quickLook.chainArrow")}
+                  </span>
+                  <RibbonHeadChip head={head} hoverKey={hoverKey} />
                 </span>
-              )}
-              <RibbonHeadChip head={head} hoverKey={hoverKey} />
-            </Fragment>
+              )
           ))}
         </div>
       ))}

@@ -26,6 +26,10 @@ const MODULES = [
   "src/components/iceberg/IcebergStructureViews.tsx",
   "src/components/delta/DeltaStructureViews.tsx",
   "src/components/hudi/HudiStructureViews.tsx",
+  // Not a format module: one page shared by all eight target kinds (ADR-0109).
+  // It is here because the grammar is the same grammar, and a page that
+  // answers for every format is the one most likely to drift from it.
+  "src/components/revision/RevisionAccountPage.tsx",
 ];
 
 interface PageComposition {

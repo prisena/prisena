@@ -873,6 +873,139 @@ head, and the column-total line beneath the grid, open it.
   and in the column list → the Schema field page; the Outline rings
   `schema-field:pickup_at` when the Schema section is open.
 
+### Phase 11 — Narrow layout and the ⓘ popover (owner, 2026-09-06)
+
+Owner review of the Parquet target picture: "页面排版在较窄的时候处理一下，有些缩减了
+不太好看，还有提示类的文字可以去掉放到一个 i 的提示组件上，点击或者 hover 可以弹出".
+Measured on the Browser Mock at a 480px card: 180px of preamble above the
+picture (controls 47, colour caveat 32, ribbon 97 — wrapped with a dangling
+arrow and "Bloom filters" alone on its second row — caption 32, notes 16); the
+twelve column heads elided to three letters each at every width the owner
+looked at (32px tracks, "ven…", "pic…"); the row-margin and column-total rules
+keyed to the *viewport* (`@media (max-width: 900px)`) rather than to the card.
+Main agent designs, one Opus subagent implements, main agent smokes.
+
+**Fixed decisions (do not re-open):**
+
+- **Q1 — One ⓘ, one popover.** The card header's `actions` slot gets an
+  icon-only trigger `button.quick-look-info__trigger` — a 20px circle drawn by
+  CSS around a typographic "i" (`aria-label` and `title` = `About this
+  picture`; the registry has no `info` mark and the icon system's sources are
+  being edited by another session today, so registering one is a recorded
+  follow-up, not part of this phase). It opens the existing
+  `src/components/overlays/Popover.tsx` (Radix; `side="bottom"`, `align="end"`,
+  non-modal, `contentClassName="quick-look-info"`, `ariaLabel` = the same
+  words). Open on click (pinned until Escape, outside click or a second click)
+  and on hover (open after a 120ms pointer rest on the trigger; close 200ms
+  after the pointer leaves both trigger and content, unless pinned). Focus +
+  Enter/Space work through Radix. The content is a column of muted 12px
+  paragraphs, `max-width: 360px`, one sentence group each, in this order:
+  1. the reading guide — `quickLook.captionAxes` / `captionAxesSummed`
+     followed by `captionColour`;
+  2. the legend sentence — `quickLook.legendEven` (or `legendNoEven`) plus
+     `legendLow` / `legendHigh` for the current span, as one sentence: "1× is
+     2.45 MiB per Row Group × Column · green at 1/4 of it or less · red at 4×
+     or more";
+  3. the colour-blind caveat — `quickLook.colourCaveat`;
+  4. the classified-axis caveat — `quickLook.classified`, only when
+     `!account.columnsNative`;
+  5. the pin hint — `quickLook.selectionEmpty`.
+  The paragraphs are built by a pure `quickLookInfoParagraphs(account, metric,
+  span, t, formats): string[]` in `quickLookModel.ts` (unit-tested), so the
+  popover and any future host print the same words.
+- **Q2 — What leaves the flow, what stays.** Removed from the card body: the
+  `is-caveat` colour paragraph, the axes/colour caption, the classified-axis
+  caveat, the empty-selection sentence (when nothing is pinned the selection
+  strip renders nothing), and the legend's `__even` sentence (it stays in the
+  legend's `aria-label`). Kept inline, because they are states or coverage
+  rather than hints: the `metricAbsent` caveat (no cell is coloured), the
+  `quick-look-notes` line (what was folded or omitted), the fold strip, the
+  column-totals list and its notes, and the pinned reading when there is one.
+- **Q3 — The legend stays a ramp.** `≤ 1/4×  [ramp]  ≥ 4×` remains in the
+  control row; the ramp is 132px and drops to 96px under a 560px card. It no
+  longer takes `margin-inline-start: auto` on narrow cards (see Q6).
+- **Q4 — Ribbon arrows lead, they never trail.** In `QuickLookRibbon.tsx` the
+  arrow between two groups becomes a leading separator of the *following*
+  group (`.quick-look-ribbon__arrow` rendered before every group after the
+  first, inside that group's flex item so it wraps with it). A wrapped row
+  therefore starts with "→" and no row ends with one. Chips keep their size,
+  the ribbon keeps its fold.
+- **Q5 — Compact heads write vertically. WITHDRAWN by the owner on 2026-09-06,
+  the day it landed** ("列还是不要竖着放，还是之前的设计，横着的，宽度一致不要太长,
+  如果太长省略可以点击看全部"). It was implemented as
+  `writing-mode: vertical-rl` + `rotate(180deg)` with a 96px height cap on
+  `.quick-look-head__label:not(.is-expanded)`, and that one rule was removed
+  again; nothing else in the head changed, so Phase 10's shape stands as it
+  always did: one horizontal ellipsized line, every track the same
+  `minmax(32px, 1fr)`, the whole name in `title`, and a click that opens ONE
+  column out to its segments with the drill arrow inside it. Do not reopen
+  this: the owner has now stated the rule twice — narrow and uniform by
+  default, names on hover, the full name on demand — and a rotated label reads
+  as a different kind of thing from every other label in the product.
+
+- **Q6 — The card is the container.** Replace the `@media (max-width: 900px)`
+  block in `quick-look.css` with `@container account-card (max-width: 640px)`
+  carrying the same three rules (legend margin reset, row-margin bar hidden,
+  column-total template tightened), and add `@container account-card
+  (max-width: 480px)`: `.quick-look-segmented__label { display: none }` (the
+  groups keep their `aria-label`), ramp 96px, `.quick-look-controls` gap
+  tightened to `var(--space-1) var(--space-2)`. `.account-card` already
+  declares `container-name: account-card`.
+- **Q7 — Copy.** New keys: `quickLook.infoLabel` = "About this picture",
+  `quickLook.infoLegend` = "1× is {even} per {row} × {column} · green at 1/{factor}
+  of it or less · red at {factor}× or more" and `quickLook.infoLegendAbsent` =
+  "Nothing at this layer declares {metric}, so no cell is coloured." Existing
+  keys are reused verbatim; none is deleted (`captionAxes*`, `captionColour`,
+  `colourCaveat`, `classified`, `selectionEmpty`, `legendEven` still render
+  somewhere).
+
+**Files:** `src/components/quicklook/QuickLookCard.tsx` (header action, the
+removals, the popover mount), new `src/components/quicklook/QuickLookInfo.tsx`
+(trigger + popover + hover/pin state), `QuickLookRibbon.tsx` (Q4),
+`quickLookModel.ts` (`quickLookInfoParagraphs`), `src/styles/quick-look.css`
+(Q1 trigger and content, Q3, Q5, Q6), `src/i18n/en.ts` (Q7), tests
+(`tests/quick-look-card.test.tsx`: the trigger is present with its label; the
+five hint strings are absent from the card body; the `metricAbsent` and notes
+lines still inline; `tests/quick-look-model.test.ts`: `quickLookInfoParagraphs`
+for a native-columns account and a classified one), and ADR-0087 gains an
+"Amendment 2026-09-06" paragraph (hints behind ⓘ, vertical compact heads,
+container-scoped narrow rules). Not in scope: the other Quick Look hosts'
+files (they share the card), `design/icon-system/*`, `src/generated/*`,
+anything Rust, the other uncommitted change sets.
+
+**Gates:** §8, then the main agent's Browser Mock smoke: the trigger opens on
+hover and pins on click; the five sentences are in the popover and gone from
+the flow; at a 480px card the ribbon wraps with a leading arrow and the
+preamble is ≤ 90px; vertical heads read their full names at 32px tracks and
+the expanded head still spells its segments; the 640px and 480px container
+steps fire in a narrow *pane* of a wide window (the old media query did not);
+light and dark; no console errors.
+
+**Outcome (2026-09-06):** implemented by one Opus subagent (tests 1383 → 1389,
+build and `git diff --check` green; main agent re-ran all three). Departures
+accepted: metric/span state lifted from `QuickLookPicture` to `QuickLookCard`
+so the header's ⓘ can state the current choice; the legend paragraph uses the
+single `infoLegend` key, so `legendEven` / `legendNoEven` stay in the catalog
+but render nowhere; the ramp's 96px is declared once at the 560px step; four
+per-format Quick Look tests that asserted the classified sentence in card
+markup now assert `quick-look-head is-classified` (the sentence is asserted in
+the model test); hover wiring sits on a `span.quick-look-info__host` around
+the popover because `Popover.tsx` forwards no pointer handlers, with a
+`pointerdown` flag so a click on a hover-opened popover pins it rather than
+closing it. Browser Mock smoke (main agent): at a 584px card the preamble is
+controls 47 + ribbon 53 + notes 16 = 116px (was 180); at a 480px card the
+segmented labels hide, the ramp is 96px, the controls fit one 26px line, the
+ribbon wraps to two rows with "→ Bloom filters" leading the second, and the
+preamble is 139px; heads were vertical for one round and are horizontal
+again at the owner's word (see Q5); no inline caveat or empty-selection strip remains; the ⓘ
+opens on a 0.6s hover with the four paragraphs, pins on click (survives the
+pointer leaving), and Escape closes it; a fresh tab reports no console errors.
+One measurement caveat: while the Browser pane is not displayed
+(`document.hidden`), its screenshots omit portalled fixed layers — the Command
+Center's own popover is equally invisible in them — so the popover was
+verified by geometry, computed style and `elementFromPoint`, not by pixels.
+Registering an `info` mark in the icon system remains the recorded follow-up.
+
 ## 8. Gates (every phase)
 
 ```bash

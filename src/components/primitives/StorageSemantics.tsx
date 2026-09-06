@@ -139,9 +139,8 @@ export function StorageTypePair({
  * `FIXED_LEN_BYTE_ARRAY(5)` had its parameter torn back off to be classified.
  * The label stays exactly what the decoder rendered.
  *
- * Physical and logical layers share one family vocabulary and one colour —
- * ADR-0104 gives the Data Type namespace a single token — and differ only in
- * the corner radius, which is what tells the two halves of a pair apart.
+ * Physical and logical layers share the Adapter's family vocabulary and its
+ * colour. Corner radius distinguishes the two layers without reclassifying text.
  */
 export function StorageTypeTag({
   value,
@@ -155,6 +154,7 @@ export function StorageTypeTag({
   return (
     <code
       className={cx("storage-type-tag", "storage-mark--data-type", `is-${layer}`)}
+      data-type-family={family}
       title={value}
     >
       <StorageMark markId={storageMarkFor("data-type", family)} />
@@ -214,4 +214,3 @@ export function StorageEncodingTag({ encoding }: { encoding: string }) {
 function storageSummaryNamespace(value: string): "value-encoding" | "compression-codec" {
   return storageTokenIsNamed("value-encoding", value) ? "value-encoding" : "compression-codec";
 }
-

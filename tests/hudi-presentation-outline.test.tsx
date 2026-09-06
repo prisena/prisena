@@ -36,6 +36,7 @@ function inspectorData(): HudiInspectorData {
 function labels(): InspectionNavigationLabels {
   return {
     fileOverview: "Hudi Overview",
+    revision: "Revision",
     query: "Query",
     formatSchema: "Schema",
     rowGroups: "Row Groups",
@@ -165,7 +166,7 @@ describe("Hudi Account Grid and Outline", () => {
     expect(
       projectInspectionOutline(active, labels(), new Set()).map((row) => row.label),
     // The Outline root names the table the Session is bound to, not its Route.
-    ).toEqual([mockHudiOverview().sourceName, "Query"]);
+    ).toEqual([mockHudiOverview().sourceName, "Revision", "Query"]);
     const rows = projectInspectionOutline(active, labels(), new Set(["file"]));
     expect(rows.map((row) => row.label)).toContain("Native Log Blocks");
     const timeline = rows.find((row) => row.id === "hudi-timeline");

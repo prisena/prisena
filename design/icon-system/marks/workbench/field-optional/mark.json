@@ -1,0 +1,13 @@
+{
+  "id": "workbench.field-optional",
+  "namespace": "workbench",
+  "meaning": "Zero or one field occurrence per parent (OPTIONAL).",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "circle-outline"
+    }
+  }
+}

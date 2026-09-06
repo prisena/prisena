@@ -1,0 +1,237 @@
+{
+  "beforeBinary": "/tmp/prisena-measure-parquet-header-scenarios-before-20260906",
+  "beforeBinarySha256": "b89ebc986969e9e0ce4bbc9cfe370177baf1619e197804a229785225749d0c0c",
+  "afterBinary": "/tmp/prisena-measure-parquet-header-scenarios-after-20260906",
+  "afterBinarySha256": "fea7faa1f0bb77e66d4ca946418efe55fb56a2ac121416399669d0a4dabd3b79",
+  "profile": "release",
+  "samplesPerLane": 3,
+  "warmupsPerLane": 1,
+  "pageOnlyCountersExcludeFooterAndOffsetIndex": true,
+  "scenarios": {
+    "int32-no-header-stats": {
+      "headerConsumptionBytesPerPage": 22.0,
+      "pageReadRequestsBefore": 1.0,
+      "pageReadRequestsAfter": 1.0,
+      "pageDeliveredBytesBefore": 63.95876,
+      "pageDeliveredBytesAfter": 63.95876,
+      "fixtureSha256": "318b7c576d1ac2eb3a61a5d930e59c15fd23753aa194a6867cb60382bba21c44",
+      "retainedBytes": 32948795,
+      "lanes": {
+        "leaf_noop_control": {
+          "beforeMedianOpenMs": 147.21812500000001,
+          "afterMedianOpenMs": 146.69554100000002,
+          "openChangePercent": -0.3549725959354494,
+          "beforeMedianOpenCloseMs": 149.49870800000002,
+          "afterMedianOpenCloseMs": 148.88220900000002,
+          "beforeOpenMs": [
+            147.21812500000001,
+            145.779583,
+            153.797375
+          ],
+          "afterOpenMs": [
+            146.928625,
+            146.604792,
+            146.69554100000002
+          ]
+        },
+        "core_open_close": {
+          "beforeMedianOpenMs": 156.46775,
+          "afterMedianOpenMs": 155.338625,
+          "openChangePercent": -0.7216343303971507,
+          "beforeMedianOpenCloseMs": 158.835042,
+          "afterMedianOpenCloseMs": 157.339458,
+          "beforeOpenMs": [
+            156.46775,
+            156.75966699999998,
+            154.260292
+          ],
+          "afterOpenMs": [
+            155.338625,
+            155.864167,
+            154.950291
+          ]
+        }
+      }
+    },
+    "int32-header-stats": {
+      "headerConsumptionBytesPerPage": 40.0,
+      "pageReadRequestsBefore": 1.0,
+      "pageReadRequestsAfter": 1.0,
+      "pageDeliveredBytesBefore": 63.98292,
+      "pageDeliveredBytesAfter": 63.98292,
+      "fixtureSha256": "2f78c112fbdbcf52ce940db271d53ed9e06238843827fb887b9a47094a0e6c24",
+      "retainedBytes": 32977959,
+      "lanes": {
+        "leaf_noop_control": {
+          "beforeMedianOpenMs": 163.64720799999998,
+          "afterMedianOpenMs": 164.996208,
+          "openChangePercent": 0.8243342593416064,
+          "beforeMedianOpenCloseMs": 166.006208,
+          "afterMedianOpenCloseMs": 166.975917,
+          "beforeOpenMs": [
+            163.63174999999998,
+            163.64720799999998,
+            164.88079199999999
+          ],
+          "afterOpenMs": [
+            164.839291,
+            167.825792,
+            164.996208
+          ]
+        },
+        "core_open_close": {
+          "beforeMedianOpenMs": 173.6015,
+          "afterMedianOpenMs": 174.028875,
+          "openChangePercent": 0.2461816286149671,
+          "beforeMedianOpenCloseMs": 175.844833,
+          "afterMedianOpenCloseMs": 176.022042,
+          "beforeOpenMs": [
+            173.6015,
+            171.887916,
+            174.71579200000002
+          ],
+          "afterOpenMs": [
+            172.80445799999998,
+            174.028875,
+            174.054958
+          ]
+        }
+      }
+    },
+    "utf8-40-header-stats": {
+      "headerConsumptionBytesPerPage": 112.0,
+      "pageReadRequestsBefore": 10.0,
+      "pageReadRequestsAfter": 2.0,
+      "pageDeliveredBytesBefore": 112.0,
+      "pageDeliveredBytesAfter": 319.842,
+      "fixtureSha256": "b97a9b44ac2cc07ad009815fbf900c08a19e88338fdb9f2942fb0d3b661ef654",
+      "retainedBytes": 33268948,
+      "lanes": {
+        "leaf_noop_control": {
+          "beforeMedianOpenMs": 538.886959,
+          "afterMedianOpenMs": 211.0425,
+          "openChangePercent": -60.8373339760111,
+          "beforeMedianOpenCloseMs": 540.898418,
+          "afterMedianOpenCloseMs": 212.821958,
+          "beforeOpenMs": [
+            538.425625,
+            538.886959,
+            542.3340420000001
+          ],
+          "afterOpenMs": [
+            213.405958,
+            211.0425,
+            209.74641699999998
+          ]
+        },
+        "core_open_close": {
+          "beforeMedianOpenMs": 578.049625,
+          "afterMedianOpenMs": 224.15616699999998,
+          "openChangePercent": -61.22198556914556,
+          "beforeMedianOpenCloseMs": 580.165791,
+          "afterMedianOpenCloseMs": 226.032459,
+          "beforeOpenMs": [
+            578.049625,
+            577.4254589999999,
+            579.968583
+          ],
+          "afterOpenMs": [
+            224.461042,
+            223.834709,
+            224.15616699999998
+          ]
+        }
+      }
+    },
+    "utf8-200-header-stats": {
+      "headerConsumptionBytesPerPage": 436.0,
+      "pageReadRequestsBefore": 11.0,
+      "pageReadRequestsAfter": 3.0,
+      "pageDeliveredBytesBefore": 436.0,
+      "pageDeliveredBytesAfter": 576.0,
+      "fixtureSha256": "2fed0eb9a3c011c6dd3d17a819b438d190fec14ced75b44ae5000589de1c334d",
+      "retainedBytes": 33689565,
+      "lanes": {
+        "leaf_noop_control": {
+          "beforeMedianOpenMs": 591.330208,
+          "afterMedianOpenMs": 256.459875,
+          "openChangePercent": -56.630006123414546,
+          "beforeMedianOpenCloseMs": 593.376583,
+          "afterMedianOpenCloseMs": 258.270333,
+          "beforeOpenMs": [
+            593.971584,
+            589.6580409999999,
+            591.330208
+          ],
+          "afterOpenMs": [
+            256.459875,
+            254.99462499999998,
+            256.660958
+          ]
+        },
+        "core_open_close": {
+          "beforeMedianOpenMs": 631.338417,
+          "afterMedianOpenMs": 273.588958,
+          "openChangePercent": -56.66524471929926,
+          "beforeMedianOpenCloseMs": 633.548834,
+          "afterMedianOpenCloseMs": 275.31370799999996,
+          "beforeOpenMs": [
+            636.247458,
+            631.338417,
+            630.748667
+          ],
+          "afterOpenMs": [
+            273.588958,
+            274.37725,
+            273.118375
+          ]
+        }
+      }
+    },
+    "utf8-40-no-header-stats": {
+      "headerConsumptionBytesPerPage": 22.0,
+      "pageReadRequestsBefore": 1.0,
+      "pageReadRequestsAfter": 1.0,
+      "pageDeliveredBytesBefore": 64.0,
+      "pageDeliveredBytesAfter": 64.0,
+      "fixtureSha256": "daf69d9b48764414744e52d166008f7e1a7baa0d6ff99818ab7c6b19f8a39ca3",
+      "retainedBytes": 33113346,
+      "lanes": {
+        "leaf_noop_control": {
+          "beforeMedianOpenMs": 143.68487499999998,
+          "afterMedianOpenMs": 146.559209,
+          "openChangePercent": 2.000442983299414,
+          "beforeMedianOpenCloseMs": 145.43691699999997,
+          "afterMedianOpenCloseMs": 148.465209,
+          "beforeOpenMs": [
+            146.304417,
+            143.68487499999998,
+            141.972667
+          ],
+          "afterOpenMs": [
+            147.548,
+            146.511709,
+            146.559209
+          ]
+        },
+        "core_open_close": {
+          "beforeMedianOpenMs": 152.76183300000002,
+          "afterMedianOpenMs": 156.319375,
+          "openChangePercent": 2.328815994241168,
+          "beforeMedianOpenCloseMs": 154.73041600000002,
+          "afterMedianOpenCloseMs": 158.32520900000003,
+          "beforeOpenMs": [
+            151.103791,
+            153.85341699999998,
+            152.76183300000002
+          ],
+          "afterOpenMs": [
+            156.319375,
+            156.38625000000002,
+            155.432292
+          ]
+        }
+      }
+    }
+  }
+}

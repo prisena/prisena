@@ -10,6 +10,7 @@ import { evidenceWindowRows } from "../src/evidenceWindow";
 
 const labels = {
   fileOverview: "Delta Overview",
+  revision: "Revision",
   query: "Query",
   loading: "Loading",
   delta: {
@@ -29,8 +30,8 @@ function session(loads: DeltaPageRequest[]): InspectionSessionBinding { const ov
 describe("Delta independent Outline", () => {
   test("is complete, default-collapsed, and loads through the Outline lane", async () => {
     const loads: DeltaPageRequest[] = []; const active = session(loads); const collapsed = projectInspectionOutline(active, labels, new Set()); // The Outline root names the table the Session is bound to, not its Route.
-    expect(collapsed.map((row) => row.label)).toEqual([mockDeltaOverview().sourceName, "Query"]);
-    const rows = projectInspectionOutline(active, labels, new Set(["file"])); expect(rows.map((row) => row.label)).toEqual([mockDeltaOverview().sourceName, "Bound Version", "Protocol & Features", "Metadata & Schema", "Log & Checkpoint Ledger", "Action Occurrences", "Change Data Feed", "Active Files", "Tombstones", "Capabilities", "Provider Inventory", "Query"]);
+    expect(collapsed.map((row) => row.label)).toEqual([mockDeltaOverview().sourceName, "Revision", "Query"]);
+    const rows = projectInspectionOutline(active, labels, new Set(["file"])); expect(rows.map((row) => row.label)).toEqual([mockDeltaOverview().sourceName, "Bound Version", "Protocol & Features", "Metadata & Schema", "Log & Checkpoint Ledger", "Action Occurrences", "Change Data Feed", "Active Files", "Tombstones", "Capabilities", "Provider Inventory", "Revision", "Query"]);
     const log = rows.find((row) => row.id === "delta-log"); if (!log) throw new Error("Delta log row"); await loadInspectionOutlineRow(active, log, () => {}); // One window length for every listing (ADR-0078), not a per-site constant.
     expect(loads).toEqual([{ parentRef: deltaSections.logArtifacts, cursor: null, offset: 0, limit: evidenceWindowRows() }]);
   });
