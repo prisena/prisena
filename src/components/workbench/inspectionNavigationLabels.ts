@@ -25,6 +25,7 @@ export function inspectionNavigationLabels(
     /** A format's own type tree, whoever holds the file. */
     formatSchema: t("nav.schema"),
     rowGroups: t("nav.rowGroups"),
+    revision: t("workspace.rootRevision"),
     query: t("workspace.rootQuery"),
     run: t("workspace.rootRun"),
     runSummary: t("workspace.outlineRunSummary"),

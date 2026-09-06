@@ -19,6 +19,7 @@ import { cx } from "../../shared/classNames";
 import { AccountCard } from "../primitives/AccountCard";
 import type { AccountBodyKind, AccountCoverage } from "../primitives/accountEvidence";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { QuickLookInfo } from "./QuickLookInfo";
 import { QuickLookRibbon } from "./QuickLookRibbon";
 import {
   axisKey,
@@ -29,7 +30,6 @@ import {
   cellCrossings,
   cellIndex,
   cellKey,
-  cellsAreLeaves,
   columnNodeKey,
   declaresMetric,
   evenShare,
@@ -40,8 +40,6 @@ import {
   formatMetric,
   formatMetricCompact,
   headCrossings,
-  leafKey,
-  leafPluralKey,
   loadLines,
   loadValue,
   lutGradient,
@@ -50,6 +48,7 @@ import {
   nestedSegments,
   quickLookFold,
   type QuickLookFold,
+  quickLookInfoParagraphs,
   quickLookMaxima,
   type QuickLookMetric,
   type QuickLookReadingLine,
@@ -147,6 +146,12 @@ export function QuickLookCard({
   const state = drawnQuickLookState({ folded, all, expanded });
   const account = state?.data ?? null;
   const coverage = cardCoverage(state, t, formats);
+  // The two controls above the picture, owned here rather than by the picture
+  // (ADR-0087, Phase 11): the ⓘ in the card's header states what 1× is and
+  // where the ramp's ends are for the choice on screen, and it can only state
+  // that choice if the choice sits above both of them.
+  const [metric, setMetric] = useState<QuickLookMetric>("bytes");
+  const [span, setSpan] = useState<QuickLookSpan>("4x");
   // A picture needs two axes to cross. An account that is `complete` with no
   // rows is not a failure and not a bug — it is a subject whose structure is
   // empty — so it states its coverage and draws nothing.
@@ -154,6 +159,14 @@ export function QuickLookCard({
     && account.coverage.kind === "complete"
     && account.rows.length > 0
     && account.columns.length > 0;
+  // A card with no picture has nothing to explain how to read, so it carries
+  // no ⓘ: the coverage chip and the reason are already the whole of it.
+  const info = useMemo(
+    () => (drawable && account !== null
+      ? quickLookInfoParagraphs(account, metric, span, t, formats)
+      : null),
+    [drawable, account, metric, span, t, formats],
+  );
 
   return (
     <AccountCard
@@ -168,6 +181,7 @@ export function QuickLookCard({
         : "quickLook.questionAbsent")}
       coverage={coverage}
       provenance="accountDerived"
+      actions={info === null ? undefined : <QuickLookInfo paragraphs={info} />}
     >
       {drawable && account !== null
         ? (
@@ -181,6 +195,10 @@ export function QuickLookCard({
             onHover={onHover}
             onDrill={onDrill}
             identityLabel={identityLabel}
+            metric={metric}
+            onMetric={setMetric}
+            span={span}
+            onSpan={setSpan}
           />
         )
         : undefined}
@@ -363,6 +381,10 @@ function QuickLookPicture({
   onHover,
   onDrill,
   identityLabel,
+  metric,
+  onMetric,
+  span,
+  onSpan,
 }: {
   /** The account on screen: the folded one, or the un-elided one once it lands. */
   account: QuickLookAccount;
@@ -376,10 +398,14 @@ function QuickLookPicture({
   onHover(key: string | null): void;
   onDrill?(identity: QuickLookIdentity): void;
   identityLabel?(identity: QuickLookIdentity): string;
+  /** Which load the picture is drawn by; the card owns it, the ⓘ states it. */
+  metric: QuickLookMetric;
+  onMetric(metric: QuickLookMetric): void;
+  /** Where the ramp's ends are, on the same terms. */
+  span: QuickLookSpan;
+  onSpan(span: QuickLookSpan): void;
 }) {
   const { t, formats } = useI18n();
-  const [metric, setMetric] = useState<QuickLookMetric>("bytes");
-  const [span, setSpan] = useState<QuickLookSpan>("4x");
   const [pinned, setPinned] = useState<string | null>(null);
   // Which columns the reader opened out. A column head is compact by default —
   // its trailing segment, ellipsized — and one click prints the whole nested
@@ -699,7 +725,7 @@ function QuickLookPicture({
           value={metric}
           options={QUICK_LOOK_METRICS}
           render={(option) => metricLabel(option, account, t)}
-          onChange={setMetric}
+          onChange={onMetric}
         />
         <Segmented<QuickLookSpan>
           label={t("quickLook.spanBy")}
@@ -709,7 +735,7 @@ function QuickLookPicture({
           describe={(option) => t("quickLook.spanDescribe", {
             factor: formats.number(spanFactor(option)),
           })}
-          onChange={setSpan}
+          onChange={onSpan}
         />
         <div
           className="quick-look-legend"
@@ -742,56 +768,20 @@ function QuickLookPicture({
           >
             {t("quickLook.legendHighMark", { factor: formats.number(spanFactor(span)) })}
           </span>
-          {/* What 1× stands for. Per one crossing of the two axes, in their
-            * singular words, because that is the unit the share is taken over
-            * and a range that stands for fourteen members is expected to
-            * carry fourteen of them. */}
-          <span className="quick-look-legend__even">
-            {even === null
-              ? t("quickLook.legendNoEven")
-              : t("quickLook.legendEven", {
-                  value: formatMetric(formats, metric, even),
-                  row: rowWord,
-                  column: columnWord,
-                })}
-          </span>
         </div>
       </div>
-      <p className="quick-look-caption is-caveat">{t("quickLook.colourCaveat")}</p>
 
       {account.ribbon !== null && (
         <QuickLookRibbon ribbon={account.ribbon} hoverKey={highlighted} />
       )}
 
-      {/* The two axes say where a cell is; the second sentence says what its
-        * colour means. Both belong to the same caption because a reader who
-        * has to look elsewhere for the second one reads the picture wrong. */}
-      <p className="quick-look-caption">
-        {cellsAreLeaves(account)
-          ? t("quickLook.captionAxes", {
-              rows: rowsWord,
-              columns: columnsWord,
-              leaf: t(leafKey(account.leafKind)),
-            })
-          : t("quickLook.captionAxesSummed", {
-              rows: rowsWord,
-              columns: columnsWord,
-              leaves: t(leafPluralKey(account.leafKind)),
-            })}
-        {" "}
-        {t("quickLook.captionColour")}
-      </p>
-      {/* A classified axis is a reading the account computed, not a layer the
-        * source wrote — so a cell on one is honest, useful, and not an address.
-        * The card says so rather than letting the picture imply otherwise. */}
-      {!account.columnsNative && (
-        <p className="quick-look-caption is-caveat">
-          {t("quickLook.classified", {
-            kind: columnsWord,
-            leaves: t(leafPluralKey(account.leafKind)),
-          })}
-        </p>
-      )}
+      {/* What is left in the flow is what changes (ADR-0087, Phase 11): how to
+        * read the axes, what the colour is measured against, whom the palette
+        * fails, whether an axis is a reading rather than a layer, and what a
+        * click pins are the same five sentences on every picture, so they sit
+        * behind the card's ⓘ. An undeclared metric is not one of those — it is
+        * a state of THIS account, and a matrix of empty cells that did not say
+        * why would look like one that failed to load. */}
       {!declaresMetric(account, metric) && (
         <p className="quick-look-caption is-caveat">
           {t("quickLook.metricAbsent", { metric: measured })}
@@ -1620,11 +1610,10 @@ export function SelectionStrip({
   identityLabel?(identity: QuickLookIdentity): string;
 }) {
   const { t, formats } = useI18n();
-  if (node === null) {
-    return (
-      <p className="quick-look-selection is-empty">{t("quickLook.selectionEmpty")}</p>
-    );
-  }
+  // Nothing pinned is nothing to state. The sentence that used to stand here —
+  // how to pin one — is guidance rather than a reading, so it moved behind the
+  // card's ⓘ with the rest of it (ADR-0087, Phase 11).
+  if (node === null) return null;
   const identity = node.identity;
   const lines = nodeLines(node, metric, even, t, formats);
   const drill = identity !== null && onDrill

@@ -614,9 +614,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
     // The Overview's evidence is four account cards plus the Quick Look picture
     // it opens with, each declaring its own coverage — the group column the
-    // shared ledger used to spend on labels is the card header now.
-    expect(markup.match(/class="account-card /g)).toHaveLength(5);
-    expect(markup.match(/account-chip--coverage/g)).toHaveLength(5);
+    // shared ledger used to spend on labels is the card header now. Counted
+    // over the Editor rather than the Shell: the Evidence Tool docked below is
+    // an Account Grid page too (ADR-0108), and its three accounts are not the
+    // Overview's.
+    const editorHost = extractEditorHost(markup);
+    expect(editorHost.match(/class="account-card /g)).toHaveLength(5);
+    expect(editorHost.match(/account-chip--coverage/g)).toHaveLength(5);
     expect(markup).not.toContain("structure-ledger__group");
   });
 
@@ -861,7 +865,10 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("#2");
     expect(markup).toContain(">File</button>");
     expect(markup).toContain(">Query</button>");
-    expect(markup).not.toContain("Latest Run");
+    // Scoped to the Outline, which is where a Run destination would appear. The
+    // Evidence Tool names the same words in its boundary scope — it restates
+    // the Latest Run as a fact, which is exactly what it is allowed to do.
+    expect(extractSharedOutline(markup)).not.toContain("Latest Run");
     expect(markup).not.toContain(">Summary</button>");
     expect(markup).toContain('class="inspection-session-outline shared-tab-outline__tree"');
     expect(markup).toContain('aria-haspopup="dialog"');
@@ -1085,6 +1092,7 @@ describe("Inspector Workbench shell", () => {
     );
     const outline = extractSharedOutline(markup);
     const previewTool = extractToolView(markup, "preview");
+    const evidence = extractEvidenceTool(markup);
 
     expect(outline).toBeDefined();
     expect(outline).not.toContain("Latest Run");
@@ -1097,6 +1105,59 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).toContain(mockQueryResult.runId);
     expect(markup).toContain("This Tool View restates existing typed Session and Run facts.");
+
+    // The Tool speaks the middle page's grammar in the Panel's own form
+    // (ADR-0108): one identity line about the Tab, then three ledger groups
+    // that each declare their coverage and their origin the way a card does.
+    expect(evidence).toContain('class="evidence-strip__identity');
+    expect(evidence).toContain('<span class="eyebrow">File Tab</span>');
+    expect(evidence.match(/class="evidence-strip__group /g) ?? []).toHaveLength(3);
+    expect(evidence).toContain('<span class="evidence-strip__title">Source</span>');
+    expect(evidence).toContain('<span class="evidence-strip__title">Session</span>');
+    expect(evidence).toContain(
+      '<span class="evidence-strip__title">Latest successful Run</span>',
+    );
+    expect(evidence.match(/account-chip--provenance/g) ?? []).toHaveLength(3);
+    expect(evidence).toContain(mockQueryResult.runId);
+    // The notice is a footnote line now — no dashed boundary block, and no
+    // table footer either.
+    expect(evidence).toContain(
+      '<p class="evidence-strip__note">This Tool View restates existing typed Session and Run facts. It owns no evidence, history, native I/O, or shell process.</p>',
+    );
+    // A Panel is not a page: the page form's frames stay out of it, and the
+    // File Tab's magnitudes stay on the page that owns them.
+    expect(evidence).not.toContain("account-card");
+    expect(evidence).not.toContain("account-page");
+    expect(evidence).not.toContain("account-boundary");
+    expect(evidence).not.toContain("overview-metric");
+  });
+
+  test("states the Evidence Run account as not applicable when no Run was captured", () => {
+    const current = session("session-without-run", { root: "query" });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const evidence = extractEvidenceTool(markup);
+
+    // No Run means no rows, so the group is its head: it states its reason in
+    // the chip rather than in prose, and takes the whole strip because that
+    // reason is a sentence.
+    expect(evidence).toContain('class="evidence-strip__group is-data is-none"');
+    expect(evidence).toContain(
+      "not applicable · No successful Run is captured for this Session.",
+    );
+    const runGroup = evidence.slice(
+      evidence.indexOf('class="evidence-strip__group is-data is-none"'),
+    );
+    expect(runGroup.slice(0, runGroup.indexOf("</section>"))).not.toContain("<table");
+    // A group that renders no rows reports no reading, so it names no origin.
+    expect(evidence.match(/account-chip--provenance/g) ?? []).toHaveLength(2);
+    expect(evidence).not.toContain("observed read");
+    // The two accounts that do hold evidence are untouched by the absence.
+    expect(evidence).toContain('<span class="evidence-strip__title">Source</span>');
+    expect(evidence).toContain('<span class="evidence-strip__title">Session</span>');
+    expect(evidence).toContain('<span class="account-chip account-chip--coverage is-settled">complete · 3</span>');
   });
 
   test("labels Query as single-file and maps data to the active file Revision", () => {
@@ -3441,6 +3502,46 @@ describe("Paimon session outline", () => {
   });
 });
 
+describe("the Source Revision drill", () => {
+  test("makes the identity bar's hash the way to the Revision page", () => {
+    // ADR-0109. Inside the shell the hash is a control, because the shell is
+    // the one host that can say where it leads. Outside it the header stays a
+    // plain span, which is what keeps every format's presentation test able to
+    // render an identity bar with nowhere to navigate to.
+    const markup = renderWorkbench(
+      [pane("pane-1", session(
+        "session-1",
+        { root: "file", file: parquetRoute({ page: "overview" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    expect(markup).toContain('aria-label="Open Revision"');
+    expect(markup).toContain(`class="table-drill-link source-revision"`);
+    expect(markup).toContain(mockOverview.sourceRevision);
+  });
+
+  test("renders the page, the breadcrumb and the Outline leaf at the Revision root", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", session("session-1", { root: "revision" }))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    // `source › Revision`, the same shape as `source › Query`.
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain(mockOverview.sourceName);
+    expect(breadcrumbs).toContain("Revision");
+    expect(extractSharedOutline(markup)).toContain(">Revision</button>");
+    // The page itself: its subject, and the four accounts it states.
+    expect(markup).toContain("Source Revision");
+    expect(markup).toContain("Local file stamp");
+    expect(markup).toContain("What the Revision guards");
+    // Its own level class, so the route can be styled without a new hook.
+    expect(markup).toContain("is-level-revision");
+    // The page names the hash rather than printing it as an address, so it
+    // offers no drill back to itself.
+    expect(markup).not.toContain('aria-label="Open Revision"');
+  });
+});
+
 function extractBreadcrumbs(markup: string): string {
   const match = markup.match(/<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/);
   expect(match).toBeDefined();
@@ -3461,6 +3562,36 @@ function extractToolView(markup: string, view: string): string {
   ));
   expect(match).toBeDefined();
   return match![0];
+}
+
+/**
+ * The Evidence Tool View's own markup.
+ *
+ * `extractToolView` cannot serve it: Evidence renders an Account Grid page
+ * (ADR-0108) and an account card is itself an `<article>`, so that helper's
+ * non-greedy close tag lands inside the first card. The Tool View markers bound
+ * the region instead — Evidence runs to whichever view the Dock renders next.
+ */
+function extractEvidenceTool(markup: string): string {
+  const start = markup.indexOf('data-workbench-tool-view="evidence"');
+  expect(start).toBeGreaterThanOrEqual(0);
+  const next = markup.indexOf('data-workbench-tool-view=', start + 1);
+  return next < 0 ? markup.slice(start) : markup.slice(start, next);
+}
+
+/**
+ * The Editor's own page, without the Tool Views docked around it.
+ *
+ * Both the middle page and the Evidence Tool are Account Grid pages now, so a
+ * count of cards taken over the whole Shell counts both. The Editor host is the
+ * one region the middle page renders into, and in the default layout the Bottom
+ * Panel follows it.
+ */
+function extractEditorHost(markup: string): string {
+  const start = markup.indexOf('class="workspace-center-stack"');
+  expect(start).toBeGreaterThanOrEqual(0);
+  const end = markup.indexOf('data-workbench-tool-region="bottomPanel"', start);
+  return end < 0 ? markup.slice(start) : markup.slice(start, end);
 }
 
 const paimonOverview: PaimonTableOverview = {

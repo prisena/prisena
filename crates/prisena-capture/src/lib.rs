@@ -919,6 +919,12 @@ impl CaptureRuntime {
         self.inner.table_format_limits.hudi()
     }
 
+    /// Check cancellation and the cooperative deadline without publishing a
+    /// progress snapshot or taking the accounting lock on the successful path.
+    pub fn check_live(&self) -> Result<(), CaptureFailure> {
+        self.ensure_live()
+    }
+
     pub fn checkpoint(&self, checkpoint: CaptureCheckpoint) -> Result<(), CaptureFailure> {
         self.ensure_live()?;
         if let Some(total) = checkpoint.total_units
@@ -1121,8 +1127,39 @@ impl CaptureRuntime {
             self.inner.limits.metadata_source_read_bytes,
         )?;
         state.metadata_source_read_bytes = attempted;
-        drop(state);
-        self.inner.changed.notify_waiters();
+        // Source-byte accounting cannot make a task/subject/reservation drain
+        // or release a semaphore. Readers of progress poll the current value;
+        // lifecycle notifications remain at cancellation and permit release.
+        Ok(())
+    }
+
+    /// Settle one previously charged read, returning bytes that a short or
+    /// failed read did not deliver. Call exactly once after the read, including
+    /// after cancellation; cancellation must not prevent its accounting cleanup.
+    /// In-flight reads keep their requested allowance until this settlement.
+    pub fn finish_metadata_source_read(
+        &self,
+        requested: u64,
+        delivered: u64,
+    ) -> Result<(), CaptureFailure> {
+        let unused = requested.checked_sub(delivered).ok_or_else(|| {
+            CaptureFailure::InvalidConfiguration {
+                message: "metadata read delivered more than its admitted request".to_string(),
+            }
+        })?;
+        if unused == 0 {
+            return Ok(());
+        }
+        let mut state = self.state();
+        if state.sealed {
+            return Err(CaptureFailure::RuntimeSealed);
+        }
+        state.metadata_source_read_bytes = state
+            .metadata_source_read_bytes
+            .checked_sub(unused)
+            .ok_or(CaptureFailure::ArithmeticOverflow {
+                axis: ResourceAxis::MetadataSourceReadBytes,
+            })?;
         Ok(())
     }
 
@@ -2918,6 +2955,28 @@ mod tests {
             })
         ));
         assert_eq!(runtime.progress().metadata_source_read_bytes, 150);
+    }
+
+    #[test]
+    fn short_and_failed_reads_release_only_their_unused_allowance() {
+        let runtime = runtime();
+        runtime
+            .charge_metadata_source_read(150)
+            .expect("first read");
+        runtime
+            .finish_metadata_source_read(150, 100)
+            .expect("settle a short read");
+        runtime
+            .charge_metadata_source_read(100)
+            .expect("reuse allowance");
+        assert_eq!(runtime.progress().metadata_source_read_bytes, 200);
+        assert!(runtime.request_cancel());
+        runtime
+            .finish_metadata_source_read(100, 0)
+            .expect("a failed read still settles after cancellation");
+        assert_eq!(runtime.progress().metadata_source_read_bytes, 100);
+        assert!(runtime.finish_metadata_source_read(1, 2).is_err());
+        assert_eq!(runtime.progress().metadata_source_read_bytes, 100);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

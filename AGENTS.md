@@ -315,8 +315,9 @@ Window AppKit sheet, exact device-local Keychain operations, staged static-
 credential commit/compensation, deferred final-lease cleanup, and the safe
 Connection command set. A native Window directory now owns one isolated
 Workbench per trusted WebviewWindow label, enforces zero/one path ownership,
-focuses an existing path owner or creates a new Window, and shares only the
-process-wide query Run gate. Connections is a peer Activity with inline
+focuses an existing path owner or creates a new Window, and shares the
+process-wide query Run gate plus aggregate published-Session admission.
+Connections is a peer Activity with inline
 management, optional bounded Bucket Discovery, manual Mount, exact-Revision
 AWS HeadBucket region resolution that persists only a fixed result, and
 committed remote Root binding. The concrete guarded S3 transport composes a remote
@@ -405,7 +406,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api/index.ts`, with strict format decoders under `src/api/` | Normalize either Tauri command payloads or browser mock payloads |
 | Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or prepared S3 Mount Root per native Window, bounded lazy enumeration, opaque references, generation invalidation, guarded candidate activation, and discovery-only removal |
-| Native Session registry | The Window-owned `Workbench` kernel plus `ProcessWorkbenchRuntime` in `crates/prisena-core/src/lib.rs` | Own Window-local Session creation/lookup/close, target-kind dispatch, one foreground Open Attempt per Window, atomic Session/Retained-Account publication, stored-path or pinned-snapshot refresh, operation routing, and evidence composition; share only process-wide query serialization |
+| Native Session registry | The Window-owned `Workbench` kernel plus `ProcessWorkbenchRuntime` in `crates/prisena-core/src/lib.rs`, with the private `session_admission` module | Own Window-local Session creation/lookup/close, target-kind dispatch, one foreground Open Attempt per Window, atomic Session/Retained-Account publication, stored-path or pinned-snapshot refresh, operation routing, and evidence composition; share process-wide query serialization and published-Session count/retained-byte admission |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make accepted cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |
 | Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure without source I/O, qualify Page-row evidence, and keep Preview and bounded Page Detail as explicitly validated live reads |
 | Native Paimon table inspection | The `prisena-paimon` module interface, reached through the matching `prisena-core` Session façade operations | Select one Snapshot and its exact referenced Schema; build one immutable Current Revision arena with occurrence/artifact/entry/data-identity layers, exact membership, typed layout/changelog/index/DV/provider evidence, and bounded retained values; let core compose admitted active Parquet, ORC, and Avro child arenas; mint namespace-specific identity, artifact, and File References; and keep format-native Preview/Introspect/query as live reads. Existing Manifest operations are thin projections over this arena |
@@ -414,6 +415,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Native Hudi table inspection | The `prisena-hudi` module interface, reached through the matching `prisena-core` Session façade operations | Select one completed Timeline Instant, retain Timeline/File Group/File Slice/log/capability evidence, mint admitted active-base references, and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unsupported table versions and unproved MDT/LSM/native-index paths remain explicit |
 | Offline generation | `prisena-generator`, composed through `prisena-core::generator` | Own TPC-H rows, fixed format writers, one process generation, Window-scoped output authority, cancellation/drain, and exclusive complete-batch publication; published targets enter normal Open through opaque results |
 | Native command façade | The 85 entries in the main `tauri::generate_handler!` list in `src-tauri/src/lib.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose kernel, generator and safe Connection lifecycle, and own native pickers/credential presentation; hold no format writer, inspection, evidence, execution, or S3 transport implementation |
+| Native Query orchestration | `crates/prisena-core/src/query_run.rs`, with the Parquet operation in `query_run/parquet.rs` | Own Session/Run admission, frozen target binding, read-only SQL policy, source preparation and final validation before returning successful evidence; keep other format branches in `query_run/other_targets.rs` |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/`, with the shared grammar in `src/components/primitives/AccountGridPage.tsx` | Render every ordinary File and Run middle page as an Account Grid with typed identity, coverage, provenance, bounded collections, and source boundary; keep Query and Plan as the two intentional full-bleed exceptions and never invent evidence |
 | Physical Introspect presentation | Parquet/ORC leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position or ORC storage-framing variant in Physical entries; keep Page/Stream Stored payload as a direct typed Editor child with no additional I/O. Avro Detail stays inline and CSV has no Introspect subject |
@@ -817,9 +819,13 @@ native command, PTY/Terminal, extension registry, or detached window.
   per-collection limits, but schema text, SQL, metadata strings, result width,
   and the complete `QueryResult` still need an overall payload budget; do not
   claim a hard IPC byte bound.
-- The Session registry currently has no explicit open-Session or aggregate
-  retained-footer memory cap. Do not imply that the recursive Split Tree or
-  visible Pane count bounds the number or memory cost of open Tabs or Sessions.
+- Published Session count and Retained Account bytes are admitted across all
+  native Windows against each Open Attempt's frozen process policy. A Session
+  close or Workbench drop releases its process permit; Window registries remain
+  independent. Every format shares the early Session-count gate; final atomic
+  publication still checks both count and bytes. This account excludes allocator
+  overhead and Query memory, and
+  visible Pane count does not bound open Tabs or process RSS.
 - Keep the Tauri command and capability surface minimal. New commands must be
   registered explicitly and receive only the permissions they need.
 - Do not add network access, shell/process execution, broad filesystem access,
@@ -842,6 +848,21 @@ native command, PTY/Terminal, extension registry, or detached window.
   on malformed files or SQL.
 - Use blocking workers for synchronous filesystem or footer work that could
   stall the async runtime.
+- For local Parquet Open, keep `parquet_open.rs` as core's adapter to the
+  leaf-owned `ParquetCaptureControl`. Hot loops use cheap `check_live`; publish
+  progress in completed Row Group units. Cancellation drain clears live resource
+  guards while preserving completed work and delivered-byte counters. Only an
+  independent local Parquet Session uses `LocalParquetOpenAttempt` and its
+  attempt-start process-headroom hint; generic attempts carry no optional hint,
+  and whole-table children keep their owning table's budget. Count every actual
+  Page-header read-ahead byte, including payload or following-header bytes,
+  toward metadata-source reads; the parser's `headerBytes` is a different count.
+  When changing capture or accounting, read the 2026-09-06 follow-ups
+  in [ADR-0051](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md#implementation-follow-up-on-2026-09-06)
+  and [ADR-0052](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md#implementation-follow-up-on-2026-09-06)
+  for read reservation/settlement, frozen headroom, and remaining limits. The
+  retained-subject/source split and descriptor-bound local Live Reads remain
+  pending; a prepared Query binding alone does not implement them.
 - Preserve the exact executed physical-plan `Arc` when collecting terminal
   metrics. A separately rebuilt plan is not equivalent evidence.
 - Keep Page-header scanning, inline value decoding, and Page Detail parsing

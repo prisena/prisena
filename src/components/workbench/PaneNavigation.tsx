@@ -514,6 +514,7 @@ interface BreadcrumbItem {
     | "column-chunk"
     | "page"
     | "query"
+    | "revision"
     | "run";
   route?: InspectionRoute;
 }
@@ -610,6 +611,11 @@ function breadcrumbIcon(
       return "page";
     case "query":
       return "query";
+    // The Revision is what the Session can prove about its source, so it wears
+    // the evidence mark rather than the target's own emblem — the crumb beside
+    // it already carries that (ADR-0109).
+    case "revision":
+      return "evidence";
     case "run":
       return "run";
   }
@@ -666,6 +672,15 @@ function breadcrumbItems(
       key: "query",
       label: t("workspace.rootQuery"),
       tone: "query",
+    }];
+  }
+  // `source › Revision`, the same shape as `source › Query`: a root beside the
+  // file rather than a level inside it (ADR-0109).
+  if (route.root === "revision") {
+    return [...items, {
+      key: "revision",
+      label: t("workspace.rootRevision"),
+      tone: "revision",
     }];
   }
   if (route.root === "run") return items;

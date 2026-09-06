@@ -68,6 +68,39 @@ function session(
 }
 
 describe("active Tab Tool availability", () => {
+  test("file scope names the addressed member without substituting its containing table", () => {
+    const preview: InspectionPreviewState = {
+      requestId: "member-preview", scope: { kind: "file" }, scopeKey: "member:file",
+      offset: 0, limit: 2, data: makeMockParquetPreview({ kind: "file" }, 0, 2),
+      loading: false, error: null,
+    };
+    for (const dataFileName of ["part-0001.parquet", undefined]) {
+      const active = session({
+        ...reference, kind: "file", tabId: "file-tab", targetKind: "paimonTable", sourceName: "trips_by_vendor",
+        route: { root: "file", file: { kind: "paimonTable", page: {
+          page: "data-file", dataFileName, fileReference: "member-1", within: { page: "overview" },
+        } } },
+      }, preview);
+      const context = projectActivePreviewContext(active);
+      expect(context?.sourceName).toBe("trips_by_vendor");
+      expect(context?.fileName).toBe(dataFileName ?? null);
+    }
+  });
+
+  test("Parquet file and schema previews expose Row Group ownership outside the directory", () => {
+    const preview: InspectionPreviewState = {
+      requestId: "preview-file", scope: { kind: "file" }, scopeKey: "file",
+      offset: 0, limit: 2, data: makeMockParquetPreview({ kind: "file" }, 0, 2),
+      loading: false, error: null,
+    };
+    for (const page of [{ page: "overview" }, { page: "schema" }, { page: "schema-field", fieldId: "vendor_id" }] as const) {
+      const active = session({
+        ...reference, kind: "file", tabId: "file-tab",
+        route: { root: "file", file: { kind: "parquetFile", page } },
+      }, preview);
+      expect(projectActivePreviewContext(active)?.showRowGroupColumn).toBe(true);
+    }
+  });
   test("admits only shell Tools when no Tab is active", () => {
     expect(projectActiveTabTools(null)).toEqual({
       activeTabKind: "none",
@@ -106,6 +139,7 @@ describe("active Tab Tool availability", () => {
       tabId: "file-tab",
       sourceName: "demo.parquet",
       sourceRevision: "revision-1",
+      fileName: "demo.parquet",
       preview,
       showRowGroupColumn: true,
     };

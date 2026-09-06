@@ -1135,6 +1135,10 @@ export function routeToParquetLevel(
 
 export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "query") return "query";
+  // One page per Session, addressed by nothing: the Revision is the Session's
+  // whole subject here, so the key carries no coordinate to scope scroll or
+  // busy state by (ADR-0109).
+  if (route.root === "revision") return "revision";
   if (route.root === "run") return `run/${route.page}`;
   const paimonPage = paimonRoutePage(route.file);
   if (paimonPage) return paimonRouteKey(paimonPage);
@@ -1172,6 +1176,9 @@ export function normalizeInspectionRoute(
   latestRun: QueryResult | null,
 ): InspectionRoute {
   if (route.root === "query") return route;
+  // Nothing to validate: the Revision page addresses no ordinal and no
+  // artifact, so no reading of the overview can invalidate it (ADR-0109).
+  if (route.root === "revision") return route;
   if (route.root === "run") return latestRun ? route : { root: "query" };
   // A Paimon Route is normalized against the table's own facts. Its nested
   // Parquet levels are validated when the data file is opened, not here, because

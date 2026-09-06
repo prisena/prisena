@@ -24,9 +24,10 @@
       "decisions": [
         "ADR-0099",
         "ADR-0100",
-        "ADR-0101"
+        "ADR-0101",
+        "ADR-0106"
       ],
-      "note": "Identity spends its own hue and two letters. The frame is dropped at compact-12; that is a separate authored rendition, not this one scaled."
+      "note": "Identity spends its own hue and a pictorial mark, migrated one target at a time (ADR-0106): Parquet draws a herringbone parquet tile, from the word's own meaning rather than the project's logo; the seven others still draw ADR-0100's two-letter mnemonic in a frame until their own pass. The frame is dropped at compact-12; every compact-12 is a separate authored rendition, not the standard one scaled."
     },
     "structure": {
       "admitted": true,
@@ -51,21 +52,40 @@
       ],
       "colorOwner": "per-namespace",
       "colours": {
-        "storage.data-type": {
-          "seed": "#4FA8A0"
-        },
         "storage.value-encoding": {
           "seed": "#9A7BD4"
         },
         "storage.compression-codec": {
           "seed": "#B08268"
+        },
+        "storage.data-type.number": {
+          "seed": "#4FA8A0"
+        },
+        "storage.data-type.text": {
+          "seed": "#97AB63"
+        },
+        "storage.data-type.temporal": {
+          "seed": "#739DCA"
+        },
+        "storage.data-type.boolean": {
+          "seed": "#C981B2"
+        },
+        "storage.data-type.nested": {
+          "seed": "#A38CCD"
+        },
+        "storage.data-type.binary": {
+          "seed": "#C49A50"
+        },
+        "storage.data-type.other": {
+          "seed": "#9CA2AB"
         }
       },
       "decisions": [
         "ADR-0101",
-        "ADR-0104"
+        "ADR-0104",
+        "ADR-0107"
       ],
-      "note": "ADR-0104 settled the budget: one colour per sub-namespace rather than per family, and Compression Codec collapsed to five visual families while all fourteen source identities survive in the bindings. Four profiles, because the cores branch on size and draw real detail per profile."
+      "note": "ADR-0104, amended by the owner on 2026-09-06: seven typed Data Type families own separate colours; Value Encoding and Compression Codec retain one colour each. Exact source labels accompany every mark."
     },
     "workbench": {
       "admitted": true,
@@ -75,9 +95,10 @@
       "colorOwner": "none",
       "decisions": [
         "ADR-0032",
-        "ADR-0105"
+        "ADR-0105",
+        "ADR-0107"
       ],
-      "note": "The Shell's own marks: verbs, chrome, layout, Tools, routes, companions and options, none of which name a format, a structure, a type, an encoding or a codec. One drawing at every size the Shell renders, 11px to 24px, sized by the surface — as the pinned Codicons have always been drawn. Most are provider renditions of those Codicons; the hand-drawn few spend no colour of their own and take the surface's."
+      "note": "The Shell's own marks: verbs, chrome, layout, Tools, routes, companions and options, none of which name a format, a structure, a type, an encoding or a codec. One drawing at every size the Shell renders, 11px to 24px, sized by the surface \u2014 as the pinned Codicons have always been drawn. Most are provider renditions of those Codicons; the hand-drawn few spend no colour of their own and take the surface's."
     }
   }
 }

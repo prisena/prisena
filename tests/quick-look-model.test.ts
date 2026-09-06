@@ -20,6 +20,7 @@ import {
   loadValue,
   nestedSegments,
   quickLookColumnTracks,
+  quickLookInfoParagraphs,
   lutGradient,
   evenShare,
   QUICK_LOOK_EVEN_POSITION,
@@ -653,5 +654,100 @@ describe("Quick Look nested segments", () => {
     // A label that is nothing but dots keeps its verbatim self: evidence the
     // account carried is printed as it stands rather than swallowed.
     expect(nestedSegments(".")).toEqual(["."]);
+  });
+});
+
+/**
+ * The guide behind the card's ⓘ (ADR-0087, Phase 11).
+ *
+ * The five sentences used to be five elements around the picture, where the
+ * owner measured them at 180px of preamble above a 480px card. They are pure
+ * now for the reason the margins are: they are the same words on every picture,
+ * and a host that had to reassemble them out of six catalog keys would print a
+ * different guide than the one on screen. Radix does not render a closed
+ * popover, so this is also the only place they can be read at all.
+ */
+describe("Quick Look info paragraphs", () => {
+  test("reads the picture in order: the axes, the scale, the palette, the pin", () => {
+    const paragraphs = quickLookInfoParagraphs(account(), "bytes", "4x", t, formats);
+
+    expect(paragraphs).toHaveLength(4);
+    // The axes say where a cell is and the colour sentence says what its fill
+    // means; one paragraph, because a reader who has to look elsewhere for the
+    // second one reads the picture wrong.
+    expect(paragraphs[0]).toBe(
+      "Row Groups down · Columns across · each cell sums its pages"
+        + " · Colour reads each cell against its even share:"
+        + " yellow is even, green is lighter, red is heavier.",
+    );
+    // 1× is a load per ONE crossing of the two axes, in their singular words,
+    // and both ends of the ramp are the range the reader picked.
+    expect(paragraphs[1]).toBe(
+      `1× is ${formats.bytes(100)} per Row Group × Column`
+        + " · green at 1/4 of it or less · red at 4× or more",
+    );
+    expect(paragraphs[2]).toStartWith("Not colour-blind safe");
+    expect(paragraphs[3]).toStartWith("Click a cell or a head to pin its reading here");
+  });
+
+  test("moves both ends of the ramp with the chosen range", () => {
+    expect(quickLookInfoParagraphs(account(), "bytes", "2x", t, formats)[1])
+      .toBe(`1× is ${formats.bytes(100)} per Row Group × Column`
+        + " · green at 1/2 of it or less · red at 2× or more");
+    expect(quickLookInfoParagraphs(account(), "bytes", "8x", t, formats)[1])
+      .toBe(`1× is ${formats.bytes(100)} per Row Group × Column`
+        + " · green at 1/8 of it or less · red at 8× or more");
+  });
+
+  test("says whose reading is missing when the layer declares no even share", () => {
+    // A layer that declares no record count has no denominator to be a share
+    // of, so the guide names the metric rather than printing a ratio against
+    // a number nobody has.
+    const bytesOnly = account({
+      cells: [
+        cell(0, 0, load(200, null, 2)),
+        cell(0, 1, load(100, null, 1)),
+        cell(1, 0, load(50, null, 0)),
+        cell(1, 1, load(50, null, 1)),
+      ],
+    });
+    expect(evenShare(bytesOnly, "records")).toBeNull();
+    expect(quickLookInfoParagraphs(bytesOnly, "records", "4x", t, formats)[1])
+      .toBe("Nothing at this layer declares values, so no cell is coloured.");
+  });
+
+  test("names a classified axis only on an account that has one", () => {
+    // A native axis claims nothing, so the guide is four paragraphs; a
+    // classified one gains its own, before the pin hint and after the palette.
+    const classified = quickLookInfoParagraphs(
+      account({ columnsNative: false }),
+      "bytes",
+      "4x",
+      t,
+      formats,
+    );
+    expect(classified).toHaveLength(5);
+    expect(classified[3]).toBe(
+      "Columns is a reading of the pages in this account, not a layer the source wrote.",
+    );
+    expect(classified[4]).toStartWith("Click a cell or a head to pin its reading here");
+    expect(quickLookInfoParagraphs(account(), "bytes", "4x", t, formats).join(" "))
+      .not.toContain("not a layer the source wrote");
+  });
+
+  test("names one leaf when a cell IS one, and a sum when it is many", () => {
+    // The same distinction the caption used to draw beside the picture: a Page
+    // on a Column Chunk's picture is a leaf; a Column Chunk on the file's
+    // picture is a sum of its Pages.
+    const leaves = account({
+      cells: [
+        cell(0, 0, load(200, 20, 1)),
+        cell(0, 1, load(100, 10, 1)),
+        cell(1, 0, load(50, 5, 1)),
+        cell(1, 1, load(50, 5, 1)),
+      ],
+    });
+    expect(quickLookInfoParagraphs(leaves, "bytes", "4x", t, formats)[0])
+      .toStartWith("Row Groups down · Columns across · one cell is one page");
   });
 });

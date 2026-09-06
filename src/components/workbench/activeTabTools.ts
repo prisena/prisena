@@ -9,6 +9,7 @@ import type {
 import {
   addressedOrcStream,
   addressedOrcSubjectKey,
+  addressedParquetPage,
   addressedPhysicalPage,
   addressedParquetSubjectKey,
 } from "../../workbench/inspectionRoute";
@@ -25,6 +26,7 @@ export interface ActivePreviewContext {
   readonly tabId: string;
   readonly sourceName: string;
   readonly sourceRevision: string;
+  readonly fileName: string | null;
   readonly preview: InspectionPreviewState;
   readonly showRowGroupColumn: boolean;
 }
@@ -254,9 +256,31 @@ export function projectActivePreviewContext(
     tabId: session.tab.tabId,
     sourceName: session.tab.sourceName,
     sourceRevision: session.tab.sourceRevision,
+    fileName: previewFileName(session),
     preview,
-    showRowGroupColumn: session.route.root === "file"
-      && session.route.file.kind === "parquetFile"
-      && session.route.file.page.page === "row-groups",
+    showRowGroupColumn: addressedParquetPage(session.route) !== null
+      && (preview.scope.kind === "file" || preview.scope.kind === "schemaField"),
   };
+}
+
+/** The containing table's name is not the name of its addressed data file. */
+function previewFileName(session: InspectionSessionBinding): string | null {
+  if (session.route.root !== "file") return null;
+  const file = session.route.file;
+  switch (file.kind) {
+    case "parquetFile":
+    case "orcFile":
+    case "avroFile":
+    case "csvFile":
+      return session.tab.sourceName;
+    case "paimonTable":
+      return file.page.page === "data-file" ? file.page.dataFileName ?? null : null;
+    case "icebergTable":
+      return file.page.page === "file-identity" ? file.page.fileName ?? null : null;
+    case "deltaTable":
+      return file.page.page === "active-file" || file.page.page === "cdf-file"
+        ? file.page.fileName ?? null : null;
+    case "hudiTable":
+      return file.page.page === "active-base-file" ? file.page.fileName ?? null : null;
+  }
 }

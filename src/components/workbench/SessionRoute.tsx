@@ -113,7 +113,8 @@ import {
   QueryEditor,
 } from "../query/QueryViews";
 import { DataActionButton } from "../primitives/DataActionButton";
-import { RouteActionScope } from "../primitives/AccountGridPage";
+import { RevisionLinkScope, RouteActionScope } from "../primitives/AccountGridPage";
+import { RevisionAccountPage } from "../revision/RevisionAccountPage";
 import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor";
 import {
   ColumnChunkDetails,
@@ -189,18 +190,30 @@ export const SessionRoute = memo(function SessionRoute({
   }, [session.tab.tabId, workspaceActions]);
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
   const heightMode = routeHeightMode(session.route);
+  const openRevision = useCallback(
+    () => onNavigate({ root: "revision" }),
+    [onNavigate],
+  );
 
   return (
     <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode}>
-      <SessionRouteView
-        session={session}
-        scrollMemory={scrollMemory}
-        queryBlocked={Boolean(
-          runningSessionId
-          && runningSessionId !== session.tab.sessionId
-        )}
-        onNavigate={onNavigate}
-      />
+      {/* Where the identity bar's hash leads (ADR-0109). Declared once here,
+        * beside the Route that owns navigation, rather than threaded through
+        * the eight format modules that sit between it and `TargetHeader`. It
+        * is inert on the routes that draw no identity bar — Query, the Run
+        * pages, and the Revision page itself, which names the hash rather
+        * than printing it as an address. */}
+      <RevisionLinkScope onOpen={openRevision}>
+        <SessionRouteView
+          session={session}
+          scrollMemory={scrollMemory}
+          queryBlocked={Boolean(
+            runningSessionId
+            && runningSessionId !== session.tab.sessionId
+          )}
+          onNavigate={onNavigate}
+        />
+      </RevisionLinkScope>
     </ScrollablePage>
   );
 });
@@ -294,6 +307,9 @@ function SessionRouteView({
   const tableKey = `${sessionReference.sessionId}:${inspectionRouteKey(route)}:table`;
   const tableScroll = scrollMemory.read(tableKey);
   const rememberTableScroll = (value: number) => scrollMemory.write(tableKey, value);
+  // One page for all eight target kinds, so the branch is a root rather than a
+  // per-format render (ADR-0109).
+  if (route.root === "revision") return <RevisionAccountPage session={session} />;
   if (route.root === "query") {
     return (
       <QueryEditor

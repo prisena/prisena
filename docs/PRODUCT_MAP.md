@@ -1109,13 +1109,14 @@ native smoke step 14 in `AGENTS.md` passed on the demo Parquet file and the
 
 ### Implemented Semantic Mark System
 
-Every in-application mark — the eight framed two-letter Target Icons, the
-fifty neutral Structure Glyphs and the twenty Data Type, Value Encoding and
+Every in-application mark — the eight Target Icons (Parquet's herringbone
+parquet tile, and a framed two-letter mnemonic for each of the seven
+targets still awaiting their own pass), the fifty neutral Structure Glyphs and the twenty Data Type, Value Encoding and
 Compression Codec marks — is owned by one versioned source graph under
 `design/icon-system/` (ADR-0098) and compiled, validated and drift-checked by
 `scripts/semantic-marks/compile.ts` into the typed catalog, the per-theme
-colour tokens, an audit and a specimen catalog. Identity spends hue and two
-letters, structure stays quiet and shares a silhouette wherever formats share
+colour tokens, an audit and a specimen catalog. Identity spends hue and a pictorial mark, migrated one target at a time
+(ADR-0106; two letters until a target migrates), structure stays quiet and shares a silhouette wherever formats share
 a concept, storage spends one colour per sub-namespace and collapses fourteen
 codecs to five drawings without merging their identities (ADR-0099 through
 ADR-0104). The Shell still asks for a mark by name through ADR-0032's one

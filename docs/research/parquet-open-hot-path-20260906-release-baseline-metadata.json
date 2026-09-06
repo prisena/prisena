@@ -1,0 +1,78 @@
+{
+  "measurement": "release baseline before header read-ahead",
+  "buildCommand": "cargo build --release --locked -p prisena-core --example measure_parquet_open",
+  "buildResult": "Finished release profile [optimized] in 8m 54s",
+  "compiler": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "binary": "/tmp/prisena-measure-parquet-open-release-baseline-20260906",
+  "binarySha256": "efe88b01379ad2cdad1ba005455fe420e82ebc2be9034151e116fb3e4a8aac43",
+  "fixture": "/tmp/prisena-parquet-open-100k-20260906.parquet",
+  "fixtureSha256": "318b7c576d1ac2eb3a61a5d930e59c15fd23753aa194a6867cb60382bba21c44",
+  "rawJsonl": "/tmp/prisena-parquet-open-release-baseline-20260906.jsonl",
+  "configuration": {
+    "architecture": "aarch64",
+    "fileBytes": 5162842,
+    "fixture": "/private/tmp/prisena-parquet-open-100k-20260906.parquet",
+    "fixtureGeneratedBeforeTiming": false,
+    "iterationsPerLane": 3,
+    "kind": "configuration",
+    "order": "alternating leaf/core and core/leaf",
+    "profile": "release",
+    "timingExcludes": [
+      "fixture generation",
+      "evidence projection",
+      "JSON output"
+    ],
+    "warmupsPerLane": 1
+  },
+  "diagnostic": {
+    "checkpoints": 101,
+    "completedUnits": 100,
+    "deliveredBytes": 3281037,
+    "evidence": {
+      "columnChunks": 100,
+      "metadataSourceReadBytes": 3281037,
+      "pages": 100000,
+      "retainedBytes": 32948795,
+      "rowGroups": 100
+    },
+    "includedInTimings": false,
+    "kind": "instrumented_leaf_diagnostic",
+    "liveChecks": 300611,
+    "readCompletions": 2200006,
+    "readRequests": 2200006,
+    "requestedBytes": 3281037,
+    "totalUnits": 100
+  },
+  "lanes": {
+    "leaf_noop_control": {
+      "samples": 3,
+      "openMs": [
+        978.9808340000001,
+        977.127875,
+        991.885833
+      ],
+      "openCloseMs": [
+        981.0210010000001,
+        979.063666,
+        993.9289170000001
+      ],
+      "medianOpenMs": 978.9808340000001,
+      "medianOpenCloseMs": 981.0210010000001
+    },
+    "core_open_close": {
+      "samples": 3,
+      "openMs": [
+        1078.09075,
+        1074.829958,
+        1078.236958
+      ],
+      "openCloseMs": [
+        1080.3329170000002,
+        1076.948791,
+        1080.5077079999999
+      ],
+      "medianOpenMs": 1078.09075,
+      "medianOpenCloseMs": 1080.3329170000002
+    }
+  }
+}

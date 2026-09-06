@@ -635,6 +635,7 @@ export const en = {
   "workspace.openedAt": "Opened",
   "workspace.tabTooltipFact": "{label}: {value}",
   "workspace.rootFile": "File",
+  "workspace.rootRevision": "Revision",
   "workspace.rootQuery": "Query",
   "workspace.rootRun": "Run",
   "workspace.runTabTitle": "Run · {runId}",
@@ -767,11 +768,16 @@ export const en = {
   "evidence.outputBatches": "Output batches",
   "evidence.noRun": "No successful Run is captured for this Session.",
   "evidence.projectionNotice": "This Tool View restates existing typed Session and Run facts. It owns no evidence, history, native I/O, or shell process.",
+  "evidence.fileTabKind": "File Tab",
+  "evidence.runTabKind": "Run Tab",
+  "evidence.sourceAccount": "Source",
+  "evidence.sessionAccount": "Session",
 
   "nav.overview": "Overview",
   "nav.schema": "Schema",
   "nav.rowGroups": "Row Groups",
   "nav.query": "Query",
+  "nav.revision": "Revision",
   "nav.plans": "Plans",
   "nav.queryScanAccount": "Query Scan Account",
   "nav.results": "Results",
@@ -850,9 +856,66 @@ export const en = {
   "route.readingFile": "Reading the requested format-native file metadata…",
 
   "source.revision": "SOURCE REVISION",
-  "source.metadataReady": "Metadata ready",
   "source.remoteGuarded": "Remote · guarded",
   "source.httpCleartext": "HTTP cleartext",
+  "source.openRevision": "Open Revision",
+
+  // The Revision page (ADR-0109). Every value here is a statement of an
+  // existing contract — the native recipe, the guard, the Session's own
+  // binding — so the copy is declarative and none of it is computed.
+  "revision.subjectKind": "Source Revision",
+  "revision.revisionAccount": "Revision",
+  "revision.inputsAccount": "Inputs",
+  "revision.sessionAccount": "Session",
+  "revision.guardsAccount": "What the Revision guards",
+  "revision.pendingTitle": "Reading this Session's binding…",
+  "revision.pendingMessage": "The Revision is stated once the Session publishes the snapshot its Open admitted.",
+
+  "revision.term": "Revision",
+  "revision.scheme": "Scheme",
+  "revision.derivedFrom": "Derived from",
+  "revision.digest": "Digest",
+  "revision.digestNotApplicable": "not applicable · this scheme names its parts directly",
+
+  "revision.schemeLocalFile": "Local file stamp",
+  "revision.derivedFromLocalFile": "canonical path, file size and modified time (nanosecond precision)",
+  "revision.digestLocalFile": "FNV-1a 64-bit over path:bytes:modified_nanos, printed as rev· followed by 16 hex digits",
+  "revision.schemeRemoteObject": "Remote object under a Connection",
+  "revision.derivedFromRemoteObject": "the Connection Revision and the object's revision fingerprint",
+  "revision.schemeBoundRevision": "Bound Revision",
+  "revision.derivedFromPaimon": "branch, Snapshot and Schema",
+  "revision.derivedFromIceberg": "metadata file, reference, Snapshot, sequence number and Schema",
+  "revision.derivedFromDelta": "version, log fingerprint and table id",
+  "revision.derivedFromHudi": "the completed Instant and the closure fingerprint",
+
+  "revision.canonicalPath": "Canonical path",
+  "revision.connection": "Connection",
+  "revision.branch": "Branch",
+  "revision.snapshot": "Snapshot",
+  "revision.schema": "Schema",
+  "revision.metadataFile": "Metadata file",
+  "revision.reference": "Reference",
+  "revision.sequenceNumber": "Sequence number",
+  "revision.version": "Version",
+  "revision.logFingerprint": "Log fingerprint",
+  "revision.tableId": "Table id",
+  "revision.instant": "Instant",
+  "revision.instantAction": "Action",
+  "revision.completed": "Completed",
+  "revision.instantPending": "not completed · this Instant is still open",
+  "revision.transport": "Transport",
+
+  "revision.session": "Session",
+  "revision.tab": "Tab",
+
+  "revision.checkedBy": "Checked by",
+  "revision.checkedByValue": "Preview, Page Detail and Query, before and after each read",
+  "revision.onMismatch": "On mismatch",
+  "revision.onMismatchValue": "this Session's live reads are refused until Open Latest",
+  "revision.renewedBy": "Renewed by",
+  "revision.renewedByValue": "Open Latest, which opens a new Session at the current Revision",
+  "revision.recordedBy": "Recorded by",
+  "revision.recordedByValue": "every Run's target binding",
 
   "overview.rows": "Rows",
   "overview.rowGroups": "Row groups",
@@ -1206,11 +1269,21 @@ export const en = {
   "schema.logicalType": "Arrow / logical type",
   "schema.physicalType": "Parquet physical",
   "schema.repetition": "Repetition",
+  "schema.requiredMeaning": "Exactly one occurrence per parent",
+  "schema.optionalMeaning": "Zero or one occurrence per parent",
+  "schema.repeatedMeaning": "Zero or more occurrences per parent",
   "schema.fieldId": "Field ID",
   "schema.ariaLabel": "Parquet schema",
   "schema.kind": "Schema",
   "schema.fieldKind": "Schema field",
   "schema.declaredNodes": "{count} declared schema nodes",
+  "schema.topLevelFields": "Top-level fields",
+  "schema.leafFields": "Leaf fields",
+  "schema.leafFieldsDetail": "physical leaf columns",
+  "schema.groups": "Nested groups",
+  "schema.groupsDetail": "declared group nodes",
+  "schema.maxDepth": "Maximum depth",
+  "schema.depthDetail": "top-level fields = 1",
   "schema.leafField": "this field declares no children",
   "schema.fieldNotInRevision": "the captured Revision's footer does not declare it",
 
@@ -1413,7 +1486,8 @@ export const en = {
   "preview.browserMock": "Browser mock",
   "preview.close": "Close preview",
   "pages.closePhysicalEntries": "Close Physical entries",
-  "preview.rowGroup": "RG",
+  "preview.rowGroup": "Row Group",
+  "preview.rowGroupsInWindow": "Row Groups in this window",
   "preview.openRowGroup": "Open Row Group #{rowGroup} metadata",
   "preview.columnChunkRowOffset": "Column Chunk row offset",
   "preview.pageRowOffset": "Page row offset",
@@ -1442,6 +1516,7 @@ export const en = {
   "preview.capture": "Capture",
   "preview.pageNotMapped": "Physical Page ownership is not established by the retained evidence",
   "preview.scopeFile": "File",
+  "preview.scopeNamedFile": "File · {name}",
 
   "availability.loaded": "Loaded",
   "availability.notLoaded": "Not loaded",
@@ -2808,6 +2883,15 @@ export const en = {
   "quickLook.legendNoEven": "no even share",
   "quickLook.emptyCell": "no load",
   "quickLook.colourCaveat": "Not colour-blind safe: red and green collapse under deuteranopia and protanopia, so every cell states its size on hover and the table below carries the value.",
+
+  // The ⓘ beside the card's title, and the one sentence it prints that the
+  // flow no longer does (ADR-0087, Phase 11). Every other paragraph behind it
+  // is a key that used to render inline; this one is new because the legend it
+  // replaces was three fragments — 1×, the low end and the high end — that only
+  // read as a rule once they are one sentence.
+  "quickLook.infoLabel": "About this picture",
+  "quickLook.infoLegend": "1× is {even} per {row} × {column} · green at 1/{factor} of it or less · red at {factor}× or more",
+  "quickLook.infoLegendAbsent": "Nothing at this layer declares {metric}, so no cell is coloured.",
 
   // What the axes are, and when one of them is a reading rather than a layer.
   "quickLook.captionAxes": "{rows} down · {columns} across · one cell is one {leaf}",

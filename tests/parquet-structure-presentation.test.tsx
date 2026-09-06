@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ParquetStructureView } from "../src/components/parquet/ParquetAccountPages";
 import { I18nProvider } from "../src/i18n";
+import { summarizeParquetSchema } from "../src/workbench/schemaTrace";
+import { ParquetRepetitionBadge } from "../src/components/parquet/ParquetRepetitionBadge";
 import {
   makeMockColumnChunks,
   makeMockParquetPageDetail,
@@ -87,7 +89,9 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain("account-page parquet-overview-page");
     // Identity stays TargetHeader, so readiness and revision survive the shell.
     expect(markup).toContain("source-heading is-parquetFile");
-    expect(markup).toContain("Metadata ready");
+    // Silence is the ready state: a published page already says its snapshot
+    // was admitted, so no positive readiness tag restates it (2026-09-06).
+    expect(markup).not.toContain("Metadata ready");
     expect(markup).toContain("rev · 8f2a:35c1");
 
     expect(markup).toContain("account-page__claims");
@@ -213,7 +217,35 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain('aria-label="Sort sibling fields by Field / path"');
     expect(markup).toContain("REQUIRED");
     expect(markup).toContain("OPTIONAL");
+    expect(markup).toContain("Top-level fields");
+    expect(markup).toContain("Leaf fields");
+    expect(markup).toContain("Nested groups");
+    expect(markup).toContain("Maximum depth");
+    expect(markup).not.toContain("declared logical rows");
+    expect(markup).not.toContain("Compression ratio");
     expect(markup).not.toContain("panel__header");
+  });
+
+  test("schema metrics count nested and empty groups independently of disclosure", () => {
+    const field = mockOverview.schema[0];
+    const schema: SchemaField[] = [{
+      ...field, id: "group", physicalType: "GROUP", physicalTypeFamily: "nested",
+      children: [{ ...field, id: "nested", physicalType: "GROUP", physicalTypeFamily: "nested", children: [{ ...field, id: "leaf", children: [] }] }],
+    }, { ...field, id: "empty", physicalType: "GROUP", physicalTypeFamily: "nested", children: [] }];
+    expect(summarizeParquetSchema(schema)).toEqual({ nodes: 4, topLevelFields: 2, leafFields: 1, groups: 3, maxDepth: 3 });
+    expect(summarizeParquetSchema([])).toEqual({ nodes: 0, topLevelFields: 0, leafFields: 0, groups: 0, maxDepth: 0 });
+  });
+
+  test("repetition companions retain exact declarations without status colours", () => {
+    const markup = renderToStaticMarkup(<I18nProvider locale="en"><div>
+      {["REQUIRED", "OPTIONAL", "REPEATED", "FUTURE_DECLARATION"].map(value => <ParquetRepetitionBadge key={value} value={value} />)}
+    </div></I18nProvider>);
+    expect(markup).toContain("codicon-circle-filled");
+    expect(markup).toContain("codicon-circle-outline");
+    expect(markup).toContain("codicon-layers");
+    expect(markup).toContain("FUTURE_DECLARATION");
+    expect(markup).not.toContain("tag--positive");
+    expect(markup).not.toContain("tag--warning");
   });
 
   test("counts the nodes a collapsed group keeps back rather than dropping them", () => {

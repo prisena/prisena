@@ -2,7 +2,6 @@
   "id": "target.apache-parquet",
   "namespace": "target",
   "meaning": "Apache Parquet as an inspection target.",
-  "mnemonic": "PQ",
   "colorOwner": "target.apache-parquet",
   "renditions": {
     "standard": {

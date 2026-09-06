@@ -256,7 +256,9 @@ describe("ORC structure presentation", () => {
     // The Overview's subject is the target, so identity stays TargetHeader and
     // readiness plus the bound revision survive the shell.
     expect(markup).toContain("source-heading is-orcFile");
-    expect(markup).toContain("Metadata ready");
+    // Silence is the ready state: a published page already says its snapshot
+    // was admitted, so no positive readiness tag restates it (2026-09-06).
+    expect(markup).not.toContain("Metadata ready");
     expect(markup).toContain("file:345:1");
 
     expect(markup).toContain("account-page__claims");

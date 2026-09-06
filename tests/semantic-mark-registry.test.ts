@@ -87,7 +87,10 @@ describe("semantic mark registry", () => {
     for (const mark of SEMANTIC_MARKS.filter((m) => m.namespace === "workbench")) {
       expect(mark.colorOwner).toBeNull();
     }
-    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(67);
+    for (const name of ["fieldRequired", "fieldOptional", "fieldRepeated"] as const) {
+      expect(SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]].colorOwner).toBeNull();
+    }
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(70);
   });
 
   test("ids are unique and every binding resolves to one", () => {
@@ -119,20 +122,20 @@ describe("semantic mark registry", () => {
   });
 
   test("each namespace owns colour the way its budget says", () => {
-    // ADR-0099 and ADR-0104: identity owns one colour per mark, structure owns
-    // none, and storage owns one per sub-namespace shared by every mark in it.
+    // ADR-0107 gives the seven typed Data Type families their own colours;
+    // encoding and codec still share their respective namespace colours.
     const storageGroups = new Set<string>();
     for (const mark of SEMANTIC_MARKS) {
       if (mark.namespace === "structure") expect(mark.colorOwner).toBeNull();
       if (mark.namespace === "target") expect(mark.colorOwner).toBe(mark.id);
       if (mark.namespace === "storage") {
-        expect(mark.colorOwner).toMatch(/^storage\.[a-z-]+$/);
+        expect(mark.colorOwner).toBe(mark.id.startsWith("storage.data-type.")
+          ? mark.id
+          : mark.id.split(".").slice(0, 2).join("."));
         storageGroups.add(mark.colorOwner!);
       }
     }
-    // Twenty marks sharing three tokens is the whole point of the decision; if
-    // this ever equalled the mark count the budget would have quietly reverted.
-    expect(storageGroups.size).toBe(3);
+    expect(storageGroups.size).toBe(9);
   });
 
   test("every colour a mark claims has a token in the generated stylesheet", () => {

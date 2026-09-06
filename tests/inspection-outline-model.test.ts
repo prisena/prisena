@@ -51,6 +51,7 @@ const labels: InspectionNavigationLabels = {
   schema: "Schema",
   formatSchema: "Schema",
   rowGroups: "Row Groups",
+  revision: "Revision",
   query: "Query",
   run: "Run",
   runSummary: "Summary",
@@ -379,7 +380,7 @@ function entryAt(ordinal: number) {
 describe("full Inspection Outline projection", () => {
   test("starts with every structural branch collapsed", () => {
     const rows = projectInspectionOutline(session(), labels, new Set());
-    expect(rows.map((row) => row.id)).toEqual(["file", "query"]);
+    expect(rows.map((row) => row.id)).toEqual(["file", "revision", "query"]);
     expect(rows[0]).toMatchObject({ expandable: true, expanded: false });
   });
 
@@ -675,7 +676,7 @@ describe("full Inspection Outline projection", () => {
 describe("Paimon Inspection Outline projection", () => {
   test("is default-collapsed instead of falling back to the current trace", () => {
     const rows = projectInspectionOutline(paimonSession(), labels, new Set());
-    expect(rows.map((row) => row.id)).toEqual(["file", "query"]);
+    expect(rows.map((row) => row.id)).toEqual(["file", "revision", "query"]);
   });
 });
 

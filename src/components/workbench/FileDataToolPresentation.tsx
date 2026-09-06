@@ -150,6 +150,19 @@ export function FileDataToolFrame({
               <span>{t("dataTool.metadata")}</span>
             </strong>
             <button
+              id={metadataControlId("hide", view)}
+              type="button"
+              className="file-data-tool-metadata-toggle is-rail"
+              aria-label={hidePanelLabel}
+              title={hidePanelLabel}
+              onClick={() => {
+                presentation.setMetadataVisible(false);
+                scheduleFileDataToolFocus(metadataControlId("restore", view));
+              }}
+            >
+              <WorkbenchIcon name="secondarySidebar" />
+            </button>
+            <button
               id={metadataControlId("columns", view)}
               type="button"
               className="file-data-tool-metadata-columns-toggle"
@@ -162,19 +175,9 @@ export function FileDataToolFrame({
             >
               <WorkbenchIcon name="columnChunk" />
               <span>{columnsLabel}</span>
-            </button>
-            <button
-              id={metadataControlId("hide", view)}
-              type="button"
-              className="file-data-tool-metadata-toggle is-rail"
-              aria-label={hidePanelLabel}
-              title={hidePanelLabel}
-              onClick={() => {
-                presentation.setMetadataVisible(false);
-                scheduleFileDataToolFocus(metadataControlId("restore", view));
-              }}
-            >
-              <WorkbenchIcon name="secondarySidebar" />
+              <span className="file-data-tool-metadata-columns-toggle__state" aria-hidden="true">
+                {presentation.metadataColumnsVisible && <WorkbenchIcon name="check" />}
+              </span>
             </button>
           </div>
           <div className="file-data-tool-metadata-rail__body">{rail}</div>

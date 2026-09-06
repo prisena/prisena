@@ -71,6 +71,8 @@ export interface InspectionNavigationLabels {
   /** A format's own type tree, which is never the Paimon table's bound schema. */
   formatSchema: string;
   rowGroups: string;
+  /** What the Session is bound to, and how that binding was computed. */
+  revision: string;
   query: string;
   run: string;
   runSummary: string;
@@ -255,6 +257,9 @@ export function projectInspectionNavigation(
       : projectParquetFile(session, labels);
   return [
     file,
+    // Beside the file rather than under it: the Revision is a fact about the
+    // Session's binding, not a level of the target's structure (ADR-0109).
+    leaf("revision", labels.revision, { root: "revision" }),
     leaf("query", labels.query, { root: "query" }),
   ];
 }

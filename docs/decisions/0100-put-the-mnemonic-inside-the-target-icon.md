@@ -7,6 +7,10 @@
   height was already at the floor this ADR records. No product surface
   renders a Target below 13px, so the compact-12 bare-letter rendition is not
   reached and is deliberately not approximated by scaling the framed one.
+  Amended by [ADR-0106](0106-draw-the-target-icon-as-a-pictorial-mark.md) on
+  2026-09-05: the framed mnemonic gives way to a pictorial mark one target at
+  a time, Parquet first; the colour derivation, the floor and the separately
+  authored compact-12 rendition stand.
 - **Decision owners:** Repository owner
 - **Amends:** [ADR-0099](0099-give-identity-weight-and-keep-structure-quiet.md), which
   decided that a Target Icon is a filled block with its class silhouette knocked

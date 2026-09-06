@@ -9,11 +9,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::util::display::array_value_to_string;
-use datafusion::prelude::{ParquetReadOptions, SQLOptions};
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
@@ -31,10 +29,13 @@ mod hudi_local;
 pub mod open_budget_config;
 mod orc_query;
 mod paimon_lifecycle;
+mod parquet_open;
 pub mod query_engine_config;
+mod query_run;
 pub mod remote_access;
 mod remote_format_io;
 mod remote_parquet_query;
+mod session_admission;
 pub mod workspace_root;
 
 /// Compatibility namespaces expose only shell-facing evidence types. The
@@ -188,7 +189,7 @@ use prisena_capture::{
     CaptureCheckpoint, CaptureFailure, CaptureLimits, CapturePhase, CaptureProgress,
     CaptureRuntime, DeltaCaptureLimits, HudiCaptureLimits, IcebergCaptureLimits,
     OptionalCaptureSection, OptionalSectionAccount, PaimonCaptureLimits,
-    PreparedOptionalCaptureSection, ResourceAxis, ResourceDelta, RetainedAccount, RetainedAudit,
+    PreparedOptionalCaptureSection, ResourceAxis, ResourceDelta, RetainedAudit,
 };
 use prisena_csv::{
     CsvOverview, CsvSubject, checked_arrow_reader as checked_csv_reader, csv_bom, stage_csv_open,
@@ -196,25 +197,23 @@ use prisena_csv::{
 };
 use prisena_delta::{
     DeltaArenaRoot, DeltaBoundObjectStoreTable, DeltaBoundTable, DeltaCurrentLocalOpen,
-    DeltaCurrentObjectStoreOpen, DeltaExactObjectStoreOpen, DeltaMemberRole, DeltaOpenLimits,
-    DeltaPage, DeltaPageRequest,
+    DeltaCurrentObjectStoreOpen, DeltaMemberRole, DeltaOpenLimits, DeltaPage, DeltaPageRequest,
 };
 use prisena_hudi::{
     HudiAccountPage, HudiArena, HudiArenaRoot, HudiOpenPolicy, HudiPageRequest,
-    HudiQueryAvailability, HudiRetainedRawRequest, HudiRetainedRawWindow,
-    HudiWorkbench as HudiFormatWorkbench,
+    HudiRetainedRawRequest, HudiRetainedRawWindow, HudiWorkbench as HudiFormatWorkbench,
 };
 use prisena_iceberg::{
     IcebergCurrentLocalOpen, IcebergMemberFormat, IcebergNumericResourceVector, IcebergPage,
-    IcebergQueryAvailability, IcebergRemoteStageOpen, IcebergRetainedValueRequest,
-    IcebergRetainedValueWindow, IcebergRevisionRoot, IcebergTable,
+    IcebergRemoteStageOpen, IcebergRetainedValueRequest, IcebergRetainedValueWindow,
+    IcebergRevisionRoot, IcebergTable,
 };
 pub use prisena_model::CommandResult;
 use prisena_model::quick_look::{QuickLookAccount, QuickLookRequest, QuickLookSubject};
 use prisena_model::{
     DataTypeFamily, DeltaResourceVector, FileStamp, HudiResourceVector, IcebergResourceVector,
-    OpenBudgetPolicy, PaimonResourceVector, ParquetOpenBudget, elapsed_millis, file_stamp,
-    make_scoped_id, page_bounds, source_revision, truncate_chars,
+    OpenBudgetPolicy, PaimonResourceVector, file_stamp, make_scoped_id, page_bounds,
+    source_revision, truncate_chars,
 };
 use prisena_orc::{
     LocalOrcInput, OrcColumnEvidence, OrcOpenPolicy, OrcOverview, OrcPage, OrcSchemaNode,
@@ -230,7 +229,6 @@ use prisena_paimon::{
 use prisena_parquet::{
     ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPageDetail, ParquetPagePage,
     ParquetPreviewScope, ParquetSubject, RowGroupPage, ensure_unchanged,
-    inspect_parquet_file_with_policy,
 };
 use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 
@@ -254,9 +252,12 @@ use workspace_root::{
     WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
 };
 
+use parquet_open::{stage_parquet_session, stage_standalone_parquet_session};
+use session_admission::{ProcessSessionAdmission, PublishedSessionAccount};
+
 pub struct Workbench {
     sessions: RwLock<BTreeMap<String, InspectionSession>>,
-    session_accounts: RwLock<BTreeMap<String, RetainedAccount>>,
+    session_accounts: RwLock<BTreeMap<String, PublishedSessionAccount>>,
     session_admission_gate: Mutex<()>,
     open_attempt: Mutex<Option<OpenAttemptRecord>>,
     open_budget_policy: RwLock<OpenBudgetPolicy>,
@@ -270,17 +271,18 @@ pub struct Workbench {
 /// Process-wide admission shared by every native Window Workbench.
 ///
 /// Window-local Roots, Sessions, Open attempts, and identity registries never
-/// enter this owner. The sole current process-wide invariant is one complete
-/// query Run at a time; future application-wide admission may deepen this
-/// concrete module without exposing a generic runtime interface.
+/// enter this owner. It shares one complete query Run at a time and aggregate
+/// published-Session admission across Windows, without sharing their identity
+/// registries or exposing a generic runtime interface.
 #[derive(Clone, Default)]
 pub struct ProcessWorkbenchRuntime {
     run_gate: Arc<Mutex<()>>,
+    session_admission: ProcessSessionAdmission,
 }
 
 impl ProcessWorkbenchRuntime {
-    /// Creates one empty Window-owned Workbench sharing only process-wide Run
-    /// admission with its siblings.
+    /// Creates one empty Window-owned Workbench sharing process-wide Run and
+    /// published-Session admission with its siblings.
     pub fn new_window_workbench(&self) -> Workbench {
         Workbench::with_process_runtime(self.clone(), OpenBudgetPolicy::default())
             .expect("the repository's default Open budget policy must be valid")
@@ -304,6 +306,29 @@ struct OpenAttempt {
     remote_cancellation: RemoteReadCancellation,
     remote_progress: Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
     policy: OpenBudgetPolicy,
+}
+
+/// Proof that a local standalone Parquet Open observed its process headroom at
+/// admission. Generic Open attempts cannot enter the standalone capture seam.
+struct LocalParquetOpenAttempt {
+    attempt: OpenAttempt,
+    process_retained_bytes_at_start: u64,
+}
+
+impl std::ops::Deref for LocalParquetOpenAttempt {
+    type Target = OpenAttempt;
+
+    fn deref(&self) -> &Self::Target {
+        &self.attempt
+    }
+}
+
+impl LocalParquetOpenAttempt {
+    /// Capture has consumed the Parquet-only hint; publication and settling
+    /// continue through the common lifecycle.
+    fn into_attempt(self) -> OpenAttempt {
+        self.attempt
+    }
 }
 
 struct OpenAttemptRecord {
@@ -450,7 +475,28 @@ async fn begin_open_attempt(
         PaimonCaptureLimits::from_open_policy(&policy),
     )
     .map_err(|error| error.to_string())?;
-    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime)
+        .await
+        .map(|(attempt, _)| attempt)
+}
+
+async fn begin_local_parquet_open_attempt(
+    state: &Workbench,
+    open_request_id: String,
+    policy: OpenBudgetPolicy,
+) -> CommandResult<LocalParquetOpenAttempt> {
+    let runtime = CaptureRuntime::new_with_paimon(
+        policy.policy_version.clone(),
+        capture_limits(&policy),
+        PaimonCaptureLimits::from_open_policy(&policy),
+    )
+    .map_err(|error| error.to_string())?;
+    let (attempt, process_retained_bytes_at_start) =
+        begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await?;
+    Ok(LocalParquetOpenAttempt {
+        attempt,
+        process_retained_bytes_at_start,
+    })
 }
 
 async fn begin_iceberg_open_attempt(
@@ -464,7 +510,9 @@ async fn begin_iceberg_open_attempt(
         IcebergCaptureLimits::from_open_policy(&policy),
     )
     .map_err(|error| error.to_string())?;
-    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime)
+        .await
+        .map(|(attempt, _)| attempt)
 }
 
 async fn begin_delta_open_attempt(
@@ -478,7 +526,9 @@ async fn begin_delta_open_attempt(
         DeltaCaptureLimits::from_open_policy(&policy),
     )
     .map_err(|error| error.to_string())?;
-    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime)
+        .await
+        .map(|(attempt, _)| attempt)
 }
 
 async fn begin_hudi_open_attempt(
@@ -492,7 +542,9 @@ async fn begin_hudi_open_attempt(
         HudiCaptureLimits::from_open_policy(&policy),
     )
     .map_err(|error| error.to_string())?;
-    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime).await
+    begin_open_attempt_with_runtime(state, open_request_id, policy, runtime)
+        .await
+        .map(|(attempt, _)| attempt)
 }
 
 async fn begin_open_attempt_with_runtime(
@@ -500,7 +552,7 @@ async fn begin_open_attempt_with_runtime(
     open_request_id: String,
     policy: OpenBudgetPolicy,
     runtime: CaptureRuntime,
-) -> CommandResult<OpenAttempt> {
+) -> CommandResult<(OpenAttempt, u64)> {
     validate_open_request_id(&open_request_id)?;
     policy.validate()?;
     let remote_cancellation = RemoteReadCancellation::default();
@@ -519,6 +571,13 @@ async fn begin_open_attempt_with_runtime(
             ));
         }
     }
+    // Every format shares the early Session-count check. Only the local
+    // Parquet builder retains the returned byte snapshot; final publication
+    // still competes atomically for both process axes.
+    let retained_headroom = state
+        .process_runtime
+        .session_admission
+        .remaining_at_open(&policy)?;
     *current = Some(OpenAttemptRecord {
         request_id: open_request_id.clone(),
         runtime: runtime.clone(),
@@ -527,13 +586,16 @@ async fn begin_open_attempt_with_runtime(
         publication_claimed: false,
         terminal: None,
     });
-    Ok(OpenAttempt {
-        request_id: open_request_id,
-        runtime,
-        remote_cancellation,
-        remote_progress,
-        policy,
-    })
+    Ok((
+        OpenAttempt {
+            request_id: open_request_id,
+            runtime,
+            remote_cancellation,
+            remote_progress,
+            policy,
+        },
+        retained_headroom,
+    ))
 }
 
 pub async fn get_open_attempt(
@@ -2466,11 +2528,11 @@ pub async fn open_parquet_file_with_request(
     open_request_id: String,
 ) -> CommandResult<FileOverview> {
     let policy = state.open_budget_policy().await;
-    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let attempt = begin_local_parquet_open_attempt(state, open_request_id, policy).await?;
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
     let result = async {
         let (current, audit) =
-            stage_parquet_session(path, session_number, &attempt.policy, &attempt.runtime).await?;
+            stage_standalone_parquet_session(path, session_number, &attempt).await?;
         publish_open(
             state,
             &attempt,
@@ -3152,113 +3214,125 @@ pub async fn open_latest_revision_with_request(
     session_id: &str,
     open_request_id: String,
 ) -> CommandResult<FileOverview> {
-    // Refresh reads the source again on purpose. The originating session can
-    // represent an older revision and remains available until it is closed.
+    // Refresh deliberately reopens the source. The old Session keeps its own
+    // Revision and remains available until it is closed.
     let source = inspection_session(state, session_id).await?;
     let policy = state.open_budget_policy().await;
-    let attempt = match &source {
-        InspectionSession::Iceberg(_) => {
-            begin_iceberg_open_attempt(state, open_request_id, policy).await?
-        }
-        InspectionSession::Delta(_) => {
-            begin_delta_open_attempt(state, open_request_id, policy).await?
-        }
-        InspectionSession::Hudi(_) => {
-            begin_hudi_open_attempt(state, open_request_id, policy).await?
-        }
-        _ => begin_open_attempt(state, open_request_id, policy).await?,
-    };
-    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-    let result = async {
-        let (opened, audit) = match source {
-            InspectionSession::Parquet(session) => {
-                let (reloaded, audit) = match session.source {
-                    ParquetSessionSource::Local => {
-                        let path = session.subject.path().to_path_buf();
-                        stage_parquet_session(
-                            path,
-                            session_number,
-                            &attempt.policy,
-                            &attempt.runtime,
-                        )
-                        .await?
-                    }
-                    ParquetSessionSource::Remote {
-                        scope: _,
-                        relative_key: _,
-                        ..
-                    } => {
-                        return Err(
-                            "Remote Open Latest requires a fresh Session-bound Access Lease"
-                                .to_owned(),
-                        );
-                    }
-                };
+    let (attempt, staged) = match source {
+        InspectionSession::Parquet(session) => match session.source {
+            ParquetSessionSource::Local => {
+                let attempt =
+                    begin_local_parquet_open_attempt(state, open_request_id, policy).await?;
+                let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                let staged = stage_standalone_parquet_session(
+                    session.subject.path().to_path_buf(),
+                    session_number,
+                    &attempt,
+                )
+                .await
+                .map(|(session, audit)| {
+                    (
+                        InspectionSession::Parquet(Box::new(session)),
+                        PublicationAudit::parquet(audit),
+                    )
+                });
+                (attempt.into_attempt(), staged)
+            }
+            ParquetSessionSource::Remote { .. } => {
+                let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+                state.session_sequence.fetch_add(1, Ordering::Relaxed);
                 (
-                    InspectionSession::Parquet(Box::new(reloaded)),
-                    PublicationAudit::parquet(audit),
+                    attempt,
+                    Err(
+                        "Remote Open Latest requires a fresh Session-bound Access Lease".to_owned(),
+                    ),
                 )
             }
-            InspectionSession::Orc(session) => {
-                let (reloaded, audit) = stage_orc_session(
+        },
+        InspectionSession::Orc(session) => {
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = async {
+                let (opened, audit) = stage_orc_session(
                     session.source.local_path()?,
                     session_number,
                     &attempt.policy,
                     &attempt.runtime,
                 )
                 .await?;
-                (
-                    InspectionSession::Orc(Arc::new(reloaded)),
+                Ok((
+                    InspectionSession::Orc(Arc::new(opened)),
                     PublicationAudit::parquet(audit),
-                )
+                ))
             }
-            InspectionSession::Avro(session) => {
-                let (reloaded, audit) = stage_avro_session(
+            .await;
+            (attempt, staged)
+        }
+        InspectionSession::Avro(session) => {
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = async {
+                let (opened, audit) = stage_avro_session(
                     session.source.local_path()?,
                     session_number,
                     &attempt.policy,
                     &attempt.runtime,
                 )
                 .await?;
-                (
-                    InspectionSession::Avro(Arc::new(reloaded)),
+                Ok((
+                    InspectionSession::Avro(Arc::new(opened)),
                     PublicationAudit::parquet(audit),
-                )
+                ))
             }
-            InspectionSession::Csv(session) => {
-                let (reloaded, audit) = stage_csv_session(
+            .await;
+            (attempt, staged)
+        }
+        InspectionSession::Csv(session) => {
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = async {
+                let (opened, audit) = stage_csv_session(
                     session.source.local_path()?,
                     session_number,
                     &attempt.policy,
                     &attempt.runtime,
                 )
                 .await?;
-                (
-                    InspectionSession::Csv(Arc::new(reloaded)),
+                Ok((
+                    InspectionSession::Csv(Arc::new(opened)),
                     PublicationAudit::parquet(audit),
-                )
+                ))
             }
-            InspectionSession::Paimon(session) => {
-                // Re-resolving the latest snapshot walks and pins again, so the new
-                // Session's evidence and its Revision label describe the same commit.
+            .await;
+            (attempt, staged)
+        }
+        InspectionSession::Paimon(session) => {
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = async {
+                // The new Session selects and pins its own latest snapshot.
                 let PaimonSessionSource::Local = session.source else {
                     return Err(
                         "Remote Open Latest requires a fresh Session-bound Access Lease".to_owned(),
                     );
                 };
-                let table_dir = session.format.table_dir().to_path_buf();
                 let (opened, audit) = stage_paimon_session(
-                    table_dir,
+                    session.format.table_dir().to_path_buf(),
                     session_number,
                     &attempt.policy,
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Paimon(Arc::new(opened)), audit)
+                Ok((InspectionSession::Paimon(Arc::new(opened)), audit))
             }
-            InspectionSession::Iceberg(session) => {
-                // The exact same metadata JSON is selected again. No sibling
-                // metadata file is listed or adopted by Open Latest.
+            .await;
+            (attempt, staged)
+        }
+        InspectionSession::Iceberg(session) => {
+            let attempt = begin_iceberg_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = async {
+                // Reopen only the explicitly authorized metadata JSON.
                 let (authorized_root, metadata_json, _) = session.source.local_source()?;
                 let (opened, audit) = stage_iceberg_session(
                     authorized_root,
@@ -3268,9 +3342,15 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Iceberg(Arc::new(opened)), audit)
+                Ok((InspectionSession::Iceberg(Arc::new(opened)), audit))
             }
-            InspectionSession::Delta(session) => {
+            .await;
+            (attempt, staged)
+        }
+        InspectionSession::Delta(session) => {
+            let attempt = begin_delta_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = async {
                 let (opened, audit) = stage_delta_session(
                     session.source.local_root()?,
                     session_number,
@@ -3278,9 +3358,15 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Delta(Arc::new(opened)), audit)
+                Ok((InspectionSession::Delta(Arc::new(opened)), audit))
             }
-            InspectionSession::Hudi(session) => {
+            .await;
+            (attempt, staged)
+        }
+        InspectionSession::Hudi(session) => {
+            let attempt = begin_hudi_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = async {
                 let (opened, audit) = stage_hudi_session(
                     session.source.local_root()?,
                     session_number,
@@ -3288,13 +3374,17 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Hudi(Arc::new(opened)), audit)
+                Ok((InspectionSession::Hudi(Arc::new(opened)), audit))
             }
-        };
+            .await;
+            (attempt, staged)
+        }
+    };
+    let result = async {
+        let (opened, audit) = staged?;
         publish_open(state, &attempt, opened, audit).await
     }
     .await;
-
     settle_open_result(state, &attempt, result).await
 }
 
@@ -4883,59 +4973,84 @@ pub async fn open_table_member_as_target_with_request(
         InspectionSession::Iceberg(parent) => {
             parent.ensure_member_live(&file_reference)?;
             let policy = state.open_budget_policy().await;
-            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
-            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-            let result = async {
-                let (opened, audit) = match &parent.source {
-                    IcebergSessionSource::Local { .. } => {
-                        let member = parent
-                            .format
-                            .resolve_member(&file_reference)
-                            .map_err(|error| error.to_string())?;
-                        match member.format {
-                            IcebergMemberFormat::Parquet => {
-                                let (opened, audit) = stage_parquet_session(
-                                    member.canonical_path,
-                                    session_number,
-                                    &attempt.policy,
-                                    &attempt.runtime,
-                                )
-                                .await?;
+            let (attempt, staged) = match &parent.source {
+                IcebergSessionSource::Local { .. } => {
+                    let member = parent
+                        .format
+                        .resolve_member(&file_reference)
+                        .map_err(|error| error.to_string())?;
+                    match member.format {
+                        IcebergMemberFormat::Parquet => {
+                            let attempt =
+                                begin_local_parquet_open_attempt(state, open_request_id, policy)
+                                    .await?;
+                            let session_number =
+                                state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                            let staged = stage_standalone_parquet_session(
+                                member.canonical_path,
+                                session_number,
+                                &attempt,
+                            )
+                            .await
+                            .map(|(opened, audit)| {
                                 (InspectionSession::Parquet(Box::new(opened)), audit)
-                            }
-                            IcebergMemberFormat::Orc => {
-                                let (opened, audit) = stage_orc_session(
-                                    member.canonical_path,
-                                    session_number,
-                                    &attempt.policy,
-                                    &attempt.runtime,
-                                )
-                                .await?;
+                            });
+                            (attempt.into_attempt(), staged)
+                        }
+                        IcebergMemberFormat::Orc => {
+                            let attempt =
+                                begin_open_attempt(state, open_request_id, policy).await?;
+                            let session_number =
+                                state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                            let staged = stage_orc_session(
+                                member.canonical_path,
+                                session_number,
+                                &attempt.policy,
+                                &attempt.runtime,
+                            )
+                            .await
+                            .map(|(opened, audit)| {
                                 (InspectionSession::Orc(Arc::new(opened)), audit)
-                            }
-                            IcebergMemberFormat::Avro => {
-                                let (opened, audit) = stage_avro_session(
-                                    member.canonical_path,
-                                    session_number,
-                                    &attempt.policy,
-                                    &attempt.runtime,
-                                )
-                                .await?;
+                            });
+                            (attempt, staged)
+                        }
+                        IcebergMemberFormat::Avro => {
+                            let attempt =
+                                begin_open_attempt(state, open_request_id, policy).await?;
+                            let session_number =
+                                state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                            let staged = stage_avro_session(
+                                member.canonical_path,
+                                session_number,
+                                &attempt.policy,
+                                &attempt.runtime,
+                            )
+                            .await
+                            .map(|(opened, audit)| {
                                 (InspectionSession::Avro(Arc::new(opened)), audit)
-                            }
-                            IcebergMemberFormat::Puffin => {
-                                return Err(
-                                    "Iceberg Puffin members cannot open as independent Targets"
-                                        .to_owned(),
-                                );
-                            }
+                            });
+                            (attempt, staged)
+                        }
+                        IcebergMemberFormat::Puffin => {
+                            let attempt =
+                                begin_open_attempt(state, open_request_id, policy).await?;
+                            state.session_sequence.fetch_add(1, Ordering::Relaxed);
+                            (
+                                attempt,
+                                Err("Iceberg Puffin members cannot open as independent Targets"
+                                    .to_owned()),
+                            )
                         }
                     }
-                    IcebergSessionSource::Remote {
-                        closure,
-                        cancellation,
-                        ..
-                    } => {
+                }
+                IcebergSessionSource::Remote {
+                    closure,
+                    cancellation,
+                    ..
+                } => {
+                    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+                    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                    let staged = async {
                         let member = parent
                             .format
                             .resolve_remote_member(&file_reference)
@@ -4952,7 +5067,7 @@ pub async fn open_table_member_as_target_with_request(
                                     &attempt.remote_progress,
                                 )
                                 .await?;
-                                (InspectionSession::Parquet(Box::new(opened)), audit)
+                                Ok((InspectionSession::Parquet(Box::new(opened)), audit))
                             }
                             IcebergMemberFormat::Orc => {
                                 stage_remote_iceberg_child_as_format(
@@ -4964,7 +5079,7 @@ pub async fn open_table_member_as_target_with_request(
                                     &attempt.runtime,
                                     cancellation.clone(),
                                 )
-                                .await?
+                                .await
                             }
                             IcebergMemberFormat::Avro => {
                                 stage_remote_iceberg_child_as_format(
@@ -4976,17 +5091,20 @@ pub async fn open_table_member_as_target_with_request(
                                     &attempt.runtime,
                                     cancellation.clone(),
                                 )
-                                .await?
+                                .await
                             }
                             IcebergMemberFormat::Puffin => {
-                                return Err(
-                                    "Iceberg Puffin members cannot open as independent Targets"
-                                        .to_owned(),
-                                );
+                                Err("Iceberg Puffin members cannot open as independent Targets"
+                                    .to_owned())
                             }
                         }
                     }
-                };
+                    .await;
+                    (attempt, staged)
+                }
+            };
+            let result = async {
+                let (opened, audit) = staged?;
                 parent.ensure_member_live(&file_reference)?;
                 publish_open(state, &attempt, opened, PublicationAudit::parquet(audit)).await
             }
@@ -4995,25 +5113,31 @@ pub async fn open_table_member_as_target_with_request(
         }
         InspectionSession::Delta(parent) => {
             let policy = state.open_budget_policy().await;
-            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
-            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-            let result = async {
-                let (opened, audit) = match &parent.source {
-                    DeltaSessionSource::Local { .. } => {
+            let (attempt, staged) = match &parent.source {
+                DeltaSessionSource::Local { .. } => {
+                    let attempt =
+                        begin_local_parquet_open_attempt(state, open_request_id, policy).await?;
+                    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                    let staged = async {
                         parent.ensure_query_sources_unchanged().await?;
-                        stage_parquet_session(
+                        stage_standalone_parquet_session(
                             parent.local_member_path(&file_reference)?,
                             session_number,
-                            &attempt.policy,
-                            &attempt.runtime,
+                            &attempt,
                         )
-                        .await?
+                        .await
                     }
-                    DeltaSessionSource::Remote {
-                        closure,
-                        cancellation,
-                        ..
-                    } => {
+                    .await;
+                    (attempt.into_attempt(), staged)
+                }
+                DeltaSessionSource::Remote {
+                    closure,
+                    cancellation,
+                    ..
+                } => {
+                    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+                    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                    let staged = async {
                         stage_remote_delta_child_as_parquet(
                             closure.clone(),
                             parent.remote_member_path(&file_reference)?,
@@ -5023,9 +5147,14 @@ pub async fn open_table_member_as_target_with_request(
                             cancellation.clone(),
                             &attempt.remote_progress,
                         )
-                        .await?
+                        .await
                     }
-                };
+                    .await;
+                    (attempt, staged)
+                }
+            };
+            let result = async {
+                let (opened, audit) = staged?;
                 publish_open(
                     state,
                     &attempt,
@@ -5043,37 +5172,45 @@ pub async fn open_table_member_as_target_with_request(
                 .active_base_file(&file_reference)
                 .map_err(|error| error.to_string())?;
             let policy = state.open_budget_policy().await;
-            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
-            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-            let result = async {
-                let (opened, audit) = match &parent.source {
-                    HudiSessionSource::Local { table_root } => {
+            let (attempt, staged) = match &parent.source {
+                HudiSessionSource::Local { table_root } => {
+                    let attempt =
+                        begin_local_parquet_open_attempt(state, open_request_id, policy).await?;
+                    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                    let staged = async {
                         parent.ensure_query_sources_unchanged().await?;
-                        stage_parquet_session(
+                        stage_standalone_parquet_session(
                             table_root.join(&member.relative_path),
                             session_number,
-                            &attempt.policy,
-                            &attempt.runtime,
+                            &attempt,
                         )
-                        .await?
+                        .await
                     }
-                    HudiSessionSource::Remote {
-                        closure,
-                        cancellation,
-                        ..
-                    } => {
-                        stage_remote_hudi_child_as_parquet(
-                            closure.clone(),
-                            member.relative_path.clone(),
-                            session_number,
-                            &attempt.policy,
-                            &attempt.runtime,
-                            cancellation.clone(),
-                            &attempt.remote_progress,
-                        )
-                        .await?
-                    }
-                };
+                    .await;
+                    (attempt.into_attempt(), staged)
+                }
+                HudiSessionSource::Remote {
+                    closure,
+                    cancellation,
+                    ..
+                } => {
+                    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+                    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                    let staged = stage_remote_hudi_child_as_parquet(
+                        closure.clone(),
+                        member.relative_path.clone(),
+                        session_number,
+                        &attempt.policy,
+                        &attempt.runtime,
+                        cancellation.clone(),
+                        &attempt.remote_progress,
+                    )
+                    .await;
+                    (attempt, staged)
+                }
+            };
+            let result = async {
+                let (opened, audit) = staged?;
                 publish_open(
                     state,
                     &attempt,
@@ -5167,42 +5304,49 @@ pub async fn open_paimon_data_file_as_target_with_request(
     }
     let live = live_parquet_read(state, &session_id, Some(&file_reference)).await?;
     let policy = state.open_budget_policy().await;
-    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
-    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let (attempt, staged, remote_child) = match &live.remote {
+        None => {
+            let attempt = begin_local_parquet_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = stage_standalone_parquet_session(
+                live.subject.path().to_path_buf(),
+                session_number,
+                &attempt,
+            )
+            .await;
+            (attempt.into_attempt(), staged, false)
+        }
+        Some(RemoteParquetLiveSource::Paimon {
+            closure,
+            relative_path,
+            mount_relative_key,
+            ..
+        }) => {
+            let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+            let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+            let staged = stage_remote_paimon_child_as_parquet(
+                closure.clone(),
+                relative_path.clone(),
+                mount_relative_key.clone(),
+                session_number,
+                &attempt.policy,
+                &attempt.runtime,
+                attempt.remote_cancellation.clone(),
+                &attempt.remote_progress,
+            )
+            .await;
+            (attempt, staged, true)
+        }
+        Some(RemoteParquetLiveSource::Standalone { .. })
+        | Some(RemoteParquetLiveSource::Hudi { .. })
+        | Some(RemoteParquetLiveSource::Iceberg { .. })
+        | Some(RemoteParquetLiveSource::Delta { .. }) => {
+            return Err(
+                "The Paimon File Reference resolved to a different remote source kind".to_owned(),
+            );
+        }
+    };
     let result = async {
-        let remote_child = matches!(
-            &live.remote,
-            Some(RemoteParquetLiveSource::Paimon { .. })
-        );
-        let staged = match &live.remote {
-            Some(RemoteParquetLiveSource::Paimon {
-                closure,
-                relative_path,
-                mount_relative_key,
-                ..
-            }) => {
-                stage_remote_paimon_child_as_parquet(
-                    closure.clone(),
-                    relative_path.clone(),
-                    mount_relative_key.clone(),
-                    session_number,
-                    &attempt.policy,
-                    &attempt.runtime,
-                    attempt.remote_cancellation.clone(),
-                    &attempt.remote_progress,
-                )
-                .await
-            }
-            _ => {
-                stage_parquet_session(
-                    live.subject.path().to_path_buf(),
-                    session_number,
-                    &attempt.policy,
-                    &attempt.runtime,
-                )
-                .await
-            }
-        };
         live.validate().await?;
         let (opened, audit) = staged?;
         if !remote_child && !live.subject.same_revision(&opened.subject) {
@@ -5462,1377 +5606,16 @@ pub async fn preview_paimon_file_rows(
     outcome.map(ParquetLiveReadResult::local)
 }
 
-pub async fn run_query(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-) -> CommandResult<QueryResult> {
-    run_query_with_typed_error(state, session_id, sql, preview_rows)
-        .await
-        .map_err(|error| error.to_string())
-}
-
-pub async fn run_query_with_typed_error(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-) -> Result<QueryResult, SessionCommandError> {
-    run_query_with_settings(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        application_preferences::QueryEngineSection::default().effective(),
-    )
-    .await
-}
-
-/// Runs one query with the Query Engine settings in effect. Those settings are
-/// read once per Run by the caller that owns the settings document, which is
-/// what makes their Effect Timing Class `nextRun`.
-pub async fn run_query_with_settings(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    query_engine: application_preferences::EffectiveQueryEngine,
-) -> Result<QueryResult, SessionCommandError> {
-    run_query_with_settings_and_remote_table_scope(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        query_engine,
-        None,
-    )
-    .await
-}
-
-pub async fn run_remote_hudi_query_with_settings(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    query_engine: application_preferences::EffectiveQueryEngine,
-    fresh_lease: AccessLease,
-) -> Result<QueryResult, SessionCommandError> {
-    let client = S3ConnectionClient::from_lease(fresh_lease, RemoteReadBudgetPolicy::default())
-        .map_err(|error| {
-            remote_operation_error_from_access(
-                RemoteSessionOperation::Query,
-                session_id.to_owned(),
-                error.code(),
-                None,
-            )
-        })?;
-    run_query_with_settings_and_remote_table_scope(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        query_engine,
-        Some(client.mounted_scope()),
-    )
-    .await
-}
-
-pub async fn run_remote_iceberg_query_with_settings(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    query_engine: application_preferences::EffectiveQueryEngine,
-    fresh_lease: AccessLease,
-) -> Result<QueryResult, SessionCommandError> {
-    let client = S3ConnectionClient::from_lease(fresh_lease, RemoteReadBudgetPolicy::default())
-        .map_err(|error| {
-            remote_operation_error_from_access(
-                RemoteSessionOperation::Query,
-                session_id.to_owned(),
-                error.code(),
-                None,
-            )
-        })?;
-    run_query_with_settings_and_remote_table_scope(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        query_engine,
-        Some(client.mounted_scope()),
-    )
-    .await
-}
-
-pub async fn run_remote_delta_query_with_settings(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    query_engine: application_preferences::EffectiveQueryEngine,
-    fresh_lease: AccessLease,
-) -> Result<QueryResult, SessionCommandError> {
-    let client = S3ConnectionClient::from_lease(fresh_lease, RemoteReadBudgetPolicy::default())
-        .map_err(|error| {
-            remote_operation_error_from_access(
-                RemoteSessionOperation::Query,
-                session_id.to_owned(),
-                error.code(),
-                None,
-            )
-        })?;
-    run_query_with_settings_and_remote_table_scope(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        query_engine,
-        Some(client.mounted_scope()),
-    )
-    .await
-}
-
+pub use query_run::{
+    run_query, run_query_with_settings, run_query_with_typed_error,
+    run_remote_delta_query_with_settings, run_remote_hudi_query_with_settings,
+    run_remote_iceberg_query_with_settings,
+};
 #[cfg(test)]
-pub(crate) async fn run_remote_hudi_query_with_scope(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    fresh_scope: S3ObjectScope,
-) -> Result<QueryResult, SessionCommandError> {
-    run_query_with_settings_and_remote_table_scope(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        application_preferences::QueryEngineSection::default().effective(),
-        Some(fresh_scope),
-    )
-    .await
-}
-
-#[cfg(test)]
-pub(crate) async fn run_remote_iceberg_query_with_scope(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    fresh_scope: S3ObjectScope,
-) -> Result<QueryResult, SessionCommandError> {
-    run_query_with_settings_and_remote_table_scope(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        application_preferences::QueryEngineSection::default().effective(),
-        Some(fresh_scope),
-    )
-    .await
-}
-
-#[cfg(test)]
-pub(crate) async fn run_remote_delta_query_with_scope(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    fresh_scope: S3ObjectScope,
-) -> Result<QueryResult, SessionCommandError> {
-    run_query_with_settings_and_remote_table_scope(
-        state,
-        session_id,
-        sql,
-        preview_rows,
-        application_preferences::QueryEngineSection::default().effective(),
-        Some(fresh_scope),
-    )
-    .await
-}
-
-async fn run_query_with_settings_and_remote_table_scope(
-    state: &Workbench,
-    session_id: &str,
-    sql: String,
-    preview_rows: usize,
-    query_engine: application_preferences::EffectiveQueryEngine,
-    fresh_table_scope: Option<S3ObjectScope>,
-) -> Result<QueryResult, SessionCommandError> {
-    let sql = sql.trim().to_string();
-    if sql.is_empty() {
-        return Err(SessionCommandError::Local("SQL is empty".to_string()));
-    }
-
-    // The first prototype intentionally allows one complete run at a time.
-    let _run_guard = state.process_runtime.run_gate.lock().await;
-    let session = inspection_session(state, session_id)
-        .await
-        .map_err(SessionCommandError::Local)?;
-    if let InspectionSession::Iceberg(iceberg) = &session
-        && let IcebergQueryAvailability::Disabled { reason, .. } =
-            iceberg.format.query_availability()
-    {
-        return Err(SessionCommandError::Local(reason));
-    }
-    if let InspectionSession::Hudi(hudi) = &session
-        && let HudiQueryAvailability::Disabled { reason, .. } = hudi.format.query_availability()
-    {
-        return Err(SessionCommandError::Local(reason));
-    }
-    let operation_kind = RemoteSessionOperation::Query;
-    let operation_scope = session_id.to_owned();
-    let run_number = state.run_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-    let run_id = make_scoped_id("run", run_number);
-    let started = Instant::now();
-
-    let context = query_engine_config::build_session_context(query_engine)
-        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
-    let mut remote_query_guard = None;
-    let mut remote_format_query_guard = None;
-    let mut remote_paimon_query_guard = None;
-    let mut iceberg_query_guard = None;
-    let mut iceberg_remote_query_guard = None;
-    let mut delta_query_guard = None;
-    let mut hudi_query_guard = None;
-    // Taken where the target is registered, so the Run records the Revision it
-    // actually read rather than whatever the Session says later.
-    let target_binding = match session.overview() {
-        FileOverview::ParquetFile {
-            overview,
-            source_access,
-            ..
-        } => RunTargetBinding::ParquetFile {
-            source_name: overview.source_name.clone(),
-            source_revision: overview.source_revision.clone(),
-            source_access,
-        },
-        FileOverview::OrcFile {
-            overview,
-            source_access,
-            ..
-        } => RunTargetBinding::OrcFile {
-            source_name: overview.source_name.clone(),
-            source_revision: overview.source_revision.clone(),
-            source_access,
-        },
-        FileOverview::AvroFile {
-            overview,
-            source_access,
-            ..
-        } => RunTargetBinding::AvroFile {
-            source_name: overview.source_name.clone(),
-            source_revision: overview.source_revision.clone(),
-            source_access,
-        },
-        FileOverview::CsvFile {
-            overview,
-            source_access,
-            ..
-        } => RunTargetBinding::CsvFile {
-            source_name: overview.source_name.clone(),
-            source_revision: overview.source_revision.clone(),
-            source_access,
-        },
-        FileOverview::PaimonTable {
-            overview,
-            source_access,
-            ..
-        } => RunTargetBinding::PaimonTable {
-            source_name: overview.source_name.clone(),
-            source_revision: overview.source_revision.clone(),
-            branch: overview.branch.clone(),
-            // A table with no bound snapshot is never queryable, so this holds
-            // by the time a Run can exist.
-            snapshot_id: overview.snapshot_id.ok_or_else(|| {
-                SessionCommandError::Local(
-                    "This table has no bound snapshot to run against".to_string(),
-                )
-            })?,
-            schema_id: overview.schema_id,
-            source_access,
-        },
-        FileOverview::IcebergTable {
-            overview,
-            source_access,
-            ..
-        } => RunTargetBinding::IcebergTable {
-            source_name: overview.source_name.clone(),
-            source_revision: overview.source_revision.clone(),
-            metadata_sha256: overview.format.bound_snapshot.metadata_sha256.clone(),
-            reference: overview.format.bound_snapshot.reference.clone(),
-            snapshot_id: overview.format.bound_snapshot.snapshot_id.clone(),
-            sequence_number: overview.format.bound_snapshot.sequence_number.clone(),
-            schema_id: overview.format.bound_snapshot.schema_id,
-            source_access,
-        },
-        FileOverview::DeltaTable {
-            overview,
-            source_access,
-            ..
-        } => RunTargetBinding::DeltaTable {
-            source_name: overview.source_name.clone(),
-            source_revision: overview.source_revision.clone(),
-            version: overview.format.bound_version.version.as_str().to_owned(),
-            log_fingerprint: overview.format.bound_version.log_fingerprint.clone(),
-            table_id: overview.format.bound_version.table_id.clone(),
-            source_access,
-        },
-        FileOverview::HudiTable {
-            overview,
-            source_access,
-            ..
-        } => {
-            let HudiQueryAvailability::Available {
-                provider_revision, ..
-            } = &overview.format.query
-            else {
-                return Err(SessionCommandError::Local(
-                    "This Hudi completed Instant is not queryable".to_owned(),
-                ));
-            };
-            RunTargetBinding::HudiTable {
-                source_name: overview.source_name.clone(),
-                source_revision: overview.source_revision.clone(),
-                requested_time: overview.format.bound_instant.requested_time.clone(),
-                completion_time: overview.format.bound_instant.completion_time.clone(),
-                action: overview.format.bound_instant.action.clone(),
-                table_type: overview.format.table_contract.table_type.clone(),
-                table_version: overview.format.table_contract.table_version.clone(),
-                timeline_layout_version: overview
-                    .format
-                    .table_contract
-                    .timeline_layout_version
-                    .clone(),
-                closure_sha256: overview.format.fingerprints.closure_sha256.clone(),
-                provider_revision: provider_revision.clone(),
-                source_access,
-            }
-        }
-    };
-    let query_scan_account_availability = match &target_binding {
-        RunTargetBinding::ParquetFile { .. }
-        | RunTargetBinding::OrcFile { .. }
-        | RunTargetBinding::AvroFile { .. }
-        | RunTargetBinding::CsvFile { .. }
-        | RunTargetBinding::IcebergTable { .. }
-        | RunTargetBinding::DeltaTable { .. } => QueryScanAccountAvailability::no_paimon_scan(),
-        RunTargetBinding::HudiTable { .. } => QueryScanAccountAvailability::no_paimon_scan(),
-        RunTargetBinding::PaimonTable { .. } => {
-            QueryScanAccountAvailability::dependency_observer_unavailable()
-        }
-    };
-    match &session {
-        InspectionSession::Parquet(parquet) => match &parquet.source {
-            ParquetSessionSource::Local => {
-                ensure_unchanged(&parquet.subject).map_err(SessionCommandError::Local)?;
-                let path = parquet.subject.path().to_str().ok_or_else(|| {
-                    SessionCommandError::Local(
-                        "The selected file path is not valid UTF-8".to_string(),
-                    )
-                })?;
-                context
-                    .register_parquet(TABLE_NAME, path, ParquetReadOptions::default())
-                    .await
-                    .map_err(|error| {
-                        SessionCommandError::Local(format!(
-                            "Could not register selected Parquet file as `{TABLE_NAME}`: {error}"
-                        ))
-                    })?;
-            }
-            ParquetSessionSource::Remote {
-                object,
-                cancellation,
-                live_read_failure,
-                ..
-            } => {
-                if parquet.subject.ensure_live_reads_available().is_err() {
-                    let code = live_read_failure
-                        .lock()
-                        .expect("remote Live Read failure lock poisoned")
-                        .unwrap_or(RemoteAccessErrorCode::RevisionGuardUnavailable);
-                    return Err(remote_operation_error_from_access(
-                        operation_kind,
-                        operation_scope.clone(),
-                        code,
-                        None,
-                    ));
-                }
-                let operation = object
-                    .begin_read_with_cancellation(RemoteReadPurpose::Query, cancellation.clone());
-                let provider = remote_parquet_query::table_provider(
-                    parquet.subject.clone(),
-                    object.clone(),
-                    operation.clone(),
-                )
-                .map_err(|_| {
-                    remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::QueryFailed,
-                        Some(operation.failed_summary()),
-                    )
-                })?;
-                context.register_table(TABLE_NAME, provider).map_err(|_| {
-                    remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::QueryFailed,
-                        Some(operation.failed_summary()),
-                    )
-                })?;
-                remote_query_guard =
-                    Some((operation, object.clone(), Arc::clone(live_read_failure)));
-            }
-        },
-        InspectionSession::Orc(orc) => {
-            let provider = match &orc.source {
-                FormatFileSessionSource::Local { path, .. } => {
-                    ensure_orc_unchanged(orc).map_err(SessionCommandError::Local)?;
-                    orc_query::table_provider(
-                        Arc::clone(&orc.schema),
-                        orc.subject.clone(),
-                        path.clone(),
-                        orc.query_limits.clone(),
-                    )
-                }
-                FormatFileSessionSource::Remote {
-                    object,
-                    cancellation,
-                    live_read_failure,
-                    ..
-                } => {
-                    reject_latched_remote_format_failure(
-                        operation_kind,
-                        &operation_scope,
-                        live_read_failure,
-                    )?;
-                    let operation = object.begin_read_with_cancellation(
-                        RemoteReadPurpose::Query,
-                        cancellation.clone(),
-                    );
-                    let provider = orc_query::remote_table_provider(
-                        Arc::clone(&orc.schema),
-                        orc.subject.clone(),
-                        object.clone(),
-                        operation.clone(),
-                        orc.query_limits.clone(),
-                    );
-                    remote_format_query_guard =
-                        Some((operation, object.clone(), Arc::clone(live_read_failure)));
-                    provider
-                }
-            }
-            .map_err(SessionCommandError::Local)?;
-            context
-                .register_table(TABLE_NAME, provider)
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register selected ORC file as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-        }
-        InspectionSession::Avro(avro) => {
-            let provider = match &avro.source {
-                FormatFileSessionSource::Local { path, .. } => {
-                    ensure_avro_unchanged(avro).map_err(SessionCommandError::Local)?;
-                    avro_query::table_provider(
-                        Arc::clone(&avro.schema),
-                        path.clone(),
-                        avro.policy.clone(),
-                    )
-                }
-                FormatFileSessionSource::Remote {
-                    object,
-                    cancellation,
-                    live_read_failure,
-                    ..
-                } => {
-                    reject_latched_remote_format_failure(
-                        operation_kind,
-                        &operation_scope,
-                        live_read_failure,
-                    )?;
-                    let operation = object.begin_read_with_cancellation(
-                        RemoteReadPurpose::Query,
-                        cancellation.clone(),
-                    );
-                    let provider = avro_query::remote_table_provider(
-                        Arc::clone(&avro.schema),
-                        object.clone(),
-                        operation.clone(),
-                        avro.policy.clone(),
-                    );
-                    remote_format_query_guard =
-                        Some((operation, object.clone(), Arc::clone(live_read_failure)));
-                    provider
-                }
-            }
-            .map_err(SessionCommandError::Local)?;
-            context
-                .register_table(TABLE_NAME, provider)
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register selected Avro file as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-        }
-        InspectionSession::Csv(csv) => {
-            let provider = match &csv.source {
-                FormatFileSessionSource::Local { path, .. } => {
-                    ensure_csv_unchanged(csv).map_err(SessionCommandError::Local)?;
-                    csv_query::table_provider(csv.subject.clone(), path.clone())
-                }
-                FormatFileSessionSource::Remote {
-                    object,
-                    cancellation,
-                    live_read_failure,
-                    ..
-                } => {
-                    reject_latched_remote_format_failure(
-                        operation_kind,
-                        &operation_scope,
-                        live_read_failure,
-                    )?;
-                    let operation = object.begin_read_with_cancellation(
-                        RemoteReadPurpose::Query,
-                        cancellation.clone(),
-                    );
-                    let provider = csv_query::remote_table_provider(
-                        csv.subject.clone(),
-                        object.clone(),
-                        operation.clone(),
-                    );
-                    remote_format_query_guard =
-                        Some((operation, object.clone(), Arc::clone(live_read_failure)));
-                    provider
-                }
-            }
-            .map_err(SessionCommandError::Local)?;
-            context
-                .register_table(TABLE_NAME, provider)
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register selected CSV file as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-        }
-        InspectionSession::Paimon(paimon) => {
-            let pinned = match &paimon.source {
-                PaimonSessionSource::Local => {
-                    paimon
-                        .format
-                        .ensure_snapshot_present()
-                        .map_err(SessionCommandError::Local)?;
-                    paimon
-                        .format
-                        .ensure_live_sources_unchanged()
-                        .map_err(SessionCommandError::Local)?;
-                    paimon
-                        .format
-                        .queryable()
-                        .map_err(SessionCommandError::Local)?
-                        .clone()
-                }
-                PaimonSessionSource::Remote {
-                    closure,
-                    cancellation,
-                    live_read_failure,
-                    ..
-                } => {
-                    if let Some(code) = *live_read_failure
-                        .lock()
-                        .expect("remote Paimon Query failure lock poisoned")
-                    {
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            None,
-                        ));
-                    }
-                    let (operator, operation) = closure
-                        .operator_with_operation(
-                            RemoteReadPurpose::Query,
-                            Some(cancellation.clone()),
-                        )
-                        .map_err(|error| {
-                            remote_operation_error_from_access(
-                                operation_kind,
-                                operation_scope.clone(),
-                                error.code(),
-                                None,
-                            )
-                        })?;
-                    closure
-                        .validate_all_with_operation(&operation)
-                        .await
-                        .map_err(|error| {
-                            apply_remote_paimon_live_read_failure(
-                                &paimon.format,
-                                live_read_failure,
-                                error.code(),
-                            );
-                            remote_operation_error_from_access(
-                                operation_kind,
-                                operation_scope.clone(),
-                                error.code(),
-                                Some(operation.failed_summary()),
-                            )
-                        })?;
-                    let table = paimon
-                        .format
-                        .remote_queryable_with_operator(operator)
-                        .await
-                        .map_err(|_| {
-                            if let Some(code) = operation.last_error_code() {
-                                apply_remote_paimon_live_read_failure(
-                                    &paimon.format,
-                                    live_read_failure,
-                                    code,
-                                );
-                                remote_operation_error_from_access(
-                                    operation_kind,
-                                    operation_scope.clone(),
-                                    code,
-                                    Some(operation.failed_summary()),
-                                )
-                            } else {
-                                remote_operation_error(
-                                    operation_kind,
-                                    operation_scope.clone(),
-                                    RemoteOperationErrorCode::QueryFailed,
-                                    Some(operation.failed_summary()),
-                                )
-                            }
-                        })?;
-                    remote_paimon_query_guard =
-                        Some((closure.clone(), operation, Arc::clone(live_read_failure)));
-                    table
-                }
-            };
-            let provider = paimon_datafusion::PaimonTableProvider::try_new(pinned.clone())
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register this Paimon table as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-            context
-                .register_table(TABLE_NAME, Arc::new(provider))
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register this Paimon table as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-        }
-        InspectionSession::Iceberg(iceberg) => {
-            let provider = match &iceberg.source {
-                IcebergSessionSource::Local { .. } => {
-                    iceberg
-                        .ensure_query_sources_unchanged()
-                        .map_err(SessionCommandError::Local)?;
-                    iceberg
-                        .format
-                        .query_provider()
-                        .await
-                        .map_err(|error| SessionCommandError::Local(error.to_string()))?
-                }
-                IcebergSessionSource::Remote {
-                    closure,
-                    cancellation,
-                    live_read_failure,
-                    ..
-                } => {
-                    reject_latched_remote_format_failure(
-                        operation_kind,
-                        &operation_scope,
-                        live_read_failure,
-                    )?;
-                    let scope = fresh_table_scope.as_ref().ok_or_else(|| {
-                        remote_operation_error(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteOperationErrorCode::InvalidScope,
-                            None,
-                        )
-                    })?;
-                    let (store, operation) = closure
-                        .store_with_scope(
-                            scope,
-                            RemoteReadPurpose::Query,
-                            Some(cancellation.clone()),
-                        )
-                        .await
-                        .map_err(|error| {
-                            remote_operation_error_from_access(
-                                operation_kind,
-                                operation_scope.clone(),
-                                error.code(),
-                                None,
-                            )
-                        })?;
-                    let provider = iceberg
-                        .format
-                        .query_provider_with_remote_store(store)
-                        .await
-                        .map_err(|_| {
-                            if let Some(code) = operation.last_error_code() {
-                                apply_remote_iceberg_live_read_failure(
-                                    iceberg,
-                                    live_read_failure,
-                                    code,
-                                );
-                                remote_operation_error_from_access(
-                                    operation_kind,
-                                    operation_scope.clone(),
-                                    code,
-                                    Some(operation.failed_summary()),
-                                )
-                            } else {
-                                remote_operation_error(
-                                    operation_kind,
-                                    operation_scope.clone(),
-                                    RemoteOperationErrorCode::QueryFailed,
-                                    Some(operation.failed_summary()),
-                                )
-                            }
-                        })?;
-                    iceberg_remote_query_guard =
-                        Some((closure.clone(), operation, Arc::clone(live_read_failure)));
-                    provider
-                }
-            };
-            context
-                .register_table(TABLE_NAME, provider.table_provider())
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register this Iceberg Snapshot as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-            iceberg_query_guard = Some(provider);
-        }
-        InspectionSession::Delta(delta) => {
-            let provider = match (&delta.format, &delta.source) {
-                (DeltaSessionFormat::Local(format), DeltaSessionSource::Local { .. }) => {
-                    delta
-                        .ensure_query_sources_unchanged()
-                        .await
-                        .map_err(SessionCommandError::Local)?;
-                    format
-                        .provider()
-                        .await
-                        .map_err(|error| SessionCommandError::Local(error.to_string()))?
-                }
-                (
-                    DeltaSessionFormat::Remote(_),
-                    DeltaSessionSource::Remote {
-                        closure,
-                        cancellation,
-                        live_read_failure,
-                        ..
-                    },
-                ) => {
-                    reject_latched_remote_format_failure(
-                        operation_kind,
-                        &operation_scope,
-                        live_read_failure,
-                    )?;
-                    let scope = fresh_table_scope.as_ref().ok_or_else(|| {
-                        remote_operation_error(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteOperationErrorCode::InvalidScope,
-                            None,
-                        )
-                    })?;
-                    let (store, operation) = closure
-                        .object_store_with_scope(
-                            scope,
-                            RemoteReadPurpose::Query,
-                            Some(cancellation.clone()),
-                        )
-                        .await
-                        .map_err(|error| {
-                            remote_operation_error_from_access(
-                                operation_kind,
-                                operation_scope.clone(),
-                                error.code(),
-                                None,
-                            )
-                        })?;
-                    let version = delta
-                        .overview
-                        .format
-                        .bound_version
-                        .version
-                        .as_str()
-                        .parse::<u64>()
-                        .map_err(|_| {
-                            SessionCommandError::Local("Delta Version is not u64".to_owned())
-                        })?;
-                    let mut open = DeltaExactObjectStoreOpen::new(
-                        store,
-                        url::Url::parse("memory:///table").expect("static contained Delta URL"),
-                        object_store::path::Path::from("table"),
-                        version,
-                    );
-                    open.limits = delta.open_limits;
-                    let query_table =
-                        prisena_delta::open_exact_object_store(open)
-                            .await
-                            .map_err(|_| {
-                                let code = operation
-                                    .last_error_code()
-                                    .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
-                                apply_remote_delta_live_read_failure(
-                                    delta,
-                                    live_read_failure,
-                                    code,
-                                );
-                                remote_operation_error_from_access(
-                                    operation_kind,
-                                    operation_scope.clone(),
-                                    code,
-                                    Some(operation.failed_summary()),
-                                )
-                            })?;
-                    let query_root = query_table.root();
-                    if query_root.bound_version != delta.overview.format.bound_version {
-                        apply_remote_delta_live_read_failure(
-                            delta,
-                            live_read_failure,
-                            RemoteAccessErrorCode::ObjectChanged,
-                        );
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteAccessErrorCode::ObjectChanged,
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                    let query_table = Arc::new(query_table);
-                    let provider = query_table.provider().await.map_err(|_| {
-                        let code = operation
-                            .last_error_code()
-                            .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
-                        apply_remote_delta_live_read_failure(delta, live_read_failure, code);
-                        remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            Some(operation.failed_summary()),
-                        )
-                    })?;
-                    delta_query_guard = Some((
-                        closure.clone(),
-                        operation,
-                        Arc::clone(&query_table),
-                        Arc::clone(live_read_failure),
-                    ));
-                    provider
-                }
-                _ => {
-                    return Err(SessionCommandError::Local(
-                        "Delta Session format/source binding is inconsistent".to_owned(),
-                    ));
-                }
-            };
-            context
-                .register_table(TABLE_NAME, provider)
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register this Delta Log Version as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-        }
-        InspectionSession::Hudi(hudi) => {
-            let provider = match &hudi.source {
-                HudiSessionSource::Local { .. } => {
-                    hudi.ensure_query_sources_unchanged()
-                        .await
-                        .map_err(SessionCommandError::Local)?;
-                    hudi.format
-                        .table_provider()
-                        .map_err(|error| SessionCommandError::Local(error.to_string()))?
-                }
-                HudiSessionSource::Remote {
-                    closure,
-                    cancellation,
-                    live_read_failure,
-                    ..
-                } => {
-                    reject_latched_remote_format_failure(
-                        operation_kind,
-                        &operation_scope,
-                        live_read_failure,
-                    )?;
-                    let scope = fresh_table_scope.as_ref().ok_or_else(|| {
-                        remote_operation_error(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteOperationErrorCode::InvalidScope,
-                            None,
-                        )
-                    })?;
-                    let (store, operation) = closure
-                        .object_store_with_scope(
-                            scope,
-                            RemoteReadPurpose::Query,
-                            Some(cancellation.clone()),
-                        )
-                        .await
-                        .map_err(|error| {
-                            apply_remote_hudi_live_read_failure(
-                                hudi,
-                                live_read_failure,
-                                error.code(),
-                            );
-                            remote_operation_error_from_access(
-                                operation_kind,
-                                operation_scope.clone(),
-                                error.code(),
-                                None,
-                            )
-                        })?;
-                    let provider = hudi
-                        .format
-                        .table_provider_with_object_store(store)
-                        .await
-                        .map_err(|_| {
-                            if let Some(code) = operation.last_error_code() {
-                                apply_remote_hudi_live_read_failure(hudi, live_read_failure, code);
-                                remote_operation_error_from_access(
-                                    operation_kind,
-                                    operation_scope.clone(),
-                                    code,
-                                    Some(operation.failed_summary()),
-                                )
-                            } else {
-                                remote_operation_error(
-                                    operation_kind,
-                                    operation_scope.clone(),
-                                    RemoteOperationErrorCode::FormatFailure,
-                                    Some(operation.failed_summary()),
-                                )
-                            }
-                        })?;
-                    hudi_query_guard =
-                        Some((closure.clone(), operation, Arc::clone(live_read_failure)));
-                    provider
-                }
-            };
-            context
-                .register_table(TABLE_NAME, provider)
-                .map_err(|error| {
-                    SessionCommandError::Local(format!(
-                        "Could not register this Hudi completed Instant as `{TABLE_NAME}`: {error}"
-                    ))
-                })?;
-        }
-    }
-
-    // Some registered table-format providers expose `insert_into` even when a
-    // particular static adapter rejects it. This statement-level policy is the
-    // process-wide read-only boundary; relaxing it touches ADR-0027.
-    let sql_options = SQLOptions::new()
-        .with_allow_ddl(false)
-        .with_allow_dml(false)
-        .with_allow_statements(false);
-    let dataframe = context
-        .sql_with_options(&sql, sql_options)
-        .await
-        .map_err(|error| {
-            if let Some((operation, _, _)) = &remote_query_guard {
-                remote_operation_error(
-                    operation_kind,
-                    operation_scope.clone(),
-                    RemoteOperationErrorCode::QueryFailed,
-                    Some(operation.failed_summary()),
-                )
-            } else if let Some((operation, _, _)) = &remote_format_query_guard {
-                remote_operation_error(
-                    operation_kind,
-                    operation_scope.clone(),
-                    RemoteOperationErrorCode::QueryFailed,
-                    Some(operation.failed_summary()),
-                )
-            } else if let Some((_, operation, _)) = &remote_paimon_query_guard {
-                remote_operation_error(
-                    operation_kind,
-                    operation_scope.clone(),
-                    RemoteOperationErrorCode::QueryFailed,
-                    Some(operation.failed_summary()),
-                )
-            } else {
-                SessionCommandError::Local(format!("SQL planning failed: {error}"))
-            }
-        })?;
-
-    let output =
-        match prisena_query::execute_datafusion_run(&context, dataframe, &run_id, preview_rows)
-            .await
-        {
-            Ok(output) => output,
-            Err(error) => {
-                if let (InspectionSession::Parquet(parquet), Some((operation, _, failure))) =
-                    (&session, &remote_query_guard)
-                {
-                    if let Some(code) = operation.last_error_code() {
-                        apply_remote_live_read_failure(&parquet.subject, failure, code);
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                    return Err(remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::QueryFailed,
-                        Some(operation.failed_summary()),
-                    ));
-                }
-                if let (InspectionSession::Paimon(paimon), Some((_, operation, failure))) =
-                    (&session, &remote_paimon_query_guard)
-                {
-                    if let Some(code) = operation.last_error_code() {
-                        apply_remote_paimon_live_read_failure(&paimon.format, failure, code);
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                    return Err(remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::QueryFailed,
-                        Some(operation.failed_summary()),
-                    ));
-                }
-                if let Some((operation, _, failure)) = &remote_format_query_guard {
-                    if let Some(code) = operation.last_error_code() {
-                        apply_remote_format_failure(failure, code);
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                    return Err(remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::QueryFailed,
-                        Some(operation.failed_summary()),
-                    ));
-                }
-                if let (InspectionSession::Iceberg(iceberg), Some((_, operation, failure))) =
-                    (&session, &iceberg_remote_query_guard)
-                {
-                    if let Some(code) = operation.last_error_code() {
-                        apply_remote_iceberg_live_read_failure(iceberg, failure, code);
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                    return Err(remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::QueryFailed,
-                        Some(operation.failed_summary()),
-                    ));
-                }
-                if let (InspectionSession::Delta(delta), Some((_, operation, _, failure))) =
-                    (&session, &delta_query_guard)
-                {
-                    let code = operation
-                        .last_error_code()
-                        .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
-                    apply_remote_delta_live_read_failure(delta, failure, code);
-                    return Err(remote_operation_error_from_access(
-                        operation_kind,
-                        operation_scope.clone(),
-                        code,
-                        Some(operation.failed_summary()),
-                    ));
-                }
-                if let (InspectionSession::Hudi(hudi), Some((_, operation, live_read_failure))) =
-                    (&session, &hudi_query_guard)
-                {
-                    if let Some(code) = operation.last_error_code() {
-                        apply_remote_hudi_live_read_failure(hudi, live_read_failure, code);
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                    return Err(remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::QueryFailed,
-                        Some(operation.failed_summary()),
-                    ));
-                }
-                return Err(SessionCommandError::Local(error));
-            }
-        };
-
-    // Discard a completed Run if a path changed while the engine was reading
-    // it. FileStamp is still a path observation, not descriptor-bound identity.
-    match &session {
-        InspectionSession::Parquet(parquet) => match &parquet.source {
-            ParquetSessionSource::Local => {
-                ensure_unchanged(&parquet.subject).map_err(SessionCommandError::Local)?
-            }
-            ParquetSessionSource::Remote { .. } => {
-                let (operation, object, failure) =
-                    remote_query_guard.as_ref().ok_or_else(|| {
-                        remote_operation_error(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteOperationErrorCode::AdmissionFailed,
-                            None,
-                        )
-                    })?;
-                if let Err(error) = operation.validate_current_revision(object).await {
-                    apply_remote_live_read_failure(&parquet.subject, failure, error.code());
-                    return Err(remote_operation_error_from_access(
-                        operation_kind,
-                        operation_scope.clone(),
-                        error.code(),
-                        Some(operation.failed_summary()),
-                    ));
-                }
-            }
-        },
-        InspectionSession::Orc(orc) => {
-            validate_format_query_source(
-                &orc.source,
-                &remote_format_query_guard,
-                operation_kind,
-                &operation_scope,
-                || ensure_orc_unchanged(orc),
-            )
-            .await?;
-        }
-        InspectionSession::Avro(avro) => {
-            validate_format_query_source(
-                &avro.source,
-                &remote_format_query_guard,
-                operation_kind,
-                &operation_scope,
-                || ensure_avro_unchanged(avro),
-            )
-            .await?;
-        }
-        InspectionSession::Csv(csv) => {
-            validate_format_query_source(
-                &csv.source,
-                &remote_format_query_guard,
-                operation_kind,
-                &operation_scope,
-                || ensure_csv_unchanged(csv),
-            )
-            .await?;
-        }
-        InspectionSession::Paimon(paimon) => match &paimon.source {
-            PaimonSessionSource::Local => {
-                paimon
-                    .format
-                    .ensure_snapshot_present()
-                    .map_err(SessionCommandError::Local)?;
-                paimon
-                    .format
-                    .ensure_live_sources_unchanged()
-                    .map_err(SessionCommandError::Local)?;
-            }
-            PaimonSessionSource::Remote { .. } => {
-                let (closure, operation, failure) =
-                    remote_paimon_query_guard.as_ref().ok_or_else(|| {
-                        remote_operation_error(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteOperationErrorCode::AdmissionFailed,
-                            None,
-                        )
-                    })?;
-                if let Err(error) = closure.validate_all_with_operation(operation).await {
-                    apply_remote_paimon_live_read_failure(&paimon.format, failure, error.code());
-                    return Err(remote_operation_error_from_access(
-                        operation_kind,
-                        operation_scope.clone(),
-                        error.code(),
-                        Some(operation.failed_summary()),
-                    ));
-                }
-            }
-        },
-        InspectionSession::Iceberg(iceberg) => {
-            let provider = iceberg_query_guard.as_ref().ok_or_else(|| {
-                SessionCommandError::Local("Iceberg Query provider guard is missing".to_owned())
-            })?;
-            match &iceberg.source {
-                IcebergSessionSource::Local { .. } => {
-                    iceberg
-                        .ensure_query_sources_unchanged()
-                        .map_err(SessionCommandError::Local)?;
-                    provider
-                        .validate_after_query()
-                        .await
-                        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
-                }
-                IcebergSessionSource::Remote { .. } => {
-                    let (closure, operation, failure) =
-                        iceberg_remote_query_guard.as_ref().ok_or_else(|| {
-                            remote_operation_error(
-                                operation_kind,
-                                operation_scope.clone(),
-                                RemoteOperationErrorCode::AdmissionFailed,
-                                None,
-                            )
-                        })?;
-                    if provider.validate_after_query().await.is_err() {
-                        let code = operation
-                            .last_error_code()
-                            .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
-                        apply_remote_iceberg_live_read_failure(iceberg, failure, code);
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            code,
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                    if let Err(error) = closure.validate_with_operation(operation).await {
-                        apply_remote_iceberg_live_read_failure(iceberg, failure, error.code());
-                        return Err(remote_operation_error_from_access(
-                            operation_kind,
-                            operation_scope.clone(),
-                            error.code(),
-                            Some(operation.failed_summary()),
-                        ));
-                    }
-                }
-            }
-        }
-        InspectionSession::Delta(delta) => match &delta.source {
-            DeltaSessionSource::Local { .. } => delta
-                .ensure_query_sources_unchanged()
-                .await
-                .map_err(SessionCommandError::Local)?,
-            DeltaSessionSource::Remote { .. } => {
-                let (closure, operation, query_table, failure) =
-                    delta_query_guard.as_ref().ok_or_else(|| {
-                        remote_operation_error(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteOperationErrorCode::AdmissionFailed,
-                            None,
-                        )
-                    })?;
-                if query_table.validate_provider_inventory().await.is_err() {
-                    let code = operation
-                        .last_error_code()
-                        .unwrap_or(RemoteAccessErrorCode::ObjectChanged);
-                    apply_remote_delta_live_read_failure(delta, failure, code);
-                    return Err(remote_operation_error_from_access(
-                        operation_kind,
-                        operation_scope.clone(),
-                        code,
-                        Some(operation.failed_summary()),
-                    ));
-                }
-                if let Err(error) = closure.validate_with_operation(operation).await {
-                    apply_remote_delta_live_read_failure(delta, failure, error.code());
-                    return Err(remote_operation_error_from_access(
-                        operation_kind,
-                        operation_scope.clone(),
-                        error.code(),
-                        Some(operation.failed_summary()),
-                    ));
-                }
-            }
-        },
-        InspectionSession::Hudi(hudi) => match &hudi.source {
-            HudiSessionSource::Local { .. } => hudi
-                .ensure_query_sources_unchanged()
-                .await
-                .map_err(SessionCommandError::Local)?,
-            HudiSessionSource::Remote { .. } => {
-                let (closure, operation, live_read_failure) =
-                    hudi_query_guard.as_ref().ok_or_else(|| {
-                        remote_operation_error(
-                            operation_kind,
-                            operation_scope.clone(),
-                            RemoteOperationErrorCode::AdmissionFailed,
-                            None,
-                        )
-                    })?;
-                if let Err(error) = closure.validate_with_operation(operation).await {
-                    apply_remote_hudi_live_read_failure(hudi, live_read_failure, error.code());
-                    return Err(remote_operation_error_from_access(
-                        operation_kind,
-                        operation_scope.clone(),
-                        error.code(),
-                        Some(operation.failed_summary()),
-                    ));
-                }
-            }
-        },
-    }
-
-    let remote_read_summary = remote_query_guard
-        .as_ref()
-        .map(|(operation, _, _)| operation.successful_summary())
-        .or_else(|| {
-            remote_format_query_guard
-                .as_ref()
-                .map(|(operation, _, _)| operation.successful_summary())
-        })
-        .or_else(|| {
-            remote_paimon_query_guard
-                .as_ref()
-                .map(|(_, operation, _)| operation.successful_summary())
-        })
-        .or_else(|| {
-            iceberg_remote_query_guard
-                .as_ref()
-                .map(|(_, operation, _)| operation.successful_summary())
-        });
-    let remote_read_summary = remote_read_summary.or_else(|| {
-        delta_query_guard
-            .as_ref()
-            .map(|(_, operation, _, _)| operation.successful_summary())
-    });
-    let remote_read_summary = remote_read_summary.or_else(|| {
-        hudi_query_guard
-            .as_ref()
-            .map(|(_, operation, _)| operation.successful_summary())
-    });
-    Ok(QueryResult {
-        run_id,
-        status: RunStatus::Completed,
-        duration_ms: elapsed_millis(started),
-        sql,
-        target_binding,
-        plan_evidence: output.plan_evidence,
-        columns: output.columns,
-        rows: output.rows,
-        total_rows: output.total_rows,
-        total_batches: output.total_batches,
-        batches: output.batches,
-        query_scan_account_availability,
-        remote_read_summary,
-    })
-}
+pub(crate) use query_run::{
+    run_remote_delta_query_with_scope, run_remote_hudi_query_with_scope,
+    run_remote_iceberg_query_with_scope,
+};
 
 async fn publish_open(
     state: &Workbench,
@@ -6904,9 +5687,9 @@ async fn publish_open(
     let overview = session.overview();
     let session_id = session.session_id().to_string();
 
-    // Process admission and registry mutation share this gate with Session
-    // close. Once the attempt wins the cancellation/publication claim below,
-    // insertion performs no await and therefore cannot expose a partial pair.
+    // Window registry mutation shares this gate with Session close. The shared
+    // process ledger reserves capacity separately, and its account rolls back
+    // automatically if this attempt does not publish.
     let _admission = state.session_admission_gate.lock().await;
     if account.policy_version != attempt.policy.policy_version {
         return Err(format!(
@@ -6916,29 +5699,6 @@ async fn publish_open(
     }
     let mut sessions = state.sessions.write().await;
     let mut accounts = state.session_accounts.write().await;
-    if sessions.len() >= attempt.policy.process.sessions as usize {
-        return Err(format!(
-            "Open process admission rejected Session count: attempted {}, limit {} under policy `{}`",
-            sessions.len().saturating_add(1),
-            attempt.policy.process.sessions,
-            attempt.policy.policy_version
-        ));
-    }
-    let retained = accounts
-        .values()
-        .try_fold(0_u64, |total, existing| {
-            total.checked_add(existing.retained.retained_bytes)
-        })
-        .ok_or_else(|| "Open process retained-byte accounting overflowed".to_string())?;
-    let attempted = retained
-        .checked_add(account.retained.retained_bytes)
-        .ok_or_else(|| "Open process retained-byte accounting overflowed".to_string())?;
-    if attempted > attempt.policy.process.retained_bytes {
-        return Err(format!(
-            "Open process admission rejected retained bytes: attempted {attempted}, limit {} under policy `{}`",
-            attempt.policy.process.retained_bytes, attempt.policy.policy_version
-        ));
-    }
     if sessions.contains_key(&session_id) {
         return Err(format!(
             "Inspection session `{session_id}` already exists; Open published nothing"
@@ -6975,6 +5735,11 @@ async fn publish_open(
             attempt.request_id
         ));
     }
+
+    let account = state
+        .process_runtime
+        .session_admission
+        .admit(account, &attempt.policy)?;
 
     // This flag and cancellation are protected by the same mutex. From here
     // through both map insertions and the terminal transition there is no
@@ -7963,23 +6728,6 @@ async fn live_parquet_read_with_typed_error(
     Ok(live)
 }
 
-fn load_parquet(
-    path: PathBuf,
-    session_number: u64,
-    policy: &ParquetOpenBudget,
-) -> CommandResult<ParquetSession> {
-    let (subject, overview) = inspect_parquet_file_with_policy(&path, session_number, policy)?;
-    Ok(ParquetSession {
-        subject,
-        overview: FileOverview::ParquetFile {
-            overview: Box::new(overview),
-            source_access: SourceAccess::Local,
-            remote_read_summary: None,
-        },
-        source: ParquetSessionSource::Local,
-    })
-}
-
 async fn stage_orc_session(
     path: PathBuf,
     session_number: u64,
@@ -8370,61 +7118,6 @@ fn ensure_csv_unchanged(session: &CsvSession) -> CommandResult<()> {
         return Err("The CSV source changed after this Session opened".to_owned());
     }
     Ok(())
-}
-
-async fn stage_parquet_session(
-    path: PathBuf,
-    session_number: u64,
-    policy: &OpenBudgetPolicy,
-    runtime: &CaptureRuntime,
-) -> CommandResult<(ParquetSession, RetainedAudit)> {
-    policy.validate()?;
-    runtime
-        .checkpoint(CaptureCheckpoint {
-            phase: CapturePhase::CapturingMetadata,
-            completed_units: 0,
-            total_units: None,
-        })
-        .map_err(|error| error.to_string())?;
-    let subject_permit = runtime
-        .open_subject()
-        .await
-        .map_err(|error| error.to_string())?;
-    let parquet_policy = policy.parquet.clone();
-    let current = runtime
-        .run_blocking(move || load_parquet(path, session_number, &parquet_policy))
-        .await
-        .map_err(|error| error.to_string())?;
-    drop(subject_permit);
-
-    runtime
-        .charge_metadata_source_read(current.subject.metadata_source_read_bytes())
-        .map_err(|error| error.to_string())?;
-    runtime
-        .checkpoint(CaptureCheckpoint {
-            phase: CapturePhase::FinalValidation,
-            completed_units: 1,
-            total_units: Some(1),
-        })
-        .map_err(|error| error.to_string())?;
-
-    let retained = current.subject.retained_bytes();
-    let audit = RetainedAudit {
-        retained_bytes: retained,
-        witnessed_subjects: 1,
-        provider_paths: 1,
-        opaque_handles: 0,
-    };
-    let reservation = runtime
-        .reserve(
-            ResourceDelta::default()
-                .retained_bytes(retained)
-                .witnessed_subjects(1)
-                .provider_paths(1),
-        )
-        .map_err(|error| error.to_string())?;
-    reservation.commit().map_err(|error| error.to_string())?;
-    Ok((current, audit))
 }
 
 async fn stage_remote_parquet_session(
@@ -12425,11 +11118,11 @@ mod tests {
 
         let accounts = state.session_accounts.read().await;
         assert_eq!(
-            accounts[first.session_id()].policy_version,
+            accounts[first.session_id()].account.policy_version,
             "test-one-session"
         );
         assert_eq!(
-            accounts[second.session_id()].policy_version,
+            accounts[second.session_id()].account.policy_version,
             "test-two-sessions"
         );
     }
@@ -12562,7 +11255,7 @@ mod tests {
             .read()
             .await
             .get(overview.session_id())
-            .cloned()
+            .map(|published| published.account.clone())
             .expect("published Session owns one retained account");
 
         assert_eq!(account.paimon_retained, session.retained_resource_vector());

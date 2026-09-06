@@ -52,6 +52,36 @@ export function RouteActionScope({
 }
 
 /**
+ * Where the identity bar's Revision hash leads (ADR-0109).
+ *
+ * A context for the same reason `RouteActionScope` is one: eight format
+ * modules sit between the route that owns navigation and the `TargetHeader`
+ * that prints the hash, and none of them has any business carrying a
+ * destination through. Absence is meaningful — outside a host that provides
+ * this scope the hash stays a plain span, which is what keeps the header
+ * renderable in a test and in any surface with nowhere to navigate to.
+ */
+const RevisionLinkContext = createContext<(() => void) | null>(null);
+
+export function RevisionLinkScope({
+  onOpen,
+  children,
+}: {
+  onOpen(): void;
+  children: ReactNode;
+}) {
+  return (
+    <RevisionLinkContext.Provider value={onOpen}>
+      {children}
+    </RevisionLinkContext.Provider>
+  );
+}
+
+export function useRevisionLink(): (() => void) | null {
+  return useContext(RevisionLinkContext);
+}
+
+/**
  * The one middle-page shell (ADR-0075).
  *
  * Identity bar, then a full-width claims band, then a grid of account cards,

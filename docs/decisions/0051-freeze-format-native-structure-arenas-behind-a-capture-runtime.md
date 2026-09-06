@@ -8,6 +8,9 @@
   format-loop runtime checkpoints, bounded parallel child capture, the full
   representation-vector acceptance matrix, and native WKWebView acceptance
   remain pending.
+- **Implementation follow-up:** The bounded local Parquet control interface and
+  focused core composition below were implemented on 2026-09-06. This records
+  implementation without adding a new automated or native acceptance claim.
 - **Amends:** ADR-0025's large-value projection, ADR-0026's internal native
   Interface, and ADR-0039's frontend-independent crate split
 - **Implements:** ADR-0050's staged capture, final validation, atomic Session
@@ -49,6 +52,79 @@ but Paimon child capture remains sequential, and cancellation checkpoints sit
 around dependency calls rather than inside every format loop. Retained-byte
 audits are deterministic policy accounting, not yet the full fixed-layout
 arena-vector acceptance matrix specified below.
+
+## Implementation follow-up on 2026-09-06
+
+The local standalone Parquet Open now composes the existing lifecycle through
+[`parquet_open.rs`](../../crates/prisena-core/src/parquet_open.rs).
+The leaf owns the narrow `ParquetCaptureControl` interface, and core adapts its
+`CaptureRuntime` to liveness checks, bounded-unit progress and metadata-read
+admission. Parquet still has no dependency on core or the capture crate.
+Compatibility entry points retain
+their standalone format policy; this note does not claim that every table-child
+or remote capture uses the new local adapter.
+
+[`capture.rs`](../../crates/prisena-parquet/src/capture.rs) keeps one shared
+read ledger across descriptor clones. Every nonempty `CaptureFile::read`,
+including reads performed by the dependency's Footer and Offset Index
+decoders, checks cancellation/deadline through admission and reserves the
+requested byte allowance before the actual read. Its completion returns the
+unused part of a short or failed read, including when cancellation was accepted
+during that read. The settled counter
+and the subject's separate observation therefore count delivered bytes; pending
+reads temporarily occupy their requested allowance. The local Row Group,
+Column Chunk and physical Page loops use cheap `check_live` calls between
+bounded units, and required records pass a running retained-byte lower bound
+before insertion. Final representation accounting streams serialization into a
+counting sink instead of allocating a second serialized copy of the complete arena.
+
+The second 2026-09-06 iteration separates hot-loop liveness checks from progress
+publication. `CaptureRuntime::check_live` does not update the progress snapshot
+or take the accounting lock on its successful path. Progress checkpoints count
+completed Row Group capture units; another required capture pass adds its units
+to the same attempt rather than resetting completed work. Canceled capture
+drains resource guards and returns their occupancy to zero while retaining the
+work already completed and bytes already delivered. Those work counters are
+not live resource permits or a percentage-complete estimate.
+
+The [hot-path measurement record](../research/parquet-open-hot-path-measurement.md)
+keeps the initial dev-profile baseline separate from any later result. Measuring
+two Open paths in the same run does not isolate the cost of an individual hook.
+
+The third iteration introduces `LocalParquetOpenAttempt` as the private proof
+that standalone local capture has its frozen process headroom, while all format
+builders share the early Session-count check. This is a concrete core lifecycle
+type, not the complete staged/retained format interface specified below.
+
+The local Page-header reader uses a 64-byte stack prefix chained to the
+remaining bounded source under one Thrift decoder. Long or short-prefix reads
+continue at the current position; there is no failed-prefix decode followed by
+seeking back and reparsing from the source. The structural scanner supplies its
+validated Column Chunk end, and Page Detail supplies the exact retained header
+end. The parser's consumed length remains distinct from all bytes delivered by
+read-ahead. Both prefix and continuation retry `Interrupted` reads without
+resetting decoder state; only delivered bytes enter their counts. Remote
+Page-header readers retain their separate existing strategy.
+
+Query orchestration also has focused private modules:
+[`query_run.rs`](../../crates/prisena-core/src/query_run.rs) owns the shared Run
+lifecycle and read-only SQL policy, while
+[`query_run/parquet.rs`](../../crates/prisena-core/src/query_run/parquet.rs)
+prepares the Parquet source, executes through `prisena-query`, and consumes the
+prepared binding in final source validation before returning evidence. The
+remaining format branches were relocated to
+[`other_targets.rs`](../../crates/prisena-core/src/query_run/other_targets.rs),
+not redesigned into a universal format interface.
+
+The accepted staged/retained subject split remains incomplete: `ParquetSubject`
+still carries its retained structure together with path/witness/live state.
+The prepared Query binding does not make local Live Reads descriptor-bound;
+they retain pre/post path-stamp validation. Checkpoints cannot interrupt an
+already executing system or dependency call. The running retention bound is
+not an allocator or RSS ceiling, and final serialized representation accounting
+is not the full fixed-layout resource-vector audit. The remaining staged types,
+typed Live Read delta, broader format-loop/parallelism matrix, and native
+acceptance gates above remain pending.
 
 ## Context
 

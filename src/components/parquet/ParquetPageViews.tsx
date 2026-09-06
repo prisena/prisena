@@ -426,10 +426,12 @@ export function DataInlinePreview({
   const rowGroupColumn: VirtualColumn<PreviewTableRow>[] = showRowGroupColumn
     ? [{
         key: "row-group",
-        label: t("preview.rowGroup"),
-        width: "82px",
-        minWidth: 74,
-        maxWidth: 112,
+        label: <PreviewStructuralColumnLabel icon="rowGroup" label={t("preview.rowGroup")} />,
+        accessibilityLabel: t("preview.rowGroup"),
+        width: "124px",
+        minWidth: 106,
+        maxWidth: 180,
+        tone: "row-group",
         sortValue: (row) => row.rowGroup,
         render: (row) => {
           const rowGroup = row.rowGroup;
@@ -439,7 +441,7 @@ export function DataInlinePreview({
               aria-label={t("preview.openRowGroup", { rowGroup })}
               onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
             >
-              <code>#{rowGroup}</code>
+              <code>#{formats.number(rowGroup)}</code>
             </DrillLink>
           );
         },
@@ -548,11 +550,19 @@ function openRowGroupMetadata(
   rowGroup: number,
   actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions,
 ) {
-  if (!("selectRowGroup" in actions)) return;
   const scrollOwner = event.currentTarget.closest<HTMLElement>(".session-page-scroll");
+  openPreviewRowGroup(rowGroup, actions);
+  requestAnimationFrame(() => scrollOwner?.scrollTo({ top: 0 }));
+}
+
+/** Row ownership links use the existing Session route and retire its Preview slot. */
+export function openPreviewRowGroup(
+  rowGroup: number,
+  actions: Parameters<typeof DataInlinePreview>[0]["actions"],
+) {
+  if (!("selectRowGroup" in actions)) return;
   actions.dismissPreview();
   void actions.selectRowGroup(rowGroup);
-  requestAnimationFrame(() => scrollOwner?.scrollTo({ top: 0 }));
 }
 
 /**

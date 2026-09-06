@@ -3446,6 +3446,15 @@ export type RunRoutePage =
 
 export type InspectionRoute =
   | { root: "file"; file: FileRoute }
+  /**
+   * What the Session is bound to, and how that binding was computed (ADR-0109).
+   *
+   * A root rather than a page under `file` because it is not a reading of the
+   * target's structure: the same page answers for all eight target kinds, and
+   * its subject is the Revision string itself — a Session-scoped fact the
+   * identity bar already prints and nothing else explains.
+   */
+  | { root: "revision" }
   | { root: "query" }
   | { root: "run"; page: RunRoutePage };
 

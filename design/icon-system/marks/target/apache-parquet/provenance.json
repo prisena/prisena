@@ -1,7 +1,9 @@
 {
   "seedNote": "observed first-party reference seed",
+  "geometryNote": "Prisena-authored pictorial mark (ADR-0106): a herringbone parquet tile, the floor the word 'parquet' names; not derived from the Apache Parquet logo. The herringbone tiling of 2×1 planks (horizontal at cells (y+4k, y), vertical at column y+2+4k over rows y−1..y) through a 4×4-cell window at offset (2, 0), axis-aligned on 4-unit cells with a 2-unit gap on the right and bottom of every cell, a 1-unit margin and 2-unit rounded outer corners, so every edge is a whole pixel at 16px (6×2 planks, 2×2 cut cells); `compact-12` is the same construction on a 3×3-cell window with no margin. Apache Parquet is a trademark of the Apache Software Foundation; the name is used nominatively in text and the mark carries none of its artwork.",
   "decisions": [
     "ADR-0099",
-    "ADR-0100"
+    "ADR-0100",
+    "ADR-0106"
   ]
 }

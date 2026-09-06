@@ -20,6 +20,7 @@ const labels = {
   orcStripes: "Stripes",
   orcStripe: (ordinal: number) => `Stripe ${ordinal}`,
   orcStream: (ordinal: number) => `Stream ${ordinal}`,
+  revision: "Revision",
   query: "Query",
   loading: "Loading",
   iceberg: {
@@ -112,6 +113,7 @@ describe("Iceberg independent Outline", () => {
       "Manifest Artifacts",
       "File Identities",
       "Retained Values",
+      "Revision",
       "Query",
     ]);
     const artifacts = rows.find((row) => row.id === "iceberg-artifacts");

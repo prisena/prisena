@@ -120,6 +120,9 @@ export function inspectionOutlineRowVisual(
   }
   const route = row.route;
   if (route?.root === "query") return { icon: "query", tone: "query" };
+  // Evidence mark, file tone: this leaf is about the target the Outline's
+  // first row names, not about a kind of its own (ADR-0109).
+  if (route?.root === "revision") return { icon: "evidence", tone: "file" };
   if (route?.root === "run") {
     if (route.page === "plans") return { icon: "plan", tone: "plan" };
     if (route.page === "results") return { icon: "results", tone: "results" };

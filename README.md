@@ -38,8 +38,10 @@ design record and a way to view the mark off macOS. None of its glass ships:
 specular, shadow, blur and refraction belong to the system, and only the geometry
 and palette crossed over.
 
-Every other mark the application draws — the eight framed two-letter Target
-Icons, the fifty neutral Structure Glyphs, the twenty Data Type, Value Encoding
+Every other mark the application draws — the eight Target Icons (Parquet's
+herringbone parquet tile, and a framed two-letter mnemonic for each of
+the seven targets still awaiting their own pass), the fifty neutral Structure
+Glyphs, the twenty Data Type, Value Encoding
 and Compression Codec marks, and the Shell's own sixty-seven verbs, chrome,
 Tools, routes and companions — comes from one versioned source graph under
 [`design/icon-system/`](design/icon-system/), compiled by

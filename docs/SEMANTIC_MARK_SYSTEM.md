@@ -1,8 +1,13 @@
 # Semantic Mark System
 
+**2026-09-06 refinement:** [ADR-0107](decisions/0107-make-schema-and-preview-metadata-readable.md)
+adds seven Data Type family colours, renders their compact glyphs at 16px, and
+admits three neutral field-cardinality companions. The current counts below
+include that owner-requested change.
+
 **Status: specification, recorded 2026-09-05.** The registry, compiler, drift
 check, specimen catalog and the four admitted namespaces are implemented and
-gate-green; every mark the application draws — 145 of them — comes from the
+gate-green; every mark the application draws — 148 of them — comes from the
 registry, and the Shell's icon names are registry bindings (ADR-0105). The
 macOS Document Icon profile and the operational-state companions are decided
 in part and named in the handoff at the end. This document is the one buildable description of the system; the
@@ -35,7 +40,7 @@ SVG files under `marks/` are the drawings now, and a redraw is an edit to them.
 | `bindings/target.json` | typed target kind → Target mark | hand |
 | `bindings/structure.json` | `format`, `nativeKind`, cross-format `role` → Structure mark, 66 rows | hand |
 | `bindings/storage.json` | storage sub-namespace, exact source identity → Storage mark, 32 rows | hand |
-| `bindings/workbench.json` | `WorkbenchIcon` name → mark, 84 rows: the Shell's whole icon vocabulary, from which `WorkbenchIconName` is derived | hand |
+| `bindings/workbench.json` | `WorkbenchIcon` name → mark, 87 rows: the Shell's whole icon vocabulary, from which `WorkbenchIconName` is derived | hand |
 | `marks/<namespace>/<slug>/mark.json` | the mark: `id`, `namespace`, `meaning`, optional `mnemonic`, `colorOwner`, `drawnFor`, one rendition per legal profile, and optional `variants` — named states, each total over the same profiles | hand |
 | `marks/…/provenance.json` | where the drawing and any brand seed came from, and the decisions that admitted it; required | hand |
 | `marks/…/color.json` | the seed and its derivation, only where the namespace gives each mark a colour | hand |
@@ -58,35 +63,41 @@ Color Owner is a new decision and needs an ADR.
 
 | Namespace | Marks | Renditions | Render Profiles | Colour Owner | Decided by |
 | --- | --- | --- | --- | --- | --- |
-| `target` | 8 | 16 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101 |
+| `target` | 8 | 16 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
 | `structure` | 50 (39 authored, 11 pinned Codicons) | 50 | `standard` | none | ADR-0099, ADR-0101, ADR-0103 |
-| `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | per sub-namespace (3 tokens) | ADR-0101, ADR-0104 |
-| `workbench` | 67 (57 pinned Codicons, 10 authored, 5 variants) | 72 | `standard` | none | ADR-0032, ADR-0105 |
+| `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
+| `workbench` | 70 (60 pinned Codicons, 10 authored, 5 variants) | 75 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
 
 The rules the budget rests on:
 
-- **Identity spends hue and two letters.** A Target Icon is a two-letter
-  mnemonic inside an outlined frame, in the colour derived from its brand seed;
-  at `compact-12` the frame is dropped and the bare letters remain (ADR-0100).
-  The class a target belongs to is registry metadata, not drawn.
+- **Identity spends hue and a pictorial mark.** A Target Icon is a filled
+  pictorial mark whose subject is what the target's name means or what the
+  format is — never a project's logo without written approval on file — in
+  the colour derived from its brand seed, migrated one target at a time
+  (ADR-0106): Parquet draws a herringbone parquet tile, and the seven targets
+  not yet migrated still draw ADR-0100's two-letter mnemonic inside an outlined
+  frame. At `compact-12` the frame is dropped and a pictorial mark is a
+  separate, reduced drawing — the same tile on 3-unit cells for Parquet. A
+  target's `mnemonic` field is present exactly while it still draws the
+  letters. The class a target belongs to is registry metadata, not drawn.
 - **Structure is quiet.** A Structure Glyph is neutral line art with no Color
   Owner; format identity is already in the tab and the breadcrumb, so it is
   encoded in neither the glyph's colour (ADR-0099) nor its shape (ADR-0103).
-  The two tiers are told apart by enclosure: the framed target against the
-  open silhouettes.
+  The two tiers are told apart by weight and enclosure: the filled pictorial
+  target, or the framed lettered one, against the open silhouettes
+  (ADR-0099, ADR-0100, ADR-0106).
 - **A concept gets one silhouette, whichever format owns it.** Iceberg's,
   Paimon's and Hudi's Snapshots share `structure.history`; the manifest trio,
   the file identity and the retained-values payload likewise. The rule that
   replaces one-drawing-per-node is within-format uniqueness: no two node kinds
   of one format may share a mark, because those stand side by side in one tree
   (ADR-0103).
-- **Storage spends one colour per sub-namespace, not per family.** Teal
-  `#4FA8A0` for Data Type, violet `#9A7BD4` for Value Encoding, clay `#B08268`
-  for Compression Codec, chosen away from the identity blues and the status
-  palette. Compression Codec collapses to five drawings — `uncompressed`,
-  `lz77`, `lz-entropy`, `block-sort`, `other` — while all fourteen source
-  identities survive in the bindings and the exact token stays visible beside
-  the mark (ADR-0104).
+- **Data Type families own seven colours.** Number, text, temporal, boolean,
+  nested, binary and other use the Adapter's typed family and the registry's
+  corresponding colour group. The exact source label stays beside a 16px glyph.
+  Value Encoding and Compression Codec retain their namespace colours and
+  groupings. [ADR-0107](decisions/0107-make-schema-and-preview-metadata-readable.md)
+  records the owner's change from ADR-0104's namespace-only Data Type colour.
 - **Operational state never repaints a mark.** Origin, evidence, availability,
   activity, selection and danger compose as neutral companions adjacent to the
   mark, and never tint, substitute or overlay it (ADR-0099, and CONTEXT.md's
@@ -119,7 +130,7 @@ falling back to a neighbour (ADR-0098, ADR-0101).
 
 | Profile | Authored for | Meaning |
 | --- | --- | --- |
-| `compact-12` | 12px | The size below which a frame is unaffordable; Target draws the bare mnemonic here, Storage draws its densest core. No product surface renders a Target below 13px today, so the Target rendition is real and unreached |
+| `compact-12` | 12px | The size below which a frame is unaffordable; a lettered Target draws the bare mnemonic here and a pictorial one a reduced drawing, Storage draws its densest core. No product surface renders a Target below 13px today, so the Target rendition is real and unreached |
 | `compact-16` | 16px | Storage's compact Workbench size, the schema table's tags |
 | `standard` | 16px and above; for `workbench`, every size the Shell renders, 11px to 24px | One drawing declared for a range, not a scaled one: measured across 12/16/24/32 the structure set changes only one pair, and only at 12px (ADR-0101); the Shell's marks are sized by their surface, as Codicons always were (ADR-0105) |
 | `presentation-24` | 24px | Storage at presentation size, where the cores' detail is meant to arrive |
@@ -140,8 +151,9 @@ rendered value is derived per surface in OKLab: lightness moves toward
 legibility until the value clears the floor against the surface it will sit
 on, hue and chroma are left alone, and a seed that already clears it is left
 untouched (ADR-0100). The floor is 4.5:1, not the 3:1 a filled block would
-take, because the framed mnemonic carries identity in a one-pixel stroke and
-two small letters.
+take, because a lettered target carries identity in a one-pixel stroke and
+two small letters; a pictorial target keeps the same floor, so a migration
+under ADR-0106 changes no token.
 
 The compiler emits one custom property per Color Owner into
 `src/generated/semanticMarks.css`, dark values under `:root` and light values
@@ -166,8 +178,9 @@ aliases of the target tokens and declare nothing of their own, so the registry
 is the single source of identity colour in the product.
 
 Proximity between derived colours is reported in `audit.json` and deliberately
-not enforced: five of the eight targets derive to a blue, and ADR-0100 makes
-the mnemonic carry identity precisely because hue does not. The closest pairs
+not enforced: five of the eight targets derive to a blue, and ADR-0100 and
+ADR-0106 make the letters, or the pictorial shape, carry identity precisely
+because hue does not. The closest pairs
 today are Avro against Paimon at 28 in dark and Iceberg against Parquet at 21
 in light. This closes the colour-topology question
 [#213](https://github.com/prisena/prisena/issues/213) asked: Structure Role no
@@ -350,7 +363,7 @@ Mechanical, run by `bun run test:frontend` and `bun run build`:
   ids, the Codicon each migrated name draws (through the registry), every
   companion sizing rule, every referenced custom property declared.
 - `tests/storage-semantics.test.tsx` — the type, codec and encoding tags carry
-  marks in the three namespace colours, exact labels un-abbreviated, `other`
+  marks in the declared family/namespace colours, exact labels un-abbreviated, `other`
   for an unnamed token, and a type tag draws the family the Adapter reported
   rather than one read from its label.
 - `prisena-model`'s `data_type_family` tests — the enum's serialised names are
@@ -422,11 +435,26 @@ performing it, as #216 asks.
    namespace, the three move with tombstones.
 7. **Roster identities** receive marks when an Adapter admits them, never
    before.
+8. **The seven lettered targets** — ORC, Avro, CSV, Paimon, Iceberg, Hudi,
+   Delta Lake — migrate to pictorial marks one per pass under ADR-0106. A
+   pass authors a `standard` and a `compact-12` rendition from the target's
+   own mark at the size they will be seen, removes the target's `mnemonic`,
+   adds a `geometryNote` and ADR-0106 to its `provenance.json`, updates the
+   namespace note in `registry.json`, and runs `marks:write`. Parquet's pass
+   is the template: choose a subject that is not the project's logo
+   (Parquet: the floor the word names), draw it on whole pixels where the
+   subject allows — axis-aligned planks with 2-unit gaps stay crisp on a 1x
+   raster, where the diagonal drawings that preceded them needed 1.6-unit
+   gaps — and choose against the alternatives on 1x and 2x rasters at 16px
+   and 14px, in tree rows beside the structure glyphs, a lettered target and
+   the Shell's own marks. A pixel zoom is not enough on its own: 1-unit gaps
+   were clear in the zoom and read as a solid square in the row.
 
 ## Related
 
 - Decisions: ADR-0032 (the `WorkbenchIcon` seam), ADR-0098, ADR-0099,
-  ADR-0100, ADR-0101, ADR-0103, ADR-0104, ADR-0105 (the Shell's own marks);
+  ADR-0100, ADR-0101, ADR-0103, ADR-0104, ADR-0105 (the Shell's own marks),
+  ADR-0106 (pictorial Target Icons, one target per pass);
   ADR-0058 and `APP_ICON_SPEC.md` for the App Icon.
 - Research: [`research/data-format-and-structure-icons.md`](research/data-format-and-structure-icons.md),
   [`research/data-type-encoding-codec-vocabularies.md`](research/data-type-encoding-codec-vocabularies.md),

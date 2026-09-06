@@ -8,7 +8,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use datafusion::arrow::array::{Array, RecordBatchReader};
@@ -41,6 +41,7 @@ use prisena_model::{CommandResult, DataTypeFamily, ParquetOpenBudget, truncate_c
 
 use bytes::BytesMut;
 
+use crate::capture::{CaptureFile, RequiredRetention};
 use crate::{
     ParquetRandomAccess, ParquetSubject, ensure_unchanged, parquet_physical_family,
     read_random_access_range,
@@ -496,11 +497,17 @@ pub fn inspect_parquet_page_detail(
             pages.len()
         )
     })?;
+    let header_end = selected
+        .offset
+        .checked_add(selected.header_bytes)
+        .filter(|end| *end <= current.stamp.bytes)
+        .ok_or_else(|| "Parquet Page header range exceeds its retained file".to_owned())?;
     let (observed_header_bytes, raw_header) = read_page_header(
         &mut File::open(&current.path).map_err(|error| {
             format!("Could not open selected Parquet file for Page Detail: {error}")
         })?,
         selected.offset,
+        header_end,
         selected.header_bytes,
     )?;
     if observed_header_bytes != selected.header_bytes || page_kind(&raw_header) != selected.kind {
@@ -2304,17 +2311,20 @@ fn leaf_projection_warnings(total_leaf_columns: usize) -> Vec<String> {
 
 pub(crate) fn capture_page_inventories(
     current: &ParquetSubject,
-    capture_file: &File,
+    capture_file: &CaptureFile,
     policy: &ParquetOpenBudget,
+    required: &mut RequiredRetention<'_>,
 ) -> CommandResult<CapturedPageInventories> {
     let aggregate_limit = usize::try_from(policy.pages)
         .map_err(|_| "Parquet Page budget does not fit this platform".to_string())?;
     let mut captured_pages = 0_usize;
     let mut header_bytes = 0_u64;
-    let mut inventories = Vec::with_capacity(current.metadata.num_row_groups());
+    let mut inventories = Vec::new();
     for (row_group, group) in current.metadata.row_groups().iter().enumerate() {
-        let mut columns = Vec::with_capacity(group.num_columns());
+        required.check_live()?;
+        let mut columns = Vec::new();
         for column in 0..group.num_columns() {
+            required.check_live()?;
             let remaining = aggregate_limit.saturating_sub(captured_pages);
             let (pages, warnings) = scan_column_chunk_pages(
                 current,
@@ -2323,6 +2333,7 @@ pub(crate) fn capture_page_inventories(
                 column,
                 policy.page_header_bytes,
                 remaining,
+                required,
             )?;
             captured_pages = captured_pages
                 .checked_add(pages.len())
@@ -2335,6 +2346,7 @@ pub(crate) fn capture_page_inventories(
             columns.push(ParquetPageInventory { pages, warnings });
         }
         inventories.push(columns);
+        required.complete_row_group()?;
     }
     Ok(CapturedPageInventories {
         inventories,
@@ -2409,11 +2421,12 @@ fn cached_page_inventory(
 #[allow(deprecated)]
 fn scan_column_chunk_pages(
     current: &ParquetSubject,
-    capture_file: &File,
+    capture_file: &CaptureFile,
     row_group: usize,
     column: usize,
     max_page_header_bytes: u64,
     max_pages: usize,
+    required: &mut RequiredRetention<'_>,
 ) -> CommandResult<(Vec<ParquetPage>, Vec<String>)> {
     let metadata = current.metadata.as_ref();
     let group = row_group_metadata(metadata, row_group)?;
@@ -2469,12 +2482,17 @@ fn scan_column_chunk_pages(
     let row_group_rows = nonnegative_i64(group.num_rows());
 
     while position < chunk_end {
+        required.check_live()?;
         if pages.len() >= max_pages {
             return Err(format!(
                 "Open budget for aggregate Parquet physical Pages was exhausted while capturing row group {row_group}, column {column} (remaining allowance {max_pages})"
             ));
         }
-        let (header_bytes, header) = read_page_header(&mut file, position, max_page_header_bytes)?;
+        let header = read_page_header(&mut file, position, chunk_end, max_page_header_bytes);
+        // Thrift may erase the underlying I/O error into a transport error.
+        // Preserve a caller-owned cancellation/deadline/read-budget refusal.
+        required.check_live()?;
+        let (header_bytes, header) = header?;
         let compressed_bytes = u64::try_from(header.compressed_page_size).map_err(|_| {
             format!(
                 "Physical page {} in row group {row_group}, column {column} has a negative compressed size",
@@ -2594,7 +2612,7 @@ fn scan_column_chunk_pages(
             )
         };
 
-        pages.push(ParquetPage {
+        let page = ParquetPage {
             row_group,
             column,
             ordinal: pages.len(),
@@ -2613,7 +2631,9 @@ fn scan_column_chunk_pages(
             row_range_source,
             preview_available,
             preview_unavailable_reason,
-        });
+        };
+        required.retain(&page)?;
+        pages.push(page);
         position = next;
     }
 
@@ -3054,14 +3074,42 @@ fn reject_external_column_chunk(
 
 #[allow(deprecated)]
 fn read_page_header(
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     offset: u64,
+    source_end: u64,
     max_page_header_bytes: u64,
 ) -> CommandResult<(u64, PageHeader)> {
+    let available = source_end
+        .checked_sub(offset)
+        .ok_or_else(|| "Parquet Page header offset is outside its source range".to_owned())?;
+    let limit = available.min(max_page_header_bytes);
+    if limit == 0 {
+        return Err(page_header_decode_limit_error(
+            offset,
+            max_page_header_bytes,
+        ));
+    }
     file.seek(SeekFrom::Start(offset)).map_err(|error| {
         format!("Could not seek to Parquet Page header at byte {offset}: {error}")
     })?;
-    let limited = file.take(max_page_header_bytes);
+
+    // Most headers fit in this stack prefix. Delivery includes any payload or
+    // following-header bytes read ahead, while CountingRead measures only the
+    // bytes Thrift consumes. A long/short-read header continues through the same
+    // protocol state and source position, without rereading the prefix. The
+    // continuation buffers small reads in 256-byte blocks; Take stays inside
+    // that buffer so its actual prefetch cannot exceed either source bound.
+    let mut prefix = [0_u8; 64];
+    let requested = limit.min(prefix.len() as u64) as usize;
+    let delivered = loop {
+        match file.read(&mut prefix[..requested]) {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => break result,
+        }
+    }
+    .map_err(|error| format!("Could not read Parquet Page header at byte {offset}: {error}"))?;
+    let continuation = BufReader::with_capacity(256, file.take(limit - delivered as u64));
+    let limited = Cursor::new(&prefix[..delivered]).chain(continuation);
     let mut tracked = CountingRead {
         inner: limited,
         bytes: 0,
@@ -3157,7 +3205,14 @@ struct CountingRead<R> {
 
 impl<R: Read> Read for CountingRead<R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.inner.read(buffer)?;
+        // Thrift's varint reader uses Read directly rather than read_exact,
+        // so it does not retry an interrupted continuation itself.
+        let read = loop {
+            match self.inner.read(buffer) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                result => break result?,
+            }
+        };
         self.bytes = self.bytes.saturating_add(read as u64);
         Ok(read)
     }
@@ -3262,6 +3317,252 @@ fn nonnegative_i32(value: i32) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[allow(deprecated)]
+    fn encoded_test_header(statistic_bytes: usize) -> Vec<u8> {
+        use datafusion::parquet::format::{DataPageHeader, Encoding, Statistics};
+        let statistics = (statistic_bytes > 0).then(|| Statistics {
+            max: None,
+            min: None,
+            null_count: Some(0),
+            distinct_count: None,
+            max_value: Some(vec![b'x'; statistic_bytes]),
+            min_value: None,
+            is_max_value_exact: Some(true),
+            is_min_value_exact: None,
+        });
+        let header = PageHeader::new(
+            PageType::DATA_PAGE,
+            128,
+            128,
+            None,
+            DataPageHeader::new(1, Encoding::PLAIN, Encoding::RLE, Encoding::RLE, statistics),
+            None,
+            None,
+            None,
+        );
+        let mut bytes = Vec::new();
+        header
+            .write_to_out_protocol(&mut thrift::protocol::TCompactOutputProtocol::new(
+                &mut bytes,
+            ))
+            .expect("encode a native Page header");
+        bytes
+    }
+
+    struct ObservedHeaderSource {
+        bytes: Cursor<Vec<u8>>,
+        reads: Vec<(u64, usize, usize)>,
+        seeks: Vec<SeekFrom>,
+        max_read: usize,
+        interrupt_at: Vec<u64>,
+    }
+
+    impl ObservedHeaderSource {
+        fn new(bytes: Vec<u8>) -> Self {
+            Self {
+                bytes: Cursor::new(bytes),
+                reads: Vec::new(),
+                seeks: Vec::new(),
+                max_read: usize::MAX,
+                interrupt_at: Vec::new(),
+            }
+        }
+
+        fn delivered(&self) -> usize {
+            self.reads.iter().map(|read| read.2).sum()
+        }
+    }
+
+    impl Read for ObservedHeaderSource {
+        fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+            let start = self.bytes.position();
+            if let Some(index) = self.interrupt_at.iter().position(|offset| *offset == start) {
+                self.interrupt_at.remove(index);
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            let capacity = output.len().min(self.max_read);
+            let delivered = self.bytes.read(&mut output[..capacity])?;
+            self.reads.push((start, output.len(), delivered));
+            Ok(delivered)
+        }
+    }
+
+    impl Seek for ObservedHeaderSource {
+        fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+            self.seeks.push(from);
+            self.bytes.seek(from)
+        }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn local_page_header_reads_one_prefix_but_reports_only_consumed_header_bytes() {
+        let header = encoded_test_header(0);
+        assert!(header.len() < 64);
+        let mut bytes = header.clone();
+        bytes.extend_from_slice(&[0x55; 128]);
+        let mut source = ObservedHeaderSource::new(bytes);
+        let source_end = source.bytes.get_ref().len() as u64;
+        let (consumed, decoded) = read_page_header(&mut source, 0, source_end, 65_536).unwrap();
+        assert_eq!(consumed, header.len() as u64);
+        assert_eq!(decoded.data_page_header.unwrap().num_values, 1);
+        assert_eq!(
+            source.reads.len(),
+            1,
+            "a short header needs one source read"
+        );
+        assert_eq!(
+            source.delivered(),
+            64,
+            "delivery includes bounded read-ahead"
+        );
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn local_page_header_continues_long_headers_without_rereading_the_prefix() {
+        let header = encoded_test_header(256);
+        assert!((65..=320).contains(&header.len()));
+        let mut bytes = header.clone();
+        bytes.extend_from_slice(&[0x55; 128]);
+        let source_end = bytes.len() as u64;
+        let mut source = ObservedHeaderSource::new(bytes);
+        let (consumed, decoded) = read_page_header(&mut source, 0, source_end, 65_536).unwrap();
+        assert_eq!(consumed, header.len() as u64);
+        assert_eq!(
+            decoded
+                .data_page_header
+                .unwrap()
+                .statistics
+                .unwrap()
+                .max_value
+                .unwrap()
+                .len(),
+            256
+        );
+        assert_eq!(source.reads[0], (0, 64, 64));
+        assert_eq!(
+            source.reads.len(),
+            2,
+            "one prefix and one buffered continuation"
+        );
+        assert!(source.delivered() >= header.len());
+        assert!(source.delivered() < header.len() + 256);
+        assert!(source.delivered() as u64 <= source_end);
+        assert_eq!(source.seeks, vec![SeekFrom::Start(0)]);
+        for pair in source.reads.windows(2) {
+            assert_eq!(pair[1].0, pair[0].0 + pair[0].2 as u64);
+        }
+    }
+
+    #[test]
+    fn local_page_header_buffers_tail_within_its_exact_source_and_budget() {
+        let header = encoded_test_header(256);
+        let mut bytes = header.clone();
+        bytes.extend_from_slice(&[0x55; 512]);
+        // A long Header Detail must never prefetch its payload.
+        let mut detail = ObservedHeaderSource::new(bytes.clone());
+        let (consumed, _) = read_page_header(&mut detail, 0, header.len() as u64, 65_536).unwrap();
+        assert_eq!(consumed, header.len() as u64);
+        assert_eq!(detail.delivered(), header.len());
+        assert_eq!(detail.bytes.position(), header.len() as u64);
+
+        // These limits lie inside the buffered tail. Take outside BufReader
+        // would still overread the source even though parsing eventually fails.
+        for (source_end, header_limit) in [(85, 65_536), (bytes.len() as u64, 90)] {
+            let mut source = ObservedHeaderSource::new(bytes.clone());
+            assert!(read_page_header(&mut source, 0, source_end, header_limit).is_err());
+            assert_eq!(source.bytes.position(), source_end.min(header_limit));
+        }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn local_page_header_handles_large_statistics_and_an_interrupted_tail_refill() {
+        let header = encoded_test_header(1_024);
+        assert!(header.len() > 320);
+        let mut bytes = header.clone();
+        bytes.extend_from_slice(&[0x55; 512]);
+        let source_end = bytes.len() as u64;
+        let mut source = ObservedHeaderSource::new(bytes);
+        source.interrupt_at = vec![64];
+        let (consumed, decoded) = read_page_header(&mut source, 0, source_end, 65_536).unwrap();
+        assert_eq!(consumed, header.len() as u64);
+        assert_eq!(
+            decoded
+                .data_page_header
+                .unwrap()
+                .statistics
+                .unwrap()
+                .max_value
+                .unwrap()
+                .len(),
+            1_024
+        );
+        assert!(source.interrupt_at.is_empty());
+        assert_eq!(source.seeks, vec![SeekFrom::Start(0)]);
+        assert!(source.delivered() >= header.len());
+        assert!(source.delivered() < header.len() + 256);
+        for pair in source.reads.windows(2) {
+            assert_eq!(pair[1].0, pair[0].0 + pair[0].2 as u64);
+        }
+    }
+
+    #[test]
+    fn local_page_header_accepts_a_short_prefix_read_and_rejects_truncation() {
+        let header = encoded_test_header(0);
+        let mut source = ObservedHeaderSource::new(header.clone());
+        source.max_read = 3;
+        let (consumed, _) = read_page_header(&mut source, 0, header.len() as u64, 65_536).unwrap();
+        assert_eq!(consumed, header.len() as u64);
+        assert_eq!(source.reads[0].2, 3);
+        assert_eq!(source.delivered(), header.len());
+        assert_eq!(source.seeks, vec![SeekFrom::Start(0)]);
+
+        let mut source = ObservedHeaderSource::new(header[..header.len() - 1].to_vec());
+        assert!(read_page_header(&mut source, 0, header.len() as u64, 65_536).is_err());
+        assert_eq!(source.delivered(), header.len() - 1);
+    }
+
+    #[test]
+    fn local_page_header_retries_interrupted_prefix_and_continuation() {
+        let header = encoded_test_header(0);
+        let mut source = ObservedHeaderSource::new(header.clone());
+        source.max_read = 1;
+        source.interrupt_at = vec![0, 1];
+        let (consumed, _) = read_page_header(&mut source, 0, header.len() as u64, 65_536).unwrap();
+        assert_eq!(consumed, header.len() as u64);
+        assert_eq!(source.delivered(), header.len());
+        assert!(source.interrupt_at.is_empty());
+        assert_eq!(source.seeks, vec![SeekFrom::Start(0)]);
+    }
+
+    #[test]
+    fn local_page_header_read_ahead_respects_source_end_and_header_budget() {
+        let header = encoded_test_header(0);
+        let mut bytes = header.clone();
+        bytes.extend_from_slice(&[0x55; 128]);
+        // Detail knows the exact retained header end; it must not read payload.
+        let mut detail = ObservedHeaderSource::new(bytes.clone());
+        assert!(read_page_header(&mut detail, 0, header.len() as u64, 65_536).is_ok());
+        assert_eq!(detail.reads, vec![(0, header.len(), header.len())]);
+
+        for (source_end, header_limit) in [
+            ((header.len() - 1) as u64, 65_536),
+            (bytes.len() as u64, (header.len() - 1) as u64),
+        ] {
+            let mut source = ObservedHeaderSource::new(bytes.clone());
+            assert!(read_page_header(&mut source, 0, source_end, header_limit).is_err());
+            assert!(source.bytes.position() <= source_end.min(header_limit));
+        }
+        for (offset, source_end, header_limit) in [(0, 0, 64), (2, 1, 64), (0, 64, 0)] {
+            let mut source = ObservedHeaderSource::new(bytes.clone());
+            assert!(read_page_header(&mut source, offset, source_end, header_limit).is_err());
+            assert!(source.reads.is_empty());
+            assert!(source.seeks.is_empty());
+        }
+    }
 
     #[test]
     fn page_warnings_are_deduplicated_and_bounded_with_an_omission_summary() {

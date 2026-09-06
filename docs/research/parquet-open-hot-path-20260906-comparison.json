@@ -1,0 +1,111 @@
+{
+  "baseline": {
+    "diagnostic": {
+      "checkpoints": 2500617,
+      "deliveredBytes": 3281037,
+      "evidence": {
+        "columnChunks": 100,
+        "metadataSourceReadBytes": 3281037,
+        "pages": 100000,
+        "retainedBytes": 32948795,
+        "rowGroups": 100
+      },
+      "includedInTimings": false,
+      "kind": "instrumented_leaf_diagnostic",
+      "readCompletions": 2200006,
+      "readRequests": 2200006,
+      "requestedBytes": 3281037
+    },
+    "lanes": {
+      "leaf_noop_control": {
+        "openMs": [
+          3263.1670000000004,
+          3308.377416,
+          3275.265583
+        ],
+        "openCloseMs": [
+          3266.8622090000003,
+          3310.957333,
+          3277.838499
+        ],
+        "medianOpenMs": 3275.265583,
+        "medianOpenCloseMs": 3277.838499
+      },
+      "core_open_close": {
+        "openMs": [
+          4173.423041,
+          4067.081666,
+          4032.6255829999996
+        ],
+        "openCloseMs": [
+          4175.913291,
+          4070.072958,
+          4035.2205829999994
+        ],
+        "medianOpenMs": 4067.081666,
+        "medianOpenCloseMs": 4070.072958
+      }
+    }
+  },
+  "after": {
+    "diagnostic": {
+      "checkpoints": 101,
+      "completedUnits": 100,
+      "deliveredBytes": 3281037,
+      "evidence": {
+        "columnChunks": 100,
+        "metadataSourceReadBytes": 3281037,
+        "pages": 100000,
+        "retainedBytes": 32948795,
+        "rowGroups": 100
+      },
+      "includedInTimings": false,
+      "kind": "instrumented_leaf_diagnostic",
+      "liveChecks": 300611,
+      "readCompletions": 2200006,
+      "readRequests": 2200006,
+      "requestedBytes": 3281037,
+      "totalUnits": 100
+    },
+    "lanes": {
+      "leaf_noop_control": {
+        "openMs": [
+          3092.508333,
+          3090.6386669999997,
+          3091.429375
+        ],
+        "openCloseMs": [
+          3096.367708,
+          3093.884459,
+          3093.8941670000004
+        ],
+        "medianOpenMs": 3091.429375,
+        "medianOpenCloseMs": 3093.8941670000004
+      },
+      "core_open_close": {
+        "openMs": [
+          3405.29825,
+          3356.9159590000004,
+          3357.396667
+        ],
+        "openCloseMs": [
+          3408.3525419999996,
+          3360.2550010000004,
+          3359.772042
+        ],
+        "medianOpenMs": 3357.396667,
+        "medianOpenCloseMs": 3360.2550010000004
+      }
+    }
+  },
+  "improvementPercent": {
+    "leaf_noop_control": {
+      "medianOpenMs": 5.612864158381129,
+      "medianOpenCloseMs": 5.6117570178066165
+    },
+    "core_open_close": {
+      "medianOpenMs": 17.44948976394614,
+      "medianOpenCloseMs": 17.43993201902696
+    }
+  }
+}

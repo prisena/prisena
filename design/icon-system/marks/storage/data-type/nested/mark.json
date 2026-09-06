@@ -2,7 +2,7 @@
   "id": "storage.data-type.nested",
   "namespace": "storage",
   "meaning": "Nested",
-  "colorOwner": "storage.data-type",
+  "colorOwner": "storage.data-type.nested",
   "drawnFor": [
     "nested"
   ],

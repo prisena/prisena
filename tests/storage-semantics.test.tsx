@@ -21,9 +21,10 @@ describe("storage semantic tags", () => {
 
     expect(markup).toContain(">INT32</span>");
     expect(markup).toContain(">Timestamp(μs, UTC)</span>");
-    // One namespace class and one token for both halves of the pair (ADR-0104);
-    // the family lives in the drawing, never in a per-family class.
+    // Both the colour selector and drawing use the Adapter's family.
     expect(markup.match(/storage-mark--data-type/g)?.length).toBe(2);
+    expect(markup).toContain('data-type-family="number"');
+    expect(markup).toContain('data-type-family="temporal"');
     expect(markup).not.toContain("storage-type-tag--");
     expect(markup.match(/storage-summary-evidence__icon/g)?.length).toBe(2);
     expect(markup).toContain("storage-type-pair__arrow");
@@ -41,9 +42,11 @@ describe("storage semantic tags", () => {
       <StorageTypeTag value="Timestamp(μs, UTC)" family="other" layer="logical" />,
     );
     expect(text).toContain(">interval_notes</span>");
+    expect(text).toContain('data-type-family="text"');
     expect(text).not.toBe(other);
     expect(other).toContain(">Timestamp(μs, UTC)</span>");
     expect(other).toContain("storage-mark--data-type");
+    expect(other).toContain('data-type-family="other"');
   });
 
   test("distinguishes logical text, codecs, and encodings without status tones", () => {
@@ -58,8 +61,7 @@ describe("storage semantic tags", () => {
     expect(markup).toContain("storage-mark--data-type");
     expect(markup).toContain("storage-mark--compression-codec");
     expect(markup).toContain("storage-mark--value-encoding");
-    // Colour comes from the namespace class, not an inline declaration, so the
-    // selected-row rule in table.css can still take the tag's colour.
+    // Colour is registry-driven through CSS, not a caller's inline palette.
     expect(markup).not.toContain("style=");
     expect(markup).not.toContain("storage-codec-tag--");
     expect(markup).not.toContain("storage-encoding-tag--");

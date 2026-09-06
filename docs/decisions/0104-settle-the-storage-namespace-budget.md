@@ -19,6 +19,14 @@
   registry declared `storage` as not admitted for want of this decision. It is
   admitted now, so all three namespaces are under the compiler.
 
+## Owner-requested refinement on 2026-09-06
+
+[ADR-0107](0107-make-schema-and-preview-metadata-readable.md) supersedes the
+single Data Type colour below: its seven existing typed families now own seven
+colour groups, and the compact-16 glyph is rendered at 16px. Value Encoding and
+Compression Codec keep their namespace colours and family groupings. The
+original rationale and measurements below remain historical.
+
 ## Context
 
 Storage semantics is the one namespace whose budget was never decided. The

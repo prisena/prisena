@@ -2,7 +2,8 @@
 
 - **Status:** Accepted 2026-08-26
 - **Amended by:** ADR-0080's siting of an admitting Introspect on the account
-  it returns
+  it returns; the 2026-09-06 identity-bar revision below (no default readiness
+  tag; the Revision hash on the address line; status tags centred as chrome)
 - **Amends:** supersedes in part ADR-0031's shared-frame flattening clause
   below the Breadcrumb; composes with ADR-0073's Bound Revision projections
   and ADR-0074's route-independent Outline
@@ -82,6 +83,24 @@ their Tool View, Detail-backed cards render only after explicit Introspect
 admission, Stored payload remains a typed child route rendered as a bytes
 card in permanent focus, and drills navigate the typed Route so the
 Structural Breadcrumb — not an in-page tree — carries ancestry.
+
+## Amendment 2026-09-06 — the identity bar's chrome
+
+Owner review found the readiness tag hanging from the headline rail beside a
+centred Preview button, and asked what the tag and the hash were for. Three
+changes, recorded here rather than in a new record because none of them
+touches the grammar: the default `Metadata ready` tag is gone — a page that
+exists is a Session whose snapshot was admitted, so the tag restated the page;
+callers still print a *qualified* readiness (`Metadata incomplete`, `Actions
+incomplete`, `Remeasurement disagrees`) and the remote-guarded and cleartext
+tags. The Source Revision hash moved from the status column to the address
+line beside the path — it is an address, not a status — and the path is what
+gives way when the line is short. The status column is tags only, centred on
+the same axis as the emblem and the actions; only the copy stack keeps the two
+rails. The visual-contract test pins those declarations. The hash on that
+address line is now a drill: ADR-0109 gives the Source Revision its own root
+route, and inside the Workbench shell `.source-revision` renders a `DrillLink`
+into it.
 
 ## Consequences
 

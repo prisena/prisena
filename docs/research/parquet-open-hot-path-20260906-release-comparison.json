@@ -1,0 +1,178 @@
+{
+  "profile": "release",
+  "compiler": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "architecture": "aarch64",
+  "prefinalExcluded": true,
+  "baseline": {
+    "rawJsonl": "/tmp/prisena-parquet-open-release-baseline-20260906.jsonl",
+    "binary": "/tmp/prisena-measure-parquet-open-release-baseline-20260906",
+    "binarySha256": "efe88b01379ad2cdad1ba005455fe420e82ebc2be9034151e116fb3e4a8aac43",
+    "configuration": {
+      "architecture": "aarch64",
+      "fileBytes": 5162842,
+      "fixture": "/private/tmp/prisena-parquet-open-100k-20260906.parquet",
+      "fixtureGeneratedBeforeTiming": false,
+      "iterationsPerLane": 3,
+      "kind": "configuration",
+      "order": "alternating leaf/core and core/leaf",
+      "profile": "release",
+      "timingExcludes": [
+        "fixture generation",
+        "evidence projection",
+        "JSON output"
+      ],
+      "warmupsPerLane": 1
+    },
+    "diagnostic": {
+      "checkpoints": 101,
+      "completedUnits": 100,
+      "deliveredBytes": 3281037,
+      "evidence": {
+        "columnChunks": 100,
+        "metadataSourceReadBytes": 3281037,
+        "pages": 100000,
+        "retainedBytes": 32948795,
+        "rowGroups": 100
+      },
+      "includedInTimings": false,
+      "kind": "instrumented_leaf_diagnostic",
+      "liveChecks": 300611,
+      "readCompletions": 2200006,
+      "readRequests": 2200006,
+      "requestedBytes": 3281037,
+      "totalUnits": 100
+    },
+    "lanes": {
+      "leaf_noop_control": {
+        "samples": 3,
+        "openMs": [
+          978.9808340000001,
+          977.127875,
+          991.885833
+        ],
+        "openCloseMs": [
+          981.0210010000001,
+          979.063666,
+          993.9289170000001
+        ],
+        "medianOpenMs": 978.9808340000001,
+        "medianOpenCloseMs": 981.0210010000001
+      },
+      "core_open_close": {
+        "samples": 3,
+        "openMs": [
+          1078.09075,
+          1074.829958,
+          1078.236958
+        ],
+        "openCloseMs": [
+          1080.3329170000002,
+          1076.948791,
+          1080.5077079999999
+        ],
+        "medianOpenMs": 1078.09075,
+        "medianOpenCloseMs": 1080.3329170000002
+      }
+    }
+  },
+  "after": {
+    "rawJsonl": "/tmp/prisena-parquet-open-release-after-20260906.jsonl",
+    "binary": "/tmp/prisena-measure-parquet-open-release-after-20260906",
+    "binarySha256": "aa77e9cf9c3c7e16ce7e67da110fa30c559d5df0ad13cbad48254383f8921acb",
+    "configuration": {
+      "architecture": "aarch64",
+      "fileBytes": 5162842,
+      "fixture": "/private/tmp/prisena-parquet-open-100k-20260906.parquet",
+      "fixtureGeneratedBeforeTiming": false,
+      "iterationsPerLane": 3,
+      "kind": "configuration",
+      "order": "alternating leaf/core and core/leaf",
+      "profile": "release",
+      "timingExcludes": [
+        "fixture generation",
+        "evidence projection",
+        "JSON output"
+      ],
+      "warmupsPerLane": 1
+    },
+    "diagnostic": {
+      "checkpoints": 101,
+      "completedUnits": 100,
+      "deliveredBytes": 7476913,
+      "evidence": {
+        "columnChunks": 100,
+        "metadataSourceReadBytes": 7476913,
+        "pages": 100000,
+        "retainedBytes": 32948795,
+        "rowGroups": 100
+      },
+      "includedInTimings": false,
+      "kind": "instrumented_leaf_diagnostic",
+      "liveChecks": 300611,
+      "readCompletions": 100006,
+      "readRequests": 100006,
+      "requestedBytes": 7476913,
+      "totalUnits": 100
+    },
+    "lanes": {
+      "leaf_noop_control": {
+        "samples": 3,
+        "openMs": [
+          149.327291,
+          145.933375,
+          143.294625
+        ],
+        "openCloseMs": [
+          151.665874,
+          148.15791700000003,
+          145.422708
+        ],
+        "medianOpenMs": 145.933375,
+        "medianOpenCloseMs": 148.15791700000003
+      },
+      "core_open_close": {
+        "samples": 3,
+        "openMs": [
+          169.713167,
+          153.321333,
+          153.352125
+        ],
+        "openCloseMs": [
+          172.621708,
+          155.564208,
+          155.722625
+        ],
+        "medianOpenMs": 153.352125,
+        "medianOpenCloseMs": 155.722625
+      }
+    }
+  },
+  "fixtureSha256": "318b7c576d1ac2eb3a61a5d930e59c15fd23753aa194a6867cb60382bba21c44",
+  "improvements": {
+    "leaf_noop_control": {
+      "medianOpenMs": {
+        "reductionPercent": 85.09333687323239,
+        "speedup": 6.708409464250381
+      },
+      "medianOpenCloseMs": {
+        "reductionPercent": 84.897579475977,
+        "speedup": 6.621455139653454
+      }
+    },
+    "core_open_close": {
+      "medianOpenMs": {
+        "reductionPercent": 85.77558289967705,
+        "speedup": 7.030165053141586
+      },
+      "medianOpenCloseMs": {
+        "reductionPercent": 85.58568173295788,
+        "speedup": 6.937546274987339
+      }
+    }
+  },
+  "readTradeoff": {
+    "readRequestReductionPercent": 95.45428512467693,
+    "additionalDeliveredBytes": 4195876,
+    "deliveredBytesIncreasePercent": 127.88261759925292
+  }
+}

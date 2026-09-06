@@ -671,6 +671,7 @@ type Translate = ReturnType<typeof useI18n>["t"];
 
 function commandRouteLabel(route: InspectionRoute, t: Translate): string {
   if (route.root === "query") return t("nav.query");
+  if (route.root === "revision") return t("nav.revision");
   if (route.root === "run") {
     if (route.page === "summary") return t("workspace.outlineRunSummary");
     if (route.page === "plans") return t("nav.plans");

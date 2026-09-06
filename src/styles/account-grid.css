@@ -107,9 +107,10 @@
  * at its top (the eyebrow's cap) and the address rail at its bottom (the mono
  * path's line). Every column stretches rail to rail, stacking down from the
  * headline rail and pushing its mono reading onto the address rail; every
- * fixed-height piece of chrome — emblem, action buttons, inline badges —
- * centers between the rails. `stretch`, not the panel's `center`, is what
- * makes the status column obey the rails instead of floating at the top. */
+ * fixed-height piece of chrome — emblem, status tags and hash, action
+ * buttons — centers between the rails. `stretch` on the heading is what lets
+ * the copy stack span both rails; the chrome columns opt back into `center`
+ * for themselves. */
 .account-page__identity .source-heading {
   flex: 1;
   min-width: 0;
@@ -149,31 +150,61 @@
 }
 
 /* The rails carry text whose line boxes the bar declares rather than takes
- * from `normal`. 1.2 on both muted mono readings — the path here, the rev
- * hash below — is what puts them on one shared baseline at the address
- * rail; the eyebrow's 1.2 makes the copy rhythm a stated number. */
+ * from `normal`. The address line — the path and the Revision hash, one flex
+ * row at 1.2 — is what the auto margin pins to the address rail; the
+ * eyebrow's 1.2 makes the copy rhythm a stated number. */
 .account-page__identity .eyebrow {
   line-height: 1.2;
 }
 
-.account-page__identity .source-path {
+.account-page__identity .source-address {
   margin-block-start: auto;
   line-height: 1.2;
 }
 
-/* The status column follows the law, not the panel's `flex-start` float:
- * stretched rail to rail, tags hanging from the headline rail — the
- * readiness cap sharing the eyebrow's cap is now a statement, not a
- * coincidence — and the revision hash pushed onto the address rail, where
- * it shares the path's line. TargetHeader renders the hash as the last
- * child, which is what the auto margin anchors to. */
+/* The hash on that line is a drill now (ADR-0109), and the drill grammar is
+ * written for a table cell: full width, a 24px row, and a chevron pushed to
+ * the far edge by `margin-left: auto`. On the address rail that would take the
+ * whole line and squeeze the path to nothing. The box returns to the one
+ * `.source-revision` already declares — an inline reading beside the path —
+ * and the chevron sits against the hash it belongs to. Nothing new is stated:
+ * the drill keeps its own colour on hover, and the rail keeps its own type. */
+.source-address > .table-drill-link.source-revision {
+  width: auto;
+  height: auto;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.source-address > .table-drill-link.source-revision > .workbench-icon {
+  margin-left: 0;
+}
+
+/* The status column is chrome, so it centers like the rest of the chrome.
+ *
+ * It used to stretch rail to rail — the readiness tag hanging from the
+ * headline rail, the revision hash pushed onto the address rail — which put a
+ * 21px badge twelve pixels above the centreline the emblem and the Preview
+ * button share, and a reader saw a tag that had slipped upward beside a button
+ * that had not. Only the copy stack owns the rails: it is text, and text has
+ * lines. A tag, a hash and a button are boxes, and boxes align on one axis or
+ * they read as misaligned.
+ *
+ * So the column becomes one centred row: tags, then the hash, right-aligned,
+ * on the same centreline as the emblem and the actions — which is also how
+ * `.account-subject` already sets its trailing tags on every child route. It
+ * wraps rather than clips, so a two-tag remote target keeps its hash on a
+ * second line, still centred as a block. `align-items` resets the panel rule's
+ * `flex-end`, which was a column's alignment and would push a wrapped row's
+ * items to its bottom edge. */
 .account-page__identity .source-heading__status {
-  align-self: stretch;
+  align-self: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
   line-height: 1.2;
-}
-
-.account-page__identity .source-heading__status > span:last-child {
-  margin-block-start: auto;
 }
 
 .account-subject {
@@ -968,6 +999,39 @@
 .account-boundary__reads > div.is-rank-trace dt,
 .account-boundary__reads > div.is-rank-trace dd {
   color: var(--text-muted);
+}
+
+/* ---- Revision page ------------------------------------------------------ */
+
+/*
+ * The Revision page's readings are sentences.
+ *
+ * A ledger value is a reading — a count, a size, a codec — and the ledger
+ * keeps it on one line and elides the overflow, which is right for a reading
+ * and wrong for the recipe this page exists to state: "FNV-1a 64-bit over
+ * path:bytes:modified_nanos, printed as rev· and 16 hex digits" is 484px of
+ * text, and the cell it was elided into was 143px with no hover to rescue it.
+ * The ledger already makes this exception for `code`; here every value gets
+ * it, and the term column yields to a third so a sentence has the room a
+ * short term does not need. Scoped to the page, so a reading elsewhere still
+ * reads as a reading.
+ */
+.revision-page .structure-ledger__value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* A wrapped sentence set ragged-left reads as a sentence; set ragged-right
+   * against the column's edge it reads as a column of fragments. Readings
+   * align right so their magnitudes compare; these are not magnitudes. */
+  text-align: start;
+}
+
+/* Fixed layout halves the table whatever the first row asks for — a width on
+ * that row's cell, inline or from a sheet, measured as no change — so the
+ * page lets the table lay itself out: the term column shrinks to its words
+ * and the sentences take the rest. Values already wrap, and the ledger's
+ * `max-width: 100%` still bounds the table to its card. */
+.revision-page .account-facts {
+  table-layout: auto;
 }
 
 /* ---- narrow panes ------------------------------------------------------- */

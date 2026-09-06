@@ -49,6 +49,7 @@
 .storage-codec-tag,
 .storage-encoding-tag { --storage-tag-color: var(--type-other); min-width: 0; max-width: 154px; display: inline-flex; align-items: center; gap: 4px; overflow: hidden; padding: 2px 6px; color: var(--storage-tag-color); background: color-mix(in srgb, var(--storage-tag-color) 10%, transparent); border: 1px solid color-mix(in srgb, var(--storage-tag-color) 28%, transparent); border-radius: var(--radius-control); font-size: var(--font-size-xs); font-weight: 650; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .storage-type-tag.is-logical { border-radius: var(--radius-outer); }
+.storage-type-tag > .storage-summary-evidence__icon { width: 16px; height: 16px; }
 .storage-tag__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .storage-codec-tag { letter-spacing: .035em; }
 .storage-summary-evidence { min-width: 0; max-width: 100%; display: inline-flex; justify-content: flex-end; vertical-align: middle; }
@@ -61,12 +62,21 @@
 .storage-summary-evidence__item { --storage-tag-color: var(--type-other); max-width: 168px; gap: var(--space-1); padding: 2px 6px; color: var(--storage-tag-color); background: color-mix(in srgb, var(--storage-tag-color) 10%, transparent); border: 1px solid color-mix(in srgb, var(--storage-tag-color) 28%, transparent); border-radius: 999px; }
 .storage-summary-evidence__item code { min-width: 0; overflow: hidden; color: inherit; font-size: var(--font-size-xs); font-weight: 680; letter-spacing: .025em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .storage-summary-evidence__icon { width: 11px; height: 11px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.05; }
-/* One colour per namespace (ADR-0104), read from the compiled token by class
-   rather than set inline, so the selected-row override in table.css can still
-   take the tag's colour: an inline declaration would outrank it. The three
-   classes are the three storage sub-namespaces of the registry, not families —
-   the per-family rules ADR-0104 replaced are gone. */
-.storage-mark--data-type { --storage-tag-color: var(--mark-storage-data-type); }
+/* Registry-owned family colours; exact type labels and glyphs remain present. */
+.storage-mark--data-type { --storage-tag-color: var(--mark-storage-data-type-other); }
+.storage-mark--data-type[data-type-family="number"] { --storage-tag-color: var(--mark-storage-data-type-number); }
+.storage-mark--data-type[data-type-family="text"] { --storage-tag-color: var(--mark-storage-data-type-text); }
+.storage-mark--data-type[data-type-family="temporal"] { --storage-tag-color: var(--mark-storage-data-type-temporal); }
+.storage-mark--data-type[data-type-family="boolean"] { --storage-tag-color: var(--mark-storage-data-type-boolean); }
+.storage-mark--data-type[data-type-family="nested"] { --storage-tag-color: var(--mark-storage-data-type-nested); }
+.storage-mark--data-type[data-type-family="binary"] { --storage-tag-color: var(--mark-storage-data-type-binary); }
+.parquet-repetition { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--text-secondary); }
+.parquet-repetition > .workbench-icon { width: 16px; height: 16px; font-size: 16px; flex: 0 0 auto; }
+.preview-row-group-links { display: flex; flex-wrap: wrap; gap: 2px 4px; max-height: 120px; overflow: auto; }
+.preview-row-group-links > .table-drill-link { width: auto; max-width: 100%; height: auto; min-height: 24px; color: var(--level-row-group); }
+.preview-row-group-identity { min-width: 0; display: inline-flex; align-items: center; gap: 5px; color: var(--level-row-group); }
+.preview-row-group-identity > .workbench-icon { width: 14px; height: 14px; flex: 0 0 auto; font-size: 14px; }
+.preview-row-group-identity > span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .storage-mark--value-encoding { --storage-tag-color: var(--mark-storage-value-encoding); }
 .storage-mark--compression-codec { --storage-tag-color: var(--mark-storage-compression-codec); }
 .storage-mark--data-type.is-unnamed,
@@ -114,7 +124,9 @@
 .file-emblem .workbench-icon { width: 23px; height: 23px; font-size: 23px; }
 .source-heading__copy { flex: 1; min-width: 0; }
 .source-heading h1 { margin: 3px 0 4px; font-size: 17px; line-height: 1.1; }
-.source-path { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-address { min-width: 0; display: flex; align-items: baseline; gap: var(--space-2); }
+.source-path { flex: 0 1 auto; min-width: 0; color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-revision { flex: 0 0 auto; color: var(--text-muted); font: 11px var(--font-mono); white-space: nowrap; }
 .source-heading__status { align-self: flex-start; display: flex; align-items: flex-end; flex-direction: column; gap: 6px; color: var(--text-muted); font:  11px var(--font-mono); }
 .overview-panel { display: grid; gap: 18px; }
 .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; background: var(--surface-panel); border: 1px solid var(--card-border); border-radius: var(--radius-inner); }

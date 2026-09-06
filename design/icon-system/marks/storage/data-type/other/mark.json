@@ -2,7 +2,7 @@
   "id": "storage.data-type.other",
   "namespace": "storage",
   "meaning": "Other",
-  "colorOwner": "storage.data-type",
+  "colorOwner": "storage.data-type.other",
   "drawnFor": [
     "other"
   ],

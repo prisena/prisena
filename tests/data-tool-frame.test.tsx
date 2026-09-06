@@ -97,6 +97,7 @@ describe("ActivePreviewContextRail", () => {
       tabId: "tab-preview",
       sourceName: "events.parquet",
       sourceRevision: "rev-preview",
+      fileName: "events.parquet",
       preview: {
         requestId: "preview-1",
         scope: { kind: "file" },

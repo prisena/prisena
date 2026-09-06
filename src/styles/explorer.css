@@ -235,21 +235,89 @@
 .shared-tab-outline__plan-inspector > .plan-node-inspector { width: 100%; height: 100%; background: transparent; }
 .shared-tab-outline__empty { margin: 0; padding: 18px 12px; color: var(--text-muted); font-size: 12px; text-align: center; }
 
-.active-evidence-view { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto auto auto minmax(28px, auto); align-content: start; overflow: auto; color: var(--text-secondary); font-size: 12px; }
-.active-evidence-view > header { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 12px 8px; border-bottom: 1px solid var(--border-tool); }
-.active-evidence-view > header strong { min-width: 0; overflow: hidden; color: var(--text-primary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.active-evidence-view > header span { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
-.active-evidence-view dl { min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 0; }
-.active-evidence-view dl > div { min-width: 0; display: grid; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
-.active-evidence-view dl > div + div { border-left: 1px solid var(--border-subtle); }
-.active-evidence-view dt { color: var(--text-faint); font-size: 11px; }
-.active-evidence-view dd { min-width: 0; margin: 0; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.active-evidence-view code { color: var(--text-code); font: 12px/18px var(--font-mono); user-select: text; }
-.active-evidence-view section { display: grid; align-content: start; }
-.active-evidence-view h3 { margin: 0; padding: 9px 12px 6px; color: var(--text-primary); font-size: 13px; }
-.active-evidence-view__error { margin: 8px 12px; padding: 7px 9px; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: var(--radius-control); line-height: 1.45; }
-.active-evidence-view__empty-run { margin: 0; padding: 9px 12px; color: var(--text-muted); }
-.active-evidence-view > footer { align-self: end; padding: 8px 12px; color: var(--text-faint); background: var(--surface-table-footer); border-top: 1px solid var(--border-tool); font-size: 11px; line-height: 1.45; }
+/* The Evidence Tool View speaks the Account Grid grammar (ADR-0108) in the
+ * grammar's Panel form: one ledger strip, not a page of cards. A Bottom Panel
+ * is wide and short, and a card spends its height on a frame, a four-row floor
+ * and a provenance footer — at the default Panel height the reader saw three
+ * card headers and no evidence. Dropping the frames costs nothing the grammar
+ * needs: the Panel is the frame, and the three declarations a card makes —
+ * what it is, how much is here, where it came from — fit on one 20px head with
+ * the same `CoverageChip` and `ProvenanceChip` the cards use, over the same
+ * `AccountFacts` rows. What is spent here is width, which a Panel has.
+ *
+ * The container declaration is the load-bearing line. `workspace-pane` is the
+ * name the Editor column registers, and the shared rules query it — the
+ * announcement surface and the chips behave in a docked Panel only because
+ * this pane answers to that name.
+ *
+ * `grid-auto-rows: max-content` is the other load-bearing line. This root is a
+ * scroll box with a definite height, and its one auto row was sized to that
+ * height instead of to the content: a `min-height: 0` child grid then shrank
+ * to a single line and the block below it drew over the rows. Content-sized
+ * rows give the strip its real height back, which is what the scroll box
+ * exists to scroll. */
+.active-evidence-view { height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--space-1); padding: 6px var(--space-3) var(--space-2); overflow: auto; color: var(--text-secondary); font-size: var(--font-size-sm); container: workspace-pane / inline-size; }
+
+/* Identity is one line about the Tab, at a third of the band's height: the
+ * emblem and kind say which Tab, the name repeats the Editor tab strip only
+ * enough to bind the readings below to it, and the address and state Tag are
+ * the two facts that strip cannot show. It wraps rather than clips, so a
+ * narrow dock breaks after the name instead of losing the Revision. */
+.active-evidence-view .evidence-strip__identity { min-height: 22px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block-end: var(--space-1); border-bottom: 1px solid var(--border-editor); }
+.active-evidence-view .evidence-strip__emblem { display: inline-flex; flex: 0 0 auto; color: var(--ledger-tone); }
+.active-evidence-view .evidence-strip__emblem > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
+.active-evidence-view .evidence-strip__identity > .eyebrow { flex: 0 0 auto; }
+.active-evidence-view .evidence-strip__name { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--text-heading); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.active-evidence-view .evidence-strip__address { min-width: 0; flex: 0 1 auto; margin-inline-start: auto; overflow: hidden; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-2xs); text-overflow: ellipsis; white-space: nowrap; }
+
+/* One track per account, as many as fit. `auto-fit` with a `min(100%, 300px)`
+ * floor gives three columns on a wide Panel, two around 620px and one in a
+ * side dock without a breakpoint of its own. No row gap: when the tracks do
+ * wrap, the tone edges are what separate the groups. */
+.active-evidence-view .evidence-strip__groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: var(--space-3); row-gap: 0; }
+
+/* The tone edge is the ledger's own group-label edge, kept when the frame
+ * went: two pixels of the structure level, and the group's rows inset behind
+ * them. `--ledger-tone` is the same custom property `.structure-ledger`
+ * reads, so the mapping below mirrors `panels.css`'s tbody mapping exactly. */
+.active-evidence-view .evidence-strip__group { min-width: 0; border-inline-start: 2px solid var(--ledger-tone); padding-inline-start: var(--space-2); }
+.active-evidence-view .evidence-strip__identity, .active-evidence-view .evidence-strip__group { --ledger-tone: var(--text-muted); }
+.active-evidence-view .evidence-strip__identity.is-file, .active-evidence-view .evidence-strip__group.is-file { --ledger-tone: var(--level-file); }
+.active-evidence-view .evidence-strip__identity.is-schema, .active-evidence-view .evidence-strip__group.is-schema { --ledger-tone: var(--level-schema); }
+.active-evidence-view .evidence-strip__identity.is-snapshot, .active-evidence-view .evidence-strip__group.is-snapshot { --ledger-tone: var(--semantic-metadata); }
+.active-evidence-view .evidence-strip__identity.is-manifest, .active-evidence-view .evidence-strip__group.is-manifest { --ledger-tone: var(--level-manifest); }
+.active-evidence-view .evidence-strip__identity.is-data, .active-evidence-view .evidence-strip__group.is-data { --ledger-tone: var(--semantic-data); }
+.active-evidence-view .evidence-strip__identity.is-row-group, .active-evidence-view .evidence-strip__group.is-row-group { --ledger-tone: var(--level-row-group); }
+.active-evidence-view .evidence-strip__identity.is-column, .active-evidence-view .evidence-strip__group.is-column { --ledger-tone: var(--level-column-chunk); }
+.active-evidence-view .evidence-strip__identity.is-page, .active-evidence-view .evidence-strip__group.is-page { --ledger-tone: var(--level-page); }
+
+/* The head is the card header and the card footer on one 20px line: title in
+ * the ledger's column-head voice, then the two chips at the end. It wraps so a
+ * 300px column breaks the chips onto a second line rather than clipping a
+ * coverage the reader is entitled to. */
+.active-evidence-view .evidence-strip__head { min-height: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.active-evidence-view .evidence-strip__icon { display: inline-flex; flex: 0 0 auto; color: var(--ledger-tone); }
+.active-evidence-view .evidence-strip__icon > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.active-evidence-view .evidence-strip__title { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--text-secondary); font-size: var(--font-size-2xs); font-weight: 650; letter-spacing: .07em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.active-evidence-view .evidence-strip__title + .account-chip { margin-inline-start: auto; }
+
+/* Panel density for the shared ledger: 3px of block padding makes a 22px row,
+ * and the outer insets go to zero so the term starts on the tone edge and the
+ * value ends on the column's own edge. Banding stays — it is what makes a
+ * ledger a ledger — and no magnitude mark can fire here, because no row is a
+ * `count` with a whole to be a share of. */
+.active-evidence-view .structure-ledger__term, .active-evidence-view .structure-ledger__value { padding-block: 3px; }
+.active-evidence-view .structure-ledger__term { padding-inline-start: 0; }
+.active-evidence-view .structure-ledger__value { padding-inline-end: 0; }
+
+/* A reason is a sentence, and a chip does not wrap, so the group that states
+ * one takes the whole strip — the same move the grammar makes for a `none`
+ * card, which sorts last and states its reason instead of a body. */
+.active-evidence-view .evidence-strip__group.is-none { grid-column: 1 / -1; }
+
+/* The boundary, said as a footnote rather than a dashed block. */
+.active-evidence-view .evidence-strip__note { margin: 0; color: var(--text-muted); font-size: var(--font-size-2xs); line-height: 16px; }
+
 .active-evidence-view.is-empty { place-content: center; justify-items: center; gap: 7px; padding: 20px; text-align: center; }
 .active-evidence-view.is-empty strong { color: var(--text-primary); font-size: 13px; }
 .active-evidence-view.is-empty p { max-width: 360px; margin: 0; color: var(--text-muted); line-height: 1.5; }
@@ -265,8 +333,9 @@
 .data-tool-frame__separator > span { width: 2px; height: 20px; background: var(--text-faint); border-radius: 2px; opacity: .55; }
 .data-tool-frame__separator:hover > span,
 .data-tool-frame__separator:focus-visible > span { height: 28px; background: var(--accent); opacity: 1; }
-.file-data-tool-metadata-rail { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: 29px minmax(0, 1fr); overflow: hidden; }
-.file-data-tool-metadata-rail__toolbar { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 4px 3px 8px; background: color-mix(in srgb, var(--semantic-data) 5%, var(--surface-table-header)); border-bottom: 1px solid var(--border-subtle); }
+.file-data-tool-metadata-rail { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: max-content minmax(0, 1fr); overflow: hidden; }
+.file-data-tool-metadata-rail__toolbar { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 3px 8px 7px; background: color-mix(in srgb, var(--semantic-data) 5%, var(--surface-table-header)); border-bottom: 1px solid var(--border-subtle); }
+.file-data-tool-metadata-rail__toolbar > .file-data-tool-metadata-toggle { grid-column: 2; grid-row: 1; }
 .file-data-tool-metadata-rail__toolbar > strong { min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; color: var(--text-secondary); font-size: 11px; font-weight: 650; }
 .file-data-tool-metadata-rail__toolbar > strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-data-tool-metadata-rail__toolbar .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
@@ -277,9 +346,11 @@
 .file-data-tool-metadata-toggle > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
 .file-data-tool-metadata-toggle.is-rail { height: 23px; padding: 0 6px; }
 .file-data-tool-metadata-toggle.is-rail > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-data-tool-metadata-columns-toggle { min-width: 0; height: 23px; display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; overflow: hidden; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); font-size: 11px; white-space: nowrap; }
-.file-data-tool-metadata-columns-toggle:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
-.file-data-tool-metadata-columns-toggle[aria-pressed="false"] { color: var(--text-faint); }
+.file-data-tool-metadata-columns-toggle { grid-column: 1 / -1; grid-row: 2; min-width: 0; height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; overflow: hidden; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-strong); border-radius: var(--radius-control); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.file-data-tool-metadata-columns-toggle:hover { background: var(--surface-hover-neutral); }
+.file-data-tool-metadata-columns-toggle[aria-pressed="true"] { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
+.file-data-tool-metadata-columns-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.file-data-tool-metadata-columns-toggle__state { width: 16px; height: 16px; flex: 0 0 16px; display: grid; place-items: center; margin-left: auto; border: 1px solid currentColor; border-radius: 3px; }
 .workbench-dock-tabs__leading > .file-data-tool-metadata-toggle.is-restore,
 .workbench-tool-view__actions > .file-data-tool-metadata-toggle.is-restore { width: auto; min-width: 22px; max-width: none; padding: 0 6px; }
 .file-data-tool-metadata-toggle.is-restore > span { white-space: nowrap; }

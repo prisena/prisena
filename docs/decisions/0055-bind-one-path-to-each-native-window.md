@@ -78,10 +78,25 @@ The approved prototype remains decision evidence, not native acceptance. The
 native implementation now has a Window directory
 keyed by trusted WebviewWindow labels, Window-local Roots/Sessions/Open
 attempts, focus-existing/bind-blank/open-new path disposition, Close Path,
-Close Window, startup Root hydration, and one shared process query gate.
+Close Window, startup Root hydration, one shared process query gate, and
+aggregate published-Session admission as described in the follow-up below.
 Connections is a peer Activity with inline configuration, and committed remote
 Mounts use the same zero/one Root routing. Persisted Window restoration,
 dirty-task close policy, and the signed native interaction gate remain pending.
+
+## Implementation follow-up on 2026-09-06
+
+Window independence preserves separate Session registries; ADR-0052's process
+limits now use one shared count/retained-byte ledger in
+[`session_admission.rs`](../../crates/prisena-core/src/session_admission.rs),
+owned by `ProcessWorkbenchRuntime`. Publication uses the opening attempt's
+frozen policy and gives its Window-owned account one process permit. Closing
+that Session or dropping the Window's Workbench releases the permit. Close Path
+still preserves Sessions and their accounts. This shared resource owner neither
+exposes another Window's Session identities nor changes Root ownership.
+
+The implementation follow-up adds no native interaction or distribution
+acceptance claim. The remaining gates below are unchanged.
 
 ## Rejected alternatives
 
