@@ -37,6 +37,7 @@ __pycache__/
 
 # Dependencies
 /node_modules
+/.venv/
 
 # Frontend build and test output
 /dist/

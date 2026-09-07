@@ -473,6 +473,10 @@ From the repository root:
 ./run-prototype.sh
 ```
 
+For a repository-local Python environment, create it with a Python 3.12+
+interpreter (for example, `python3.13 -m venv .venv`). The startup script
+automatically uses `.venv` when present.
+
 The script verifies Bun and Cargo, installs frontend dependencies when the
 local Tauri CLI is absent, and starts `bun run tauri dev`.
 
