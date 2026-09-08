@@ -17,13 +17,13 @@ const actions = {} as InspectorActions;
 describe("File data Tool metadata columns", () => {
   test("file Preview exposes exact row ownership in its table and distinct rail links", () => {
     const data = makeMockParquetPreview({ kind: "file" }, 0, 3);
-    if (data.kind !== "rows") throw new Error("fixture must contain rows");
-    data.rowGroupOrdinals = [6, 7, 7];
+    if (data.kind !== "rows" || data.positions.kind !== "parquet") throw new Error("fixture must contain Parquet rows");
+    data.positions.rowGroupOrdinals = [6, 7, 7];
     const context: ActivePreviewContext = {
       kind: "filePreview", sessionId: "session", tabId: "file", sourceName: "test.parquet", sourceRevision: "rev",
       fileName: "test.parquet",
       showRowGroupColumn: true,
-      preview: { requestId: "preview", scope: { kind: "file" }, scopeKey: "file", offset: 0, limit: 3, data, loading: false, error: null },
+      preview: { requestId: "preview", navigationOffsets: [0], scope: { kind: "file" }, scopeKey: "file", offset: 0, limit: 3, data, loading: false, error: null },
     };
     const markup = renderToStaticMarkup(<I18nProvider locale="en"><>
       <ActivePreviewContextRail context={context} onPageChange={() => {}} onDismiss={() => {}} onOpenRowGroup={() => {}} />
@@ -34,7 +34,10 @@ describe("File data Tool metadata columns", () => {
     expect(markup.match(/aria-label="Open Row Group #7 metadata"/g)).toHaveLength(3);
     expect(markup).toContain('aria-label="Sort current window by Row Group"');
     expect(markup.match(/data-column-tone="row-group"/g)).toHaveLength(4);
-    expect(markup).toContain('title="File · test.parquet"');
+    // The scope now belongs to the persistent Preview header. The rail keeps
+    // the source name and its exact Row Group links, without a duplicate trail.
+    expect(markup).toContain('<span>test.parquet</span>');
+    expect(markup).not.toContain('class="preview-scope-trail"');
     expect(markup).toContain("<span>Row Group #6</span>");
     expect(markup).toContain("<span>Row Group #7</span>");
     const invoked: string[] = [];
@@ -55,6 +58,7 @@ describe("File data Tool metadata columns", () => {
         <DataInlinePreview
           state={{
             requestId: "preview-columns",
+            navigationOffsets: [0],
             scope: { kind: "columnChunk", rowGroup: 6, column: 0 },
             scopeKey: "columnChunk:6:0",
             offset: 0,

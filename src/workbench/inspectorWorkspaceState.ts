@@ -22,8 +22,8 @@ export {
 } from "./layoutTree";
 export {
   parquetPageCollectionKey,
-  parquetPreviewScopeKey,
-  parquetPreviewScopeKeyForRoute,
+  inspectionPreviewScopeKey,
+  inspectionPreviewScopeKeyForRoute,
 } from "./previewScope";
 export {
   findSessionPaneId,

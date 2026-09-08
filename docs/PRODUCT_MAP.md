@@ -1003,7 +1003,10 @@ the test runner rather than this product contract:
 - new commands `pick_paimon_table`, `get_paimon_manifests`,
   `get_paimon_manifest_entries`, `get_paimon_current_revision_account`,
   `get_paimon_account_page`, `get_paimon_retained_value`,
-  `preview_paimon_file_rows`, and `open_paimon_data_file_as_target`;
+  `preview_paimon_file_rows`, `preview_paimon_rows`, and `open_paimon_data_file_as_target`;
+- local Paimon Logical Preview for the bound table and exact retained
+  partition/bucket scopes (ADR-0110), with bounded paging, no Query Run and
+  explicit lower-bound totals; physical data-file Preview remains separate;
 - nine clean tracked fixtures under `test-data/paimon/`: `append_only`,
   `avro_append`, `dynamic_pk`, `orc_append`, `partitioned_buckets`,
   `pk_changelog`, `pk_dv`, `pk_mor`, and `schema_evo`, plus three adversarial
@@ -1110,8 +1113,8 @@ native smoke step 14 in `AGENTS.md` passed on the demo Parquet file and the
 ### Implemented Semantic Mark System
 
 Every in-application mark — the eight Target Icons (Parquet's herringbone
-parquet tile, and a framed two-letter mnemonic for each of the seven
-targets still awaiting their own pass), the fifty neutral Structure Glyphs and the twenty Data Type, Value Encoding and
+parquet tile, Paimon's LSM tree of sorted runs, and a framed two-letter
+mnemonic for each of the six targets still awaiting their own pass), the fifty-five neutral Structure Glyphs and the twenty Data Type, Value Encoding and
 Compression Codec marks — is owned by one versioned source graph under
 `design/icon-system/` (ADR-0098) and compiled, validated and drift-checked by
 `scripts/semantic-marks/compile.ts` into the typed catalog, the per-theme

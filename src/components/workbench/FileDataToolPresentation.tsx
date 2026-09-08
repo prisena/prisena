@@ -36,6 +36,7 @@ export interface FileDataToolPresentationState {
   readonly metadataColumnsVisible: boolean;
   readonly metadataWidth: number;
   readonly physicalRowsNoticeDismissed: boolean;
+  readonly logicalRowsNoticeDismissed: boolean;
 }
 
 export type FileDataToolPresentationTransition =
@@ -45,6 +46,10 @@ export type FileDataToolPresentationTransition =
   | {
       readonly type: "physical-rows-notice.dismissed.set";
       readonly dismissed: boolean;
+    }
+  | {
+      readonly type: "logical-rows-notice.dismissed.set";
+      readonly dismissed: boolean;
     };
 
 interface FileDataToolPresentation extends FileDataToolPresentationState {
@@ -52,6 +57,7 @@ interface FileDataToolPresentation extends FileDataToolPresentationState {
   readonly setMetadataColumnsVisible: (visible: boolean) => void;
   readonly resizeMetadata: (width: number) => void;
   readonly setPhysicalRowsNoticeDismissed: (dismissed: boolean) => void;
+  readonly setLogicalRowsNoticeDismissed: (dismissed: boolean) => void;
 }
 
 const FileDataToolPresentationContext = createContext<
@@ -76,13 +82,16 @@ export function transitionFileDataToolPresentation(
   if (transition.type === "physical-rows-notice.dismissed.set") {
     return { ...state, physicalRowsNoticeDismissed: transition.dismissed };
   }
+  if (transition.type === "logical-rows-notice.dismissed.set") {
+    return { ...state, logicalRowsNoticeDismissed: transition.dismissed };
+  }
   return { ...state, metadataWidth: transition.width };
 }
 
 /**
  * Owns the application-session render preferences shared by the File-owned
  * Preview and Physical entries Tool Views: the metadata rail's geometry, and
- * whether the Physical File Rows explainer has been read. It never owns evidence,
+ * whether the physical and logical row explainers have been read. It never owns evidence,
  * route identity, Tool placement, Introspect lifecycle, or persistence.
  */
 export function FileDataToolPresentationProvider({
@@ -95,6 +104,7 @@ export function FileDataToolPresentationProvider({
     metadataColumnsVisible: true,
     metadataWidth: DEFAULT_METADATA_WIDTH,
     physicalRowsNoticeDismissed: false,
+    logicalRowsNoticeDismissed: false,
   });
   const value = useMemo<FileDataToolPresentation>(() => ({
     ...state,
@@ -112,6 +122,10 @@ export function FileDataToolPresentationProvider({
     }),
     setPhysicalRowsNoticeDismissed: (dismissed) => dispatch({
       type: "physical-rows-notice.dismissed.set",
+      dismissed,
+    }),
+    setLogicalRowsNoticeDismissed: (dismissed) => dispatch({
+      type: "logical-rows-notice.dismissed.set",
       dismissed,
     }),
   }), [state]);

@@ -39,8 +39,9 @@ specular, shadow, blur and refraction belong to the system, and only the geometr
 and palette crossed over.
 
 Every other mark the application draws — the eight Target Icons (Parquet's
-herringbone parquet tile, and a framed two-letter mnemonic for each of
-the seven targets still awaiting their own pass), the fifty neutral Structure
+herringbone parquet tile, Paimon's LSM tree of sorted runs, and a framed
+two-letter mnemonic for each of the six targets still awaiting their own
+pass), the fifty-five neutral Structure
 Glyphs, the twenty Data Type, Value Encoding
 and Compression Codec marks, and the Shell's own sixty-seven verbs, chrome,
 Tools, routes and companions — comes from one versioned source graph under
@@ -671,6 +672,27 @@ cargo run -p prisena-core --locked --example generate_demo_parquet -- \
 ```
 
 ## Demo Paimon tables
+
+Local Paimon tables now offer **Preview** on table/Snapshot/Current Revision
+pages and on an exact partition or bucket in Physical layout. This shows merged
+logical rows in the existing Preview Tool without creating a Query Run.
+Data-file Preview continues to show physical records. Until the total is known,
+the window says “more rows”. Logical Preview accepts offsets through 500;
+Query remains available for larger scans. See
+[ADR-0110](docs/decisions/0110-preview-logical-paimon-rows-at-table-and-layout-scopes.md)
+and its [contract refinement](docs/decisions/0112-tighten-inspection-preview-contracts-and-navigation.md)
+for scope and limits.
+The [reading and presentation follow-up](docs/decisions/0113-stabilize-preview-reading-and-make-scope-persistent.md)
+keeps reread pagination stable, preserves actual short-window backtracking, and
+shows the current scope above the Preview data even when its metadata rail scrolls.
+
+For a portable demo workspace with ten clean tables, Chinese walkthrough,
+per-table SQL, and SHA-256 inventory, run
+`python3 tools/paimon-fixtures/export-demo.py`, then open
+`test-data/paimon-demo` as a local Workspace Root. See the
+[demo walkthrough](tools/paimon-fixtures/DEMO.zh-CN.md). The exporter copies
+reviewed artifacts unchanged and refuses to overwrite an existing directory;
+use `--verify` to check an export or `--output` to select a new directory.
 
 Tracked fixture tables live under `test-data/paimon/`: `append_only`, `pk_mor`
 (primary-key, merge-on-read), `pk_dv` (primary-key, deletion vectors),

@@ -21,7 +21,7 @@ import {
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
-import { parquetPreviewScopeKey } from "../src/workbench/previewScope";
+import { inspectionPreviewScopeKey } from "../src/workbench/previewScope";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import { fixtureReference } from "./paimonFixtureReferences";
 
@@ -427,7 +427,7 @@ describe("requesting an inline preview", () => {
       tabId,
       requestId: "preview-1",
       scope: { kind: "file" },
-      scopeKey: parquetPreviewScopeKey({ kind: "file" }, "df-0"),
+      scopeKey: inspectionPreviewScopeKey({ kind: "file" }, "df-0"),
       offset: 0,
       limit: 50,
     });
@@ -435,6 +435,35 @@ describe("requesting an inline preview", () => {
     expect(tab?.kind).toBe("file");
     if (tab?.kind !== "file") throw new Error("unreachable");
     expect(tab.preview?.loading).toBe(true);
+  });
+
+  test("retains the request's scope label across another route to the same bucket", () => {
+    const bucketReference = fixtureReference<"bucket-coordinate">("paimon-bucket-coordinate-test-3");
+    const route: InspectionRoute = { root: "file", file: paimonRoute({
+      page: "layout", bucketReference, bucketId: 3, partitionLabel: "east",
+    }) };
+    const { state, tabId } = openedAt(route);
+    const scope = { kind: "paimon" as const, scope: { kind: "bucket" as const, bucketReference } };
+    const started = inspectorWorkspaceReducer(state, {
+      type: "preview/started", sessionId: "session-paimon-1", tabId,
+      requestId: "frozen-label", scope, scopeKey: inspectionPreviewScopeKey(scope),
+      scopeDisplay: { partitionLabel: "east", bucketId: 3 }, offset: 0, limit: 50,
+    });
+    const navigated = inspectorWorkspaceReducer(started, {
+      type: "tab/navigate", sourceTabId: tabId,
+      route: { root: "file", file: paimonRoute({ page: "layout", bucketReference, bucketId: 3 }) },
+    });
+    const tab = navigated.tabs[tabId];
+    if (tab?.kind !== "file") throw new Error("file tab");
+    expect(tab.preview?.scopeDisplay).toEqual({ partitionLabel: "east", bucketId: 3 });
+    const failed = inspectorWorkspaceReducer(navigated, {
+      type: "preview/failed", sessionId: "session-paimon-1", tabId,
+      requestId: "frozen-label", scope, scopeKey: inspectionPreviewScopeKey(scope),
+      offset: 0, limit: 50, error: "read failed",
+    });
+    const failedTab = failed.tabs[tabId];
+    if (failedTab?.kind !== "file") throw new Error("file tab");
+    expect(failedTab.preview?.scopeDisplay).toEqual({ partitionLabel: "east", bucketId: 3 });
   });
 
   test("is accepted at a nested level, scoped to that level", () => {
@@ -447,7 +476,7 @@ describe("requesting an inline preview", () => {
       tabId,
       requestId: "preview-2",
       scope,
-      scopeKey: parquetPreviewScopeKey(scope, "df-0"),
+      scopeKey: inspectionPreviewScopeKey(scope, "df-0"),
       offset: 0,
       limit: 50,
     });
@@ -467,7 +496,7 @@ describe("requesting an inline preview", () => {
       tabId,
       requestId: "preview-3",
       scope: { kind: "file" },
-      scopeKey: parquetPreviewScopeKey({ kind: "file" }),
+      scopeKey: inspectionPreviewScopeKey({ kind: "file" }),
       offset: 0,
       limit: 50,
     });

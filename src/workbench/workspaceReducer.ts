@@ -37,7 +37,8 @@ import {
 } from "./layoutTree";
 import {
   parquetPageCollectionKey,
-  parquetPreviewScopeKeyForRoute,
+  inspectionPreviewScopeKeyForRoute,
+  recordInspectionPreviewOffset,
 } from "./previewScope";
 import { mergeParquetColumnPaths } from "./parquetColumnPaths";
 import {
@@ -1874,7 +1875,7 @@ export function inspectorWorkspaceReducer(
         || state.runningSessionId !== null
         || state.sessions[action.sessionId]?.pendingMetadata !== null
         || state.sessions[action.sessionId]?.closeRequest !== null
-        || parquetPreviewScopeKeyForRoute(previewTab.route) !== action.scopeKey
+        || inspectionPreviewScopeKeyForRoute(previewTab.route) !== action.scopeKey
         || previewRequestHasTarget(previewTab.preview, action)
       ) return state;
       return updateTab(
@@ -1890,6 +1891,9 @@ export function inspectorWorkspaceReducer(
             requestId: action.requestId,
             scope: action.scope,
             scopeKey: action.scopeKey,
+            scopeDisplay: action.scopeDisplay,
+            navigationOffsets: previewTab.preview?.scopeKey === action.scopeKey
+              ? previewTab.preview.navigationOffsets ?? [] : [],
             offset: action.offset,
             limit: action.limit,
             data: null,
@@ -1922,6 +1926,10 @@ export function inspectorWorkspaceReducer(
             data: action.data,
             loading: false,
             error: null,
+            scopeDisplay: previewTab.preview?.scopeDisplay,
+            navigationOffsets: action.data.kind === "rows"
+              ? recordInspectionPreviewOffset(previewTab.preview?.navigationOffsets ?? [], action.data.offset)
+              : previewTab.preview?.navigationOffsets ?? [],
           },
         }) : tab,
       );
@@ -1949,6 +1957,8 @@ export function inspectorWorkspaceReducer(
             data: null,
             loading: false,
             error: action.error,
+            scopeDisplay: previewTab.preview?.scopeDisplay,
+            navigationOffsets: previewTab.preview?.navigationOffsets ?? [],
           },
         }) : tab,
       );
@@ -2367,8 +2377,8 @@ function navigateWorkspaceTab(
     : fileTabForSession(state, sourceTab.sessionId);
   if (!fileTab) return state;
   const route = normalizeFileTabRoute(requestedRoute, session.overview);
-  const previousScope = parquetPreviewScopeKeyForRoute(fileTab.route);
-  const nextScope = parquetPreviewScopeKeyForRoute(route);
+  const previousScope = inspectionPreviewScopeKeyForRoute(fileTab.route);
+  const nextScope = inspectionPreviewScopeKeyForRoute(route);
   const withNavigatedTab = updateAndActivateTab(state, fileTab.id, {
     ...fileTab,
     route,

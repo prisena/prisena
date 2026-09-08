@@ -42,7 +42,7 @@ import type {
   ParquetFileRoute,
   ParquetInspectorData,
   ParquetPage,
-  ParquetPreviewScope,
+  InspectionPreviewScope,
   QueryResult,
   RunRoutePage,
 } from "../../types";
@@ -82,7 +82,8 @@ import { paimonDataFileRevealPathForRoute } from "../paimon/paimonInformationArc
 import { usePaimonQuickLookPicture } from "../paimon/PaimonQuickLookPicture";
 import {
   parquetPageCollectionKey,
-  parquetPreviewScopeForFileRoute,
+  parquetFilePreviewScope,
+  inspectionPreviewScopeForRoute,
 } from "../../workbench/previewScope";
 import {
   ParquetStructureView,
@@ -435,7 +436,7 @@ function SessionRouteView({
   if (!subjectKey) return null;
   const previewScope = page.page === "page-stored-payload"
     ? null
-    : parquetPreviewScopeForFileRoute(page);
+    : parquetFilePreviewScope(page);
   // Composition belongs to the format module, the way it does for every other
   // format: this branch owns only the Route vocabulary — which level is
   // addressed, and where each drill leads.
@@ -749,7 +750,7 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
     t,
   });
   const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileRef} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(member(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(member({ page: "schema" }))} onOpenRowGroups={() => onNavigate(member({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(member({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(member({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
-  const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
+  const scope = page.page === "page-stored-payload" ? null : parquetFilePreviewScope(page);
   const wrapped = scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content;
   return <HudiActiveBaseFilePage data={data} route={route} onNavigate={onNavigate} onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}>{wrapped}</HudiActiveBaseFilePage>;
 }
@@ -794,7 +795,7 @@ function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTa
     t,
   });
   const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileReference} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(memberRoute(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
-  const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
+  const scope = page.page === "page-stored-payload" ? null : parquetFilePreviewScope(page);
   return <DeltaActiveFilePage data={data} route={route} onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
 }
 
@@ -1031,7 +1032,7 @@ function IcebergRouteView({
   }
   const previewScope = page.page === "page-stored-payload"
     ? null
-    : parquetPreviewScopeForFileRoute(page);
+    : parquetFilePreviewScope(page);
   const content = (
     <ParquetStructureView
       hostClaims={memberClaims}
@@ -1186,9 +1187,12 @@ function PaimonRouteView({
     };
   };
 
-  // Above a data file there are no rows to read in place: the table's rows come
-  // from merging its files, which is what Query is for.
-  const atTableLevel = (content: ReactNode) => content;
+  const tablePreviewScope = inspectionPreviewScopeForRoute(route);
+  const atTableLevel = (content: ReactNode) => tablePreviewScope ? (
+    <StructureRoutePage scope={tablePreviewScope} ui={ui} actions={actions}>
+      {content}
+    </StructureRoutePage>
+  ) : content;
 
   /**
    * Where each retained Current Revision reading leads.
@@ -1472,7 +1476,7 @@ function PaimonRouteView({
     && within?.page !== "page-stored-payload"
     ? physical
       ? { kind: "file" as const }
-      : parquetPreviewScopeForFileRoute(within ?? { page: "overview" })
+      : parquetFilePreviewScope(within ?? { page: "overview" })
     : null;
   const content = dataFileRouteContent({
     identity,
@@ -2031,7 +2035,7 @@ function StructureRoutePage({
   introspect,
   children,
 }: {
-  scope: ParquetPreviewScope;
+  scope: InspectionPreviewScope;
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
   introspect?: {

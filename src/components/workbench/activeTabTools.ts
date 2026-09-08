@@ -5,6 +5,7 @@ import type {
   InspectionSessionBinding,
   OrcStream,
   ParquetPage,
+  PaimonPreviewScopeDisplay,
 } from "../../types";
 import {
   addressedOrcStream,
@@ -27,6 +28,7 @@ export interface ActivePreviewContext {
   readonly sourceName: string;
   readonly sourceRevision: string;
   readonly fileName: string | null;
+  readonly scopeDisplay?: PaimonPreviewScopeDisplay;
   readonly preview: InspectionPreviewState;
   readonly showRowGroupColumn: boolean;
 }
@@ -257,6 +259,7 @@ export function projectActivePreviewContext(
     sourceName: session.tab.sourceName,
     sourceRevision: session.tab.sourceRevision,
     fileName: previewFileName(session),
+    scopeDisplay: preview.scopeDisplay,
     preview,
     showRowGroupColumn: addressedParquetPage(session.route) !== null
       && (preview.scope.kind === "file" || preview.scope.kind === "schemaField"),

@@ -1144,7 +1144,7 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.data-tool-view__context-dismiss \{[^}]*width: 24px[^}]*place-items: center/,
     );
     expect(styles).toMatch(
-      /\.parquet-scope-trail__list \{[^}]*display: flex[^}]*flex-wrap: wrap/,
+      /\.preview-scope-trail__list \{[^}]*display: flex[^}]*flex-wrap: wrap/,
     );
     expect(styles).not.toContain(".data-tool-view__sql > code");
     expect(styles).not.toContain("-webkit-line-clamp");

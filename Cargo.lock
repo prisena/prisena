@@ -5813,6 +5813,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "datafusion",
+ "futures-util",
  "opendal-core",
  "paimon",
  "paimon-datafusion",

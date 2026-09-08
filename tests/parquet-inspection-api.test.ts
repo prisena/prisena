@@ -9,7 +9,6 @@ import {
   mockRowGroups,
 } from "../src/mockData";
 import type {
-  ParquetDataPreview,
   ParquetPreviewScope,
 } from "../src/types";
 
@@ -355,14 +354,15 @@ describe("Parquet inspection browser adapter", () => {
 
     expect(preview.kind).toBe("rows");
     if (preview.kind !== "rows") throw new Error("Expected row preview");
+    if (preview.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
     expect(preview.evidenceOrigin).toBe("browserMock");
     expect(preview.offset).toBe(50);
     expect(preview.limit).toBe(25);
     expect(preview.rows).toHaveLength(25);
-    expect(preview.rowGroupOrdinals).toHaveLength(25);
-    expect(preview.rowGroupOrdinals.every((ordinal) => ordinal === 0)).toBe(true);
-    expect(preview.pageOrdinals).toEqual(Array.from({ length: 25 }, () => null));
-    expect(preview.pageRowOffsets).toEqual(Array.from({ length: 25 }, () => null));
+    expect(preview.positions.rowGroupOrdinals).toHaveLength(25);
+    expect(preview.positions.rowGroupOrdinals.every((ordinal) => ordinal === 0)).toBe(true);
+    expect(preview.positions.pageOrdinals).toEqual(Array.from({ length: 25 }, () => null));
+    expect(preview.positions.pageRowOffsets).toEqual(Array.from({ length: 25 }, () => null));
     expect(preview.columns.map((column) => column.name)).toEqual([
       "payment.type",
       "payment.tip_amount",
@@ -406,12 +406,13 @@ describe("Parquet inspection browser adapter", () => {
     );
     expect(preview.kind).toBe("rows");
     if (preview.kind !== "rows") throw new Error("Expected row preview");
+    if (preview.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
     expect(preview.offset).toBe(mockOverview.rowCount);
     expect(preview.limit).toBe(100);
     expect(preview.rows).toEqual([]);
-    expect(preview.rowGroupOrdinals).toEqual([]);
-    expect(preview.pageOrdinals).toEqual([]);
-    expect(preview.pageRowOffsets).toEqual([]);
+    expect(preview.positions.rowGroupOrdinals).toEqual([]);
+    expect(preview.positions.pageOrdinals).toEqual([]);
+    expect(preview.positions.pageRowOffsets).toEqual([]);
   });
 
   test("identifies every preview row's native Row Group across a boundary", async () => {
@@ -425,9 +426,10 @@ describe("Parquet inspection browser adapter", () => {
 
     expect(preview.kind).toBe("rows");
     if (preview.kind !== "rows") throw new Error("Expected row preview");
-    expect(preview.rowGroupOrdinals).toEqual([0, 0, 1, 1]);
-    expect(preview.pageOrdinals).toEqual([null, null, null, null]);
-    expect(preview.pageRowOffsets).toEqual([null, null, null, null]);
+    if (preview.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
+    expect(preview.positions.rowGroupOrdinals).toEqual([0, 0, 1, 1]);
+    expect(preview.positions.pageOrdinals).toEqual([null, null, null, null]);
+    expect(preview.positions.pageRowOffsets).toEqual([null, null, null, null]);
   });
 
   test("maps Column Chunk values and Page rows only to evidenced physical Pages", async () => {
@@ -439,8 +441,9 @@ describe("Parquet inspection browser adapter", () => {
     );
     expect(column.kind).toBe("rows");
     if (column.kind !== "rows") throw new Error("Expected column preview");
-    expect(column.pageOrdinals).toEqual([0, 1, 1]);
-    expect(column.pageRowOffsets).toEqual([63_999, 0, 1]);
+    if (column.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
+    expect(column.positions.pageOrdinals).toEqual([0, 1, 1]);
+    expect(column.positions.pageRowOffsets).toEqual([63_999, 0, 1]);
 
     const page = await inspectorApi.previewParquetData(
       sessionId,
@@ -450,8 +453,9 @@ describe("Parquet inspection browser adapter", () => {
     );
     expect(page.kind).toBe("rows");
     if (page.kind !== "rows") throw new Error("Expected Page preview");
-    expect(page.pageOrdinals).toEqual([1, 1, 1]);
-    expect(page.pageRowOffsets).toEqual([1, 2, 3]);
+    if (page.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
+    expect(page.positions.pageOrdinals).toEqual([1, 1, 1]);
+    expect(page.positions.pageRowOffsets).toEqual([1, 2, 3]);
   });
 
   test("rejects native preview rows whose semantics or ownership do not match the requested scope", async () => {
@@ -878,10 +882,19 @@ function nativeRowsPreview(
   scope: ParquetPreviewScope,
   offset: number,
   limit: number,
-): Extract<ParquetDataPreview, { kind: "rows" }> {
+) {
   const preview = makeMockParquetPreview(scope, offset, limit, mockOverview);
   if (preview.kind !== "rows") throw new Error("Expected mock row preview");
-  return { ...preview, evidenceOrigin: "native" };
+  if (preview.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
+  const { capturedColumns, totalColumns, positions, ...rows } = preview;
+  const { kind: _kind, ...nativePositions } = positions;
+  return {
+    ...rows,
+    ...nativePositions,
+    evidenceOrigin: "native",
+    capturedLeafColumns: capturedColumns,
+    totalLeafColumns: totalColumns,
+  };
 }
 
 function nativeRemoteReadSummary(

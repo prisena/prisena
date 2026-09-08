@@ -1252,6 +1252,61 @@ fn retain_root_text(
 }
 
 impl CurrentRevisionArena {
+    pub(crate) fn preview_coordinate(
+        &self,
+        scope: &crate::PaimonPreviewScope,
+    ) -> Result<Option<crate::preview::PreviewCoordinate>, String> {
+        use crate::PaimonPreviewScope;
+        let (partition_reference, bucket) = match scope {
+            PaimonPreviewScope::Table => return Ok(None),
+            PaimonPreviewScope::Partition {
+                partition_reference,
+            } => (partition_reference.as_str(), None),
+            PaimonPreviewScope::Bucket { bucket_reference } => {
+                let item = self
+                    .retained_items(PaimonAccountPageKind::BucketCoordinates)
+                    .iter()
+                    .find_map(|item| match item {
+                        PaimonAccountItem::BucketCoordinate(item)
+                            if &item.bucket_coordinate_reference == bucket_reference =>
+                        {
+                            Some(item)
+                        }
+                        _ => None,
+                    })
+                    .ok_or_else(|| {
+                        "Preview Bucket Reference is not retained in this Session".to_owned()
+                    })?;
+                (
+                    item.partition_reference.as_str(),
+                    Some((item.bucket_id, item.file_written_total_buckets)),
+                )
+            }
+        };
+        let item = self
+            .retained_items(PaimonAccountPageKind::Partitions)
+            .iter()
+            .find_map(|item| match item {
+                PaimonAccountItem::Partition(item)
+                    if item.partition_reference == partition_reference =>
+                {
+                    Some(item)
+                }
+                _ => None,
+            })
+            .ok_or_else(|| {
+                "Preview Partition Reference is not retained in this Session".to_owned()
+            })?;
+        let raw = self
+            .incremental_retained_values
+            .get(&item.raw_binary_row.retained_value_reference)
+            .ok_or_else(|| "Preview partition bytes are not retained in this Session".to_owned())?;
+        Ok(Some(crate::preview::PreviewCoordinate {
+            partition: raw.bytes.to_vec(),
+            bucket,
+        }))
+    }
+
     pub(crate) fn capture(
         overview: &mut PaimonOverview,
         schema: &TableSchema,

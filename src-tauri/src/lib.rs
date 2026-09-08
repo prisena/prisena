@@ -1522,6 +1522,19 @@ async fn open_table_member_as_target<R: Runtime>(
     }
 }
 
+#[tauri::command]
+async fn preview_paimon_rows<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    scope: prisena_core::PaimonPreviewScope,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<prisena_core::PaimonRowsPreview> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::preview_paimon_rows(&workbench, session_id, scope, offset, limit).await
+}
+
 /// Physical File Rows for one data file, addressed by File Reference.
 #[tauri::command]
 async fn preview_paimon_file_rows<R: Runtime>(
@@ -1812,6 +1825,7 @@ pub fn run() {
             get_hudi_account_page,
             get_hudi_retained_raw,
             preview_paimon_file_rows,
+            preview_paimon_rows,
             open_paimon_data_file_as_target,
             open_table_member_as_target,
             run_query,
@@ -3097,6 +3111,7 @@ mod tests {
                 get_paimon_manifest_entries,
                 get_paimon_retained_value,
                 preview_paimon_file_rows,
+                preview_paimon_rows,
                 open_paimon_data_file_as_target,
                 get_row_groups,
                 get_quick_look_account,
@@ -3218,6 +3233,17 @@ mod tests {
         assert!(retained["total"].as_u64().unwrap() > 0);
         assert!(retained["bytesBase64"].is_string());
         assert!(retained.get("bytes_base64").is_none());
+
+        let logical = call(
+            "preview_paimon_rows",
+            json!({
+                "sessionId": session_id, "scope": { "kind": "table" }, "offset": 0, "limit": 5
+            }),
+        );
+        assert_eq!(logical["total"], 3);
+        assert_eq!(logical["totalIsExact"], true);
+        assert_eq!(logical["evidenceOrigin"], "native");
+        assert!(logical.get("total_is_exact").is_none());
 
         let rows = call(
             "preview_paimon_file_rows",

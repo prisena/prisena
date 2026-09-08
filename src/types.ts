@@ -1944,7 +1944,16 @@ export type ParquetPreviewScope =
       page: number;
     };
 
-export type ParquetPreviewSemantics =
+export type PaimonPreviewScope =
+  | { kind: "table" }
+  | { kind: "partition"; partitionReference: PaimonPartitionReference }
+  | { kind: "bucket"; bucketReference: PaimonBucketCoordinateReference };
+
+export type InspectionPreviewScope = ParquetPreviewScope
+  | { kind: "paimon"; scope: PaimonPreviewScope };
+
+export type InspectionPreviewSemantics =
+  | "paimonLogicalRows"
   | "logicalRows"
   | "columnValues"
   | "pageRows"
@@ -1955,15 +1964,26 @@ export type ParquetPreviewSemantics =
    */
   | "physicalFileRows";
 
-export interface ParquetRowsPreview {
+interface InspectionRowsPreviewEnvelope {
+  /** False when total is only a lower bound established by one lookahead row. */
+  totalIsExact?: boolean;
   kind: "rows";
   evidenceOrigin: "native" | "browserMock";
-  semantics: ParquetPreviewSemantics;
   offset: number;
   limit: number;
   total: number;
   columns: ResultColumn[];
   rows: Array<Array<string | number | boolean | null>>;
+  capturedColumns: number;
+  totalColumns: number;
+  byteLimited: boolean;
+  warnings: string[];
+  /** Replaced together with this Preview slot; never accumulated as history. */
+  remoteReadSummary?: RemoteReadSummary;
+}
+
+export interface ParquetPreviewPositions {
+  kind: "parquet";
   /** Native Row Group ownership for each retained row; not a projected data column. */
   rowGroupOrdinals: number[];
   /**
@@ -1973,16 +1993,18 @@ export interface ParquetRowsPreview {
   pageOrdinals: Array<number | null>;
   /** Offset within the owning physical Page; null when ownership is unproven. */
   pageRowOffsets: Array<number | null>;
-  capturedLeafColumns: number;
-  totalLeafColumns: number;
-  byteLimited: boolean;
   rowRangeSource?: ParquetPageRowRangeSource;
-  warnings: string[];
-  /** Replaced together with this Preview slot; never accumulated as history. */
-  remoteReadSummary?: RemoteReadSummary;
 }
 
-export interface ParquetUnavailablePreview {
+export type InspectionPreviewPositions = { kind: "none" } | ParquetPreviewPositions;
+
+export type InspectionRowsPreview = InspectionRowsPreviewEnvelope & (
+  | { semantics: "paimonLogicalRows"; positions: { kind: "none" } }
+  | { semantics: "logicalRows" | "physicalFileRows"; positions: InspectionPreviewPositions }
+  | { semantics: "columnValues" | "pageRows"; positions: ParquetPreviewPositions }
+);
+
+export interface InspectionUnavailablePreview {
   kind: "unavailable";
   evidenceOrigin: "native" | "browserMock";
   code: string;
@@ -1991,17 +2013,27 @@ export interface ParquetUnavailablePreview {
   remoteReadSummary?: RemoteReadSummary;
 }
 
-export type ParquetDataPreview =
-  | ParquetRowsPreview
-  | ParquetUnavailablePreview;
+export type InspectionDataPreview =
+  | InspectionRowsPreview
+  | InspectionUnavailablePreview;
+
+/** Frozen presentation values, never a Partition or Bucket authority. */
+export interface PaimonPreviewScopeDisplay {
+  partitionLabel?: string;
+  bucketId?: number;
+}
 
 export interface InspectionPreviewState {
   requestId: string;
-  scope: ParquetPreviewScope;
+  scope: InspectionPreviewScope;
   scopeKey: string;
+  /** Display ancestry captured when this request starts; never evidence identity. */
+  scopeDisplay?: PaimonPreviewScopeDisplay;
   offset: number;
   limit: number;
-  data: ParquetDataPreview | null;
+  /** Bounded successful offsets for navigation; no previous result windows. */
+  navigationOffsets: readonly number[];
+  data: InspectionDataPreview | null;
   loading: boolean;
   error: string | null;
 }
@@ -2819,7 +2851,7 @@ export type InspectorData =
 /** What every target's inspector can do, whatever its kind. */
 export interface SharedInspectorActions {
   selectSection(section: SectionKey): void;
-  loadPreview(scope: ParquetPreviewScope, offset: number): Promise<void>;
+  loadPreview(scope: InspectionPreviewScope, offset: number): Promise<void>;
   dismissPreview(): void;
   updateQueryDraft(sql: string): void;
   runQuery(sql: string): Promise<void>;

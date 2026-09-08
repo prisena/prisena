@@ -25,6 +25,7 @@
 //! what refuses it.
 
 mod current_revision;
+mod preview;
 mod quick_look;
 mod remote;
 
@@ -41,6 +42,7 @@ pub use current_revision::{
     PaimonTypedPartitionValue, PaimonTypedPartitionValues, PaimonTypedStatistic,
     PaimonTypedValueStatus, PhysicalArtifactCapability,
 };
+pub use preview::{PaimonPreviewRead, PaimonPreviewScope};
 pub use remote::{open_remote_paimon_table_with_capture, open_remote_paimon_table_with_policy};
 
 use std::collections::{BTreeMap, BTreeSet};

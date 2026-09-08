@@ -29,6 +29,8 @@ mod hudi_local;
 pub mod open_budget_config;
 mod orc_query;
 mod paimon_lifecycle;
+mod paimon_preview;
+pub use paimon_preview::{PaimonPreviewScope, PaimonRowsPreview, preview_paimon_rows};
 mod parquet_open;
 pub mod query_engine_config;
 mod query_run;

@@ -167,6 +167,14 @@ new script reproduced their current bytes.
 
 ## UI showcase suite
 
+To export the ten clean tables into one portable demonstration workspace, run
+`python3 tools/paimon-fixtures/export-demo.py`. It creates
+`test-data/paimon-demo` with a Chinese walkthrough, per-table query files, and
+a SHA-256 inventory; no Java writer or network access is needed. Source tables
+are copied byte-for-byte. Existing destinations are rejected. Use `--output`
+for a different destination and `--verify` to check its inventory. Generated
+copies are ignored by Git; the reviewed source corpus remains authoritative.
+
 Open `test-data/paimon` as the native Workspace Root and follow
 [`test-data/paimon/SHOWCASE.md`](../../test-data/paimon/SHOWCASE.md) for the
 smallest set of tables that covers every currently implemented Paimon page.

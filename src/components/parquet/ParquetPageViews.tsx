@@ -1,6 +1,10 @@
-import { Fragment, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import { useI18n } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
+import {
+  inspectionPreviewNextOffset,
+  inspectionPreviewPreviousOffset,
+} from "../../workbench/previewScope";
 import type {
   AvroInspectorActions,
   CsvInspectorActions,
@@ -14,7 +18,7 @@ import type {
   InspectorUiState,
   ParquetPage,
   ParquetPagePage,
-  ParquetRowsPreview,
+  InspectionRowsPreview,
 } from "../../types";
 import { EvidenceCellValue } from "../table/EvidenceCellValue";
 import { Panel } from "../primitives/Panel";
@@ -38,6 +42,7 @@ import {
   parquetRowRangeSourceLabel,
 } from "./ParquetDetailInspector";
 import { ParquetPageKindBadge } from "./ParquetPageKindBadge";
+import { RowsNotice } from "../workbench/RowsNotice";
 
 export function ParquetPageTable({
   page,
@@ -233,18 +238,6 @@ export function ParquetPageTable({
  * the prefix was load-bearing CSS rather than namespacing. Scope-specific
  * columns are opted into by the caller instead of being inferred from a format.
  */
-const PHYSICAL_ROWS_NOTICE_DISMISS_ID = "physical-rows-notice-dismiss";
-const PHYSICAL_ROWS_NOTICE_RESTORE_ID = "physical-rows-notice-restore";
-
-/**
- * The notice and its collapsed label swap in one commit, so the control that
- * replaces the clicked one is found by id on the next frame — the same hand-off
- * the metadata rail's own hide/restore pair makes.
- */
-function focusPhysicalRowsNoticeControl(id: string) {
-  requestAnimationFrame(() => document.getElementById(id)?.focus());
-}
-
 export function DataInlinePreview({
   state,
   actions,
@@ -253,6 +246,8 @@ export function DataInlinePreview({
   showMetadataColumns = true,
   physicalRowsNoticeDismissed = false,
   onTogglePhysicalRowsNotice,
+  logicalRowsNoticeDismissed = false,
+  onToggleLogicalRowsNotice,
   onPageChange,
 }: {
   state: InspectionPreviewState;
@@ -272,6 +267,9 @@ export function DataInlinePreview({
    */
   physicalRowsNoticeDismissed?: boolean;
   onTogglePhysicalRowsNotice?(): void;
+  /** Logical and physical explanations have independent presentation preferences. */
+  logicalRowsNoticeDismissed?: boolean;
+  onToggleLogicalRowsNotice?(): void;
   /**
    * Supplied only by a host that has stopped declaring this window itself.
    *
@@ -331,12 +329,13 @@ export function DataInlinePreview({
     );
   }
 
+  const positions = data.positions.kind === "parquet" ? data.positions : null;
   const rows: PreviewTableRow[] = data.rows.map((values, sourceIndex) => ({
     values,
     scopeOffset: data.offset + sourceIndex,
-    rowGroup: data.rowGroupOrdinals[sourceIndex],
-    physicalPage: data.pageOrdinals[sourceIndex] ?? undefined,
-    pageRowOffset: data.pageRowOffsets[sourceIndex] ?? undefined,
+    rowGroup: positions?.rowGroupOrdinals[sourceIndex],
+    physicalPage: positions?.pageOrdinals[sourceIndex] ?? undefined,
+    pageRowOffset: positions?.pageRowOffsets[sourceIndex] ?? undefined,
   }));
   const dataColumns: VirtualColumn<PreviewTableRow>[] =
     data.columns.map((column, columnIndex) => ({
@@ -381,7 +380,7 @@ export function DataInlinePreview({
     value: (row) => row.pageRowOffset,
     absent: <span className="muted" title={t("preview.pageRowOffsetNotMapped")}>—</span>,
   });
-  const structuralColumns: VirtualColumn<PreviewTableRow>[] = scope.kind === "columnChunk"
+  const structuralColumns: VirtualColumn<PreviewTableRow>[] = !positions ? [] : scope.kind === "columnChunk"
     ? [
           {
             key: "physical-page",
@@ -423,7 +422,7 @@ export function DataInlinePreview({
     : scope.kind === "page"
       ? [pageRowOffsetColumn]
       : [];
-  const rowGroupColumn: VirtualColumn<PreviewTableRow>[] = showRowGroupColumn
+  const rowGroupColumn: VirtualColumn<PreviewTableRow>[] = showRowGroupColumn && positions
     ? [{
         key: "row-group",
         label: <PreviewStructuralColumnLabel icon="rowGroup" label={t("preview.rowGroup")} />,
@@ -452,47 +451,28 @@ export function DataInlinePreview({
     : dataColumns;
   return (
     <section className="data-inline-preview data-inline-preview--tool">
+      {data.semantics === "paimonLogicalRows" && (
+        <div className="data-inline-preview__bands">
+          <RowsNotice
+            title={t("preview.logicalRowsLabel")}
+            description={t("preview.paimonLogicalNotice")}
+            dismissed={logicalRowsNoticeDismissed}
+            dismissLabel={t("preview.dismissLogicalRowsNotice")}
+            restoreLabel={t("preview.showLogicalRowsNotice")}
+            onToggle={onToggleLogicalRowsNotice}
+          />
+        </div>
+      )}
       {data.semantics === "physicalFileRows" && (
         <div className="data-inline-preview__bands">
-          {physicalRowsNoticeDismissed && onTogglePhysicalRowsNotice ? (
-            <button
-              id={PHYSICAL_ROWS_NOTICE_RESTORE_ID}
-              type="button"
-              className="physical-rows-label"
-              aria-label={t("paimon.showPhysicalFileRowsNotice")}
-              title={t("paimon.showPhysicalFileRowsNotice")}
-              onClick={() => {
-                onTogglePhysicalRowsNotice();
-                focusPhysicalRowsNoticeControl(PHYSICAL_ROWS_NOTICE_DISMISS_ID);
-              }}
-            >
-              <strong>{t("paimon.physicalFileRows")}</strong>
-            </button>
-          ) : (
-            <div className="physical-rows-notice">
-              <div>
-                <strong>{t("paimon.physicalFileRows")}</strong>
-                <span>{t("paimon.physicalFileRowsDetail")}</span>
-              </div>
-              {onTogglePhysicalRowsNotice && (
-                <button
-                  id={PHYSICAL_ROWS_NOTICE_DISMISS_ID}
-                  type="button"
-                  className="physical-rows-notice__dismiss"
-                  aria-label={t("paimon.dismissPhysicalFileRowsNotice")}
-                  title={t("paimon.dismissPhysicalFileRowsNotice")}
-                  onClick={() => {
-                    onTogglePhysicalRowsNotice();
-                    focusPhysicalRowsNoticeControl(
-                      PHYSICAL_ROWS_NOTICE_RESTORE_ID,
-                    );
-                  }}
-                >
-                  <WorkbenchIcon name="close" />
-                </button>
-              )}
-            </div>
-          )}
+          <RowsNotice
+            title={t("paimon.physicalFileRows")}
+            description={t("paimon.physicalFileRowsDetail")}
+            dismissed={physicalRowsNoticeDismissed}
+            dismissLabel={t("paimon.dismissPhysicalFileRowsNotice")}
+            restoreLabel={t("paimon.showPhysicalFileRowsNotice")}
+            onToggle={onTogglePhysicalRowsNotice}
+          />
         </div>
       )}
       <div className="data-inline-preview__data">
@@ -508,8 +488,12 @@ export function DataInlinePreview({
               offset={data.offset}
               limit={data.limit}
               total={data.total}
+              totalIsExact={data.totalIsExact}
               itemCount={data.rows.length}
-              nextOffset={data.offset + data.rows.length}
+              previousOffset={inspectionPreviewPreviousOffset(state)}
+              nextOffset={inspectionPreviewNextOffset(state)}
+              nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(state) === null
+                ? t("preview.limitReached") : undefined}
               subject={t("preview.title")}
               compact
               onPageChange={onPageChange}
@@ -523,7 +507,7 @@ export function DataInlinePreview({
 }
 
 interface PreviewTableRow {
-  readonly values: ParquetRowsPreview["rows"][number];
+  readonly values: InspectionRowsPreview["rows"][number];
   readonly scopeOffset: number;
   readonly rowGroup?: number;
   readonly physicalPage?: number;

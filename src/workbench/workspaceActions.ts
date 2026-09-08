@@ -38,9 +38,10 @@ import type {
   PaimonOutlineStructureRequest,
   PaimonRetainedValueWindow,
   PaneId,
-  ParquetDataPreview,
+  InspectionDataPreview,
   ParquetPageDetail,
-  ParquetPreviewScope,
+  InspectionPreviewScope,
+  PaimonPreviewScopeDisplay,
   ParquetPagePage,
   QueryResult,
   QuickLookAccount,
@@ -772,8 +773,9 @@ export type InspectorWorkspaceAction =
       sessionId: string;
       tabId: string;
       requestId: string;
-      scope: ParquetPreviewScope;
+      scope: InspectionPreviewScope;
       scopeKey: string;
+      scopeDisplay?: PaimonPreviewScopeDisplay;
       offset: number;
       limit: number;
     }
@@ -782,18 +784,18 @@ export type InspectorWorkspaceAction =
       sessionId: string;
       tabId: string;
       requestId: string;
-      scope: ParquetPreviewScope;
+      scope: InspectionPreviewScope;
       scopeKey: string;
       offset: number;
       limit: number;
-      data: ParquetDataPreview;
+      data: InspectionDataPreview;
     }
   | {
       type: "preview/failed";
       sessionId: string;
       tabId: string;
       requestId: string;
-      scope: ParquetPreviewScope;
+      scope: InspectionPreviewScope;
       scopeKey: string;
       offset: number;
       limit: number;

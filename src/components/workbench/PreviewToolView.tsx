@@ -1,10 +1,11 @@
 import { useI18n } from "../../i18n";
-import { parquetPreviewScopeForRoute } from "../../workbench/previewScope";
+import { inspectionPreviewScopeForRoute } from "../../workbench/previewScope";
 import { DataInlinePreview, openPreviewRowGroup } from "../parquet/ParquetPageViews";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
 import { projectActivePreviewContext } from "./activeTabTools";
+import { PreviewScopeTrail } from "./PreviewScopeTrail";
 import {
   FileDataToolFrame,
   useFileDataToolPresentation,
@@ -18,12 +19,14 @@ export function PreviewToolView() {
     metadataVisible,
     physicalRowsNoticeDismissed,
     setPhysicalRowsNoticeDismissed,
+    logicalRowsNoticeDismissed,
+    setLogicalRowsNoticeDismissed,
   } = useFileDataToolPresentation();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const context = projectActivePreviewContext(session);
   const previewScope = session?.tab.kind === "file"
-    ? parquetPreviewScopeForRoute(session.route)
+    ? inspectionPreviewScopeForRoute(session.route)
     : null;
 
   if (session?.tab.kind !== "file") {
@@ -66,6 +69,13 @@ export function PreviewToolView() {
   }
   return (
     <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
+      <div className="preview-tool-scope">
+        <PreviewScopeTrail
+          scope={context.preview.scope}
+          fileName={context.fileName}
+          scopeDisplay={context.scopeDisplay}
+        />
+      </div>
       <FileDataToolFrame
         view="preview"
         rail={(
@@ -87,6 +97,10 @@ export function PreviewToolView() {
             height="fill"
             showRowGroupColumn={context.showRowGroupColumn}
             showMetadataColumns={metadataColumnsVisible}
+            logicalRowsNoticeDismissed={logicalRowsNoticeDismissed}
+            onToggleLogicalRowsNotice={() => setLogicalRowsNoticeDismissed(
+              !logicalRowsNoticeDismissed,
+            )}
             physicalRowsNoticeDismissed={physicalRowsNoticeDismissed}
             onTogglePhysicalRowsNotice={() => setPhysicalRowsNoticeDismissed(
               !physicalRowsNoticeDismissed,

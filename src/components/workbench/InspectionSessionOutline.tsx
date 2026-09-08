@@ -160,9 +160,28 @@ export function inspectionOutlineRowVisual(
     const page = target.page;
     if (page.page === "snapshot") return { icon: "snapshot", tone: "manifest" };
     if (page.page === "schema") return { icon: "schema", tone: "schema" };
-    if (page.page === "manifests" || page.page === "manifest") {
-      return { icon: "manifest", tone: "manifest" };
+    if (page.page === "current-revision") return { icon: "boundRevision", tone: "file" };
+    // The Account collections under Current state. Each names a different kind
+    // of thing the Revision holds, and before ADR-0111 they all fell through to
+    // the Target Icon below, so a Paimon Outline drew one repeated mark.
+    if (page.page === "data-files") return { icon: "fileMembership", tone: "data-file" };
+    if (page.page === "layout") {
+      return page.bucketReference
+        ? { icon: "bucket", tone: "data-file" }
+        : { icon: "partition", tone: "data-file" };
     }
+    if (page.page === "changelog") return { icon: "changelog", tone: "manifest" };
+    if (page.page === "index") return { icon: "tableIndex", tone: "manifest" };
+    if (page.page === "deletion-vector") return { icon: "deletionVector", tone: "manifest" };
+    // A manifest Route addresses one occurrence; the Manifest List that groups
+    // them carries no Route and is placed by node id below.
+    if (page.page === "manifests") return { icon: "manifestOccurrence", tone: "manifest" };
+    if (page.page === "manifest") {
+      return page.manifestOccurrenceReference
+        ? { icon: "manifestOccurrence", tone: "manifest" }
+        : { icon: "manifestList", tone: "manifest" };
+    }
+    if (page.page === "manifest-entry") return { icon: "manifestEntry", tone: "manifest" };
     if (page.page === "data-file") {
       if (page.physical?.kind === "orcFile") {
         return page.physical.page.page === "schema"
@@ -186,7 +205,26 @@ export function inspectionOutlineRowVisual(
   }
 
   if (row.level) return visualByLevel[row.level];
+  const grouping = groupingOutlineVisual(row.id);
+  if (grouping) return grouping;
   return { icon: targetKindIcon[session.data.targetKind], tone: "file" };
+}
+
+/**
+ * The Outline rows that carry no Route.
+ *
+ * A Structure View and a Manifest List group their children without addressing
+ * anything, so `route` is null and the branches above cannot see them. They are
+ * still distinct concepts, and ADR-0111 gives each one its own mark rather than
+ * letting the Target Icon stand for all of them; the id is the only thing the
+ * row carries, so it is what places them.
+ */
+function groupingOutlineVisual(id: string): InspectionOutlineVisual | null {
+  if (id === "current-state") return { icon: "currentState", tone: "file" };
+  if (id === "metadata-lineage") return { icon: "metadataLineage", tone: "manifest" };
+  if (id.startsWith("manifest-list:")) return { icon: "manifestList", tone: "manifest" };
+  if (id.startsWith("manifest-artifact-view:")) return { icon: "manifest", tone: "manifest" };
+  return null;
 }
 
 function parquetOutlineVisual(

@@ -1043,6 +1043,9 @@ Evidence, Preview, Physical entries, and Run Result.
 - Current Revision, History, Change, layout, and physical-artifact structure/
   detail render in the File Tab's Editor. Evidence may project their exact
   contextual provenance without owning it.
+- ADR-0110 additionally admits local Paimon Logical Preview at table and exact
+  retained partition/bucket scopes, explicitly labelled after merge/deletes/DV
+  and schema mapping. It owns no Run and leaves metadata-only routes unchanged.
 - Preview remains the one replaceable File-Tab-owned home for Physical File
   Rows. ORC/Avro ordinary data rows join this contract only after their gates
   pass. Physical Changelog Rows use the same row-shaped presentation with an

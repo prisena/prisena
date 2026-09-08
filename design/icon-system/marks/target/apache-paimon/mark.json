@@ -2,7 +2,6 @@
   "id": "target.apache-paimon",
   "namespace": "target",
   "meaning": "Apache Paimon as an inspection target.",
-  "mnemonic": "PM",
   "colorOwner": "target.apache-paimon",
   "renditions": {
     "standard": {

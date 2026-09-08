@@ -1,0 +1,12 @@
+{
+  "id": "structure.metadata-lineage",
+  "namespace": "structure",
+  "meaning": "The chain of metadata artifacts that produced the bound Revision's state",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

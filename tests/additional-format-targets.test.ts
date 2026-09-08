@@ -10,7 +10,7 @@ import {
   paimonRoute,
 } from "../src/workbench/inspectionRoute";
 import type { PaimonTableRoute } from "../src/types";
-import { parquetPreviewScopeForRoute } from "../src/workbench/previewScope";
+import { inspectionPreviewScopeForRoute } from "../src/workbench/previewScope";
 import { evidenceTargetLabelKey } from "../src/components/workbench/ActiveEvidenceView";
 import { fixtureReference } from "./paimonFixtureReferences";
 
@@ -127,7 +127,7 @@ describe("additional format target contracts", () => {
 
   test("projects a format-native whole-file Preview through the shared Preview Tool contract", () => {
     const route = { root: "file", file: orcRoute({ page: "stripes" }) } as const;
-    expect(parquetPreviewScopeForRoute(route)).toEqual({ kind: "file" });
+    expect(inspectionPreviewScopeForRoute(route)).toEqual({ kind: "file" });
     expect(normalizeFormatPreview({
       offset: 0,
       limit: 100,
@@ -155,6 +155,7 @@ describe("additional format target contracts", () => {
     }, 0, 100)).toMatchObject({
       kind: "rows",
       semantics: "logicalRows",
+      positions: { kind: "none" },
       total: 2,
       rows: [[1, "a"], [2, ""]],
       remoteReadSummary: { operation: "liveRead" },
@@ -179,7 +180,7 @@ describe("additional format target contracts", () => {
     expect(inspectionRouteKey(route)).toBe(
       "file/current-revision/data-files/paimon-data-file-identity-format-0/orc/stripes/2/streams/7",
     );
-    expect(parquetPreviewScopeForRoute(route)).toEqual({ kind: "file" });
+    expect(inspectionPreviewScopeForRoute(route)).toEqual({ kind: "file" });
     const stored = {
       root: "file",
       file: paimonRoute({
