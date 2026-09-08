@@ -9,7 +9,7 @@ import {
   mockRowGroups,
 } from "../src/mockData";
 import type {
-  ParquetDataPreview,
+  InspectionDataPreview,
   ParquetPreviewScope,
 } from "../src/types";
 
@@ -878,10 +878,14 @@ function nativeRowsPreview(
   scope: ParquetPreviewScope,
   offset: number,
   limit: number,
-): Extract<ParquetDataPreview, { kind: "rows" }> {
+): Omit<Extract<InspectionDataPreview, { kind: "rows" }>, "capturedColumns" | "totalColumns"> & {
+  capturedLeafColumns: number;
+  totalLeafColumns: number;
+} {
   const preview = makeMockParquetPreview(scope, offset, limit, mockOverview);
   if (preview.kind !== "rows") throw new Error("Expected mock row preview");
-  return { ...preview, evidenceOrigin: "native" };
+  const { capturedColumns, totalColumns, ...rows } = preview;
+  return { ...rows, evidenceOrigin: "native", capturedLeafColumns: capturedColumns, totalLeafColumns: totalColumns };
 }
 
 function nativeRemoteReadSummary(

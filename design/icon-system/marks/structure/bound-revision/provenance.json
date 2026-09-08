@@ -1,0 +1,14 @@
+{
+  "formats": [
+    "paimon"
+  ],
+  "roles": [
+    "revision-binding"
+  ],
+  "decisions": [
+    "ADR-0099",
+    "ADR-0103",
+    "ADR-0111"
+  ],
+  "note": "One point on a revision line, ringed and filled: the Revision the Session is bound to, with the line running on either side because other revisions exist and this one is the reading. Distinct from `structure.history`, which is the Snapshot record itself rather than the binding to it. Prisena-authored line art; it draws a concept the Outline names, not a native kind any Adapter reports, so no structure binding claims it."
+}

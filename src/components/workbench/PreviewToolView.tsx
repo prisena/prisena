@@ -1,5 +1,5 @@
 import { useI18n } from "../../i18n";
-import { parquetPreviewScopeForRoute } from "../../workbench/previewScope";
+import { inspectionPreviewScopeForRoute } from "../../workbench/previewScope";
 import { DataInlinePreview, openPreviewRowGroup } from "../parquet/ParquetPageViews";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
@@ -18,12 +18,14 @@ export function PreviewToolView() {
     metadataVisible,
     physicalRowsNoticeDismissed,
     setPhysicalRowsNoticeDismissed,
+    logicalRowsNoticeDismissed,
+    setLogicalRowsNoticeDismissed,
   } = useFileDataToolPresentation();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const context = projectActivePreviewContext(session);
   const previewScope = session?.tab.kind === "file"
-    ? parquetPreviewScopeForRoute(session.route)
+    ? inspectionPreviewScopeForRoute(session.route)
     : null;
 
   if (session?.tab.kind !== "file") {
@@ -87,6 +89,10 @@ export function PreviewToolView() {
             height="fill"
             showRowGroupColumn={context.showRowGroupColumn}
             showMetadataColumns={metadataColumnsVisible}
+            logicalRowsNoticeDismissed={logicalRowsNoticeDismissed}
+            onToggleLogicalRowsNotice={() => setLogicalRowsNoticeDismissed(
+              !logicalRowsNoticeDismissed,
+            )}
             physicalRowsNoticeDismissed={physicalRowsNoticeDismissed}
             onTogglePhysicalRowsNotice={() => setPhysicalRowsNoticeDismissed(
               !physicalRowsNoticeDismissed,

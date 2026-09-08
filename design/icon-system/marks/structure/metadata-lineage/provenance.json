@@ -1,0 +1,14 @@
+{
+  "formats": [
+    "paimon"
+  ],
+  "roles": [
+    "revision-view"
+  ],
+  "decisions": [
+    "ADR-0099",
+    "ADR-0103",
+    "ADR-0111"
+  ],
+  "note": "Three nodes joined into one path: the artifacts a Revision was assembled from, read as a chain rather than as a list. The zigzag is chosen over a straight run so it does not read as a link at 16px. Prisena-authored line art; it draws a concept the Outline names, not a native kind any Adapter reports, so no structure binding claims it."
+}

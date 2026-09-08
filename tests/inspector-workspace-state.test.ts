@@ -43,7 +43,7 @@ import {
 } from "../src/workbench/layoutTree";
 import {
   parquetPageCollectionKey,
-  parquetPreviewScopeKey,
+  inspectionPreviewScopeKey,
 } from "../src/workbench/previewScope";
 import {
   findSessionPaneId,
@@ -335,7 +335,7 @@ describe("Inspector Workspace state", () => {
 
   test("retains and tombstones the final Tab until native Session close settles", () => {
     const scope = { kind: "file" as const };
-    const scopeKey = parquetPreviewScopeKey(scope);
+    const scopeKey = inspectionPreviewScopeKey(scope);
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
@@ -961,7 +961,7 @@ describe("Inspector Workspace state", () => {
     expect(nestedRowGroups(state)).toHaveLength(1);
 
     const previewScope = { kind: "file" as const };
-    const previewScopeKey = parquetPreviewScopeKey(
+    const previewScopeKey = inspectionPreviewScopeKey(
       previewScope,
       firstReference,
     );
@@ -1235,7 +1235,7 @@ describe("Inspector Workspace state", () => {
       rowGroup: 0,
       column: 0,
     };
-    const scopeKey = parquetPreviewScopeKey(scope);
+    const scopeKey = inspectionPreviewScopeKey(scope);
     const requestId = "preview-a";
     const preview = {
       kind: "rows" as const,
@@ -1249,8 +1249,8 @@ describe("Inspector Workspace state", () => {
       rowGroupOrdinals: [0, 0],
       pageOrdinals: [null, null],
       pageRowOffsets: [null, null],
-      capturedLeafColumns: 1,
-      totalLeafColumns: 1,
+      capturedColumns: 1,
+      totalColumns: 1,
       byteLimited: false,
       warnings: [],
     };
@@ -1356,7 +1356,7 @@ describe("Inspector Workspace state", () => {
         tabId: "session-a",
         requestId: "preview-one",
         scope: pageOneScope,
-        scopeKey: parquetPreviewScopeKey(pageOneScope),
+        scopeKey: inspectionPreviewScopeKey(pageOneScope),
         offset: 0,
         limit: 50,
       },
@@ -1482,7 +1482,7 @@ describe("Inspector Workspace state", () => {
         tabId: "session-a",
         requestId: "preview-one",
         scope,
-        scopeKey: parquetPreviewScopeKey(scope),
+        scopeKey: inspectionPreviewScopeKey(scope),
         offset: 0,
         limit: 50,
       },
@@ -2090,7 +2090,7 @@ describe("Inspector Workspace state", () => {
 
   test("clears route-local preview and ignores its late completion after navigation", () => {
     const scope = { kind: "file" as const };
-    const scopeKey = parquetPreviewScopeKey(scope);
+    const scopeKey = inspectionPreviewScopeKey(scope);
     const requestId = "preview-late";
     const latePreview = {
       kind: "unavailable" as const,
@@ -2140,7 +2140,7 @@ describe("Inspector Workspace state", () => {
 
   test("admits Preview paging in the File Tab and ignores stale terminals", () => {
     const scope = { kind: "file" as const };
-    const scopeKey = parquetPreviewScopeKey(scope);
+    const scopeKey = inspectionPreviewScopeKey(scope);
     const staleData = {
       kind: "unavailable" as const,
       evidenceOrigin: "native" as const,
@@ -2221,7 +2221,7 @@ describe("Inspector Workspace state", () => {
 
   test("inline preview never replaces the Session's Latest Run", () => {
     const scope = { kind: "file" as const };
-    const scopeKey = parquetPreviewScopeKey(scope);
+    const scopeKey = inspectionPreviewScopeKey(scope);
     const latestRun = run("run-before-preview");
     const preview = {
       kind: "rows" as const,
@@ -2235,8 +2235,8 @@ describe("Inspector Workspace state", () => {
       rowGroupOrdinals: [0],
       pageOrdinals: [null],
       pageRowOffsets: [null],
-      capturedLeafColumns: 1,
-      totalLeafColumns: 1,
+      capturedColumns: 1,
+      totalColumns: 1,
       byteLimited: false,
       warnings: [],
     };

@@ -21,7 +21,7 @@ import type {
   OrcStream,
   OrcStreamDetail,
   OrcStripe,
-  ParquetDataPreview,
+  InspectionDataPreview,
   ResultColumn,
 } from "../types";
 import type {
@@ -245,7 +245,7 @@ export function mockFormatPreview(
   targetKind: "orcFile" | "avroFile" | "csvFile",
   offset: number,
   limit: number,
-): ParquetDataPreview {
+): InspectionDataPreview {
   const columns: ResultColumn[] = targetKind === "csvFile"
     ? [
         { name: "id", type: "Utf8", typeFamily: "text" },
@@ -271,8 +271,8 @@ export function mockFormatPreview(
     rowGroupOrdinals: rows.map(() => 0),
     pageOrdinals: rows.map(() => null),
     pageRowOffsets: rows.map(() => null),
-    capturedLeafColumns: columns.length,
-    totalLeafColumns: columns.length,
+    capturedColumns: columns.length,
+    totalColumns: columns.length,
     byteLimited: false,
     warnings: ["Browser Mock preview; no native file was read."],
   };

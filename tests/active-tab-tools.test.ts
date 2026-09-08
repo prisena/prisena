@@ -1,3 +1,4 @@
+import { fixtureReference } from "./paimonFixtureReferences";
 import { describe, expect, test } from "bun:test";
 import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
 import {
@@ -68,6 +69,19 @@ function session(
 }
 
 describe("active Tab Tool availability", () => {
+  test("Paimon scope ancestry comes from the retained request instead of the route used to revisit it", () => {
+    const bucketReference = fixtureReference<"bucket-coordinate">("paimon-bucket-coordinate-test-3");
+    const scope = { kind: "paimon" as const, scope: { kind: "bucket" as const, bucketReference } };
+    const preview: InspectionPreviewState = { requestId: "frozen-preview", scope, scopeKey: "table",
+      scopeLabel: "east · #3", offset: 0, limit: 2, data: null, loading: true, error: null,
+    };
+    for (const partitionLabel of ["east", undefined, "other display ancestry"]) {
+      const active = session({ ...reference, kind: "file", tabId: "table-file", targetKind: "paimonTable",
+        route: { root: "file", file: { kind: "paimonTable", page: { page: "layout", partitionLabel, bucketId: 3, bucketReference } } },
+      }, preview);
+      expect(projectActivePreviewContext(active)?.scopeLabel).toBe("east · #3");
+    }
+  });
   test("file scope names the addressed member without substituting its containing table", () => {
     const preview: InspectionPreviewState = {
       requestId: "member-preview", scope: { kind: "file" }, scopeKey: "member:file",

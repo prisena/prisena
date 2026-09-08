@@ -1944,7 +1944,16 @@ export type ParquetPreviewScope =
       page: number;
     };
 
-export type ParquetPreviewSemantics =
+export type PaimonPreviewScope =
+  | { kind: "table" }
+  | { kind: "partition"; partitionReference: PaimonPartitionReference }
+  | { kind: "bucket"; bucketReference: PaimonBucketCoordinateReference };
+
+export type InspectionPreviewScope = ParquetPreviewScope
+  | { kind: "paimon"; scope: PaimonPreviewScope };
+
+export type InspectionPreviewSemantics =
+  | "paimonLogicalRows"
   | "logicalRows"
   | "columnValues"
   | "pageRows"
@@ -1955,10 +1964,12 @@ export type ParquetPreviewSemantics =
    */
   | "physicalFileRows";
 
-export interface ParquetRowsPreview {
+export interface InspectionRowsPreview {
+  /** False when total is only a lower bound established by one lookahead row. */
+  totalIsExact?: boolean;
   kind: "rows";
   evidenceOrigin: "native" | "browserMock";
-  semantics: ParquetPreviewSemantics;
+  semantics: InspectionPreviewSemantics;
   offset: number;
   limit: number;
   total: number;
@@ -1973,8 +1984,8 @@ export interface ParquetRowsPreview {
   pageOrdinals: Array<number | null>;
   /** Offset within the owning physical Page; null when ownership is unproven. */
   pageRowOffsets: Array<number | null>;
-  capturedLeafColumns: number;
-  totalLeafColumns: number;
+  capturedColumns: number;
+  totalColumns: number;
   byteLimited: boolean;
   rowRangeSource?: ParquetPageRowRangeSource;
   warnings: string[];
@@ -1982,7 +1993,7 @@ export interface ParquetRowsPreview {
   remoteReadSummary?: RemoteReadSummary;
 }
 
-export interface ParquetUnavailablePreview {
+export interface InspectionUnavailablePreview {
   kind: "unavailable";
   evidenceOrigin: "native" | "browserMock";
   code: string;
@@ -1991,17 +2002,19 @@ export interface ParquetUnavailablePreview {
   remoteReadSummary?: RemoteReadSummary;
 }
 
-export type ParquetDataPreview =
-  | ParquetRowsPreview
-  | ParquetUnavailablePreview;
+export type InspectionDataPreview =
+  | InspectionRowsPreview
+  | InspectionUnavailablePreview;
 
 export interface InspectionPreviewState {
   requestId: string;
-  scope: ParquetPreviewScope;
+  scope: InspectionPreviewScope;
   scopeKey: string;
+  /** Display ancestry captured when this request starts; never evidence identity. */
+  scopeLabel?: string;
   offset: number;
   limit: number;
-  data: ParquetDataPreview | null;
+  data: InspectionDataPreview | null;
   loading: boolean;
   error: string | null;
 }
@@ -2819,7 +2832,7 @@ export type InspectorData =
 /** What every target's inspector can do, whatever its kind. */
 export interface SharedInspectorActions {
   selectSection(section: SectionKey): void;
-  loadPreview(scope: ParquetPreviewScope, offset: number): Promise<void>;
+  loadPreview(scope: InspectionPreviewScope, offset: number): Promise<void>;
   dismissPreview(): void;
   updateQueryDraft(sql: string): void;
   runQuery(sql: string): Promise<void>;

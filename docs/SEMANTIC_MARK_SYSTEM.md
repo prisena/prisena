@@ -40,7 +40,7 @@ SVG files under `marks/` are the drawings now, and a redraw is an edit to them.
 | `bindings/target.json` | typed target kind → Target mark | hand |
 | `bindings/structure.json` | `format`, `nativeKind`, cross-format `role` → Structure mark, 66 rows | hand |
 | `bindings/storage.json` | storage sub-namespace, exact source identity → Storage mark, 32 rows | hand |
-| `bindings/workbench.json` | `WorkbenchIcon` name → mark, 87 rows: the Shell's whole icon vocabulary, from which `WorkbenchIconName` is derived | hand |
+| `bindings/workbench.json` | `WorkbenchIcon` name → mark: the Shell's whole icon vocabulary, from which `WorkbenchIconName` is derived | hand |
 | `marks/<namespace>/<slug>/mark.json` | the mark: `id`, `namespace`, `meaning`, optional `mnemonic`, `colorOwner`, `drawnFor`, one rendition per legal profile, and optional `variants` — named states, each total over the same profiles | hand |
 | `marks/…/provenance.json` | where the drawing and any brand seed came from, and the decisions that admitted it; required | hand |
 | `marks/…/color.json` | the seed and its derivation, only where the namespace gives each mark a colour | hand |
@@ -64,7 +64,7 @@ Color Owner is a new decision and needs an ADR.
 | Namespace | Marks | Renditions | Render Profiles | Colour Owner | Decided by |
 | --- | --- | --- | --- | --- | --- |
 | `target` | 8 | 16 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
-| `structure` | 50 (39 authored, 11 pinned Codicons) | 50 | `standard` | none | ADR-0099, ADR-0101, ADR-0103 |
+| `structure` | 55 (44 authored, 11 pinned Codicons) | 55 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
 | `workbench` | 70 (60 pinned Codicons, 10 authored, 5 variants) | 75 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
 
@@ -74,10 +74,13 @@ The rules the budget rests on:
   pictorial mark whose subject is what the target's name means or what the
   format is — never a project's logo without written approval on file — in
   the colour derived from its brand seed, migrated one target at a time
-  (ADR-0106): Parquet draws a herringbone parquet tile, and the seven targets
-  not yet migrated still draw ADR-0100's two-letter mnemonic inside an outlined
-  frame. At `compact-12` the frame is dropped and a pictorial mark is a
-  separate, reduced drawing — the same tile on 3-unit cells for Parquet. A
+  (ADR-0106): Parquet draws a herringbone parquet tile, Paimon draws the LSM
+  tree its buckets keep their data files in — two level-0 files above two
+  wider compacted runs — and the six targets not yet migrated still draw
+  ADR-0100's two-letter mnemonic inside an outlined frame. At `compact-12`
+  the frame is dropped and a pictorial mark is a separate, reduced drawing —
+  the same tile on 3-unit cells for Parquet, the same three levels on a
+  12-unit box for Paimon. A
   target's `mnemonic` field is present exactly while it still draws the
   letters. The class a target belongs to is registry metadata, not drawn.
 - **Structure is quiet.** A Structure Glyph is neutral line art with no Color
@@ -86,6 +89,15 @@ The rules the budget rests on:
   The two tiers are told apart by weight and enclosure: the filled pictorial
   target, or the framed lettered one, against the open silhouettes
   (ADR-0099, ADR-0100, ADR-0106).
+- **Every Outline row that names a concept draws that concept.** A row falls
+  back to the Target Icon only where it names the target itself (ADR-0111). A
+  concept the registry already draws is reused and given a Shell name so it
+  can be asked for; a concept nothing draws is authored as line art. The five
+  authored under ADR-0111 are `bound-revision` (the Revision a Session is
+  pinned to), `current-state` and `metadata-lineage` (what the Revision holds
+  against how it came to hold it), `manifest-list` (an artifact that
+  enumerates manifests) and `file-membership` (a claim that a file is live).
+  A grouping row takes the glyph of what it groups.
 - **A concept gets one silhouette, whichever format owns it.** Iceberg's,
   Paimon's and Hudi's Snapshots share `structure.history`; the manifest trio,
   the file identity and the retained-values payload likewise. The rule that
@@ -196,7 +208,9 @@ strings (ADR-0098). Three binding files carry that classification:
   `WorkbenchIcon` maps the eight format names to `target.*` ids.
 - **Structure.** `format` + `nativeKind` resolves to a role and a mark. 66
   native kinds across eight formats (ORC 17, Paimon 12, Hudi 9, Iceberg 9,
-  Parquet 9, Delta 5, Avro 4, CSV 1) draw 50 marks. The eleven cross-format
+  Parquet 9, Delta 5, Avro 4, CSV 1) draw 50 marks. Five further Structure
+  Glyphs are named by the Outline rather than by an Adapter (ADR-0111), so no
+  native kind claims them. The eleven cross-format
   roles are `schema-contract`, `revision`, `metadata-inventory`,
   `data-artifact`, `physical-group`, `field-segment`, `encoded-unit`,
   `stored-payload`, `pruning-structure`, `deletion-vector` and
@@ -225,10 +239,14 @@ strings (ADR-0098). Three binding files carry that classification:
   resolves the family through the bindings and never reads the label.
 
 - **Workbench.** A `WorkbenchIcon` name resolves through
-  `bindings/workbench.json` to a mark: 57 to `workbench.*` marks and 27 to
-  the Target and Structure marks they already drew. The compiler emits the
+  `bindings/workbench.json` to a Workbench, Target or Structure mark. The compiler emits the
   table `as const` and the adapter derives its name type from it, so a name
   exists exactly when the registry binds it.
+
+  Preview's `partition` and `bucket` names resolve to the existing
+  `structure.partition` and `structure.package` marks. Their `drawnFor`
+  declarations already name Paimon's exact layout coordinates; the Preview
+  trail does not reuse the Target Icon for these structural subjects.
 
 `drawnFor` on a mark and the bindings state the same fact twice, and the
 compiler checks that they agree.
@@ -435,20 +453,36 @@ performing it, as #216 asks.
    namespace, the three move with tombstones.
 7. **Roster identities** receive marks when an Adapter admits them, never
    before.
-8. **The seven lettered targets** — ORC, Avro, CSV, Paimon, Iceberg, Hudi,
-   Delta Lake — migrate to pictorial marks one per pass under ADR-0106. A
+7b. **The three other table-format Outlines** — Iceberg, Delta Lake and
+   Hudi — carry the same fallback Paimon's did before ADR-0111: their branch
+   of `inspectionOutlineRowVisual` names six of eleven Iceberg pages, five of
+   thirteen Delta pages and places Hudi by one substring test, so the rest
+   draw the Target Icon. A pass makes the branch total over that format's
+   Route union and reuses the five ADR-0111 marks where the concept matches —
+   a bound snapshot is a bound revision, a manifest list is a manifest list,
+   Delta's Add and Remove are membership claims — authoring a glyph only for
+   a concept none of the fifty-five already draws. Check the result by
+   expanding a real Outline in the Browser Mock and reading back the icon
+   class of every row, not by reading the mapping.
+8. **The six lettered targets** — ORC, Avro, CSV, Iceberg, Hudi, Delta
+   Lake — migrate to pictorial marks one per pass under ADR-0106. A
    pass authors a `standard` and a `compact-12` rendition from the target's
    own mark at the size they will be seen, removes the target's `mnemonic`,
    adds a `geometryNote` and ADR-0106 to its `provenance.json`, updates the
-   namespace note in `registry.json`, and runs `marks:write`. Parquet's pass
-   is the template: choose a subject that is not the project's logo
-   (Parquet: the floor the word names), draw it on whole pixels where the
+   namespace note in `registry.json`, and runs `marks:write`. Parquet's and
+   Paimon's passes are the template: choose a subject that is not the
+   project's logo (Parquet: the floor the word names; Paimon: the LSM tree
+   the format is built on), draw it on whole pixels where the
    subject allows — axis-aligned planks with 2-unit gaps stay crisp on a 1x
    raster, where the diagonal drawings that preceded them needed 1.6-unit
    gaps — and choose against the alternatives on 1x and 2x rasters at 16px
    and 14px, in tree rows beside the structure glyphs, a lettered target and
    the Shell's own marks. A pixel zoom is not enough on its own: 1-unit gaps
-   were clear in the zoom and read as a solid square in the row.
+   were clear in the zoom and read as a solid square in the row. Paimon's
+   pass leaves two constraints for the passes that follow: the stepped,
+   widening silhouette is taken, so Delta Lake and Iceberg must not draw a
+   filled stepped triangle, and ORC's stripes, if that pass draws them, stay
+   equal in width.
 
 ## Related
 

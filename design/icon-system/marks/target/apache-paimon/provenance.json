@@ -1,7 +1,9 @@
 {
   "seedNote": "observed first-party reference seed",
+  "geometryNote": "Prisena-authored pictorial mark (ADR-0106): the LSM tree a Paimon bucket keeps its data files in — the structure the format is built on — not the Apache Paimon logo. Three levels drawn as filled bars that widen downward by 2 units a side, the way the format's own documentation draws sorted runs: level 0 as two separate 2×2 files, each its own sorted run, above two compacted runs drawn as single 10×3 and 14×3 bars, with a 2-unit gap between every part and the drawing centred on units 2 to 14 of the 16-unit box, so every edge and every gap lands on a whole pixel at 16px. `compact-12` keeps the two level-0 files and both runs on a 12-unit box with no margin (6 split, 10 and 12 units wide; the last step is one unit because the box cannot hold 14). Apache Paimon is a trademark of the Apache Software Foundation; the name is used nominatively in text and the mark carries none of its artwork.",
   "decisions": [
     "ADR-0099",
-    "ADR-0100"
+    "ADR-0100",
+    "ADR-0106"
   ]
 }

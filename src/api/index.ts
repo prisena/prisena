@@ -1,3 +1,4 @@
+import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAIMON_PREVIEW_OFFSET } from "../shared/previewPolicy";
 /**
  * The command surface the frontend calls, and the module every consumer
  * imports as `api`.
@@ -32,9 +33,7 @@ import {
 } from "./icebergBrowserFixtures";
 import {
   DEFAULT_PARQUET_PAGE_LIMIT,
-  DEFAULT_PARQUET_PREVIEW_LIMIT,
   MAX_PARQUET_PAGE_LIMIT,
-  MAX_PARQUET_PREVIEW_LIMIT,
   RemoteSessionCommandError,
   decodePageEnvelope,
   effectiveRequestLimit,
@@ -51,6 +50,7 @@ import {
   normalizeConnectionRegistryRuntime,
   normalizeEntryAvailability,
   normalizeFormatPreview,
+  normalizePaimonRowsPreview,
   normalizeManifest,
   normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
@@ -207,11 +207,12 @@ import type {
   OrcStripe,
   PaimonManifestEntryPage,
   PaimonManifestPage,
+  PaimonPreviewScope,
   PaimonAccountPage,
   PaimonAccountPageRequest,
   PaimonCurrentRevisionRoot,
   PaimonRetainedValueWindow,
-  ParquetDataPreview,
+  InspectionDataPreview,
   ParquetPageDetail,
   ParquetPagePage,
   ParquetPreviewScope,
@@ -1246,9 +1247,9 @@ export const inspectorApi = {
   async previewOrcData(
     sessionId: string,
     offset = 0,
-    limit = DEFAULT_PARQUET_PREVIEW_LIMIT,
+    limit = DEFAULT_INSPECTION_PREVIEW_LIMIT,
     fileReference?: string,
-  ): Promise<ParquetDataPreview> {
+  ): Promise<InspectionDataPreview> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockFormatPreview("orcFile", offset, limit), 120);
@@ -1263,9 +1264,9 @@ export const inspectorApi = {
   async previewAvroData(
     sessionId: string,
     offset = 0,
-    limit = DEFAULT_PARQUET_PREVIEW_LIMIT,
+    limit = DEFAULT_INSPECTION_PREVIEW_LIMIT,
     fileReference?: string,
-  ): Promise<ParquetDataPreview> {
+  ): Promise<InspectionDataPreview> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockFormatPreview("avroFile", offset, limit), 120);
@@ -1280,8 +1281,8 @@ export const inspectorApi = {
   async previewCsvData(
     sessionId: string,
     offset = 0,
-    limit = DEFAULT_PARQUET_PREVIEW_LIMIT,
-  ): Promise<ParquetDataPreview> {
+    limit = DEFAULT_INSPECTION_PREVIEW_LIMIT,
+  ): Promise<InspectionDataPreview> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "csvFile");
       return mockDelay(mockFormatPreview("csvFile", offset, limit), 120);
@@ -1639,18 +1640,58 @@ export const inspectorApi = {
     };
   },
 
+  /** Logical rows for the bound table or one retained partition/bucket. */
+  async previewPaimonRows(
+    sessionId: string, scope: PaimonPreviewScope, offset = 0, limit = 50,
+  ): Promise<InspectionDataPreview> {
+    requiredNonNegativeInteger(offset, "Paimon Preview offset");
+    if (offset > MAX_PAIMON_PREVIEW_OFFSET) throw new Error("Paimon Preview offset exceeds 500; use Query");
+    const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "Paimon Preview limit");
+    if (scope.kind === "partition") normalizePaimonReference(scope.partitionReference, "partition");
+    else if (scope.kind === "bucket") normalizePaimonReference(scope.bucketReference, "bucket-coordinate");
+    else if (scope.kind !== "table") throw new Error("Invalid Paimon Preview scope");
+    if (!isTauri()) {
+      const overview = browserPaimonSession(sessionId);
+      const partitions = browserPaimonAccountPage(overview, { kind: "partitions", parent: null, offset: 0, limit: 100 });
+      const buckets = browserPaimonAccountPage(overview, { kind: "bucketCoordinates", parent: null, offset: 0, limit: 100 });
+      if (partitions.kind !== "partitions" || buckets.kind !== "bucketCoordinates") throw new Error("Invalid mock layout");
+      const selectedBucket = scope.kind === "bucket"
+        ? buckets.items.find((item) => item.bucketCoordinateReference === scope.bucketReference) : undefined;
+      const selectedPartition = scope.kind === "partition"
+        ? partitions.items.find((item) => item.partitionReference === scope.partitionReference)
+        : selectedBucket && partitions.items.find((item) => item.partitionReference === selectedBucket.partitionReference);
+      if (scope.kind !== "table" && !selectedPartition) throw new Error("Paimon Preview reference belongs to another Session");
+      const sample = partitions.items.flatMap((partition, index) => {
+        if (partition.activeFiles === 0) return [];
+        if (selectedPartition && selectedPartition !== partition) return [];
+        return [
+          [index + 1, index * 2 + 1, "2025-01-01 09:00:00", 1, "12.50", "card"],
+          [index + 1, index * 2 + 2, "2025-01-01 10:00:00", 2, "18.00", "cash"],
+        ];
+      });
+      const start = Math.min(offset, sample.length);
+      return mockDelay({ kind: "rows", evidenceOrigin: "browserMock", semantics: "paimonLogicalRows",
+        offset: start, limit: effectiveLimit, total: sample.length, totalIsExact: true,
+        columns: overview.fields.map((field) => ({ name: field.name, type: field.dataType, typeFamily: field.typeFamily })),
+        rows: sample.slice(start, start + effectiveLimit), rowGroupOrdinals: [], pageOrdinals: [], pageRowOffsets: [],
+        capturedColumns: overview.fields.length, totalColumns: overview.fields.length, byteLimited: false, warnings: [],
+      }, 120);
+    }
+    return normalizePaimonRowsPreview(await invoke<unknown>("preview_paimon_rows", { sessionId, scope, offset, limit }), offset, limit);
+  },
+
   /** Physical File Rows for one data file the validated walk authorized. */
   async previewPaimonFileRows(
     sessionId: string,
     fileReference: string,
     offset = 0,
     limit = 50,
-  ): Promise<ParquetDataPreview> {
+  ): Promise<InspectionDataPreview> {
     requiredNonNegativeInteger(offset, "requested preview offset");
     const limitToSend = effectiveRequestLimit(
       limit,
-      DEFAULT_PARQUET_PREVIEW_LIMIT,
-      MAX_PARQUET_PREVIEW_LIMIT,
+      DEFAULT_INSPECTION_PREVIEW_LIMIT,
+      MAX_INSPECTION_PREVIEW_LIMIT,
       "requested preview limit",
     );
     if (!isTauri()) {
@@ -2016,13 +2057,13 @@ export const inspectorApi = {
     offset = 0,
     limit = 50,
     fileReference?: string,
-  ): Promise<ParquetDataPreview> {
+  ): Promise<InspectionDataPreview> {
     validateParquetPreviewScope(scope);
     requiredNonNegativeInteger(offset, "requested preview offset");
     const effectiveLimit = effectiveRequestLimit(
       limit,
-      DEFAULT_PARQUET_PREVIEW_LIMIT,
-      MAX_PARQUET_PREVIEW_LIMIT,
+      DEFAULT_INSPECTION_PREVIEW_LIMIT,
+      MAX_INSPECTION_PREVIEW_LIMIT,
       "requested preview limit",
     );
     if (!isTauri()) {

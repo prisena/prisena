@@ -11,7 +11,7 @@ import type {
   PlanArtifact,
   PlanEvidence,
   PlanProjectionNode,
-  ParquetDataPreview,
+  InspectionDataPreview,
   ParquetPage,
   ParquetPageDetail,
   ParquetPreviewScope,
@@ -1260,7 +1260,7 @@ export function makeMockParquetPreview(
   limit: number,
   overview: ParquetFileOverview = mockOverview,
   fixture: MockParquetStructureFixture = mockParquetStructureFixture,
-): ParquetDataPreview {
+): InspectionDataPreview {
   if (scope.kind === "page") {
     const page = makeMockParquetPages(scope.rowGroup, scope.column, fixture)
       .find((item) => item.ordinal === scope.page);
@@ -1339,8 +1339,8 @@ export function makeMockParquetPreview(
     rowGroupOrdinals,
     pageOrdinals,
     pageRowOffsets,
-    capturedLeafColumns: selectedLeaves.length,
-    totalLeafColumns: scope.kind === "file" || scope.kind === "rowGroup"
+    capturedColumns: selectedLeaves.length,
+    totalColumns: scope.kind === "file" || scope.kind === "rowGroup"
       ? allLeaves.length
       : selectedLeaves.length,
     byteLimited: false,

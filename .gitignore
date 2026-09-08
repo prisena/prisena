@@ -73,6 +73,8 @@ vite.config.*.timestamp-*
 
 # Local scratch files
 /.scratch/
+# Portable copies of the tracked Paimon corpus, recreated by export-demo.py.
+/test-data/paimon-demo/
 
 # Agent worktrees are nested checkouts of this same repository, so their
 # build output and working copies must never be mistaken for changes here.

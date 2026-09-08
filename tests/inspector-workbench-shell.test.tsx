@@ -1534,8 +1534,8 @@ describe("Inspector Workbench shell", () => {
         rowGroupOrdinals: [0, 0],
         pageOrdinals: [1, 1],
         pageRowOffsets: [0, 1],
-        capturedLeafColumns: 1,
-        totalLeafColumns: 1,
+        capturedColumns: 1,
+        totalColumns: 1,
         byteLimited: false,
         rowRangeSource: "offsetIndex",
         warnings: [],
@@ -1754,8 +1754,8 @@ describe("Inspector Workbench shell", () => {
         rowGroupOrdinals: [11, 12],
         pageOrdinals: [null, null],
         pageRowOffsets: [null, null],
-        capturedLeafColumns: 2,
-        totalLeafColumns: 2,
+        capturedColumns: 2,
+        totalColumns: 2,
         byteLimited: false,
         warnings: [],
       },
@@ -1830,8 +1830,8 @@ describe("Inspector Workbench shell", () => {
         rowGroupOrdinals: [0, 0],
         pageOrdinals: [4, 4],
         pageRowOffsets: [10, 11],
-        capturedLeafColumns: 1,
-        totalLeafColumns: 1,
+        capturedColumns: 1,
+        totalColumns: 1,
         byteLimited: false,
         warnings: [],
       },
@@ -3253,12 +3253,11 @@ describe("the Preview data control across every route", () => {
     }],
   ];
 
-  test("is absent wherever this page's own data cannot be read", () => {
-    // A control that cannot do what it says is worse than no control, so a
-    // route with no readable rows shows none rather than one that redirects.
+  test("offers logical Preview at table scopes and leaves Manifest metadata without a row control", () => {
     for (const [label, route] of tableLevel) {
       const found = control(route);
-      expect(found.present, `${label} should offer no read control`).toBe(false);
+      expect(found.present, label).toBe(["overview", "snapshot", "schema"].includes(label));
+      if (found.present) expect(found.inIdentityBar).toBe(true);
     }
   });
 

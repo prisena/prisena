@@ -4,10 +4,12 @@
   too hard to tell apart in a tree; Apache Parquet implemented the same day,
   and redrawn on 2026-09-06 when the owner ruled out drawing from the
   project's logo: the Parquet mark is a herringbone parquet tile, the floor
-  the word names.
-  The seven other targets — ORC, Avro, CSV, Paimon, Iceberg, Hudi and Delta
-  Lake — still draw ADR-0100's framed mnemonic and migrate in their own
-  passes under this decision.
+  the word names. Apache Paimon followed on 2026-09-07, drawn from the
+  format's own structure: the LSM tree of sorted runs a bucket keeps its
+  data files in.
+  The six other targets — ORC, Avro, CSV, Iceberg, Hudi and Delta Lake —
+  still draw ADR-0100's framed mnemonic and migrate in their own passes
+  under this decision.
 - **Decision owners:** Repository owner
 - **Amends:** [ADR-0100](0100-put-the-mnemonic-inside-the-target-icon.md),
   whose framed two-letter form this replaces target by target. ADR-0100's
@@ -131,6 +133,48 @@ dashboard of blocks; and a bare motif of two interlocking plank pairs with no
 tile, which is light and not square but reads as a puzzle piece rather than
 a floor.
 
+### Apache Paimon
+
+The Paimon mark is the LSM tree: the structure the format is built on, and
+the subject the owner chose for this pass — a mark drawn from the format's
+structure, with no letters. It is not derived from the Apache Paimon logo.
+Paimon's own documentation describes a bucket's data files as an LSM tree of
+sorted runs — a sorted run "consists of one or multiple data files", every
+file belongs to exactly one run, key ranges never overlap inside a run, and
+compaction merges runs into one bigger run — and draws that tree as levels
+that widen downward, with level 0 holding each freshly flushed file as a run
+of its own. That picture is what the mark keeps: two separate level-0 files
+above two compacted runs, each level wider than the one above it.
+
+The drawing is three levels on the 16-unit box, centred on units 2 to 14:
+level 0 as two 2×2 files at columns 5 and 9, a 10×3 run at row 6 and a 14×3
+run at row 11, so the levels widen by 2 units a side and every part is
+separated by a 2-unit gap — the gap width Parquet's pass established, since
+1-unit gaps read as a solid square in a tree row. Every edge and every gap
+lands on a whole pixel at 16px, and the ink is 41% of the box. Level 0 is
+drawn as separate files and the lower levels as single bars on purpose: a
+run's files sit side by side without overlapping, so a run is one bar, and
+level 0's files are runs of their own, so they are two. The `compact-12`
+rendition keeps all three levels on the 12-unit box with no margin — the two
+files, a 10×3 run and a 12×3 run — and its last step is one unit rather than
+two because the box cannot hold 14; it is a separate drawing, as ADR-0098
+requires.
+
+Rejected on the same 1x and 2x rasters, in tree rows beside the Parquet
+tile, the lettered targets and the structure glyphs: three 2-unit stripes
+(6, 10 and 14 wide), which read as a text-alignment verb rather than an
+identity; levels that grow in height (2, 3 and 5, or 2, 4 and 4), whose
+heavy base reads as a cake; the same with a rounded base, which reads as a
+boat; four thin levels under a single file, which read as a tree; two levels
+only, which read as a bench; and a level 1 split into two files, which reads
+as a face. The 3/3/3 stack was the runner-up: the chosen drawing's 2×2
+level-0 files read as files where 2×3 ones read as candles.
+
+The stepped, widening silhouette is now Paimon's. The passes for Delta Lake
+and Iceberg, whose obvious subjects are also triangular, must not draw a
+filled stepped triangle, and ORC's stripes, if that pass draws them, stay
+equal in width.
+
 ## Considered options
 
 - **Keep the framed mnemonic and enlarge the letters.** The frame already
@@ -149,6 +193,11 @@ a floor.
   and then as the measured two-point-perspective fan, and set aside by the
   owner: a recognisably similar derivative sits inside the same boundary as
   the logo itself, and the word's own meaning gives a subject that does not.
+- **Draw Paimon from its metadata tree or from a bucket.** Considered for
+  the Paimon pass and set aside: the snapshot → manifest list → manifest →
+  data file tree is Iceberg's tree too, so it separates nothing, and a bucket
+  is object storage's picture before it is Paimon's. The LSM tree is the
+  structure only Paimon has among the eight targets.
 - **Migrate all eight targets in one pass.** Rejected because each mark is
   its own design problem at 16px, and because a pass that redraws Parquet is
   the right place to learn what the compiler, the catalog and the product
@@ -156,8 +205,9 @@ a floor.
 
 ## Consequences
 
-`target.apache-parquet` no longer carries a `mnemonic`; the field stays
-optional in the schema and present on the seven lettered targets, so its
+`target.apache-parquet` and `target.apache-paimon` no longer carry a
+`mnemonic`; the field stays optional in the schema and present on the six
+lettered targets, so its
 presence in the catalog now says which construction a target draws. A target
 migrating under this decision removes its `mnemonic`, replaces both
 renditions, adds a `geometryNote` and this decision to its `provenance.json`,
@@ -174,5 +224,5 @@ describing all eight targets as framed two-letter icons.
 The trademark position is a rule rather than a standing risk: no Target Icon
 derives from a project's logo without written approval on file, and Parquet's
 mark depicts a floor, not the Apache Software Foundation's mark. The passes
-for the seven remaining targets each need a subject that is not their logo;
+for the six remaining targets each need a subject that is not their logo;
 the research already records which of them have a logo at all.

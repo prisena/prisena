@@ -26,7 +26,7 @@ import type {
   HudiRawRequest,
   PaimonAccountPageRequest,
   PaimonOutlineStructureRequest,
-  ParquetPreviewScope,
+  InspectionPreviewScope,
   QuickLookRequest,
 } from "../types";
 import {
@@ -49,7 +49,8 @@ import { sameHudiPageRequest } from "./hudiRevisionState";
 import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
 import {
   parquetPageCollectionKey,
-  parquetPreviewScopeKey,
+  inspectionPreviewScopeKey,
+  inspectionPreviewScopeLabelForRoute,
 } from "./previewScope";
 import { getSessionState, getTabState, sessionTabRoute } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
@@ -1669,16 +1670,15 @@ function createInspectionSessionIOCallbacks({
   const loadPreview = async (
     sessionId: string,
     tabId: string,
-    scope: ParquetPreviewScope,
+    scope: InspectionPreviewScope,
     offset: number,
   ) => {
-    // A Paimon Session previews the data file its Route addresses, and the
-    // whole-file scope there means Physical File Rows, which are labelled as
-    // such rather than presented as the table's rows.
+    // Freeze the address and its display ancestry together. Table/layout scopes
+    // read logical Paimon rows; admitted member files keep physical semantics.
     const route = sessionTabRoute(getTabState(workspaceRef.current, tabId));
     const targetKind = getSessionState(workspaceRef.current, sessionId)?.overview.targetKind;
     const fileReference = route ? addressedFileReference(route) : undefined;
-    const scopeKey = parquetPreviewScopeKey(scope, fileReference);
+    const scopeKey = inspectionPreviewScopeKey(scope, fileReference);
     sequences.preview += 1;
     const requestId = `preview-${sequences.preview}`;
     if (!dispatch({
@@ -1688,6 +1688,7 @@ function createInspectionSessionIOCallbacks({
       requestId,
       scope,
       scopeKey,
+      scopeLabel: route ? inspectionPreviewScopeLabelForRoute(route) : undefined,
       offset,
       limit: INLINE_PREVIEW_PAGE_SIZE,
     })) return;
@@ -1703,7 +1704,9 @@ function createInspectionSessionIOCallbacks({
         ? route.file.page.physical
         : null;
       const tablePhysical = paimonPhysical ?? icebergPhysical;
-      const data = targetKind === "orcFile" || tablePhysical?.kind === "orcFile"
+      const data = scope.kind === "paimon"
+        ? await inspectorApi.previewPaimonRows(sessionId, scope.scope, offset, INLINE_PREVIEW_PAGE_SIZE)
+        : targetKind === "orcFile" || tablePhysical?.kind === "orcFile"
         ? await inspectorApi.previewOrcData(
             sessionId,
             offset,

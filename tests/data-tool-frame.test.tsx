@@ -177,6 +177,7 @@ describe("File data Tool presentation", () => {
       metadataColumnsVisible: true,
       metadataWidth: 318,
       physicalRowsNoticeDismissed: false,
+      logicalRowsNoticeDismissed: false,
     } as const;
     const hidden = transitionFileDataToolPresentation(initial, {
       type: "metadata.visibility.set",
@@ -196,12 +197,14 @@ describe("File data Tool presentation", () => {
       metadataColumnsVisible: true,
       metadataWidth: 318,
       physicalRowsNoticeDismissed: false,
+      logicalRowsNoticeDismissed: false,
     });
     expect(restored).toEqual({
       metadataVisible: true,
       metadataColumnsVisible: true,
       metadataWidth: 356,
       physicalRowsNoticeDismissed: false,
+      logicalRowsNoticeDismissed: false,
     });
   });
 
@@ -211,6 +214,7 @@ describe("File data Tool presentation", () => {
       metadataColumnsVisible: true,
       metadataWidth: 318,
       physicalRowsNoticeDismissed: false,
+      logicalRowsNoticeDismissed: false,
     } as const;
     const hidden = transitionFileDataToolPresentation(state, {
       type: "metadata-columns.visibility.set",
@@ -222,6 +226,7 @@ describe("File data Tool presentation", () => {
       metadataColumnsVisible: false,
       metadataWidth: 318,
       physicalRowsNoticeDismissed: false,
+      logicalRowsNoticeDismissed: false,
     });
   });
 

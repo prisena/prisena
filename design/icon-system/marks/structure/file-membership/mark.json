@@ -1,0 +1,12 @@
+{
+  "id": "structure.file-membership",
+  "namespace": "structure",
+  "meaning": "Which data files a Revision counts as live, as a claim rather than as a file",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

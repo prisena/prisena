@@ -21,8 +21,10 @@ export function Pager({
   offset,
   limit,
   total,
+  totalIsExact = true,
   itemCount,
   nextOffset,
+  nextUnavailableReason,
   disabled = false,
   subject,
   compact = false,
@@ -31,8 +33,11 @@ export function Pager({
   offset: number;
   limit: number;
   total: number;
+  /** A bounded lookahead may establish only a lower bound. */
+  totalIsExact?: boolean;
   itemCount: number;
-  nextOffset?: number;
+  nextOffset?: number | null;
+  nextUnavailableReason?: string;
   disabled?: boolean;
   /**
    * What this window is a window onto — "Row Groups", "ORC Stripes". The steps
@@ -55,6 +60,8 @@ export function Pager({
   const { t, formats } = useI18n();
   const window = pageWindow({ offset, limit, total, itemCount, nextOffset });
   const safeLimit = Math.max(1, limit);
+  // A lower bound cannot justify page marks, even for a non-compact caller.
+  const stepped = compact || !totalIsExact;
 
   // A sequence with nowhere else to go draws no control. Four surfaces each
   // answered this differently — one omitted the Pager, one fabricated a full
@@ -67,11 +74,11 @@ export function Pager({
   // told which case they are in without a control that offers only the place
   // they already are. `compact` is the exception, because its range readout is
   // the only window declaration its surface makes.
-  if (!compact && !window.hasPrevious && !window.hasNext) return null;
+  if (!stepped && !window.hasPrevious && !window.hasNext) return null;
 
   const range = window.isEmpty
-    ? t("table.windowRangeEmpty", { total: formats.number(total) })
-    : t("table.windowRange", {
+    ? t(totalIsExact ? "table.windowRangeEmpty" : "table.windowRangeEmptyMore", { total: formats.number(total) })
+    : t(totalIsExact ? "table.windowRange" : "table.windowRangeMore", {
         first: formats.number(window.first),
         last: formats.number(window.last),
         total: formats.number(total),
@@ -89,7 +96,7 @@ export function Pager({
         <WorkbenchIcon name="chevronLeft" />
       </button>
 
-      {compact
+      {stepped
         ? <span className="pager__range">{range}</span>
         : (
             <span className="pager__marks">
@@ -136,6 +143,7 @@ export function Pager({
         type="button"
         className="pager__step"
         aria-label={t("table.nextWindow", { subject })}
+        title={!window.hasNext ? nextUnavailableReason : undefined}
         disabled={disabled || !window.hasNext}
         onClick={() => onPageChange(window.nextOffset)}
       >
@@ -144,7 +152,8 @@ export function Pager({
 
       {/* Moving a window used to be silent: the only feedback was rows
         * changing, which a reader who cannot see them never gets. */}
-      {!compact && (
+      {!window.hasNext && nextUnavailableReason && <span className="pager__range" role="note">{nextUnavailableReason}</span>}
+      {!stepped && (
         <span className="visually-hidden" role="status">{range}</span>
       )}
     </div>

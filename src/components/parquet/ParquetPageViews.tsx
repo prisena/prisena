@@ -1,6 +1,7 @@
 import { Fragment, type MouseEvent } from "react";
 import { useI18n } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
+import { inspectionPreviewNextOffset } from "../../workbench/previewScope";
 import type {
   AvroInspectorActions,
   CsvInspectorActions,
@@ -14,7 +15,7 @@ import type {
   InspectorUiState,
   ParquetPage,
   ParquetPagePage,
-  ParquetRowsPreview,
+  InspectionRowsPreview,
 } from "../../types";
 import { EvidenceCellValue } from "../table/EvidenceCellValue";
 import { Panel } from "../primitives/Panel";
@@ -235,13 +236,15 @@ export function ParquetPageTable({
  */
 const PHYSICAL_ROWS_NOTICE_DISMISS_ID = "physical-rows-notice-dismiss";
 const PHYSICAL_ROWS_NOTICE_RESTORE_ID = "physical-rows-notice-restore";
+const LOGICAL_ROWS_NOTICE_DISMISS_ID = "logical-rows-notice-dismiss";
+const LOGICAL_ROWS_NOTICE_RESTORE_ID = "logical-rows-notice-restore";
 
 /**
  * The notice and its collapsed label swap in one commit, so the control that
  * replaces the clicked one is found by id on the next frame — the same hand-off
  * the metadata rail's own hide/restore pair makes.
  */
-function focusPhysicalRowsNoticeControl(id: string) {
+function focusRowsNoticeControl(id: string) {
   requestAnimationFrame(() => document.getElementById(id)?.focus());
 }
 
@@ -253,6 +256,8 @@ export function DataInlinePreview({
   showMetadataColumns = true,
   physicalRowsNoticeDismissed = false,
   onTogglePhysicalRowsNotice,
+  logicalRowsNoticeDismissed = false,
+  onToggleLogicalRowsNotice,
   onPageChange,
 }: {
   state: InspectionPreviewState;
@@ -272,6 +277,9 @@ export function DataInlinePreview({
    */
   physicalRowsNoticeDismissed?: boolean;
   onTogglePhysicalRowsNotice?(): void;
+  /** Logical and physical explanations have independent presentation preferences. */
+  logicalRowsNoticeDismissed?: boolean;
+  onToggleLogicalRowsNotice?(): void;
   /**
    * Supplied only by a host that has stopped declaring this window itself.
    *
@@ -452,24 +460,65 @@ export function DataInlinePreview({
     : dataColumns;
   return (
     <section className="data-inline-preview data-inline-preview--tool">
+      {data.semantics === "paimonLogicalRows" && (
+        <div className="data-inline-preview__bands">
+          {logicalRowsNoticeDismissed && onToggleLogicalRowsNotice ? (
+            <button
+              id={LOGICAL_ROWS_NOTICE_RESTORE_ID}
+              type="button"
+              className="rows-label"
+              aria-label={t("preview.showLogicalRowsNotice")}
+              title={t("preview.showLogicalRowsNotice")}
+              onClick={() => {
+                onToggleLogicalRowsNotice();
+                focusRowsNoticeControl(LOGICAL_ROWS_NOTICE_DISMISS_ID);
+              }}
+            >
+              <strong>{t("preview.logicalRowsLabel")}</strong>
+            </button>
+          ) : (
+            <div className="rows-notice" role="note">
+              <div>
+                <strong>{t("preview.logicalRowsLabel")}</strong>
+                <span>{t("preview.paimonLogicalNotice")}</span>
+              </div>
+              {onToggleLogicalRowsNotice && (
+                <button
+                  id={LOGICAL_ROWS_NOTICE_DISMISS_ID}
+                  type="button"
+                  className="rows-notice__dismiss"
+                  aria-label={t("preview.dismissLogicalRowsNotice")}
+                  title={t("preview.dismissLogicalRowsNotice")}
+                  onClick={() => {
+                    onToggleLogicalRowsNotice();
+                    focusRowsNoticeControl(LOGICAL_ROWS_NOTICE_RESTORE_ID);
+                  }}
+                >
+                  <WorkbenchIcon name="close" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {data.semantics === "physicalFileRows" && (
         <div className="data-inline-preview__bands">
           {physicalRowsNoticeDismissed && onTogglePhysicalRowsNotice ? (
             <button
               id={PHYSICAL_ROWS_NOTICE_RESTORE_ID}
               type="button"
-              className="physical-rows-label"
+              className="rows-label"
               aria-label={t("paimon.showPhysicalFileRowsNotice")}
               title={t("paimon.showPhysicalFileRowsNotice")}
               onClick={() => {
                 onTogglePhysicalRowsNotice();
-                focusPhysicalRowsNoticeControl(PHYSICAL_ROWS_NOTICE_DISMISS_ID);
+                focusRowsNoticeControl(PHYSICAL_ROWS_NOTICE_DISMISS_ID);
               }}
             >
               <strong>{t("paimon.physicalFileRows")}</strong>
             </button>
           ) : (
-            <div className="physical-rows-notice">
+            <div className="rows-notice" role="note">
               <div>
                 <strong>{t("paimon.physicalFileRows")}</strong>
                 <span>{t("paimon.physicalFileRowsDetail")}</span>
@@ -478,12 +527,12 @@ export function DataInlinePreview({
                 <button
                   id={PHYSICAL_ROWS_NOTICE_DISMISS_ID}
                   type="button"
-                  className="physical-rows-notice__dismiss"
+                  className="rows-notice__dismiss"
                   aria-label={t("paimon.dismissPhysicalFileRowsNotice")}
                   title={t("paimon.dismissPhysicalFileRowsNotice")}
                   onClick={() => {
                     onTogglePhysicalRowsNotice();
-                    focusPhysicalRowsNoticeControl(
+                    focusRowsNoticeControl(
                       PHYSICAL_ROWS_NOTICE_RESTORE_ID,
                     );
                   }}
@@ -508,8 +557,11 @@ export function DataInlinePreview({
               offset={data.offset}
               limit={data.limit}
               total={data.total}
+              totalIsExact={data.totalIsExact}
               itemCount={data.rows.length}
-              nextOffset={data.offset + data.rows.length}
+              nextOffset={inspectionPreviewNextOffset(state)}
+              nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(state) === null
+                ? t("preview.limitReached") : undefined}
               subject={t("preview.title")}
               compact
               onPageChange={onPageChange}
@@ -523,7 +575,7 @@ export function DataInlinePreview({
 }
 
 interface PreviewTableRow {
-  readonly values: ParquetRowsPreview["rows"][number];
+  readonly values: InspectionRowsPreview["rows"][number];
   readonly scopeOffset: number;
   readonly rowGroup?: number;
   readonly physicalPage?: number;

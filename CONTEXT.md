@@ -188,6 +188,10 @@ _Avoid_: Run result, Preview Tab, Results fallback, Query current data
 The Page-scoped form of Preview: a bounded decoded logical-row window shown only when native evidence proves that one physical Data Page has a trustworthy row range. Its row offset is Page-relative; it is not a payload byte offset, physical value position, or Page Detail.
 _Avoid_: Page dump, encoded values, Page Detail, file offset
 
+**Paimon Logical Preview**:
+A Preview of the logical rows belonging to one bound Paimon table, Partition Identity or Bucket Coordinate after primary-key merge, deletion handling and schema mapping. It describes that logical population, while Physical File Rows describe the records stored by an individual file.
+_Avoid_: Manifest rows, Physical File Rows, Query Run, Snapshot row count
+
 **Page Detail**:
 A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page and rendered inline beneath that Page after Introspect. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions; it is neither Preview nor logical rows.
 _Avoid_: Preview, raw file access, complete Page export, logical rows

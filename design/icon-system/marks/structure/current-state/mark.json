@@ -1,0 +1,12 @@
+{
+  "id": "structure.current-state",
+  "namespace": "structure",
+  "meaning": "What the bound Revision holds now, as opposed to how it came to hold it",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

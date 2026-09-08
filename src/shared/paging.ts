@@ -98,7 +98,8 @@ export function pageWindow({
   limit: number;
   total: number;
   itemCount: number;
-  nextOffset?: number;
+  /** null explicitly closes navigation even when more rows are known to exist. */
+  nextOffset?: number | null;
 }): PageWindow {
   const safeLimit = Math.max(1, limit);
   const safeOffset = Math.max(0, offset);
@@ -114,9 +115,9 @@ export function pageWindow({
     page: Math.floor(safeOffset / safeLimit) + 1,
     pageCount: Math.max(1, Math.ceil(safeTotal / safeLimit)),
     previousOffset: Math.max(0, safeOffset - safeLimit),
-    nextOffset: Math.max(safeOffset, nextOffset),
+    nextOffset: Math.max(safeOffset, nextOffset ?? safeOffset),
     hasPrevious: safeOffset > 0,
-    hasNext: shown > 0 && safeOffset + shown < safeTotal,
+    hasNext: nextOffset !== null && shown > 0 && safeOffset + shown < safeTotal,
   };
 }
 

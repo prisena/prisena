@@ -1,3 +1,7 @@
+import {
+  DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT,
+  MAX_INSPECTION_PREVIEW_COLUMNS, MAX_INSPECTION_PREVIEW_CELL_CHARS,
+} from "../shared/previewPolicy";
 /**
  * Turns unknown values from the native boundary into typed evidence.
  *
@@ -38,7 +42,7 @@ import type {
   PaimonManifestEntry,
   PaimonResourceVector,
   PaimonTableOverview,
-  ParquetDataPreview,
+  InspectionDataPreview,
   ParquetFileOverview,
   ParquetPage,
   ParquetPageDecodedEntries,
@@ -48,7 +52,7 @@ import type {
   ParquetPagePage,
   ParquetPageRowRangeSource,
   ParquetPreviewScope,
-  ParquetPreviewSemantics,
+  InspectionPreviewSemantics,
   PlanArtifact,
   PlanCompleteness,
   PlanEvidence,
@@ -1714,7 +1718,7 @@ const PARQUET_ROW_RANGE_SOURCES: readonly ParquetPageRowRangeSource[] = [
   "unknown",
 ];
 
-const PARQUET_PREVIEW_SEMANTICS: readonly ParquetPreviewSemantics[] = [
+const PARQUET_PREVIEW_SEMANTICS: readonly InspectionPreviewSemantics[] = [
   "logicalRows",
   "physicalFileRows",
   "columnValues",
@@ -1724,10 +1728,6 @@ const PARQUET_PREVIEW_SEMANTICS: readonly ParquetPreviewSemantics[] = [
 /** The window a Parquet reader assumes when a request names none. */
 export const DEFAULT_PARQUET_PAGE_LIMIT = 100;
 export const MAX_PARQUET_PAGE_LIMIT = 500;
-export const DEFAULT_PARQUET_PREVIEW_LIMIT = 50;
-export const MAX_PARQUET_PREVIEW_LIMIT = 100;
-const MAX_PARQUET_PREVIEW_LEAF_COLUMNS = 64;
-const MAX_PARQUET_PREVIEW_CELL_CHARS = 4_096;
 const MAX_PARQUET_WARNINGS = 16;
 const MAX_PARQUET_PAGE_DETAIL_LAYOUT_SECTIONS = 3;
 const MAX_PARQUET_PAGE_DETAIL_DECODED_ENTRIES = 100;
@@ -2346,7 +2346,7 @@ export function normalizeParquetPreview(
   requestedLimit: number,
   expectedScope: ParquetPreviewScope,
   throughFileReference = false,
-): ParquetDataPreview {
+): InspectionDataPreview {
   const raw = record(value);
   if (raw.evidenceOrigin !== "native") {
     throw new Error("Native Parquet preview returned an invalid evidence origin");
@@ -2371,7 +2371,7 @@ export function normalizeParquetPreview(
     throw new Error("Native Parquet preview returned an unsupported kind");
   }
   const rawColumns = requiredArray(raw.columns, "preview columns");
-  if (rawColumns.length > MAX_PARQUET_PREVIEW_LEAF_COLUMNS) {
+  if (rawColumns.length > MAX_INSPECTION_PREVIEW_COLUMNS) {
     throw new Error("Native Parquet preview exceeds its column limit");
   }
   const columns = rawColumns.map((candidate) => {
@@ -2386,7 +2386,7 @@ export function normalizeParquetPreview(
     const row = array(candidate).map((cell) => {
       if (
         (typeof cell === "string"
-          && [...cell].length <= MAX_PARQUET_PREVIEW_CELL_CHARS)
+          && [...cell].length <= MAX_INSPECTION_PREVIEW_CELL_CHARS)
         || typeof cell === "number"
         || typeof cell === "boolean"
         || cell === null
@@ -2443,8 +2443,8 @@ export function normalizeParquetPreview(
   const total = requiredNonNegativeInteger(raw.total, "preview total");
   const expectedLimit = effectiveRequestLimit(
     requestedLimit,
-    DEFAULT_PARQUET_PREVIEW_LIMIT,
-    MAX_PARQUET_PREVIEW_LIMIT,
+    DEFAULT_INSPECTION_PREVIEW_LIMIT,
+    MAX_INSPECTION_PREVIEW_LIMIT,
     "requested preview limit",
   );
   if (
@@ -2517,17 +2517,17 @@ export function normalizeParquetPreview(
       throw new Error("Native Parquet preview returned Page ownership outside a Page-addressable scope");
     }
   }
-  const capturedLeafColumns = requiredNonNegativeInteger(
+  const capturedColumns = requiredNonNegativeInteger(
     raw.capturedLeafColumns,
     "preview capturedLeafColumns",
   );
-  const totalLeafColumns = requiredNonNegativeInteger(
+  const totalColumns = requiredNonNegativeInteger(
     raw.totalLeafColumns,
     "preview totalLeafColumns",
   );
   if (
-    capturedLeafColumns > totalLeafColumns
-    || capturedLeafColumns > MAX_PARQUET_PREVIEW_LEAF_COLUMNS
+    capturedColumns > totalColumns
+    || capturedColumns > MAX_INSPECTION_PREVIEW_COLUMNS
   ) {
     throw new Error("Native Parquet preview returned invalid leaf-column counts");
   }
@@ -2546,8 +2546,8 @@ export function normalizeParquetPreview(
     rowGroupOrdinals,
     pageOrdinals,
     pageRowOffsets,
-    capturedLeafColumns,
-    totalLeafColumns,
+    capturedColumns,
+    totalColumns,
     byteLimited: raw.byteLimited === true,
     rowRangeSource,
     warnings,
@@ -2560,10 +2560,10 @@ export function normalizeFormatPreview(
   value: unknown,
   expectedOffset: number,
   requestedLimit: number,
-): ParquetDataPreview {
+): InspectionDataPreview {
   const raw = record(value);
   const rawColumns = requiredArray(raw.columns, "format preview columns");
-  if (rawColumns.length > MAX_PARQUET_PREVIEW_LEAF_COLUMNS) {
+  if (rawColumns.length > MAX_INSPECTION_PREVIEW_COLUMNS) {
     throw new Error("Native format preview exceeds its column limit");
   }
   const columns = rawColumns.map((candidate) => {
@@ -2577,7 +2577,7 @@ export function normalizeFormatPreview(
   const rows = requiredArray(raw.rows, "format preview rows").map((candidate) => {
     const row = requiredArray(candidate, "format preview row").map((cell) => {
       if (
-        (typeof cell === "string" && [...cell].length <= MAX_PARQUET_PREVIEW_CELL_CHARS)
+        (typeof cell === "string" && [...cell].length <= MAX_INSPECTION_PREVIEW_CELL_CHARS)
         || typeof cell === "number"
         || typeof cell === "boolean"
         || cell === null
@@ -2594,8 +2594,8 @@ export function normalizeFormatPreview(
   const limit = requiredNonNegativeInteger(raw.limit, "format preview limit");
   const expectedLimit = effectiveRequestLimit(
     requestedLimit,
-    DEFAULT_PARQUET_PREVIEW_LIMIT,
-    MAX_PARQUET_PREVIEW_LIMIT,
+    DEFAULT_INSPECTION_PREVIEW_LIMIT,
+    MAX_INSPECTION_PREVIEW_LIMIT,
     "requested format preview limit",
   );
   if (
@@ -2625,18 +2625,40 @@ export function normalizeFormatPreview(
     rowGroupOrdinals: rows.map(() => 0),
     pageOrdinals: rows.map(() => null),
     pageRowOffsets: rows.map(() => null),
-    capturedLeafColumns: columns.length,
-    totalLeafColumns: columns.length,
+    capturedColumns: columns.length,
+    totalColumns: columns.length,
     byteLimited: false,
     warnings: rawWarnings.map((warning) => requiredText(warning, "format preview warning")),
     remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
   };
 }
 
+/** Paimon logical Preview has no physical Row Group or Page ownership. */
+export function normalizePaimonRowsPreview(
+  value: unknown, expectedOffset: number, requestedLimit: number,
+): InspectionDataPreview {
+  const raw = record(value);
+  if (raw.evidenceOrigin !== "native") throw new Error("Invalid Paimon Preview origin");
+  const total = requiredNonNegativeInteger(raw.total, "Paimon Preview total");
+  const totalIsExact = requiredBoolean(raw.totalIsExact, "Paimon Preview totalIsExact");
+  const totalColumns = requiredNonNegativeInteger(raw.totalColumns, "Paimon Preview totalColumns");
+  const byteLimited = requiredBoolean(raw.byteLimited, "Paimon Preview byteLimited");
+  const preview = normalizeFormatPreview({ ...raw, totalRows: total, warnings: [] }, expectedOffset, requestedLimit);
+  if (preview.kind !== "rows") throw new Error("Expected Paimon Preview rows");
+  if (preview.columns.length !== Math.min(totalColumns, MAX_INSPECTION_PREVIEW_COLUMNS)
+    || (!totalIsExact && total !== preview.offset + preview.rows.length + 1)
+    || (byteLimited && totalIsExact)
+  ) throw new Error("Invalid Paimon Preview bounds");
+  return { ...preview, semantics: "paimonLogicalRows", totalIsExact,
+    totalColumns: totalColumns, byteLimited,
+    rowGroupOrdinals: [], pageOrdinals: [], pageRowOffsets: [],
+  };
+}
+
 function parquetPreviewSemanticsForScope(
   scope: ParquetPreviewScope,
   throughFileReference: boolean,
-): ParquetPreviewSemantics {
+): InspectionPreviewSemantics {
   if (scope.kind === "columnChunk") return "columnValues";
   if (scope.kind === "page") return "pageRows";
   return throughFileReference ? "physicalFileRows" : "logicalRows";

@@ -8,6 +8,10 @@ interfaces are still experimental.
 
 ### Added
 
+- Local Paimon logical Preview at table, Snapshot, bound Schema, Current
+  Revision and exact partition/bucket scopes, without a Query Run (ADR-0110).
+  Bounded paging distinguishes exact totals from lower bounds; physical file
+  Preview retains its existing semantics.
 - Revision-bound Inspection Sessions behind Pane-local File Tabs, recorded in
   ADR-0010. Picker-open adds rather than replaces; each Tab independently owns
   its Revision, route, SQL draft, cached metadata, and Latest successful Run.
@@ -102,13 +106,31 @@ interfaces are still experimental.
 
 ### Changed
 
+- Every concept a Paimon Outline row names now draws its own mark, where
+  fourteen of eighteen rows drew the Target Icon. Five Structure Glyphs are
+  new — Bound Revision, Current state, Metadata lineage, Manifest list and
+  Data file membership — and seven that the registry had drawn since ADR-0103
+  became reachable for the first time, because a mark with no name in
+  `bindings/workbench.json` cannot be asked for. The Paimon branch of the
+  Outline's visual mapping is now total over its Route union, and the rows
+  that carry no Route are placed by node id rather than by omission
+  (ADR-0111). Iceberg, Delta Lake and Hudi keep the same fallback until their
+  own pass.
+- The Paimon Target Icon is a pictorial mark — the LSM tree of sorted runs a
+  Paimon bucket keeps its data files in, the structure the format is built
+  on, drawn on whole pixels: two 2×2 level-0 files above a 10×3 and a 14×3
+  compacted run, widening by 2 units a side with 2-unit gaps at `standard`,
+  the same three levels on a 12-unit box at `compact-12` — in place of the
+  framed `PM` mnemonic. The mark depicts the format's structure, not the
+  Apache Software Foundation's logo; ORC, Avro, CSV, Iceberg, Hudi and Delta
+  Lake keep the framed mnemonic until their own pass (ADR-0106).
 - The Parquet Target Icon is a pictorial mark — a herringbone parquet tile,
   the floor the word names, drawn on whole pixels: a rounded 4×4-cell window
   of 2×1 planks with 2-unit gaps at `standard`, a 3×3-cell window at
   `compact-12` — in place of the framed `PQ` mnemonic, on the owner's finding
   that two letters are too hard to tell apart in a tree. ADR-0106 amends
-  ADR-0100 and migrates the targets one at a time: ORC, Avro, CSV, Paimon,
-  Iceberg, Hudi and Delta Lake keep the framed mnemonic until their own pass.
+  ADR-0100 and migrates the targets one at a time: the others keep the
+  framed mnemonic until their own pass.
   The mark depicts a floor, not the Apache Software Foundation's logo, and
   ADR-0106 makes that a rule for every target: no Target Icon derives from a
   project's logo without written approval on file.

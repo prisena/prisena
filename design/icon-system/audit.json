@@ -1,5 +1,5 @@
 {
-  "graph": "fc9309f38f07afaa",
+  "graph": "cd7e131ace1a88c5",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -17,8 +17,8 @@
       "profiles": [
         "standard"
       ],
-      "marks": 50,
-      "renditions": 50,
+      "marks": 55,
+      "renditions": 55,
       "variants": 0
     },
     "storage": {

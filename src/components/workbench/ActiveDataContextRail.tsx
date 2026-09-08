@@ -3,7 +3,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
 import type {
   InspectionPreviewState,
-  ParquetPreviewSemantics,
+  InspectionPreviewSemantics,
 } from "../../types";
 import { Pager } from "../table/Pager";
 import {
@@ -28,7 +28,8 @@ import type {
   ActivePageDetailContext,
 } from "./activeTabTools";
 import type { ActiveRunContext } from "./activeRunContext";
-import { ParquetScopeTrail } from "./ParquetScopeTrail";
+import { PreviewScopeTrail } from "./PreviewScopeTrail";
+import { inspectionPreviewNextOffset } from "../../workbench/previewScope";
 
 /**
  * File Preview context stays separate from Run Result at the public seam;
@@ -66,7 +67,7 @@ export function ActivePreviewContextRail({
       value: {
         kind: "rendered",
         label: t("preview.scope"),
-        content: <ParquetScopeTrail scope={context.preview.scope} fileName={context.fileName} />,
+        content: <PreviewScopeTrail scope={context.preview.scope} fileName={context.fileName} scopeLabel={context.scopeLabel} />,
       },
     },
     {
@@ -107,9 +108,9 @@ export function ActivePreviewContextRail({
             label: t("preview.columns"),
             value: {
               kind: "text" as const,
-              value: t("preview.columnCapture", {
-                captured: formats.number(data.capturedLeafColumns),
-                total: formats.number(data.totalLeafColumns),
+              value: t(data.semantics === "paimonLogicalRows" ? "preview.logicalColumnCapture" : "preview.columnCapture", {
+                captured: formats.number(data.capturedColumns),
+                total: formats.number(data.totalColumns),
               }),
             },
           },
@@ -184,8 +185,11 @@ export function ActivePreviewContextRail({
               offset={data.offset}
               limit={data.limit}
               total={data.total}
+              totalIsExact={data.totalIsExact}
               itemCount={data.rows.length}
-              nextOffset={data.offset + data.rows.length}
+              nextOffset={inspectionPreviewNextOffset(context.preview)}
+              nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(context.preview) === null
+                ? t("preview.limitReached") : undefined}
               subject={t("preview.title")}
               compact
               onPageChange={onPageChange}
@@ -219,7 +223,7 @@ export function ActivePageDetailContextRail({
           value: {
             kind: "rendered",
             label: t("preview.scope"),
-            content: <ParquetScopeTrail scope={{
+            content: <PreviewScopeTrail scope={{
               kind: "page",
               rowGroup: context.page.rowGroup,
               column: context.page.column,
@@ -608,13 +612,14 @@ function previewWindowLabel(
   });
   const first = window.first;
   const last = window.last;
-  const semanticsKey: Record<ParquetPreviewSemantics, MessageKey> = {
+  const semanticsKey: Record<InspectionPreviewSemantics, MessageKey> = {
     logicalRows: "preview.semanticsLogicalRows",
     columnValues: "preview.semanticsColumnValues",
     pageRows: "preview.semanticsPageRows",
     physicalFileRows: "preview.semanticsPhysicalFileRows",
+    paimonLogicalRows: "preview.semanticsPaimonLogicalRows",
   };
-  return t("preview.range", {
+  return t(window.isEmpty ? "preview.rangeEmpty" : data.totalIsExact === false ? "preview.rangeMore" : "preview.range", {
     first: formatNumber(first),
     last: formatNumber(last),
     total: formatNumber(data.total),

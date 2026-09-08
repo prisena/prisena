@@ -27,6 +27,7 @@ export interface ActivePreviewContext {
   readonly sourceName: string;
   readonly sourceRevision: string;
   readonly fileName: string | null;
+  readonly scopeLabel?: string;
   readonly preview: InspectionPreviewState;
   readonly showRowGroupColumn: boolean;
 }
@@ -257,6 +258,7 @@ export function projectActivePreviewContext(
     sourceName: session.tab.sourceName,
     sourceRevision: session.tab.sourceRevision,
     fileName: previewFileName(session),
+    scopeLabel: preview.scopeLabel,
     preview,
     showRowGroupColumn: addressedParquetPage(session.route) !== null
       && (preview.scope.kind === "file" || preview.scope.kind === "schemaField"),
