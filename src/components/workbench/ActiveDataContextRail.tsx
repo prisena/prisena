@@ -66,6 +66,17 @@ export function ActivePreviewContextRail({
     : [];
   const facts: ContextRailFact[] = [
     {
+      label: t("preview.scope"),
+      value: {
+        kind: "rendered",
+        label: t("preview.scope"),
+        content: <PreviewScopeTrail
+          scope={context.preview.scope}
+          scopeDisplay={context.scopeDisplay}
+        />,
+      },
+    },
+    {
       label: t("preview.window"),
       value: {
         kind: "text",
@@ -165,7 +176,7 @@ export function ActivePreviewContextRail({
       ariaLabel={t("preview.context")}
       icon="preview"
       title={t("preview.title")}
-      sourceName={context.sourceName}
+      sourceName={context.fileName ?? context.sourceName}
       facts={facts}
       dismiss={{ label: t("preview.close"), onDismiss }}
       navigation={data ? (

@@ -71,7 +71,7 @@ records.
 | Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
-| Implemented, not release-accepted remote slice | Named Connections, non-secret persisted Mounts, Keychain-backed native credentials, optional bounded Bucket Discovery plus manual Mount, and zero/one path per native Window are wired through the Connections Activity and Tauri commands. One guarded `object_store` S3 data plane opens remote Parquet, ORC, Avro OCF, `csv-standard-v1`, and remote Paimon through the ordinary Root/Session seam under Remote Read Budget Policy V2. Remote Paimon transactionally freezes a table-rooted read-only positive/negative object closure, audits its retained bytes, retains Manifest plus Parquet/ORC/Avro child structure, and performs guarded Preview/Query/Open Latest without Paimon `storage-s3`. Deterministic PK/DV/schema-evolution/ORC tests and the digest-pinned append-only Silo gate pass. Broader provider/adversarial coverage, signed native macOS/WKWebView acceptance, distribution signing/notarization, and the final delivered-artifact audit remain blocked, so the supported product claim stays local-only. See [Connection-based S3-compatible remote reading](docs/S3_REMOTE_READING.md) |
+| Implemented, not release-accepted remote slice | Named Connections, non-secret persisted Mounts, Keychain-backed native credentials, optional bounded Bucket Discovery plus manual Mount, and zero/one path per native Window are wired through the Connections Activity and Tauri commands. One guarded `object_store` S3 data plane opens remote Parquet, ORC, Avro OCF, `csv-standard-v1`, and remote Paimon through the ordinary Root/Session seam under Remote Read Budget Policy V2. Remote Paimon transactionally freezes a table-rooted read-only positive/negative object closure, audits its retained bytes, retains Manifest plus Parquet/ORC/Avro child structure, and performs guarded Preview/Query/Open Latest without Paimon `storage-s3`. Six-fixture deterministic HTTP and digest-pinned Silo query matrices pass for append-only, PK merge, deletion vectors, schema evolution and ORC, including exact logical values and local SQL execution. Broader provider/adversarial coverage, signed native macOS/WKWebView acceptance, distribution signing/notarization, and the final delivered-artifact audit remain blocked, so the supported product claim stays local-only. See [Connection-based S3-compatible remote reading](docs/S3_REMOTE_READING.md) |
 | Semantic marks | Every in-application mark — Target, Structure, Storage and the Shell's own — is drawn from the compiled Semantic Mark Registry (145 marks, per-surface derived colour, ADR-0098 through ADR-0105) behind the one `WorkbenchIcon` seam, whose 84 names are the registry's binding table; no literal character stands for a mark, no module holds a path or an icon table of its own, and every type, encoding and codec tag resolves a typed fact the Format Adapter reported rather than a regular expression over the label. The macOS Document Icon profile waits on the Document Association decision — see the handoff in [`docs/SEMANTIC_MARK_SYSTEM.md`](docs/SEMANTIC_MARK_SYSTEM.md) |
 | Distribution | `tauri build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
 
@@ -146,6 +146,41 @@ Prisena deliberately ignores `AWS_PROFILE`, `AWS_SHARED_CREDENTIALS_FILE`, and
 standard paths, with a 1 MiB bound per file. These files are plaintext managed
 by the user, so keep the `.aws` directory owner-only and each file mode `0600`.
 They are a bring-up source, not equivalent to Keychain-backed delivery.
+
+### Query a remote Paimon table locally
+
+The development path reads Paimon objects from S3-compatible storage and
+executes SQL with DataFusion inside the Prisena process. It uses the same
+Query editor, plans, immutable Run Tabs and bounded results as a local table.
+
+1. In **Connections**, create an AWS Regional or custom S3-compatible
+   Connection with its explicit credential source, region, addressing and
+   transport settings. Use one of the credential sources described above for
+   an unsigned development build.
+2. Create a Mount for the bucket and optional prefix, then open that Mount.
+   Bucket Discovery is optional; a manually entered bucket is sufficient when
+   the service permits listing and reading the mounted prefix.
+3. In Explorer, open the Paimon table directory. Mounting the table directory
+   itself also exposes it as a target. Open binds its latest committed `main`
+   Snapshot and captures the admitted object inventory.
+4. Open **Query** and run read-only SQL against `data`, for example:
+
+   ```sql
+   SELECT * FROM data LIMIT 100
+   ```
+
+Query operates on the Session's bound Snapshot. A writer publishing a newer
+Snapshot does not switch an existing Session; **Open Latest Revision** opens
+a separate Session for the latest data. Changed or missing required objects,
+revoked access, and exhausted read budgets fail explicitly without publishing
+a successful Run. Retained structure remains available.
+
+CPU and Query memory belong to the local Prisena process; remote requests are
+bounded S3 reads. This path requires no Spark, Flink, Kyuubi or Paimon catalog
+service. SQL cannot write to the opened table. The development query acceptance
+plan and its fresh results are recorded in
+[Remote Paimon reads with local SQL execution](docs/PAIMON_REMOTE_QUERY_PLAN.md);
+the remaining native and release gates above still apply.
 
 ### Locked VS Code 2026 Workbench direction
 
@@ -673,7 +708,7 @@ cargo run -p prisena-core --locked --example generate_demo_parquet -- \
 
 ## Demo Paimon tables
 
-Local Paimon tables now offer **Preview** on table/Snapshot/Current Revision
+Local and contained S3 Paimon tables offer **Preview** on table/Snapshot/Current Revision
 pages and on an exact partition or bucket in Physical layout. This shows merged
 logical rows in the existing Preview Tool without creating a Query Run.
 Data-file Preview continues to show physical records. Until the total is known,
@@ -684,7 +719,15 @@ and its [contract refinement](docs/decisions/0112-tighten-inspection-preview-con
 for scope and limits.
 The [reading and presentation follow-up](docs/decisions/0113-stabilize-preview-reading-and-make-scope-persistent.md)
 keeps reread pagination stable, preserves actual short-window backtracking, and
-shows the current scope above the Preview data even when its metadata rail scrolls.
+retains the captured scope with its Preview. The later
+[presentation refinement](docs/decisions/0115-dismiss-preview-notes-and-remove-the-repeated-scope-header.md)
+keeps scope details in Metadata and removes the repeated header above the data.
+Closing a row-semantics explanation removes it completely for the application
+session, with no collapsed title left behind.
+[Remote logical Preview](docs/decisions/0114-preview-remote-paimon-logical-rows-through-the-frozen-closure.md)
+uses the same bounded reader over the Session's frozen S3 object closure, with
+typed failures and remote read counters. Rows are decoded locally and Preview
+creates no Query Run.
 
 For a portable demo workspace with ten clean tables, Chinese walkthrough,
 per-table SQL, and SHA-256 inventory, run

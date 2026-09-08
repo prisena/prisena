@@ -4,6 +4,7 @@ import {
   mockAvroBlockDetail,
   mockAvroOverview,
   mockCsvOverview,
+  mockFormatPreview,
   mockOrcStreamDetail,
 } from "../src/api/formatBrowserFixtures";
 import {
@@ -395,6 +396,78 @@ describe("Inspection Session ORC structure paging", () => {
 });
 
 describe("Paimon data-file route hydration", () => {
+  for (const fileFormat of ["orc", "avro", "parquet"] as const) {
+    test(`previews the Paimon ${fileFormat} data-file root through its own reader`, async () => {
+      const request = { kind: "dataFileIdentities" as const, parent: null, offset: 0, limit: structureWindowRows() };
+      const page = browserPaimonAccountPage(mockPaimonOverview, request);
+      if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+      const admitted = page.items.find((item) => item.fileReference !== null && item.structureAvailability.status === "available");
+      if (!admitted?.fileReference) throw new Error("admitted file");
+      // The format comes from retained evidence, not an extension or an
+      // optional Stripe/Header subroute. This is the actual data-file landing.
+      const identity = { ...admitted, fileReference: admitted.fileReference, fileFormat, fileName: "opaque-child" };
+      const route = routeForPaimonDataFileIdentity(identity, request);
+      const harness = createHarness(paimonSeed(route, identity.fileReference));
+      const preview = mockFormatPreview("orcFile", 0, 50);
+      const physical = { ...preview, semantics: "physicalFileRows" as const };
+      const accountSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+        .mockResolvedValue({ ...page, total: 1, items: [identity] });
+      const orcSpy = spyOn(inspectorApi, "previewOrcData").mockResolvedValue(preview);
+      const avroSpy = spyOn(inspectorApi, "previewAvroData").mockResolvedValue(preview);
+      const parquetSpy = spyOn(inspectorApi, "previewPaimonFileRows").mockResolvedValue(physical);
+      const tableSpy = spyOn(inspectorApi, "previewPaimonRows").mockResolvedValue(preview);
+      try {
+        await harness.io.loadPaimonAccountPage("session-paimon-io", request);
+        await harness.io.loadPreview("session-paimon-io", "session-paimon-io", { kind: "file" }, 0);
+        expect(orcSpy).toHaveBeenCalledTimes(fileFormat === "orc" ? 1 : 0);
+        expect(avroSpy).toHaveBeenCalledTimes(fileFormat === "avro" ? 1 : 0);
+        expect(parquetSpy).toHaveBeenCalledTimes(fileFormat === "parquet" ? 1 : 0);
+        expect(tableSpy).not.toHaveBeenCalled();
+        const chosen = fileFormat === "orc" ? orcSpy : fileFormat === "avro" ? avroSpy : parquetSpy;
+        expect(chosen.mock.calls[0]).toEqual(fileFormat === "parquet"
+          ? ["session-paimon-io", identity.fileReference, 0, 50]
+          : ["session-paimon-io", 0, 50, identity.fileReference]);
+        const tab = getSessionTabState(harness.state, "session-paimon-io");
+        expect(tab?.route).toEqual(route);
+        expect(tab?.preview).toMatchObject({ loading: false, error: null, data: { semantics: "physicalFileRows" } });
+        expect(harness.state.sessions["session-paimon-io"].latestRun).toBeNull();
+      } finally {
+        for (const spy of [accountSpy, orcSpy, avroSpy, parquetSpy, tableSpy]) spy.mockRestore();
+      }
+    });
+  }
+
+  test("does not start a member Preview after its identity lookup becomes stale", async () => {
+    const request = { kind: "dataFileIdentities" as const, parent: null, offset: 0, limit: structureWindowRows() };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    const admitted = page.items.find((item) => item.fileReference !== null && item.structureAvailability.status === "available");
+    if (!admitted?.fileReference) throw new Error("admitted file");
+    const identity = { ...admitted, fileReference: admitted.fileReference, fileFormat: "orc" as const };
+    const identityPage = { ...page, total: 1, items: [identity] };
+    const route = routeForPaimonDataFileIdentity(identity, request);
+    const harness = createHarness(paimonSeed(route, identity.fileReference));
+    let release: ((page: typeof identityPage) => void) | undefined;
+    const accountSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    const orcSpy = spyOn(inspectorApi, "previewOrcData").mockResolvedValue(mockFormatPreview("orcFile", 0, 50));
+    const parquetSpy = spyOn(inspectorApi, "previewPaimonFileRows").mockResolvedValue(mockFormatPreview("orcFile", 0, 50));
+    try {
+      const pending = harness.io.loadPreview("session-paimon-io", "session-paimon-io", { kind: "file" }, 0);
+      expect(release).toBeDefined();
+      const overview = { root: "file" as const, file: paimonRoute({ page: "overview" }) };
+      harness.navigate(overview);
+      release?.(identityPage);
+      await pending;
+      expect(orcSpy).not.toHaveBeenCalled();
+      expect(parquetSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.route).toEqual(overview);
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.preview).toBeNull();
+    } finally {
+      for (const spy of [accountSpy, orcSpy, parquetSpy]) spy.mockRestore();
+    }
+  });
+
   test("loads the retained identity page and first Parquet Row Group window from the route", async () => {
     const request = {
       kind: "dataFileIdentities" as const,

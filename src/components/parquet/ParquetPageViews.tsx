@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useRef, type MouseEvent } from "react";
 import { useI18n } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
 import {
@@ -245,9 +245,9 @@ export function DataInlinePreview({
   showRowGroupColumn = false,
   showMetadataColumns = true,
   physicalRowsNoticeDismissed = false,
-  onTogglePhysicalRowsNotice,
+  onDismissPhysicalRowsNotice,
   logicalRowsNoticeDismissed = false,
-  onToggleLogicalRowsNotice,
+  onDismissLogicalRowsNotice,
   onPageChange,
 }: {
   state: InspectionPreviewState;
@@ -255,21 +255,12 @@ export function DataInlinePreview({
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
   showMetadataColumns?: boolean;
-  /**
-   * Collapses the Physical File Rows explainer to its bare label.
-   *
-   * ADR-0025 makes the *label* unavoidable, not the paragraph beside it — the
-   * danger it guards against is a reader taking pre-merge rows for the table's
-   * rows, and the noun is what prevents that. So dismissing takes the prose and
-   * leaves the name, still clickable to bring the prose back. Only a host that
-   * can toggle it back may pass this, so the collapsed label is never a dead
-   * end.
-   */
+  /** Hides the entire explanation; the window metadata still names its semantics. */
   physicalRowsNoticeDismissed?: boolean;
-  onTogglePhysicalRowsNotice?(): void;
+  onDismissPhysicalRowsNotice?(): void;
   /** Logical and physical explanations have independent presentation preferences. */
   logicalRowsNoticeDismissed?: boolean;
-  onToggleLogicalRowsNotice?(): void;
+  onDismissLogicalRowsNotice?(): void;
   /**
    * Supplied only by a host that has stopped declaring this window itself.
    *
@@ -283,6 +274,11 @@ export function DataInlinePreview({
   onPageChange?(offset: number): void;
 }) {
   const { formats, t } = useI18n();
+  const dataRegion = useRef<HTMLDivElement>(null);
+  const dismissNotice = (dismiss: () => void) => {
+    dismiss();
+    requestAnimationFrame(() => dataRegion.current?.focus());
+  };
   const column = evidenceColumns(formats);
   const data = state.data;
   const scope = state.scope;
@@ -451,31 +447,31 @@ export function DataInlinePreview({
     : dataColumns;
   return (
     <section className="data-inline-preview data-inline-preview--tool">
-      {data.semantics === "paimonLogicalRows" && (
+      {data.semantics === "paimonLogicalRows" && !logicalRowsNoticeDismissed && (
         <div className="data-inline-preview__bands">
           <RowsNotice
             title={t("preview.logicalRowsLabel")}
             description={t("preview.paimonLogicalNotice")}
             dismissed={logicalRowsNoticeDismissed}
             dismissLabel={t("preview.dismissLogicalRowsNotice")}
-            restoreLabel={t("preview.showLogicalRowsNotice")}
-            onToggle={onToggleLogicalRowsNotice}
+            onDismiss={onDismissLogicalRowsNotice
+              ? () => dismissNotice(onDismissLogicalRowsNotice) : undefined}
           />
         </div>
       )}
-      {data.semantics === "physicalFileRows" && (
+      {data.semantics === "physicalFileRows" && !physicalRowsNoticeDismissed && (
         <div className="data-inline-preview__bands">
           <RowsNotice
             title={t("paimon.physicalFileRows")}
             description={t("paimon.physicalFileRowsDetail")}
             dismissed={physicalRowsNoticeDismissed}
             dismissLabel={t("paimon.dismissPhysicalFileRowsNotice")}
-            restoreLabel={t("paimon.showPhysicalFileRowsNotice")}
-            onToggle={onTogglePhysicalRowsNotice}
+            onDismiss={onDismissPhysicalRowsNotice
+              ? () => dismissNotice(onDismissPhysicalRowsNotice) : undefined}
           />
         </div>
       )}
-      <div className="data-inline-preview__data">
+      <div className="data-inline-preview__data" ref={dataRegion} tabIndex={-1}>
         <VirtualTable
           ariaLabel={t("preview.ariaLabel")}
           columns={columns}

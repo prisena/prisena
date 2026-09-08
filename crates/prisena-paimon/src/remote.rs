@@ -21,6 +21,8 @@ use prisena_parquet::{
 
 use super::*;
 
+mod read_accounting;
+
 const REMOTE_LOCATION: &str = "file:/";
 
 #[derive(Clone)]
@@ -79,6 +81,8 @@ async fn open_remote_paimon_table_with_optional_capture(
 ) -> CommandResult<PaimonSession> {
     policy.validate()?;
     validate_source_projection(&source_name, &source_path)?;
+    let read_accounting = read_accounting::ReadAccounting::default();
+    let operator = operator.layer(read_accounting.clone());
     let file_io = FileIOBuilder::new("file")
         .with_fs_operator(operator.clone())
         .build()
@@ -93,7 +97,7 @@ async fn open_remote_paimon_table_with_optional_capture(
                 .to_owned()
         })?;
     let snapshot_key = PathBuf::from("snapshot").join(format!("snapshot-{}", selected.id()));
-    let (snapshot, snapshot_json, snapshot_stamp, snapshot_bytes) = read_remote_json::<Snapshot>(
+    let (snapshot, snapshot_json, snapshot_stamp, _) = read_remote_json::<Snapshot>(
         &operator,
         &snapshot_key,
         policy.paimon.snapshot_json_bytes,
@@ -108,7 +112,7 @@ async fn open_remote_paimon_table_with_optional_capture(
     }
 
     let schema_key = PathBuf::from("schema").join(format!("schema-{}", snapshot.schema_id()));
-    let (schema, schema_json, schema_stamp, schema_bytes) = read_remote_json::<TableSchema>(
+    let (schema, schema_json, schema_stamp, _) = read_remote_json::<TableSchema>(
         &operator,
         &schema_key,
         policy.paimon.schema_json_bytes,
@@ -198,22 +202,10 @@ async fn open_remote_paimon_table_with_optional_capture(
             policy.common.session_retained_bytes
         ));
     }
-    let child_metadata_bytes = walk.data_files.values().try_fold(0_u64, |total, file| {
-        let bytes = match &file.capture {
-            ParquetCapture::Available(subject) => subject.metadata_source_read_bytes(),
-            ParquetCapture::External(_) => 0,
-            ParquetCapture::Unavailable(_) => 0,
-        };
-        total
-            .checked_add(bytes)
-            .ok_or_else(|| "Paimon child metadata source-read accounting overflowed".to_owned())
-    })?;
-    let metadata_source_read_bytes = snapshot_bytes
-        .checked_add(schema_bytes)
-        .and_then(|bytes| bytes.checked_add(walk.validated_bytes))
-        .and_then(|bytes| bytes.checked_add(walk.provider_inventory_source_read_bytes))
-        .and_then(|bytes| bytes.checked_add(child_metadata_bytes))
-        .ok_or_else(|| "Paimon metadata source-read accounting overflowed".to_owned())?;
+    // Includes revision binding, both metadata traversals, and Parquet children
+    // exactly as delivered by the Operator. Core accounts its ORC/Avro readers
+    // separately. Never substitute a Stat length for a decoder's source read.
+    let metadata_source_read_bytes = read_accounting.bytes()?;
 
     Ok(PaimonSession {
         table_dir: PathBuf::new(),
@@ -1036,11 +1028,6 @@ async fn capture_remote_provider_inventory(
     pinned: &Table,
     policy: &OpenBudgetPolicy,
 ) -> CommandResult<()> {
-    walk.provider_inventory_source_read_bytes = walk
-        .witnesses
-        .values()
-        .try_fold(0_u64, |total, stamp| total.checked_add(stamp.bytes))
-        .ok_or_else(|| "Paimon provider-inventory accounting overflowed".to_owned())?;
     let plan = match pinned
         .new_read_builder()
         .new_scan()
@@ -1139,22 +1126,20 @@ async fn capture_remote_provider_inventory(
     }
     let mut unavailable = 0_usize;
     for path in candidates {
-        match retain_remote_witness(operator, &mut walk.provider_witnesses, &path).await {
-            Ok((bytes, _)) => {
-                walk.provider_inventory_source_read_bytes = walk
-                    .provider_inventory_source_read_bytes
-                    .checked_add(bytes)
-                    .ok_or_else(|| "Paimon provider-inventory accounting overflowed".to_owned())?;
-            }
-            Err(reason) => {
-                unavailable += 1;
-                walk.provider_capture_failure.get_or_insert(reason);
-            }
+        if let Err(reason) =
+            retain_remote_witness(operator, &mut walk.provider_witnesses, &path).await
+        {
+            unavailable += 1;
+            walk.provider_capture_failure.get_or_insert(reason);
         }
     }
     if unavailable > 1 {
+        let first_failure = walk
+            .provider_capture_failure
+            .as_deref()
+            .unwrap_or("unknown");
         walk.provider_capture_failure = Some(format!(
-            "{unavailable} provider-readable paths were unavailable during Open. Query is disabled."
+            "{unavailable} provider-readable paths were unavailable during Open. Query is disabled. First failure: {first_failure}"
         ));
     }
     update_provider_path_conflicts(walk);
@@ -1223,6 +1208,56 @@ mod tests {
                 .expect("seed fixture object");
         }
         operator
+    }
+
+    #[tokio::test]
+    async fn remote_metadata_budget_excludes_stat_only_data_payloads() {
+        let operator = fixture_operator("orc_append").await;
+        let (data_path, _) = fixture_files("orc_append")
+            .into_iter()
+            .find(|(path, _)| path.ends_with(".orc"))
+            .expect("ORC fixture has a data member");
+        // This leaf only witnesses ORC members; core owns their later capture.
+        // A large opaque payload therefore must not spend the leaf's read budget.
+        let data_bytes = 1024 * 1024;
+        operator
+            .write(&data_path, vec![0_u8; data_bytes])
+            .await
+            .expect("seed large stat-only member");
+        let policy = OpenBudgetPolicy::default();
+        let runtime = standalone_capture_runtime(&policy).unwrap();
+        let remaining = 64 * 1024;
+        runtime
+            .charge_metadata_source_read(policy.common.metadata_source_read_bytes - remaining)
+            .unwrap();
+        let session = open_remote_paimon_table_with_capture(
+            operator.clone(),
+            "orc_append".to_owned(),
+            "s3://warehouse/tables/orc_append".to_owned(),
+            40,
+            &policy,
+            &runtime,
+        )
+        .await
+        .expect("capture fixture structure");
+        finish_standalone_capture(&runtime, &session)
+            .expect("stat-only payload size must not exhaust metadata capture");
+        assert!(session.query_block.is_none());
+        assert_eq!(
+            session.walk.provider_witnesses[Path::new(&data_path)].bytes,
+            data_bytes as u64,
+            "the complete object size still belongs to its revision witness"
+        );
+        let delivered = session.metadata_source_read_bytes();
+        assert!(delivered > 0 && delivered < remaining);
+
+        let smaller_runtime = standalone_capture_runtime(&policy).unwrap();
+        smaller_runtime
+            .charge_metadata_source_read(policy.common.metadata_source_read_bytes - (delivered - 1))
+            .unwrap();
+        let error = finish_standalone_capture(&smaller_runtime, &session)
+            .expect_err("actual metadata reads still exhaust a smaller budget");
+        assert!(error.contains("MetadataSourceReadBytes"), "{error}");
     }
 
     #[tokio::test]

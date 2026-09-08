@@ -8,7 +8,13 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::OwnedMutexGuard;
 
-use crate::{CommandResult, InspectionSession, PaimonSessionSource, Workbench, inspection_session};
+use crate::remote_access::RemoteReadPurpose;
+use crate::{
+    CommandResult, FormatLiveReadResult, InspectionSession, PaimonSessionSource,
+    RemoteOperationErrorCode, RemoteSessionOperation, SessionCommandError, Workbench,
+    apply_remote_paimon_live_read_failure, inspection_session, remote_operation_error,
+    remote_operation_error_from_access,
+};
 pub use prisena_paimon::PaimonPreviewScope;
 
 const MAX_OFFSET: usize = 500;
@@ -44,11 +50,24 @@ pub async fn preview_paimon_rows(
     offset: usize,
     limit: usize,
 ) -> CommandResult<PaimonRowsPreview> {
+    preview_paimon_rows_with_typed_error(state, session_id, scope, offset, limit)
+        .await
+        .map(|result| result.evidence)
+        .map_err(|error| error.to_string())
+}
+
+pub async fn preview_paimon_rows_with_typed_error(
+    state: &Workbench,
+    session_id: String,
+    scope: PaimonPreviewScope,
+    offset: usize,
+    limit: usize,
+) -> Result<FormatLiveReadResult<PaimonRowsPreview>, SessionCommandError> {
     if offset > MAX_OFFSET {
-        return Err(
+        return Err(SessionCommandError::Local(
             "Paimon Preview is limited to offsets through 500; use Query for a larger scan."
                 .to_owned(),
-        );
+        ));
     }
     let limit = if limit == 0 { 50 } else { limit.min(100) };
     let guard = Arc::new(
@@ -60,14 +79,102 @@ pub async fn preview_paimon_rows(
             .map_err(|_| {
                 "A Run or Paimon Preview is already executing. Try Preview again when it finishes."
                     .to_owned()
-            })?,
+            })
+            .map_err(SessionCommandError::Local)?,
     );
-    let session = inspection_session(state, &session_id).await?;
+    let session = inspection_session(state, &session_id)
+        .await
+        .map_err(SessionCommandError::Local)?;
     let InspectionSession::Paimon(paimon) = session else {
-        return Err("Logical Paimon Preview requires a Paimon Session.".to_owned());
+        return Err(SessionCommandError::Local(
+            "Logical Paimon Preview requires a Paimon Session.".to_owned(),
+        ));
     };
-    if !matches!(paimon.source, PaimonSessionSource::Local) {
-        return Err("Logical Paimon Preview currently supports local tables; use Query for this remote table.".to_owned());
+    if let PaimonSessionSource::Remote {
+        closure,
+        cancellation,
+        live_read_failure,
+        ..
+    } = &paimon.source
+    {
+        if let Some(code) = *live_read_failure
+            .lock()
+            .expect("remote Paimon Preview failure lock poisoned")
+        {
+            return Err(remote_operation_error_from_access(
+                RemoteSessionOperation::Preview,
+                session_id,
+                code,
+                None,
+            ));
+        }
+        let (operator, operation) = closure
+            .operator_with_operation(RemoteReadPurpose::LiveRead, Some(cancellation.clone()))
+            .map_err(|error| {
+                remote_operation_error_from_access(
+                    RemoteSessionOperation::Preview,
+                    session_id.clone(),
+                    error.code(),
+                    None,
+                )
+            })?;
+        let failure = |code| {
+            if let Some(code) = code {
+                apply_remote_paimon_live_read_failure(&paimon.format, live_read_failure, code);
+                remote_operation_error_from_access(
+                    RemoteSessionOperation::Preview,
+                    session_id.clone(),
+                    code,
+                    Some(operation.failed_summary()),
+                )
+            } else {
+                remote_operation_error(
+                    RemoteSessionOperation::Preview,
+                    session_id.clone(),
+                    RemoteOperationErrorCode::FormatFailure,
+                    Some(operation.failed_summary()),
+                )
+            }
+        };
+        let result = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            closure
+                .validate_all_with_operation(&operation)
+                .await
+                .map_err(|error| failure(Some(error.code())))?;
+            let read = paimon
+                .format
+                .prepare_remote_preview_read(&scope, operator)
+                .await
+                .map_err(|_| failure(operation.last_error_code()))?;
+            let preview = collect_preview_window(read, offset, limit)
+                .await
+                .map_err(|_| failure(operation.last_error_code()))?;
+            closure
+                .validate_all_with_operation(&operation)
+                .await
+                .map_err(|error| failure(Some(error.code())))?;
+            Ok::<_, SessionCommandError>(preview)
+        })
+        .await
+        .map_err(|_| {
+            remote_operation_error(
+                RemoteSessionOperation::Preview,
+                session_id.clone(),
+                RemoteOperationErrorCode::Timeout,
+                Some(operation.failed_summary()),
+            )
+        })??;
+        let result = FormatLiveReadResult::remote(result, operation.successful_summary());
+        // The remote envelope is part of the same response bound, not an
+        // unaccounted addition to an already full Preview payload.
+        if serde_json::to_vec(&result)
+            .map_err(|_| failure(None))?
+            .len()
+            > MAX_BYTES
+        {
+            return Err(failure(None));
+        }
+        return Ok(result);
     }
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         validate_preview_sources(paimon.format.clone(), guard.clone()).await?;
@@ -79,7 +186,10 @@ pub async fn preview_paimon_rows(
     .await
     .map_err(|_| {
         "Paimon Preview exceeded its 30-second read window; use Query for a larger scan.".to_owned()
-    })?
+    })
+    .map_err(SessionCommandError::Local)?
+    .map(FormatLiveReadResult::local)
+    .map_err(SessionCommandError::Local)
 }
 
 async fn validate_preview_sources(

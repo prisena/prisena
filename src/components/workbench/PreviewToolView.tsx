@@ -5,7 +5,6 @@ import { DataActionButton } from "../primitives/DataActionButton";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
 import { projectActivePreviewContext } from "./activeTabTools";
-import { PreviewScopeTrail } from "./PreviewScopeTrail";
 import {
   FileDataToolFrame,
   useFileDataToolPresentation,
@@ -69,13 +68,6 @@ export function PreviewToolView() {
   }
   return (
     <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
-      <div className="preview-tool-scope">
-        <PreviewScopeTrail
-          scope={context.preview.scope}
-          fileName={context.fileName}
-          scopeDisplay={context.scopeDisplay}
-        />
-      </div>
       <FileDataToolFrame
         view="preview"
         rail={(
@@ -98,13 +90,9 @@ export function PreviewToolView() {
             showRowGroupColumn={context.showRowGroupColumn}
             showMetadataColumns={metadataColumnsVisible}
             logicalRowsNoticeDismissed={logicalRowsNoticeDismissed}
-            onToggleLogicalRowsNotice={() => setLogicalRowsNoticeDismissed(
-              !logicalRowsNoticeDismissed,
-            )}
+            onDismissLogicalRowsNotice={() => setLogicalRowsNoticeDismissed(true)}
             physicalRowsNoticeDismissed={physicalRowsNoticeDismissed}
-            onTogglePhysicalRowsNotice={() => setPhysicalRowsNoticeDismissed(
-              !physicalRowsNoticeDismissed,
-            )}
+            onDismissPhysicalRowsNotice={() => setPhysicalRowsNoticeDismissed(true)}
             // The rail states this window and carries its Pager. Hidden, it
             // takes both away — so the table states its own, and only then.
             onPageChange={metadataVisible

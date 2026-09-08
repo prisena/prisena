@@ -72,9 +72,11 @@ as the fixed table `data` and query it with snapshot-correct semantics.
 - Remote storage other than the contained S3-compatible adapter is not in
   scope. The adapter does not enable Paimon `storage-s3`; it injects Prisena's
   table-rooted, revision-guarding, read-only Operator. The automated remote
-  Silo acceptance evidence currently covers the append-only Parquet-backed
-  fixture; the deterministic PK/DV/schema-evolution/ORC matrix also passes,
-  while broader provider/native coverage remains a release gate.
+  Silo acceptance evidence as of 2026-09-08 covers exact logical rows,
+  predicates and aggregates for append-only, PK merge, completed/non-empty DV,
+  schema evolution and ORC fixtures, with SQL computed locally. The matching
+  deterministic HTTP matrix also passes; broader provider/native coverage
+  remains a release gate. See [the query acceptance plan](PAIMON_REMOTE_QUERY_PLAN.md).
 - Drill-in and inline preview for ORC- and Avro-backed data files.
 - Branch and tag selection, historical snapshots, snapshot-history browsing.
 - Explorer auto-detection of table directories. *Implemented after this
@@ -331,43 +333,68 @@ validated, so the whole-table refusal of section 5.2 applies.
 
 ### 7.3 Inline preview
 
-ADR-0110 adds local logical Preview at the table, Snapshot, bound Schema,
+ADR-0110 and ADR-0114 provide local and contained remote logical Preview at the table, Snapshot, bound Schema,
 Current Revision, data membership and layout root, and at an exact retained
 Partition or Bucket Coordinate. These scopes apply the pinned native reader's
 merge/delete/DV/schema semantics. They create no Query Run. Metadata-only
 Manifest, Index, Changelog and DV routes keep their own evidence surfaces.
 Reader Support describes build capabilities and therefore has no row Preview.
-See ADR-0110, ADR-0112 and ADR-0113 for pagination, source validation and response bounds.
+See ADR-0110 through ADR-0114 for pagination, source validation and response bounds.
 Logical Preview defaults to 50 rows, caps offsets at 500, reports a busy execution
 gate immediately, and says “more rows” until the total is known. At the offset
 boundary the next step closes and directs larger scans to Query.
 Complete native splits are read in stable sequence, and shortened windows
 return to actual visited offsets. Synchronous before/after source validation
 runs off the async workers and retains the execution gate until it completes.
-The current scope stays visible above Preview, outside the scrolling metadata
-rail; Partition and Bucket are named explicitly.
-The logical-row explanation can be dismissed with its close button and
-restored from the compact “Logical table rows” label. This presentation
-preference lasts for the current application session and is independent of
-the Physical File Rows explanation.
+Remote Preview reconstructs the exact pinned table through a fresh `LiveRead`
+closure Operator, validates all admitted remote objects before and after the
+window, and returns safe read counters and typed failures through the existing
+Preview command. The complete remote envelope shares the 2 MiB response bound.
+ADR-0115 removes the repeated scope/source header above Preview. Scope remains
+in Metadata with explicit Partition and Bucket labels, alongside the existing
+source identity and window semantics. The close button removes the complete
+Logical table rows or Physical File Rows explanation, including its title;
+it leaves no collapsed label or restore control. These independent dismissal
+preferences last for the current application session, and focus returns to the
+data area. Actual read errors and evidence warnings remain separate.
 
-At a data file, inline preview shows **Physical File Rows**, carrying an explicit
-and unavoidable label saying so and pointing at local table-level Preview for
-logical rows, or Query for a full scan.
+At a data file, inline preview shows **Physical File Rows**, stated in the
+window metadata and the initially visible explanation, which points at
+table-level Preview for logical rows or Query for a full scan.
 System columns are shown as they are and labelled as Paimon system columns.
 Hiding evidence is not an option; mislabelling it is the risk, and labelling is
 the answer.
+The data-file landing page selects its Preview reader from that Session's
+retained file identity and exact File Reference. Its absent Stripe/Header
+subroute is not a Parquet format declaration. ORC and Avro use their native
+file readers and retain Physical File Rows semantics; Parquet keeps its
+existing file/Row Group/Column Chunk/Page scopes. Resolving an evicted identity
+uses the bounded account paging seam, and navigation cancels a stale lookup
+before it starts a data read.
+
+The 2026-09-08 data-file Preview follow-up passes 1,420 frontend tests with
+9,494 assertions, including reader selection at ORC/Avro/Parquet member roots
+and stale-identity lookup rejection. The production frontend and native debug
+bundle build pass. This restores the existing member-reader contract without
+changing a backend command or storage permission. The restarted native
+WKWebView reopens the same real remote ORC member in its Paimon File Tab at
+Snapshot 193 / Schema 190; Preview now displays `0–49 of 749 · physical file
+rows` and the Physical File Rows note instead of the prior unauthorized-subject
+error. The Window remains at this successful member Preview. This is the
+focused native regression check, not a new distribution claim.
 
 ### 7.4 ORC and Avro data files
 
-Show the full `DataFileMeta`, which comes from the manifest and is
-format-independent. Drill-in and preview report an explicit unavailable state
-worded as **not implemented in this slice**. Never word it as unsupported:
-reading ORC was verified to work, so this is a product cut.
+An admitted ORC or Avro file shows its Manifest-derived `DataFileMeta` beside
+its native file evidence. Preview reads that exact file; deeper routes retain
+ORC Stripe/Stream or Avro Header/Block structure. Both local and contained
+remote files keep their walk-minted File Reference and format-specific commands.
+Unavailable children retain their explicit terminal capability and no invalid
+reference becomes a Preview input.
 
 ### 7.5 Standalone open
 
-Offered only on Parquet data-file nodes. The standalone Target and the file
+Offered on admitted Parquet, ORC and Avro data-file nodes. The standalone Target and the file
 reached inside the table are distinct Inspection Targets with independent
 Sessions and no asserted relationship.
 

@@ -52,6 +52,10 @@ assert_contains '--mount "type=volume,source=$DATA_VOLUME,target=/data"'
 # Hudi is the admitted v6 COW asset unpacked below the run root, and all three
 # are uploaded only through the pinned container client. Their locations enter
 # the ignored black-box test only as environment variables.
+assert_contains 'PAIMON_FIXTURES=(append_only pk_mor pk_dv showcase_pk_dv schema_evo orc_append partitioned_buckets)'
+assert_contains 'docker cp "$PAIMON_FIXTURE_ROOT/$fixture/."'
+assert_contains '"/tmp/paimon-$fixture" "local/$BUCKET/$PREFIX/$PAIMON_TABLE_PREFIX/$fixture"'
+assert_contains 'PRISENA_SILO_PAIMON_PREFIX="$PAIMON_TABLE_PREFIX"'
 assert_contains 'ICEBERG_FIXTURE_DIRECTORY="$RUN_ROOT/iceberg-table-v2"'
 assert_contains 'HUDI_FIXTURE_DIRECTORY="$RUN_ROOT/hudi-fixture"'
 assert_contains 'cargo run --quiet -p prisena-iceberg --example generate_silo_fixture --locked --'

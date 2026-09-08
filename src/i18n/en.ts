@@ -1506,7 +1506,6 @@ export const en = {
   "preview.paimonLogicalNotice": "Rows after primary-key merge, deletes, deletion vectors, and schema mapping.",
   "preview.logicalRowsLabel": "Logical table rows",
   "preview.dismissLogicalRowsNotice": "Dismiss the logical table rows note",
-  "preview.showLogicalRowsNotice": "Show the logical table rows note",
   "preview.semanticsLogicalRows": "logical rows",
   "preview.semanticsColumnValues": "column values",
   "preview.semanticsPageRows": "rows represented by this Data Page",
@@ -2228,9 +2227,8 @@ export const en = {
   "paimon.openDataFileNewTab": "Open in new tab",
   "paimon.openDataFileNewTabHelp": "Open this walk-authorized file as an independent format-native Inspection Target.",
   "paimon.physicalFileRows": "Physical File Rows",
-  "paimon.physicalFileRowsDetail": "Records before merge, deletes, deletion vectors, and schema mapping, including Paimon system columns. Use table-level Preview for local logical rows, or Query for a full scan.",
+  "paimon.physicalFileRowsDetail": "Records before merge, deletes, deletion vectors, and schema mapping, including Paimon system columns. Use table-level Preview for logical rows, or Query for a full scan.",
   "paimon.dismissPhysicalFileRowsNotice": "Dismiss the Physical File Rows note",
-  "paimon.showPhysicalFileRowsNotice": "Show the Physical File Rows note",
 
   // Iceberg speaks its own nouns. A Manifest occurrence, a Manifest artifact and
   // a File identity are Iceberg's evidence, and none of them is a Paimon

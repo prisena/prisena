@@ -46,50 +46,70 @@ impl PaimonSession {
     ) -> Result<PaimonPreviewRead, String> {
         let coordinate = self.current_revision.preview_coordinate(scope)?;
         let table = self.queryable()?;
-        let mut builder = table.new_read_builder();
-        let total_columns = table.schema().fields().len();
-        let names: Vec<&str> = table
-            .schema()
-            .fields()
-            .iter()
-            .take(64)
-            .map(|field| field.name())
-            .collect();
-        builder
-            .with_projection(&names)
-            .map_err(|error| error.to_string())?;
-        let mut splits = builder
-            .new_scan()
-            .plan()
-            .await
-            .map_err(|error| error.to_string())?
-            .into_splits();
-        if let Some(coordinate) = coordinate {
-            splits.retain(|split| {
-                split.partition().to_serialized_bytes() == coordinate.partition
-                    && coordinate.bucket.is_none_or(|(bucket, total)| {
-                        split.bucket() == bucket && split.total_buckets() == total
-                    })
-            });
-        }
-        let splits = order_preview_splits(splits)?;
-        let read = builder.new_read().map_err(|error| error.to_string())?;
-        let schema = paimon::arrow::build_target_arrow_schema(read.read_type())
-            .map_err(|error| error.to_string())?;
-        let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
-        let table = table.clone();
-        let stream = read_splits_in_order(splits, move |split| {
-            let mut builder = table.new_read_builder();
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            builder.with_projection(&names)?;
-            builder.new_read()?.to_arrow(std::slice::from_ref(&split))
-        });
-        Ok(PaimonPreviewRead {
-            schema,
-            total_columns,
-            stream,
-        })
+        prepare_preview_read(table, coordinate).await
     }
+
+    /// The same logical population and ordered reader over a fresh, caller-
+    /// supplied remote Live Read Operator. Core validates and budgets its
+    /// complete frozen object closure before and after consuming the window.
+    pub async fn prepare_remote_preview_read(
+        &self,
+        scope: &PaimonPreviewScope,
+        operator: opendal::Operator,
+    ) -> Result<PaimonPreviewRead, String> {
+        let coordinate = self.current_revision.preview_coordinate(scope)?;
+        let table = self.remote_queryable_with_operator(operator).await?;
+        prepare_preview_read(&table, coordinate).await
+    }
+}
+
+async fn prepare_preview_read(
+    table: &paimon::Table,
+    coordinate: Option<PreviewCoordinate>,
+) -> Result<PaimonPreviewRead, String> {
+    let mut builder = table.new_read_builder();
+    let total_columns = table.schema().fields().len();
+    let names: Vec<&str> = table
+        .schema()
+        .fields()
+        .iter()
+        .take(64)
+        .map(|field| field.name())
+        .collect();
+    builder
+        .with_projection(&names)
+        .map_err(|error| error.to_string())?;
+    let mut splits = builder
+        .new_scan()
+        .plan()
+        .await
+        .map_err(|error| error.to_string())?
+        .into_splits();
+    if let Some(coordinate) = coordinate {
+        splits.retain(|split| {
+            split.partition().to_serialized_bytes() == coordinate.partition
+                && coordinate.bucket.is_none_or(|(bucket, total)| {
+                    split.bucket() == bucket && split.total_buckets() == total
+                })
+        });
+    }
+    let splits = order_preview_splits(splits)?;
+    let read = builder.new_read().map_err(|error| error.to_string())?;
+    let schema = paimon::arrow::build_target_arrow_schema(read.read_type())
+        .map_err(|error| error.to_string())?;
+    let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+    let table = table.clone();
+    let stream = read_splits_in_order(splits, move |split| {
+        let mut builder = table.new_read_builder();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        builder.with_projection(&names)?;
+        builder.new_read()?.to_arrow(std::slice::from_ref(&split))
+    });
+    Ok(PaimonPreviewRead {
+        schema,
+        total_columns,
+        stream,
+    })
 }
 
 fn order_preview_splits(splits: Vec<DataSplit>) -> Result<Vec<DataSplit>, String> {

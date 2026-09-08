@@ -5,9 +5,11 @@
   deterministic authority/lifecycle matrices. On 2026-08-30 the exact pinned
   arm64 Silo lane passed signed discovery; Parquet, Paimon, Iceberg, Delta, and
   Hudi Open/Query/Open Latest; endpoint stop; and post-restart recovery, with
-  no labelled container or volume left behind. Broader provider/adversarial,
+  no labelled container or volume left behind. On 2026-09-08 the expanded
+  six-fixture Paimon local-Query matrix also passed before and after restart,
+  with ownership-labelled cleanup verified. Broader provider/adversarial,
   native, signing, and final delivered-artifact acceptance remain open.
-- **Date:** 2026-08-30
+- **Date:** 2026-09-08
 - **Scope:** named Connections, application-wide Mounted Root Specifications,
   zero-or-one local or remote path per native Window, direct native read-only
   S3 access, parity with every currently implemented file/table Session
@@ -59,8 +61,10 @@ read-only DataFusion table `data`. Remote Paimon table inspection retains the
 validated object closure plus Parquet/ORC/Avro child arenas and uses the same
 Session seam for nested Preview, Query, and independent-target Open. The
 deterministic injected-Operator matrix covers append-only, PK merge, deletion
-vectors, schema evolution, and format children; the compatible append-only
-Silo case passes while broader provider/native behavior remains a cutover gate. Deterministic contained Hudi
+vectors, schema evolution, and format children. The 2026-09-08 guarded HTTP and
+Silo matrices additionally verify exact logical values, non-key filtering after
+merge/deletion, aggregates and bounded retained results over six fixtures.
+Broader provider/native behavior remains a cutover gate. Deterministic contained Hudi
 recognizes `.hoodie/hoodie.properties` through opaque Workspace identities,
 freezes positive Revisions and required negative absences, binds one completed
 Instant, captures active Parquet bases once, and rebuilds exact COW/admitted-MOR
@@ -780,6 +784,54 @@ progress/cancellation acceptance. The focused current-bundle
 Activity smoke above does not replace that full native interaction check, and
 none of these gates are inferred from the passing Parquet or Silo lanes.
 
+The 2026-09-08 local-Query follow-up shares reference-writer row expectations
+between the deterministic HTTP and real Silo lanes for `append_only`, `pk_mor`,
+`pk_dv`, `showcase_pk_dv`, `schema_evo` and `orc_append`. Twenty-eight SQL cases
+check complete logical rows, aggregates, PK overwrite/delete predicates,
+non-empty DV semantics, additive-schema nulls, exact Run Target Bindings and
+full execution when only two result rows are retained. The HTTP lane purges its
+test cache before each Query and observes bounded GETs for actual data files;
+each Query still runs inside the local DataFusion context.
+
+Both lanes reject INSERT/DELETE/UPDATE/CREATE and then requery unchanged
+logical values. The HTTP lane also rejects a replaced data Object Revision
+without hiding retained structure. Silo queries both the original and Open
+Latest Sessions and repeats the whole matrix after service restart. The
+controller's endpoint-unavailable probe and labelled-resource cleanup pass.
+These are development acceptance results; the remaining signed native,
+provider-specific and shipping gates still apply. Commands and gate results
+are recorded in [the implementation plan](PAIMON_REMOTE_QUERY_PLAN.md).
+
+The subsequent 2026-09-08 Preview report exposed a separate command boundary:
+the new Logical Paimon Preview still rejected remote Sessions, although Query
+and physical-file Preview were implemented. ADR-0114 extends table, Partition
+and Bucket logical Preview through the same frozen closure with a fresh
+`LiveRead` budget. The reader remains local, preserves complete merge splits
+and creates no Run. Its typed native command returns the normal row window
+plus safe Remote Read Summary, or the existing remote failure envelope.
+The deterministic matrix now covers seven tables including
+`partitioned_buckets`, exact layout populations, paging, object-change
+invalidation, and a Preview budget failure that leaves Query available.
+The updated Silo lane also exercises those Preview scopes; this follow-up's
+fresh gate status is recorded in ADR-0114 rather than inferred from the earlier
+Query-only Silo pass.
+Real-service diagnosis additionally fixed AWS URI encoding in the shared
+object HEAD/range-GET URL builder. Partition delimiters such as `=` must be
+encoded before the existing S3 signer consumes the URL, or a valid read can
+be rejected as a signature/permission failure. The same real partitioned table
+then opened with Query enabled and completed both local SQL and logical
+Preview through the guarded public Workbench seam. Credential, containment,
+conditional-read and read-only policies were unchanged.
+
+The same day's large-table Open fix restores ADR-0052's source-read semantics:
+remote Paimon counts actual Operator buffers, including provider planning,
+instead of charging complete data-object lengths returned by Stat. The
+512 MiB common limit is unchanged. The real minute-table Open, physical-file
+Preview and local SQL pass; its whole-table logical Preview still reaches the
+separate 256 MiB Live Read allowance. See the
+[source-accounting evidence](research/remote-paimon-open-source-accounting.md)
+for the regression and measured counter boundaries.
+
 The Iceberg leaf seam independently freezes and remeasures its caller-supplied
 positive Object Revisions and negative absence observations, reads only
 metadata and Manifest artifacts during Open, rejects post-Open unknown objects
@@ -796,8 +848,8 @@ literal are backward-compatible with Remote Read V2 JSON. Core owns bounded
 log listing and positive/negative closure accounting; the leaf owns exact
 Version semantics and never receives a catalog or default credential chain.
 
-The remote slice is still not release-accepted. Remote Paimon's guarded
-append-only slice and deterministic format matrix are implemented; Iceberg,
+The remote slice is still not release-accepted. Remote Paimon's guarded local
+Query path and six-fixture deterministic/Silo matrix are implemented; Iceberg,
 Delta, and Hudi deterministic plus compatible Silo paths pass. Broader provider
 coverage, #135–#138 adversarial matrix, signed native
 Keychain/Sheet/multi-Window/WKWebView acceptance, provider-specific AWS smoke,
@@ -858,6 +910,7 @@ crates/prisena-core/tests/remote_access_contract.rs
 crates/prisena-core/tests/connection_registry_contract.rs
 crates/prisena-core/tests/remote_workbench_contract.rs
 crates/prisena-core/tests/silo_remote_workbench.rs       # ignored/explicit lane
+crates/prisena-core/tests/support/paimon_query_cases.rs  # shared test-only row oracles
 crates/prisena-parquet/tests/random_read_contract.rs
 crates/prisena-paimon/tests/readonly_storage_contract.rs
 crates/prisena-iceberg/src/remote.rs                 # leaf seam/unit matrix

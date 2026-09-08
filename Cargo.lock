@@ -5646,6 +5646,7 @@ dependencies = [
  "paimon",
  "paimon-datafusion",
  "parquet",
+ "percent-encoding",
  "prisena-avro",
  "prisena-capture",
  "prisena-csv",

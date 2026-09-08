@@ -1530,9 +1530,11 @@ async fn preview_paimon_rows<R: Runtime>(
     scope: prisena_core::PaimonPreviewScope,
     offset: usize,
     limit: usize,
-) -> CommandResult<prisena_core::PaimonRowsPreview> {
+) -> Result<prisena_core::FormatLiveReadResult<prisena_core::PaimonRowsPreview>, SessionCommandError>
+{
     let workbench = state.workbench_for(&owner_window);
-    prisena_core::preview_paimon_rows(&workbench, session_id, scope, offset, limit).await
+    prisena_core::preview_paimon_rows_with_typed_error(&workbench, session_id, scope, offset, limit)
+        .await
 }
 
 /// Physical File Rows for one data file, addressed by File Reference.
