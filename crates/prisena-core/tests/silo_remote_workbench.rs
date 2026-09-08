@@ -19,6 +19,9 @@ use prisena_core::remote_access::{
     S3BucketDiscoveryClient, S3ConnectionClient,
 };
 
+#[path = "support/paimon_query_cases.rs"]
+mod paimon_query_cases;
+
 const FIXTURE_ROWS: u64 = 6_000;
 
 struct SiloTestTarget {
@@ -26,7 +29,7 @@ struct SiloTestTarget {
     bucket: String,
     prefix: String,
     object_name: String,
-    paimon_table: String,
+    paimon_prefix: String,
     iceberg_metadata: String,
     delta_table: String,
     hudi_table: String,
@@ -53,7 +56,7 @@ fn test_target() -> SiloTestTarget {
         bucket: required_environment("PRISENA_SILO_BUCKET"),
         prefix: required_environment("PRISENA_SILO_PREFIX"),
         object_name: required_environment("PRISENA_SILO_OBJECT"),
-        paimon_table: required_environment("PRISENA_SILO_PAIMON_TABLE"),
+        paimon_prefix: required_environment("PRISENA_SILO_PAIMON_PREFIX"),
         iceberg_metadata: required_environment("PRISENA_SILO_ICEBERG_METADATA"),
         delta_table: required_environment("PRISENA_SILO_DELTA_TABLE"),
         hudi_table: required_environment("PRISENA_SILO_HUDI_TABLE"),
@@ -217,124 +220,132 @@ async fn assert_parquet_round_trip(target: &SiloTestTarget, mount: &mut Register
 }
 
 async fn assert_paimon_round_trip(target: &SiloTestTarget, mount: &mut RegisteredMount) {
-    let lease = acquire_lease(mount).await;
-    let prepared = prisena_core::prepare_mounted_workspace_root(
-        prisena_core::connection_registry::MountedRootProjection {
-            mount_id: mount.mount_id.clone(),
-            connection_id: mount.connection_id.clone(),
-            display_name: "Silo Paimon fixture".to_owned(),
-            bucket: target.bucket.clone(),
-            prefix: target.prefix.clone(),
-            region_binding: RegionBinding::ConnectionDefault,
-        },
-        lease,
-    )
-    .expect("prepare Silo Paimon Workspace Root");
-    let workbench = Workbench::default();
-    let root = prisena_core::bind_prepared_mounted_workspace_root_if_blank(&workbench, &prepared)
-        .await
-        .expect("bind Silo Paimon Root")
-        .expect("blank Workbench accepts Silo Root");
-
-    let segments = target.paimon_table.split('/').collect::<Vec<_>>();
-    assert_eq!(
-        segments.len(),
-        2,
-        "test controller supplies a two-level table path"
-    );
-    let root_page = prisena_core::list_workspace_entries(
-        &workbench,
-        root.root_id.clone(),
-        None,
-        None,
-        Some(100),
-    )
-    .await
-    .expect("list Silo fixture prefix");
-    let root_page = serde_json::to_value(root_page).expect("serialize Silo root page");
-    let generation = root_page["generation"]
-        .as_u64()
-        .expect("Silo root page carries its generation");
-    let parent = root_page["items"]
-        .as_array()
-        .and_then(|items| items.iter().find(|entry| entry["name"] == segments[0]))
-        .and_then(|entry| entry["entryId"].as_str())
-        .expect("Paimon parent directory is discoverable")
-        .to_owned();
-    let parent_page = prisena_core::list_workspace_entries(
-        &workbench,
-        root.root_id.clone(),
-        Some(parent),
-        None,
-        Some(100),
-    )
-    .await
-    .expect("list Silo Paimon parent");
-    let parent_page = serde_json::to_value(parent_page).expect("serialize Paimon parent page");
-    let table_entry = parent_page["items"]
-        .as_array()
-        .and_then(|items| items.iter().find(|entry| entry["name"] == segments[1]))
-        .and_then(|entry| entry["entryId"].as_str())
-        .expect("Paimon table directory is discoverable")
-        .to_owned();
-    prisena_core::recognize_workspace_entries(
-        &workbench,
-        root.root_id.clone(),
-        generation,
-        Some(100),
-    )
-    .await
-    .expect("recognize the listed Silo entries before activation");
-    let activated = prisena_core::activate_workspace_entry_with_typed_error(
-        &workbench,
-        root.root_id,
-        table_entry,
-        prisena_core::workspace_root::WorkspaceActivationMode::FocusOrOpen,
-        None,
-    )
-    .await
-    .expect("recognize and open Silo Paimon table");
-    let overview = match activated {
-        prisena_core::workspace_root::WorkspaceEntryActivation::Opened { overview } => overview,
-        prisena_core::workspace_root::WorkspaceEntryActivation::Existing { .. } => {
-            panic!("first Silo Paimon activation must open a Session")
-        }
-    };
-    assert_eq!(
-        overview.source_path(),
-        format!(
-            "s3://{}/{}/{}",
-            target.bucket, target.prefix, target.paimon_table
+    for fixture in paimon_query_cases::paimon_query_fixtures() {
+        let relative_path = format!("{}/{}", target.paimon_prefix, fixture.name);
+        let (workbench, overview) =
+            activate_workspace_target(target, mount, &relative_path, "paimon").await;
+        assert_remote_open(
+            &overview,
+            "paimonTable",
+            "paimonOpen",
+            &format!("s3://{}/{}/{relative_path}", target.bucket, target.prefix),
+        );
+        let overview_json = serde_json::to_value(&overview).unwrap();
+        let mut run_ids = std::collections::BTreeSet::new();
+        let preview = prisena_core::preview_paimon_rows_with_typed_error(
+            &workbench,
+            overview.session_id().to_owned(),
+            prisena_core::PaimonPreviewScope::Table,
+            0,
+            100,
         )
-    );
-    let session_id = overview.session_id().to_owned();
-    let query = prisena_core::run_query(
-        &workbench,
-        &session_id,
-        "SELECT COUNT(*) AS row_count FROM data".to_owned(),
-        5,
-    )
-    .await
-    .expect("query Silo Paimon through its frozen object closure");
-    let query = serde_json::to_value(query).expect("serialize Silo Paimon Query");
-    assert_eq!(query["status"], "completed");
-    assert_eq!(query["rows"][0][0], "5");
-    assert_eq!(query["remoteReadSummary"]["operation"], "query");
+        .await
+        .unwrap_or_else(|error| panic!("{} logical Preview: {error}", fixture.name));
+        fixture.assert_preview(&serde_json::to_value(preview).unwrap());
+        if fixture.name == "partitioned_buckets" {
+            let mut pages = Vec::new();
+            for kind in [
+                prisena_paimon::PaimonAccountPageKind::Partitions,
+                prisena_paimon::PaimonAccountPageKind::BucketCoordinates,
+            ] {
+                let page = prisena_core::get_paimon_account_page(
+                    &workbench,
+                    overview.session_id().to_owned(),
+                    prisena_paimon::PaimonAccountPageRequest {
+                        kind,
+                        parent: None,
+                        offset: 0,
+                        limit: 100,
+                    },
+                )
+                .await
+                .unwrap();
+                pages.push(serde_json::to_value(page).unwrap());
+            }
+            for (scope, mut expected) in fixture.layout_previews(&pages[0], &pages[1]) {
+                let preview = prisena_core::preview_paimon_rows_with_typed_error(
+                    &workbench,
+                    overview.session_id().to_owned(),
+                    serde_json::from_value(scope).unwrap(),
+                    0,
+                    100,
+                )
+                .await
+                .unwrap();
+                let preview = serde_json::to_value(preview).unwrap();
+                let mut rows = preview["rows"].as_array().unwrap().clone();
+                rows.sort_by_key(serde_json::Value::to_string);
+                expected.sort_by_key(serde_json::Value::to_string);
+                assert_eq!(rows, expected, "exact remote layout population");
+            }
+        }
+        for case in &fixture.cases {
+            let query = prisena_core::run_query_with_typed_error(
+                &workbench,
+                overview.session_id(),
+                case.sql.to_owned(),
+                case.preview_rows,
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{} / {}: {error}", fixture.name, case.label));
+            let query = serde_json::to_value(query).unwrap();
+            assert!(run_ids.insert(query["runId"].as_str().expect("Run identity").to_owned()));
+            case.assert_run(&query, &overview_json);
+        }
+        for sql in paimon_query_cases::REJECTED_SQL {
+            let failure = prisena_core::run_query_with_typed_error(
+                &workbench,
+                overview.session_id(),
+                sql.to_owned(),
+                5,
+            )
+            .await;
+            let Err(failure) = failure else {
+                panic!("write SQL must not publish a successful Run");
+            };
+            let failure = serde_json::to_value(failure).unwrap();
+            assert_eq!(failure["operation"], "query");
+            assert_eq!(failure["remoteReadSummary"]["outcome"], "failed");
+        }
 
-    let intent = prisena_core::remote_session_access_intent(&workbench, &session_id)
-        .await
-        .expect("project opaque remote Paimon reacquisition intent")
-        .expect("remote Paimon requires a fresh lease");
-    let fresh_lease = mount
-        .authority
-        .reacquire_session(intent)
-        .await
-        .expect("reacquire exact Paimon Connection Revision");
-    let latest = prisena_core::open_latest_remote_revision(&workbench, &session_id, fresh_lease)
+        let intent = prisena_core::remote_session_access_intent(&workbench, overview.session_id())
+            .await
+            .expect("project opaque remote Paimon reacquisition intent")
+            .expect("remote Paimon Open Latest requires a fresh lease");
+        let fresh_lease = mount
+            .authority
+            .reacquire_session(intent)
+            .await
+            .expect("reacquire exact Paimon Connection Revision");
+        let latest = prisena_core::open_latest_remote_revision(
+            &workbench,
+            overview.session_id(),
+            fresh_lease,
+        )
         .await
         .expect("Open Latest reopens remote Paimon through a fresh Generation");
-    assert_ne!(latest.session_id(), session_id);
-    assert_eq!(latest.source_path(), overview.source_path());
+        assert_ne!(latest.session_id(), overview.session_id());
+        assert_eq!(latest.source_path(), overview.source_path());
+        assert_eq!(latest.source_revision(), overview.source_revision());
+
+        // Execute both Sessions after Open Latest. A new Session must not
+        // replace the old binding, and rejected statements cannot poison it.
+        let first = &fixture.cases[0];
+        for current in [&overview, &latest] {
+            let query = prisena_core::run_query(
+                &workbench,
+                current.session_id(),
+                first.sql.to_owned(),
+                first.preview_rows,
+            )
+            .await
+            .expect("query the original and newly opened Paimon Sessions");
+            let query = serde_json::to_value(query).unwrap();
+            assert!(run_ids.insert(query["runId"].as_str().expect("Run identity").to_owned()));
+            first.assert_run(&query, &serde_json::to_value(current).unwrap());
+            assert!(prisena_core::close_inspection_session(&workbench, current.session_id()).await);
+        }
+    }
 }
 
 async fn activate_workspace_target(

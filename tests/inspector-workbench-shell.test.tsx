@@ -1491,7 +1491,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Open physical Page 0"');
   });
 
-  test("keeps the captured Bucket scope above the metadata rail while loading or failed", () => {
+  test("keeps the captured Bucket scope inside metadata while loading or failed", () => {
     const current = paimonSession("session-preview-scope", {
       root: "file", file: paimonRoute({ page: "overview" }),
     });
@@ -1509,13 +1509,11 @@ describe("Inspector Workbench shell", () => {
         kind: "pane", paneId: "pane-preview-scope",
       });
       const tool = extractToolView(markup, "preview");
-      const scope = tool.match(/<div class="preview-tool-scope">[\s\S]*?<\/ol>/)?.[0] ?? "";
-      expect(scope).toContain("Bound Paimon table");
-      expect(scope).toContain("Partition · east");
-      expect(scope).toContain("Bucket #0");
-      expect(tool.indexOf('class="preview-tool-scope"')).toBeLessThan(
-        tool.indexOf('class="data-tool-frame__rail"'),
-      );
+      const rail = tool.slice(tool.indexOf('class="data-tool-frame__rail"'), tool.indexOf('class="data-tool-frame__separator"'));
+      expect(rail).toContain("Bound Paimon table");
+      expect(rail).toContain("Partition · east");
+      expect(rail).toContain("Bucket #0");
+      expect(tool).not.toContain('class="preview-tool-scope"');
       expect(tool.match(/aria-label="Scope"/g)).toHaveLength(1);
       expect(tool).toContain(error ?? "Reading a bounded data window");
     }
@@ -1617,12 +1615,11 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain("Row Group #0");
     expect(previewTool).toContain("Column Chunk #6");
     expect(previewTool).toContain("Page #1");
-    const scopeHeader = previewTool.match(/<div class="preview-tool-scope">[\s\S]*?<\/ol>/)?.[0] ?? "";
-    expect(scopeHeader).toContain(mockOverview.sourceName);
-    expect(scopeHeader).toContain("Row Group #0");
-    expect(scopeHeader).toContain("Column Chunk #6");
-    expect(scopeHeader).toContain("Page #1");
-    expect(previewRail).not.toContain('aria-label="Scope"');
+    expect(previewTool).not.toContain('class="preview-tool-scope"');
+    expect(previewRail).toContain("Row Group #0");
+    expect(previewRail).toContain("Column Chunk #6");
+    expect(previewRail).toContain("Page #1");
+    expect(previewRail).toContain('aria-label="Scope"');
     expect(previewTool).toContain(mockOverview.sourceName);
     expect(previewTool).toContain(mockOverview.sourceRevision);
     // Zero-based like the rows, the coverage chip and the Pager six lines above
@@ -1908,10 +1905,10 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("#4");
     expect(markup).toContain(chunks[6].path);
     expect(markup).toContain(chunks[6].logicalType);
-    const scopeHeader = previewTool.match(/<div class="preview-tool-scope">[\s\S]*?<\/ol>/)?.[0] ?? "";
-    expect(scopeHeader).toContain("Row Group #0");
-    expect(scopeHeader).toContain("Column Chunk #6");
-    expect(rail).not.toContain('aria-label="Scope"');
+    expect(previewTool).not.toContain('class="preview-tool-scope"');
+    expect(rail).toContain("Row Group #0");
+    expect(rail).toContain("Column Chunk #6");
+    expect(rail).toContain('aria-label="Scope"');
     expect(rail).toContain("Column");
     expect(rail).toContain(chunks[6].path);
     expect(rail).toContain("Data type");

@@ -5,34 +5,28 @@ import { transitionFileDataToolPresentation } from "../src/components/workbench/
 
 describe("RowsNotice", () => {
   for (const title of ["Logical table rows", "Physical File Rows"]) {
-    test(`retains ${title} and a labelled restore affordance after dismissal`, () => {
+    test(`removes the complete ${title} explanation after dismissal`, () => {
       const props = {
         title,
         description: "The row semantics explanation.",
         dismissLabel: `Dismiss ${title} explanation`,
-        restoreLabel: `Show ${title} explanation`,
-        onToggle: () => {},
+        onDismiss: () => {},
       };
       const expanded = renderToStaticMarkup(<RowsNotice {...props} />);
-      const collapsed = renderToStaticMarkup(<RowsNotice {...props} dismissed />);
+      const dismissed = renderToStaticMarkup(<RowsNotice {...props} dismissed />);
       expect(expanded).toContain('class="rows-notice" role="note"');
       expect(expanded).toContain(`>${title}</strong>`);
       expect(expanded).toContain(props.description);
-      expect(expanded).toContain('aria-expanded="true"');
-      expect(collapsed).toContain(`>${title}</strong>`);
-      expect(collapsed).not.toContain(props.description);
-      expect(collapsed).toContain(`aria-label="${props.restoreLabel}"`);
-      expect(collapsed).toContain('aria-expanded="false"');
-      expect(collapsed).toContain("codicon-chevron-right");
+      expect(expanded).toContain(`aria-label="${props.dismissLabel}"`);
+      expect(dismissed).toBe("");
     });
   }
 
-  test("keeps the explanation visible when its host cannot restore it", () => {
+  test("honors dismissal without leaving a restore control", () => {
     const markup = renderToStaticMarkup(<RowsNotice title="Physical File Rows"
       description="Stored records before table-level merge." dismissed
-      dismissLabel="Dismiss explanation" restoreLabel="Show explanation" />);
-    expect(markup).toContain("Stored records before table-level merge.");
-    expect(markup).not.toContain("<button");
+      dismissLabel="Dismiss explanation" />);
+    expect(markup).toBe("");
   });
 
   test("retains independent logical and physical dismissal preferences", () => {

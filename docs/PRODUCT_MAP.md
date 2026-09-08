@@ -359,6 +359,12 @@ The accepted product direction is:
 - the existing Session/route/Preview/Introspect/query behavior, with remote
   provenance and failures kept explicit.
 
+ADR-0114 extends the File-Tab logical Paimon Preview to remote table,
+Partition and Bucket populations through the Session's frozen S3 object
+closure. Rows are decoded locally under the existing Preview window and
+execution gate, with typed remote failures and read summaries; no Query Run
+is created. Its fresh acceptance is recorded separately from the Query lane.
+
 The supported product claim is still local-only, while the following remote
 file and table-format development slices are implemented. Their native foundation
 includes settings startup/recovery/atomic mutation plus a non-secret

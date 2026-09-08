@@ -1677,7 +1677,7 @@ export const inspectorApi = {
         capturedColumns: overview.fields.length, totalColumns: overview.fields.length, byteLimited: false, warnings: [],
       }, 120);
     }
-    return normalizePaimonRowsPreview(await invoke<unknown>("preview_paimon_rows", { sessionId, scope, offset, limit }), offset, limit);
+    return normalizePaimonRowsPreview(await invokeRemoteSessionCommand<unknown>("preview_paimon_rows", { sessionId, scope, offset, limit }), offset, limit);
   },
 
   /** Physical File Rows for one data file the validated walk authorized. */

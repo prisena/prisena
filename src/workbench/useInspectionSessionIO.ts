@@ -1703,17 +1703,48 @@ function createInspectionSessionIOCallbacks({
         && route.file.page.page === "file-identity"
         ? route.file.page.physical
         : null;
-      const tablePhysical = paimonPhysical ?? icebergPhysical;
+      let tablePhysicalKind = (paimonPhysical ?? icebergPhysical)?.kind;
+      if (
+        fileReference
+        && scope.kind !== "paimon"
+        && route?.root === "file"
+        && route.file.kind === "paimonTable"
+        && route.file.page.page === "data-file"
+        && !route.file.page.physical
+        && !route.file.page.within
+      ) {
+        // A member's own page has no Stripe/Header subroute. Resolve its
+        // format from the same retained identity that authorized this file,
+        // including when another Tab has replaced the route-owned page.
+        const identityReference = route.file.page.dataFileIdentityReference;
+        const stillCurrent = () => {
+          const tab = getTabState(workspaceRef.current, tabId);
+          return tab?.kind === "file" && tab.sessionId === sessionId
+            && tab.preview?.requestId === requestId;
+        };
+        const resolved = await findPaimonDataFileIdentityPageBy(
+          sessionId,
+          (item) => item.fileReference === fileReference
+            && (!identityReference || item.dataFileIdentityReference === identityReference),
+          stillCurrent,
+        );
+        if (!stillCurrent()) return;
+        if (!resolved || resolved.item.fileFormat === "unknown") {
+          throw new Error("This data file has no retained readable format for Preview.");
+        }
+        if (resolved.item.fileFormat === "orc") tablePhysicalKind = "orcFile";
+        else if (resolved.item.fileFormat === "avro") tablePhysicalKind = "avroFile";
+      }
       const data = scope.kind === "paimon"
         ? await inspectorApi.previewPaimonRows(sessionId, scope.scope, offset, INLINE_PREVIEW_PAGE_SIZE)
-        : targetKind === "orcFile" || tablePhysical?.kind === "orcFile"
+        : targetKind === "orcFile" || tablePhysicalKind === "orcFile"
         ? await inspectorApi.previewOrcData(
             sessionId,
             offset,
             INLINE_PREVIEW_PAGE_SIZE,
             fileReference,
           )
-        : targetKind === "avroFile" || tablePhysical?.kind === "avroFile"
+        : targetKind === "avroFile" || tablePhysicalKind === "avroFile"
           ? await inspectorApi.previewAvroData(
               sessionId,
               offset,
@@ -1749,7 +1780,10 @@ function createInspectionSessionIOCallbacks({
         scopeKey,
         offset,
         limit: INLINE_PREVIEW_PAGE_SIZE,
-        data,
+        data: data.kind === "rows" && targetKind === "paimonTable"
+          && fileReference && (tablePhysicalKind === "orcFile" || tablePhysicalKind === "avroFile")
+          ? { ...data, semantics: "physicalFileRows" }
+          : data,
       });
     } catch (error) {
       dispatch({

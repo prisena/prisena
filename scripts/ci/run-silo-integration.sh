@@ -8,7 +8,8 @@ SCRIPT_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 REPOSITORY_ROOT=$(CDPATH= cd -- "$SCRIPT_DIRECTORY/../.." && pwd -P)
 PIN_FILE="$REPOSITORY_ROOT/tests/silo/pin.toml"
 FIXTURE_FILE="$REPOSITORY_ROOT/test-data/prisena-demo.parquet"
-PAIMON_FIXTURE_DIRECTORY="$REPOSITORY_ROOT/test-data/paimon/append_only"
+PAIMON_FIXTURE_ROOT="$REPOSITORY_ROOT/test-data/paimon"
+PAIMON_FIXTURES=(append_only pk_mor pk_dv showcase_pk_dv schema_evo orc_append partitioned_buckets)
 DELTA_FIXTURE_DIRECTORY="$REPOSITORY_ROOT/test-data/delta/table-with-dv-small"
 HUDI_FIXTURE_ARCHIVE="$REPOSITORY_ROOT/test-data/hudi/v6_nonpartitioned.zip.fixture"
 
@@ -75,10 +76,12 @@ if [[ ! -f "$FIXTURE_FILE" ]]; then
   echo "checked-in Parquet fixture is missing" >&2
   exit 1
 fi
-if [[ ! -f "$PAIMON_FIXTURE_DIRECTORY/schema/schema-0" ]]; then
-  echo "checked-in Paimon fixture is missing" >&2
-  exit 1
-fi
+for fixture in "${PAIMON_FIXTURES[@]}"; do
+  if [[ ! -f "$PAIMON_FIXTURE_ROOT/$fixture/schema/schema-0" ]]; then
+    echo "checked-in Paimon query fixture is missing: $fixture" >&2
+    exit 1
+  fi
+done
 if [[ ! -f "$DELTA_FIXTURE_DIRECTORY/_delta_log/00000000000000000001.json" ]] ||
   [[ ! -f "$DELTA_FIXTURE_DIRECTORY/deletion_vector_61d16c75-6994-46b7-a15b-8b538852e50e.bin" ]]; then
   echo "checked-in Delta V1 deletion-vector fixture is missing" >&2
@@ -112,7 +115,7 @@ POLICY_NAME="prisena-read-$RUN_ID"
 BUCKET="prisena-e2e-$RUN_ID"
 PREFIX="parquet"
 OBJECT_NAME="prisena-demo.parquet"
-PAIMON_TABLE_RELATIVE="paimon/append_only"
+PAIMON_TABLE_PREFIX="paimon"
 ICEBERG_TABLE_RELATIVE="iceberg/table-v2"
 ICEBERG_METADATA_RELATIVE="$ICEBERG_TABLE_RELATIVE/metadata/00001.metadata.json"
 DELTA_TABLE_RELATIVE="delta/table-with-dv-small"
@@ -323,9 +326,11 @@ docker exec "$CONTAINER_NAME" mcli mb "local/$BUCKET" >/dev/null
 docker cp "$FIXTURE_FILE" "$CONTAINER_NAME:/tmp/$OBJECT_NAME" >/dev/null
 docker exec "$CONTAINER_NAME" mcli cp \
   "/tmp/$OBJECT_NAME" "local/$BUCKET/$PREFIX/$OBJECT_NAME" >/dev/null
-docker cp "$PAIMON_FIXTURE_DIRECTORY/." "$CONTAINER_NAME:/tmp/paimon-table" >/dev/null
-docker exec "$CONTAINER_NAME" mcli mirror --overwrite \
-  /tmp/paimon-table "local/$BUCKET/$PREFIX/$PAIMON_TABLE_RELATIVE" >/dev/null
+for fixture in "${PAIMON_FIXTURES[@]}"; do
+  docker cp "$PAIMON_FIXTURE_ROOT/$fixture/." "$CONTAINER_NAME:/tmp/paimon-$fixture" >/dev/null
+  docker exec "$CONTAINER_NAME" mcli mirror --overwrite \
+    "/tmp/paimon-$fixture" "local/$BUCKET/$PREFIX/$PAIMON_TABLE_PREFIX/$fixture" >/dev/null
+done
 docker cp "$ICEBERG_FIXTURE_DIRECTORY/." "$CONTAINER_NAME:/tmp/iceberg-table" >/dev/null
 docker exec "$CONTAINER_NAME" mcli mirror --overwrite \
   /tmp/iceberg-table "local/$BUCKET/$PREFIX/$ICEBERG_TABLE_RELATIVE" >/dev/null
@@ -376,7 +381,7 @@ run_silo_test() {
     PRISENA_SILO_BUCKET="$BUCKET" \
     PRISENA_SILO_PREFIX="$PREFIX" \
     PRISENA_SILO_OBJECT="$OBJECT_NAME" \
-    PRISENA_SILO_PAIMON_TABLE="$PAIMON_TABLE_RELATIVE" \
+    PRISENA_SILO_PAIMON_PREFIX="$PAIMON_TABLE_PREFIX" \
     PRISENA_SILO_ICEBERG_METADATA="$ICEBERG_METADATA_RELATIVE" \
     PRISENA_SILO_DELTA_TABLE="$DELTA_TABLE_RELATIVE" \
     PRISENA_SILO_HUDI_TABLE="$HUDI_TABLE_RELATIVE" \

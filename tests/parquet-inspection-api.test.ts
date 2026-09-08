@@ -220,6 +220,27 @@ describe("Parquet inspection browser adapter", () => {
     expect(detail.remoteReadSummary).toEqual(preview.remoteReadSummary);
   });
 
+  test("Paimon logical Preview retains remote read evidence and typed failures", async () => {
+    const preview = await withNativeResponse({
+      evidenceOrigin: "native", offset: 0, limit: 2, total: 2,
+      totalIsExact: true, totalColumns: 1, byteLimited: false,
+      columns: [{ name: "id", type: "Int32", typeFamily: "number" }],
+      rows: [["1"], ["2"]], remoteReadSummary: nativeRemoteReadSummary("liveRead"),
+    }, () => inspectorApi.previewPaimonRows(sessionId, { kind: "table" }, 0, 2));
+    expect(preview).toMatchObject({
+      kind: "rows", semantics: "paimonLogicalRows", positions: { kind: "none" },
+      rows: [["1"], ["2"]], remoteReadSummary: { operation: "liveRead", outcome: "succeeded" },
+    });
+    await expect(withNativeRejection({
+      code: "objectChanged", operation: "preview", scope: sessionId,
+      availabilityEffect: "sessionLiveReadsUnavailable", nextAction: "openLatestRevision",
+      safeMessage: "The remote object changed. Open Latest Revision to continue.",
+    }, () => inspectorApi.previewPaimonRows(sessionId, { kind: "table" }, 0, 2)))
+      .rejects.toMatchObject({ name: "RemoteSessionCommandError", envelope: {
+        code: "objectChanged", operation: "preview", nextAction: "openLatestRevision",
+      } });
+  });
+
   test("preserves a bounded typed remote failure without exposing transport detail", async () => {
     const safeMessage = "This Session's Connection Revision was revoked.";
     let failure: unknown;
@@ -272,6 +293,17 @@ describe("Parquet inspection browser adapter", () => {
   });
 
   test("preserves the typed remote Open failure from Workspace activation", async () => {
+    const budgetMessage = "The remote operation exceeded capture budget MetadataSourceReadBytes: attempted 977488538, limit 536870912. No new evidence was published.";
+    await expect(withNativeRejection({
+      code: "admissionFailed", operation: "open", scope: "entry-opaque-7",
+      availabilityEffect: "none", nextAction: "none", safeMessage: budgetMessage,
+    }, () => inspectorApi.activateWorkspaceEntry(
+      "root-opaque-4", "entry-opaque-7", "fresh", "open.request-9",
+    ))).rejects.toMatchObject({
+      name: "RemoteSessionCommandError", message: budgetMessage,
+      envelope: { code: "admissionFailed", safeMessage: budgetMessage },
+    });
+
     await expect(withNativeRejection({
       code: "formatFailure",
       operation: "open",

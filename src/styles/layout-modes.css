@@ -85,8 +85,7 @@
 .parquet-page-detail__encoded-source:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-border); }
 .parquet-page-detail__decoded-editor-evidence { min-width: 0; display: grid; gap: 0; }
 .parquet-page-inline-detail { min-width: 0; padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
-.data-tool-view.is-preview { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.preview-tool-scope { min-width: 0; padding: 3px 7px 0; font-size: var(--font-size-xs); line-height: 1.35; }
+.data-tool-view.is-preview { display: grid; grid-template-rows: minmax(0, 1fr); }
 .preview-scope-trail { width: 100%; min-width: 0; container-name: structural-scope; container-type: inline-size; }
 .preview-scope-trail__list { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 2px; margin: 0; padding: 0; list-style: none; }
 .preview-scope-trail__part { min-width: 0; display: inline-flex; align-items: center; gap: 2px; }
@@ -99,7 +98,6 @@
 .preview-scope-trail__segment.is-row-group { color: var(--level-row-group); background: color-mix(in srgb, var(--level-row-group) 7%, var(--surface-panel)); }
 .preview-scope-trail__segment.is-column-chunk { color: var(--level-column-chunk); background: color-mix(in srgb, var(--level-column-chunk) 7%, var(--surface-panel)); }
 .preview-scope-trail__segment.is-page { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 7%, var(--surface-panel)); }
-.preview-tool-scope .preview-scope-trail__segment { padding: 1px 3px; background: transparent; border-color: transparent; }
 @container structural-scope (max-width: 220px) {
   .preview-scope-trail__list { display: grid; justify-items: start; gap: 4px; }
   .preview-scope-trail__part { width: 100%; display: grid; grid-template-columns: 11px minmax(0, 1fr); align-items: center; }
@@ -107,16 +105,6 @@
   .preview-scope-trail__part[data-scope-depth="1"] { padding-inline-start: 8px; }
   .preview-scope-trail__part[data-scope-depth="2"] { padding-inline-start: 16px; }
   .preview-scope-trail__segment { justify-self: start; }
-}
-/* A persistent Preview address spends one line in a normal Panel. Only source
- * values shrink; structural kinds and numeric coordinates keep their names.
- * The complete value remains in the segment's title and accessible text. */
-.preview-tool-scope .preview-scope-trail__list { flex-wrap: nowrap; }
-.preview-tool-scope .preview-scope-trail__part { max-width: 100%; flex: 0 0 auto; display: inline-flex; padding-inline-start: 0; }
-.preview-tool-scope .preview-scope-trail__part:is([data-scope-kind="file"], [data-scope-kind="partition"], [data-scope-kind="field"]) { min-width: min(14ch, 100%); flex: 0 1 auto; }
-.preview-tool-scope .preview-scope-trail__segment > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container structural-scope (max-width: 460px) {
-  .preview-tool-scope .preview-scope-trail__list { display: flex; flex-wrap: wrap; }
 }
 .preview-data-type { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
 .parquet-page-detail__decoded-value { min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; }
@@ -184,6 +172,7 @@
 .data-inline-preview--tool { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; background: var(--surface-workbench); }
 .data-inline-preview--tool:has(> .data-inline-preview__bands) { grid-template-rows: auto minmax(0, 1fr) auto; }
 .data-inline-preview__bands { min-width: 0; display: grid; }
+.data-inline-preview__data:focus-visible { outline: 1px solid var(--accent-border); outline-offset: -1px; }
 .data-inline-preview__data { min-width: 0; min-height: 0; overflow: hidden; }
 .data-inline-preview__data > .virtual-table { height: 100%; min-height: 0; }
 .data-inline-preview__state { min-height: 150px; display: flex; align-items: center; justify-content: center; gap: var(--space-2); color: var(--text-muted); text-align: center; }

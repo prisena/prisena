@@ -92,7 +92,7 @@ describe("PreviewScopeTrail", () => {
     );
   });
 
-  test("retains complete long values in tooltips and marks only value-bearing parts for truncation", () => {
+  test("retains complete long values in tooltips and lets metadata values wrap", () => {
     const fileName = `${"very-long-path/".repeat(30)}data.parquet`;
     const fieldPath = "field.".repeat(683).slice(0, 4096);
     const markup = renderToStaticMarkup(<I18nProvider><PreviewScopeTrail
@@ -114,8 +114,7 @@ describe("PreviewScopeTrail", () => {
     expect(bucket).toContain('data-scope-kind="partition"');
     expect(bucket).toContain('data-scope-kind="bucket"');
     expect(bucket).toContain("Bucket #4,095");
-    expect(styles).toMatch(/\.preview-tool-scope \.preview-scope-trail__list \{[^}]*flex-wrap: nowrap;/);
-    expect(styles).toMatch(/\.preview-tool-scope \.preview-scope-trail__segment > span:last-child \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/);
+    expect(styles).toMatch(/\.preview-scope-trail__segment > span:last-child \{[^}]*overflow-wrap: anywhere;/);
   });
 
   test("stacks and indents the shared structural scope when its rail is narrow", () => {

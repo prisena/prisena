@@ -34,10 +34,11 @@ describe("File data Tool metadata columns", () => {
     expect(markup.match(/aria-label="Open Row Group #7 metadata"/g)).toHaveLength(3);
     expect(markup).toContain('aria-label="Sort current window by Row Group"');
     expect(markup.match(/data-column-tone="row-group"/g)).toHaveLength(4);
-    // The scope now belongs to the persistent Preview header. The rail keeps
-    // the source name and its exact Row Group links, without a duplicate trail.
+    // Scope is part of Metadata; the filename is stated once by its header,
+    // while the scope trail and Row Group links retain structural identity.
     expect(markup).toContain('<span>test.parquet</span>');
-    expect(markup).not.toContain('class="preview-scope-trail"');
+    expect(markup).toContain('class="preview-scope-trail"');
+    expect(markup).not.toContain("File · test.parquet");
     expect(markup).toContain("<span>Row Group #6</span>");
     expect(markup).toContain("<span>Row Group #7</span>");
     const invoked: string[] = [];

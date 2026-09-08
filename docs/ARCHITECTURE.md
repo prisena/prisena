@@ -145,6 +145,12 @@ not relax any read-only SQL, remote transport or opened-table interface.
   credential, signing/notarization, delivered-artifact, and shipping-exclusion
   acceptance remain open. This is still a prototype and the supported release
   claim remains local-only.
+- **Remote Paimon logical Preview:** ADR-0114 extends the same File-Tab Preview
+  command to a remote Session's frozen object closure. Core owns the execution
+  gate, before/after revision checks, fresh Live Read budget and typed summary
+  or failure; the leaf shares complete ordered split reading and retained
+  table/Partition/Bucket scope selection with local Preview. It creates no
+  Run and the full remote response stays within the 2 MiB Preview bound.
 - **Implemented next, not release-accepted:** ADR-0053 through ADR-0056 and
   [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) define application-wide
   Connection/settings authority, per-native-Window Workbenches, one concrete
@@ -1639,6 +1645,12 @@ arena, and any other value is rejected.
 The ORC and Avro structure/Preview/Introspect commands use the same optional
 File Reference shape but preserve their native subject types. CSV has no
 Paimon-family route and therefore accepts no File Reference.
+On a Paimon data-file landing page, Preview resolves the file's retained
+identity before choosing its format-native command; a missing physical
+subroute never implies Parquet. The exact file reference accompanies the read,
+and stale identity resolution cannot start a read after navigation. ORC/Avro
+member responses remain Physical File Rows, distinct from table-level logical
+Preview and from an independent file Target.
 
 `get_quick_look_account` takes the same optional File Reference as the Parquet
 structure commands, for the same reason: the picture for a Paimon data file's

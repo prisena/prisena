@@ -231,6 +231,16 @@ fn policy_is_valid(policy: &RemoteReadBudgetPolicy) -> bool {
             return true;
         }
 
+        let mut live_read_override = defaults.clone();
+        live_read_override.operations.live_read = policy.operations.live_read.clone();
+        if policy == &live_read_override
+            && operation_limits(policy, RemoteReadPurpose::LiveRead).is_positive_and_no_larger_than(
+                operation_limits(&defaults, RemoteReadPurpose::LiveRead),
+            )
+        {
+            return true;
+        }
+
         let mut query_override = defaults.clone();
         query_override.operations.query = policy.operations.query.clone();
         query_override.sanitized_error_body_bytes = policy.sanitized_error_body_bytes;
@@ -11284,14 +11294,25 @@ fn contained_path(prefix: &str, relative_key: &str) -> Result<ObjectPath, Remote
 }
 
 fn object_head_url(base: &Url, path: &ObjectPath) -> Result<Url, RemoteAccessError> {
-    let mut url = base.clone();
-    {
-        let mut segments = url
-            .path_segments_mut()
-            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey))?;
-        segments.pop_if_empty();
-        segments.extend(path.as_ref().split('/'));
+    // AwsAuthorizer takes an S3 URL's path as its already encoded
+    // CanonicalURI. URL path-segment escaping leaves '=' and '+' literal,
+    // which produces a different signature for ordinary partition keys.
+    // Match object_store's S3 path encoding: preserve '/' and RFC3986
+    // unreserved bytes, and percent-encode everything else exactly once.
+    const ENCODE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'/')
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'~');
+    if base.cannot_be_a_base() {
+        return Err(RemoteAccessError::new(
+            RemoteAccessErrorCode::InvalidObjectKey,
+        ));
     }
+    let mut url = base.clone();
+    let encoded = percent_encoding::utf8_percent_encode(path.as_ref(), ENCODE);
+    url.set_path(&format!("{}/{encoded}", base.path().trim_end_matches('/')));
     url.set_query(None);
     url.set_fragment(None);
     Ok(url)
@@ -11802,6 +11823,10 @@ impl fmt::Debug for BoundS3Object {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/paimon_query_cases.rs"]
+mod paimon_query_cases;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::application_settings::{
@@ -11820,6 +11845,21 @@ mod tests {
     use std::task::{Context, Poll};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn s3_object_urls_encode_partition_delimiters_before_sigv4_signing() {
+        // AwsAuthorizer uses the S3 URL path verbatim as CanonicalURI. A URL
+        // library's legal raw '=' or '+' is not AWS's required URI encoding.
+        let base = Url::parse("https://objects.example.test/warehouse/").unwrap();
+        let path = ObjectPath::parse("tables/day_pt=20684/a+b @é~.parquet").unwrap();
+        let url = object_head_url(&base, &path).unwrap();
+        assert_eq!(
+            url.path(),
+            "/warehouse/tables/day_pt%3D20684/a%2Bb%20%40%C3%A9~.parquet"
+        );
+        assert_eq!(url.host_str(), base.host_str());
+        assert!(url.query().is_none());
+    }
 
     #[test]
     fn remote_transport_adapter_uses_the_model_owned_v2_defaults() {
@@ -16550,7 +16590,10 @@ mod tests {
             &self,
             request: HttpRequest,
         ) -> Result<object_store::client::HttpResponse, object_store::client::HttpError> {
-            let path = request.uri().path().to_owned();
+            // An S3 server resolves an encoded request URI to the logical key.
+            let path = percent_encoding::percent_decode_str(request.uri().path())
+                .decode_utf8_lossy()
+                .into_owned();
             let range = request
                 .headers()
                 .get(http::header::RANGE)
@@ -16821,7 +16864,9 @@ mod tests {
                     .body(body.into())
                     .unwrap());
             }
-            let path = request.uri().path();
+            let decoded_path =
+                percent_encoding::percent_decode_str(request.uri().path()).decode_utf8_lossy();
+            let path = decoded_path.as_ref();
             if self.denied_paths.lock().unwrap().contains(path) {
                 return Ok(http::Response::builder()
                     .status(StatusCode::FORBIDDEN)
@@ -18507,6 +18552,290 @@ mod tests {
         assert_eq!(error["code"], "objectChanged");
         assert_eq!(error["availabilityEffect"], "sessionLiveReadsUnavailable");
         assert_eq!(error["nextAction"], "openLatestRevision");
+    }
+
+    #[tokio::test]
+    async fn remote_paimon_local_sql_matches_reference_rows_through_guarded_http() {
+        for fixture in paimon_query_cases::paimon_query_fixtures() {
+            let service = PaimonFixtureHttpService::from_checked_in_fixture(fixture.name);
+            let (_directory, lease) =
+                test_access_lease("http://paimon-query.example.test:9443").await;
+            let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+                lease,
+                RemoteReadBudgetPolicy::default(),
+                Arc::new(DeterministicRemoteRuntime::new([])),
+                Some(service.client()),
+            )
+            .expect("construct isolated remote Paimon client");
+            let workbench = crate::Workbench::default();
+            let overview = crate::open_remote_paimon_table_with_scope(
+                &workbench,
+                client.mounted_scope(),
+                "remote-table".to_owned(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("open {}: {error}", fixture.name));
+            let overview_json = serde_json::to_value(&overview).unwrap();
+            let mut run_ids = BTreeSet::new();
+            purge_query_fixture_cache(&client);
+            let runs_before = workbench.run_sequence.load(Ordering::Relaxed);
+            let preview = crate::preview_paimon_rows_with_typed_error(
+                &workbench,
+                overview.session_id().to_owned(),
+                crate::PaimonPreviewScope::Table,
+                0,
+                100,
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{} logical Preview: {error}", fixture.name));
+            let preview = serde_json::to_value(preview).unwrap();
+            fixture.assert_preview(&preview);
+            if fixture.name == "partitioned_buckets" {
+                let mut pages = Vec::new();
+                for kind in [
+                    prisena_paimon::PaimonAccountPageKind::Partitions,
+                    prisena_paimon::PaimonAccountPageKind::BucketCoordinates,
+                ] {
+                    let page = crate::get_paimon_account_page(
+                        &workbench,
+                        overview.session_id().to_owned(),
+                        prisena_paimon::PaimonAccountPageRequest {
+                            kind,
+                            parent: None,
+                            offset: 0,
+                            limit: 100,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    pages.push(serde_json::to_value(page).unwrap());
+                }
+                for (scope, mut expected) in fixture.layout_previews(&pages[0], &pages[1]) {
+                    let preview = crate::preview_paimon_rows_with_typed_error(
+                        &workbench,
+                        overview.session_id().to_owned(),
+                        serde_json::from_value(scope).unwrap(),
+                        0,
+                        100,
+                    )
+                    .await
+                    .unwrap();
+                    let preview = serde_json::to_value(preview).unwrap();
+                    let mut rows = preview["rows"].as_array().unwrap().clone();
+                    rows.sort_by_key(serde_json::Value::to_string);
+                    expected.sort_by_key(serde_json::Value::to_string);
+                    assert_eq!(rows, expected, "exact remote layout population");
+                }
+            }
+            let next = crate::preview_paimon_rows_with_typed_error(
+                &workbench,
+                overview.session_id().to_owned(),
+                crate::PaimonPreviewScope::Table,
+                1,
+                1,
+            )
+            .await
+            .unwrap();
+            let next = serde_json::to_value(next).unwrap();
+            assert_eq!(next["rows"][0], preview["rows"][1]);
+            assert_eq!(next["totalIsExact"], false);
+            assert_eq!(workbench.run_sequence.load(Ordering::Relaxed), runs_before);
+            let query_start = service.requests().len();
+            for case in &fixture.cases {
+                // Small fixtures can fit in Open's cache. A cold query proves
+                // the provider actually reads remote data, not just metadata
+                // counts or bytes retained while opening the table.
+                purge_query_fixture_cache(&client);
+                let query = crate::run_query_with_typed_error(
+                    &workbench,
+                    overview.session_id(),
+                    case.sql.to_owned(),
+                    case.preview_rows,
+                )
+                .await
+                .unwrap_or_else(|error| panic!("{} / {}: {error}", fixture.name, case.label));
+                assert!(run_ids.insert(query.run_id.clone()));
+                case.assert_run(&serde_json::to_value(query).unwrap(), &overview_json);
+            }
+            let requests = service.requests();
+            let query_requests = &requests[query_start..];
+            assert!(query_requests.iter().all(|(method, path, _)| {
+                (*method == Method::GET || *method == Method::HEAD)
+                    && path.starts_with("/warehouse/tables/remote-table/")
+            }));
+            let data_path = query_requests
+                .iter()
+                .find(|(method, path, range)| {
+                    *method == Method::GET && path.contains("/bucket-") && range.is_some()
+                })
+                .map(|(_, path, _)| path.clone())
+                .unwrap_or_else(|| panic!("{} must fetch remote data ranges", fixture.name));
+
+            for sql in paimon_query_cases::REJECTED_SQL {
+                let failure = crate::run_query_with_typed_error(
+                    &workbench,
+                    overview.session_id(),
+                    sql.to_owned(),
+                    5,
+                )
+                .await;
+                let Err(failure) = failure else {
+                    panic!("write SQL must not publish a successful Run");
+                };
+                let failure = serde_json::to_value(failure).unwrap();
+                assert_eq!(failure["operation"], "query");
+                assert_eq!(failure["remoteReadSummary"]["outcome"], "failed");
+            }
+            assert!(
+                service
+                    .requests()
+                    .iter()
+                    .all(|(method, _, _)| { *method == Method::GET || *method == Method::HEAD })
+            );
+            let first_case = &fixture.cases[0];
+            let after_rejected_write = crate::run_query(
+                &workbench,
+                overview.session_id(),
+                first_case.sql.to_owned(),
+                first_case.preview_rows,
+            )
+            .await
+            .expect("rejected SQL must leave the Session queryable and rows unchanged");
+            first_case.assert_run(
+                &serde_json::to_value(after_rejected_write).unwrap(),
+                &overview_json,
+            );
+
+            service.replace_path_revision(&data_path);
+            let preview_failure = crate::preview_paimon_rows_with_typed_error(
+                &workbench,
+                overview.session_id().to_owned(),
+                crate::PaimonPreviewScope::Table,
+                0,
+                100,
+            )
+            .await
+            .expect_err("a changed object cannot publish a remote logical Preview");
+            let preview_failure = serde_json::to_value(preview_failure).unwrap();
+            assert_eq!(preview_failure["code"], "objectChanged");
+            assert_eq!(preview_failure["operation"], "preview");
+            assert_eq!(preview_failure["remoteReadSummary"]["outcome"], "failed");
+            let failure = crate::run_query_with_typed_error(
+                &workbench,
+                overview.session_id(),
+                first_case.sql.to_owned(),
+                first_case.preview_rows,
+            )
+            .await;
+            let Err(failure) = failure else {
+                panic!("changed data must not publish a successful Run");
+            };
+            let failure = serde_json::to_value(failure).unwrap();
+            assert_eq!(failure["code"], "objectChanged", "{}", fixture.name);
+            assert_eq!(failure["nextAction"], "openLatestRevision");
+            let requests_before_structure = service.requests().len();
+            crate::get_paimon_manifests(&workbench, overview.session_id().to_owned(), 0, 100)
+                .await
+                .expect("retained structure remains available after data changes");
+            assert_eq!(service.requests().len(), requests_before_structure);
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_paimon_logical_preview_reads_rows_without_a_run() {
+        let service = PaimonFixtureHttpService::from_checked_in_table();
+        let (_directory, lease) =
+            test_access_lease("http://paimon-logical-preview.example.test:9443").await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            lease,
+            RemoteReadBudgetPolicy::default(),
+            Arc::new(DeterministicRemoteRuntime::new([])),
+            Some(service.client()),
+        )
+        .unwrap();
+        let workbench = crate::Workbench::default();
+        let overview = crate::open_remote_paimon_table_with_scope(
+            &workbench,
+            client.mounted_scope(),
+            "remote-table".to_owned(),
+        )
+        .await
+        .unwrap();
+        let runs_before = workbench.run_sequence.load(Ordering::Relaxed);
+        let preview = crate::preview_paimon_rows(
+            &workbench,
+            overview.session_id().to_owned(),
+            crate::PaimonPreviewScope::Table,
+            0,
+            100,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("remote table logical Preview failed: {error}"));
+        let preview = serde_json::to_value(preview).unwrap();
+        let mut rows = preview["rows"].as_array().unwrap().clone();
+        rows.sort_by_key(serde_json::Value::to_string);
+        assert_eq!(
+            rows,
+            serde_json::json!([["1", "a"], ["2", "b"], ["3", "c"], ["4", "d"], ["5", "e"]])
+                .as_array()
+                .unwrap()
+                .clone()
+        );
+        assert_eq!(preview["total"], 5);
+        assert_eq!(workbench.run_sequence.load(Ordering::Relaxed), runs_before);
+    }
+
+    #[tokio::test]
+    async fn remote_paimon_logical_preview_budget_is_typed_without_poisoning_query() {
+        let service = PaimonFixtureHttpService::from_checked_in_table();
+        let (_directory, lease) =
+            test_access_lease("http://paimon-preview-budget.example.test:9443").await;
+        let mut policy = RemoteReadBudgetPolicy::default();
+        policy.operations.live_read.logical_requests = 1;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            lease,
+            policy,
+            Arc::new(DeterministicRemoteRuntime::new([])),
+            Some(service.client()),
+        )
+        .unwrap();
+        let workbench = crate::Workbench::default();
+        let overview = crate::open_remote_paimon_table_with_scope(
+            &workbench,
+            client.mounted_scope(),
+            "remote-table".to_owned(),
+        )
+        .await
+        .unwrap();
+        let error = crate::preview_paimon_rows_with_typed_error(
+            &workbench,
+            overview.session_id().to_owned(),
+            crate::PaimonPreviewScope::Table,
+            0,
+            100,
+        )
+        .await
+        .expect_err("Preview must use its Live Read budget");
+        let error = serde_json::to_value(error).unwrap();
+        assert_eq!(error["operation"], "preview");
+        assert_eq!(error["code"], "remoteRequestBudgetExceeded");
+        assert_eq!(error["availabilityEffect"], "none");
+        assert_eq!(error["nextAction"], "retrySameRevision");
+        assert_eq!(error["remoteReadSummary"]["operation"], "liveRead");
+        assert_eq!(
+            error["remoteReadSummary"]["limitingAxis"],
+            "logicalRequests"
+        );
+        assert_eq!(workbench.run_sequence.load(Ordering::Relaxed), 0);
+        let query = crate::run_query(
+            &workbench,
+            overview.session_id(),
+            "SELECT id, name FROM data ORDER BY id".to_owned(),
+            100,
+        )
+        .await
+        .expect("an exhausted Preview budget must not disable the bound Query");
+        assert_eq!(query.total_rows, 5);
     }
 
     async fn hudi_scopes(

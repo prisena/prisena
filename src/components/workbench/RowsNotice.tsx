@@ -1,47 +1,22 @@
-import { useId, useRef } from "react";
+import { useId } from "react";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
-/** One persistent row-semantics title with a reversible explanation. */
+/** A dismissible row-semantics explanation; dismissal leaves no collapsed row. */
 export function RowsNotice({
   title,
   description,
   dismissed = false,
   dismissLabel,
-  restoreLabel,
-  onToggle,
+  onDismiss,
 }: {
   title: string;
   description: string;
   dismissed?: boolean;
   dismissLabel: string;
-  restoreLabel: string;
-  onToggle?(): void;
+  onDismiss?(): void;
 }) {
   const titleId = useId();
-  const control = useRef<HTMLButtonElement>(null);
-  const toggle = () => {
-    onToggle?.();
-    // React commits the replacement control before the next frame. The ref
-    // remains local when multiple mounted Preview surfaces use this component.
-    requestAnimationFrame(() => control.current?.focus());
-  };
-
-  if (dismissed && onToggle) {
-    return (
-      <button
-        ref={control}
-        type="button"
-        className="rows-label"
-        aria-label={restoreLabel}
-        aria-expanded={false}
-        title={restoreLabel}
-        onClick={toggle}
-      >
-        <WorkbenchIcon name="chevron" />
-        <strong>{title}</strong>
-      </button>
-    );
-  }
+  if (dismissed) return null;
 
   return (
     <div className="rows-notice" role="note" aria-labelledby={titleId}>
@@ -49,15 +24,13 @@ export function RowsNotice({
         <strong id={titleId}>{title}</strong>
         <span>{description}</span>
       </div>
-      {onToggle && (
+      {onDismiss && (
         <button
-          ref={control}
           type="button"
           className="rows-notice__dismiss"
           aria-label={dismissLabel}
-          aria-expanded={true}
           title={dismissLabel}
-          onClick={toggle}
+          onClick={onDismiss}
         >
           <WorkbenchIcon name="close" />
         </button>

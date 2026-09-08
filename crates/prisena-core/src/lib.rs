@@ -30,7 +30,10 @@ pub mod open_budget_config;
 mod orc_query;
 mod paimon_lifecycle;
 mod paimon_preview;
-pub use paimon_preview::{PaimonPreviewScope, PaimonRowsPreview, preview_paimon_rows};
+pub use paimon_preview::{
+    PaimonPreviewScope, PaimonRowsPreview, preview_paimon_rows,
+    preview_paimon_rows_with_typed_error,
+};
 mod parquet_open;
 pub mod query_engine_config;
 mod query_run;
@@ -2479,7 +2482,7 @@ pub struct RemoteOperationErrorEnvelope {
     next_action: RemoteNextAction,
     #[serde(skip_serializing_if = "Option::is_none")]
     remote_read_summary: Option<RemoteReadSummary>,
-    safe_message: &'static str,
+    safe_message: String,
 }
 
 /// Local errors retain the existing string contract. Remote Session failures
@@ -2495,7 +2498,7 @@ impl std::fmt::Display for SessionCommandError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Local(message) => formatter.write_str(message),
-            Self::Remote(error) => formatter.write_str(error.safe_message),
+            Self::Remote(error) => formatter.write_str(&error.safe_message),
         }
     }
 }
@@ -6328,8 +6331,38 @@ fn remote_operation_error(
         availability_effect,
         next_action,
         remote_read_summary,
-        safe_message,
+        safe_message: safe_message.to_owned(),
     }))
+}
+
+/// Only native enums and integer limits may enrich the safe shell message.
+/// Capture failures with source/worker text retain the fixed generic message.
+fn remote_operation_error_from_capture(
+    operation: RemoteSessionOperation,
+    scope: String,
+    failure: CaptureFailure,
+    remote_read_summary: Option<RemoteReadSummary>,
+) -> SessionCommandError {
+    let code = match &failure {
+        CaptureFailure::Canceled => RemoteOperationErrorCode::Canceled,
+        CaptureFailure::DeadlineExceeded { .. } => RemoteOperationErrorCode::Timeout,
+        _ => RemoteOperationErrorCode::AdmissionFailed,
+    };
+    let mut error = remote_operation_error(operation, scope, code, remote_read_summary);
+    if let (
+        CaptureFailure::LimitExceeded {
+            axis,
+            attempted,
+            limit,
+        },
+        SessionCommandError::Remote(envelope),
+    ) = (failure, &mut error)
+    {
+        envelope.safe_message = format!(
+            "The remote operation exceeded capture budget {axis:?}: attempted {attempted}, limit {limit}. No new evidence was published."
+        );
+    }
+    error
 }
 
 fn apply_remote_live_read_failure(
@@ -10726,11 +10759,11 @@ async fn stage_remote_paimon_session_with_typed_error(
     drop(subject_permit);
     runtime
         .charge_metadata_source_read(session.metadata_source_read_bytes())
-        .map_err(|_| {
-            remote_operation_error(
+        .map_err(|error| {
+            remote_operation_error_from_capture(
                 operation_kind,
                 error_scope.clone(),
-                RemoteOperationErrorCode::AdmissionFailed,
+                error,
                 Some(open_summary.clone()),
             )
         })?;
@@ -10740,11 +10773,11 @@ async fn stage_remote_paimon_session_with_typed_error(
             completed_units: 1,
             total_units: Some(1),
         })
-        .map_err(|_| {
-            remote_operation_error(
+        .map_err(|error| {
+            remote_operation_error_from_capture(
                 operation_kind,
                 error_scope.clone(),
-                RemoteOperationErrorCode::AdmissionFailed,
+                error,
                 Some(open_summary.clone()),
             )
         })?;
@@ -10904,6 +10937,37 @@ mod tests {
     use std::io::Write as _;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn remote_capture_budget_failure_preserves_safe_limit_details() {
+        let error = remote_operation_error_from_capture(
+            RemoteSessionOperation::Open,
+            "entry-opaque-7".to_owned(),
+            CaptureFailure::LimitExceeded {
+                axis: prisena_capture::ResourceAxis::MetadataSourceReadBytes,
+                attempted: 977_488_538,
+                limit: 536_870_912,
+            },
+            None,
+        );
+        let json = serde_json::to_value(&error).unwrap();
+        assert_eq!(json["code"], "admissionFailed");
+        assert_eq!(json["safeMessage"], error.to_string());
+        let message = error.to_string();
+        assert!(message.contains("MetadataSourceReadBytes"));
+        assert!(message.contains("attempted 977488538, limit 536870912"));
+        assert!(message.len() <= 512 && !message.contains(['\r', '\n']));
+
+        let error = remote_operation_error_from_capture(
+            RemoteSessionOperation::Open,
+            "entry-opaque-7".to_owned(),
+            CaptureFailure::WorkerFailed {
+                message: "s3://private/path?secret=private-value".to_owned(),
+            },
+            None,
+        );
+        assert!(!serde_json::to_string(&error).unwrap().contains("private"));
+    }
 
     fn parquet_fixture() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet")
