@@ -1491,6 +1491,36 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Open physical Page 0"');
   });
 
+  test("keeps the captured Bucket scope above the metadata rail while loading or failed", () => {
+    const current = paimonSession("session-preview-scope", {
+      root: "file", file: paimonRoute({ page: "overview" }),
+    });
+    for (const error of [null, "The Preview execution gate is busy."]) {
+      current.data.preview = {
+        requestId: "preview-scope", scopeKey: "bucket",
+        scope: { kind: "paimon", scope: {
+          kind: "bucket", bucketReference: fixtureReference("paimon-bucket-coordinate-test-0"),
+        } },
+        scopeDisplay: { partitionLabel: "east", bucketId: 0 },
+        navigationOffsets: [0], offset: 0, limit: 50,
+        loading: error === null, error, data: null,
+      };
+      const markup = renderWorkbench([pane("pane-preview-scope", current)], {
+        kind: "pane", paneId: "pane-preview-scope",
+      });
+      const tool = extractToolView(markup, "preview");
+      const scope = tool.match(/<div class="preview-tool-scope">[\s\S]*?<\/ol>/)?.[0] ?? "";
+      expect(scope).toContain("Bound Paimon table");
+      expect(scope).toContain("Partition · east");
+      expect(scope).toContain("Bucket #0");
+      expect(tool.indexOf('class="preview-tool-scope"')).toBeLessThan(
+        tool.indexOf('class="data-tool-frame__rail"'),
+      );
+      expect(tool.match(/aria-label="Scope"/g)).toHaveLength(1);
+      expect(tool).toContain(error ?? "Reading a bounded data window");
+    }
+  });
+
   test("shows native Page ancestry and paginated data below the Page details", () => {
     const current = session("session-page-preview", {
       root: "file",
@@ -1518,6 +1548,7 @@ describe("Inspector Workbench shell", () => {
       scope: { kind: "page", rowGroup: 0, column: 6, page: 1 },
       scopeKey: "page:0:6:1",
       requestId: "preview-page-1",
+      navigationOffsets: [0],
       offset: 0,
       limit: 2,
       loading: false,
@@ -1531,13 +1562,16 @@ describe("Inspector Workbench shell", () => {
         total: 4,
         columns: [{ name: "vendor_id", type: "Int32", typeFamily: "number" }],
         rows: [[1], [2]],
-        rowGroupOrdinals: [0, 0],
-        pageOrdinals: [1, 1],
-        pageRowOffsets: [0, 1],
+        positions: {
+          kind: "parquet",
+          rowGroupOrdinals: [0, 0],
+          pageOrdinals: [1, 1],
+          pageRowOffsets: [0, 1],
+          rowRangeSource: "offsetIndex",
+        },
         capturedColumns: 1,
         totalColumns: 1,
         byteLimited: false,
-        rowRangeSource: "offsetIndex",
         warnings: [],
       },
     };
@@ -1583,6 +1617,12 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain("Row Group #0");
     expect(previewTool).toContain("Column Chunk #6");
     expect(previewTool).toContain("Page #1");
+    const scopeHeader = previewTool.match(/<div class="preview-tool-scope">[\s\S]*?<\/ol>/)?.[0] ?? "";
+    expect(scopeHeader).toContain(mockOverview.sourceName);
+    expect(scopeHeader).toContain("Row Group #0");
+    expect(scopeHeader).toContain("Column Chunk #6");
+    expect(scopeHeader).toContain("Page #1");
+    expect(previewRail).not.toContain('aria-label="Scope"');
     expect(previewTool).toContain(mockOverview.sourceName);
     expect(previewTool).toContain(mockOverview.sourceRevision);
     // Zero-based like the rows, the coverage chip and the Pager six lines above
@@ -1735,6 +1775,7 @@ describe("Inspector Workbench shell", () => {
       scope: { kind: "file" },
       scopeKey: "file",
       requestId: "preview-row-groups",
+      navigationOffsets: [0],
       offset: 0,
       limit: 2,
       loading: false,
@@ -1751,9 +1792,12 @@ describe("Inspector Workbench shell", () => {
           { name: "pickup_at", type: "Timestamp(Microsecond, UTC)", typeFamily: "temporal" },
         ],
         rows: [[1, "2025-01-01T00:00:00Z"], [2, "2025-01-01T00:01:00Z"]],
-        rowGroupOrdinals: [11, 12],
-        pageOrdinals: [null, null],
-        pageRowOffsets: [null, null],
+        positions: {
+          kind: "parquet",
+          rowGroupOrdinals: [11, 12],
+          pageOrdinals: [null, null],
+          pageRowOffsets: [null, null],
+        },
         capturedColumns: 2,
         totalColumns: 2,
         byteLimited: false,
@@ -1783,10 +1827,10 @@ describe("Inspector Workbench shell", () => {
       scope: { kind: "rowGroup", rowGroup: 12 },
       scopeKey: "row-group:12",
       requestId: "preview-row-group-12",
-      // Only a rows preview carries Row Group ordinals; spreading the union
-      // and adding the field would build a preview neither member describes.
+      // This fixture is a standalone Parquet row-group preview, which owns
+      // Parquet positions independently from the shared rows envelope.
       data: collection.data.preview.data?.kind === "rows"
-        ? { ...collection.data.preview.data, rowGroupOrdinals: [12, 12] }
+        ? { ...collection.data.preview.data, semantics: "logicalRows", positions: { kind: "parquet", rowGroupOrdinals: [12, 12], pageOrdinals: [null, null], pageRowOffsets: [null, null] } }
         : collection.data.preview.data,
     };
     const detailMarkup = renderWorkbench(
@@ -1814,6 +1858,7 @@ describe("Inspector Workbench shell", () => {
       scope: { kind: "columnChunk", rowGroup: 0, column: 6 },
       scopeKey: "column:0:6",
       requestId: "preview-column-6",
+      navigationOffsets: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64],
       offset: 64,
       limit: 2,
       loading: false,
@@ -1827,9 +1872,12 @@ describe("Inspector Workbench shell", () => {
         total: 100,
         columns: [{ name: chunks[6].path, type: chunks[6].logicalType, typeFamily: chunks[6].logicalTypeFamily }],
         rows: [["Cash"], ["Credit card"]],
-        rowGroupOrdinals: [0, 0],
-        pageOrdinals: [4, 4],
-        pageRowOffsets: [10, 11],
+        positions: {
+          kind: "parquet",
+          rowGroupOrdinals: [0, 0],
+          pageOrdinals: [4, 4],
+          pageRowOffsets: [10, 11],
+        },
         capturedColumns: 1,
         totalColumns: 1,
         byteLimited: false,
@@ -1860,9 +1908,10 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("#4");
     expect(markup).toContain(chunks[6].path);
     expect(markup).toContain(chunks[6].logicalType);
-    expect(rail).toContain("Scope");
-    expect(rail).toContain("Row Group #0");
-    expect(rail).toContain("Column Chunk #6");
+    const scopeHeader = previewTool.match(/<div class="preview-tool-scope">[\s\S]*?<\/ol>/)?.[0] ?? "";
+    expect(scopeHeader).toContain("Row Group #0");
+    expect(scopeHeader).toContain("Column Chunk #6");
+    expect(rail).not.toContain('aria-label="Scope"');
     expect(rail).toContain("Column");
     expect(rail).toContain(chunks[6].path);
     expect(rail).toContain("Data type");

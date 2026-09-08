@@ -5,6 +5,7 @@ import type {
   ParquetPreviewScope,
   PaimonTableRoute,
   InspectionPreviewState,
+  PaimonPreviewScopeDisplay,
 } from "../types";
 import { MAX_PAIMON_PREVIEW_OFFSET } from "../shared/previewPolicy";
 import {
@@ -145,11 +146,26 @@ function paimonPreviewScopeForPage(page: PaimonTableRoute): InspectionPreviewSco
 }
 
 /** Read once at request start, then retained alongside the scope and its rows. */
-export function inspectionPreviewScopeLabelForRoute(route: InspectionRoute): string | undefined {
+export function inspectionPreviewScopeDisplayForRoute(route: InspectionRoute): PaimonPreviewScopeDisplay | undefined {
   if (route.root !== "file" || route.file.kind !== "paimonTable" || route.file.page.page !== "layout") return undefined;
   const layout = route.file.page;
-  return [layout.partitionLabel, layout.bucketId === undefined ? undefined : `#${layout.bucketId}`]
-    .filter(Boolean).join(" · ") || undefined;
+  return { partitionLabel: layout.partitionLabel, bucketId: layout.bucketId };
+}
+
+/** Bounded navigation addresses only: no previous rows, schemas or responses. */
+const MAX_PREVIEW_NAVIGATION_OFFSETS = 256;
+
+export function recordInspectionPreviewOffset(offsets: readonly number[], offset: number): readonly number[] {
+  if (offset === 0) return [0];
+  const previousVisit = offsets.lastIndexOf(offset);
+  return previousVisit >= 0
+    ? offsets.slice(0, previousVisit + 1)
+    : [...offsets, offset].slice(-MAX_PREVIEW_NAVIGATION_OFFSETS);
+}
+
+/** The previous successful window may be shorter than the requested row limit. */
+export function inspectionPreviewPreviousOffset(preview: InspectionPreviewState): number | null {
+  return preview.navigationOffsets?.at(-2) ?? null;
 }
 
 /** A null next offset explicitly stops navigation at this Preview's read budget. */

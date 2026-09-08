@@ -23,6 +23,7 @@ export function Pager({
   total,
   totalIsExact = true,
   itemCount,
+  previousOffset,
   nextOffset,
   nextUnavailableReason,
   disabled = false,
@@ -36,6 +37,7 @@ export function Pager({
   /** A bounded lookahead may establish only a lower bound. */
   totalIsExact?: boolean;
   itemCount: number;
+  previousOffset?: number | null;
   nextOffset?: number | null;
   nextUnavailableReason?: string;
   disabled?: boolean;
@@ -58,7 +60,7 @@ export function Pager({
   onPageChange(offset: number): void;
 }) {
   const { t, formats } = useI18n();
-  const window = pageWindow({ offset, limit, total, itemCount, nextOffset });
+  const window = pageWindow({ offset, limit, total, itemCount, previousOffset, nextOffset });
   const safeLimit = Math.max(1, limit);
   // A lower bound cannot justify page marks, even for a non-compact caller.
   const stepped = compact || !totalIsExact;

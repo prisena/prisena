@@ -3,6 +3,8 @@
 //! with Paimon's reader. A Manifest's ADD/DELETE entries are never row filters.
 
 use datafusion::arrow::datatypes::SchemaRef;
+use futures_util::{StreamExt, stream};
+use paimon::DataSplit;
 use paimon::table::ArrowRecordBatchStream;
 use serde::Deserialize;
 
@@ -33,13 +35,16 @@ pub struct PaimonPreviewRead {
 }
 
 impl PaimonSession {
-    pub async fn preview_read(
+    /// Prepare a logical Preview without performing synchronous source checks.
+    /// The caller must validate the snapshot and live sources before preparing
+    /// and after consuming this stream, under its live-read execution guard.
+    /// Later splits are opened only when reached, so their reader-specific
+    /// failures are deferred; a successful window does not certify a full scan.
+    pub async fn prepare_preview_read(
         &self,
         scope: &PaimonPreviewScope,
     ) -> Result<PaimonPreviewRead, String> {
         let coordinate = self.current_revision.preview_coordinate(scope)?;
-        self.ensure_snapshot_present()?;
-        self.ensure_live_sources_unchanged()?;
         let table = self.queryable()?;
         let mut builder = table.new_read_builder();
         let total_columns = table.schema().fields().len();
@@ -67,23 +72,18 @@ impl PaimonSession {
                     })
             });
         }
-        // Stable page order within the same immutable Revision. Never reorder
-        // or subset the files inside one merge split.
-        splits.sort_by_cached_key(|split| {
-            (
-                split.partition().to_serialized_bytes(),
-                split.bucket(),
-                split.total_buckets(),
-                split
-                    .data_files()
-                    .first()
-                    .map(|file| file.file_name.clone()),
-            )
-        });
+        let splits = order_preview_splits(splits)?;
         let read = builder.new_read().map_err(|error| error.to_string())?;
         let schema = paimon::arrow::build_target_arrow_schema(read.read_type())
             .map_err(|error| error.to_string())?;
-        let stream = read.to_arrow(&splits).map_err(|error| error.to_string())?;
+        let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        let table = table.clone();
+        let stream = read_splits_in_order(splits, move |split| {
+            let mut builder = table.new_read_builder();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            builder.with_projection(&names)?;
+            builder.new_read()?.to_arrow(std::slice::from_ref(&split))
+        });
         Ok(PaimonPreviewRead {
             schema,
             total_columns,
@@ -91,3 +91,67 @@ impl PaimonSession {
         })
     }
 }
+
+fn order_preview_splits(splits: Vec<DataSplit>) -> Result<Vec<DataSplit>, String> {
+    // The first file alone is not a total key. The complete native encoding
+    // also distinguishes subsequent files, deletion files, and row ranges;
+    // equal encodings describe interchangeable reads, not planner positions.
+    let mut keyed = splits
+        .into_iter()
+        .map(|split| {
+            let key = (
+                split.partition().to_serialized_bytes(),
+                split.bucket(),
+                split.total_buckets(),
+                split
+                    .data_files()
+                    .first()
+                    .map(|file| file.file_name.clone()),
+                split.serialize_split_v1().map_err(|error| {
+                    format!("Cannot establish Paimon Preview split order: {error}")
+                })?,
+            );
+            Ok((key, split))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    keyed.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    Ok(keyed.into_iter().map(|(_, split)| split).collect())
+}
+
+fn read_splits_in_order(
+    splits: Vec<DataSplit>,
+    start_read: impl FnMut(DataSplit) -> paimon::Result<ArrowRecordBatchStream> + Send + 'static,
+) -> ArrowRecordBatchStream {
+    // One call with mixed raw/KV splits lets the pinned reader select whichever
+    // stream is ready first. Start only the next complete split after exhausting
+    // the current one, so page offsets cannot follow I/O completion order and
+    // stopping a bounded Preview never starts subsequent split readers.
+    // The pinned raw reader itself exhausts each file in its native list order;
+    // keep every split intact, including merge inputs and positional DVs.
+    stream::try_unfold(
+        (
+            splits.into_iter(),
+            None::<ArrowRecordBatchStream>,
+            start_read,
+        ),
+        |(mut splits, mut current, mut start_read)| async move {
+            loop {
+                if let Some(active) = &mut current
+                    && let Some(batch) = active.next().await
+                {
+                    return Ok(Some((batch?, (splits, current, start_read))));
+                }
+                drop(current.take());
+                let Some(split) = splits.next() else {
+                    return Ok(None);
+                };
+                current = Some(start_read(split)?);
+            }
+        },
+    )
+    .boxed()
+}
+
+#[cfg(test)]
+#[path = "preview_tests.rs"]
+mod tests;

@@ -5,6 +5,7 @@ import { DataActionButton } from "../primitives/DataActionButton";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
 import { projectActivePreviewContext } from "./activeTabTools";
+import { PreviewScopeTrail } from "./PreviewScopeTrail";
 import {
   FileDataToolFrame,
   useFileDataToolPresentation,
@@ -68,6 +69,13 @@ export function PreviewToolView() {
   }
   return (
     <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
+      <div className="preview-tool-scope">
+        <PreviewScopeTrail
+          scope={context.preview.scope}
+          fileName={context.fileName}
+          scopeDisplay={context.scopeDisplay}
+        />
+      </div>
       <FileDataToolFrame
         view="preview"
         rail={(

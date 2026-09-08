@@ -100,6 +100,7 @@ describe("ActivePreviewContextRail", () => {
       fileName: "events.parquet",
       preview: {
         requestId: "preview-1",
+        navigationOffsets: [0],
         scope: { kind: "file" },
         scopeKey: "file",
         offset: 0,

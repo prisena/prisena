@@ -5,6 +5,8 @@ use futures_util::StreamExt;
 use prisena_model::{DataTypeFamily, truncate_chars};
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::Arc;
+use tokio::sync::OwnedMutexGuard;
 
 use crate::{CommandResult, InspectionSession, PaimonSessionSource, Workbench, inspection_session};
 pub use prisena_paimon::PaimonPreviewScope;
@@ -49,10 +51,17 @@ pub async fn preview_paimon_rows(
         );
     }
     let limit = if limit == 0 { 50 } else { limit.min(100) };
-    let _guard = state.process_runtime.run_gate.try_lock().map_err(|_| {
-        "A Run or Paimon Preview is already executing. Try Preview again when it finishes."
-            .to_owned()
-    })?;
+    let guard = Arc::new(
+        state
+            .process_runtime
+            .run_gate
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| {
+                "A Run or Paimon Preview is already executing. Try Preview again when it finishes."
+                    .to_owned()
+            })?,
+    );
     let session = inspection_session(state, &session_id).await?;
     let InspectionSession::Paimon(paimon) = session else {
         return Err("Logical Paimon Preview requires a Paimon Session.".to_owned());
@@ -61,16 +70,42 @@ pub async fn preview_paimon_rows(
         return Err("Logical Paimon Preview currently supports local tables; use Query for this remote table.".to_owned());
     }
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let read = paimon.format.preview_read(&scope).await?;
+        validate_preview_sources(paimon.format.clone(), guard.clone()).await?;
+        let read = paimon.format.prepare_preview_read(&scope).await?;
         let result = collect_preview_window(read, offset, limit).await?;
-        paimon.format.ensure_snapshot_present()?;
-        paimon.format.ensure_live_sources_unchanged()?;
+        validate_preview_sources(paimon.format.clone(), guard.clone()).await?;
         Ok(result)
     })
     .await
     .map_err(|_| {
         "Paimon Preview exceeded its 30-second read window; use Query for a larger scan.".to_owned()
     })?
+}
+
+async fn validate_preview_sources(
+    format: Arc<prisena_paimon::PaimonSession>,
+    guard: Arc<OwnedMutexGuard<()>>,
+) -> CommandResult<()> {
+    validation_under_gate(guard, move || {
+        format.ensure_snapshot_present()?;
+        format.ensure_live_sources_unchanged()
+    })
+    .await
+}
+
+async fn validation_under_gate(
+    guard: Arc<OwnedMutexGuard<()>>,
+    validate: impl FnOnce() -> CommandResult<()> + Send + 'static,
+) -> CommandResult<()> {
+    // Dropping the caller's future (deadline or cancellation) does not stop a
+    // started blocking job. Its own guard reference keeps the shared execution
+    // gate closed until the filesystem work actually finishes.
+    tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        validate()
+    })
+    .await
+    .map_err(|error| format!("Paimon Preview source validation worker failed: {error}"))?
 }
 
 async fn collect_preview_window(
@@ -167,6 +202,44 @@ mod tests {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../test-data/paimon")
             .join(name)
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn validation_yields_the_runtime_and_pins_the_gate_until_actual_completion() {
+        use std::time::Duration;
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let guard = Arc::new(gate.clone().try_lock_owned().unwrap());
+        let (release, blocked) = std::sync::mpsc::channel();
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let fallback_release = release.clone();
+        // Only a fail-safe for the old inline implementation: it must not
+        // deadlock the test's single runtime thread on recv().
+        let watchdog = std::thread::spawn(move || {
+            if wait_started.recv_timeout(Duration::from_secs(2)).is_ok() {
+                std::thread::sleep(Duration::from_millis(100));
+                let _ = fallback_release.send(());
+            }
+        });
+        let validation = validation_under_gate(guard, move || {
+            started.send(()).unwrap();
+            blocked.recv_timeout(Duration::from_secs(2)).unwrap();
+            Ok(())
+        });
+        let result = tokio::time::timeout(Duration::from_millis(10), validation).await;
+        assert!(
+            result.is_err(),
+            "the validation must yield so its deadline can fire"
+        );
+        assert!(
+            gate.try_lock().is_err(),
+            "timeout must not release a still-running validation's gate"
+        );
+        release.send(()).unwrap();
+        let released = tokio::time::timeout(Duration::from_secs(2), gate.lock())
+            .await
+            .expect("the worker releases the gate after its actual completion");
+        drop(released);
+        watchdog.join().unwrap();
     }
 
     #[tokio::test]

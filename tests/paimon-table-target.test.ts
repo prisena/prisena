@@ -447,7 +447,7 @@ describe("requesting an inline preview", () => {
     const started = inspectorWorkspaceReducer(state, {
       type: "preview/started", sessionId: "session-paimon-1", tabId,
       requestId: "frozen-label", scope, scopeKey: inspectionPreviewScopeKey(scope),
-      scopeLabel: "east · #3", offset: 0, limit: 50,
+      scopeDisplay: { partitionLabel: "east", bucketId: 3 }, offset: 0, limit: 50,
     });
     const navigated = inspectorWorkspaceReducer(started, {
       type: "tab/navigate", sourceTabId: tabId,
@@ -455,7 +455,7 @@ describe("requesting an inline preview", () => {
     });
     const tab = navigated.tabs[tabId];
     if (tab?.kind !== "file") throw new Error("file tab");
-    expect(tab.preview?.scopeLabel).toBe("east · #3");
+    expect(tab.preview?.scopeDisplay).toEqual({ partitionLabel: "east", bucketId: 3 });
     const failed = inspectorWorkspaceReducer(navigated, {
       type: "preview/failed", sessionId: "session-paimon-1", tabId,
       requestId: "frozen-label", scope, scopeKey: inspectionPreviewScopeKey(scope),
@@ -463,7 +463,7 @@ describe("requesting an inline preview", () => {
     });
     const failedTab = failed.tabs[tabId];
     if (failedTab?.kind !== "file") throw new Error("file tab");
-    expect(failedTab.preview?.scopeLabel).toBe("east · #3");
+    expect(failedTab.preview?.scopeDisplay).toEqual({ partitionLabel: "east", bucketId: 3 });
   });
 
   test("is accepted at a nested level, scoped to that level", () => {

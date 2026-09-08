@@ -8,6 +8,10 @@ interfaces are still experimental.
 
 ### Added
 
+- Stable, lazy Paimon Preview split reads and off-thread source checks that
+  retain the execution gate until completion; explicit Preview position
+  evidence, short-window backtracking, persistent scope and shared notices
+  follow the independent review (ADR-0113).
 - Local Paimon logical Preview at table, Snapshot, bound Schema, Current
   Revision and exact partition/bucket scopes, without a Query Run (ADR-0110).
   Bounded paging distinguishes exact totals from lower bounds; physical file

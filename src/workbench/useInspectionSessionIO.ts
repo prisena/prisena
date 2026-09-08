@@ -50,7 +50,7 @@ import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
 import {
   parquetPageCollectionKey,
   inspectionPreviewScopeKey,
-  inspectionPreviewScopeLabelForRoute,
+  inspectionPreviewScopeDisplayForRoute,
 } from "./previewScope";
 import { getSessionState, getTabState, sessionTabRoute } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
@@ -1688,7 +1688,7 @@ function createInspectionSessionIOCallbacks({
       requestId,
       scope,
       scopeKey,
-      scopeLabel: route ? inspectionPreviewScopeLabelForRoute(route) : undefined,
+      scopeDisplay: route ? inspectionPreviewScopeDisplayForRoute(route) : undefined,
       offset,
       limit: INLINE_PREVIEW_PAGE_SIZE,
     })) return;

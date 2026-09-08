@@ -41,6 +41,7 @@ import type {
   InspectionDataPreview,
   ParquetPageDetail,
   InspectionPreviewScope,
+  PaimonPreviewScopeDisplay,
   ParquetPagePage,
   QueryResult,
   QuickLookAccount,
@@ -774,7 +775,7 @@ export type InspectorWorkspaceAction =
       requestId: string;
       scope: InspectionPreviewScope;
       scopeKey: string;
-      scopeLabel?: string;
+      scopeDisplay?: PaimonPreviewScopeDisplay;
       offset: number;
       limit: number;
     }

@@ -40,8 +40,9 @@ describe("Paimon logical Preview", () => {
     if (decoded.kind !== "rows") throw new Error("rows");
     expect(decoded.semantics).toBe("paimonLogicalRows");
     expect(decoded.totalIsExact).toBe(false);
-    expect(decoded.rowGroupOrdinals).toEqual([]);
-    expect(decoded.pageOrdinals).toEqual([]);
+    expect(decoded.positions).toEqual({ kind: "none" });
+    expect("rowGroupOrdinals" in decoded).toBe(false);
+    expect("pageOrdinals" in decoded).toBe(false);
     expect(() => normalizePaimonRowsPreview({ ...wire(), evidenceOrigin: "browserMock" }, 0, 1)).toThrow();
     expect(() => normalizePaimonRowsPreview({ ...wire(), total: 99 }, 0, 1)).toThrow();
     expect(() => normalizePaimonRowsPreview({ ...wire(), totalColumns: 2 }, 0, 1)).toThrow();
@@ -66,6 +67,7 @@ describe("Paimon logical Preview", () => {
     }, 500, 50);
     const preview: InspectionPreviewState = { requestId: "last-window", scope: { kind: "paimon", scope: { kind: "table" } },
       scopeKey: "table", offset: 500, limit: 50, data, loading: false, error: null,
+      navigationOffsets: [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500],
     };
     expect(inspectionPreviewNextOffset(preview)).toBeNull();
     const html = renderToStaticMarkup(<I18nProvider><Pager offset={500} limit={50} total={551}

@@ -29,7 +29,10 @@ import type {
 } from "./activeTabTools";
 import type { ActiveRunContext } from "./activeRunContext";
 import { PreviewScopeTrail } from "./PreviewScopeTrail";
-import { inspectionPreviewNextOffset } from "../../workbench/previewScope";
+import {
+  inspectionPreviewNextOffset,
+  inspectionPreviewPreviousOffset,
+} from "../../workbench/previewScope";
 
 /**
  * File Preview context stays separate from Run Result at the public seam;
@@ -58,18 +61,10 @@ export function ActivePreviewContextRail({
       })
     : null;
   const previewColumn = data?.kind === "rows" ? data.columns[0] : undefined;
-  const rowGroups = context.showRowGroupColumn && data?.kind === "rows"
-    ? [...new Set(data.rowGroupOrdinals)].sort((a, b) => a - b)
+  const rowGroups = context.showRowGroupColumn && data?.kind === "rows" && data.positions.kind === "parquet"
+    ? [...new Set(data.positions.rowGroupOrdinals)].sort((a, b) => a - b)
     : [];
   const facts: ContextRailFact[] = [
-    {
-      label: t("preview.scope"),
-      value: {
-        kind: "rendered",
-        label: t("preview.scope"),
-        content: <PreviewScopeTrail scope={context.preview.scope} fileName={context.fileName} scopeLabel={context.scopeLabel} />,
-      },
-    },
     {
       label: t("preview.window"),
       value: {
@@ -139,12 +134,12 @@ export function ActivePreviewContextRail({
                 },
               ]
             : []),
-          ...(data.rowRangeSource
+          ...(data.positions.kind === "parquet" && data.positions.rowRangeSource
             ? [{
                 label: t("pages.rowRangeSource"),
                 value: {
                   kind: "text" as const,
-                  value: parquetRowRangeSourceLabel(data.rowRangeSource, t),
+                  value: parquetRowRangeSourceLabel(data.positions.rowRangeSource, t),
                 },
               }]
             : []),
@@ -187,6 +182,7 @@ export function ActivePreviewContextRail({
               total={data.total}
               totalIsExact={data.totalIsExact}
               itemCount={data.rows.length}
+              previousOffset={inspectionPreviewPreviousOffset(context.preview)}
               nextOffset={inspectionPreviewNextOffset(context.preview)}
               nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(context.preview) === null
                 ? t("preview.limitReached") : undefined}

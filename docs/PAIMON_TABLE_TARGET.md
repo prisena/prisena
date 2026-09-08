@@ -337,10 +337,15 @@ Partition or Bucket Coordinate. These scopes apply the pinned native reader's
 merge/delete/DV/schema semantics. They create no Query Run. Metadata-only
 Manifest, Index, Changelog and DV routes keep their own evidence surfaces.
 Reader Support describes build capabilities and therefore has no row Preview.
-See ADR-0110 and ADR-0112 for pagination, source validation and response bounds.
+See ADR-0110, ADR-0112 and ADR-0113 for pagination, source validation and response bounds.
 Logical Preview defaults to 50 rows, caps offsets at 500, reports a busy execution
 gate immediately, and says “more rows” until the total is known. At the offset
 boundary the next step closes and directs larger scans to Query.
+Complete native splits are read in stable sequence, and shortened windows
+return to actual visited offsets. Synchronous before/after source validation
+runs off the async workers and retains the execution gate until it completes.
+The current scope stays visible above Preview, outside the scrolling metadata
+rail; Partition and Bucket are named explicitly.
 The logical-row explanation can be dismissed with its close button and
 restored from the compact “Logical table rows” label. This presentation
 preference lasts for the current application session and is independent of

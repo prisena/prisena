@@ -1,5 +1,5 @@
 import { useI18n } from "../../i18n";
-import type { InspectionPreviewScope } from "../../types";
+import type { InspectionPreviewScope, PaimonPreviewScopeDisplay } from "../../types";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
@@ -22,21 +22,38 @@ interface ScopeSegment {
 export function PreviewScopeTrail({
   scope,
   fileName,
-  scopeLabel,
+  scopeDisplay,
 }: {
   scope: InspectionPreviewScope;
   fileName?: string | null;
-  scopeLabel?: string;
+  scopeDisplay?: PaimonPreviewScopeDisplay;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   const segments: ScopeSegment[] = [];
 
   if (scope.kind === "paimon") {
     segments.push({ key: "table", label: t("preview.scopePaimonTable"), icon: "paimon", tone: "file" });
     if (scope.scope.kind !== "table") {
-      segments.push({ key: "coordinate", label: scopeLabel ?? t(scope.scope.kind === "partition"
-        ? "preview.scopePaimonPartition" : "preview.scopePaimonBucket"),
-        icon: scope.scope.kind === "partition" ? "partition" : "bucket", tone: "coordinate" });
+      if (scope.scope.kind === "partition" || scopeDisplay?.partitionLabel !== undefined) {
+        segments.push({
+          key: "partition",
+          label: scopeDisplay?.partitionLabel !== undefined
+            ? t("preview.scopeNamedPaimonPartition", { name: scopeDisplay.partitionLabel })
+            : t("preview.scopePaimonPartition"),
+          icon: "partition",
+          tone: "coordinate",
+        });
+      }
+      if (scope.scope.kind === "bucket") {
+        segments.push({
+          key: "bucket",
+          label: scopeDisplay?.bucketId !== undefined
+            ? t("preview.scopeNamedPaimonBucket", { bucket: formats.number(scopeDisplay.bucketId) })
+            : t("preview.scopePaimonBucket"),
+          icon: "bucket",
+          tone: "coordinate",
+        });
+      }
     }
   } else if (scope.kind === "file") {
     segments.push({
@@ -84,6 +101,15 @@ export function PreviewScopeTrail({
     }
   }
 
+  if (scope.kind !== "paimon" && scope.kind !== "file" && fileName) {
+    segments.unshift({
+      key: "file",
+      label: t("preview.scopeNamedFile", { name: fileName }),
+      icon: "dataFile",
+      tone: "file",
+    });
+  }
+
   return (
     <div className="preview-scope-trail" aria-label={t("preview.scope")}>
       <ol className="preview-scope-trail__list">
@@ -92,6 +118,7 @@ export function PreviewScopeTrail({
             key={segment.key}
             className="preview-scope-trail__part"
             data-scope-depth={index}
+            data-scope-kind={segment.key}
           >
             {index > 0 && (
               <WorkbenchIcon name="chevron" />

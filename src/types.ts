@@ -1964,17 +1964,26 @@ export type InspectionPreviewSemantics =
    */
   | "physicalFileRows";
 
-export interface InspectionRowsPreview {
+interface InspectionRowsPreviewEnvelope {
   /** False when total is only a lower bound established by one lookahead row. */
   totalIsExact?: boolean;
   kind: "rows";
   evidenceOrigin: "native" | "browserMock";
-  semantics: InspectionPreviewSemantics;
   offset: number;
   limit: number;
   total: number;
   columns: ResultColumn[];
   rows: Array<Array<string | number | boolean | null>>;
+  capturedColumns: number;
+  totalColumns: number;
+  byteLimited: boolean;
+  warnings: string[];
+  /** Replaced together with this Preview slot; never accumulated as history. */
+  remoteReadSummary?: RemoteReadSummary;
+}
+
+export interface ParquetPreviewPositions {
+  kind: "parquet";
   /** Native Row Group ownership for each retained row; not a projected data column. */
   rowGroupOrdinals: number[];
   /**
@@ -1984,14 +1993,16 @@ export interface InspectionRowsPreview {
   pageOrdinals: Array<number | null>;
   /** Offset within the owning physical Page; null when ownership is unproven. */
   pageRowOffsets: Array<number | null>;
-  capturedColumns: number;
-  totalColumns: number;
-  byteLimited: boolean;
   rowRangeSource?: ParquetPageRowRangeSource;
-  warnings: string[];
-  /** Replaced together with this Preview slot; never accumulated as history. */
-  remoteReadSummary?: RemoteReadSummary;
 }
+
+export type InspectionPreviewPositions = { kind: "none" } | ParquetPreviewPositions;
+
+export type InspectionRowsPreview = InspectionRowsPreviewEnvelope & (
+  | { semantics: "paimonLogicalRows"; positions: { kind: "none" } }
+  | { semantics: "logicalRows" | "physicalFileRows"; positions: InspectionPreviewPositions }
+  | { semantics: "columnValues" | "pageRows"; positions: ParquetPreviewPositions }
+);
 
 export interface InspectionUnavailablePreview {
   kind: "unavailable";
@@ -2006,14 +2017,22 @@ export type InspectionDataPreview =
   | InspectionRowsPreview
   | InspectionUnavailablePreview;
 
+/** Frozen presentation values, never a Partition or Bucket authority. */
+export interface PaimonPreviewScopeDisplay {
+  partitionLabel?: string;
+  bucketId?: number;
+}
+
 export interface InspectionPreviewState {
   requestId: string;
   scope: InspectionPreviewScope;
   scopeKey: string;
   /** Display ancestry captured when this request starts; never evidence identity. */
-  scopeLabel?: string;
+  scopeDisplay?: PaimonPreviewScopeDisplay;
   offset: number;
   limit: number;
+  /** Bounded successful offsets for navigation; no previous result windows. */
+  navigationOffsets: readonly number[];
   data: InspectionDataPreview | null;
   loading: boolean;
   error: string | null;

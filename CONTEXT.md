@@ -181,7 +181,7 @@ The stable Pane-local work item for one revision-bound Inspection Session. It ow
 _Avoid_: structure Page Tab, route Tab, Inspection Session
 
 **Preview**:
-The single replaceable, bounded current-data inspection state owned by one File Tab for its current structural scope. It is distinct from Results and has no Run identity, lifecycle, or history.
+The single replaceable, bounded current-data inspection state owned by one File Tab for its current structural scope. It is distinct from Results and has no Run identity or result history. Its navigation addresses can remember previously visited windows without retaining their data.
 _Avoid_: Run result, Preview Tab, Results fallback, Query current data
 
 **Page Preview**:

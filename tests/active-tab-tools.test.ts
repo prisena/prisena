@@ -73,20 +73,20 @@ describe("active Tab Tool availability", () => {
     const bucketReference = fixtureReference<"bucket-coordinate">("paimon-bucket-coordinate-test-3");
     const scope = { kind: "paimon" as const, scope: { kind: "bucket" as const, bucketReference } };
     const preview: InspectionPreviewState = { requestId: "frozen-preview", scope, scopeKey: "table",
-      scopeLabel: "east · #3", offset: 0, limit: 2, data: null, loading: true, error: null,
+      scopeDisplay: { partitionLabel: "east", bucketId: 3 }, navigationOffsets: [0], offset: 0, limit: 2, data: null, loading: true, error: null,
     };
     for (const partitionLabel of ["east", undefined, "other display ancestry"]) {
       const active = session({ ...reference, kind: "file", tabId: "table-file", targetKind: "paimonTable",
         route: { root: "file", file: { kind: "paimonTable", page: { page: "layout", partitionLabel, bucketId: 3, bucketReference } } },
       }, preview);
-      expect(projectActivePreviewContext(active)?.scopeLabel).toBe("east · #3");
+      expect(projectActivePreviewContext(active)?.scopeDisplay).toEqual({ partitionLabel: "east", bucketId: 3 });
     }
   });
   test("file scope names the addressed member without substituting its containing table", () => {
     const preview: InspectionPreviewState = {
       requestId: "member-preview", scope: { kind: "file" }, scopeKey: "member:file",
       offset: 0, limit: 2, data: makeMockParquetPreview({ kind: "file" }, 0, 2),
-      loading: false, error: null,
+      navigationOffsets: [0], loading: false, error: null,
     };
     for (const dataFileName of ["part-0001.parquet", undefined]) {
       const active = session({
@@ -105,7 +105,7 @@ describe("active Tab Tool availability", () => {
     const preview: InspectionPreviewState = {
       requestId: "preview-file", scope: { kind: "file" }, scopeKey: "file",
       offset: 0, limit: 2, data: makeMockParquetPreview({ kind: "file" }, 0, 2),
-      loading: false, error: null,
+      navigationOffsets: [0], loading: false, error: null,
     };
     for (const page of [{ page: "overview" }, { page: "schema" }, { page: "schema-field", fieldId: "vendor_id" }] as const) {
       const active = session({
@@ -129,6 +129,7 @@ describe("active Tab Tool availability", () => {
   test("admits Evidence and the File Tab's current Preview slot", () => {
     const preview: InspectionPreviewState = {
       requestId: "preview-1",
+      navigationOffsets: [0],
       scope: { kind: "file" },
       scopeKey: "file",
       offset: 0,

@@ -92,12 +92,15 @@ export function pageWindow({
   limit,
   total,
   itemCount,
+  previousOffset = Math.max(0, offset - Math.max(1, limit)),
   nextOffset = offset + limit,
 }: {
   offset: number;
   limit: number;
   total: number;
   itemCount: number;
+  /** Explicit previous visit for variable-sized windows; null disables backtracking. */
+  previousOffset?: number | null;
   /** null explicitly closes navigation even when more rows are known to exist. */
   nextOffset?: number | null;
 }): PageWindow {
@@ -114,9 +117,9 @@ export function pageWindow({
     isEmpty: shown === 0,
     page: Math.floor(safeOffset / safeLimit) + 1,
     pageCount: Math.max(1, Math.ceil(safeTotal / safeLimit)),
-    previousOffset: Math.max(0, safeOffset - safeLimit),
+    previousOffset: Math.max(0, previousOffset ?? safeOffset),
     nextOffset: Math.max(safeOffset, nextOffset ?? safeOffset),
-    hasPrevious: safeOffset > 0,
+    hasPrevious: previousOffset !== null && previousOffset !== safeOffset,
     hasNext: nextOffset !== null && shown > 0 && safeOffset + shown < safeTotal,
   };
 }

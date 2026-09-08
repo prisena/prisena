@@ -1336,15 +1336,18 @@ export function makeMockParquetPreview(
     total,
     columns,
     rows,
-    rowGroupOrdinals,
-    pageOrdinals,
-    pageRowOffsets,
+    positions: {
+      kind: "parquet",
+      rowGroupOrdinals,
+      pageOrdinals,
+      pageRowOffsets,
+      rowRangeSource: page?.rowRangeSource,
+    },
     capturedColumns: selectedLeaves.length,
     totalColumns: scope.kind === "file" || scope.kind === "rowGroup"
       ? allLeaves.length
       : selectedLeaves.length,
     byteLimited: false,
-    rowRangeSource: page?.rowRangeSource,
     warnings: ["Browser preview uses illustrative values, not a local Parquet read."],
   };
 }

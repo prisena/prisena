@@ -1673,7 +1673,7 @@ export const inspectorApi = {
       return mockDelay({ kind: "rows", evidenceOrigin: "browserMock", semantics: "paimonLogicalRows",
         offset: start, limit: effectiveLimit, total: sample.length, totalIsExact: true,
         columns: overview.fields.map((field) => ({ name: field.name, type: field.dataType, typeFamily: field.typeFamily })),
-        rows: sample.slice(start, start + effectiveLimit), rowGroupOrdinals: [], pageOrdinals: [], pageRowOffsets: [],
+        rows: sample.slice(start, start + effectiveLimit), positions: { kind: "none" },
         capturedColumns: overview.fields.length, totalColumns: overview.fields.length, byteLimited: false, warnings: [],
       }, 120);
     }

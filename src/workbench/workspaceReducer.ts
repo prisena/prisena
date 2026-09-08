@@ -38,6 +38,7 @@ import {
 import {
   parquetPageCollectionKey,
   inspectionPreviewScopeKeyForRoute,
+  recordInspectionPreviewOffset,
 } from "./previewScope";
 import { mergeParquetColumnPaths } from "./parquetColumnPaths";
 import {
@@ -1890,7 +1891,9 @@ export function inspectorWorkspaceReducer(
             requestId: action.requestId,
             scope: action.scope,
             scopeKey: action.scopeKey,
-            scopeLabel: action.scopeLabel,
+            scopeDisplay: action.scopeDisplay,
+            navigationOffsets: previewTab.preview?.scopeKey === action.scopeKey
+              ? previewTab.preview.navigationOffsets ?? [] : [],
             offset: action.offset,
             limit: action.limit,
             data: null,
@@ -1923,7 +1926,10 @@ export function inspectorWorkspaceReducer(
             data: action.data,
             loading: false,
             error: null,
-            scopeLabel: previewTab.preview?.scopeLabel,
+            scopeDisplay: previewTab.preview?.scopeDisplay,
+            navigationOffsets: action.data.kind === "rows"
+              ? recordInspectionPreviewOffset(previewTab.preview?.navigationOffsets ?? [], action.data.offset)
+              : previewTab.preview?.navigationOffsets ?? [],
           },
         }) : tab,
       );
@@ -1951,7 +1957,8 @@ export function inspectorWorkspaceReducer(
             data: null,
             loading: false,
             error: action.error,
-            scopeLabel: previewTab.preview?.scopeLabel,
+            scopeDisplay: previewTab.preview?.scopeDisplay,
+            navigationOffsets: previewTab.preview?.navigationOffsets ?? [],
           },
         }) : tab,
       );

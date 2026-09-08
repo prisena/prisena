@@ -682,6 +682,9 @@ Query remains available for larger scans. See
 [ADR-0110](docs/decisions/0110-preview-logical-paimon-rows-at-table-and-layout-scopes.md)
 and its [contract refinement](docs/decisions/0112-tighten-inspection-preview-contracts-and-navigation.md)
 for scope and limits.
+The [reading and presentation follow-up](docs/decisions/0113-stabilize-preview-reading-and-make-scope-persistent.md)
+keeps reread pagination stable, preserves actual short-window backtracking, and
+shows the current scope above the Preview data even when its metadata rail scrolls.
 
 For a portable demo workspace with ten clean tables, Chinese walkthrough,
 per-table SQL, and SHA-256 inventory, run

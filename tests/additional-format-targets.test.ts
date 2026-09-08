@@ -155,6 +155,7 @@ describe("additional format target contracts", () => {
     }, 0, 100)).toMatchObject({
       kind: "rows",
       semantics: "logicalRows",
+      positions: { kind: "none" },
       total: 2,
       rows: [[1, "a"], [2, ""]],
       remoteReadSummary: { operation: "liveRead" },
