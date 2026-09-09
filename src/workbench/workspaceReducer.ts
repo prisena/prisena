@@ -1,3 +1,4 @@
+import { contractEditorPanes, detachEditorTab, layoutForPane, mapEditorLayouts, rememberEditorFocus, returnEditorWindow, workspacePaneIds } from "./editorWindowState";
 import { defaultQueryForOverview } from "../queryDraft";
 import type {
   FileOverview,
@@ -33,7 +34,6 @@ import {
 } from "./inspectionRoute";
 import {
   getLeafPaneIds,
-  removePaneNode,
   setSplitRatio,
   splitPaneNode,
 } from "./layoutTree";
@@ -127,6 +127,8 @@ export function createInspectorWorkspaceState(
     },
     layout: { kind: "pane", paneId: INITIAL_PANE_ID },
     activePaneId: INITIAL_PANE_ID,
+    mainActivePaneId: INITIAL_PANE_ID,
+    editorWindows: {},
     rootSelectionInFlight: false,
     openAttempts: {},
     runningSessionId: null,
@@ -173,7 +175,18 @@ export function inspectorWorkspaceReducer(
   state: InspectorWorkspaceState,
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
+  return rememberEditorFocus(reduceInspectorWorkspace(state, action));
+}
+
+function reduceInspectorWorkspace(
+  state: InspectorWorkspaceState,
+  action: InspectorWorkspaceAction,
+): InspectorWorkspaceState {
   switch (action.type) {
+    case "editor-window/detach":
+      return detachEditorTab(state, action.tabId, action.windowId);
+    case "editor-window/return":
+      return returnEditorWindow(state, action.windowId);
     case "workspace-root/selection-started":
       return state.rootSelectionInFlight
         ? state
@@ -2168,7 +2181,7 @@ export function inspectorWorkspaceReducer(
     case "layout/set-split-ratio":
       return {
         ...state,
-        layout: setSplitRatio(state.layout, action.splitId, action.ratio),
+        ...mapEditorLayouts(state, (layout) => setSplitRatio(layout, action.splitId, action.ratio)),
       };
   }
 }
@@ -2394,7 +2407,7 @@ function placeNewTab(
     ? stablePaneFallback(state, placement.originPaneId)
     : stablePaneFallback(state, originPaneIdHint);
 
-  const otherPaneId = getLeafPaneIds(state.layout).find(
+  const otherPaneId = getLeafPaneIds(layoutForPane(state, originPaneId)).find(
     (paneId) => paneId !== originPaneId,
   );
   if (otherPaneId) return appendTabToPane(state, otherPaneId, tabId);
@@ -2410,14 +2423,14 @@ function placeNewTab(
         activeTabId: tabId,
       },
     },
-    layout: splitPaneNode(
-      state.layout,
+    ...mapEditorLayouts(state, (layout) => splitPaneNode(
+      layout,
       originPaneId,
       newPaneId,
       splitId,
       "right",
       50,
-    ),
+    )),
     activePaneId: newPaneId,
     nextPaneOrdinal: state.nextPaneOrdinal + 1,
     nextSplitOrdinal: state.nextSplitOrdinal + 1,
@@ -2728,14 +2741,14 @@ function moveTabToSplit(
         activeTabId: null,
       },
     },
-    layout: splitPaneNode(
-      state.layout,
+    ...mapEditorLayouts(state, (layout) => splitPaneNode(
+      layout,
       targetPaneId,
       newPaneId,
       splitId,
       direction,
       50,
-    ),
+    )),
     nextPaneOrdinal: state.nextPaneOrdinal + 1,
     nextSplitOrdinal: state.nextSplitOrdinal + 1,
   };
@@ -2795,14 +2808,14 @@ function splitPaneGroup(
       ...state.panes,
       [newPaneId]: { id: newPaneId, tabIds: [], activeTabId: null },
     },
-    layout: splitPaneNode(
-      state.layout,
+    ...mapEditorLayouts(state, (layout) => splitPaneNode(
+      layout,
       targetPaneId,
       newPaneId,
       splitId,
       direction,
       50,
-    ),
+    )),
     nextPaneOrdinal: state.nextPaneOrdinal + 1,
     nextSplitOrdinal: state.nextSplitOrdinal + 1,
   }, sourcePaneId, newPaneId);
@@ -2914,7 +2927,7 @@ function preferredFileTabForSession(
   if (activeTab?.kind === "file" && activeTab.sessionId === sessionId) {
     return activeTab;
   }
-  for (const paneId of getLeafPaneIds(state.layout)) {
+  for (const paneId of workspacePaneIds(state)) {
     for (const tabId of state.panes[paneId]?.tabIds ?? []) {
       const tab = state.tabs[tabId];
       if (tab?.kind === "file" && tab.sessionId === sessionId) return tab;
@@ -2926,22 +2939,7 @@ function preferredFileTabForSession(
 function contractEmptyPanes(
   state: InspectorWorkspaceState,
 ): InspectorWorkspaceState {
-  let layout = state.layout;
-  let panes = state.panes;
-  for (const paneId of getLeafPaneIds(layout)) {
-    if (getLeafPaneIds(layout).length <= 1) break;
-    if ((panes[paneId]?.tabIds.length ?? 0) > 0) continue;
-    const contracted = removePaneNode(layout, paneId);
-    if (!contracted) continue;
-    layout = contracted;
-    panes = { ...panes };
-    delete panes[paneId];
-  }
-  const leafIds = getLeafPaneIds(layout);
-  const activePaneId = leafIds.includes(state.activePaneId)
-    ? state.activePaneId
-    : leafIds[0];
-  return { ...state, layout, panes, activePaneId };
+  return contractEditorPanes(state);
 }
 
 function updateSession(

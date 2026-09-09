@@ -18,11 +18,71 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
+fn is_editor_window_url(owner: &tauri::Url, requested: &tauri::Url) -> bool {
+    // A custom-protocol URL has an opaque origin in `url`; comparing two
+    // freshly produced origins would reject even the same tauri:// page.
+    let mut expected = owner.clone();
+    expected.set_fragment(requested.fragment());
+    expected == *requested
+        && requested
+            .fragment()
+            .and_then(|fragment| fragment.strip_prefix("editor-window=editor-"))
+            .is_some_and(|sequence| {
+                !sequence.is_empty() && sequence.bytes().all(|byte| byte.is_ascii_digit())
+            })
+}
+
 pub(crate) fn build_workbench_window<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
 ) -> tauri::Result<WebviewWindow<R>> {
+    let popup_app = app.clone();
+    let owner_label = label.to_owned();
     WebviewWindowBuilder::new(app, label, WebviewUrl::default())
+        .on_new_window(move |url, features| {
+            let Some(owner) = popup_app.get_webview_window(&owner_label) else {
+                return tauri::webview::NewWindowResponse::Deny;
+            };
+            let Ok(owner_url) = owner.url() else {
+                return tauri::webview::NewWindowResponse::Deny;
+            };
+            if !is_editor_window_url(&owner_url, &url) {
+                return tauri::webview::NewWindowResponse::Deny;
+            }
+            let directory = popup_app.state::<NativeWindowDirectory>();
+            let child_label = format!("prisena-editor-{}", directory.next_native_window_label());
+            let admitted_url = url.clone();
+            let result = WebviewWindowBuilder::new(
+                &popup_app,
+                &child_label,
+                WebviewUrl::External("about:blank".parse().expect("static URL")),
+            )
+            .window_features(features)
+            .title("Prisena — Prototype")
+            .inner_size(1080.0, 700.0)
+            .min_inner_size(720.0, 500.0)
+            .decorations(true)
+            .title_bar_style(TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(LogicalPosition::new(14.0, 17.0))
+            .on_navigation(move |next| next.as_str() == "about:blank" || next == &admitted_url)
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .on_document_title_changed(|window, title| {
+                let _ = window.set_title(&title);
+            })
+            .build();
+            match result {
+                Ok(window) => {
+                    directory
+                        .editor_windows
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(child_label, owner_label.clone());
+                    tauri::webview::NewWindowResponse::Create { window }
+                }
+                Err(_) => tauri::webview::NewWindowResponse::Deny,
+            }
+        })
         .title("Prisena — Prototype")
         .inner_size(1440.0, 920.0)
         .min_inner_size(1080.0, 700.0)
@@ -35,6 +95,7 @@ pub(crate) fn build_workbench_window<R: Runtime>(
 
 #[derive(Clone)]
 pub(crate) struct NativeWindowDirectory {
+    editor_windows: Arc<Mutex<BTreeMap<String, String>>>,
     process_runtime: ProcessWorkbenchRuntime,
     generator: prisena_core::generator::GeneratorRuntime,
     closing_generators: Arc<Mutex<BTreeSet<String>>>,
@@ -105,6 +166,7 @@ impl<'de, R: Runtime> CommandArg<'de, R> for CallerWorkbench {
 impl Default for NativeWindowDirectory {
     fn default() -> Self {
         Self {
+            editor_windows: Arc::new(Mutex::new(BTreeMap::new())),
             process_runtime: ProcessWorkbenchRuntime::default(),
             generator: prisena_core::generator::GeneratorRuntime::default(),
             closing_generators: Arc::new(Mutex::new(BTreeSet::new())),
@@ -119,6 +181,21 @@ impl Default for NativeWindowDirectory {
 }
 
 impl NativeWindowDirectory {
+    pub(crate) fn close_editor_windows<R: Runtime>(&self, app: &AppHandle<R>, owner: &str) {
+        let labels: Vec<_> = self
+            .editor_windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(_, parent)| parent.as_str() == owner)
+            .map(|(label, _)| label.clone())
+            .collect();
+        for label in labels {
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.close();
+            }
+        }
+    }
     pub(crate) fn pending_open_workbench(&self, label: &str) -> Option<Arc<Workbench>> {
         self.lock_workbenches()
             .get(label)
@@ -189,6 +266,10 @@ impl NativeWindowDirectory {
     /// Releases only one Window's Roots, Sessions, attempts, and registries.
     /// Application-wide Connection settings live under a separate owner.
     pub(crate) async fn close_window(&self, owner_window_label: &str) -> bool {
+        self.editor_windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(owner_window_label);
         // Twice, and both are load-bearing. This one drains before the Roots,
         // generator and registries this Window owns are released, so a reader
         // still in flight is not left holding a Root that has gone. The one
@@ -458,6 +539,24 @@ impl NativeWindowDirectory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn editor_popups_admit_only_the_owners_exact_application_page() {
+        for base in ["http://localhost:1420/", "tauri://localhost/"] {
+            let owner: tauri::Url = base.parse().unwrap();
+            let approved: tauri::Url = format!("{base}#editor-window=editor-1").parse().unwrap();
+            assert!(is_editor_window_url(&owner, &approved));
+            for rejected in [
+                format!("{base}#editor-window=editor-"),
+                format!("{base}#editor-window=editor-../main"),
+                format!("{base}other#editor-window=editor-1"),
+                format!("{base}?source=other#editor-window=editor-1"),
+                "https://example.com/#editor-window=editor-1".to_owned(),
+                "about:blank".to_owned(),
+            ] {
+                assert!(!is_editor_window_url(&owner, &rejected.parse().unwrap()));
+            }
+        }
+    }
     use prisena_core::application_preferences::EffectiveOpenBudget;
     use prisena_core::open_budget_config::open_budget_policy;
 

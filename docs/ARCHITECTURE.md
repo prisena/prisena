@@ -789,6 +789,18 @@ does not accept this corrected placement.
 
 ### ADR-0037 movable Panel and group drag
 
+ADR-0119 additionally lets a Tab leave its native window. The Workspace reducer
+retains the Tab, its Session and every pending request; `editorWindows` owns a
+separate Split Tree and active Pane for each auxiliary presentation. Window
+projections select those Panes without copying evidence. The exact opener/child
+handshake admits the move only when the child is ready. Source I/O and query
+actions remain closures owned by the original Workbench; the child mounts its
+own document, UI, Outline and contextual Tool Dock. The Dock's viewport declares
+whether an Activity rail exists so auxiliary geometry spends no phantom rail
+width. Closing an Editor Window merges its Tabs back; closing the Workspace
+owner closes all of its children. No Session-transfer IPC or Root duplication
+is involved. See [ADR-0119](decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md).
+
 [ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) widens
 what can be moved without widening who owns layout:
 
@@ -1107,13 +1119,24 @@ Artifact-local Plan selection. Fill panels explicitly contract to header height
 while folded.
 
 Presentation tables keep column width, active sort, and keyboard-focus state in
-the WebView only. Resizing is bounded by each column's declared minimum and
-maximum; spare width is assigned only to columns that explicitly opt into
-growth, so a final identifier column never expands implicitly. Sorting applies
+the WebView only. Pointer and keyboard resizing keep each column's declared
+minimum but have no maximum width. Declared maxima apply only to initial layout
+and automatic growth; spare width is assigned only to columns that explicitly
+opt into growth, so a final identifier column never expands implicitly.
+Arrow keys resize, Home returns to the minimum, and double-clicking the
+separator restores automatic sizing. Type, codec, and encoding tags in table
+cells truncate at the available column width. Sorting applies
 only to the already-loaded bounded page and is labeled **Current window**. The
 Schema tree is the exception in shape, not scope: it sorts siblings within each
 visible parent while preserving every parent/subtree relationship and labels
 that projection **Current structure**. Neither mode claims a backend-wide sort.
+
+Quick Look's **Expand all columns** opens every individual column name in the
+drawn account and gives the picture equal-width columns sized to the widest
+head, scrolling horizontally inside the card. **Collapse all columns** restores
+compact heads; individual head toggles remain available. This local presentation
+choice resets with the account and does not load folded members; **Load all**
+remains the separate bounded account projection.
 
 The presentation theme also distinguishes storage structure evidence from row
 values without reclassifying either as status: Parquet structure and Arrow

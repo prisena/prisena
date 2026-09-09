@@ -25,6 +25,9 @@ const config = await Bun.file(
 const capability = await Bun.file(
   new URL("../src-tauri/capabilities/default.json", import.meta.url),
 ).json() as { windows?: string[]; permissions?: string[] };
+const editorCapability = await Bun.file(
+  new URL("../src-tauri/capabilities/editor-window.json", import.meta.url),
+).json() as { windows?: string[]; permissions?: string[] };
 // The drag region lives on the app chrome, which is the only element that
 // spans the title surface.
 const appChrome = await Bun.file(
@@ -44,6 +47,8 @@ describe("macOS window chrome", () => {
   test("authorizes every owned native Window without widening to arbitrary labels", () => {
     expect(appChrome).toContain('data-tauri-drag-region="deep"');
     expect(capability.windows).toEqual(["main", "prisena-window-*"]);
+    expect(editorCapability.windows).toEqual(["prisena-editor-*"]);
+    expect(editorCapability.permissions).toEqual(["core:default", "core:window:allow-start-dragging"]);
     expect(capability.windows).not.toContain("*");
     expect(capability.permissions).toContain(
       "core:window:allow-start-dragging",

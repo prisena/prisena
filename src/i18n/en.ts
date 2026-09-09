@@ -1,4 +1,8 @@
 export const en = {
+  "workspace.moveTabToNewWindow": "Move into New Window",
+  "workspace.returnToMainWindow": "Move All Tabs Back to Main Window",
+  "workspace.editorWindowUnavailable": "Could not open the editor window. Your Tab remains in this workspace. Allow pop-up windows if using the browser preview, then try again.",
+  "workspace.editorWindowLoading": "Opening editor window…",
   "shell.generatorActivity": "Data generator",
   "generator.title": "Data generator",
   "generator.dataset": "TPC-H",
@@ -3027,6 +3031,8 @@ export const en = {
   // what a reader is choosing between is columns and not widths.
   "quickLook.expandColumn": "Expand {label}",
   "quickLook.collapseColumn": "Collapse {label}",
+  "quickLook.expandAllColumns": "Expand all columns",
+  "quickLook.collapseAllColumns": "Collapse all columns",
 
   // A folded head. It stands for its members and opens nothing at all: the one
   // way past a fold is the whole layer, which the strip below the picture

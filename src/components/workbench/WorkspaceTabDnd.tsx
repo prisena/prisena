@@ -81,6 +81,7 @@ export function useWorkspaceDrag(): WorkspaceDragState | null {
 }
 
 interface WorkspaceTabDndProps {
+  onMoveToNewWindow?(tabId: string, position?: { x: number; y: number }): void;
   children(): ReactNode;
   onActivate(paneId: PaneId, tabId: string): void;
   onMove(tabId: string, paneId: PaneId, index: number): void;
@@ -104,6 +105,7 @@ export function WorkspaceTabDnd({
   onSplit,
   onMoveGroup,
   onSplitGroup,
+  onMoveToNewWindow,
 }: WorkspaceTabDndProps) {
   const springLoad = useRef<{ tabId: string; timer: number } | null>(null);
   const clearSpringLoad = () => {
@@ -152,6 +154,15 @@ export function WorkspaceTabDnd({
       ? { x: nativeEvent.clientX, y: nativeEvent.clientY }
       : operation.position.current;
     const groupDrag = source.kind === "group";
+    if (!groupDrag && onMoveToNewWindow && (
+      finalPosition.x < 0 || finalPosition.y < 0
+      || finalPosition.x > window.innerWidth || finalPosition.y > window.innerHeight
+    )) {
+      onMoveToNewWindow(source.tabId, nativeEvent instanceof MouseEvent
+        ? { x: nativeEvent.screenX - 80, y: nativeEvent.screenY - 24 }
+        : { x: window.screenX + finalPosition.x - 80, y: window.screenY + finalPosition.y - 24 });
+      return;
+    }
     const resolved = inferDropTarget(
       finalPosition,
       groupDrag ? null : source.tabId,

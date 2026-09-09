@@ -255,6 +255,7 @@ export function WorkbenchDockHost({
     <main
       className={cx(
         "workspace-shell",
+        !activity && "is-editor-window",
         `is-panel-${position}`,
         `is-panel-align-${projection.panelAlignment}`,
         projection.panelMaximized && "is-panel-maximized",

@@ -55,7 +55,7 @@ export interface TabContextMenuInput {
   readonly otherPaneId: PaneId | null;
   /** The strip's own rule for which Tabs may close right now. */
   readonly canClose: (tab: WorkspaceTabBinding) => boolean;
-  readonly actions: Pick<InspectorWorkspaceActions, "closeTab" | "moveTab" | "splitTab">;
+  readonly actions: Pick<InspectorWorkspaceActions, "closeTab" | "moveTab" | "splitTab" | "moveTabToNewWindow" | "returnToMainWindow">;
   readonly copyText: (text: string) => void;
   readonly t: Translate;
 }
@@ -123,7 +123,16 @@ export function tabContextMenuEntries({
       ),
     },
   ];
-  return joinContextMenuGroups(closeGroup, copyGroup, splitGroup);
+  const windowGroup: ContextMenuEntry[] = [];
+  if (actions.moveTabToNewWindow) windowGroup.push(action(
+    "tab.moveToNewWindow", t("workspace.moveTabToNewWindow"), !tab.closing,
+    () => actions.moveTabToNewWindow?.(tab.tabId),
+  ));
+  if (actions.returnToMainWindow) windowGroup.push(action(
+    "tab.returnToMainWindow", t("workspace.returnToMainWindow"), true,
+    () => actions.returnToMainWindow?.(),
+  ));
+  return joinContextMenuGroups(closeGroup, copyGroup, splitGroup, windowGroup);
 }
 
 /**

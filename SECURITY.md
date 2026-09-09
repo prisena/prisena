@@ -1,5 +1,16 @@
 # Security Policy
 
+## Workspace-owned Editor Windows
+
+ADR-0119 permits only the owning application's exact URL with a fixed Editor
+Window fragment to create a linked popup. The native shell denies other popup
+destinations and navigation away, records the owner/child relationship, and
+closes children when the Workspace owner closes. The exact opened child must
+connect before the frontend moves any Tab. Its UI reads projections and calls
+the opener's existing actions; native Session registries, source permissions,
+Open budgets and query serialization remain owned by the original Workbench.
+This same-origin UI relationship is not an isolation boundary or a sandbox.
+
 ## Offline generated-output authority
 
 ADR-0091 adds local creation only through the Generator Activity. The native

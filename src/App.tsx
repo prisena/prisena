@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { GeneratorController } from "./generator/useGenerator";
+import { useI18n } from "./i18n";
+import { createEditorWindowHost } from "./editorWindows";
+import { projectEditorWindowState } from "./workbench/editorWindowState";
 import { inspectorApi, isTauri } from "./api";
 import {
   makeMockColumnChunks,
@@ -27,6 +31,7 @@ import type {
   QuickLookRequest,
   SectionKey,
   TargetKind,
+  WorkbenchProps,
 } from "./types";
 import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
 import {
@@ -56,6 +61,7 @@ import {
   sessionTabRoute,
   getSessionState,
   projectWorkspaceRootBinding,
+  projectWorkspacePaneBindings,
 } from "./workbench/workspaceSelectors";
 import type { InspectionSessionState } from "./workbench/workspaceState";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
@@ -119,7 +125,15 @@ const initialData: InspectorData = {
 };
 
 export function App() {
+  const { t } = useI18n();
   const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
+  const [generatorController, setGeneratorController] = useState<GeneratorController>();
+  const editorWindows = useMemo(() => createEditorWindowHost({
+    detach: (tabId, windowId) => dispatch({ type: "editor-window/detach", tabId, windowId }),
+    restore: (windowId) => { dispatch({ type: "editor-window/return", windowId }); },
+    reportError: () => { dispatch({ type: "workspace/set-error", error: t("workspace.editorWindowUnavailable") }); },
+  }), [dispatch, t]);
+  useEffect(() => editorWindows.start(), [editorWindows]);
   const retainedSqlSessionIdsRef = useRef(new Set(Object.keys(workspace.sessions)));
   const paimonRevealSequenceRef = useRef(0);
   const paimonRevealByTabRef = useRef(new Map<string, string>());
@@ -839,7 +853,7 @@ export function App() {
     [makeSessionActions],
   );
   const panes = useMemo(
-    () => projectPaneBindings(workspace),
+    () => projectPaneBindings(projectEditorWindowState(workspace, null)),
     [projectPaneBindings, workspace],
   );
   const workspaceRoot = useMemo(
@@ -847,6 +861,7 @@ export function App() {
     [workspace],
   );
   const workspaceActions = useMemo<InspectorWorkspaceActions>(() => ({
+    moveTabToNewWindow: editorWindows.open,
     openFile,
     openOrc,
     openAvro,
@@ -908,6 +923,7 @@ export function App() {
       dispatch({ type: "layout/set-split-ratio", splitId, ratio });
     },
   }), [
+    editorWindows,
     activateWorkspaceEntry,
     cancelCurrentOpenAttempt,
     closeTab,
@@ -928,14 +944,43 @@ export function App() {
     removeWorkspaceRoot,
   ]);
 
+  const workbenchProps: WorkbenchProps = {
+    browserPreview: browser,
+    workspaceRoot,
+    panes,
+    layout: workspace.layout,
+    activePaneId: workspace.mainActivePaneId,
+    rootSelectionInFlight: workspace.rootSelectionInFlight,
+    runningSessionId: workspace.runningSessionId,
+    error: workspace.error,
+    errorCategory: workspace.errorCategory,
+    workspaceActions,
+  };
+  useLayoutEffect(() => {
+    editorWindows.publish((id) => {
+      if (!workspace.editorWindows[id]) return null;
+      const view = projectEditorWindowState(workspace, id);
+      return {
+        ...workbenchProps,
+        workspaceRoot: null,
+        generatorController,
+        panes: projectWorkspacePaneBindings(view, makeSessionActions),
+        layout: view.layout,
+        activePaneId: view.activePaneId,
+        workspaceActions: { ...workspaceActions, returnToMainWindow: () => editorWindows.returnWindow(id) },
+      };
+    });
+  });
+
   return (
     <div className="prototype-root">
       <InspectorWorkbench
+        onGeneratorControllerChange={setGeneratorController}
         browserPreview={browser}
         workspaceRoot={workspaceRoot}
         panes={panes}
         layout={workspace.layout}
-        activePaneId={workspace.activePaneId}
+        activePaneId={workspace.mainActivePaneId}
         rootSelectionInFlight={workspace.rootSelectionInFlight}
         runningSessionId={workspace.runningSessionId}
         error={workspace.error}

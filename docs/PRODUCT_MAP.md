@@ -670,6 +670,12 @@ resizable and empty leaves contract. This remains a layout operation, while
 synchronized scrolling, alignment, or deltas. Semantic Comparison and the old
 Comparison Studio composition are deferred pending real evidence contracts.
 
+ADR-0119 adds **Move into New Window** and Tab tear-off into an Editor Window
+of the same Workspace. The moved Tab keeps its Session, SQL, Preview and Run
+state. Each Editor Window can arrange its own Groups; closing it returns its
+Tabs to the main window. It does not open another Root or read the source again.
+Cross-workspace transfer and persisted window restoration remain deferred.
+
 Plan Phase Pair remains a focused same-Run presentation inside one Run Tab's
 Plans route. ADR-0008's Twin Canvas remains independent from Workspace
 splitting and does not infer cross-phase identity.

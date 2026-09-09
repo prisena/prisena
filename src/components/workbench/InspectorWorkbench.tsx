@@ -128,6 +128,9 @@ function useOpenConnectionQuickPick(): () => void {
 }
 
 export function InspectorWorkbench({
+  auxiliaryWindow = false,
+  generatorController,
+  onGeneratorControllerChange,
   workspaceRoot,
   panes,
   layout,
@@ -158,6 +161,9 @@ export function InspectorWorkbench({
       <ContextMenuProvider>
         <FileDataToolPresentationProvider>
           <InspectorWorkbenchLayout
+            auxiliaryWindow={auxiliaryWindow}
+            generatorController={generatorController}
+            onGeneratorControllerChange={onGeneratorControllerChange}
             workspaceRoot={workspaceRoot}
             layout={layout}
             error={error}
@@ -171,6 +177,9 @@ export function InspectorWorkbench({
 }
 
 function InspectorWorkbenchLayout({
+  auxiliaryWindow = false,
+  generatorController,
+  onGeneratorControllerChange,
   workspaceRoot,
   layout,
   error,
@@ -178,7 +187,7 @@ function InspectorWorkbenchLayout({
   browserPreview,
 }: Pick<
   WorkbenchProps,
-  "workspaceRoot" | "layout" | "error" | "browserPreview"
+  "workspaceRoot" | "layout" | "error" | "browserPreview" | "auxiliaryWindow" | "generatorController" | "onGeneratorControllerChange"
 > & Pick<WorkbenchProps, "errorCategory">) {
   const { t } = useI18n();
   const {
@@ -189,18 +198,23 @@ function InspectorWorkbenchLayout({
     runningSessionId,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
-  const generator = useGenerator({
+  const localGenerator = useGenerator({
+    enabled: !auxiliaryWindow,
     root: workspaceRoot,
     openTarget: workspaceActions.openGeneratedTarget,
     refreshRoot: workspaceActions.loadWorkspaceEntries,
     showJob: workspaceActions.openGenerationTab,
   });
+  const generator = generatorController ?? localGenerator;
+  useEffect(() => {
+    if (!auxiliaryWindow) onGeneratorControllerChange?.(localGenerator);
+  }, [auxiliaryWindow, localGenerator, onGeneratorControllerChange]);
   // Every Tab showing the live job follows it (ADR-0092). The reducer is what
   // decides whether a Tab is still following, so this only forwards.
   const generationSnapshot = generator.snapshot;
   useEffect(() => {
-    if (generationSnapshot) workspaceActions.syncGenerationTab(generationSnapshot);
-  }, [generationSnapshot, workspaceActions]);
+    if (!auxiliaryWindow && generationSnapshot) workspaceActions.syncGenerationTab(generationSnapshot);
+  }, [auxiliaryWindow, generationSnapshot, workspaceActions]);
   const generating = generationSnapshot !== null && generationIsActive(generationSnapshot.phase);
   const [draggingWorkspaceEntry, setDraggingWorkspaceEntry] = useState<
     WorkspaceEntryDragPayload | null
@@ -214,7 +228,12 @@ function InspectorWorkbenchLayout({
   const [dockLayout, dispatchDockLayout] = useReducer(
     workbenchLayoutReducer,
     startsOnWelcome,
-    createInitialWorkbenchLayout,
+    (welcome) => {
+      const initial = createInitialWorkbenchLayout(welcome);
+      return auxiliaryWindow && initial.regions.primarySidebar.visible
+        ? workbenchLayoutReducer(initial, { type: "region.toggle", region: "primarySidebar" })
+        : initial;
+    },
   );
   const [workbenchViewport, setWorkbenchViewport] = useState(
     DEFAULT_WORKBENCH_VIEWPORT,
@@ -248,10 +267,10 @@ function InspectorWorkbenchLayout({
   const dockProjection = useMemo(
     () => projectWorkbenchLayoutOrMinimum(
       dockLayout,
-      workbenchViewport,
-      activeTabTools.availableViews,
+      { ...workbenchViewport, activityBarVisible: !auxiliaryWindow },
+      auxiliaryWindow ? activeTabTools.availableViews.filter((view) => view !== "workspaceExplorer") : activeTabTools.availableViews,
     ),
-    [activeTabTools.availableViews, dockLayout, workbenchViewport],
+    [activeTabTools.availableViews, auxiliaryWindow, dockLayout, workbenchViewport],
   );
   const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
     dispatchDockLayout(transition);
@@ -444,7 +463,7 @@ function InspectorWorkbenchLayout({
           state={dockLayout}
           projection={dockProjection}
           onTransition={applyDockTransition}
-          activity={(
+          activity={auxiliaryWindow ? null : (
             <ActivityBar
               activeActivity={activeActivity}
               explorerVisible={explorerVisible}
@@ -455,7 +474,7 @@ function InspectorWorkbenchLayout({
               onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
-          primaryActivity={{
+          primaryActivity={auxiliaryWindow ? undefined : {
             id: activeActivity === "generator" ? "generator" : "connections",
             active: activeActivity !== "explorer",
             label: t(activeActivity === "generator" ? "generator.title" : "connections.ariaLabel"),
@@ -565,6 +584,7 @@ function InspectorWorkbenchLayout({
           )}
           editor={(
             <WorkspaceTabDnd
+              onMoveToNewWindow={workspaceActions.moveTabToNewWindow}
               onActivate={workspaceActions.activateTab}
               onMove={workspaceActions.moveTab}
               onSplit={workspaceActions.splitTab}
@@ -937,12 +957,13 @@ function createInitialWorkbenchLayout(
 
 function projectWorkbenchLayoutOrMinimum(
   state: WorkbenchLayoutState,
-  viewport: { width: number; height: number },
+  viewport: { width: number; height: number; activityBarVisible?: boolean },
   availableViews: readonly WorkbenchViewId[],
 ): WorkbenchLayoutProjection {
   const projected = projectWorkbenchLayout(state, viewport, availableViews);
   if (projected.ok) return projected.projection;
   const boundedViewport = {
+    activityBarVisible: viewport.activityBarVisible,
     width: Math.max(MINIMUM_WORKBENCH_VIEWPORT.width, viewport.width),
     height: Math.max(MINIMUM_WORKBENCH_VIEWPORT.height, viewport.height),
   };

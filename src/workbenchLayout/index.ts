@@ -103,6 +103,7 @@ export type WorkbenchLayoutOutcome =
   | { readonly ok: false; readonly error: WorkbenchLayoutError };
 
 export interface WorkbenchViewport {
+  readonly activityBarVisible?: boolean;
   readonly width: number;
   readonly height: number;
 }
@@ -439,7 +440,7 @@ export function projectWorkbenchLayout(
 
   // The smallest Window keeps only the Editor, so the rail stands alone.
   const minimumViewport = {
-    width: horizontalChrome(false) + MINIMUM_EDITOR_WIDTH,
+    width: horizontalChrome(false, viewport.activityBarVisible) + MINIMUM_EDITOR_WIDTH,
     height: VERTICAL_CHROME + MINIMUM_EDITOR_HEIGHT,
   };
   if (
@@ -474,11 +475,11 @@ export function projectWorkbenchLayout(
         },
         suppressed: [] as const,
       }
-    : projectSideRegions(projectionState, viewport.width);
+    : projectSideRegions(projectionState, viewport.width, viewport.activityBarVisible);
   const panelProjection = state.panelMaximized
     ? {
         size: panelIsColumn
-          ? maximizedSidePanelSize(state, viewport.width, sideProjection)
+          ? maximizedSidePanelSize(state, viewport.width, sideProjection, viewport.activityBarVisible)
           : viewport.height - VERTICAL_CHROME,
         suppressed: [] as const,
       }
@@ -506,7 +507,7 @@ export function projectWorkbenchLayout(
   const editorWidth = state.panelMaximized
     ? 0
     : viewport.width
-    - horizontalChrome(primaryColumnVisible)
+    - horizontalChrome(primaryColumnVisible, viewport.activityBarVisible)
     - visibleColumnCount * REGION_GAP
     - effectiveSizes.primarySidebar
     - effectiveSizes.secondarySidebar
@@ -618,7 +619,8 @@ export const WORKBENCH_EDITOR_RESTORE_HEIGHT = 35;
 // margin after the rail as well (`--activitybar-gap` in the sheet).
 const HORIZONTAL_CHROME = 56;
 const RAIL_STANDALONE_GAP = 4;
-function horizontalChrome(primaryVisible: boolean): number {
+function horizontalChrome(primaryVisible: boolean, activityBarVisible = true): number {
+  if (!activityBarVisible) return 12;
   return HORIZONTAL_CHROME + (primaryVisible ? 0 : RAIL_STANDALONE_GAP);
 }
 // 35px title + 22px status + 2px Dock host bottom inset.
@@ -637,6 +639,7 @@ const REGION_GAP = 4;
 function projectSideRegions(
   state: WorkbenchLayoutState,
   viewportWidth: number,
+  activityBarVisible = true,
 ): {
   readonly sizes: Record<WorkbenchRegionId, number>;
   readonly suppressed: readonly WorkbenchRegionId[];
@@ -657,7 +660,7 @@ function projectSideRegions(
 
   while (true) {
     const budget = viewportWidth
-      - horizontalChrome(active.includes("primarySidebar"))
+      - horizontalChrome(active.includes("primarySidebar"), activityBarVisible)
       - active.length * REGION_GAP
       - MINIMUM_EDITOR_WIDTH;
     const minimumTotal = active.reduce(
@@ -717,6 +720,7 @@ function maximizedSidePanelSize(
   state: WorkbenchLayoutState,
   viewportWidth: number,
   sideProjection: ReturnType<typeof projectSideRegions>,
+  activityBarVisible = true,
 ): number {
   const visibleSidebars = SIDEBAR_IDS.filter(
     (region) => state.regions[region].visible
@@ -727,7 +731,7 @@ function maximizedSidePanelSize(
     0,
   );
   return viewportWidth
-    - horizontalChrome(visibleSidebars.includes("primarySidebar"))
+    - horizontalChrome(visibleSidebars.includes("primarySidebar"), activityBarVisible)
     - (visibleSidebars.length + 1) * REGION_GAP
     - sidebarWidth;
 }

@@ -1,3 +1,5 @@
+import type { GeneratorController } from "./generator/useGenerator";
+
 export type SectionKey =
   | "overview"
   | "schema"
@@ -3749,6 +3751,8 @@ export interface InspectorWorkspaceActions {
   activateTab(paneId: PaneId, tabId: string): void;
   closeTab(tabId: string): Promise<void>;
   moveTab(tabId: string, targetPaneId: PaneId, targetIndex?: number): void;
+  moveTabToNewWindow?(tabId: string, position?: { x: number; y: number }): void;
+  returnToMainWindow?(): void;
   splitTab(
     tabId: string,
     targetPaneId: PaneId,
@@ -3770,6 +3774,9 @@ export interface InspectorWorkspaceActions {
 }
 
 export interface WorkbenchProps {
+  auxiliaryWindow?: boolean;
+  generatorController?: GeneratorController;
+  onGeneratorControllerChange?(controller: GeneratorController): void;
   browserPreview?: boolean;
   workspaceRoot: WorkspaceRootBinding | null;
   panes: WorkspacePaneBinding[];

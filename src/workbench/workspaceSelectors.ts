@@ -1,3 +1,4 @@
+import { workspacePaneIds } from "./editorWindowState";
 import type {
   ColumnChunk,
   GenerationTabBinding,
@@ -121,7 +122,7 @@ export function findWorkspaceActivationSession(
   const candidates = new Set(
     sessionIds.filter((sessionId) => !excludedSessionIds.has(sessionId)),
   );
-  const paneOrder = getLeafPaneIds(state.layout);
+  const paneOrder = workspacePaneIds(state);
   const orderedPaneIds = state.panes[preferredPaneId]
     ? [preferredPaneId, ...paneOrder.filter((paneId) => paneId !== preferredPaneId)]
     : paneOrder;
@@ -200,7 +201,7 @@ export function findTabPaneId(
   state: InspectorWorkspaceState,
   tabId: string,
 ): PaneId | null {
-  return getLeafPaneIds(state.layout).find(
+  return workspacePaneIds(state).find(
     (paneId) => state.panes[paneId]?.tabIds.includes(tabId),
   ) ?? null;
 }
@@ -209,7 +210,7 @@ export function findSessionPaneId(
   state: InspectorWorkspaceState,
   sessionId: string,
 ): PaneId | null {
-  return getLeafPaneIds(state.layout).find(
+  return workspacePaneIds(state).find(
     (paneId) => state.panes[paneId]?.tabIds.some(
       (tabId) => tabSessionId(state.tabs[tabId]) === sessionId,
     ),

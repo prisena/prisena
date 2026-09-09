@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorApi } from "../api";
 import { generationErrorMessage, type GeneratorApi } from "../api/generatorApi";
 import type { GenerationSnapshot, WorkspaceRootBinding } from "../types";
@@ -8,7 +8,8 @@ import { sameGenerationFormatOptions } from "./formatOptions";
 import { useI18n } from "../i18n";
 
 /** Mount once per Workbench Window, above the replaceable Activity presentation. */
-export function useGenerator({ root, openTarget, refreshRoot, showJob, api = inspectorApi }: {
+export function useGenerator({ root, openTarget, refreshRoot, showJob, api = inspectorApi, enabled = true }: {
+  enabled?: boolean;
   root: WorkspaceRootBinding | null;
   openTarget(jobId: string, outputId: string): Promise<void>;
   refreshRoot(rootId: string): Promise<void>;
@@ -47,6 +48,7 @@ export function useGenerator({ root, openTarget, refreshRoot, showJob, api = ins
   }, [replaceSnapshot, t]);
 
   useEffect(() => {
+    if (!enabled) return;
     const owner = ++lifetime.current;
     void api.getGenerationState().then((state) => {
       if (lifetime.current === owner) replaceSnapshot(state);
@@ -54,7 +56,7 @@ export function useGenerator({ root, openTarget, refreshRoot, showJob, api = ins
       if (lifetime.current === owner) setFailure(generationErrorMessage(error));
     }).finally(() => { if (lifetime.current === owner) setBusy(null); });
     return () => { lifetime.current += 1; };
-  }, [api, replaceSnapshot, setBusy]);
+  }, [api, enabled, replaceSnapshot, setBusy]);
 
   const jobId = snapshot?.jobId ?? null;
   const active = snapshot !== null && generationIsActive(snapshot.phase);
@@ -170,7 +172,8 @@ export function useGenerator({ root, openTarget, refreshRoot, showJob, api = ins
     updateDraft((current) => ({ ...current, directoryName: generationDirectoryName(current.scaleFactor) }));
   }, [replaceSnapshot]);
 
-  return { draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show };
+  return useMemo(() => ({ draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show }),
+    [draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show]);
 }
 
 export type GeneratorController = ReturnType<typeof useGenerator>;

@@ -1885,6 +1885,7 @@ pub fn run() {
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 let directory = window.state::<NativeWindowDirectory>().inner().clone();
+                directory.close_editor_windows(window.app_handle(), window.label());
                 directory.generator().close_window(window.label());
                 #[cfg(target_os = "macos")]
                 let registry = window
@@ -1910,6 +1911,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.manage(native_credential_store).setup(move |app| {
         connection_runtime::install_application_registry(app, setup_credential_store.clone());
+        build_workbench_window(app.handle(), "main")?;
         Ok(())
     });
     builder

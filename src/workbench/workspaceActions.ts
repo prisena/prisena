@@ -57,6 +57,8 @@ import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceSta
 import type { PaimonOutlineStructureResult } from "./paimonOutlineStructureState";
 
 export type InspectorWorkspaceAction =
+  | { type: "editor-window/detach"; tabId: string; windowId: string }
+  | { type: "editor-window/return"; windowId: string }
   /*
    * Every `workspace/open-*` action names its request. Root discovery used to
    * share these three by leaving the id off, which made

@@ -41,8 +41,9 @@ export interface VirtualColumn<T> {
   label: ReactNode;
   /** Starting width. Pixel strings remain supported so existing column declarations stay compact. */
   width: number | `${number}px`;
-  /** Width constraints also bound pointer and keyboard resizing. */
+  /** Minimum width for automatic layout and manual resizing. */
   minWidth?: number;
+  /** Automatic layout ceiling; manual resizing can grow beyond it. */
   maxWidth?: number;
   /** Explicitly owns spare viewport width; later columns never grow implicitly. */
   grow?: number;
@@ -148,7 +149,7 @@ export function VirtualTable<T>({
           continue;
         }
         const bounds = columnBounds(column);
-        const normalized = clamp(width, bounds.min, bounds.max);
+        const normalized = Math.max(width, bounds.min);
         next[key] = normalized;
         if (normalized !== width) changed = true;
       }
@@ -276,7 +277,7 @@ export function VirtualTable<T>({
     const bounds = columnBounds(column);
     setManualWidths((current) => ({
       ...current,
-      [column.key]: clamp(width, bounds.min, bounds.max),
+      [column.key]: Math.max(width, bounds.min),
     }));
   };
 
@@ -393,7 +394,6 @@ export function VirtualTable<T>({
                     aria-orientation="vertical"
                     aria-label={t("table.resizeColumn", { column: accessibleName })}
                     aria-valuemin={bounds.min}
-                    aria-valuemax={bounds.max}
                     aria-valuenow={resolvedWidth}
                     tabIndex={0}
                     onDoubleClick={() => {
@@ -418,7 +418,6 @@ export function VirtualTable<T>({
                       if (event.key === "ArrowLeft") next = currentWidth - step;
                       if (event.key === "ArrowRight") next = currentWidth + step;
                       if (event.key === "Home") next = bounds.min;
-                      if (event.key === "End") next = bounds.max;
                       if (next === null) return;
                       event.preventDefault();
                       event.stopPropagation();
@@ -625,7 +624,7 @@ function resolveColumnWidths<T>(
     const manuallySized = manualWidths[column.key] !== undefined;
     return {
       key: column.key,
-      width: clamp(manualWidths[column.key] ?? bounds.initial, bounds.min, bounds.max),
+      width: Math.max(manualWidths[column.key] ?? bounds.initial, bounds.min),
       max: bounds.max,
       grow: manuallySized ? 0 : Math.max(0, column.grow ?? 0),
     };
