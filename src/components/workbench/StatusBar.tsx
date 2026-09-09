@@ -1,7 +1,8 @@
 import { useI18n } from "../../i18n";
 import { Spinner } from "../primitives/Spinner";
 import { Tag } from "../primitives/Tag";
-import type { FileOverview } from "../../types";
+import { workbenchTabTitle } from "./workbenchTabPresentation";
+import type { FileOverview, OpeningTabBinding } from "../../types";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { cx } from "../../shared/classNames";
@@ -13,11 +14,13 @@ import { cx } from "../../shared/classNames";
  */
 export function StatusBar({
   overview,
+  openingTab,
   queryRunning,
   generating = false,
   browserPreview,
 }: {
   overview: FileOverview | null;
+  openingTab?: OpeningTabBinding | null;
   queryRunning: boolean;
   /** The Window's one generation is running; its Tab is the authority. */
   generating?: boolean;
@@ -34,7 +37,22 @@ export function StatusBar({
   return (
     <footer className="status-bar" aria-label={t("shell.statusBar")}>
       <div className="status-bar__group status-bar__group--left">
-        {overview ? (
+        {openingTab ? (
+          <span className="status-bar__item status-bar__source">
+            {/* The same emblem the adjacent Session branch always draws. An
+              * Open that knows its kind has no reason to be the one row here
+              * without one, and the shared map is already imported. */}
+            <span
+              className={cx("status-bar__kind", `is-${openingKindIcon(openingTab)}`)}
+              aria-hidden="true"
+            >
+              <WorkbenchIcon name={openingKindIcon(openingTab)} />
+            </span>
+            <span className="truncate">{workbenchTabTitle(openingTab, t)}</span>
+            {openingTab.failure === null && <Spinner />}
+            <span>{t(openingTab.failure !== null ? "workspace.openFailed" : "workspace.openingTab")}</span>
+          </span>
+        ) : overview ? (
           <>
             <span className="status-bar__item status-bar__source">
               <span
@@ -97,4 +115,9 @@ export function StatusBar({
       </div>
     </footer>
   );
+}
+
+/** An Opening Tab's format emblem, or the neutral data-file mark until it has one. */
+function openingKindIcon(tab: OpeningTabBinding) {
+  return tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile";
 }

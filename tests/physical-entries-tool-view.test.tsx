@@ -59,6 +59,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   async removeWorkspaceRoot() { return true; },
   async openMountedRoot() {},
   async cancelOpenAttempt() {},
+  async retryFailedOpen() {},
   activatePane() {},
   activateTab() {},
   async closeTab() {},
@@ -236,8 +237,7 @@ function renderPhysicalEntries(
       <WorkbenchProjectionProvider
         panes={[pane]}
         activePaneId={pane.id}
-        opening={false}
-        openAttempt={null}
+        rootSelectionInFlight={false}
         runningSessionId={null}
         scrollMemory={{ read: () => 0, write() {} }}
         actions={workspaceActions}

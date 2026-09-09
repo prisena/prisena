@@ -110,13 +110,13 @@ describe("Parquet inspection browser adapter", () => {
       elapsedMillis: 320,
       deadlineMillis: 60000,
     });
-    expect(snapshot.progress.paimonRetained).toEqual(
+    expect(snapshot.progress!.paimonRetained).toEqual(
       makeMockPaimonResourceVector(),
     );
-    expect(snapshot.progress.paimonReserved).toEqual(
+    expect(snapshot.progress!.paimonReserved).toEqual(
       makeMockPaimonResourceVector(),
     );
-    expect(snapshot.progress.paimonPhysicalWorkingBytes).toBe(0);
+    expect(snapshot.progress!.paimonPhysicalWorkingBytes).toBe(0);
   });
 
   test("normalizes safe remote source and bounded read evidence", async () => {

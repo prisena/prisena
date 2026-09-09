@@ -134,7 +134,51 @@ struct OpenedFileWitness {
     inode: u64,
 }
 
+/// The bounded source identity an independent child Open can retain while queued.
+/// Contains no footer, structure arena, reader or file handle.
+#[derive(Clone)]
+pub struct ParquetSourceWitness {
+    path: PathBuf,
+    stamp: FileStamp,
+    object: Option<OpenedFileWitness>,
+    invalid: Arc<AtomicBool>,
+}
+impl ParquetSourceWitness {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn ensure_unchanged(&self) -> CommandResult<()> {
+        if self.invalid.load(Ordering::Acquire) {
+            return Err(live_read_invalid_message());
+        }
+        let metadata = std::fs::symlink_metadata(&self.path).map_err(|e| e.to_string())?;
+        if !metadata.is_file()
+            || metadata.file_type().is_symlink()
+            || file_stamp(&metadata)? != self.stamp
+        {
+            self.invalid.store(true, Ordering::Release);
+            return Err(live_read_invalid_message());
+        }
+        Ok(())
+    }
+    pub fn matches(&self, other: &ParquetSubject) -> bool {
+        self.path == other.path
+            && self.stamp == other.stamp
+            && self.object.is_some()
+            && self.object == other.object_witness
+    }
+}
+
 impl ParquetSubject {
+    pub fn source_witness(&self) -> ParquetSourceWitness {
+        ParquetSourceWitness {
+            path: self.path.clone(),
+            stamp: self.stamp,
+            object: self.object_witness,
+            invalid: self.live_reads_invalid.clone(),
+        }
+    }
+
     /// The canonical path this subject opened.
     pub fn path(&self) -> &Path {
         &self.path

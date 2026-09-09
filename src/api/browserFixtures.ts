@@ -8,8 +8,10 @@
  * assigned across a module boundary, and routing every bump through one place
  * is what keeps the browser preview's ids from colliding.
  */
+import { browserOpen, cancelBrowserRequest } from "./browserOpenRequests";
 import {
   makeMockParquetPages,
+  mockDelay,
   mockOverview,
   mockPaimonFileReferences,
   mockPaimonParquetStructureFixture,
@@ -21,6 +23,7 @@ import { browserPaimonOwnsParquetFileReference } from "./paimonBrowserFixtures";
 import { browserIcebergOwnsFileReference } from "./icebergBrowserFixtures";
 import { browserDeltaOwnsFileReference } from "./deltaBrowserFixtures";
 import { browserHudiOwnsFileReference } from "./hudiBrowserFixtures";
+import type { PickResult } from "./types";
 import type {
   FileOverview,
   IcebergTableOverview,
@@ -116,6 +119,28 @@ export const browserSessions = new Map<string, BrowserSessionRecord>([
 ]);
 export const browserWorkspaceRoots = new Set<string>();
 export const browserMountedWorkspaceRoots = new Map<string, WorkspaceRoot>();
+
+/**
+ * Open requests the Browser Mock has been asked to cancel.
+ *
+ * The whole model: native owns cancellation, so the mock had none — which left
+ * both cancel affordances ADR-0116 puts on an Opening Tab impossible to
+ * exercise in the one build AGENTS.md requires a visual check in. A request in
+ * this set answers its cancellation `true`, and the pick or activation it
+ * belongs to resolves as canceled instead of publishing a Session.
+ */
+/** Release only the new Session produced by an abandoned mock Open. */
+export function discardBrowserOpenResult(value: unknown): void {
+  if (!value || typeof value !== "object") return;
+  if ("sessionId" in value && typeof value.sessionId === "string") browserSessions.delete(value.sessionId);
+  else if ("file" in value) discardBrowserOpenResult(value.file);
+  else if ("kind" in value && value.kind === "opened" && "overview" in value) discardBrowserOpenResult(value.overview);
+}
+
+export function cancelBrowserOpen(openRequestId: string): void { cancelBrowserRequest(openRequestId); }
+export async function mockPick(openRequestId: string, create: () => PickResult, milliseconds: number): Promise<PickResult> {
+  return browserOpen(openRequestId, create, milliseconds, discardBrowserOpenResult);
+}
 
 export function asCheckingWorkspaceEntry(entry: WorkspaceEntry): WorkspaceEntry {
   return { ...entry, recognition: { status: "checking" } };

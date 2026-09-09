@@ -10,7 +10,7 @@ use prisena_core::workspace_root::{
 };
 use prisena_core::{CommandResult, ProcessWorkbenchRuntime, Workbench};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
 use tauri::{
@@ -38,6 +38,8 @@ pub(crate) struct NativeWindowDirectory {
     process_runtime: ProcessWorkbenchRuntime,
     generator: prisena_core::generator::GeneratorRuntime,
     closing_generators: Arc<Mutex<BTreeSet<String>>>,
+    closing_opens: Arc<Mutex<BTreeSet<String>>>,
+    open_shutdown_started: Arc<AtomicBool>,
     workbenches: Arc<Mutex<BTreeMap<String, Arc<Workbench>>>>,
     root_owners: Arc<tokio::sync::Mutex<RootOwners>>,
     next_window_sequence: Arc<AtomicU64>,
@@ -106,6 +108,8 @@ impl Default for NativeWindowDirectory {
             process_runtime: ProcessWorkbenchRuntime::default(),
             generator: prisena_core::generator::GeneratorRuntime::default(),
             closing_generators: Arc::new(Mutex::new(BTreeSet::new())),
+            closing_opens: Arc::new(Mutex::new(BTreeSet::new())),
+            open_shutdown_started: Arc::new(AtomicBool::new(false)),
             workbenches: Arc::new(Mutex::new(BTreeMap::new())),
             root_owners: Arc::new(tokio::sync::Mutex::new(RootOwners::default())),
             next_window_sequence: Arc::new(AtomicU64::new(0)),
@@ -115,6 +119,35 @@ impl Default for NativeWindowDirectory {
 }
 
 impl NativeWindowDirectory {
+    pub(crate) fn pending_open_workbench(&self, label: &str) -> Option<Arc<Workbench>> {
+        self.lock_workbenches()
+            .get(label)
+            .filter(|workbench| workbench.has_pending_opens())
+            .cloned()
+    }
+    pub(crate) fn claim_open_close(&self, label: &str) -> bool {
+        self.closing_opens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(label.to_owned())
+    }
+    pub(crate) fn has_pending_opens(&self) -> bool {
+        self.lock_workbenches()
+            .values()
+            .any(|w| w.has_pending_opens())
+    }
+    pub(crate) fn claim_open_shutdown(&self) -> bool {
+        !self.open_shutdown_started.swap(true, Ordering::AcqRel)
+    }
+    pub(crate) async fn shutdown_opens(&self) {
+        let workbenches: Vec<_> = self.lock_workbenches().values().cloned().collect();
+        for workbench in &workbenches {
+            workbench.stop_open_admission();
+        }
+        for workbench in workbenches {
+            workbench.shutdown_opens().await;
+        }
+    }
     pub(crate) fn generator(&self) -> &prisena_core::generator::GeneratorRuntime {
         &self.generator
     }
@@ -156,6 +189,19 @@ impl NativeWindowDirectory {
     /// Releases only one Window's Roots, Sessions, attempts, and registries.
     /// Application-wide Connection settings live under a separate owner.
     pub(crate) async fn close_window(&self, owner_window_label: &str) -> bool {
+        // Twice, and both are load-bearing. This one drains before the Roots,
+        // generator and registries this Window owns are released, so a reader
+        // still in flight is not left holding a Root that has gone. The one
+        // after the map removal covers work admitted while that release ran.
+        // `Workbench::shutdown_opens` closes its own admission first and is
+        // idempotent, so the second call is free when the first already drained.
+        if let Some(workbench) = self.pending_open_workbench(owner_window_label) {
+            workbench.shutdown_opens().await;
+        }
+        self.closing_opens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(owner_window_label);
         let generator = self.generator.clone();
         let owner = owner_window_label.to_owned();
         let _ = tokio::task::spawn_blocking(move || generator.drain_window(&owner)).await;
@@ -164,7 +210,11 @@ impl NativeWindowDirectory {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(owner_window_label);
         self.release_root_ownership(owner_window_label).await;
-        self.lock_workbenches().remove(owner_window_label).is_some()
+        let workbench = self.lock_workbenches().remove(owner_window_label);
+        if let Some(workbench) = &workbench {
+            workbench.shutdown_opens().await;
+        }
+        workbench.is_some()
     }
 
     pub(crate) fn next_native_window_label(&self) -> String {

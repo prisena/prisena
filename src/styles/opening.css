@@ -1,0 +1,53 @@
+/* Open is an Editor page with the same identity and metric grammar as a file. */
+.opening-page__account .account-page__grid { align-content: start; }
+/* A card in this grammar is a fill, a hairline and a tone edge — never a
+ * shadow (account-grid.css). The top edge carries the file level the Pane, the
+ * identity bar and every claim on this page already wear. */
+.opening-page__status { grid-column: 1 / -1; min-width: 0; padding: 20px; border: 1px solid var(--card-border); border-top: 2px solid var(--level-file); border-radius: var(--radius-inner); background: var(--surface-card); }
+.opening-page__status-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.opening-page__status-heading strong { color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.opening-page__indicator { display: inline-flex; flex-shrink: 0; color: var(--text-muted); }
+.opening-page__live { margin-left: auto; color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.opening-page__activity { height: 2px; margin-top: 17px; overflow: hidden; background: var(--border-subtle); border-radius: 1px; }
+.opening-page__activity > span { display: block; width: 28%; height: 100%; background: var(--text-muted); animation: opening-activity 1.9s ease-in-out infinite; }
+/* A native error is arbitrary length and this card is the page's full width; a
+ * measure keeps the one sentence a reader has to parse readable in a 1900px
+ * Pane. The card itself stays full width, aligned with the claims band. */
+.opening-page__status p { max-width: 72ch; margin: 14px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.opening-page__status p.opening-page__failure { color: var(--status-danger-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.opening-page__details { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+.opening-page__details > div { display: flex; align-items: baseline; gap: 8px; }
+.opening-page__details dt { color: var(--text-muted); font-size: 11px; }
+.opening-page__details dd { margin: 0; color: var(--text-primary); font: 12px var(--font-mono); font-variant-numeric: tabular-nums; }
+/* An empty inline span ignores width/height; give the Tab's ring its own box. */
+.workbench-tab__icon > .spinner,
+.pane-tab-overflow__item > span > .spinner { display: inline-block; width: 13px; height: 13px; vertical-align: middle; color: var(--text-secondary); }
+@keyframes opening-activity { from { transform: translateX(-110%); } to { transform: translateX(460%); } }
+/* Not a full-width bar: a filled, motionless track is the universal sign for
+ * "finished", and this line runs for the whole Open. With the motion gone the
+ * heading and the spinner-free indicator carry the state, so the line goes. */
+@media (prefers-reduced-motion: reduce) {
+  .opening-page__activity { display: none; }
+}
+@media (forced-colors: active) {
+  .opening-page__status { border-color: CanvasText; }
+  .opening-page__activity > span { background: CanvasText; }
+}
+
+/* Three local readings form one row where the shared claims grammar is also
+ * one row. Below its 1100px breakpoint both variants sit on two rows, so the
+ * band keeps its height when a remote read adds its download speed — this
+ * override is more specific than the container query it would otherwise
+ * outrank, and container queries add no specificity of their own. */
+@container workspace-pane (min-width: 1101px) {
+  .opening-page.is-local .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .opening-page.is-local .kpi { border-top: 0; border-right: 1px solid var(--border-subtle); }
+  .opening-page.is-local .kpi:last-child { border-right: 0; }
+}
+@container workspace-pane (max-width: 430px) {
+  .opening-page__status-heading { flex-wrap: wrap; }
+  .opening-page__live { display: none; }
+}
+
+.opening-queued-icon { display: inline-block; width: 13px; height: 13px; border: 1.5px solid var(--text-muted); border-radius: 50%; vertical-align: middle; position: relative; }
+.opening-queued-icon::after { content: ""; position: absolute; left: 5px; top: 2px; width: 3px; height: 4px; border-left: 1px solid currentColor; border-bottom: 1px solid currentColor; }

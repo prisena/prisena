@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi, isTauri } from "../api";
 import { connectConnectionRegistryChanges } from "../connectionRegistryEvents";
+import { useI18n } from "../i18n";
 import { errorMessage } from "../shared/errors";
+import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import type {
   FileOverview,
   InspectionRoute,
+  OpeningTarget,
   WorkspaceEntryActivationOptions,
 } from "../types";
 import {
@@ -20,7 +23,7 @@ import {
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
-  monitorOpenAttempt,
+  monitorOpenRequests,
   waitForOpenAttemptPoll,
 } from "./openAttemptMonitor";
 import {
@@ -31,7 +34,12 @@ import {
   resolveWorkspaceEntryPlacement,
   sessionTabReferenceCount,
 } from "./workspaceSelectors";
-import type { InspectorWorkspaceState } from "./workspaceState";
+import {
+  EMPTY_OPENING_TARGET,
+  isSessionTab,
+  type InspectorWorkspaceState,
+  type SessionOpenPlacement,
+} from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 
 /**
@@ -59,19 +67,29 @@ export function useWorkspaceSources({
   dispatch: WorkspaceDispatch;
   initializeSession(sessionId: string, route: InspectionRoute): Promise<void>;
 }) {
+  // The one sentence this controller owns: the reducer enforces the pending
+  // bound but cannot translate its outcome, and native never sees the request.
+  const { t, formats } = useI18n();
   const workspaceRootRemovalSequenceRef = useRef(0);
   const sessionCloseSequenceRef = useRef(0);
   const workspaceEntryRequestSequenceRef = useRef(0);
   const nativeRootSyncSequenceRef = useRef(0);
-  const openAttemptMonitorSequenceRef = useRef(0);
-  const pendingOpenCancellationRef = useRef<{
-    openRequestId: string;
-    outcome: Promise<boolean>;
-  } | null>(null);
-
-  useEffect(() => () => {
-    openAttemptMonitorSequenceRef.current += 1;
-  }, []);
+  const pendingOpenCancellationRef = useRef(new Map<string, Promise<boolean>>());
+  const unregisteredOpenCancellationRef = useRef(new Set<string>());
+  /**
+   * The failed Tab a Retry is re-entering, between arming it and the Open that
+   * consumes it.
+   *
+   * Armed only by `retryFailedOpen` and read-and-cleared only by
+   * `startTrackedOpen`, which every Open origin reaches in its synchronous
+   * prefix — so in the ordinary case the pair is one uninterruptible turn. A
+   * delegate that returns before reaching `startTrackedOpen` would otherwise
+   * leave it armed in wall-clock time, and the next Open of any origin would
+   * take the failed Tab's slot and erase its reason. `retryFailedOpen` clears
+   * it in a `finally` rather than on each known early return, because the
+   * delegates it calls are free to grow new ones.
+   */
+  const retryTabRef = useRef<string | undefined>(undefined);
 
   const recognizeWorkspaceEntries = useCallback(async (
     rootId: string,
@@ -102,79 +120,105 @@ export function useWorkspaceSources({
     }
   }, [dispatch, workspaceRef]);
 
-  const startTrackedOpen = useCallback(() => {
+  const sendCancellation = useCallback(async (openRequestId: string) => {
+    const outcome = inspectorApi.cancelOpenRequest(openRequestId).then((outcome) => {
+      if (outcome === "notRegistered") {
+        unregisteredOpenCancellationRef.current.add(openRequestId);
+        return false;
+      }
+      unregisteredOpenCancellationRef.current.delete(openRequestId);
+      const accepted = outcome === "accepted" || outcome === "alreadyRequested";
+      dispatch({ type: "workspace/open-cancel-result", openRequestId, accepted });
+      return accepted;
+    }, () => {
+      // Transport failure is not a native refusal. Retry while the exact request lives.
+      unregisteredOpenCancellationRef.current.add(openRequestId);
+      return false;
+    });
+    pendingOpenCancellationRef.current.set(openRequestId, outcome);
+    return outcome;
+  }, [dispatch]);
+
+  useEffect(() => {
+    let current = true;
+    void monitorOpenRequests({
+      isCurrent: () => current,
+      ids: () => {
+        const ids = Object.keys(workspaceRef.current.openAttempts);
+        for (const id of pendingOpenCancellationRef.current.keys()) if (!ids.includes(id)) pendingOpenCancellationRef.current.delete(id);
+        for (const id of unregisteredOpenCancellationRef.current) if (!ids.includes(id)) unregisteredOpenCancellationRef.current.delete(id);
+        return ids;
+      },
+      wait: waitForOpenAttemptPoll,
+      read: (ids) => inspectorApi.getOpenRequests(ids),
+      publish: (snapshot) => {
+        const openRequestId = snapshot.openRequestId;
+        dispatch({ type: "workspace/open-progress", openRequestId, snapshot });
+        if (unregisteredOpenCancellationRef.current.delete(openRequestId)) void sendCancellation(openRequestId);
+      },
+    });
+    return () => { current = false; };
+  }, [dispatch, sendCancellation, workspaceRef]);
+
+  const startTrackedOpen = useCallback((
+    target: OpeningTarget = EMPTY_OPENING_TARGET,
+    placement: SessionOpenPlacement = "current",
+  ) => {
     const openRequestId = createOpenRequestId();
-    if (!dispatch({ type: "workspace/open-started", openRequestId })) return null;
-    pendingOpenCancellationRef.current = null;
-    const sequence = ++openAttemptMonitorSequenceRef.current;
-    if (isTauri()) {
-      void monitorOpenAttempt(openRequestId, {
-        isCurrent: () => {
-          const state = workspaceRef.current;
-          return openAttemptMonitorSequenceRef.current === sequence
-            && state.opening
-            && state.openAttempt?.openRequestId === openRequestId;
-        },
-        wait: waitForOpenAttemptPoll,
-        read: (currentOpenRequestId) => (
-          inspectorApi.getOpenAttempt(currentOpenRequestId)
-        ),
-        publish: (snapshot) => {
-          dispatch({
-            type: "workspace/open-progress",
-            openRequestId,
-            snapshot,
-          });
-        },
+    const replaceTabId = retryTabRef.current;
+    retryTabRef.current = undefined;
+    // The reducer is the admission authority; a refused dispatch is the pending
+    // bound, since the id is freshly minted and cannot already be registered.
+    // The click is never silently discarded — see MULTI_SOURCE_OPEN_PLAN.md.
+    if (!dispatch({ type: "workspace/open-started", openRequestId, target, placement, replaceTabId })) {
+      dispatch({
+        type: "workspace/set-error",
+        error: t("workspace.openTooManyPending", { limit: formats.number(MAX_WINDOW_PENDING_OPENS) }),
+        category: "sourceOpen",
       });
+      return null;
     }
     return openRequestId;
+  }, [dispatch, formats, t]);
+
+  const finishTrackedOpenFailure = useCallback(async (openRequestId: string, error: unknown) => {
+    const accepted = await pendingOpenCancellationRef.current.get(openRequestId);
+    const attempt = workspaceRef.current.openAttempts[openRequestId];
+    if (!attempt) return;
+    const canceled = accepted || attempt.cancelRequest === "accepted" || attempt.snapshot?.status === "canceled";
+    dispatch(canceled ? { type: "workspace/open-cancelled", openRequestId }
+      : { type: "workspace/open-failed", openRequestId, error: errorMessage(error) });
+    pendingOpenCancellationRef.current.delete(openRequestId);
+    unregisteredOpenCancellationRef.current.delete(openRequestId);
   }, [dispatch, workspaceRef]);
 
-  const finishTrackedOpenFailure = useCallback(async (
-    openRequestId: string,
-    error: unknown,
-  ) => {
-    const pendingCancellation = pendingOpenCancellationRef.current;
-    const cancellationAccepted = pendingCancellation?.openRequestId === openRequestId
-      ? await pendingCancellation.outcome
-      : false;
-    const attempt = workspaceRef.current.openAttempt;
-    const cancellationWon = attempt?.openRequestId === openRequestId
-      && (
-        cancellationAccepted
-        || attempt.cancelRequest === "accepted"
-        || attempt.snapshot?.status === "canceling"
-        || attempt.snapshot?.status === "canceled"
-        || attempt.snapshot?.progress.cancelRequested === true
-      );
-    dispatch(cancellationWon
-      ? { type: "workspace/open-cancelled" }
-      : { type: "workspace/open-failed", error: errorMessage(error) });
-    if (pendingOpenCancellationRef.current?.openRequestId === openRequestId) {
-      pendingOpenCancellationRef.current = null;
+  const cancelCurrentOpenAttempt = useCallback(async (openRequestId: string, close = false) => {
+    if (!workspaceRef.current.openAttempts[openRequestId]) return;
+    dispatch({ type: "workspace/open-cancel-requested", openRequestId, close });
+    await sendCancellation(openRequestId);
+  }, [dispatch, sendCancellation, workspaceRef]);
+
+  const publishOpened = useCallback(async (action: Extract<import("./workspaceActions").InspectorWorkspaceAction, { type: "session/opened" }>) => {
+    const id = action.openRequestId;
+    if (!id) return dispatch(action);
+    await pendingOpenCancellationRef.current.get(id);
+    const request = workspaceRef.current.openAttempts[id];
+    if (!request || request.closeRequested) {
+      // Publication may have won cancellation. Release this new, unattached Session.
+      try {
+        await inspectorApi.closeInspectionSession(action.session.overview.sessionId);
+        dispatch({ type: "workspace/open-cancelled", openRequestId: id });
+        return false;
+      } catch (error) {
+        // Retain a handle the user can close if native release failed.
+        if (request) dispatch(action);
+        dispatch({ type: "workspace/set-error", error: errorMessage(error), category: "sessionLifecycle" });
+        return false;
+      }
     }
-  }, [dispatch, workspaceRef]);
-
-  const cancelCurrentOpenAttempt = useCallback(async () => {
-    const attempt = workspaceRef.current.openAttempt;
-    if (!attempt?.snapshot) return;
-    const openRequestId = attempt.openRequestId;
-    if (!dispatch({
-      type: "workspace/open-cancel-requested",
-      openRequestId,
-    })) return;
-    const outcome = inspectorApi.cancelOpenAttempt(openRequestId).then(
-      (accepted) => accepted,
-      () => false,
-    );
-    pendingOpenCancellationRef.current = { openRequestId, outcome };
-    const accepted = await outcome;
-    dispatch({
-      type: "workspace/open-cancel-result",
-      openRequestId,
-      accepted,
-    });
+    pendingOpenCancellationRef.current.delete(id);
+    unregisteredOpenCancellationRef.current.delete(id);
+    return dispatch(action);
   }, [dispatch, workspaceRef]);
 
   const loadWorkspaceEntries = useCallback(async (
@@ -219,17 +263,17 @@ export function useWorkspaceSources({
 
   const pickWorkspaceRoot = useCallback(async () => {
     nativeRootSyncSequenceRef.current += 1;
-    if (!dispatch({ type: "workspace/open-started" })) return;
+    if (!dispatch({ type: "workspace-root/selection-started" })) return;
     try {
       const picked = await inspectorApi.pickWorkspaceRoot();
       if (picked.kind !== "boundCaller") {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace-root/selection-cancelled" });
         return;
       }
       dispatch({ type: "workspace-root/added", root: picked.root });
       void loadWorkspaceEntries(picked.root.rootId);
     } catch (error) {
-      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+      dispatch({ type: "workspace-root/selection-failed", error: errorMessage(error) });
     }
   }, [dispatch, loadWorkspaceEntries]);
 
@@ -238,17 +282,17 @@ export function useWorkspaceSources({
     disposition: "focusOrOpen" | "newWindow",
   ) => {
     nativeRootSyncSequenceRef.current += 1;
-    if (!dispatch({ type: "workspace/open-started" })) return;
+    if (!dispatch({ type: "workspace-root/selection-started" })) return;
     try {
       const opened = await inspectorApi.openMountedRoot(mountId, disposition);
       if (opened.kind !== "boundCaller") {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace-root/selection-cancelled" });
         return;
       }
       dispatch({ type: "workspace-root/added", root: opened.root });
       void loadWorkspaceEntries(opened.root.rootId);
     } catch (error) {
-      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+      dispatch({ type: "workspace-root/selection-failed", error: errorMessage(error) });
     }
   }, [dispatch, loadWorkspaceEntries]);
 
@@ -341,13 +385,37 @@ export function useWorkspaceSources({
     options: WorkspaceEntryActivationOptions,
   ) => {
     const snapshot = workspaceRef.current;
+    if (options.mode === "focusOrOpen" && !options.openToSide) {
+      const pending = Object.values(snapshot.tabs).find((tab) => tab.kind === "opening" && tab.failure === null
+        && tab.target.replay?.kind === "workspaceEntry" && tab.target.replay.rootId === rootId && tab.target.replay.entryId === entryId);
+      const paneId = pending ? findTabPaneId(snapshot, pending.id) : null;
+      if (pending && paneId) { dispatch({ type: "tab/activate", paneId, tabId: pending.id }); return; }
+    }
+
     const { targetPaneId, placement } = resolveWorkspaceEntryPlacement(
       snapshot,
       options.targetPaneId,
       Boolean(options.openToSide),
     );
     const requestedMode = options.openToSide ? "fresh" : options.mode;
-    const openRequestId = startTrackedOpen();
+    const entry = snapshot.workspaceRoot?.root.rootId === rootId
+      ? Object.values(snapshot.workspaceRoot.collections).flatMap((page) => page.items)
+        .find((entry) => entry.entryId === entryId)
+      : undefined;
+    const candidate = entry?.recognition.status === "candidate" ? entry.recognition.targetKind : null;
+    const openRequestId = startTrackedOpen({
+      sourceName: entry?.name ?? null,
+      sourcePath: entry?.relativeDisplayPath ?? null,
+      targetKind: candidate ? OPEN_CANDIDATE_KINDS[candidate] : null,
+      remote: snapshot.workspaceRoot?.root.kind === "objectStore",
+      replay: {
+        kind: "workspaceEntry",
+        rootId,
+        entryId,
+        mode: options.mode,
+        openToSide: Boolean(options.openToSide),
+      },
+    }, placement);
     if (!openRequestId) return;
     try {
       let activation = await inspectorApi.activateWorkspaceEntry(
@@ -360,29 +428,25 @@ export function useWorkspaceSources({
         if (requestedMode === "fresh") {
           throw new Error("Fresh Workspace activation did not open a Session");
         }
+        const current = workspaceRef.current;
+        const activeId = current.panes[targetPaneId]?.activeTabId;
+        const activeTab = activeId ? current.tabs[activeId] : null;
+        // The temporary Tab must not erase the preference for the File Tab
+        // that was active when ordinary Explorer activation began.
+        const selection = activeTab?.kind === "opening" ? snapshot : current;
         const target = findWorkspaceActivationSession(
-          workspaceRef.current,
-          activation.sessionIds,
-          activation.sourceRevision,
-          targetPaneId,
+          selection, activation.sessionIds, activation.sourceRevision, targetPaneId,
         );
-        if (target) {
-          dispatch({
-            type: "workspace-entry/focus-existing",
-            sessionIds: activation.sessionIds,
-            sourceRevision: activation.sourceRevision,
-            preferredPaneId: targetPaneId,
-          });
-          dispatch({ type: "workspace/open-cancelled" });
+        const currentPaneId = target ? findTabPaneId(current, target.tabId) : null;
+        if (target && currentPaneId) {
+          if (activeTab?.kind === "opening" && activeTab.openRequestId === openRequestId
+            && current.activePaneId === targetPaneId && !current.openAttempts[openRequestId]?.closeRequested) {
+            dispatch({ type: "tab/activate", paneId: currentPaneId, tabId: target.tabId });
+          }
+          dispatch({ type: "workspace/open-cancelled", openRequestId });
           return;
         }
-        // A matching native Session may have closed in the frontend meanwhile.
-        activation = await inspectorApi.activateWorkspaceEntry(
-          rootId,
-          entryId,
-          "fresh",
-          openRequestId,
-        );
+        throw new Error("The matching Session was closed; retry opening this source.");
       }
       if (activation.kind !== "opened") {
         throw new Error("Fresh Workspace activation did not open a Session");
@@ -391,15 +455,15 @@ export function useWorkspaceSources({
       // Paimon target initialises down the Parquet path and never asks for the
       // table's manifests, which then reads as a table that has none.
       const route = overviewRoute(activation.overview);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement,
         session: {
           overview: activation.overview,
           openedAt: new Date().toISOString(),
           route,
         },
-      });
+      })) return;
       void initializeSession(activation.overview.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
@@ -408,6 +472,7 @@ export function useWorkspaceSources({
     dispatch,
     finishTrackedOpenFailure,
     initializeSession,
+    publishOpened,
     startTrackedOpen,
     workspaceRef,
   ]);
@@ -417,185 +482,197 @@ export function useWorkspaceSources({
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    const openRequestId = startTrackedOpen();
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "parquetFile" }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickParquet(openRequestId);
       if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
       const route = overviewRoute(picked.file);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: {
           overview: picked.file,
           openedAt: new Date().toISOString(),
           route,
         },
-      });
+      })) return;
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   const openPaimonTable = useCallback(async () => {
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    const openRequestId = startTrackedOpen();
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "paimonTable" }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickPaimonTable(openRequestId);
       if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
       const route = overviewRoute(picked.file);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: {
           overview: picked.file,
           openedAt: new Date().toISOString(),
           route,
         },
-      });
+      })) return;
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   const openIcebergTable = useCallback(async () => {
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    const openRequestId = startTrackedOpen();
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "icebergTable" }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickIcebergTable(openRequestId);
       if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
       const route = overviewRoute(picked.file);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: {
           overview: picked.file,
           openedAt: new Date().toISOString(),
           route,
         },
-      });
+      })) return;
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   const openDeltaTable = useCallback(async () => {
     const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
-    const openRequestId = startTrackedOpen(); if (!openRequestId) return;
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "deltaTable" }, { kind: "pane", paneId: targetPaneId }); if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickDeltaTable(openRequestId);
-      if (picked.canceled || !picked.file) { dispatch({ type: "workspace/open-cancelled" }); return; }
+      if (picked.canceled || !picked.file) { dispatch({ type: "workspace/open-cancelled", openRequestId }); return; }
       const route = overviewRoute(picked.file);
-      dispatch({ type: "session/opened", placement: { kind: "pane", paneId: targetPaneId }, session: { overview: picked.file, openedAt: new Date().toISOString(), route } });
+      if (!await publishOpened({ type: "session/opened", openRequestId, placement: { kind: "pane", paneId: targetPaneId }, session: { overview: picked.file, openedAt: new Date().toISOString(), route } })) return;
       void initializeSession(picked.file.sessionId, route);
     } catch (error) { await finishTrackedOpenFailure(openRequestId, error); }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
-  const openHudiTable=useCallback(async()=>{const targetPaneId=fixedPaneId(workspaceRef.current,workspaceRef.current.activePaneId),openRequestId=startTrackedOpen();if(!openRequestId)return;try{const picked=await inspectorApi.pickHudiTable(openRequestId);if(picked.canceled||!picked.file){dispatch({type:"workspace/open-cancelled"});return}const route=overviewRoute(picked.file);dispatch({type:"session/opened",placement:{kind:"pane",paneId:targetPaneId},session:{overview:picked.file,openedAt:new Date().toISOString(),route}});void initializeSession(picked.file.sessionId,route)}catch(error){await finishTrackedOpenFailure(openRequestId,error)}},[dispatch,finishTrackedOpenFailure,initializeSession,startTrackedOpen,workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
+  const openHudiTable=useCallback(async()=>{const targetPaneId=fixedPaneId(workspaceRef.current,workspaceRef.current.activePaneId),openRequestId=startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "hudiTable" }, { kind: "pane", paneId: targetPaneId });if(!openRequestId)return;try{const picked=await inspectorApi.pickHudiTable(openRequestId);if(picked.canceled||!picked.file){dispatch({type:"workspace/open-cancelled",openRequestId});return}const route=overviewRoute(picked.file);if (!await publishOpened({type:"session/opened",openRequestId,placement:{kind:"pane",paneId:targetPaneId},session:{overview:picked.file,openedAt:new Date().toISOString(),route}})) return;void initializeSession(picked.file.sessionId,route)}catch(error){await finishTrackedOpenFailure(openRequestId,error)}},[dispatch,finishTrackedOpenFailure,initializeSession,publishOpened,startTrackedOpen,workspaceRef]);
 
   const openOrc = useCallback(async () => {
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    const openRequestId = startTrackedOpen();
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "orcFile" }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickOrc(openRequestId);
       if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
       const route = overviewRoute(picked.file);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: { overview: picked.file, openedAt: new Date().toISOString(), route },
-      });
+      })) return;
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   const openAvro = useCallback(async () => {
     const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
-    const openRequestId = startTrackedOpen();
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "avroFile" }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickAvro(openRequestId);
       if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
       const route = overviewRoute(picked.file);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: { overview: picked.file, openedAt: new Date().toISOString(), route },
-      });
+      })) return;
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   const openCsv = useCallback(async () => {
     const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
-    const openRequestId = startTrackedOpen();
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "csvFile" }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickCsv(openRequestId);
       if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled" });
+        dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
       const route = overviewRoute(picked.file);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: { overview: picked.file, openedAt: new Date().toISOString(), route },
-      });
+      })) return;
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   /** Generated targets enter the same tracked Open and File Tab lifecycle as picked files. */
   const openGeneratedTarget = useCallback(async (jobId: string, outputId: string) => {
     const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
-    const openRequestId = startTrackedOpen();
+    const generation = Object.values(workspaceRef.current.tabs).find(
+      (tab) => tab.kind === "generation" && tab.jobId === jobId,
+    );
+    const output = generation?.kind === "generation"
+      ? generation.snapshot.outputs.find((output) => output.outputId === outputId) : undefined;
+    const openRequestId = startTrackedOpen({
+      sourceName: output?.displayPath.split("/").filter(Boolean).pop() ?? null,
+      sourcePath: output?.displayPath ?? null,
+      targetKind: output?.targetKind ?? null,
+      // A generation writes into the working tree; there is no remote read.
+      remote: false,
+      replay: { kind: "generatedTarget", jobId, outputId },
+    }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const overview = await inspectorApi.openGeneratedTarget(jobId, outputId, openRequestId);
       const route = overviewRoute(overview);
-      dispatch({
-        type: "session/opened", placement: { kind: "pane", paneId: targetPaneId },
+      if (!await publishOpened({
+        type: "session/opened", openRequestId, placement: { kind: "pane", paneId: targetPaneId },
         session: { overview, openedAt: new Date().toISOString(), route },
-      });
+      })) return;
       void initializeSession(overview.sessionId, route);
     } catch (error) { await finishTrackedOpenFailure(openRequestId, error); }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   /** Open a table data file through its walk-minted format-specific Target. */
   const openDataFileAsTarget = useCallback(async (
@@ -606,7 +683,15 @@ export function useWorkspaceSources({
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    const openRequestId = startTrackedOpen();
+    // The member's own name is minted by the native walk, so this Open cannot
+    // state one — but it can say what kind of thing it is and where it came
+    // from, which is what keeps its Tab from reading as an idle picker.
+    const parent = workspaceRef.current.sessions[sessionId]?.overview;
+    const openRequestId = startTrackedOpen({
+      ...EMPTY_OPENING_TARGET,
+      remote: parent?.sourceAccess?.kind === "remote",
+      replay: { kind: "tableMember", sessionId, fileReference },
+    }, { kind: "pane", paneId: targetPaneId });
     if (!openRequestId) return;
     try {
       const sourceKind = workspaceRef.current.sessions[sessionId]?.overview.targetKind;
@@ -622,30 +707,30 @@ export function useWorkspaceSources({
             openRequestId,
           );
       const route = overviewRoute(overview);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: {
           overview,
           openedAt: new Date().toISOString(),
           route,
         },
-      });
+      })) return;
       void initializeSession(overview.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   const openLatestRevision = useCallback(async (
     sourceTabId: string,
     placement: "current" | "other-column",
   ) => {
     const sourceTab = getTabState(workspaceRef.current, sourceTabId);
-    if (!sourceTab || sourceTab.kind === "generation") return;
+    if (!sourceTab || !isSessionTab(sourceTab)) return;
     const sourceSessionId = sourceTab.sessionId;
-    const source = getSessionState(workspaceRef.current, sourceSessionId);
-    if (!source || source.closeRequest) return;
+    const source = latestRevisionSource(workspaceRef.current, sourceTabId);
+    if (!source) return;
     const originPaneId = fixedPaneId(
       workspaceRef.current,
       findTabPaneId(workspaceRef.current, sourceTabId)
@@ -654,7 +739,13 @@ export function useWorkspaceSources({
     const fixedPlacement = placement === "other-column"
       ? { kind: "other-column" as const, originPaneId }
       : { kind: "pane" as const, paneId: originPaneId };
-    const openRequestId = startTrackedOpen();
+    const openRequestId = startTrackedOpen({
+      sourceName: source.overview.sourceName,
+      sourcePath: source.overview.sourcePath,
+      targetKind: source.overview.targetKind,
+      remote: source.overview.sourceAccess?.kind === "remote",
+      replay: { kind: "latestRevision", sourceTabId, placement },
+    }, fixedPlacement);
     if (!openRequestId) return;
     try {
       const overview = await inspectorApi.openLatestRevision(
@@ -662,8 +753,8 @@ export function useWorkspaceSources({
         openRequestId,
       );
       const route = routeForLatestRevision(sourceTab.route, overview);
-      dispatch({
-        type: "session/opened",
+      if (!await publishOpened({
+        type: "session/opened", openRequestId,
         placement: fixedPlacement,
         copyFromSessionId: sourceSessionId,
         session: {
@@ -672,7 +763,7 @@ export function useWorkspaceSources({
           route,
           queryDraft: source.queryDraft,
         },
-      });
+      })) return;
       void initializeSession(overview.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
@@ -681,7 +772,69 @@ export function useWorkspaceSources({
     dispatch,
     finishTrackedOpenFailure,
     initializeSession,
+    publishOpened,
     startTrackedOpen,
+    workspaceRef,
+  ]);
+
+  /**
+   * Ask for the same source again from a failed Open's own Tab.
+   *
+   * The failed Tab is released first and the retry enters the ordinary Open
+   * seam, so the second attempt gets its own request id, its own placeholder,
+   * and the same cancellation and publication rules — a retry is another Open,
+   * not a resumed one. Only a replayable origin offers it: a native picker's
+   * request *is* its dialog, and reopening the dialog asks a different question.
+   * The origin is re-validated first, so a Retry whose source Tab or Session has
+   * since closed leaves the failed Tab and its reason on screen.
+   */
+  const retryFailedOpen = useCallback(async (tabId: string) => {
+    const snapshot = workspaceRef.current;
+    const tab = getTabState(snapshot, tabId);
+    if (tab?.kind !== "opening" || tab.failure === null) return;
+    const replay = tab.target.replay;
+    if (!replay) return;
+    // The same predicate `openLatestRevision` admits on, not a copy of a subset
+    // of it: a Retry that arms the Tab handoff for an Open its own delegate
+    // then declines to start is how that handoff came to outlive its request.
+    if (replay.kind === "latestRevision" && !latestRevisionSource(snapshot, replay.sourceTabId)) return;
+    if (replay.kind === "tableMember" && !getSessionState(snapshot, replay.sessionId)) return;
+    const paneId = findTabPaneId(snapshot, tabId) ?? snapshot.activePaneId;
+    retryTabRef.current = tabId;
+    try {
+      if (workspaceRef.current.panes[paneId]) {
+        dispatch({ type: "pane/activate", paneId });
+      }
+      switch (replay.kind) {
+        case "workspaceEntry":
+          await activateWorkspaceEntry(replay.rootId, replay.entryId, {
+            mode: replay.mode,
+            targetPaneId: paneId,
+            openToSide: false,
+          });
+          return;
+        case "latestRevision":
+          await openLatestRevision(replay.sourceTabId, "current");
+          return;
+        case "generatedTarget":
+          await openGeneratedTarget(replay.jobId, replay.outputId);
+          return;
+        case "tableMember":
+          await openDataFileAsTarget(replay.sessionId, replay.fileReference);
+          return;
+      }
+    } finally {
+      // A delegate that returned before reaching `startTrackedOpen` left this
+      // armed; the next Open of any origin would then take the failed Tab's
+      // slot. Clearing it here costs nothing when the handoff was consumed.
+      retryTabRef.current = undefined;
+    }
+  }, [
+    activateWorkspaceEntry,
+    dispatch,
+    openDataFileAsTarget,
+    openGeneratedTarget,
+    openLatestRevision,
     workspaceRef,
   ]);
 
@@ -689,15 +842,19 @@ export function useWorkspaceSources({
     const snapshot = workspaceRef.current;
     const tab = getTabState(snapshot, tabId);
     if (!tab) return;
+    if (tab.kind === "opening") {
+      if (tab.failure !== null) dispatch({ type: "tab/close", tabId });
+      else if (snapshot.openAttempts[tab.openRequestId]) await cancelCurrentOpenAttempt(tab.openRequestId, true);
+      return;
+    }
     // A generation Tab holds nothing native: closing it is one reducer step.
     if (tab.kind === "generation") {
-      if (!snapshot.opening) dispatch({ type: "tab/close", tabId });
+      dispatch({ type: "tab/close", tabId });
       return;
     }
     const sessionId = tab.sessionId;
     if (
-      snapshot.opening
-      || snapshot.runningSessionId === sessionId
+      snapshot.runningSessionId === sessionId
       || !getSessionState(snapshot, sessionId)
     ) return;
     if (sessionTabReferenceCount(snapshot, sessionId) > 1) {
@@ -730,6 +887,7 @@ export function useWorkspaceSources({
       });
     }
   }, [
+    cancelCurrentOpenAttempt,
     dispatch,
     workspaceRef,
   ]);
@@ -752,6 +910,7 @@ export function useWorkspaceSources({
     openGeneratedTarget,
     openDataFileAsTarget,
     openLatestRevision,
+    retryFailedOpen,
     closeTab,
   };
 }
@@ -778,6 +937,24 @@ function overviewRoute(overview: FileOverview): InspectionRoute {
   };
 }
 
+/**
+ * The Session an Open Latest would read from, or `null` when it cannot run.
+ *
+ * Shared with `retryFailedOpen`'s pre-check so the Retry and the Open it
+ * delegates to answer "can this origin still be replayed?" the same way. The
+ * pre-check existed as a hand-copied weaker subset, which let a Retry commit to
+ * reusing a failed Tab's slot for an Open that then returned without starting.
+ */
+function latestRevisionSource(
+  workspace: InspectorWorkspaceState,
+  sourceTabId: string,
+) {
+  const sourceTab = getTabState(workspace, sourceTabId);
+  if (!sourceTab || !isSessionTab(sourceTab)) return null;
+  const source = getSessionState(workspace, sourceTab.sessionId);
+  return source && !source.closeRequest ? source : null;
+}
+
 function fixedPaneId(
   workspace: InspectorWorkspaceState,
   preferredPaneId: string,
@@ -786,3 +963,8 @@ function fixedPaneId(
     ? preferredPaneId
     : getLeafPaneIds(workspace.layout)[0];
 }
+
+const OPEN_CANDIDATE_KINDS = {
+  parquet: "parquetFile", orc: "orcFile", avro: "avroFile", csv: "csvFile",
+  paimon: "paimonTable", iceberg: "icebergTable", delta: "deltaTable", hudi: "hudiTable",
+} as const;

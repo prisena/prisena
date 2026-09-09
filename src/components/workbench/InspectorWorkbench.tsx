@@ -13,10 +13,13 @@ import {
 import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
+  PaneId,
   WorkbenchProps,
+  WorkspacePaneBinding,
   WorkspaceSplitDirection,
   WorkspaceSplitNode,
 } from "../../types";
+import { workbenchTabTitle } from "./workbenchTabPresentation";
 import {
   addressedParquetPage,
 } from "../../workbench/inspectionRoute";
@@ -127,8 +130,7 @@ export function InspectorWorkbench({
   panes,
   layout,
   activePaneId,
-  opening,
-  openAttempt,
+  rootSelectionInFlight,
   runningSessionId,
   error,
   errorCategory,
@@ -145,8 +147,7 @@ export function InspectorWorkbench({
     <WorkbenchProjectionProvider
       panes={panes}
       activePaneId={activePaneId}
-      opening={opening}
-      openAttempt={openAttempt}
+      rootSelectionInFlight={rootSelectionInFlight}
       runningSessionId={runningSessionId}
       scrollMemory={scrollMemory}
       actions={workspaceActions}
@@ -155,7 +156,6 @@ export function InspectorWorkbench({
         <InspectorWorkbenchLayout
           workspaceRoot={workspaceRoot}
           layout={layout}
-          openAttempt={openAttempt}
           error={error}
           errorCategory={errorCategory}
           browserPreview={browserPreview}
@@ -168,20 +168,19 @@ export function InspectorWorkbench({
 function InspectorWorkbenchLayout({
   workspaceRoot,
   layout,
-  openAttempt,
   error,
   errorCategory,
   browserPreview,
 }: Pick<
   WorkbenchProps,
-  "workspaceRoot" | "layout" | "openAttempt" | "error" | "browserPreview"
+  "workspaceRoot" | "layout" | "error" | "browserPreview"
 > & Pick<WorkbenchProps, "errorCategory">) {
   const { t } = useI18n();
   const {
     paneMap,
     paneCount,
     activePaneId,
-    opening,
+    rootSelectionInFlight,
     runningSessionId,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
@@ -220,8 +219,8 @@ function InspectorWorkbenchLayout({
   );
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
-  const showOpenAttemptBar = Boolean(openAttempt && activePane?.activeSession);
   const activeSession = activePane?.activeSession ?? null;
+  const activeOpeningTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
   const activeTabTools = useMemo(
     () => projectActiveTabTools(activeSession),
     [activeSession],
@@ -302,7 +301,7 @@ function InspectorWorkbenchLayout({
     const paths = new Set<string>();
     for (const pane of paneMap.values()) {
       for (const tab of pane.tabs) {
-        if (tab.kind !== "generation") paths.add(tab.sourcePath);
+        if (tab.kind === "file" || tab.kind === "run") paths.add(tab.sourcePath);
       }
     }
     return paths;
@@ -311,7 +310,7 @@ function InspectorWorkbenchLayout({
     const paths = new Set<string>();
     for (const pane of paneMap.values()) {
       const active = pane.tabs.find((tab) => tab.tabId === pane.activeTabId);
-      if (active && active.kind !== "generation") paths.add(active.sourcePath);
+      if (active && (active.kind === "file" || active.kind === "run")) paths.add(active.sourcePath);
     }
     return paths;
   }, [paneMap]);
@@ -319,10 +318,6 @@ function InspectorWorkbenchLayout({
   const ownedErrorCategory = error
     ? errorCategory
     : activeSession?.ui.errorCategory ?? null;
-  // Opening admission is synchronously serialized by the Workspace reducer.
-  // Keep already-mounted shell controls visually stable while that request is
-  // in flight; an executing query is the state that truly blocks source work.
-  const sourceOpenBlocked = runningSessionId !== null;
   const openFile = useCallback(() => {
     void workspaceActions.openFile();
   }, [workspaceActions]);
@@ -418,7 +413,6 @@ function InspectorWorkbenchLayout({
             workspaceRoot={workspaceRoot}
             layout={layout}
             explorerVisible={explorerVisible}
-            sourceOpenBlocked={sourceOpenBlocked}
             connectionPickerRequest={connectionPickerRequest}
             onToggleExplorer={toggleExplorer}
           />
@@ -461,8 +455,8 @@ function InspectorWorkbenchLayout({
                   <ConnectionsSidebar
                     canBindRootHere={workspaceRoot === null
                       && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
-                      && !opening}
-                    opening={opening}
+                      && !rootSelectionInFlight}
+                    rootSelectionInFlight={rootSelectionInFlight}
                     onOpenMountedRoot={workspaceActions.openMountedRoot}
                   />
                 </div>
@@ -485,11 +479,16 @@ function InspectorWorkbenchLayout({
                   presentation={explorerPresentation}
                   root={workspaceRoot}
                   activePaneId={activePaneId}
-                  // An in-flight source activation must not restyle every
-                  // discovered row as disabled. Admission is already owned by
-                  // the Workspace reducer; keeping the rows mounted and
-                  // enabled avoids a native-button repaint in WKWebView.
-                  opening={runningSessionId !== null}
+                  // This was hardcoded `false` because an in-flight *source*
+                  // Open must not restyle every discovered row as disabled —
+                  // admission is the Workspace reducer's, and every accepted
+                  // request gets its own Tab (ADR-0117). Source Opens no longer
+                  // reach this flag at all; what does is a Root being picked or
+                  // mounted, which is the one operation that replaces the tree
+                  // these rows come from. Passing the real value is also what
+                  // makes this Explorer's Open Folder button agree with the
+                  // Shell's own copy of it above.
+                  rootSelectionInFlight={rootSelectionInFlight}
                   openSourcePaths={openSourcePaths}
                   activeSourcePaths={activeSourcePaths}
                   onAddRoot={workspaceActions.pickWorkspaceRoot}
@@ -521,7 +520,7 @@ function InspectorWorkbenchLayout({
                   type="button"
                   aria-label={t("explorer.openFromConnection")}
                   title={t("explorer.openFromConnectionHelp")}
-                  disabled={sourceOpenBlocked}
+                  disabled={rootSelectionInFlight}
                   onClick={openFromConnection}
                 >
                   <WorkbenchIcon name="connections" />
@@ -533,7 +532,7 @@ function InspectorWorkbenchLayout({
                   title={workspaceRoot
                     ? t("explorer.openAnotherFolderHelp")
                     : t("explorer.openFolder")}
-                  disabled={sourceOpenBlocked}
+                  disabled={rootSelectionInFlight}
                   onClick={() => void workspaceActions.pickWorkspaceRoot()}
                 >
                   <WorkbenchIcon name="root" />
@@ -564,14 +563,7 @@ function InspectorWorkbenchLayout({
                   draggingWorkspaceEntry && paneCount === 1,
                 );
                 return (
-                  <div className={cx("workspace-split-host", showOpenAttemptBar && "has-open-attempt")}>
-                    {openAttempt && showOpenAttemptBar ? (
-                      <OpenAttemptProgress
-                        attempt={openAttempt}
-                        variant="bar"
-                        onCancel={() => void workspaceActions.cancelOpenAttempt()}
-                      />
-                    ) : null}
+                  <div className="workspace-split-host">
                     <SplitNodeView node={layout} />
                     {canOpenWorkspaceEntryToNewColumn && (
                       <div className="new-column-drop-layer" aria-hidden="true">
@@ -611,6 +603,7 @@ function InspectorWorkbenchLayout({
           />
         </WorkspaceEntryDragContext.Provider>
       </OpenConnectionQuickPickContext.Provider>
+      <OpenFailureAlert paneMap={paneMap} />
       <ErrorBanner
         error={ownedError}
         category={ownedErrorCategory}
@@ -622,6 +615,7 @@ function InspectorWorkbenchLayout({
       />
       <StatusBar
         overview={activeSession?.data.overview ?? null}
+        openingTab={activeOpeningTab?.kind === "opening" ? activeOpeningTab : null}
         queryRunning={runningSessionId !== null}
         generating={generating}
         browserPreview={browserPreview ?? false}
@@ -629,6 +623,39 @@ function InspectorWorkbenchLayout({
     </div>
     </GeneratorControllerProvider>
     </PlanInspectorProjectionProvider>
+  );
+}
+
+/**
+ * The one place a failed Open is announced.
+ *
+ * ADR-0116 moved a source Open's error off the shell's `role="alert"` banner and
+ * onto the Tab that asked for it — but that page renders only while its Tab is
+ * the active one, and its own copy invites the reader to switch Tabs while it
+ * opens. So the reason has to be announced from the shell even though it is
+ * *stated* on the Tab. Kept `visually-hidden` for exactly that reason: the
+ * visible account of the failure is the page's, and a banner would be a second
+ * one. Panes are scanned in order, so the first failure holds the region until
+ * its Tab is closed or retried and the next one takes it.
+ */
+function OpenFailureAlert({
+  paneMap,
+}: {
+  paneMap: ReadonlyMap<PaneId, WorkspacePaneBinding>;
+}) {
+  const { t } = useI18n();
+  const failed = [...paneMap.values()]
+    .flatMap((pane) => pane.tabs)
+    .find((tab) => tab.kind === "opening" && tab.failure !== null);
+  return (
+    <div className="visually-hidden" role="alert">
+      {failed?.kind === "opening" && failed.failure !== null
+        ? t("workspace.openFailedAnnouncement", {
+            name: workbenchTabTitle(failed, t),
+            reason: failed.failure,
+          })
+        : ""}
+    </div>
   );
 }
 
@@ -675,8 +702,7 @@ const WorkspacePane = memo(function WorkspacePane() {
     pane,
     paneIndex,
     active,
-    opening,
-    openAttempt,
+    rootSelectionInFlight,
     runningSessionId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
@@ -686,6 +712,7 @@ const WorkspacePane = memo(function WorkspacePane() {
   const generator = useGeneratorController();
   const session = pane.activeSession;
   const generation = pane.activeGeneration;
+  const openingTab = pane.tabs.find((tab) => tab.tabId === pane.activeTabId && tab.kind === "opening");
   const targetKey = `pane:${pane.id}`;
   // A Tab may split away from its own Pane once that Pane holds more than one;
   // a whole group can only split against a *different* Pane, since splitting a
@@ -709,7 +736,7 @@ const WorkspacePane = memo(function WorkspacePane() {
             "workspace-column",
             session
               ? inspectionLevelClass(session.route)
-              : generation ? "is-level-generation" : "is-welcome",
+              : generation ? "is-level-generation" : openingTab ? "is-level-file" : "is-welcome",
             active && "is-active",
             tabDropTarget && "is-tab-drop-target",
           )}
@@ -752,7 +779,7 @@ const WorkspacePane = memo(function WorkspacePane() {
               ))}
             </div>
           )}
-          {(session || generation) && <DocumentTabDropTarget
+          {pane.tabs.length > 0 && <DocumentTabDropTarget
             label={t("workspace.dropTabInColumn", { column: paneIndex + 1 })}
             active={workspaceEntryDrag.dropTarget === targetKey}
             onActiveChange={(next) => (
@@ -796,20 +823,27 @@ const WorkspacePane = memo(function WorkspacePane() {
           </DocumentTabDropTarget>
         </div>
       )}
-          {opening && active && !session && !generation ? (
-        openAttempt ? (
+          {openingTab?.kind === "opening" ? (
+        <div
+          className="inspection-session-surface is-level-file"
+          id={inspectionPanelId(openingTab.tabId)}
+          role="tabpanel"
+          aria-labelledby={inspectionTabId(openingTab.tabId)}
+          aria-busy={openingTab.failure === null}
+        >
           <OpenAttemptProgress
-            attempt={openAttempt}
-            variant="card"
-            onCancel={() => void workspaceActions.cancelOpenAttempt()}
+            tab={openingTab}
+            onCancel={() => void workspaceActions.cancelOpenAttempt(openingTab.openRequestId)}
+            onClose={() => void workspaceActions.closeTab(openingTab.tabId)}
+            onRetry={() => void workspaceActions.retryFailedOpen(openingTab.tabId)}
           />
-        ) : (
-          <WorkbenchLoadingState
-            className="is-opening-local"
-            title={t("workspace.openingTitle")}
-            message={t("workspace.openingMessage")}
-          />
-        )
+        </div>
+      ) : rootSelectionInFlight && active && !session && !generation ? (
+        <WorkbenchLoadingState
+          className="is-opening-local"
+          title={t("workspace.openingTitle")}
+          message={t("workspace.openingMessage")}
+        />
       ) : session ? (
         <div
           className={`inspection-session-surface ${inspectionLevelClass(session.route)}`}
@@ -834,7 +868,7 @@ const WorkspacePane = memo(function WorkspacePane() {
                 <GenerationTabPage
                   tab={generation}
                   controller={generator}
-                  opening={opening || runningSessionId !== null}
+                  rootSelectionInFlight={rootSelectionInFlight}
                 />
               </div>
             </div>

@@ -427,6 +427,11 @@ Side**, and Explorer drag-to-Pane perform a fresh read. Refresh replaces that
 Root's discovery generation, while removing the Root leaves every opened Tab
 and its evidence unchanged. There is no filesystem watcher or Root persistence.
 
+Source requests create their Tabs immediately. The application loads up to two
+sources concurrently and queues additional requests, with independent progress,
+cancellation and errors. Queue time is separate from reading time, and existing
+files remain available while sources open. See [the Open request design](docs/MULTI_SOURCE_OPEN_PLAN.md).
+
 Each File Tab owns one mutable File-or-Query Route and route-local inline
 preview while binding one revision-bound Inspection Session. Structure
 navigation changes that Route in place; it never creates another Tab. A

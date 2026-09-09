@@ -36,8 +36,7 @@ export function addWorkspaceRoot(
           generation: null,
           collections: {},
         },
-    opening: false,
-    openAttempt: null,
+    rootSelectionInFlight: false,
     error: null,
     errorCategory: null,
   };
@@ -302,29 +301,10 @@ export function failWorkspaceEntryLoad(
   });
 }
 
-export function focusExistingWorkspaceSession(
-  state: InspectorWorkspaceState,
-  sessionIds: readonly string[],
-  sourceRevision: string,
-  preferredPaneId: PaneId,
-): InspectorWorkspaceState {
-  const target = findWorkspaceActivationSession(
-    state,
-    sessionIds,
-    sourceRevision,
-    preferredPaneId,
-  );
-  if (!target) return state;
-  const pane = state.panes[target.paneId];
-  return {
-    ...state,
-    activePaneId: target.paneId,
-    panes: {
-      ...state.panes,
-      [target.paneId]: { ...pane, activeTabId: target.tabId },
-    },
-  };
-}
+/* `focusExistingWorkspaceSession` lived here until ADR-0116. Explorer
+ * activation now resolves the existing Tab itself and dispatches `tab/activate`
+ * for it, because the placeholder Tab this Open placed is the active Tab by
+ * then and the old action's "preferred Pane" search had no way to see past it. */
 
 /** The open Root, but only when it is the one the action names. */
 function rootMatching(

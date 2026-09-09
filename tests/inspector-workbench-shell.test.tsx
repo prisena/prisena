@@ -108,6 +108,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   async removeWorkspaceRoot() { return true; },
   async openMountedRoot() {},
   async cancelOpenAttempt() {},
+  async retryFailedOpen() {},
   activatePane() {},
   activateTab() {},
   async closeTab() {},
@@ -218,7 +219,7 @@ describe("Inspector Workbench shell", () => {
     expect(welcome.match(/class="spinner"/g) ?? []).toHaveLength(1);
   });
 
-  test("shows one central busy status while source access is opening", () => {
+  test("shows one central busy status while a Workspace Root is being chosen", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [],
@@ -240,68 +241,118 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="status"/g) ?? []).toHaveLength(1);
     expect(markup).toContain('aria-busy="true"');
     expect(markup).toContain('<span class="spinner" aria-hidden="true"></span>');
-    expect(markup).toContain("Preparing source access…");
+    // This state is the Root pick, and says so: a source Open has had its own
+    // Tab and its own page since ADR-0116.
+    expect(markup).toContain("Opening folder…");
     expect(markup).toContain(
-      "Waiting for selection, then preparing the chosen target or discovery root.",
+      "Waiting for a folder to be chosen, then reading its top level.",
     );
     expect(markup).not.toContain('class="workspace-empty-column"');
     expect(markup).not.toContain("Explore local table structure");
     expect(markup).not.toContain('class="empty-table"');
   });
 
-  test("shows exact native Open progress without inventing a percentage or ETA", () => {
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [],
-      activeTabId: null,
-      activeSession: null,
-      activeGeneration: null,
+  test("shows source-scoped progress inside its named Tab without budget denominators", () => {
+    const tab = openingTab();
+    const currentPane: WorkspacePaneBinding = {
+      id: "pane-1", tabs: [tab], activeTabId: tab.tabId,
+      activeSession: null, activeGeneration: null,
     };
     const markup = renderWorkbench(
-      [pane],
-      { kind: "pane", paneId: pane.id },
-      pane.id,
-      null,
-      null,
-      false,
-      true,
-      trackedOpenAttempt(),
+      [currentPane], { kind: "pane", paneId: currentPane.id }, currentPane.id,
+      null, null, false, true,
     );
-
+    expect(markup).toContain('role="tabpanel"');
+    expect(markup).toContain('aria-labelledby="inspection-tab-opening-test"');
+    expect(markup).toContain("orders.parquet");
     expect(markup).toContain("Capturing child structure");
     expect(markup).toContain("3 / 8");
-    expect(markup).toContain("2 / 8,192");
-    expect(markup).toContain("64.0 KiB / 512 MiB");
-    expect(markup).toContain("Paimon Bound Revision");
-    expect(markup).toContain("16.0 KiB retained · 8.00 KiB reserved");
-    expect(markup).toContain("Paimon physical working");
-    expect(markup).toContain("32.0 KiB");
+    expect(markup).toContain("48.0 KiB");
+    expect(markup).toContain("Average download");
+    expect(markup).toContain("68.6 KiB/s");
     expect(markup).toContain("Cancel Open");
+    expect(markup).not.toContain("8,192");
+    expect(markup).not.toContain("512 MiB");
+    expect(markup).not.toContain("retained ·");
     expect(markup).not.toContain("%");
     expect(markup).not.toContain("ETA");
   });
 
-  test("keeps the active Editor mounted under a non-modal Open status bar", () => {
-    const current = session("session-existing-with-progress", {
-      root: "file",
-      file: parquetRoute({ page: "overview" }),
-    });
+  test("every Shell surface calls an Opening Tab the same file it is about to become", () => {
+    // Each of these was invisible to this suite while the page itself was
+    // covered, which is how the Tab strip, breadcrumb, Status Bar and Command
+    // Center each ended up with their own idea of what an Open looks like.
+    const tab = openingTab();
+    const currentPane: WorkspacePaneBinding = {
+      id: "pane-1", tabs: [tab], activeTabId: tab.tabId,
+      activeSession: null, activeGeneration: null,
+    };
     const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      null,
-      false,
-      true,
-      trackedOpenAttempt(),
+      [currentPane], { kind: "pane", paneId: currentPane.id }, currentPane.id,
+      null, null, false, true,
     );
+    // The Tab itself: busy, spinning, and named to a screen reader.
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).toContain('<span class="workbench-tab__icon" aria-hidden="true"><span class="spinner"');
+    expect(markup).toContain('<span class="visually-hidden">Opening…</span>');
+    // The breadcrumb wears the file tone every other surface already gives it,
+    // so the crumb does not change colour when the Session lands in this slot.
+    expect(markup).toContain('class="structural-breadcrumbs__item is-tone-file"');
+    // The Status Bar draws the format emblem its Session branch always draws.
+    expect(markup).toContain('class="status-bar__kind is-parquet"');
+    // The Outline says why it is empty rather than "no active tab".
+    expect(markup).toContain("The outline will appear when this source is ready.");
+    // The Command Center row says which column the Open went to.
+    expect(markup).toContain("Quick Access: orders.parquet Opening…");
+    // Nothing announces a failure, because nothing failed.
+    expect(markup).not.toContain("Could not open");
+  });
 
-    expect(markup).toContain('class="open-attempt-bar"');
+  test("a failed Open is stated on its Tab and announced by the Shell exactly once", () => {
+    const failed = openingTab({
+      failure: "The source changed.", hasError: true, attempt: null, cancellable: false,
+    });
+    const currentPane: WorkspacePaneBinding = {
+      id: "pane-1", tabs: [failed], activeTabId: failed.tabId,
+      activeSession: null, activeGeneration: null,
+    };
+    const markup = renderWorkbench(
+      [currentPane], { kind: "pane", paneId: currentPane.id }, currentPane.id,
+    );
+    // Stated on the page…
+    expect(markup).toContain("Could not open this source");
+    expect(markup).toContain("The source changed.");
+    expect(markup).toContain("Close Tab");
+    expect(markup).toContain('data-account-action="retry"');
+    // …and announced once, from the Shell, because the page renders only while
+    // its Tab is active and its own copy invites the reader to switch away.
+    expect(markup.match(/role="alert"/g) ?? []).toHaveLength(1);
+    expect(markup).toContain(
+      '<div class="visually-hidden" role="alert">Could not open orders.parquet: The source changed.</div>',
+    );
+    // The Tab and its panel are no longer busy, and the readings are gone with
+    // the attempt that produced them rather than shown as dashes.
+    expect(markup).not.toContain('aria-busy="true"');
+    expect(markup).not.toContain("Metadata requested");
+    expect(markup).toContain("This source could not be opened.");
+  });
+
+  test("switching to an existing file hides the other Tab's loading page", () => {
+    const current = session("session-existing-with-progress", {
+      root: "file", file: parquetRoute({ page: "overview" }),
+    });
+    const currentPane = pane("pane-1", current);
+    currentPane.tabs.push(openingTab());
+    const markup = renderWorkbench(
+      [currentPane], { kind: "pane", paneId: "pane-1" }, "pane-1",
+      null, null, false, true,
+    );
+    expect(markup).toContain("orders.parquet");
+    expect(markup).not.toContain('class="opening-page ');
+    expect(markup).not.toContain('class="open-attempt-bar"');
     expect(markup).toContain('class="inspection-session-surface');
     expect(markup).toContain('class="structure-ledger account-facts"');
     expect(markup).not.toContain('role="dialog"');
-    expect(markup).not.toContain('aria-modal="true"');
   });
 
   test("keeps an existing Editor mounted while another local item is opening", () => {
@@ -309,14 +360,20 @@ describe("Inspector Workbench shell", () => {
       root: "file",
       file: parquetRoute({ page: "overview" }),
     });
+    // A source Open is an Opening Tab, not a Workspace-wide flag. This modelled
+    // it with the flag that used to mean "a source Open is running" and now
+    // means "a Root is being picked" — two domains, and only the second one has
+    // any business greying out the Open Folder button.
+    const currentPane = pane("pane-1", current);
+    currentPane.tabs.push(openingTab());
     const markup = renderWorkbench(
-      [pane("pane-1", current)],
+      [currentPane],
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
       null,
       false,
-      true,
+      false,
     );
 
     expect(markup).not.toContain('class="workbench-loading-state is-opening-local"');
@@ -1949,7 +2006,7 @@ describe("Inspector Workbench shell", () => {
     expect(closeButton).toContain("Wait for the current read or query");
   });
 
-  test("keeps source-opening entry points unavailable while a query is running", () => {
+  test("accepts source-opening entry points while a query is running so native can queue them", () => {
     const current = session("session-running", { root: "query" });
     const root: WorkspaceRootBinding = {
       kind: "localDirectory",
@@ -1988,10 +2045,10 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('class="command-center"');
     expect(markup).not.toContain("Open Parquet File…");
     expect(markup).not.toContain("Open Paimon Table…");
-    expect(openFolderButton).toContain("disabled");
+    expect(openFolderButton).not.toContain("disabled");
     expect(markup).not.toContain('class="activity-bar__item is-command"');
-    expect(explorerFileButton).toContain("disabled");
-    expect(explorerFileButton).toContain('draggable="false"');
+    expect(explorerFileButton).not.toContain("disabled");
+    expect(explorerFileButton).toContain('draggable="true"');
   });
 
   test("keeps categorized Session failures visible on their owning Tab", () => {
@@ -2535,12 +2592,7 @@ function renderWorkbench(
   runningSessionId: string | null = null,
   workspaceRoot: WorkspaceRootBinding | null = null,
   browserPreview = false,
-  opening = false,
-  openAttempt: {
-    openRequestId: string;
-    snapshot: OpenAttemptSnapshot | null;
-    cancelRequest: "idle" | "requesting" | "accepted" | "rejected";
-  } | null = null,
+  rootSelectionInFlight = false,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
@@ -2550,8 +2602,7 @@ function renderWorkbench(
           panes={panes}
           layout={layout}
           activePaneId={activePaneId}
-          opening={opening}
-          openAttempt={openAttempt}
+          rootSelectionInFlight={rootSelectionInFlight}
           runningSessionId={runningSessionId}
           error={null}
           errorCategory={null}
@@ -4136,5 +4187,33 @@ function currentRevisionPaimonSession(): InspectionSessionBinding {
       async loadCurrentRevisionRawValue() {},
       async loadCurrentRevisionText() {},
     },
+  };
+}
+
+function openingTab(
+  over: Partial<import("../src/types").OpeningTabBinding> = {},
+): import("../src/types").OpeningTabBinding {
+  return {
+    tabId: "opening-test", kind: "opening", openRequestId: "open-native-progress",
+    target: {
+      sourceName: "orders.parquet",
+      sourcePath: "warehouse/orders.parquet",
+      targetKind: "parquetFile",
+      // This fixture's snapshot carries a remote ledger, and the page now takes
+      // that from the request rather than from the snapshot that reports it.
+      remote: true,
+      replay: {
+        kind: "workspaceEntry", rootId: "root-1", entryId: "entry-1",
+        mode: "focusOrOpen", openToSide: false,
+      },
+    },
+    deadlineSeconds: 60,
+    // What the reducer would have held from `trackedOpenAttempt`'s own count:
+    // the page reads the held reading, not the live snapshot, so a binding that
+    // stated one and not the other would not be a binding the reducer can make.
+    heldPhaseUnits: { completedUnits: 3, totalUnits: 8, rowGroups: false },
+    attempt: trackedOpenAttempt(), cancellable: true,
+    failure: null, hasError: false, closing: false,
+    ...over,
   };
 }

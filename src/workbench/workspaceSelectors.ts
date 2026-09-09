@@ -623,6 +623,30 @@ export function projectPaneState(
       const tab = state.tabs[tabId];
       if (!tab) return [];
       if (tab.kind === "generation") return [projectGenerationTab(tab)];
+      if (tab.kind === "opening") {
+        const attempt = state.openAttempts[tab.openRequestId] ?? null;
+        const closing = attempt?.cancelRequest === "requesting"
+          || attempt?.cancelRequest === "accepted";
+        return [{
+          tabId: tab.id,
+          kind: "opening",
+          openRequestId: tab.openRequestId,
+          target: tab.target,
+          deadlineSeconds: tab.deadlineSeconds,
+          heldPhaseUnits: tab.heldPhaseUnits,
+          failure: tab.failure,
+          attempt,
+          hasError: tab.failure !== null,
+          closing,
+          // The same condition `workspace/open-cancel-requested` admits, read
+          // from the same two values, so a control this says is live is one the
+          // reducer will act on. An absent snapshot is a live attempt that has
+          // not been polled yet, not a terminal one.
+          cancellable: attempt !== null
+            && !closing
+            && (attempt.snapshot === null || ["selecting", "queued", "running"].includes(attempt.snapshot.status)),
+        }];
+      }
       const session = state.sessions[tab.sessionId];
       return session ? [projectInspectionTab(tab, session)] : [];
     }),
@@ -670,7 +694,7 @@ export function projectWorkspacePaneBindings(
 export function workspaceBusy(
   state: InspectorWorkspaceState,
 ): InspectorUiState["busy"] {
-  if (state.opening) return "opening";
+  if (state.rootSelectionInFlight) return "opening";
   if (state.runningSessionId) return "query";
   const pane = state.panes[state.activePaneId];
   return pane?.activeTabId

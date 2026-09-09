@@ -47,6 +47,7 @@ import {
 } from "../src/workbench/previewScope";
 import {
   findSessionPaneId,
+  findTabPaneId,
   findWorkspaceActivationSession,
   getSessionTabState,
   getTabState,
@@ -103,17 +104,26 @@ function openAttemptSnapshot(openRequestId: string): OpenAttemptSnapshot {
 }
 
 describe("Inspector Workspace state", () => {
-  test("admits only the first source activation while opening is in flight", () => {
+  test("admits one Root selection at a time, and it never gates a source Open", () => {
     const idle = createInspectorWorkspaceState();
-    const opening = inspectorWorkspaceReducer(idle, {
-      type: "workspace/open-started",
+    const picking = inspectorWorkspaceReducer(idle, {
+      type: "workspace-root/selection-started",
     });
 
-    expect(opening).not.toBe(idle);
-    expect(opening.opening).toBe(true);
-    expect(inspectorWorkspaceReducer(opening, {
+    expect(picking).not.toBe(idle);
+    expect(picking.rootSelectionInFlight).toBe(true);
+    expect(inspectorWorkspaceReducer(picking, {
+      type: "workspace-root/selection-started",
+    })).toBe(picking);
+
+    // A Root pick is discovery. ADR-0117 gives every accepted source request a
+    // Tab immediately, so one in flight cannot refuse a second domain's work.
+    const opening = inspectorWorkspaceReducer(picking, {
       type: "workspace/open-started",
-    })).toBe(opening);
+      openRequestId: "read-1",
+    });
+    expect(opening.openAttempts["read-1"]).toBeDefined();
+    expect(opening.rootSelectionInFlight).toBe(true);
   });
 
   test("admits Open Attempt progress and cancellation only for the current request", () => {
@@ -124,7 +134,7 @@ describe("Inspector Workspace state", () => {
     });
     const progress = openAttemptSnapshot("open-current");
 
-    expect(opening.openAttempt).toEqual({
+    expect(opening.openAttempts["open-current"]).toEqual({
       openRequestId: "open-current",
       snapshot: null,
       cancelRequest: "idle",
@@ -150,17 +160,17 @@ describe("Inspector Workspace state", () => {
       accepted: true,
     });
 
-    expect(observed.openAttempt?.snapshot).toEqual(progress);
-    expect(requesting.openAttempt?.cancelRequest).toBe("requesting");
-    expect(accepted.openAttempt?.cancelRequest).toBe("accepted");
+    expect(observed.openAttempts["open-current"]?.snapshot).toEqual(progress);
+    expect(requesting.openAttempts["open-current"]?.cancelRequest).toBe("requesting");
+    expect(accepted.openAttempts["open-current"]?.cancelRequest).toBe("accepted");
     expect(inspectorWorkspaceReducer(accepted, {
       type: "workspace/open-cancel-result",
       openRequestId: "open-stale",
       accepted: false,
     })).toBe(accepted);
     expect(inspectorWorkspaceReducer(accepted, {
-      type: "workspace/open-cancelled",
-    }).openAttempt).toBeNull();
+      type: "workspace/open-cancelled", openRequestId: "open-current",
+    }).openAttempts["open-current"]).toBeUndefined();
   });
 
   test("addresses Stored payload as a structural child of its physical Page", () => {
@@ -3331,11 +3341,20 @@ describe("Inspector Workspace state", () => {
       new Set(["session-b"]),
     )).toBeNull();
 
+    // The shape Explorer activation actually dispatches since ADR-0116: it
+    // resolves the existing Tab itself and activates it, because the Opening
+    // Tab this attempt placed is the active Tab by the time the answer lands.
+    const existing = findWorkspaceActivationSession(
+      state,
+      ["session-c", "session-a"],
+      revision,
+      "missing-pane",
+    );
+    expect(existing).not.toBeNull();
     state = reduce(state, {
-      type: "workspace-entry/focus-existing",
-      sessionIds: ["session-c", "session-a"],
-      sourceRevision: revision,
-      preferredPaneId: "missing-pane",
+      type: "tab/activate",
+      paneId: findTabPaneId(state, existing!.tabId)!,
+      tabId: existing!.tabId,
     });
     expect(state.activePaneId).toBe("pane-1");
     expect(getPaneState(state, "pane-1")?.activeTabId).toBe("session-a");

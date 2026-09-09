@@ -366,7 +366,7 @@ describe("Paimon overview presentation", () => {
     // A child page never restates the file: the Structural Breadcrumb carries
     // the ancestry, so the band names the snapshot itself.
     expect(markup).toContain('class="account-page paimon-snapshot-page"');
-    expect(markup).toContain('class="eyebrow">Snapshot</span><h1>Snapshot 4</h1>');
+    expect(markup).toContain('class="eyebrow">Snapshot</span><h1 title="Snapshot 4">Snapshot 4</h1>');
     expect(markup).toContain('title="Branch main"');
     expect(markup).toContain("What snapshot 4 declares");
     expect(markup.match(/class="account-card /g)).toHaveLength(4);

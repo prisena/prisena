@@ -17,7 +17,7 @@ function tab(snapshot: GenerationSnapshot): GenerationTabBinding {
   return { tabId: "generation-tab-1", kind: "generation", jobId: snapshot.jobId, snapshot, hasError: snapshot.phase === "failed", closing: false };
 }
 function render(snapshot: GenerationSnapshot, live: GenerationSnapshot | null = snapshot) {
-  return renderToStaticMarkup(<I18nProvider><GenerationTabPage tab={tab(snapshot)} controller={controller(live)} opening={false} /></I18nProvider>);
+  return renderToStaticMarkup(<I18nProvider><GenerationTabPage tab={tab(snapshot)} controller={controller(live)} rootSelectionInFlight={false} /></I18nProvider>);
 }
 
 describe("generation Tab page", () => {

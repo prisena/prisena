@@ -47,6 +47,7 @@ import type {
   QuickLookAccount,
   QuickLookRequest,
   RowGroup,
+  OpeningTarget,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
@@ -56,20 +57,36 @@ import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceSta
 import type { PaimonOutlineStructureResult } from "./paimonOutlineStructureState";
 
 export type InspectorWorkspaceAction =
-  | { type: "workspace/open-started"; openRequestId?: string }
+  /*
+   * Every `workspace/open-*` action names its request. Root discovery used to
+   * share these three by leaving the id off, which made
+   * `{ type: "workspace/open-started", target, placement }` a well-typed way to
+   * silently start a Root pick that dropped both fields. It has its own
+   * `workspace-root/selection-*` names below.
+   */
+  | {
+      type: "workspace/open-started";
+      openRequestId: string;
+      target?: OpeningTarget;
+      placement?: SessionOpenPlacement;
+      replaceTabId?: string;
+    }
   | {
       type: "workspace/open-progress";
       openRequestId: string;
       snapshot: import("../types").OpenAttemptSnapshot;
     }
-  | { type: "workspace/open-cancel-requested"; openRequestId: string }
+  | { type: "workspace/open-cancel-requested"; openRequestId: string; close?: boolean }
   | {
       type: "workspace/open-cancel-result";
       openRequestId: string;
       accepted: boolean;
     }
-  | { type: "workspace/open-cancelled" }
-  | { type: "workspace/open-failed"; error: string }
+  | { type: "workspace/open-cancelled"; openRequestId: string }
+  | { type: "workspace/open-failed"; error: string; openRequestId: string }
+  | { type: "workspace-root/selection-started" }
+  | { type: "workspace-root/selection-cancelled" }
+  | { type: "workspace-root/selection-failed"; error: string }
   | {
       type: "workspace/set-error";
       error: string | null;
@@ -97,6 +114,7 @@ export type InspectorWorkspaceAction =
     }
   | {
       type: "session/opened";
+      openRequestId?: string;
       session: InspectionSessionSeed;
       placement: SessionOpenPlacement;
       /** Copies only draft and route; evidence and Run remain session-local. */
@@ -148,12 +166,6 @@ export type InspectorWorkspaceAction =
   | {
       type: "workspace-entry/recognition-succeeded";
       batch: WorkspaceEntryRecognitionBatch;
-    }
-  | {
-      type: "workspace-entry/focus-existing";
-      sessionIds: string[];
-      sourceRevision: string;
-      preferredPaneId: PaneId;
     }
   | { type: "pane/activate"; paneId: PaneId }
   | { type: "tab/activate"; paneId: PaneId; tabId: string }

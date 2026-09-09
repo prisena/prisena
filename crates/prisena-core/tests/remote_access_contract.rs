@@ -1651,15 +1651,24 @@ async fn remote_workspace_candidate_opens_and_refocuses_the_exact_guarded_revisi
         .to_owned();
 
     let open_request_id = "remote-workspace-open-progress".to_owned();
-    let opened = prisena_core::activate_workspace_entry_with_request(
+    let prepared_open =
+        prisena_core::workspace_root::prepare_workspace_open(&workbench, &root.root_id, &entry_id)
+            .await
+            .unwrap();
+    let request = prisena_core::register_open_request(&workbench, open_request_id.clone()).unwrap();
+    request.set_source_name(&prepared_open.source_name());
+    let intent = prepared_open.access_intent().unwrap();
+    request.admit(&workbench).await.unwrap();
+    let fresh_lease = authority.reacquire_session(intent).await.unwrap();
+    let opened = prisena_core::workspace_root::open_prepared_workspace_entry(
         &workbench,
-        root.root_id.clone(),
-        entry_id.clone(),
+        prepared_open,
         prisena_core::workspace_root::WorkspaceActivationMode::FocusOrOpen,
-        open_request_id.clone(),
+        request,
+        Some(fresh_lease),
     )
     .await
-    .expect("open remote Parquet through the ordinary Workspace activation seam");
+    .expect("prepared_open remote activation uses freshly acquired access");
     let opened_json = serde_json::to_value(opened).expect("serialize opened activation");
     assert_eq!(opened_json["kind"], "opened");
     assert_eq!(opened_json["overview"]["targetKind"], "parquetFile");
@@ -1719,7 +1728,7 @@ async fn remote_workspace_candidate_opens_and_refocuses_the_exact_guarded_revisi
     );
     let serialized_progress = progress_json.to_string();
     assert!(!serialized_progress.contains(&fixture.endpoint));
-    assert!(!serialized_progress.contains("demo.parquet"));
+    assert!(serialized_progress.contains("\"sourceName\":\"demo.parquet\""));
     assert!(!serialized_progress.contains("workspace-version-1"));
     assert!(!serialized_progress.contains(ETAG));
 

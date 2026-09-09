@@ -194,9 +194,15 @@ async fn full_process_rejects_before_opening_the_selected_source() {
             .err()
             .unwrap_or_else(|| panic!("a full process must refuse {format} before source capture"));
         assert!(error.contains("Session count"), "{format}: {error}");
+        let request = serde_json::to_value(
+            get_open_attempt(&second_window, request_id)
+                .await
+                .expect("the rejected request remains addressable"),
+        )
+        .unwrap();
         assert!(
-            get_open_attempt(&second_window, request_id).await.is_err(),
-            "a rejected {format} Open creates no capture attempt"
+            request["progress"].is_null(),
+            "a rejected {format} Open creates no capture readings"
         );
     }
     assert!(close_inspection_session(&first_window, first.session_id()).await);

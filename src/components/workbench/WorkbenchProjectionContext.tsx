@@ -7,7 +7,6 @@ import {
 import type {
   InspectorWorkspaceActions,
   PaneId,
-  WorkspaceOpenAttempt,
   WorkspacePaneBinding,
 } from "../../types";
 
@@ -21,8 +20,7 @@ interface WorkbenchLayoutProjection {
   paneIds: readonly PaneId[];
   paneCount: number;
   activePaneId: PaneId;
-  opening: boolean;
-  openAttempt: WorkspaceOpenAttempt | null;
+  rootSelectionInFlight: boolean;
   runningSessionId: string | null;
   scrollMemory: WorkbenchScrollMemory;
 }
@@ -33,8 +31,7 @@ interface WorkbenchPaneProjection {
   active: boolean;
   otherPaneId: PaneId | null;
   paneCount: number;
-  opening: boolean;
-  openAttempt: WorkspaceOpenAttempt | null;
+  rootSelectionInFlight: boolean;
   runningSessionId: string | null;
   scrollMemory: WorkbenchScrollMemory;
 }
@@ -45,13 +42,15 @@ const WorkbenchLayoutContext = createContext<WorkbenchLayoutProjection | null>(
 const WorkbenchActionsContext = createContext<InspectorWorkspaceActions | null>(
   null,
 );
+const OpenReadersBusyContext = createContext(false);
+export function useOpenReadersBusy() { return useContext(OpenReadersBusyContext); }
+
 const WorkbenchPaneContext = createContext<WorkbenchPaneProjection | null>(null);
 
 export function WorkbenchProjectionProvider({
   panes,
   activePaneId,
-  opening,
-  openAttempt,
+  rootSelectionInFlight,
   runningSessionId,
   scrollMemory,
   actions,
@@ -59,8 +58,7 @@ export function WorkbenchProjectionProvider({
 }: {
   panes: readonly WorkspacePaneBinding[];
   activePaneId: PaneId;
-  opening: boolean;
-  openAttempt: WorkspaceOpenAttempt | null;
+  rootSelectionInFlight: boolean;
   runningSessionId: string | null;
   scrollMemory: WorkbenchScrollMemory;
   actions: InspectorWorkspaceActions;
@@ -76,14 +74,12 @@ export function WorkbenchProjectionProvider({
     paneIds,
     paneCount: panes.length,
     activePaneId,
-    opening,
-    openAttempt,
+    rootSelectionInFlight,
     runningSessionId,
     scrollMemory,
   }), [
     activePaneId,
-    opening,
-    openAttempt,
+    rootSelectionInFlight,
     paneIds,
     paneMap,
     panes.length,
@@ -94,7 +90,10 @@ export function WorkbenchProjectionProvider({
   return (
     <WorkbenchActionsContext.Provider value={actions}>
       <WorkbenchLayoutContext.Provider value={layout}>
-        {children}
+        <OpenReadersBusyContext.Provider value={panes.some(pane => pane.tabs.some(tab => tab.kind === "opening"
+          && (tab.attempt?.snapshot?.status === "running" || tab.attempt?.snapshot?.status === "canceling")))}>
+          {children}
+        </OpenReadersBusyContext.Provider>
       </WorkbenchLayoutContext.Provider>
     </WorkbenchActionsContext.Provider>
   );
@@ -118,14 +117,12 @@ export function WorkbenchPaneProjectionProvider({
     active: layout.activePaneId === paneId,
     otherPaneId,
     paneCount: layout.paneCount,
-    opening: layout.opening,
-    openAttempt: layout.openAttempt,
+    rootSelectionInFlight: layout.rootSelectionInFlight,
     runningSessionId: layout.runningSessionId,
     scrollMemory: layout.scrollMemory,
   }) : null, [
     layout.activePaneId,
-    layout.opening,
-    layout.openAttempt,
+    layout.rootSelectionInFlight,
     layout.paneCount,
     layout.runningSessionId,
     layout.scrollMemory,

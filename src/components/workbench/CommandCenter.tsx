@@ -30,6 +30,8 @@ import {
 } from "./inspectionNavigationModel";
 import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
+import { targetKindIcon } from "../primitives/targetKindIcon";
+import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
 import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
@@ -76,14 +78,12 @@ export function CommandCenter({
   workspaceRoot,
   layout,
   explorerVisible,
-  sourceOpenBlocked,
   connectionPickerRequest,
   onToggleExplorer,
 }: {
   workspaceRoot: WorkspaceRootBinding | null;
   layout: WorkspaceSplitNode;
   explorerVisible: boolean;
-  sourceOpenBlocked: boolean;
   connectionPickerRequest: number;
   onToggleExplorer(): void;
 }) {
@@ -93,7 +93,7 @@ export function CommandCenter({
     paneIds,
     paneCount,
     activePaneId,
-    opening,
+    rootSelectionInFlight,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
   const [open, setOpen] = useState(false);
@@ -111,6 +111,7 @@ export function CommandCenter({
   const activePane = paneMap.get(activePaneId) ?? null;
   const activeSession = activePane?.activeSession ?? null;
   const activeTab = activeSession?.tab ?? null;
+  const openingTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
   useEffect(() => {
     if (
       connectionPickerRequest === 0
@@ -140,7 +141,7 @@ export function CommandCenter({
   }, []);
 
   const connectionItems = useMemo<CommandItem[]>(() => {
-    if (sourceOpenBlocked || connectionRuntime?.status !== "ready") return [];
+    if (rootSelectionInFlight || connectionRuntime?.status !== "ready") return [];
     const connections = [...connectionRuntime.registry.connections].sort((left, right) => (
       left.presentationOrder - right.presentationOrder
       || left.displayName.localeCompare(right.displayName)
@@ -167,7 +168,7 @@ export function CommandCenter({
           };
         })
     ));
-  }, [connectionRuntime, sourceOpenBlocked, t, workspaceActions]);
+  }, [connectionRuntime, rootSelectionInFlight, t, workspaceActions]);
   const items = useMemo<CommandItem[]>(() => {
     const next: CommandItem[] = [];
 
@@ -175,6 +176,23 @@ export function CommandCenter({
       const column = paneIds.indexOf(paneId) + 1;
       for (const tab of pane.tabs) {
         const label = workbenchTabTitle(tab, t);
+        if (tab.kind === "opening") {
+          next.push({
+            id: `tab:${tab.tabId}`, group: "tabs", label,
+            // The same `kind · column N` shape every other Tab row uses. A slow
+            // Open is exactly the Tab a reader comes here to find, and it was
+            // the only row that would not say which column it had gone to.
+            description: t("commandCenter.tabDescription", {
+              kind: t(openingTargetLabel(tab.target)),
+              route: t(tab.failure !== null ? "workspace.openFailed" : "workspace.openingTab"),
+              column,
+            }),
+            keywords: [label, tab.target.sourcePath].filter(Boolean).join(" "),
+            icon: tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile",
+            run: () => workspaceActions.activateTab(paneId, tab.tabId),
+          });
+          continue;
+        }
         if (tab.kind === "generation") {
           const description = t("commandCenter.tabDescription", {
             kind: t("commandCenter.generationTab"),
@@ -270,7 +288,7 @@ export function CommandCenter({
       }
     }
 
-    if (!sourceOpenBlocked) {
+    if (!rootSelectionInFlight) {
       next.push({
         id: "action:workspace-root",
         group: "actions",
@@ -360,9 +378,11 @@ export function CommandCenter({
       run: onToggleExplorer,
     });
 
+    // Layout only: these move Tabs between Panes and touch nothing native, so
+    // ADR-0116 stopped gating them on an Open in flight — and a Root pick is
+    // not even that. Gating them offered the command and then discarded it.
     if (
-      !opening
-      && activePane
+      activePane
       && activeTab
       && !activeTab.closing
       && activePane.tabs.length > 1
@@ -386,7 +406,7 @@ export function CommandCenter({
       });
     }
 
-    if (!opening && activeTab && !activeTab.closing && paneCount > 1) {
+    if (activeTab && !activeTab.closing && paneCount > 1) {
       const otherPaneId = paneIds.find((paneId) => paneId !== activePaneId);
       if (otherPaneId) {
         next.push({
@@ -436,11 +456,10 @@ export function CommandCenter({
     explorerVisible,
     layout,
     onToggleExplorer,
-    opening,
+    rootSelectionInFlight,
     paneCount,
     paneIds,
     paneMap,
-    sourceOpenBlocked,
     t,
     workspaceActions,
     workspaceRoot,
@@ -506,10 +525,13 @@ export function CommandCenter({
       execute(selected);
     }
   };
-  const triggerTitle = activeTab?.sourceName
+  const triggerTitle = (openingTab ? workbenchTabTitle(openingTab, t) : activeTab?.sourceName)
     ?? workspaceRoot?.displayName
     ?? t("commandCenter.emptyTitle");
-  const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t) : "";
+  const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t)
+    : openingTab?.kind === "opening"
+      ? t(openingTab.failure !== null ? "workspace.openFailed" : "workspace.openingTab")
+      : "";
 
   return (
     <Popover

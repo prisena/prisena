@@ -175,10 +175,9 @@ async fn exact_delta_session_pages_leaf_preview_run_latest_and_drift_are_bound()
         "unexpected DML error: {dml_error}"
     );
 
-    let independent =
-        prisena_core::open_table_member_as_target(&state, session_id.clone(), file_reference)
-            .await
-            .expect("Delta member independent Target");
+    let independent = prepared_member_open(&state, session_id.clone(), file_reference)
+        .await
+        .expect("Delta member independent Target");
     assert_eq!(
         serde_json::to_value(independent).unwrap()["targetKind"],
         "parquetFile"
@@ -335,10 +334,9 @@ async fn cdf_delta_session_publishes_and_resolves_its_cdf_parquet_child() {
     .await
     .expect("CDF File Reference must resolve to its captured Parquet child");
     assert!(row_groups.total > 0);
-    let independent =
-        prisena_core::open_table_member_as_target(&state, session_id.clone(), cdf_reference)
-            .await
-            .expect("CDF member must resolve through the public independent-Target seam");
+    let independent = prepared_member_open(&state, session_id.clone(), cdf_reference)
+        .await
+        .expect("CDF member must resolve through the public independent-Target seam");
     let independent_session_id = independent.session_id().to_owned();
     assert_eq!(
         serde_json::to_value(independent).unwrap()["targetKind"],
@@ -346,4 +344,14 @@ async fn cdf_delta_session_publishes_and_resolves_its_cdf_parquet_child() {
     );
     assert!(prisena_core::close_inspection_session(&state, &session_id).await);
     assert!(prisena_core::close_inspection_session(&state, &independent_session_id).await);
+}
+
+async fn prepared_member_open(
+    state: &prisena_core::Workbench,
+    session_id: String,
+    reference: String,
+) -> prisena_core::CommandResult<prisena_core::FileOverview> {
+    let prepared = prisena_core::prepare_member_open(state, &session_id, &reference).await?;
+    let request = prisena_core::new_open_request(state, None)?;
+    prisena_core::open_prepared_member(state, prepared, request, None).await
 }

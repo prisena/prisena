@@ -1174,9 +1174,14 @@ impl CaptureRuntime {
             .acquire_permit(Arc::clone(&self.inner.blocking_tasks))
             .await?;
         let guard = ActiveGuard::blocking_task(self.clone())?;
-        let result = tokio::task::spawn_blocking(work).await;
-        drop(guard);
-        drop(permit);
+        // The worker owns its permits even if the awaiting future is dropped.
+        // A detached blocking decoder must still participate in Open drain.
+        let result = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let _guard = guard;
+            work()
+        })
+        .await;
 
         self.ensure_live()?;
         match result {
@@ -2302,6 +2307,41 @@ mod tests {
 
     fn runtime() -> CaptureRuntime {
         CaptureRuntime::new("test-v1", limits()).expect("valid runtime")
+    }
+
+    #[tokio::test]
+    async fn abandoned_blocking_waiter_keeps_work_in_the_cancellation_drain() {
+        let runtime = runtime();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let worker = {
+            let runtime = runtime.clone();
+            tokio::spawn(async move {
+                runtime
+                    .run_blocking(move || {
+                        let _ = entered.send(());
+                        wait.recv().map_err(|e| e.to_string())?;
+                        Ok(())
+                    })
+                    .await
+            })
+        };
+        started.await.unwrap();
+        worker.abort();
+        let _ = worker.await;
+        assert_eq!(runtime.progress().in_flight_blocking_tasks, 1);
+        let drain = runtime.cancel_and_drain();
+        tokio::pin!(drain);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), &mut drain)
+                .await
+                .is_err()
+        );
+        release.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(1), drain)
+            .await
+            .unwrap();
+        assert_eq!(runtime.progress().in_flight_blocking_tasks, 0);
     }
 
     fn paimon_runtime() -> CaptureRuntime {

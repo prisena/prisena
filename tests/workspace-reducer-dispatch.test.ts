@@ -7,29 +7,29 @@ import {
 import { reduceWorkspaceAction } from "../src/workbench/useWorkspaceReducer";
 
 describe("Workspace reducer admission", () => {
-  test("accepts only one open operation until it reaches a terminal action", () => {
+  test("accepts only one Root selection until it reaches a terminal action", () => {
     const initial = createInspectorWorkspaceState();
     const first = reduceWorkspaceAction(initial, {
-      type: "workspace/open-started",
+      type: "workspace-root/selection-started",
     });
 
     expect(first.accepted).toBe(true);
-    expect(first.state.opening).toBe(true);
+    expect(first.state.rootSelectionInFlight).toBe(true);
 
     const duplicate = reduceWorkspaceAction(first.state, {
-      type: "workspace/open-started",
+      type: "workspace-root/selection-started",
     });
     expect(duplicate.accepted).toBe(false);
     expect(duplicate.state).toBe(first.state);
 
     const cancelled = reduceWorkspaceAction(first.state, {
-      type: "workspace/open-cancelled",
+      type: "workspace-root/selection-cancelled",
     });
     expect(cancelled.accepted).toBe(true);
-    expect(cancelled.state.opening).toBe(false);
+    expect(cancelled.state.rootSelectionInFlight).toBe(false);
   });
 
-  test("serializes query admission and blocks source opening in the reducer", () => {
+  test("serializes queries while accepting independent source requests", () => {
     const ready = inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
       type: "session/opened",
       placement: "current",
@@ -56,10 +56,10 @@ describe("Workspace reducer admission", () => {
     expect(duplicate.state).toBe(first.state);
 
     const openDuringRun = reduceWorkspaceAction(first.state, {
-      type: "workspace/open-started",
+      type: "workspace/open-started", openRequestId: "wait-for-query",
     });
-    expect(openDuringRun.accepted).toBe(false);
-    expect(openDuringRun.state).toBe(first.state);
+    expect(openDuringRun.accepted).toBe(true);
+    expect(openDuringRun.state.openAttempts["wait-for-query"]).toBeDefined();
   });
 
   test("rejects query admission while a source-opening operation is active", () => {
@@ -71,16 +71,19 @@ describe("Workspace reducer admission", () => {
         openedAt: "2026-08-05T10:00:00Z",
       },
     });
-    const opening = inspectorWorkspaceReducer(ready, {
-      type: "workspace/open-started",
+    let rootSelectionInFlight = inspectorWorkspaceReducer(ready, {
+      type: "workspace/open-started", openRequestId: "active-reader",
     });
-    const runDuringOpen = reduceWorkspaceAction(opening, {
+    rootSelectionInFlight = inspectorWorkspaceReducer(rootSelectionInFlight, { type: "workspace/open-progress", openRequestId: "active-reader", snapshot: {
+      openRequestId: "active-reader", status: "running", progress: null,
+    } });
+    const runDuringOpen = reduceWorkspaceAction(rootSelectionInFlight, {
       type: "run/started",
       sessionId: "session-opening",
       tabId: "session-opening",
     });
 
     expect(runDuringOpen.accepted).toBe(false);
-    expect(runDuringOpen.state).toBe(opening);
+    expect(runDuringOpen.state).toBe(rootSelectionInFlight);
   });
 });

@@ -175,6 +175,7 @@ import {
 } from "../primitives/WorkbenchIcon";
 import {
   useWorkbenchActions,
+  useOpenReadersBusy,
   useWorkbenchPane,
   type WorkbenchScrollMemory,
 } from "./WorkbenchProjectionContext";
@@ -184,7 +185,9 @@ export const SessionRoute = memo(function SessionRoute({
 }: {
   session: InspectionSessionBinding;
 }) {
+  const { t } = useI18n();
   const { runningSessionId, scrollMemory } = useWorkbenchPane();
+  const openReadersBusy = useOpenReadersBusy();
   const workspaceActions = useWorkbenchActions();
   const onNavigate = useCallback((route: InspectionRoute) => {
     workspaceActions.navigate(session.tab.tabId, route);
@@ -208,10 +211,15 @@ export const SessionRoute = memo(function SessionRoute({
         <SessionRouteView
           session={session}
           scrollMemory={scrollMemory}
-          queryBlocked={Boolean(
-            runningSessionId
-            && runningSessionId !== session.tab.sessionId
-          )}
+          // Native arbitrates Query start against Open dispatch at one Window
+          // gate and *refuses* rather than queues, so this is a real wait with
+          // a real cause. Carrying the cause rather than a bare boolean is what
+          // stops the Run button from simply going dead with nothing to read.
+          queryBlockedReason={openReadersBusy
+            ? t("query.blockedByOpen")
+            : runningSessionId && runningSessionId !== session.tab.sessionId
+              ? t("query.blockedByOtherRun")
+              : null}
           onNavigate={onNavigate}
         />
       </RevisionLinkScope>
@@ -296,12 +304,12 @@ function structureReadInFlight(
 function SessionRouteView({
   session,
   scrollMemory,
-  queryBlocked = false,
+  queryBlockedReason = null,
   onNavigate,
 }: {
   session: InspectionSessionBinding;
   scrollMemory: WorkbenchScrollMemory;
-  queryBlocked?: boolean;
+  queryBlockedReason?: string | null;
   onNavigate(route: InspectionRoute): void;
 }) {
   const { route, data, ui, actions, tab: sessionReference } = session;
@@ -318,7 +326,8 @@ function SessionRouteView({
         query={null}
         sql={ui.queryDraft}
         running={ui.busy === "query"}
-        disabled={queryBlocked || (ui.busy !== null && ui.busy !== "query")}
+        disabled={Boolean(queryBlockedReason) || (ui.busy !== null && ui.busy !== "query")}
+        blockedReason={queryBlockedReason}
         sourceName={sessionReference.sourceName}
         completionFields={queryCompletionFields(data)}
         error={ui.error}

@@ -15,6 +15,8 @@ import type {
   InspectionRoute,
   InspectorErrorCategory,
   InspectorData,
+  OpeningPhaseUnits,
+  OpeningTarget,
   OrcColumn,
   BoundedPage,
   OrcSchemaNode,
@@ -256,16 +258,64 @@ export interface GenerationTabState {
   snapshot: GenerationSnapshot;
 }
 
-export type InspectionTabState = InspectionSessionTabState | GenerationTabState;
+/**
+ * Whether a phase's unit count says anything.
+ *
+ * Native checkpoints `1 / 1` for every phase that has exactly one thing to do —
+ * validation, admission, publishing — so a page that renders each checkpoint as
+ * it arrives spends a third of its metric band on "1 / 1" for the last three
+ * phases of every Open, and a local Parquet reader watches `60 / 60` become
+ * `1 / 1` and reads it as a counter going backwards.
+ */
+export function phaseUnitsAreMeaningful(
+  completedUnits: number,
+  totalUnits: number | undefined,
+): boolean {
+  return totalUnits === undefined ? completedUnits > 0 : totalUnits > 1;
+}
+
+/**
+ * A Tab holding one source Open before a Session exists (ADR-0116).
+ *
+ * No `sessionId`: publication is what mints one, and this Tab is what stands
+ * in that slot until it does. `deadlineSeconds` is the native-dispatched Open budget in force
+ * when the attempt began — the setting is `nextOpen`, so the binding value is
+ * the one committed at start rather than whatever is committed while the page
+ * renders.
+ */
+export interface OpeningTabState {
+  id: string;
+  kind: "opening";
+  openRequestId: string;
+  target: OpeningTarget;
+  deadlineSeconds: number | null;
+  heldPhaseUnits: OpeningPhaseUnits | null;
+  failure: string | null;
+}
+
+/**
+ * What an Open knows about its target when nothing asked it to know more —
+ * the native pickers, whose dialog has not answered yet. Shared so the reducer's
+ * fallback and the action seam's default cannot drift into two shapes.
+ */
+export const EMPTY_OPENING_TARGET: OpeningTarget = {
+  sourceName: null,
+  sourcePath: null,
+  targetKind: null,
+  remote: false,
+  replay: null,
+};
+
+export type InspectionTabState = InspectionSessionTabState | GenerationTabState | OpeningTabState;
 
 /** The Session a Tab references, or null for a Tab that references none. */
 export function tabSessionId(tab: InspectionTabState | null | undefined): string | null {
-  return tab && tab.kind !== "generation" ? tab.sessionId : null;
+  return tab && isSessionTab(tab) ? tab.sessionId : null;
 }
 
 /** Narrows to the Session-bound Tab kinds, which every Session lookup needs. */
 export function isSessionTab(tab: InspectionTabState): tab is InspectionSessionTabState {
-  return tab.kind !== "generation";
+  return tab.kind === "file" || tab.kind === "run";
 }
 
 export interface InspectorPaneState {
@@ -300,8 +350,18 @@ export interface InspectorWorkspaceState {
   panes: Record<PaneId, InspectorPaneState>;
   layout: WorkspaceSplitNode;
   activePaneId: PaneId;
-  opening: boolean;
-  openAttempt: WorkspaceOpenAttempt | null;
+  /**
+   * A Workspace Root is being chosen or mounted — discovery, not a source Open.
+   *
+   * It was called `opening` and meant "a source Open is running", which is how
+   * its meaning changed under ADR-0117 without anyone noticing: source Opens
+   * moved to `openAttempts`, keyed by request, and the flag was left behind
+   * holding the one domain that has no Tab and no request of its own. Root
+   * picking creates no Tab, so it needs a slot here; a source Open never
+   * touches this one, and nothing here is admission authority for one.
+   */
+  rootSelectionInFlight: boolean;
+  openAttempts: Record<string, WorkspaceOpenAttempt>;
   runningSessionId: string | null;
   error: string | null;
   errorCategory: InspectorErrorCategory | null;

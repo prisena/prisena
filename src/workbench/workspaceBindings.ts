@@ -3,6 +3,7 @@ import type {
   InspectionSessionBinding,
   InspectionTabBinding,
   InspectorActions,
+  OpeningTabBinding,
   TargetKind,
   WorkspacePaneBinding,
   WorkspaceTabBinding,
@@ -75,6 +76,60 @@ function sameTabList(
     && left.every((tab, index) => sameTabBinding(tab, right[index]));
 }
 
+/**
+ * Destructured with a rest, like every other binding comparator here: the rest
+ * is what makes a field added to `OpeningTabBinding` a compile error rather
+ * than a value that silently drops out of the memo comparison. `target` and
+ * `heldPhaseUnits` are compared by reference because the reducer holds one
+ * object per attempt and returns the previous one when the values repeat.
+ */
+function sameOpeningBinding(
+  left: OpeningTabBinding,
+  right: OpeningTabBinding,
+): boolean {
+  const {
+    tabId: leftTabId,
+    kind: leftKind,
+    openRequestId: leftOpenRequestId,
+    target: leftTarget,
+    attempt: leftAttempt,
+    deadlineSeconds: leftDeadlineSeconds,
+    heldPhaseUnits: leftHeldPhaseUnits,
+    cancellable: leftCancellable,
+    failure: leftFailure,
+    hasError: leftHasError,
+    closing: leftClosing,
+    ...leftRemaining
+  } = left;
+  const {
+    tabId: rightTabId,
+    kind: rightKind,
+    openRequestId: rightOpenRequestId,
+    target: rightTarget,
+    attempt: rightAttempt,
+    deadlineSeconds: rightDeadlineSeconds,
+    heldPhaseUnits: rightHeldPhaseUnits,
+    cancellable: rightCancellable,
+    failure: rightFailure,
+    hasError: rightHasError,
+    closing: rightClosing,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  return leftTabId === rightTabId
+    && leftKind === rightKind
+    && leftOpenRequestId === rightOpenRequestId
+    && leftTarget === rightTarget
+    && leftAttempt === rightAttempt
+    && leftDeadlineSeconds === rightDeadlineSeconds
+    && leftHeldPhaseUnits === rightHeldPhaseUnits
+    && leftCancellable === rightCancellable
+    && leftFailure === rightFailure
+    && leftHasError === rightHasError
+    && leftClosing === rightClosing;
+}
+
 function sameGenerationBinding(
   left: GenerationTabBinding | null,
   right: GenerationTabBinding | null,
@@ -112,6 +167,10 @@ function sameTabBinding(
   left: WorkspaceTabBinding,
   right: WorkspaceTabBinding,
 ): boolean {
+  if (left.kind === "opening" || right.kind === "opening") {
+    return left.kind === "opening" && right.kind === "opening"
+      && sameOpeningBinding(left, right);
+  }
   if (left.kind === "generation" || right.kind === "generation") {
     return left.kind === "generation" && right.kind === "generation"
       && sameGenerationBinding(left, right);
