@@ -27,6 +27,7 @@ import type {
   PaneId,
   ParquetPagePage,
   QueryResult,
+  QueryExecutionProgress,
   QuickLookState,
   RowGroup,
   RunTabRoute,
@@ -231,6 +232,7 @@ export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "file";
       route: FileTabRoute;
+      queryProgress?: QueryExecutionProgress;
       preview: InspectorData["preview"];
       /** One replaceable, route-local detail request for a physical Page. */
       pageDetail: InspectorData["pageDetail"];

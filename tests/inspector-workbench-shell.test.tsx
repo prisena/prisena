@@ -123,6 +123,23 @@ const workspaceActions: InspectorWorkspaceActions = {
 };
 
 describe("Inspector Workbench shell", () => {
+  test("shows query loading only on the initiating File Tab and keeps its editor mounted but hidden", () => {
+    const source = session("query-source", { root: "query" });
+    if (source.tab.kind !== "file") throw Error("Expected File Tab");
+    source.tab.queryProgress = { sql: "SELECT * FROM data", startedAtMillis: 1000 };
+    const markup = renderWorkbench([pane("pane-1", source)], { kind: "pane", paneId: "pane-1" }, "pane-1", "query-source");
+    expect(markup).toContain('hidden="" class="session-page-scroll is-fill"');
+    expect(markup).toContain('query-loading-page');
+    // The lazy editor can emit only its mount node during SSR after preload;
+    // the containing Query editor remains mounted in either module state.
+    expect(markup).toContain('query-editor-panel');
+    expect(markup).toContain('sql-editor--codemirror');
+    expect(markup).toContain('aria-busy="true"');
+    const oldRun = session("query-source", { root: "run", page: "summary" }, mockQueryResult);
+    expect(renderWorkbench([pane("pane-1", oldRun)], { kind: "pane", paneId: "pane-1" }, "pane-1", "query-source"))
+      .not.toContain('query-loading-page');
+  });
+
   test("renders a true Welcome workspace with every Tool Region closed", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
@@ -298,6 +315,9 @@ describe("Inspector Workbench shell", () => {
     // The breadcrumb wears the file tone every other surface already gives it,
     // so the crumb does not change colour when the Session lands in this slot.
     expect(markup).toContain('class="structural-breadcrumbs__item is-tone-file"');
+    // Every Tab kind's Route strip is marked as taking no text selection
+    // (ADR-0118), including one that has not published a Session yet.
+    expect(markup).toContain('class="session-navigation" data-no-text-selection=""');
     // The Status Bar draws the format emblem its Session branch always draws.
     expect(markup).toContain('class="status-bar__kind is-parquet"');
     // The Outline says why it is empty rather than "no active tab".

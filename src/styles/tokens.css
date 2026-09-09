@@ -99,6 +99,16 @@
   --input-placeholder: #555555; /* input.placeholderForeground */
   --picker-group-fg: #bfbfbf; /* pickerGroup.foreground */
   --picker-group-border: #2a2b2c; /* pickerGroup.border */
+  /* The context menu, from the same 2026 themes' `menu.*` ids (ADR-0118);
+   * `menu.background` is `--surface-action` already. */
+  --menu-fg: #bfbfbf; /* menu.foreground */
+  --menu-border: #2a2b2c; /* menu.border (#2A2B2CFF) */
+  --menu-separator: #2a2b2c; /* menu.separatorBackground */
+  --menu-selection-bg: rgba(57, 148, 188, .15); /* menu.selectionBackground (#3994BC26) */
+  --menu-selection-fg: #bfbfbf; /* menu.selectionForeground */
+  --menu-selection-border: #3994bc; /* menu.selectionBorder */
+  --menu-disabled-fg: #555555; /* disabledForeground */
+  --shadow-menu: 0 0 12px rgba(0, 0, 0, .14); /* --vscode-shadow-lg: the context menu's elevation, static in both themes */
   --quick-input-focus-bg: #297aa0; /* quickInputList.focusBackground */
   --quick-input-focus-fg: #ffffff; /* quickInputList.focusForeground and focusHighlightForeground */
   --list-highlight-fg: #48a0c7; /* list.highlightForeground */
@@ -369,6 +379,15 @@
   --input-placeholder: #999999; /* input.placeholderForeground */
   --picker-group-fg: #202020; /* pickerGroup.foreground */
   --picker-group-border: #eeeef1; /* pickerGroup.border */
+  /* The same `menu.*` ids, read from `2026-light.json`. */
+  --menu-fg: #202020; /* menu.foreground */
+  --menu-border: #e4e5e6; /* menu.border (#E4E5E6FF) */
+  --menu-separator: #eeeef1; /* menu.separatorBackground */
+  --menu-selection-bg: rgba(0, 105, 204, .1); /* menu.selectionBackground (#0069CC1A) */
+  --menu-selection-fg: #202020; /* menu.selectionForeground */
+  --menu-selection-border: #0069cc; /* menu.selectionBorder */
+  --menu-disabled-fg: #bbbbbb; /* disabledForeground */
+  --shadow-menu: 0 0 12px rgba(0, 0, 0, .14); /* --vscode-shadow-lg: the context menu's elevation, static in both themes */
   --quick-input-focus-bg: #0069cc; /* quickInputList.focusBackground */
   --quick-input-focus-fg: #ffffff; /* quickInputList.focusForeground and focusHighlightForeground */
   --list-highlight-fg: #0069cc; /* list.highlightForeground */
@@ -616,4 +635,9 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: var(--fon
 .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .muted { color: var(--text-muted); }
 .eyebrow { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; }
+/* Upstream `.monaco-breadcrumbs` takes no selection: a strip of controls is
+ * not prose, and a drag across it must not leave a highlight behind. The
+ * marker is `src/shared/textSelection.ts`'s, which also stops the repeat click
+ * that would otherwise reach past the strip and select the page beneath it. */
+[data-no-text-selection] { -webkit-user-select: none; user-select: none; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

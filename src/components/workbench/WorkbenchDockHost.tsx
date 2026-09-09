@@ -24,6 +24,14 @@ import {
 } from "../overlays/DropdownMenu";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { cx } from "../../shared/classNames";
+import { useContextMenu } from "../overlays/ContextMenu";
+import {
+  elementContextMenuAnchor,
+  isContextMenuKey,
+  pointerContextMenuAnchor,
+  type ContextMenuAnchor,
+} from "../overlays/contextMenuModel";
+import { panelContextMenuEntries } from "./workbenchContextMenus";
 
 interface WorkbenchDockHostProps {
   state: WorkbenchLayoutState;
@@ -474,6 +482,29 @@ function DockRegion({
         .map(({ id }) => id)
     : projected.views.map(({ id }) => id);
   const activeView = projected.activeViewId;
+  const showContextMenu = useContextMenu();
+  // Upstream's Panel title menu (panelPart.ts): one menu for the strip and its
+  // tabs alike, and focus returns to the Panel's selected tab.
+  const openPanelContextMenu = (anchor: ContextMenuAnchor, selectFirst = false) => {
+    showContextMenu({
+      anchor,
+      selectFirst,
+      label: t("contextMenu.panelAria"),
+      returnFocusTo: () => (
+        activeView ? document.getElementById(dockTabId(region, activeView)) : null
+      ),
+      entries: panelContextMenuEntries({
+        projection,
+        views: projected.views.map(({ id, collapsed }) => ({
+          id,
+          label: t(VIEW_META[id].title),
+          visible: !collapsed,
+        })),
+        onTransition,
+        t,
+      }),
+    });
+  };
   const panelLeadingAccessory = tabbed && activeView
     ? renderPanelLeadingAccessory?.(activeView)
     : null;
@@ -494,6 +525,10 @@ function DockRegion({
           className="workbench-dock-tabs"
           title={t("shell.movePanel")}
           onPointerDown={onBeginPanelDrag}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            openPanelContextMenu(pointerContextMenuAnchor(event));
+          }}
         >
           {panelLeadingAccessory && (
             <div className="workbench-dock-tabs__leading" role="presentation">
@@ -523,6 +558,11 @@ function DockRegion({
                 onPointerDown={(event) => onBeginDrag(view, event, true)}
                 onClick={() => onTransition({ type: "view.reveal", view })}
                 onKeyDown={(event) => {
+                  if (isContextMenuKey(event)) {
+                    event.preventDefault();
+                    openPanelContextMenu(elementContextMenuAnchor(event.currentTarget), true);
+                    return;
+                  }
                   const last = visibleViews.length - 1;
                   const next = event.key === "Home"
                     ? 0
@@ -689,6 +729,27 @@ function DockViewFrame({
   const { t } = useI18n();
   const meta = VIEW_META[view];
   const bodyId = `workbench-tool-view-${view}`;
+  const showContextMenu = useContextMenu();
+  const openViewContextMenu = (anchor: ContextMenuAnchor, selectFirst: boolean) => {
+    showContextMenu({
+      anchor, selectFirst,
+      label: t("shell.moveView", { view: t(meta.title) }),
+      returnFocusTo: () => document.querySelector(`[data-workbench-tool-view="${view}"] .workbench-tool-view__collapse`),
+      entries: [
+        { kind: "action", id: "view.toggleCollapsed", label: t(collapsed ? "shell.expandView" : "shell.collapseView", { view: t(meta.title) }),
+          run: () => onTransition({ type: "view.toggleCollapsed", view }) },
+        { kind: "separator" },
+        ...REGION_ORDER.map((target) => ({
+          kind: "action" as const, id: `view.move.${target}`,
+          label: t("shell.moveViewTo", { view: t(meta.title), region: t(REGION_META[target].label) }),
+          enabled: target !== region,
+          run: () => onTransition({ type: "view.move", view, toRegion: target }),
+        })),
+        { kind: "separator" },
+        { kind: "action", id: "view.reset", label: t("shell.resetToolLayout"), run: () => onTransition({ type: "reset" }) },
+      ],
+    });
+  };
   if (region === "bottomPanel") {
     return (
       <article
@@ -714,6 +775,17 @@ function DockViewFrame({
       <header
         title={t("shell.moveView", { view: t(meta.title) })}
         onPointerDown={(event) => onBeginDrag(view, event)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          openViewContextMenu(pointerContextMenuAnchor(event), false);
+        }}
+        onKeyDown={(event) => {
+          if (!isContextMenuKey(event) || !(event.target instanceof Element)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openViewContextMenu(elementContextMenuAnchor(event.target), true);
+        }}
       >
         <button
           type="button"

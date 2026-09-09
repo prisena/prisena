@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useRef, type FocusEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   AvroFileRoute,
@@ -60,6 +69,20 @@ import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { Spinner } from "../primitives/Spinner";
 import { cx } from "../../shared/classNames";
+import { copyTextToClipboard } from "../../shared/clipboard";
+import { NO_TEXT_SELECTION_ATTRIBUTE } from "../../shared/textSelection";
+import { useContextMenu } from "../overlays/ContextMenu";
+import {
+  elementContextMenuAnchor,
+  isContextMenuKey,
+  pointerContextMenuAnchor,
+  type ContextMenuAnchor,
+} from "../overlays/contextMenuModel";
+import {
+  routeBarContextMenuEntries,
+  tabBarContextMenuEntries,
+  tabContextMenuEntries,
+} from "./workbenchContextMenus";
 
 export const PaneNavigation = memo(function PaneNavigation({
   onNavigate,
@@ -81,6 +104,51 @@ export const PaneNavigation = memo(function PaneNavigation({
   const activeTab = pane.tabs.find((tab) => tab.tabId === pane.activeTabId) ?? null;
   const tabStripRef = useTabStripWheelScrolling();
   const holdFocusedTab = useTabReplacementFocus(pane.tabs, pane.activeTabId);
+  const showContextMenu = useContextMenu();
+  const canCloseTab = (candidate: WorkspaceTabBinding) => (
+    !workbenchTabCloseDisabled(candidate, runningSessionId)
+  );
+  // Upstream's `onTabContextMenu` (editorTabsControl.ts): the menu is the Tab's
+  // own, and `onHide` refocuses the active group — here the Tab that was asked
+  // or, once Close has removed it, whichever Tab the Pane selected instead.
+  const openTabContextMenu = (
+    tab: WorkspaceTabBinding,
+    anchor: ContextMenuAnchor,
+    selectFirst: boolean,
+  ) => {
+    showContextMenu({
+      anchor,
+      selectFirst,
+      label: t("contextMenu.tabAria", { name: workbenchTabTitle(tab, t) }),
+      returnFocusTo: () => document.getElementById(inspectionTabId(tab.tabId))
+        ?? selectedWorkbenchTabElement(pane.id),
+      entries: tabContextMenuEntries({
+        tab,
+        tabs: pane.tabs,
+        paneId: pane.id,
+        otherPaneId,
+        canClose: canCloseTab,
+        actions: workspaceActions,
+        copyText: copyTextToClipboard,
+        t,
+      }),
+    });
+  };
+  // The strip beside the Tabs is the group's own menu (multiEditorTabsControl.ts).
+  const openTabBarContextMenu = (anchor: ContextMenuAnchor) => {
+    showContextMenu({
+      anchor,
+      label: t("contextMenu.tabBarAria"),
+      returnFocusTo: () => selectedWorkbenchTabElement(pane.id),
+      entries: tabBarContextMenuEntries({
+        activeTab,
+        tabs: pane.tabs,
+        paneId: pane.id,
+        actions: workspaceActions,
+        t,
+      }),
+    });
+  };
 
   return (
     <div className="pane-managed-navigation">
@@ -90,7 +158,13 @@ export const PaneNavigation = memo(function PaneNavigation({
         count={pane.tabs.length}
       >
         {({ ref: groupRef, dragging: groupDragging }) => (
-      <div className={cx("pane-tab-bar", groupDragging && "is-group-dragging")}>
+      <div
+        className={cx("pane-tab-bar", groupDragging && "is-group-dragging")}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openTabBarContextMenu(pointerContextMenuAnchor(event));
+        }}
+      >
         <div
           ref={tabStripRef}
           className="pane-local-tabs"
@@ -105,9 +179,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
-              closeDisabled={tab.closing
-                || ((tab.kind === "file" || tab.kind === "run") && tab.sessionId === runningSessionId)
-                || (tab.kind === "opening" && tab.failure === null && !tab.cancellable)}
+              closeDisabled={workbenchTabCloseDisabled(tab, runningSessionId)}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
@@ -115,6 +187,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               )}
               onActivateTab={(tabId) => workspaceActions.activateTab(pane.id, tabId)}
               onClose={() => void workspaceActions.closeTab(tab.tabId)}
+              onContextMenu={(anchor, selectFirst) => openTabContextMenu(tab, anchor, selectFirst)}
             />
           ))}
         </div>
@@ -311,7 +384,7 @@ function useTabStripWheelScrolling() {
 function OpeningNavigation({ tab }: { tab: OpeningTabBinding }) {
   const { t } = useI18n();
   return (
-    <div className="session-navigation">
+    <RouteBar tab={tab}>
       <div className="session-route-bar">
         <nav className="structural-breadcrumbs" aria-label={t("workspace.breadcrumbAria")}>
           <ol>
@@ -334,7 +407,7 @@ function OpeningNavigation({ tab }: { tab: OpeningTabBinding }) {
           </ol>
         </nav>
       </div>
-    </div>
+    </RouteBar>
   );
 }
 
@@ -346,7 +419,7 @@ function OpeningNavigation({ tab }: { tab: OpeningTabBinding }) {
 function GenerationNavigation({ tab }: { tab: GenerationTabBinding }) {
   const { t } = useI18n();
   return (
-    <div className="session-navigation">
+    <RouteBar tab={tab}>
       <div className="session-route-bar">
         <nav className="structural-breadcrumbs" aria-label={t("workspace.breadcrumbAria")}>
           <ol>
@@ -379,7 +452,7 @@ function GenerationNavigation({ tab }: { tab: GenerationTabBinding }) {
           </ol>
         </nav>
       </div>
-    </div>
+    </RouteBar>
   );
 }
 
@@ -394,6 +467,7 @@ function WorkbenchTab({
   onMove,
   onActivateTab,
   onClose,
+  onContextMenu,
 }: {
   tab: WorkspaceTabBinding;
   tabs: readonly WorkspaceTabBinding[];
@@ -405,6 +479,7 @@ function WorkbenchTab({
   onMove(targetIndex: number): void;
   onActivateTab(tabId: string): void;
   onClose(): void;
+  onContextMenu(anchor: ContextMenuAnchor, selectFirst: boolean): void;
 }) {
   const { formats, t } = useI18n();
   const element = useRef<HTMLDivElement | null>(null);
@@ -464,6 +539,13 @@ function WorkbenchTab({
         return (
           <div
             ref={bindElement}
+            onContextMenu={(event) => {
+              // Upstream registers the Tab's listener in the capture phase so
+              // the strip's never sees this click (multiEditorTabsControl.ts).
+              event.preventDefault();
+              event.stopPropagation();
+              onContextMenu(pointerContextMenuAnchor(event), false);
+            }}
             data-workspace-tab={tab.tabId}
             data-workspace-tab-pane={paneId}
             data-workspace-tab-index={index}
@@ -482,12 +564,18 @@ function WorkbenchTab({
               id={inspectionTabId(tab.tabId)}
               aria-controls={inspectionPanelId(tab.tabId)}
               aria-selected={active}
-              aria-busy={tab.kind === "opening" && tab.failure === null ? true : undefined}
+              aria-busy={(tab.kind === "opening" && tab.failure === null)
+                || (tab.kind === "file" && tab.queryProgress) ? true : undefined}
               aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
               tabIndex={active ? 0 : -1}
               title={tooltip}
               onClick={onActivate}
               onKeyDown={(event) => {
+                if (isContextMenuKey(event)) {
+                  event.preventDefault();
+                  onContextMenu(elementContextMenuAnchor(event.currentTarget), true);
+                  return;
+                }
                 if (
                   event.altKey
                   && event.shiftKey
@@ -558,6 +646,21 @@ function WorkbenchTab({
   );
 }
 
+/**
+ * Whether the strip refuses to close a Tab right now: one already closing, one
+ * whose Session owns the running query, or an Open that cannot yet be asked to
+ * stop. The ✕ and the context menu read this together, so the two cannot
+ * disagree about the same Tab.
+ */
+export function workbenchTabCloseDisabled(
+  tab: WorkspaceTabBinding,
+  runningSessionId: string | null,
+): boolean {
+  return tab.closing
+    || ((tab.kind === "file" || tab.kind === "run") && tab.sessionId === runningSessionId)
+    || (tab.kind === "opening" && tab.failure === null && !tab.cancellable);
+}
+
 export function nextWorkbenchTabIndex(
   key: string,
   currentIndex: number,
@@ -581,6 +684,7 @@ export function nextWorkbenchTabIndex(
 type Translate = ReturnType<typeof useI18n>["t"];
 
 function TabGlyph({ tab }: { tab: WorkspaceTabBinding }) {
+  if (tab.kind === "file" && tab.queryProgress) return <Spinner />;
   if (tab.kind === "opening") return tab.failure !== null
     ? <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile"} />
     : tab.attempt?.snapshot?.status === "queued" ? <span className="opening-queued-icon" /> : <Spinner />;
@@ -597,10 +701,75 @@ function SessionNavigation({
   onNavigate(route: InspectionRoute): void;
 }) {
   return (
-    <div className="session-navigation">
+    <RouteBar tab={session.tab} route={session.route} onNavigate={onNavigate}>
       <div className="session-route-bar">
         <Breadcrumbs session={session} onNavigate={onNavigate} />
       </div>
+    </RouteBar>
+  );
+}
+
+/**
+ * The Route strip, and the menu a right-click on it opens (ADR-0118).
+ *
+ * Every Tab kind's strip is wrapped in this one component, so the menu belongs
+ * to the whole bar rather than to the crumbs: right-clicking the empty space
+ * past the last crumb is still asking about the Tab whose route that is.
+ */
+function RouteBar({
+  tab,
+  route = null,
+  onNavigate = null,
+  children,
+}: {
+  tab: WorkspaceTabBinding;
+  route?: InspectionRoute | null;
+  onNavigate?: ((route: InspectionRoute) => void) | null;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  const { pane } = useWorkbenchPane();
+  const showContextMenu = useContextMenu();
+  const open = (
+    anchor: ContextMenuAnchor,
+    source: Element | null,
+    selectFirst: boolean,
+  ) => {
+    showContextMenu({
+      anchor,
+      selectFirst,
+      label: t("contextMenu.routeBarAria", { name: workbenchTabTitle(tab, t) }),
+      // The crumb that was asked, or — for the bar's own space — the Tab this
+      // route belongs to, which is where a reader would look next anyway.
+      returnFocusTo: () => source ?? selectedWorkbenchTabElement(pane.id),
+      entries: routeBarContextMenuEntries({
+        tab,
+        route,
+        onNavigate,
+        copyText: copyTextToClipboard,
+        t,
+      }),
+    });
+  };
+  return (
+    <div
+      className="session-navigation"
+      {...{ [NO_TEXT_SELECTION_ATTRIBUTE]: "" }}
+      onContextMenu={(event: ReactMouseEvent<HTMLDivElement>) => {
+        event.preventDefault();
+        open(
+          pointerContextMenuAnchor(event),
+          event.target instanceof Element ? event.target.closest("button") : null,
+          false,
+        );
+      }}
+      onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (!isContextMenuKey(event) || !(event.target instanceof HTMLElement)) return;
+        event.preventDefault();
+        open(elementContextMenuAnchor(event.target), event.target, true);
+      }}
+    >
+      {children}
     </div>
   );
 }
@@ -1891,4 +2060,11 @@ export function inspectionTabId(tabId: string): string {
 
 export function inspectionPanelId(tabId: string): string {
   return `inspection-panel-${tabId}`;
+}
+
+/** The Tab a Pane currently selects, as the strip draws it. */
+function selectedWorkbenchTabElement(paneId: PaneId): Element | null {
+  return document.querySelector(
+    `[data-workspace-tab-pane="${paneId}"] > [role="tab"][aria-selected="true"]`,
+  );
 }

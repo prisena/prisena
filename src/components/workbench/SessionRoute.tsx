@@ -113,6 +113,7 @@ import {
 import {
   QueryEditor,
 } from "../query/QueryViews";
+import { QueryLoadingPage } from "../query/QueryLoadingPage";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { RevisionLinkScope, RouteActionScope } from "../primitives/AccountGridPage";
 import { RevisionAccountPage } from "../revision/RevisionAccountPage";
@@ -194,13 +195,15 @@ export const SessionRoute = memo(function SessionRoute({
   }, [session.tab.tabId, workspaceActions]);
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
   const heightMode = routeHeightMode(session.route);
+  const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
   const openRevision = useCallback(
     () => onNavigate({ root: "revision" }),
     [onNavigate],
   );
 
   return (
-    <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode}>
+    <>
+    <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode} hidden={Boolean(pendingQuery)}>
       {/* Where the identity bar's hash leads (ADR-0109). Declared once here,
         * beside the Route that owns navigation, rather than threaded through
         * the eight format modules that sit between it and `TargetHeader`. It
@@ -224,6 +227,10 @@ export const SessionRoute = memo(function SessionRoute({
         />
       </RevisionLinkScope>
     </ScrollablePage>
+    {session.tab.kind === "file" && pendingQuery && (
+      <QueryLoadingPage tab={session.tab} progress={pendingQuery} />
+    )}
+    </>
   );
 });
 
@@ -232,21 +239,24 @@ function ScrollablePage({
   memoryKey,
   heightMode,
   children,
+  hidden = false,
 }: {
   memory: WorkbenchScrollMemory;
   memoryKey: string;
   heightMode: RouteHeightMode;
   children: ReactNode;
+  hidden?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (ref.current) ref.current.scrollTop = memory.read(memoryKey);
-  }, [memory, memoryKey]);
+    if (ref.current && !hidden) ref.current.scrollTop = memory.read(memoryKey);
+  }, [hidden, memory, memoryKey]);
   return (
     <div
       ref={ref}
+      hidden={hidden}
       className={`session-page-scroll is-${heightMode}`}
-      onScroll={(event) => memory.write(memoryKey, event.currentTarget.scrollTop)}
+      onScroll={(event) => { if (!hidden) memory.write(memoryKey, event.currentTarget.scrollTop); }}
     >
       <div className={`session-page-content is-${heightMode}`}>{children}</div>
     </div>

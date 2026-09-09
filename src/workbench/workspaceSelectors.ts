@@ -891,6 +891,7 @@ export function projectInspectionTab(
         tabId: tab.id,
         kind: "file",
         route: tab.route,
+        ...(tab.queryProgress ? { queryProgress: tab.queryProgress } : {}),
       }
     : {
         ...reference,

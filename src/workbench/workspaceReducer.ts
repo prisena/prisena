@@ -2079,7 +2079,7 @@ export function inspectorWorkspaceReducer(
           && session.overview.capabilities.query !== "available")
         ||(session.overview.targetKind==="hudiTable"&&session.overview.query.status!=="available")
       ) return state;
-      return updateSession(
+      return updateTab(updateSession(
         { ...state, runningSessionId: action.sessionId },
         action.sessionId,
         (session) => ({
@@ -2087,7 +2087,12 @@ export function inspectorWorkspaceReducer(
           error: null,
           errorCategory: null,
         }),
-      );
+      ), action.tabId, (tab) => tab.kind === "file" ? {
+        ...tab,
+        queryProgress: action.execution
+          ? { ...action.execution }
+          : { sql: null, startedAtMillis: null },
+      } : tab);
     }
     case "run/succeeded": {
       if (state.runningSessionId !== action.sessionId) return state;
@@ -2101,11 +2106,11 @@ export function inspectorWorkspaceReducer(
           errorCategory: null,
         }),
       );
-      return createRunTab(updated, action.sessionId, action.query, true, action.tabId);
+      return createRunTab(clearQueryProgress(updated, action.tabId), action.sessionId, action.query, true, action.tabId);
     }
     case "run/failed":
       if (state.runningSessionId !== action.sessionId) return state;
-      return updateTab(updateSession(
+      return clearQueryProgress(updateTab(updateSession(
         { ...state, runningSessionId: null },
         action.sessionId,
         (session) => ({
@@ -2115,7 +2120,7 @@ export function inspectorWorkspaceReducer(
         }),
       ), action.tabId, (tab) => tab.kind === "file"
         ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
-        : tab);
+        : tab), action.tabId);
     case "tab/move":
       if (tabSessionClosing(state, action.tabId)) return state;
       return moveExistingTab(
@@ -2166,6 +2171,14 @@ export function inspectorWorkspaceReducer(
         layout: setSplitRatio(state.layout, action.splitId, action.ratio),
       };
   }
+}
+
+function clearQueryProgress(state: InspectorWorkspaceState, tabId: string): InspectorWorkspaceState {
+  return updateTab(state, tabId, (tab) => {
+    if (tab.kind !== "file" || !tab.queryProgress) return tab;
+    const { queryProgress: _queryProgress, ...rest } = tab;
+    return rest;
+  });
 }
 
 function openSession(

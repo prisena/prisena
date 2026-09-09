@@ -1753,6 +1753,7 @@ export type OpeningReplay =
       entryId: string;
       mode: WorkspaceEntryActivationOptions["mode"];
       openToSide: boolean;
+      query?: "selectAll";
     }
   | { kind: "latestRevision"; sourceTabId: string; placement: "current" | "other-column" }
   | { kind: "generatedTarget"; jobId: string; outputId: string }
@@ -3327,6 +3328,8 @@ export interface WorkspaceEntryActivationOptions {
   targetPaneId: PaneId;
   /** Opening to the other column always performs a fresh native read. */
   openToSide?: boolean;
+  /** Execute one SELECT * Run after this exact source has opened or been resolved. */
+  query?: "selectAll";
 }
 
 export type ParquetFileRoute =
@@ -3574,6 +3577,14 @@ export interface InspectionSessionReference {
 export type FileTabRoute = Exclude<InspectionRoute, { root: "run" }>;
 export type RunTabRoute = Extract<InspectionRoute, { root: "run" }>;
 
+/** Accepted query input and a Window-local monotonic clock, not engine progress. */
+export interface QueryExecutionProgress {
+  /** The submitted statement, independent of later edits to the SQL draft. */
+  sql: string | null;
+  /** performance.now() at acceptance; null if only lifecycle status is known. */
+  startedAtMillis: number | null;
+}
+
 export type InspectionTabBinding = InspectionSessionReference & {
   hasError: boolean;
   closing: boolean;
@@ -3582,6 +3593,8 @@ export type InspectionTabBinding = InspectionSessionReference & {
       tabId: string;
       kind: "file";
       route: FileTabRoute;
+      /** Present only while this File Tab owns an executing query. */
+      queryProgress?: QueryExecutionProgress;
     }
   | {
       tabId: string;

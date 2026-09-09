@@ -1,6 +1,14 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { useContextMenu } from "../overlays/ContextMenu";
+import {
+  elementContextMenuAnchor,
+  isContextMenuKey,
+  pointerContextMenuAnchor,
+  type ContextMenuAnchor,
+} from "../overlays/contextMenuModel";
+import { activityBarContextMenuEntries } from "./workbenchContextMenus";
 import { cx } from "../../shared/classNames";
 
 export type WorkbenchActivity = "explorer" | "connections" | "generator";
@@ -8,23 +16,61 @@ export type WorkbenchActivity = "explorer" | "connections" | "generator";
 export function ActivityBar({
   activeActivity,
   explorerVisible,
+  primarySidebarVisible,
   onSelectActivity,
   onToggleExplorer,
+  onTogglePrimarySidebar,
   onOpenSettings,
 }: {
   activeActivity: WorkbenchActivity;
   explorerVisible: boolean;
+  /** The Primary Side Bar as the layout requests it; the menu's toggle reads and flips it. */
+  primarySidebarVisible: boolean;
   onSelectActivity(activity: WorkbenchActivity): void;
   onToggleExplorer(): void;
+  onTogglePrimarySidebar(): void;
   onOpenSettings(): void;
 }) {
   const { t } = useI18n();
+  const showContextMenu = useContextMenu();
   const activate = (activity: WorkbenchActivity) => {
     if (activity === "explorer" && activeActivity === "explorer") {
       onToggleExplorer();
       return;
     }
     onSelectActivity(activity);
+  };
+  // Upstream's composite bar owns one menu for the whole rail (compositeBar.ts).
+  // Focus returns to the item that was asked, or to the rail's selected item.
+  const openContextMenu = (
+    anchor: ContextMenuAnchor,
+    source: Element | null,
+    selectFirst = false,
+  ) => {
+    showContextMenu({
+      anchor,
+      selectFirst,
+      label: t("contextMenu.activityBarAria"),
+      returnFocusTo: () => source ?? document.getElementById(`activity-${activeActivity}`),
+      entries: activityBarContextMenuEntries({
+        activeActivity,
+        explorerVisible,
+        primarySidebarVisible,
+        onSelectActivity,
+        onTogglePrimarySidebar,
+        t,
+      }),
+    });
+  };
+  const handleContextMenu = (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const source = event.target instanceof Element ? event.target.closest("button") : null;
+    openContextMenu(pointerContextMenuAnchor(event), source);
+  };
+  const handleContextMenuKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (!isContextMenuKey(event) || !(event.target instanceof HTMLElement)) return;
+    event.preventDefault();
+    openContextMenu(elementContextMenuAnchor(event.target), event.target, true);
   };
   const handleKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -50,7 +96,12 @@ export function ActivityBar({
   };
 
   return (
-    <nav className="activity-bar" aria-label={t("shell.activityBar")}>
+    <nav
+      className="activity-bar"
+      aria-label={t("shell.activityBar")}
+      onContextMenu={handleContextMenu}
+      onKeyDown={handleContextMenuKey}
+    >
       <div
         className="activity-bar__views"
         role="tablist"
