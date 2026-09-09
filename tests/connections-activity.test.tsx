@@ -185,8 +185,10 @@ describe("Connections Activity", () => {
         <ActivityBar
           activeActivity="connections"
           explorerVisible
+          primarySidebarVisible
           onSelectActivity={() => {}}
           onToggleExplorer={() => {}}
+          onTogglePrimarySidebar={() => {}}
           onOpenSettings={() => {}}
         />
       </I18nProvider>,
@@ -212,8 +214,10 @@ describe("Connections Activity", () => {
         <ActivityBar
           activeActivity="explorer"
           explorerVisible
+          primarySidebarVisible
           onSelectActivity={() => {}}
           onToggleExplorer={() => {}}
+          onTogglePrimarySidebar={() => {}}
           onOpenSettings={() => {}}
         />
       </I18nProvider>,

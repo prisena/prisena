@@ -1,5 +1,9 @@
 /* Open is an Editor page with the same identity and metric grammar as a file. */
 .opening-page__account .account-page__grid { align-content: start; }
+/* Query reuses Open's status frame while retaining its own semantic tone. */
+.query-loading-page .opening-page__status { border-top-color: var(--semantic-data); }
+.query-loading-page .opening-page__details dd { overflow-wrap: anywhere; }
+.inspection-session-workarea > .session-page-scroll[hidden] { display: none; }
 /* A card in this grammar is a fill, a hairline and a tone edge — never a
  * shadow (account-grid.css). The top edge carries the file level the Pane, the
  * identity bar and every claim on this page already wear. */

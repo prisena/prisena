@@ -192,6 +192,7 @@ function sameTabBinding(
       tabId: leftTabId,
       kind: leftKind,
       route: leftRoute,
+      queryProgress: leftQueryProgress,
       ...leftRemaining
     } = left;
     const {
@@ -209,6 +210,7 @@ function sameTabBinding(
       tabId: rightTabId,
       kind: rightKind,
       route: rightRoute,
+      queryProgress: rightQueryProgress,
       ...rightRemaining
     } = right;
     assertNoRemainingFields(leftRemaining);
@@ -226,7 +228,8 @@ function sameTabBinding(
       && leftClosing === rightClosing
       && leftTabId === rightTabId
       && leftKind === rightKind
-      && leftRoute === rightRoute;
+      && leftRoute === rightRoute
+      && leftQueryProgress === rightQueryProgress;
   }
   if (right.kind !== "run") return false;
   const {

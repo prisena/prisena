@@ -880,6 +880,46 @@ makes the empty Explorer a welcome pane — a 28px "No Folder Opened" header
 over left-aligned paragraphs and full-width Open Folder and Open from
 Connection buttons in the 2026 themes' button colours — and closes the gap
 between the Shell's cards to upstream's 4px.
+[ADR-0118](docs/decisions/0118-open-vs-code-shaped-context-menus-on-tabs-the-activity-bar-and-the-panel.md)
+gives the Shell upstream's context menu: a right-click on an editor Tab, on
+the strip beside the Tabs, on the Structural Breadcrumb strip, on the
+Activity Bar or on the Bottom Panel's tabs opens the `.monaco-menu`-shaped
+menu in the 2026 themes' `menu.*` colours, offering only actions the Shell
+already owns — Close, Close Others, Close to the Right, Close All, Copy
+Path, Copy Name and Split & Move for a Tab; Copy Path, Copy Name and Open
+Query for the Route strip, which also stops taking a text selection the way
+`.monaco-breadcrumbs` does, down to the repeat click that would otherwise
+reach past it into the page beneath; the Activity switcher and the Primary Side Bar
+for the rail; view toggles, Panel Position, Align Panel, maximize and Close
+Panel for the Panel — while the WebView's own menu is suppressed everywhere
+but in editable text.
+
+The Explorer's file and table rows also have context menus for Open, Open Fresh,
+Open Fresh to the Side, and copying the displayed full path, relative path or
+name. Directories add independent Expand/Collapse and Refresh actions. Root
+headers and empty listing space offer Open Folder, Open from Connection,
+Refresh, Collapse All and Close Folder as applicable; closing a folder only
+removes discovery and keeps its open Tabs. Sidebar Tool headers expose their
+existing collapse and layout actions on right-click. Opening any of these
+menus does not open a source, expand a directory or change the active Editor.
+Choosing **Query Current File** (or **Query Current Table**) executes
+`SELECT * FROM data` and activates a new immutable Run on success. The command
+resolves that entry through the normal Open path, reuses an exact-revision File
+Tab when available, and initializes an unopened target before querying. A
+source retained only by older Run Tabs gets a fresh File Tab. Existing SQL
+drafts and older Runs remain intact. There is no implicit SQL `LIMIT`; normal
+read-only query admission and bounded result capture still apply. While another
+query or source Open is active the command is disabled, and failures publish no
+successful Run.
+
+While a query executes, its File Tab shows a loading page using the source Open
+page's identity and status layout: the submitted SQL, source Revision,
+indeterminate activity and elapsed time observed by this Window. The original
+editor stays mounted and its SQL draft is retained. Switching to an older Run
+keeps that Run visible; returning to the File Tab continues the same elapsed
+reading. Success clears the loading page and activates a new Run; failure
+restores the Query editor and its error. The page does not infer engine stages,
+percentage completion or an ETA, and adds no query-cancellation command.
 
 The Workbench preloads a deferred CodeMirror 6 chunk after its first paint so
 the first Query Route does not swap through the former editor. The reducer-owned

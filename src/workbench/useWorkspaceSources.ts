@@ -41,6 +41,7 @@ import {
   type SessionOpenPlacement,
 } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
+import { executeSessionQuery, SELECT_ALL_SQL } from "./queryExecution";
 
 /**
  * Which command opens one table member as its own Target.
@@ -379,12 +380,25 @@ export function useWorkspaceSources({
     }
   }, [dispatch]);
 
+  const queryOpenedEntry = useCallback(async (sessionId: string, tabId: string) => {
+    const outcome = await executeSessionQuery(workspaceRef, dispatch, sessionId, tabId, SELECT_ALL_SQL);
+    if (outcome === "busy" || outcome === "unavailable") {
+      dispatch({ type: "workspace/set-error", category: "query",
+        error: t(outcome === "busy" ? "query.quickRunBusy" : "query.quickRunUnavailable") });
+    }
+  }, [dispatch, t, workspaceRef]);
+
   const activateWorkspaceEntry = useCallback(async (
     rootId: string,
     entryId: string,
     options: WorkspaceEntryActivationOptions,
-  ) => {
+  ): Promise<void> => {
     const snapshot = workspaceRef.current;
+    if (options.query && (snapshot.runningSessionId !== null || snapshot.rootSelectionInFlight
+      || Object.keys(snapshot.openAttempts).length > 0)) {
+      dispatch({ type: "workspace/set-error", category: "query", error: t("query.quickRunBusy") });
+      return;
+    }
     if (options.mode === "focusOrOpen" && !options.openToSide) {
       const pending = Object.values(snapshot.tabs).find((tab) => tab.kind === "opening" && tab.failure === null
         && tab.target.replay?.kind === "workspaceEntry" && tab.target.replay.rootId === rootId && tab.target.replay.entryId === entryId);
@@ -414,6 +428,7 @@ export function useWorkspaceSources({
         entryId,
         mode: options.mode,
         openToSide: Boolean(options.openToSide),
+        ...(options.query ? { query: options.query } : {}),
       },
     }, placement);
     if (!openRequestId) return;
@@ -424,6 +439,8 @@ export function useWorkspaceSources({
         requestedMode,
         openRequestId,
       );
+      const request = workspaceRef.current.openAttempts[openRequestId];
+      const shouldQuery = options.query && request?.cancelRequest === "idle" && !request.closeRequested;
       if (activation.kind === "existing") {
         if (requestedMode === "fresh") {
           throw new Error("Fresh Workspace activation did not open a Session");
@@ -444,6 +461,21 @@ export function useWorkspaceSources({
             dispatch({ type: "tab/activate", paneId: currentPaneId, tabId: target.tabId });
           }
           dispatch({ type: "workspace/open-cancelled", openRequestId });
+          if (shouldQuery) await queryOpenedEntry(target.sessionId, target.tabId);
+          return;
+        }
+        if (shouldQuery) {
+          // A retained Run can keep the native Session alive after its last
+          // File Tab closes. Query still requires a File owner: fresh Open
+          // supplies one without rewriting the older Run or its Session.
+          const pendingTab = Object.values(current.tabs).find((tab) => (
+            tab.kind === "opening" && tab.openRequestId === openRequestId
+          ));
+          const paneId = pendingTab ? findTabPaneId(current, pendingTab.id) : null;
+          dispatch({ type: "workspace/open-cancelled", openRequestId });
+          await activateWorkspaceEntry(rootId, entryId, {
+            ...options, mode: "fresh", targetPaneId: paneId ?? targetPaneId, openToSide: false,
+          });
           return;
         }
         throw new Error("The matching Session was closed; retry opening this source.");
@@ -454,7 +486,7 @@ export function useWorkspaceSources({
       // The Route has to match what was opened. A Parquet-shaped Route on a
       // Paimon target initialises down the Parquet path and never asks for the
       // table's manifests, which then reads as a table that has none.
-      const route = overviewRoute(activation.overview);
+      const route: InspectionRoute = options.query ? { root: "query" } : overviewRoute(activation.overview);
       if (!await publishOpened({
         type: "session/opened", openRequestId,
         placement,
@@ -462,9 +494,19 @@ export function useWorkspaceSources({
           overview: activation.overview,
           openedAt: new Date().toISOString(),
           route,
+          ...(options.query ? { queryDraft: SELECT_ALL_SQL } : {}),
         },
       })) return;
-      void initializeSession(activation.overview.sessionId, route);
+      if (shouldQuery) {
+        await initializeSession(activation.overview.sessionId, route);
+        // Publication may replace a moved Opening Tab. Resolve the exact new
+        // Session's File Tab, never whichever Tab became active while awaiting Open.
+        const sessionId = activation.overview.sessionId;
+        const tab = Object.values(workspaceRef.current.tabs).find((tab) => (
+          tab.kind === "file" && tab.sessionId === sessionId
+        ));
+        if (tab) await queryOpenedEntry(activation.overview.sessionId, tab.id);
+      } else void initializeSession(activation.overview.sessionId, route);
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
@@ -473,8 +515,10 @@ export function useWorkspaceSources({
     finishTrackedOpenFailure,
     initializeSession,
     publishOpened,
+    queryOpenedEntry,
     startTrackedOpen,
     workspaceRef,
+    t,
   ]);
 
   const openFile = useCallback(async () => {
@@ -811,6 +855,7 @@ export function useWorkspaceSources({
             mode: replay.mode,
             targetPaneId: paneId,
             openToSide: false,
+            ...(replay.query ? { query: replay.query } : {}),
           });
           return;
         case "latestRevision":

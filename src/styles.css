@@ -20,6 +20,7 @@
 @import "../src/generated/semanticMarks.css";
 @import "./styles/chrome.css";
 @import "./styles/quick-input.css";
+@import "./styles/context-menu.css";
 @import "./styles/panels.css";
 @import "./styles/table.css";
 @import "./styles/plan.css";

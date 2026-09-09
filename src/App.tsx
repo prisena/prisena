@@ -64,6 +64,7 @@ import {
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
+import { executeSessionQuery } from "./workbench/queryExecution";
 import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
 import { connectNativeFileMenu } from "./nativeFileMenu";
 import { structureWindowRows } from "./workbench/inspectionPaging";
@@ -275,31 +276,7 @@ export function App() {
     tabId: string,
     sql: string,
   ) => {
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session || session.closeRequest) return;
-    const icebergQuery = session.overview.targetKind === "icebergTable"
-      ? session.overview.query
-      : undefined;
-    if (icebergQuery?.status === "disabled") return;
-    if (session.overview.targetKind === "deltaTable" && session.overview.capabilities.query !== "available") return;
-    if(session.overview.targetKind==="hudiTable"&&session.overview.query.status!=="available")return;
-    if (!dispatch({ type: "run/started", sessionId, tabId })) return;
-    try {
-      const query = await inspectorApi.runQuery(sessionId, sql, icebergQuery, session.overview.targetKind === "deltaTable" ? session.overview.capabilities.query : undefined,session.overview.targetKind==="hudiTable"?session.overview.query:undefined);
-      dispatch({
-        type: "run/succeeded",
-        sessionId,
-        tabId,
-        query,
-      });
-    } catch (error) {
-      dispatch({
-        type: "run/failed",
-        sessionId,
-        tabId,
-        error: errorMessage(error),
-      });
-    }
+    await executeSessionQuery(workspaceRef, dispatch, sessionId, tabId, sql);
   }, []);
 
   const makeSessionActions = useCallback((

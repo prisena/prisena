@@ -91,6 +91,8 @@ import {
   FileDataToolPresentationProvider,
 } from "./FileDataToolPresentation";
 import { WorkbenchDockHost } from "./WorkbenchDockHost";
+import { ContextMenuProvider } from "../overlays/ContextMenu";
+import { useNoTextSelectionGuard } from "../../shared/textSelection";
 import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import { OpenAttemptProgress } from "./OpenAttemptProgress";
 import { WorkspaceWelcome } from "./WorkspaceWelcome";
@@ -137,6 +139,7 @@ export function InspectorWorkbench({
   browserPreview = false,
   workspaceActions,
 }: WorkbenchProps) {
+  useNoTextSelectionGuard();
   const scrollPositions = useRef(new Map<string, number>());
   const scrollMemory = useMemo<WorkbenchScrollMemory>(() => ({
     read: (key) => scrollPositions.current.get(key) ?? 0,
@@ -152,15 +155,17 @@ export function InspectorWorkbench({
       scrollMemory={scrollMemory}
       actions={workspaceActions}
     >
-      <FileDataToolPresentationProvider>
-        <InspectorWorkbenchLayout
-          workspaceRoot={workspaceRoot}
-          layout={layout}
-          error={error}
-          errorCategory={errorCategory}
-          browserPreview={browserPreview}
-        />
-      </FileDataToolPresentationProvider>
+      <ContextMenuProvider>
+        <FileDataToolPresentationProvider>
+          <InspectorWorkbenchLayout
+            workspaceRoot={workspaceRoot}
+            layout={layout}
+            error={error}
+            errorCategory={errorCategory}
+            browserPreview={browserPreview}
+          />
+        </FileDataToolPresentationProvider>
+      </ContextMenuProvider>
     </WorkbenchProjectionProvider>
   );
 }
@@ -294,6 +299,9 @@ function InspectorWorkbenchLayout({
       });
     }
   }, [applyDockTransition, dockLayout, dockProjection]);
+  const togglePrimarySidebar = useCallback(() => {
+    applyDockTransition({ type: "region.toggle", region: "primarySidebar" });
+  }, [applyDockTransition]);
   // Every open Tab's source, and separately the Tab that is active in each
   // Pane — a source can be open without being focused, and the Explorer draws
   // those two facts differently rather than collapsing them into one.
@@ -440,8 +448,10 @@ function InspectorWorkbenchLayout({
             <ActivityBar
               activeActivity={activeActivity}
               explorerVisible={explorerVisible}
+              primarySidebarVisible={dockProjection.regions.primarySidebar.requestedVisible}
               onSelectActivity={selectActivity}
               onToggleExplorer={toggleExplorer}
+              onTogglePrimarySidebar={togglePrimarySidebar}
               onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
@@ -489,6 +499,9 @@ function InspectorWorkbenchLayout({
                   // makes this Explorer's Open Folder button agree with the
                   // Shell's own copy of it above.
                   rootSelectionInFlight={rootSelectionInFlight}
+                  queryBusy={runningSessionId !== null || [...paneMap.values()].some((pane) => (
+                    pane.tabs.some((tab) => tab.kind === "opening" && tab.failure === null)
+                  ))}
                   openSourcePaths={openSourcePaths}
                   activeSourcePaths={activeSourcePaths}
                   onAddRoot={workspaceActions.pickWorkspaceRoot}
@@ -745,7 +758,11 @@ const WorkspacePane = memo(function WorkspacePane() {
           data-pane-id={pane.id}
           data-workspace-pane-drop={pane.id}
           data-workspace-pane-index={pane.tabs.length}
-          onMouseDown={() => workspaceActions.activatePane(pane.id)}
+          onMouseDown={(event) => {
+            if (event.button === 0 && !event.ctrlKey && !event.defaultPrevented) {
+              workspaceActions.activatePane(pane.id);
+            }
+          }}
           onFocusCapture={() => workspaceActions.activatePane(pane.id)}
         >
           {canSplitDrag && (

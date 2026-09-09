@@ -1,0 +1,43 @@
+/*
+ * The context menu (ADR-0118): upstream's `Menu` widget CSS —
+ * `getMenuWidgetCSS` in `src/vs/base/browser/ui/menu/menu.ts` — read through
+ * Prisena tokens and coloured from the 2026 themes' `menu.*` ids.
+ */
+
+/* Upstream anchors a pointer-opened menu to a 2px block where the pointer is
+ * (contextview.ts) and a keyboard-opened one to the element that asked. This
+ * is that block: Radix positions the menu against it and nothing else sees it. */
+.context-menu-anchor { position: fixed; pointer-events: none; }
+
+/* WKWebView still needs the prefixed property for menu labels. */
+.context-menu { -webkit-user-select: none; }
+
+/* `.monaco-menu`: 13px type, `cornerRadius-large`, a `menu.border` hairline,
+ * `shadow-lg`, at least 160px wide, `4px 0` around the items, and an 83ms fade
+ * in — nothing else moves. */
+.context-menu { z-index: 1300; min-width: 160px; padding: 4px 0; color: var(--menu-fg); background: var(--surface-action); border: 1px solid var(--menu-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: 13px; line-height: 1; outline: 0; user-select: none; animation: context-menu-in .083s linear; -webkit-app-region: no-drag; }
+@keyframes context-menu-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .context-menu { animation: none; } }
+
+/* `.action-menu-item`: a 24px row inset 4px from either edge at
+ * `cornerRadius-medium`, whose label keeps 2em clear on both sides — the left
+ * for the check column, the right where upstream would draw a keybinding. */
+.context-menu__item { position: relative; height: 24px; display: flex; align-items: center; margin: 0 4px; border-radius: var(--radius-inner); outline: 0; cursor: default; white-space: nowrap; }
+.context-menu__item[data-highlighted],
+.context-menu__item[data-state="open"] { color: var(--menu-selection-fg); background: var(--menu-selection-bg); }
+/* `menu.selectionBorder` is for the keyboard only: upstream's pointer hover
+ * focuses the item as well, and its `:focus:not(:focus-visible)` rule drops
+ * the outline in exactly that case. */
+.context-menu__item:focus-visible { outline: 1px solid var(--menu-selection-border); outline-offset: -1px; }
+.context-menu__item[data-disabled] { color: var(--menu-disabled-fg); }
+.context-menu__label { flex: 1 1 auto; min-width: 0; padding: 0 2em; overflow: hidden; text-overflow: ellipsis; }
+/* `.menu-item-check`: a 2em column over the label's left padding, present
+ * only while the item is checked. */
+.context-menu__check { position: absolute; top: 0; left: 0; width: 2em; height: 100%; display: flex; align-items: center; justify-content: center; }
+/* `.submenu-indicator`: the chevron at the row's right edge, dimmed the way a
+ * keybinding is and dimmer still on a disabled item. */
+.context-menu__submenu-indicator { flex: 0 0 auto; display: flex; align-items: center; margin-left: auto; padding-right: .5em; opacity: .7; }
+.context-menu__item[data-disabled] .context-menu__submenu-indicator { opacity: .4; }
+/* `.action-label.separator`: a full-width `menu.separatorBackground` hairline
+ * with 5px above and below. */
+.context-menu__separator { height: 1px; margin: 5px 0; background: var(--menu-separator); }

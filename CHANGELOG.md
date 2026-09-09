@@ -8,6 +8,23 @@ interfaces are still experimental.
 
 ### Added
 
+- Query execution now has a File-Tab-owned loading page using the source Open
+  page's visual grammar, with the submitted statement, source Revision,
+  indeterminate activity and Window-observed elapsed time. Existing editor
+  state and older Runs are retained; success opens a new Run and failure
+  restores the Query editor with its error.
+- Explorer **Query Current File / Query Current Table** executes
+  `SELECT * FROM data` through the normal Open and Query workflow, then opens
+  a new immutable Run. It preserves existing drafts and older Runs, carries
+  its fixed query intent through Open Retry, and respects query admission,
+  cancellation, target capability and result-capture bounds.
+- VS Code-shaped context menus on the editor Tabs and their strip, the
+  Structural Breadcrumb strip, the Activity Bar and the Bottom Panel's tabs,
+  drawn in the 2026 themes' `menu.*` colours and offering only actions the
+  Shell already owns; the WebView's own menu is suppressed everywhere but in
+  editable text (ADR-0118). The Route strip offers Copy Path, Copy Name and
+  Open Query, and no longer takes a text selection — including from the repeat
+  click that used to reach past it and select the page beneath.
 - Stable, lazy Paimon Preview split reads and off-thread source checks that
   retain the execution gate until completion; explicit Preview position
   evidence, short-window backtracking, persistent scope and shared notices
@@ -221,6 +238,16 @@ interfaces are still experimental.
 
 ### Fixed
 
+- Explorer file rows, directories, Root headers and empty space now open
+  context menus instead of silently swallowing right-click. The menus use
+  existing opaque-reference Open/discovery actions, disable unavailable reads,
+  and keep right-click separate from source activation. Sidebar Tool headers
+  also expose their existing collapse and layout actions through the menu.
+- Right-clicking Shell text no longer selects a word in macOS WKWebView.
+  The Window suppresses the secondary gesture's separate `selectstart`;
+  breadcrumbs and menu labels also use WebKit's selection property. Left-button
+  text selection and editable fields' native menus remain available, and a
+  secondary press no longer activates another Editor Pane.
 - The fused macOS title surface now authorizes Tauri's main-window
   `start_dragging` command and marks the whole non-interactive AppChrome subtree
   as draggable, instead of leaving only the thin native title-bar edge usable.

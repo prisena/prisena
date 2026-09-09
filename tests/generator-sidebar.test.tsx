@@ -20,7 +20,7 @@ function render(state: GeneratorController) {
 
 describe("Generator Activity", () => {
   test("adds an accessible third Activity with one roving selected tab", () => {
-    const markup = renderToStaticMarkup(<I18nProvider><ActivityBar activeActivity="generator" explorerVisible onSelectActivity={() => {}} onToggleExplorer={() => {}} onOpenSettings={() => {}} /></I18nProvider>);
+    const markup = renderToStaticMarkup(<I18nProvider><ActivityBar activeActivity="generator" explorerVisible primarySidebarVisible onSelectActivity={() => {}} onToggleExplorer={() => {}} onTogglePrimarySidebar={() => {}} onOpenSettings={() => {}} /></I18nProvider>);
     expect(markup).toContain('id="activity-generator" type="button" role="tab" aria-selected="true" tabindex="0"');
     expect(markup.match(/role="tab"/g)).toHaveLength(3);
     expect(markup.match(/aria-selected="true"/g)).toHaveLength(1);

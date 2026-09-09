@@ -17,6 +17,7 @@ import type {
   PaneId,
   WorkspaceEntryBinding,
   WorkspaceRootBinding,
+  WorkspaceEntryActivationOptions,
 } from "../../types";
 import {
   beginWorkspaceEntryDrag,
@@ -24,8 +25,21 @@ import {
 } from "../workbench/DocumentTabSplitDrag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { cx } from "../../shared/classNames";
+import { copyTextToClipboard } from "../../shared/clipboard";
+import { useContextMenu } from "../overlays/ContextMenu";
+import {
+  elementContextMenuAnchor, isContextMenuKey, keepsNativeContextMenu,
+  pointerContextMenuAnchor, type ContextMenuAnchor,
+} from "../overlays/contextMenuModel";
+import {
+  entryFullPath, explorerEntryIsTarget, explorerEntryContextMenuEntries,
+  explorerRootContextMenuEntries,
+} from "./explorerContextMenu";
 
 type EntryOpenMode = "focusOrOpen" | "fresh";
+type ActivateExplorerEntry = (
+  entryId: string, mode: EntryOpenMode, openToSide?: boolean, query?: "selectAll",
+) => void;
 
 interface WorkspaceExplorerProps {
   /** A Dock View frame can own the title and actions while this component
@@ -36,6 +50,7 @@ interface WorkspaceExplorerProps {
   root: WorkspaceRootBinding | null;
   activePaneId: PaneId;
   rootSelectionInFlight: boolean;
+  queryBusy: boolean;
   /** The source path of every open Tab, across every Pane. */
   openSourcePaths: ReadonlySet<string>;
   /** The source path of the Tab that is active in each Pane. */
@@ -49,11 +64,7 @@ interface WorkspaceExplorerProps {
   onActivateEntry(
     rootId: string,
     entryId: string,
-    options: {
-      mode: EntryOpenMode;
-      targetPaneId: PaneId;
-      openToSide?: boolean;
-    },
+    options: WorkspaceEntryActivationOptions,
   ): Promise<void>;
   onRemoveRoot(rootId: string): Promise<boolean>;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
@@ -128,6 +139,7 @@ export function WorkspaceExplorer({
   root,
   activePaneId,
   rootSelectionInFlight,
+  queryBusy,
   openSourcePaths,
   activeSourcePaths,
   onAddRoot,
@@ -139,6 +151,8 @@ export function WorkspaceExplorer({
   onOpenConnection,
 }: WorkspaceExplorerProps) {
   const { t } = useI18n();
+  const showContextMenu = useContextMenu();
+  const explorerRef = useRef<HTMLElement>(null);
   const {
     rootExpanded,
     expandedPaths,
@@ -165,11 +179,13 @@ export function WorkspaceExplorer({
     entryId: string,
     mode: EntryOpenMode,
     openToSide = false,
+    query?: "selectAll",
   ) => {
     void onActivateEntry(rootId, entryId, {
       mode,
       targetPaneId: activePaneId,
       openToSide,
+      ...(query ? { query } : {}),
     });
   };
 
@@ -195,10 +211,43 @@ export function WorkspaceExplorer({
     });
   };
 
+  const openRootContextMenu = (anchor: ContextMenuAnchor, selectFirst: boolean) => {
+    const focused = document.activeElement;
+    showContextMenu({
+      anchor, selectFirst,
+      label: t("contextMenu.explorerAria", { name: root?.displayName ?? t("explorer.title") }),
+      returnFocusTo: () => focused?.isConnected ? focused
+        : explorerRef.current?.querySelector("button") ?? document.getElementById("workspace-open-folder-button"),
+      entries: explorerRootContextMenuEntries({
+        root, rootSelectionInFlight, canCollapse: rootExpanded || expandedPaths.size > 0,
+        onAddRoot: () => { void onAddRoot(); },
+        onOpenConnection: onOpenConnection ? () => window.setTimeout(onOpenConnection, 0) : undefined,
+        onRefresh: () => { if (root) refreshRoot(root.rootId, root.displayName); },
+        onCollapseAll: () => { setExpandedPaths(new Set()); setRootExpanded(false); },
+        onRemoveRoot: () => { if (root) void removeRoot(root); },
+        copyText: copyTextToClipboard, t,
+      }),
+    });
+  };
+
   return (
     <aside
+      ref={explorerRef}
       className={cx("workspace-explorer", contentOnly && "is-content-only")}
       aria-label={t("explorer.ariaLabel")}
+      onContextMenu={(event) => {
+        if (keepsNativeContextMenu(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openRootContextMenu(pointerContextMenuAnchor(event), false);
+      }}
+      onKeyDown={(event) => {
+        if (!isContextMenuKey(event) || !(event.target instanceof Element)
+          || keepsNativeContextMenu(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openRootContextMenu(elementContextMenuAnchor(event.target), true);
+      }}
     >
       {!contentOnly && (
         <header className="workspace-explorer__heading">
@@ -222,6 +271,7 @@ export function WorkspaceExplorer({
         {root ? (
           <WorkspaceRootSection
             root={root}
+            queryBusy={queryBusy || rootSelectionInFlight}
             expanded={rootExpanded}
             presentation={presentation}
             openSourcePaths={openSourcePaths}
@@ -231,8 +281,8 @@ export function WorkspaceExplorer({
               toggleDirectory(root.rootId, entry, disclosureKey)
             )}
             onLoadEntries={onLoadEntries}
-            onActivate={(entryId, mode, openToSide) => (
-              activate(root.rootId, entryId, mode, openToSide)
+            onActivate={(entryId, mode, openToSide, query) => (
+              activate(root.rootId, entryId, mode, openToSide, query)
             )}
             onRefresh={() => refreshRoot(root.rootId, root.displayName)}
             onRemove={() => void removeRoot(root)}
@@ -327,6 +377,7 @@ function WorkspaceExplorerWelcomePane({
 
 function WorkspaceRootSection({
   root,
+  queryBusy,
   expanded,
   presentation,
   openSourcePaths,
@@ -341,6 +392,7 @@ function WorkspaceRootSection({
   onEntryDragEnd,
 }: {
   root: WorkspaceRootBinding;
+  queryBusy: boolean;
   expanded: boolean;
   presentation: WorkspaceExplorerPresentation;
   openSourcePaths: ReadonlySet<string>;
@@ -348,7 +400,7 @@ function WorkspaceRootSection({
   onToggle(): void;
   onToggleDirectory(entry: WorkspaceEntryBinding, disclosureKey: string): void;
   onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
-  onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
+  onActivate: ActivateExplorerEntry;
   onRefresh(): void;
   onRemove(): void;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
@@ -413,6 +465,7 @@ function WorkspaceRootSection({
             rootCollection={root.entries}
             presentation={presentation}
             rootRemoving={root.removing}
+            queryBusy={queryBusy}
             openSourcePaths={openSourcePaths}
             activeSourcePaths={activeSourcePaths}
             // The Root's own row is depth 0; its direct children start one
@@ -484,6 +537,7 @@ function VirtualizedExplorerTree({
   rootCollection,
   presentation,
   rootRemoving,
+  queryBusy,
   openSourcePaths,
   activeSourcePaths,
   depth = 0,
@@ -499,16 +553,18 @@ function VirtualizedExplorerTree({
   rootCollection: ExplorerCollection;
   presentation: WorkspaceExplorerPresentation;
   rootRemoving: boolean;
+  queryBusy: boolean;
   openSourcePaths: ReadonlySet<string>;
   activeSourcePaths: ReadonlySet<string>;
   depth?: number;
   onToggleDirectory(entry: WorkspaceEntryBinding, disclosureKey: string): void;
   onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
-  onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
+  onActivate: ActivateExplorerEntry;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
   onEntryDragEnd(): void;
 }) {
   const { t } = useI18n();
+  const showContextMenu = useContextMenu();
   const {
     expandedPaths,
     scrollTop,
@@ -656,7 +712,35 @@ function VirtualizedExplorerTree({
     }
   };
 
+  const openEntryContextMenu = (target: EventTarget, anchor: ContextMenuAnchor, selectFirst: boolean) => {
+    if (!(target instanceof Element)) return false;
+    const element = target.closest<HTMLElement>("[data-explorer-context-row-index]");
+    if (!element || !viewportRef.current?.contains(element)) return false;
+    const row = rows[Number(element.dataset.explorerContextRowIndex)];
+    if (!row || row.kind !== "entry") return false;
+    const focused = document.activeElement;
+    showContextMenu({
+      anchor, selectFirst,
+      label: t("contextMenu.explorerAria", { name: row.entry.name }),
+      returnFocusTo: () => focused?.isConnected ? focused : viewportRef.current?.querySelector('[tabindex="0"]'),
+      entries: explorerEntryContextMenuEntries({
+        entry: row.entry, rootDisplayPath, unavailable: stale || rootRemoving, queryBusy,
+        expanded: expandedPaths.has(row.disclosureKey), onActivate,
+        onToggle: () => onToggleDirectory(row.entry, row.disclosureKey),
+        onRefresh: () => { void onLoadEntries(rootId, row.entry.entryId); },
+        copyText: copyTextToClipboard, t,
+      }),
+    });
+    return true;
+  };
+
   const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isContextMenuKey(event) && event.target instanceof Element
+      && openEntryContextMenu(event.target, elementContextMenuAnchor(event.target), true)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (activeIndex < 0) return;
     // A page is whatever the reader can currently see. Anything fixed would be
     // wrong for a tree that is docked at wildly different heights.
@@ -715,6 +799,11 @@ function VirtualizedExplorerTree({
       role="tree"
       aria-label={t("explorer.treeLabel")}
       onKeyDown={handleTreeKeyDown}
+      onContextMenu={(event) => {
+        if (!openEntryContextMenu(event.target, pointerContextMenuAnchor(event), false)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onFocus={() => { focusWithinRef.current = true; }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -773,6 +862,7 @@ function VirtualizedExplorerTree({
               <div
                 className="workspace-explorer-tree__row"
                 key={row.key}
+                data-explorer-context-row-index={index}
                 role="treeitem"
                 aria-level={row.depth + 1}
                 aria-posinset={row.posInSet}
@@ -1214,17 +1304,6 @@ function ExplorerVirtualStateRow({
 }
 
 /**
- * The absolute path an entry names, reconstructed for local display-side
- * comparison only. This never crosses into a native call — path authorization
- * still runs through the opaque entryId, exactly as ADR-0014 requires.
- */
-function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBinding): string {
-  return entry.relativeDisplayPath
-    ? `${rootDisplayPath}/${entry.relativeDisplayPath}`
-    : rootDisplayPath;
-}
-
-/**
  * A recognized table directory. Its own row activates the table, and a separate
  * chevron discloses its contents — the two are different intentions, so they
  * are different controls rather than one click that has to guess.
@@ -1384,17 +1463,7 @@ function ExplorerFileEntry({
   onFocus?(): void;
 }) {
   const { t } = useI18n();
-  const openable = entry.recognition.status === "candidate"
-    && (
-      entry.recognition.targetKind === "parquet"
-      || entry.recognition.targetKind === "orc"
-      || entry.recognition.targetKind === "avro"
-      || entry.recognition.targetKind === "csv"
-      || entry.recognition.targetKind === "iceberg"
-      || entry.recognition.targetKind === "delta"
-      || entry.recognition.targetKind === "hudi"
-    )
-    && !stale;
+  const openable = explorerEntryIsTarget(entry) && !stale;
   const shortcutHelpId = useId();
   const fileBadge = tableBadgeLabel(entry, t);
   const formatIcon = entry.recognition.status === "candidate"
@@ -1428,6 +1497,7 @@ function ExplorerFileEntry({
   return (
     <div
       className="workspace-explorer-file workspace-explorer-tree__row"
+      data-explorer-context-row-index={rowIndex}
       role="treeitem"
       aria-level={depth === undefined ? undefined : depth + 1}
       aria-posinset={posInSet}

@@ -847,7 +847,13 @@ export type InspectorWorkspaceAction =
       page: number;
       error: string;
     }
-  | { type: "run/started"; sessionId: string; tabId: string }
+  | {
+      type: "run/started";
+      sessionId: string;
+      tabId: string;
+      /** Omitted for lifecycle-only observations; no SQL or clock is inferred. */
+      execution?: import("../types").QueryExecutionProgress;
+    }
   | {
       type: "run/succeeded";
       sessionId: string;
