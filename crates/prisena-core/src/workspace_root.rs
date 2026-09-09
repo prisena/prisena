@@ -5,6 +5,7 @@
 //! structural entries, recognizes targets independently in bounded batches,
 //! and permits only a recognized candidate to create an inspection session.
 
+use crate::{OpenRequest, register_open_request};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1502,7 +1503,175 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
     mode: WorkspaceActivationMode,
     open_request_id: Option<String>,
 ) -> CommandResult<WorkspaceEntryActivation> {
-    let mut snapshot = entry_snapshot(&state.workspace_roots, root_id, entry_id).await?;
+    activate_workspace_entry_inner_with_typed_error(state, root_id, entry_id, mode, open_request_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub(super) async fn activate_workspace_entry_inner_with_typed_error(
+    state: &Workbench,
+    root_id: &str,
+    entry_id: &str,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    let request = register_open_request(
+        state,
+        open_request_id.unwrap_or_else(|| next_internal_open_request_id(state)),
+    )
+    .map_err(SessionCommandError::Local)?;
+    let result = async {
+        let snapshot = entry_snapshot(&state.workspace_roots, root_id, entry_id)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        let name = match &snapshot.source {
+            EntrySnapshotSource::Local { entry_path, .. } => entry_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned()),
+            EntrySnapshotSource::Remote { relative_path, .. } => relative_path
+                .rsplit('/')
+                .find(|p| !p.is_empty())
+                .map(str::to_owned),
+        };
+        if let Some(name) = name {
+            request.set_source_name(&name);
+        }
+        request
+            .admit(state)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        activate_prepared_entry_with_typed_error(state, snapshot, mode, request.clone()).await
+    }
+    .await;
+    request.finish(&result).await;
+    result
+}
+
+/// An accepted Explorer target owns only its native source binding, not its Root.
+pub struct PreparedWorkspaceOpen {
+    root_id: String,
+    entry_id: String,
+    generation: u64,
+    kind: WorkspaceEntryKind,
+    source: PreparedEntrySource,
+}
+enum PreparedEntrySource {
+    Local {
+        root_path: PathBuf,
+        entry_path: PathBuf,
+    },
+    Remote {
+        binding: Box<crate::remote_access::DeferredS3Binding>,
+        relative_path: String,
+    },
+}
+impl PreparedWorkspaceOpen {
+    pub fn access_intent(&self) -> Option<crate::connection_registry::SessionAccessIntent> {
+        match &self.source {
+            PreparedEntrySource::Local { .. } => None,
+            PreparedEntrySource::Remote { binding, .. } => Some(binding.access_intent()),
+        }
+    }
+    pub fn source_name(&self) -> String {
+        match &self.source {
+            PreparedEntrySource::Local { entry_path, .. } => entry_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            PreparedEntrySource::Remote { relative_path, .. } => relative_path
+                .rsplit('/')
+                .find(|v| !v.is_empty())
+                .unwrap_or_default()
+                .to_owned(),
+        }
+    }
+}
+pub async fn prepare_workspace_open(
+    state: &Workbench,
+    root_id: &str,
+    entry_id: &str,
+) -> CommandResult<PreparedWorkspaceOpen> {
+    let snapshot = entry_snapshot(&state.workspace_roots, root_id, entry_id).await?;
+    let source = match snapshot.source {
+        EntrySnapshotSource::Local {
+            root_path,
+            entry_path,
+        } => PreparedEntrySource::Local {
+            root_path,
+            entry_path,
+        },
+        EntrySnapshotSource::Remote {
+            scope,
+            relative_path,
+        } => PreparedEntrySource::Remote {
+            binding: Box::new(scope.defer_open()),
+            relative_path,
+        },
+    };
+    Ok(PreparedWorkspaceOpen {
+        root_id: snapshot.root_id,
+        entry_id: snapshot.entry_id,
+        generation: snapshot.generation,
+        kind: snapshot.kind,
+        source,
+    })
+}
+pub async fn open_prepared_workspace_entry(
+    state: &Workbench,
+    prepared: PreparedWorkspaceOpen,
+    mode: WorkspaceActivationMode,
+    request: OpenRequest,
+    lease: Option<crate::connection_registry::AccessLease>,
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    let result = async {
+        request
+            .admit(state)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        let source = match prepared.source {
+            PreparedEntrySource::Local {
+                root_path,
+                entry_path,
+            } => EntrySnapshotSource::Local {
+                root_path,
+                entry_path,
+            },
+            PreparedEntrySource::Remote {
+                binding,
+                relative_path,
+            } => {
+                let lease = lease.ok_or_else(|| {
+                    SessionCommandError::Local("Remote Open requires fresh access".into())
+                })?;
+                let scope = binding
+                    .bind(lease)
+                    .map_err(|e| SessionCommandError::Local(e.to_string()))?;
+                EntrySnapshotSource::Remote {
+                    scope,
+                    relative_path,
+                }
+            }
+        };
+        let snapshot = EntrySnapshot {
+            root_id: prepared.root_id,
+            entry_id: prepared.entry_id,
+            generation: prepared.generation,
+            kind: prepared.kind,
+            source,
+        };
+        activate_prepared_entry_with_typed_error(state, snapshot, mode, request.clone()).await
+    }
+    .await;
+    request.finish(&result).await;
+    result
+}
+
+async fn activate_prepared_entry(
+    state: &Workbench,
+    mut snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+    open_request_id: OpenRequest,
+) -> CommandResult<WorkspaceEntryActivation> {
     promote_remote_paimon_candidate(&state.workspace_roots, &mut snapshot).await?;
     if snapshot.kind == WorkspaceEntryKind::PaimonTableCandidate {
         if matches!(snapshot.source, EntrySnapshotSource::Remote { .. }) {
@@ -1573,7 +1742,6 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
         tokio::task::spawn_blocking(move || validate_workspace_file(&validation_snapshot))
             .await
             .map_err(|error| format!("Workspace activation worker failed: {error}"))??;
-    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
 
     if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
         let existing = state
@@ -1635,7 +1803,6 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
             })
             .collect::<Vec<_>>();
         if let Some((_, existing_revision)) = existing.first() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing
                     .iter()
@@ -1648,7 +1815,7 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
 
     let path = validated.path;
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let (attempt, staged) = match snapshot.kind {
         WorkspaceEntryKind::ParquetCandidate => {
             let attempt =
@@ -1767,7 +1934,6 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
     };
     let result = async {
         let (opened, audit, opened_path) = staged?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
         if opened_path != entry_path {
             return Err(
                 "The Workspace file resolved to a different location while it was being opened. Try again."
@@ -1783,16 +1949,12 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
     })
 }
 
-pub(super) async fn activate_workspace_entry_inner_with_typed_error(
+async fn activate_prepared_entry_with_typed_error(
     state: &Workbench,
-    root_id: &str,
-    entry_id: &str,
+    mut snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
-    let mut snapshot = entry_snapshot(&state.workspace_roots, root_id, entry_id)
-        .await
-        .map_err(SessionCommandError::Local)?;
     promote_remote_paimon_candidate(&state.workspace_roots, &mut snapshot)
         .await
         .map_err(SessionCommandError::Local)?;
@@ -1837,7 +1999,7 @@ pub(super) async fn activate_workspace_entry_inner_with_typed_error(
             )),
         };
     }
-    activate_workspace_entry_inner_with_request(state, root_id, entry_id, mode, open_request_id)
+    activate_prepared_entry(state, snapshot, mode, open_request_id)
         .await
         .map_err(SessionCommandError::Local)
 }
@@ -1846,7 +2008,7 @@ async fn activate_remote_parquet(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> CommandResult<WorkspaceEntryActivation> {
     activate_remote_parquet_with_typed_error(state, snapshot, mode, open_request_id)
         .await
@@ -1857,7 +2019,7 @@ async fn activate_remote_format_with_typed_error(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let operation_kind = RemoteSessionOperation::Open;
     let operation_scope = snapshot.entry_id.clone();
@@ -1898,9 +2060,6 @@ async fn activate_remote_format_with_typed_error(
                 Some(observation.failed_summary()),
             )
         })?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(SessionCommandError::Local)?;
         let existing = state
             .sessions
             .read()
@@ -1949,7 +2108,7 @@ async fn activate_remote_format_with_typed_error(
         }
     }
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = begin_open_attempt(state, request_id, policy)
         .await
         .map_err(SessionCommandError::Local)?;
@@ -1960,6 +2119,7 @@ async fn activate_remote_format_with_typed_error(
     let result = async {
         let (opened, audit) =
             stage_remote_format_session_with_typed_error(RemoteFormatStageRequest {
+                expected: None,
                 scope,
                 relative_key: relative_path,
                 session_number,
@@ -1971,9 +2131,6 @@ async fn activate_remote_format_with_typed_error(
                 error_scope: operation_scope.clone(),
             })
             .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(SessionCommandError::Local)?;
         publish_open(state, &attempt, opened, PublicationAudit::parquet(audit))
             .await
             .map_err(SessionCommandError::Local)
@@ -1998,7 +2155,7 @@ async fn activate_remote_parquet_with_typed_error(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let operation_kind = RemoteSessionOperation::Open;
     let operation_scope = snapshot.entry_id.clone();
@@ -2035,16 +2192,6 @@ async fn activate_remote_parquet_with_typed_error(
                 Some(observation.failed_summary()),
             )
         })?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(|_| {
-                remote_operation_error(
-                    operation_kind,
-                    operation_scope.clone(),
-                    RemoteOperationErrorCode::AdmissionFailed,
-                    Some(observation.failed_summary()),
-                )
-            })?;
         let existing = state
             .sessions
             .read()
@@ -2078,16 +2225,6 @@ async fn activate_remote_parquet_with_typed_error(
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot)
-                .await
-                .map_err(|_| {
-                    remote_operation_error(
-                        operation_kind,
-                        operation_scope.clone(),
-                        RemoteOperationErrorCode::AdmissionFailed,
-                        Some(observation.failed_summary()),
-                    )
-                })?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing.into_iter().map(|(id, _)| id).collect(),
                 source_revision,
@@ -2096,7 +2233,7 @@ async fn activate_remote_parquet_with_typed_error(
     }
 
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = begin_open_attempt(state, request_id, policy)
         .await
         .map_err(|_| {
@@ -2114,6 +2251,7 @@ async fn activate_remote_parquet_with_typed_error(
     let result = async {
         let (opened, audit) =
             stage_remote_parquet_session_with_typed_error(RemoteParquetStageRequest {
+                expected: None,
                 scope,
                 relative_key: relative_path.clone(),
                 session_number,
@@ -2124,16 +2262,6 @@ async fn activate_remote_parquet_with_typed_error(
                 error_scope: operation_scope.clone(),
             })
             .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(|_| {
-                remote_operation_error(
-                    operation_kind,
-                    operation_scope.clone(),
-                    RemoteOperationErrorCode::AdmissionFailed,
-                    None,
-                )
-            })?;
         match &opened.source {
             super::ParquetSessionSource::Remote { relative_key, .. }
                 if relative_key == &relative_path => {}
@@ -2189,7 +2317,7 @@ async fn activate_remote_paimon_with_typed_error(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let operation_kind = RemoteSessionOperation::Open;
     let operation_scope = snapshot.entry_id.clone();
@@ -2248,9 +2376,6 @@ async fn activate_remote_paimon_with_typed_error(
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot)
-                .await
-                .map_err(SessionCommandError::Local)?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing.into_iter().map(|(id, _)| id).collect(),
                 source_revision,
@@ -2259,7 +2384,7 @@ async fn activate_remote_paimon_with_typed_error(
     }
 
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = begin_open_attempt(state, request_id, policy)
         .await
         .map_err(SessionCommandError::Local)?;
@@ -2280,16 +2405,6 @@ async fn activate_remote_paimon_with_typed_error(
                 error_scope: operation_scope.clone(),
             })
             .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(|_| {
-                remote_operation_error(
-                    operation_kind,
-                    operation_scope.clone(),
-                    RemoteOperationErrorCode::AdmissionFailed,
-                    None,
-                )
-            })?;
         match &opened.source {
             super::PaimonSessionSource::Remote {
                 table_relative_prefix: opened_prefix,
@@ -2340,7 +2455,7 @@ async fn activate_remote_iceberg_with_typed_error(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let operation = RemoteSessionOperation::Open;
     let error_scope = snapshot.entry_id.clone();
@@ -2383,9 +2498,6 @@ async fn activate_remote_iceberg_with_typed_error(
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot)
-                .await
-                .map_err(SessionCommandError::Local)?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing.into_iter().map(|(id, _)| id).collect(),
                 source_revision,
@@ -2393,7 +2505,7 @@ async fn activate_remote_iceberg_with_typed_error(
         }
     }
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = super::begin_iceberg_open_attempt(state, request_id, policy)
         .await
         .map_err(SessionCommandError::Local)?;
@@ -2415,9 +2527,6 @@ async fn activate_remote_iceberg_with_typed_error(
             },
         )
         .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(SessionCommandError::Local)?;
         publish_open(
             state,
             &attempt,
@@ -2447,7 +2556,7 @@ async fn activate_remote_hudi_with_typed_error(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let operation = RemoteSessionOperation::Open;
     let error_scope = snapshot.entry_id.clone();
@@ -2490,9 +2599,6 @@ async fn activate_remote_hudi_with_typed_error(
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot)
-                .await
-                .map_err(SessionCommandError::Local)?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing.into_iter().map(|(id, _)| id).collect(),
                 source_revision,
@@ -2500,7 +2606,7 @@ async fn activate_remote_hudi_with_typed_error(
         }
     }
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = super::begin_hudi_open_attempt(state, request_id, policy)
         .await
         .map_err(SessionCommandError::Local)?;
@@ -2521,9 +2627,6 @@ async fn activate_remote_hudi_with_typed_error(
                 error_scope: error_scope.clone(),
             })
             .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(SessionCommandError::Local)?;
         publish_open(
             state,
             &attempt,
@@ -2553,7 +2656,7 @@ async fn activate_remote_delta_with_typed_error(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let operation_kind = RemoteSessionOperation::Open;
     let error_scope = snapshot.entry_id.clone();
@@ -2603,9 +2706,6 @@ async fn activate_remote_delta_with_typed_error(
             let observation = scope.begin_read(RemoteReadPurpose::LiveRead);
             match closure.validate_with_operation(&observation).await {
                 Ok(()) => {
-                    ensure_snapshot_current(&state.workspace_roots, &snapshot)
-                        .await
-                        .map_err(SessionCommandError::Local)?;
                     return Ok(WorkspaceEntryActivation::Existing {
                         session_ids: vec![session_id],
                         source_revision,
@@ -2629,7 +2729,7 @@ async fn activate_remote_delta_with_typed_error(
         }
     }
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = super::begin_delta_open_attempt(state, request_id, policy)
         .await
         .map_err(SessionCommandError::Local)?;
@@ -2650,9 +2750,6 @@ async fn activate_remote_delta_with_typed_error(
                 error_scope: error_scope.clone(),
             })
             .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot)
-            .await
-            .map_err(SessionCommandError::Local)?;
         publish_open(
             state,
             &attempt,
@@ -2682,7 +2779,7 @@ async fn activate_delta_table(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> CommandResult<WorkspaceEntryActivation> {
     let (root_path, entry_path) = match &snapshot.source {
         EntrySnapshotSource::Local {
@@ -2697,8 +2794,7 @@ async fn activate_delta_table(
         tokio::task::spawn_blocking(move || validate_workspace_directory(&root_path, &entry_path))
             .await
             .map_err(|error| format!("Workspace activation worker failed: {error}"))??;
-    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-    let policy = state.open_budget_policy().await;
+    let policy = open_request_id.admit(state).await?;
 
     if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
         let observation = prisena_delta::select_current_local(DeltaCurrentLocalOpen {
@@ -2729,7 +2825,6 @@ async fn activate_delta_table(
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing.into_iter().map(|(id, _)| id).collect(),
                 source_revision,
@@ -2737,7 +2832,7 @@ async fn activate_delta_table(
         }
     }
 
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = begin_delta_open_attempt(state, request_id, policy).await?;
     let session_number = state
         .session_sequence
@@ -2751,7 +2846,6 @@ async fn activate_delta_table(
             &attempt.runtime,
         )
         .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
         if !matches!(
             &opened.source,
             super::DeltaSessionSource::Local { table_root: current } if current == &table_root
@@ -2780,7 +2874,7 @@ async fn activate_hudi_table(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> CommandResult<WorkspaceEntryActivation> {
     let (root_path, entry_path) = match &snapshot.source {
         EntrySnapshotSource::Local {
@@ -2798,7 +2892,6 @@ async fn activate_hudi_table(
     if !is_hudi_table_candidate(&table_root) {
         return Err("The Workspace directory is no longer a Hudi table candidate".to_owned());
     }
-    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
 
     if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
         let candidates = state
@@ -2821,7 +2914,6 @@ async fn activate_hudi_table(
             }
         }
         if let Some((_, source_revision)) = existing.first().cloned() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing.into_iter().map(|(id, _)| id).collect(),
                 source_revision,
@@ -2830,7 +2922,7 @@ async fn activate_hudi_table(
     }
 
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = super::begin_hudi_open_attempt(state, request_id, policy).await?;
     let session_number = state
         .session_sequence
@@ -2844,7 +2936,6 @@ async fn activate_hudi_table(
             &attempt.runtime,
         )
         .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
         if !matches!(&opened.source, super::HudiSessionSource::Local { table_root: root } if root == &table_root) {
             return Err(
                 "The Workspace Hudi table resolved to a different location while it was being opened. Try again."
@@ -2876,7 +2967,7 @@ async fn activate_paimon_table(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
-    open_request_id: Option<String>,
+    open_request_id: OpenRequest,
 ) -> CommandResult<WorkspaceEntryActivation> {
     let (root_path, entry_path) = match &snapshot.source {
         EntrySnapshotSource::Local {
@@ -2894,7 +2985,6 @@ async fn activate_paimon_table(
     })
     .await
     .map_err(|error| format!("Workspace activation worker failed: {error}"))??;
-    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
 
     if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
         let existing = state
@@ -2918,7 +3008,6 @@ async fn activate_paimon_table(
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
-            ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
             return Ok(WorkspaceEntryActivation::Existing {
                 session_ids: existing.into_iter().map(|(id, _)| id).collect(),
                 source_revision,
@@ -2927,7 +3016,7 @@ async fn activate_paimon_table(
     }
 
     let policy = state.open_budget_policy().await;
-    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let request_id = open_request_id;
     let attempt = begin_open_attempt(state, request_id, policy).await?;
     let session_number = state
         .session_sequence
@@ -2941,7 +3030,6 @@ async fn activate_paimon_table(
             &attempt.runtime,
         )
         .await?;
-        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
         if opened.format.table_dir() != table_dir {
             return Err(
                 "The Workspace table resolved to a different location while it was being opened. Try again."
@@ -3964,48 +4052,6 @@ async fn promote_remote_paimon_candidate(
     })?;
     entry.summary.kind = candidate;
     snapshot.kind = candidate;
-    Ok(())
-}
-
-async fn ensure_snapshot_current(
-    roots: &RwLock<WorkspaceRootRegistry>,
-    snapshot: &EntrySnapshot,
-) -> CommandResult<()> {
-    let registry = roots.read().await;
-    let root = registry
-        .roots
-        .get(&snapshot.root_id)
-        .ok_or_else(|| workspace_root_not_open(&snapshot.root_id))?;
-    if root.generation != snapshot.generation {
-        return Err(
-            "The Workspace Root was refreshed while the entry was being activated. Try again."
-                .to_string(),
-        );
-    }
-    let entry = root.entries.get(&snapshot.entry_id).ok_or_else(|| {
-        format!(
-            "Workspace entry `{}` is no longer valid. Refresh the Workspace Root.",
-            snapshot.entry_id
-        )
-    })?;
-    let same_source = match (&entry.source, &snapshot.source) {
-        (WorkspaceEntrySource::Local { path }, EntrySnapshotSource::Local { entry_path, .. }) => {
-            path == entry_path
-        }
-        (
-            WorkspaceEntrySource::Remote { relative_path },
-            EntrySnapshotSource::Remote {
-                relative_path: snapshot_path,
-                ..
-            },
-        ) => relative_path == snapshot_path,
-        _ => false,
-    };
-    if entry.generation != snapshot.generation || !same_source {
-        return Err(
-            "The Workspace entry changed while it was being activated. Try again.".to_string(),
-        );
-    }
     Ok(())
 }
 

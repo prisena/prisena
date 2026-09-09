@@ -39,12 +39,12 @@ import {
 export function GenerationTabPage({
   tab,
   controller,
-  opening,
+  rootSelectionInFlight,
 }: {
   tab: GenerationTabBinding;
   controller: GeneratorController;
-  /** A source Open is in flight, so opening an output must wait its turn. */
-  opening: boolean;
+  /** A Workspace Root is being picked, which replaces the discovery tree. */
+  rootSelectionInFlight: boolean;
 }) {
   const { t, formats } = useI18n();
   const snapshot = tab.snapshot;
@@ -197,7 +197,7 @@ export function GenerationTabPage({
         <OutputsCard
           snapshot={snapshot}
           live={live}
-          disabled={busy || opening}
+          disabled={busy || rootSelectionInFlight}
           onOpen={(output) => void controller.useOutput(output.outputId)}
         />
       )}

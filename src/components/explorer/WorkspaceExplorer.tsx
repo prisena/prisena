@@ -35,7 +35,7 @@ interface WorkspaceExplorerProps {
   /** One Root at a time; opening a folder replaces whichever one is open. */
   root: WorkspaceRootBinding | null;
   activePaneId: PaneId;
-  opening: boolean;
+  rootSelectionInFlight: boolean;
   /** The source path of every open Tab, across every Pane. */
   openSourcePaths: ReadonlySet<string>;
   /** The source path of the Tab that is active in each Pane. */
@@ -127,7 +127,7 @@ export function WorkspaceExplorer({
   presentation,
   root,
   activePaneId,
-  opening,
+  rootSelectionInFlight,
   openSourcePaths,
   activeSourcePaths,
   onAddRoot,
@@ -211,7 +211,7 @@ export function WorkspaceExplorer({
             type="button"
             aria-label={t("explorer.openFolder")}
             title={root ? t("explorer.openAnotherFolderHelp") : t("explorer.openFolder")}
-            disabled={opening}
+            disabled={rootSelectionInFlight}
             onClick={() => void onAddRoot()}
           >
             <ExplorerIcon name="folderOpen" />
@@ -224,7 +224,6 @@ export function WorkspaceExplorer({
             root={root}
             expanded={rootExpanded}
             presentation={presentation}
-            opening={opening}
             openSourcePaths={openSourcePaths}
             activeSourcePaths={activeSourcePaths}
             onToggle={() => setRootExpanded((current) => !current)}
@@ -242,7 +241,7 @@ export function WorkspaceExplorer({
           />
         ) : (
           <WorkspaceExplorerWelcomePane
-            opening={opening}
+            rootSelectionInFlight={rootSelectionInFlight}
             onAddRoot={onAddRoot}
             onOpenConnection={onOpenConnection}
           />
@@ -261,11 +260,11 @@ export function WorkspaceExplorer({
  * `button.css`). Its disclosure is local: there is no Root to remember it for.
  */
 function WorkspaceExplorerWelcomePane({
-  opening,
+  rootSelectionInFlight,
   onAddRoot,
   onOpenConnection,
 }: {
-  opening: boolean;
+  rootSelectionInFlight: boolean;
   onAddRoot(): Promise<void>;
   onOpenConnection?(): void;
 }) {
@@ -294,7 +293,7 @@ function WorkspaceExplorerWelcomePane({
             <button
               type="button"
               className="workspace-explorer__welcome-button"
-              disabled={opening}
+              disabled={rootSelectionInFlight}
               onClick={() => void onAddRoot()}
             >
               {t("explorer.openFolder")}
@@ -308,7 +307,7 @@ function WorkspaceExplorerWelcomePane({
                 <button
                   type="button"
                   className="workspace-explorer__welcome-button"
-                  disabled={opening}
+                  disabled={rootSelectionInFlight}
                   title={t("explorer.openFromConnectionHelp")}
                   // The Quick Pick is an overlay: opening it from inside this
                   // click would hand it a focus target that is about to move.
@@ -330,7 +329,6 @@ function WorkspaceRootSection({
   root,
   expanded,
   presentation,
-  opening,
   openSourcePaths,
   activeSourcePaths,
   onToggle,
@@ -345,7 +343,6 @@ function WorkspaceRootSection({
   root: WorkspaceRootBinding;
   expanded: boolean;
   presentation: WorkspaceExplorerPresentation;
-  opening: boolean;
   openSourcePaths: ReadonlySet<string>;
   activeSourcePaths: ReadonlySet<string>;
   onToggle(): void;
@@ -415,7 +412,7 @@ function WorkspaceRootSection({
             entries={root.entries.items}
             rootCollection={root.entries}
             presentation={presentation}
-            opening={opening || root.removing}
+            rootRemoving={root.removing}
             openSourcePaths={openSourcePaths}
             activeSourcePaths={activeSourcePaths}
             // The Root's own row is depth 0; its direct children start one
@@ -486,7 +483,7 @@ function VirtualizedExplorerTree({
   entries,
   rootCollection,
   presentation,
-  opening,
+  rootRemoving,
   openSourcePaths,
   activeSourcePaths,
   depth = 0,
@@ -501,7 +498,7 @@ function VirtualizedExplorerTree({
   entries: WorkspaceEntryBinding[];
   rootCollection: ExplorerCollection;
   presentation: WorkspaceExplorerPresentation;
-  opening: boolean;
+  rootRemoving: boolean;
   openSourcePaths: ReadonlySet<string>;
   activeSourcePaths: ReadonlySet<string>;
   depth?: number;
@@ -789,7 +786,7 @@ function VirtualizedExplorerTree({
                     entry={entry}
                     tableKind={tableKind}
                     expanded={expanded}
-                    opening={opening}
+                    rootRemoving={rootRemoving}
                     stale={stale}
                     isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
                     isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
@@ -836,7 +833,7 @@ function VirtualizedExplorerTree({
               key={row.key}
               rootId={rootId}
               entry={entry}
-              opening={opening}
+              rootRemoving={rootRemoving}
               stale={stale}
               style={positionedStyle}
               isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
@@ -1237,7 +1234,7 @@ function ExplorerTableEntry({
   entry,
   tableKind,
   expanded,
-  opening,
+  rootRemoving,
   stale,
   isOpen,
   isActive,
@@ -1253,7 +1250,7 @@ function ExplorerTableEntry({
   entry: WorkspaceEntryBinding;
   tableKind: "paimon" | "delta" | "hudi";
   expanded: boolean;
-  opening: boolean;
+  rootRemoving: boolean;
   /** Its Entry reference belongs to a generation a refresh is replacing. */
   stale: boolean;
   /** This table is the source of some open Tab, focused or not. */
@@ -1307,8 +1304,8 @@ function ExplorerTableEntry({
       <button
         type="button"
         className="workspace-explorer-entry is-table"
-        draggable={!opening && !stale}
-        disabled={opening}
+        draggable={!rootRemoving && !stale}
+        disabled={rootRemoving}
         aria-disabled={stale || undefined}
         aria-keyshortcuts="Alt+Enter Shift+Enter"
         aria-describedby={shortcutHelpId}
@@ -1351,7 +1348,7 @@ function ExplorerTableEntry({
 function ExplorerFileEntry({
   rootId,
   entry,
-  opening,
+  rootRemoving,
   stale,
   style,
   isOpen,
@@ -1368,7 +1365,7 @@ function ExplorerFileEntry({
 }: {
   rootId: string;
   entry: WorkspaceEntryBinding;
-  opening: boolean;
+  rootRemoving: boolean;
   /** Its Entry reference belongs to a generation a refresh is replacing. */
   stale: boolean;
   style: CSSProperties;
@@ -1440,8 +1437,8 @@ function ExplorerFileEntry({
       <button
         type="button"
         className={cx("workspace-explorer-entry", "is-file", isActive && "is-active-source")}
-        draggable={!opening && openable}
-        disabled={opening}
+        draggable={!rootRemoving && openable}
+        disabled={rootRemoving}
         aria-disabled={!openable || undefined}
         aria-keyshortcuts="Alt+Enter Shift+Enter"
         aria-describedby={shortcutHelpId}

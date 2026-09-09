@@ -4916,11 +4916,71 @@ impl HttpConnector for FixedHttpConnector {
     }
 }
 
+/// Fixture transports for leases bound below the caller, keyed by endpoint.
+///
+/// A member Open resolves its own Credential Generation at dispatch and binds
+/// it *itself*, inside `open_prepared_member` — deliberately, since that is what
+/// lets a queued member outlive the Session it was minted from. The consequence
+/// is that there is no parameter through which a test can hand that bind the
+/// fixture HTTP service its parent Session was built with, so the maintained
+/// member seam could only ever be exercised against the real network. The
+/// superseded single-attempt pipeline, which reused the parent's retained
+/// closure, was therefore the only one these tests covered: the coverage was on
+/// the path being retired.
+///
+/// This exists only under `cfg(test)`; no release build contains it, and it
+/// grants nothing — a lease still authorizes itself and is still checked
+/// against the object it is bound to. It substitutes the transport, not the
+/// authority. Keyed by endpoint because the suite runs in parallel and every
+/// fixture already owns a distinct one.
+#[cfg(test)]
+type TestLeaseTransport = (Arc<dyn RemoteExecutionRuntime>, HttpClient);
+
+#[cfg(test)]
+static TEST_LEASE_TRANSPORTS: std::sync::OnceLock<
+    Mutex<std::collections::HashMap<String, TestLeaseTransport>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+fn test_transport_key(endpoint: &ConnectionEndpoint) -> String {
+    match endpoint {
+        ConnectionEndpoint::Custom { base_url, .. } => base_url.clone(),
+        ConnectionEndpoint::AwsRegional { region } => format!("aws-regional:{region}"),
+    }
+}
+
+#[cfg(test)]
+fn register_test_lease_transport(
+    endpoint: &ConnectionEndpoint,
+    runtime: Arc<dyn RemoteExecutionRuntime>,
+    http: HttpClient,
+) {
+    TEST_LEASE_TRANSPORTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(test_transport_key(endpoint), (runtime, http));
+}
+
+#[cfg(test)]
+fn test_lease_transport(endpoint: &ConnectionEndpoint) -> Option<TestLeaseTransport> {
+    TEST_LEASE_TRANSPORTS
+        .get()?
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&test_transport_key(endpoint))
+        .cloned()
+}
+
 impl S3ConnectionClient {
     pub fn from_lease(
         lease: AccessLease,
         policy: RemoteReadBudgetPolicy,
     ) -> Result<Self, RemoteAccessError> {
+        #[cfg(test)]
+        if let Some((runtime, http)) = test_lease_transport(&lease.remote_material().endpoint) {
+            return Self::from_lease_with_runtime_and_http(lease, policy, runtime, Some(http));
+        }
         Self::from_lease_with_runtime(lease, policy, system_remote_runtime())
     }
 
@@ -4987,7 +5047,45 @@ impl S3ConnectionClient {
     }
 }
 
+/// A queued Open's exact native binding, without its old credential Generation.
+#[derive(Clone)]
+pub struct DeferredS3Binding {
+    intent: SessionAccessIntent,
+    namespace: CacheNamespace,
+    mount_id: String,
+    prefix: String,
+}
+impl DeferredS3Binding {
+    pub fn access_intent(&self) -> SessionAccessIntent {
+        self.intent.clone()
+    }
+    pub(crate) fn matches(&self, scope: &S3ObjectScope) -> bool {
+        self.namespace == scope.inner.cache_namespace
+            && self.mount_id == scope.inner.mount_id
+            && self.prefix == scope.inner.prefix
+    }
+    pub fn bind(&self, lease: AccessLease) -> Result<S3ObjectScope, RemoteAccessError> {
+        let scope = S3ConnectionClient::from_lease(lease, RemoteReadBudgetPolicy::default())?
+            .mounted_scope();
+        if !self.matches(&scope) {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::InvalidObjectKey,
+            ));
+        }
+        Ok(scope)
+    }
+}
+
 impl S3ObjectScope {
+    pub fn defer_open(&self) -> DeferredS3Binding {
+        DeferredS3Binding {
+            intent: self.session_reacquire_intent(),
+            namespace: self.inner.cache_namespace.clone(),
+            mount_id: self.inner.mount_id.clone(),
+            prefix: self.inner.prefix.clone(),
+        }
+    }
+
     #[cfg(test)]
     fn revoke_for_test(&self) -> bool {
         self.inner.lease.revoke_for_test()
@@ -9137,7 +9235,43 @@ impl RemoteReadOperation {
     }
 }
 
+/// An exact member witness without its old lease, credential generation or closure.
+#[derive(Clone)]
+pub struct DeferredS3Object {
+    binding: DeferredS3Binding,
+    path: ObjectPath,
+    revision: ObjectRevision,
+}
+impl DeferredS3Object {
+    pub fn access_intent(&self) -> SessionAccessIntent {
+        self.binding.access_intent()
+    }
+    pub(crate) fn bind(&self, lease: AccessLease) -> Result<S3ObjectScope, RemoteAccessError> {
+        self.binding.bind(lease)
+    }
+    pub(crate) fn matches(&self, object: &BoundS3Object) -> bool {
+        self.path == object.path
+            && self.revision == object.revision
+            && self.binding.matches(&S3ObjectScope {
+                inner: object.owner.clone(),
+            })
+    }
+    pub fn source_name(&self) -> String {
+        self.path.filename().unwrap_or("member").to_owned()
+    }
+}
 impl BoundS3Object {
+    pub(crate) fn defer_open(&self) -> DeferredS3Object {
+        DeferredS3Object {
+            binding: S3ObjectScope {
+                inner: self.owner.clone(),
+            }
+            .defer_open(),
+            path: self.path.clone(),
+            revision: self.revision.clone(),
+        }
+    }
+
     pub(crate) fn source_name(&self, fallback: &str) -> String {
         self.path.filename().unwrap_or(fallback).to_owned()
     }
@@ -13383,6 +13517,27 @@ mod tests {
                 }
             },
         )
+    }
+
+    /// Points the lease-binding path at a fixture's HTTP service.
+    ///
+    /// `test_authority` builds `ConnectionEndpoint::Custom { base_url: endpoint }`
+    /// verbatim, so the endpoint string a test already passes is the key. Needed
+    /// because a member Open binds its own freshly resolved lease below the
+    /// caller; see `TEST_LEASE_TRANSPORTS`.
+    fn register_fixture_transport(endpoint: &str, service: &HudiFixtureHttpService) {
+        register_test_lease_transport(
+            &ConnectionEndpoint::Custom {
+                base_url: endpoint.to_owned(),
+                signing_region: "us-east-1".to_owned(),
+                default_bucket_region: "us-east-1".to_owned(),
+            },
+            Arc::new(DeterministicRemoteRuntime::new(std::iter::repeat_n(
+                Duration::ZERO,
+                64,
+            ))),
+            service.client(),
+        );
     }
 
     async fn test_authority(
@@ -17632,13 +17787,42 @@ mod tests {
         }
     }
 
+    /// One spare lease beyond the scopes asked for.
+    ///
+    /// A member Open resolves its own Credential Generation at dispatch rather
+    /// than reusing the parent Session's retained closure, so a test that opens
+    /// a member needs a lease of its own. `AccessLease` is deliberately not
+    /// `Clone`, so the spare is held back before the rest become scopes.
+    async fn iceberg_scopes_with_member_lease(
+        endpoint: &str,
+        service: &HudiFixtureHttpService,
+        count: usize,
+    ) -> (tempfile::TempDir, Vec<S3ObjectScope>, AccessLease) {
+        let (directory, mut leases) = test_access_leases(endpoint, count + 1).await;
+        register_fixture_transport(endpoint, service);
+        let member_lease = leases.pop().expect("a spare member lease");
+        (
+            directory,
+            iceberg_scopes_from_leases(service, leases),
+            member_lease,
+        )
+    }
+
     async fn iceberg_scopes(
         endpoint: &str,
         service: &HudiFixtureHttpService,
         count: usize,
     ) -> (tempfile::TempDir, Vec<S3ObjectScope>) {
         let (directory, leases) = test_access_leases(endpoint, count).await;
-        let scopes = leases
+        register_fixture_transport(endpoint, service);
+        (directory, iceberg_scopes_from_leases(service, leases))
+    }
+
+    fn iceberg_scopes_from_leases(
+        service: &HudiFixtureHttpService,
+        leases: Vec<AccessLease>,
+    ) -> Vec<S3ObjectScope> {
+        leases
             .into_iter()
             .map(|lease| {
                 S3ConnectionClient::from_lease_with_runtime_and_http(
@@ -17653,8 +17837,7 @@ mod tests {
                 .unwrap()
                 .mounted_scope()
             })
-            .collect();
-        (directory, scopes)
+            .collect()
     }
 
     async fn encrypt_first_iceberg_manifest(service: &HudiFixtureHttpService) {
@@ -18424,8 +18607,23 @@ mod tests {
     #[tokio::test]
     async fn remote_paimon_session_reuses_structure_preview_and_query_seams() {
         let service = PaimonFixtureHttpService::from_checked_in_table();
-        let (_directory, lease) =
-            test_access_lease("http://paimon-session.example.test:9443").await;
+        let (_directory, mut leases) =
+            test_access_leases("http://paimon-session.example.test:9443", 2).await;
+        // One for this Session's client, one for the member Open: the prepared
+        // seam resolves a member's own Credential Generation at dispatch rather
+        // than reusing the parent's retained closure, which is what lets a
+        // queued member outlive the Session it was minted from.
+        let member_lease = leases.pop().expect("a lease for the member Open");
+        let lease = leases.pop().expect("a lease for the parent Session");
+        register_test_lease_transport(
+            &ConnectionEndpoint::Custom {
+                base_url: "http://paimon-session.example.test:9443".to_owned(),
+                signing_region: "us-east-1".to_owned(),
+                default_bucket_region: "us-east-1".to_owned(),
+            },
+            Arc::new(DeterministicRemoteRuntime::new([])),
+            service.client(),
+        );
         let runtime: Arc<dyn RemoteExecutionRuntime> =
             Arc::new(DeterministicRemoteRuntime::new([]));
         let client = S3ConnectionClient::from_lease_with_runtime_and_http(
@@ -18511,10 +18709,11 @@ mod tests {
         assert_eq!(physical["semantics"], "physicalFileRows");
         assert_eq!(physical["remoteReadSummary"]["operation"], "liveRead");
 
-        let child = crate::open_paimon_data_file_as_target(
+        let child = crate::member_open::open_member_as_target_for_test(
             &state,
-            overview.session_id().to_owned(),
-            file_reference,
+            overview.session_id(),
+            &file_reference,
+            Some(member_lease),
         )
         .await
         .expect("open the exact closure member as an independent Parquet Session");
@@ -18863,13 +19062,42 @@ mod tests {
         (directory, scopes)
     }
 
+    /// One spare lease beyond the scopes asked for.
+    ///
+    /// A member Open resolves its own Credential Generation at dispatch rather
+    /// than reusing the parent Session's retained closure, so a test that opens
+    /// a member needs a lease of its own. `AccessLease` is deliberately not
+    /// `Clone`, so the spare is held back before the rest become scopes.
+    async fn delta_scopes_with_member_lease(
+        endpoint: &str,
+        service: &HudiFixtureHttpService,
+        count: usize,
+    ) -> (tempfile::TempDir, Vec<S3ObjectScope>, AccessLease) {
+        let (directory, mut leases) = test_access_leases(endpoint, count + 1).await;
+        register_fixture_transport(endpoint, service);
+        let member_lease = leases.pop().expect("a spare member lease");
+        (
+            directory,
+            delta_scopes_from_leases(service, leases),
+            member_lease,
+        )
+    }
+
     async fn delta_scopes(
         endpoint: &str,
         service: &HudiFixtureHttpService,
         count: usize,
     ) -> (tempfile::TempDir, Vec<S3ObjectScope>) {
         let (directory, leases) = test_access_leases(endpoint, count).await;
-        let scopes = leases
+        register_fixture_transport(endpoint, service);
+        (directory, delta_scopes_from_leases(service, leases))
+    }
+
+    fn delta_scopes_from_leases(
+        service: &HudiFixtureHttpService,
+        leases: Vec<AccessLease>,
+    ) -> Vec<S3ObjectScope> {
+        leases
             .into_iter()
             .map(|lease| {
                 S3ConnectionClient::from_lease_with_runtime_and_http(
@@ -18884,15 +19112,14 @@ mod tests {
                 .unwrap()
                 .mounted_scope()
             })
-            .collect();
-        (directory, scopes)
+            .collect()
     }
 
     #[tokio::test]
     async fn remote_delta_dv_uses_fresh_query_latest_and_physical_child_seams() {
         let service = HudiFixtureHttpService::from_delta_fixture("table-with-dv-small");
-        let (_directory, mut scopes) =
-            delta_scopes("http://delta-dv.example.test:9443", &service, 4).await;
+        let (_directory, mut scopes, member_lease) =
+            delta_scopes_with_member_lease("http://delta-dv.example.test:9443", &service, 4).await;
         let open_scope = scopes.remove(0);
         let query_scope = scopes.remove(0);
         let latest_scope = scopes.remove(0);
@@ -18943,10 +19170,11 @@ mod tests {
             serde_json::to_value(preview).unwrap()["remoteReadSummary"]["operation"],
             "liveRead"
         );
-        let child = crate::open_table_member_as_target(
+        let child = crate::member_open::open_member_as_target_for_test(
             &state,
-            overview.session_id().to_owned(),
-            member.file_reference.clone(),
+            overview.session_id(),
+            &member.file_reference,
+            Some(member_lease),
         )
         .await
         .expect("remote Delta independent member Target");
@@ -19271,8 +19499,9 @@ mod tests {
     #[tokio::test]
     async fn remote_iceberg_v2_closes_deletes_and_uses_fresh_query_and_latest_generations() {
         let service = iceberg_fixture_service().await;
-        let (_directory, mut scopes) =
-            iceberg_scopes("http://iceberg-v2.example.test:9443", &service, 3).await;
+        let (_directory, mut scopes, member_lease) =
+            iceberg_scopes_with_member_lease("http://iceberg-v2.example.test:9443", &service, 3)
+                .await;
         let open_scope = scopes.remove(0);
         let query_scope = scopes.remove(0);
         let latest_scope = scopes.remove(0);
@@ -19346,10 +19575,11 @@ mod tests {
             serde_json::to_value(preview).unwrap()["remoteReadSummary"]["operation"],
             "liveRead"
         );
-        let child = crate::open_table_member_as_target(
+        let child = crate::member_open::open_member_as_target_for_test(
             &state,
-            overview.session_id().to_owned(),
-            data_member.file_ref,
+            overview.session_id(),
+            &data_member.file_ref,
+            Some(member_lease),
         )
         .await
         .expect("remote Iceberg independent member Target");
@@ -19658,7 +19888,8 @@ mod tests {
         ] {
             let service = iceberg_physical_fixture_service(format, path).await;
             let endpoint = format!("http://iceberg-physical-{ordinal}.example.test:9443");
-            let (_directory, mut scopes) = iceberg_scopes(&endpoint, &service, 1).await;
+            let (_directory, mut scopes, member_lease) =
+                iceberg_scopes_with_member_lease(&endpoint, &service, 1).await;
             let state = crate::Workbench::default();
             let overview = crate::open_remote_iceberg_table_with_scope(
                 &state,
@@ -19704,10 +19935,11 @@ mod tests {
                 .is_err()
             );
             assert_eq!(state.run_sequence.load(Ordering::Relaxed), before);
-            let child = crate::open_table_member_as_target(
+            let child = crate::member_open::open_member_as_target_for_test(
                 &state,
-                overview.session_id().to_owned(),
-                member.file_ref,
+                overview.session_id(),
+                &member.file_ref,
+                Some(member_lease),
             )
             .await
             .expect("open remote physical child independently");

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { inspectorApi } from "../src/api";
+import { createOpenRequestId, inspectorApi } from "../src/api";
 import { mockPaimonOverview } from "../src/mockData";
 
 /**
@@ -8,7 +8,7 @@ import { mockPaimonOverview } from "../src/mockData";
  */
 describe("Paimon in the browser preview", () => {
   test("opens a table, walks it, and previews one data file's rows", async () => {
-    const picked = await inspectorApi.pickPaimonTable("open-request-paimon-preview");
+    const picked = await inspectorApi.pickPaimonTable(createOpenRequestId());
     expect(picked.canceled).toBe(false);
     const overview = picked.file;
     if (!overview || overview.targetKind !== "paimonTable") {
@@ -52,7 +52,7 @@ describe("Paimon in the browser preview", () => {
   });
 
   test("keeps a data identity and its nested Parquet fixture on one physical axis", async () => {
-    const picked = await inspectorApi.pickPaimonTable("open-request-paimon-preview");
+    const picked = await inspectorApi.pickPaimonTable(createOpenRequestId());
     const overview = picked.file;
     if (!overview || overview.targetKind !== "paimonTable") {
       throw new Error("the browser preview should open a Paimon table");
@@ -133,7 +133,7 @@ describe("Paimon in the browser preview", () => {
   });
 
   test("keeps browser-only ORC structure explicitly synthetic-free", async () => {
-    const picked = await inspectorApi.pickPaimonTable("open-request-paimon-preview");
+    const picked = await inspectorApi.pickPaimonTable(createOpenRequestId());
     const overview = picked.file;
     if (!overview) throw new Error("the browser preview should open a table");
     const manifests = await inspectorApi.getPaimonManifests(overview.sessionId);
@@ -152,7 +152,7 @@ describe("Paimon in the browser preview", () => {
   });
 
   test("refuses a file reference the walk did not mint", async () => {
-    const picked = await inspectorApi.pickPaimonTable("open-request-paimon-preview");
+    const picked = await inspectorApi.pickPaimonTable(createOpenRequestId());
     const overview = picked.file;
     if (!overview) throw new Error("the browser preview should open a table");
 

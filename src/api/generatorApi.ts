@@ -1,3 +1,5 @@
+import { discardBrowserOpenResult } from "./browserFixtures";
+import { browserOpen } from "./browserOpenRequests";
 import { invoke } from "@tauri-apps/api/core";
 import type { FileOverview, GenerationDirectory, GenerationRequest, GenerationSnapshot } from "../types";
 import { normalizeOverview } from "./decode";
@@ -48,7 +50,7 @@ export function createGeneratorApi(isNative: () => boolean): GeneratorApi {
       return snapshot;
     },
     async openGeneratedTarget(jobId, outputId, openRequestId) {
-      if (!isNative()) return browser.open(jobId, outputId);
+      if (!isNative()) return browserOpen(openRequestId, () => browser.open(jobId, outputId), 340, discardBrowserOpenResult);
       const overview = normalizeOverview(await command("open_generated_target", { jobId, outputId, openRequestId }));
       if (!overview) throw new Error("Generated target Open did not return an overview");
       return overview;

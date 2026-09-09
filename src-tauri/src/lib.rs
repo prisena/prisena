@@ -216,6 +216,55 @@ where
         .map_err(|_| non_local_path_error.to_string())
 }
 
+async fn pick_open_path<R: Runtime, F>(
+    owner: &WebviewWindow<R>,
+    request: &prisena_core::OpenRequest,
+    pick: F,
+    worker: &str,
+    non_local_path_error: &str,
+) -> CommandResult<Option<PathBuf>>
+where
+    F: FnOnce() -> Option<tauri_plugin_dialog::FilePath> + Send + 'static,
+{
+    request.ensure_live()?;
+    let result = pick_path(pick, worker, non_local_path_error);
+    tokio::pin!(result);
+    loop {
+        tokio::select! {
+            value=&mut result=>{if request.is_cancel_requested(){return Ok(None)}return value},
+            _=tokio::time::sleep(std::time::Duration::from_millis(50))=>{
+                if request.is_cancel_requested(){cancel_open_picker_sheet(owner);}
+            }
+        }
+    }
+}
+fn cancel_open_picker_sheet<R: Runtime>(window: &WebviewWindow<R>) {
+    #[cfg(target_os = "macos")]
+    {
+        let owner = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            let Ok(pointer) = owner.ns_window() else {
+                return;
+            };
+            if pointer.is_null() {
+                return;
+            }
+            // Only the source picker's AppKit sheet may be ended, never a credential sheet.
+            let owner = unsafe { &*pointer.cast::<objc2_app_kit::NSWindow>() };
+            if let Some(sheet) = owner.attachedSheet()
+                && let Some(class) = objc2::runtime::AnyClass::get(c"NSOpenPanel")
+            {
+                let is_picker: bool = unsafe { objc2::msg_send![&*sheet,isKindOfClass:class] };
+                if is_picker {
+                    owner.endSheet_returnCode(&sheet, 0);
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 #[cfg(target_os = "macos")]
 #[derive(serde::Serialize)]
 #[serde(
@@ -519,20 +568,44 @@ async fn recognize_workspace_entries<R: Runtime>(
 async fn activate_workspace_entry<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
     root_id: String,
     entry_id: String,
     mode: WorkspaceActivationMode,
     open_request_id: Option<String>,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let workbench = state.workbench_for(&owner_window);
-    prisena_core::activate_workspace_entry_with_typed_error(
-        &workbench,
-        root_id,
-        entry_id,
-        mode,
-        open_request_id,
-    )
-    .await
+    let request = prisena_core::new_open_request(&workbench, open_request_id)
+        .map_err(SessionCommandError::Local)?;
+    let result = async {
+        let prepared =
+            prisena_core::workspace_root::prepare_workspace_open(&workbench, &root_id, &entry_id)
+                .await
+                .map_err(SessionCommandError::Local)?;
+        request.set_source_name(&prepared.source_name());
+        let intent = prepared.access_intent();
+        request
+            .admit(&workbench)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        let lease = match intent {
+            Some(intent) => Some(registry.reacquire_session_access(intent).await.map_err(
+                |error| prisena_core::remote_open_reacquisition_error(entry_id.clone(), error),
+            )?),
+            None => None,
+        };
+        prisena_core::workspace_root::open_prepared_workspace_entry(
+            &workbench,
+            prepared,
+            mode,
+            request.clone(),
+            lease,
+        )
+        .await
+    }
+    .await;
+    request.finish(&result).await;
+    result
 }
 
 #[tauri::command]
@@ -564,10 +637,16 @@ async fn pick_parquet<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
-    let picked = pick_path(
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
+    let picker_parent = owner_window.clone();
+    let picked = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             app.dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Open a Parquet file")
                 .add_filter("Apache Parquet", &["parquet", "pq"])
                 .blocking_pick_file()
@@ -578,14 +657,11 @@ async fn pick_parquet<R: Runtime>(
     .await?;
 
     let Some(path) = picked else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_parquet_file_with_request(&workbench, path, open_request_id).await?
-        }
-        None => prisena_core::open_parquet_file(&workbench, path).await?,
-    };
+    drop(picker);
+    let overview = prisena_core::open_parquet_file_with_request(&workbench, path, request).await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -597,10 +673,16 @@ async fn pick_orc<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
-    let picked = pick_path(
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
+    let picker_parent = owner_window.clone();
+    let picked = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             app.dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Open an ORC file")
                 .add_filter("Apache ORC", &["orc"])
                 .blocking_pick_file()
@@ -610,14 +692,11 @@ async fn pick_orc<R: Runtime>(
     )
     .await?;
     let Some(path) = picked else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_orc_file_with_request(&workbench, path, open_request_id).await?
-        }
-        None => prisena_core::open_orc_file(&workbench, path).await?,
-    };
+    drop(picker);
+    let overview = prisena_core::open_orc_file_with_request(&workbench, path, request).await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -629,9 +708,18 @@ async fn pick_avro<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
-    let picked = pick_path(
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
+    let picker_parent = owner_window.clone();
+    let picked = pick_open_path(
+        &owner_window,
+        &request,
         move || {
-            let dialog = app.dialog().file().set_title("Open an Avro OCF file");
+            let dialog = app
+                .dialog()
+                .file()
+                .set_parent(&picker_parent)
+                .set_title("Open an Avro OCF file");
             #[cfg(not(target_os = "macos"))]
             let dialog = dialog.add_filter("Apache Avro OCF", &["avro"]);
             dialog.blocking_pick_file()
@@ -641,14 +729,11 @@ async fn pick_avro<R: Runtime>(
     )
     .await?;
     let Some(path) = picked else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_avro_file_with_request(&workbench, path, open_request_id).await?
-        }
-        None => prisena_core::open_avro_file(&workbench, path).await?,
-    };
+    drop(picker);
+    let overview = prisena_core::open_avro_file_with_request(&workbench, path, request).await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -660,10 +745,16 @@ async fn pick_csv<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
-    let picked = pick_path(
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
+    let picker_parent = owner_window.clone();
+    let picked = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             app.dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Open a CSV file with csv-standard-v1")
                 .add_filter("CSV", &["csv"])
                 .blocking_pick_file()
@@ -673,14 +764,11 @@ async fn pick_csv<R: Runtime>(
     )
     .await?;
     let Some(path) = picked else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_csv_file_with_request(&workbench, path, open_request_id).await?
-        }
-        None => prisena_core::open_csv_file(&workbench, path).await?,
-    };
+    drop(picker);
+    let overview = prisena_core::open_csv_file_with_request(&workbench, path, request).await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -695,10 +783,16 @@ async fn pick_paimon_table<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
-    let picked = pick_path(
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
+    let picker_parent = owner_window.clone();
+    let picked = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             app.dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Open a Paimon table directory")
                 .blocking_pick_folder()
         },
@@ -708,19 +802,12 @@ async fn pick_paimon_table<R: Runtime>(
     .await?;
 
     let Some(path) = picked else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_paimon_table_directory_with_request(
-                &workbench,
-                path,
-                open_request_id,
-            )
-            .await?
-        }
-        None => prisena_core::open_paimon_table_directory(&workbench, path).await?,
-    };
+    drop(picker);
+    let overview =
+        prisena_core::open_paimon_table_directory_with_request(&workbench, path, request).await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -735,10 +822,16 @@ async fn pick_delta_table<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
-    let picked = pick_path(
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
+    let picker_parent = owner_window.clone();
+    let picked = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             app.dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Open a Delta table directory")
                 .blocking_pick_folder()
         },
@@ -747,15 +840,12 @@ async fn pick_delta_table<R: Runtime>(
     )
     .await?;
     let Some(path) = picked else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_delta_table_directory_with_request(&workbench, path, open_request_id)
-                .await?
-        }
-        None => prisena_core::open_delta_table_directory(&workbench, path).await?,
-    };
+    drop(picker);
+    let overview =
+        prisena_core::open_delta_table_directory_with_request(&workbench, path, request).await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -769,10 +859,16 @@ async fn pick_hudi_table<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
-    let picked = pick_path(
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
+    let picker_parent = owner_window.clone();
+    let picked = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             app.dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Open a Hudi table directory")
                 .blocking_pick_folder()
         },
@@ -781,15 +877,12 @@ async fn pick_hudi_table<R: Runtime>(
     )
     .await?;
     let Some(path) = picked else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_hudi_table_directory_with_request(&workbench, path, open_request_id)
-                .await?
-        }
-        None => prisena_core::open_hudi_table_directory(&workbench, path).await?,
-    };
+    drop(picker);
+    let overview =
+        prisena_core::open_hudi_table_directory_with_request(&workbench, path, request).await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -805,12 +898,18 @@ async fn pick_iceberg_metadata_json<R: Runtime>(
 ) -> CommandResult<OpenFileResponse> {
     let app = owner_window.app_handle().clone();
     let workbench = state.workbench_for(&owner_window);
+    let request = prisena_core::new_open_request(&workbench, open_request_id)?;
+    let picker = prisena_core::claim_open_picker(&workbench)?;
     let root_app = app.clone();
-    let authorized_root = pick_path(
+    let picker_parent = owner_window.clone();
+    let authorized_root = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             root_app
                 .dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Authorize an Iceberg table root")
                 .blocking_pick_folder()
         },
@@ -819,13 +918,18 @@ async fn pick_iceberg_metadata_json<R: Runtime>(
     )
     .await?;
     let Some(authorized_root) = authorized_root else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
     let initial_directory = authorized_root.clone();
-    let metadata_json = pick_path(
+    let picker_parent = owner_window.clone();
+    let metadata_json = pick_open_path(
+        &owner_window,
+        &request,
         move || {
             app.dialog()
                 .file()
+                .set_parent(&picker_parent)
                 .set_title("Open an explicit Iceberg metadata JSON")
                 .set_directory(initial_directory)
                 .add_filter("Iceberg metadata JSON", &["json"])
@@ -836,23 +940,17 @@ async fn pick_iceberg_metadata_json<R: Runtime>(
     )
     .await?;
     let Some(metadata_json) = metadata_json else {
+        request.cancel_selection().await;
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_iceberg_metadata_json_with_request(
-                &workbench,
-                authorized_root,
-                metadata_json,
-                open_request_id,
-            )
-            .await?
-        }
-        None => {
-            prisena_core::open_iceberg_metadata_json(&workbench, authorized_root, metadata_json)
-                .await?
-        }
-    };
+    drop(picker);
+    let overview = prisena_core::open_iceberg_metadata_json_with_request(
+        &workbench,
+        authorized_root,
+        metadata_json,
+        request,
+    )
+    .await?;
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -865,36 +963,58 @@ async fn open_latest_revision<R: Runtime>(
     open_request_id: Option<String>,
 ) -> Result<FileOverview, SessionCommandError> {
     let workbench = state.workbench_for(&owner_window);
-    if let Some(intent) = prisena_core::remote_session_access_intent(&workbench, &session_id)
-        .await
-        .map_err(SessionCommandError::Local)?
-    {
-        let fresh_lease = registry
-            .reacquire_session_access(intent)
+    let request = prisena_core::new_open_request(&workbench, open_request_id)
+        .map_err(SessionCommandError::Local)?;
+    let result = async {
+        if prisena_core::remote_session_access_intent(&workbench, &session_id)
             .await
-            .map_err(|error| {
-                prisena_core::remote_open_reacquisition_error(session_id.clone(), error)
-            })?;
-        return prisena_core::open_latest_remote_revision_with_typed_error(
-            &workbench,
-            &session_id,
-            fresh_lease,
-            open_request_id,
-        )
-        .await;
+            .map_err(SessionCommandError::Local)?
+            .is_some()
+        {
+            let prepared =
+                prisena_core::prepare_latest_remote_open(&workbench, &session_id).await?;
+            request
+                .admit(&workbench)
+                .await
+                .map_err(SessionCommandError::Local)?;
+            let lease = registry
+                .reacquire_session_access(prepared.access_intent())
+                .await
+                .map_err(|error| {
+                    prisena_core::remote_open_reacquisition_error(session_id.clone(), error)
+                })?;
+            prisena_core::open_prepared_remote_latest(&workbench, prepared, lease, request.clone())
+                .await
+        } else {
+            let prepared = prisena_core::prepare_latest_local_open(&workbench, &session_id)
+                .await
+                .map_err(SessionCommandError::Local)?;
+            prepared
+                .open(&workbench, request.clone())
+                .await
+                .map_err(SessionCommandError::Local)
+        }
     }
-    match open_request_id {
-        Some(open_request_id) => prisena_core::open_latest_revision_with_request(
-            &workbench,
-            &session_id,
-            open_request_id,
-        )
-        .await
-        .map_err(SessionCommandError::Local),
-        None => prisena_core::open_latest_revision(&workbench, &session_id)
-            .await
-            .map_err(SessionCommandError::Local),
-    }
+    .await;
+    request.finish(&result).await;
+    result
+}
+
+#[tauri::command]
+async fn get_open_requests<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_ids: Vec<String>,
+) -> CommandResult<Vec<OpenAttemptSnapshot>> {
+    prisena_core::get_open_requests(&state.workbench_for(&owner_window), open_request_ids).await
+}
+#[tauri::command]
+async fn cancel_open_request<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_id: String,
+) -> CommandResult<prisena_core::OpenCancelOutcome> {
+    prisena_core::cancel_open_request(&state.workbench_for(&owner_window), open_request_id).await
 }
 
 #[tauri::command]
@@ -1310,26 +1430,44 @@ async fn preview_parquet_data<R: Runtime>(
 async fn open_paimon_data_file_as_target<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
     session_id: String,
     file_reference: String,
     open_request_id: Option<String>,
-) -> CommandResult<FileOverview> {
+) -> Result<FileOverview, SessionCommandError> {
     let workbench = state.workbench_for(&owner_window);
-    match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_paimon_data_file_as_target_with_request(
-                &workbench,
-                session_id,
-                file_reference,
-                open_request_id,
-            )
+    let request = prisena_core::new_open_request(&workbench, open_request_id)
+        .map_err(SessionCommandError::Local)?;
+    let result = async {
+        let prepared = prisena_core::prepare_member_open(&workbench, &session_id, &file_reference)
             .await
-        }
-        None => {
-            prisena_core::open_paimon_data_file_as_target(&workbench, session_id, file_reference)
-                .await
-        }
+            .map_err(SessionCommandError::Local)?;
+        request.set_source_name(&prepared.source_name());
+        let intent = prepared.access_intent();
+        request
+            .admit(&workbench)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        let lease = match intent {
+            // ADR-0117 moves credential resolution to *after* the queue wait,
+            // which makes "the Generation expired while this member waited" a
+            // routine outcome rather than an impossible one — and it is exactly
+            // the outcome the typed envelope exists to turn into an unlock or
+            // reconnect affordance. Flattening it to a `Debug` dump put a Rust
+            // struct on the Opening Tab's failure card and offered a Retry that
+            // could only fail the same way.
+            Some(intent) => Some(registry.reacquire_session_access(intent).await.map_err(
+                |error| prisena_core::remote_open_reacquisition_error(session_id.clone(), error),
+            )?),
+            None => None,
+        };
+        prisena_core::open_prepared_member(&workbench, prepared, request.clone(), lease)
+            .await
+            .map_err(SessionCommandError::Local)
     }
+    .await;
+    request.finish(&result).await;
+    result
 }
 
 #[tauri::command]
@@ -1501,25 +1639,44 @@ async fn get_hudi_retained_raw<R: Runtime>(
 async fn open_table_member_as_target<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
     session_id: String,
     file_reference: String,
     open_request_id: Option<String>,
-) -> CommandResult<FileOverview> {
+) -> Result<FileOverview, SessionCommandError> {
     let workbench = state.workbench_for(&owner_window);
-    match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_table_member_as_target_with_request(
-                &workbench,
-                session_id,
-                file_reference,
-                open_request_id,
-            )
+    let request = prisena_core::new_open_request(&workbench, open_request_id)
+        .map_err(SessionCommandError::Local)?;
+    let result = async {
+        let prepared = prisena_core::prepare_member_open(&workbench, &session_id, &file_reference)
             .await
-        }
-        None => {
-            prisena_core::open_table_member_as_target(&workbench, session_id, file_reference).await
-        }
+            .map_err(SessionCommandError::Local)?;
+        request.set_source_name(&prepared.source_name());
+        let intent = prepared.access_intent();
+        request
+            .admit(&workbench)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        let lease = match intent {
+            // ADR-0117 moves credential resolution to *after* the queue wait,
+            // which makes "the Generation expired while this member waited" a
+            // routine outcome rather than an impossible one — and it is exactly
+            // the outcome the typed envelope exists to turn into an unlock or
+            // reconnect affordance. Flattening it to a `Debug` dump put a Rust
+            // struct on the Opening Tab's failure card and offered a Retry that
+            // could only fail the same way.
+            Some(intent) => Some(registry.reacquire_session_access(intent).await.map_err(
+                |error| prisena_core::remote_open_reacquisition_error(session_id.clone(), error),
+            )?),
+            None => None,
+        };
+        prisena_core::open_prepared_member(&workbench, prepared, request.clone(), lease)
+            .await
+            .map_err(SessionCommandError::Local)
     }
+    .await;
+    request.finish(&result).await;
+    result
 }
 
 #[tauri::command]
@@ -1697,6 +1854,18 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let directory = window.state::<NativeWindowDirectory>().inner().clone();
+                if let Some(workbench) = directory.pending_open_workbench(window.label()) {
+                    api.prevent_close();
+                    workbench.stop_open_admission();
+                    if directory.claim_open_close(window.label()) {
+                        let closing_window = window.clone();
+                        tauri::async_runtime::spawn(async move {
+                            workbench.shutdown_opens().await;
+                            let _ = closing_window.close();
+                        });
+                    }
+                    return;
+                }
                 if directory.generator().begin_close_window(window.label()) {
                     api.prevent_close();
                     if directory.claim_generator_close(window.label()) {
@@ -1785,6 +1954,8 @@ pub fn run() {
             pick_iceberg_metadata_json,
             open_latest_revision,
             get_open_attempt,
+            get_open_requests,
+            cancel_open_request,
             cancel_open_attempt,
             close_inspection_session,
             get_orc_schema,
@@ -1852,13 +2023,22 @@ pub fn run() {
         .expect("error while building the Prisena prototype")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
-                let generator = app.state::<NativeWindowDirectory>().generator().clone();
-                let start_draining = generator.begin_shutdown();
-                if generator.has_active_generation() {
+                let directory = app.state::<NativeWindowDirectory>().inner().clone();
+                let generator = directory.generator().clone();
+                // Called for its side effect on every ExitRequested, as its own
+                // contract requires: it revokes generation admission before a
+                // delayed start or picker completion can arrive. Its return
+                // elects a drainer only for generation work, so it can no
+                // longer be the election — quitting with an Open in flight and
+                // no generation running has to drain too. `claim_open_shutdown`
+                // is the one latch that covers both.
+                generator.begin_shutdown();
+                if directory.has_pending_opens() || generator.has_active_generation() {
                     api.prevent_exit();
-                    if start_draining {
+                    if directory.claim_open_shutdown() {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {
+                            directory.shutdown_opens().await;
                             let _ =
                                 tauri::async_runtime::spawn_blocking(move || generator.shutdown())
                                     .await;
@@ -2715,6 +2895,8 @@ mod tests {
             .invoke_handler(tauri::generate_handler![
                 open_latest_revision,
                 get_open_attempt,
+                get_open_requests,
+                cancel_open_request,
                 cancel_open_attempt,
                 close_inspection_session,
                 get_row_groups,
@@ -3390,6 +3572,7 @@ mod tests {
 
         let app = mock_builder()
             .manage(window_directory)
+            .manage(connection_runtime::unavailable_application_registry_for_test())
             .invoke_handler(tauri::generate_handler![
                 list_workspace_entries,
                 recognize_workspace_entries,

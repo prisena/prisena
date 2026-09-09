@@ -60,6 +60,12 @@ pub type CommandResult<T> = Result<T, String>;
 pub const DEFAULT_PAGE_SIZE: usize = 100;
 pub const MAX_PAGE_SIZE: usize = 500;
 
+/// ADR-0117: source request admission, separate from per-attempt capture limits.
+pub const MAX_ACTIVE_OPENS: usize = 2;
+pub const MAX_WINDOW_PENDING_OPENS: usize = 32;
+pub const MAX_PENDING_OPENS: usize = 64;
+pub const MAX_TERMINAL_OPEN_REQUESTS: usize = 64;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileStamp {
     pub bytes: u64,

@@ -94,15 +94,15 @@ describe("Paimon Open Attempt progress contract", () => {
       paimonPhysicalWorkingBytes: 32_768,
     }), "open-paimon-progress");
 
-    expect(snapshot.progress.paimonRetained).toEqual(paimonVector);
+    expect(snapshot.progress!.paimonRetained).toEqual(paimonVector);
     // Built by axis rather than through `Object.fromEntries`, which widens to
     // an index signature and loses the closed vocabulary this asserts on.
     const reserved: PaimonResourceVector = { ...paimonVector };
     for (const axis of Object.keys(reserved) as (keyof PaimonResourceVector)[]) {
       reserved[axis] = reserved[axis] + 100;
     }
-    expect(snapshot.progress.paimonReserved).toEqual(reserved);
-    expect(snapshot.progress.paimonPhysicalWorkingBytes).toBe(32_768);
+    expect(snapshot.progress!.paimonReserved).toEqual(reserved);
+    expect(snapshot.progress!.paimonPhysicalWorkingBytes).toBe(32_768);
   });
 
   test("rejects missing, unknown, negative, or unsafe Paimon progress axes", () => {

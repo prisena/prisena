@@ -4,6 +4,8 @@ import type {
   GenerationSnapshot,
   InspectionRoute,
   InspectorData,
+  OpenAttemptSnapshot,
+  OpeningPhaseUnits,
   PaneId,
   QueryResult,
   RunTabRoute,
@@ -41,6 +43,7 @@ import {
   recordInspectionPreviewOffset,
 } from "./previewScope";
 import { mergeParquetColumnPaths } from "./parquetColumnPaths";
+import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   findSessionPaneId,
   findTabPaneId,
@@ -48,9 +51,11 @@ import {
   sessionTabReferenceCount,
 } from "./workspaceSelectors";
 import {
+  EMPTY_OPENING_TARGET,
   EMPTY_QUICK_LOOK,
   EMPTY_QUICK_LOOK_EXPANDED,
   isSessionTab,
+  phaseUnitsAreMeaningful,
   tabSessionId,
   type GenerationTabState,
   type InspectionMetadataRequest,
@@ -61,6 +66,8 @@ import {
   type InspectionTabState,
   type InspectorPaneState,
   type InspectorWorkspaceState,
+  type OpeningTabState,
+  type SessionOpenPlacement,
 } from "./workspaceState";
 import type { InspectorWorkspaceAction } from "./workspaceActions";
 import {
@@ -74,7 +81,6 @@ import {
   failWorkspaceEntryLoad,
   applyWorkspaceEntryRecognition,
   finishWorkspaceEntryLoad,
-  focusExistingWorkspaceSession,
   failWorkspaceRootRemoval,
   finishWorkspaceRootRemoval,
   startWorkspaceRootRemoval,
@@ -121,8 +127,8 @@ export function createInspectorWorkspaceState(
     },
     layout: { kind: "pane", paneId: INITIAL_PANE_ID },
     activePaneId: INITIAL_PANE_ID,
-    opening: false,
-    openAttempt: null,
+    rootSelectionInFlight: false,
+    openAttempts: {},
     runningSessionId: null,
     error: null,
     errorCategory: null,
@@ -168,82 +174,91 @@ export function inspectorWorkspaceReducer(
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
   switch (action.type) {
-    case "workspace/open-started":
-      if (state.opening || state.runningSessionId !== null) return state;
+    case "workspace-root/selection-started":
+      return state.rootSelectionInFlight
+        ? state
+        : { ...state, rootSelectionInFlight: true, error: null, errorCategory: null };
+    case "workspace-root/selection-cancelled":
+      return { ...state, rootSelectionInFlight: false };
+    case "workspace-root/selection-failed":
+      // Discovery, so it is filed under discovery. Sharing the source-Open
+      // action left a folder that could not be read reported as a failed
+      // source Open, which is not what the reader was doing.
       return {
         ...state,
-        opening: true,
-        openAttempt: action.openRequestId
-          ? {
-              openRequestId: action.openRequestId,
-              snapshot: null,
-              cancelRequest: "idle",
-            }
-          : null,
-        error: null,
-        errorCategory: null,
+        rootSelectionInFlight: false,
+        error: action.error,
+        errorCategory: "workspaceDiscovery",
       };
+    case "workspace/open-started": {
+      if (state.openAttempts[action.openRequestId]) return state;
+      // Refuse, and leave saying so to the caller: this is the only admission
+      // rule in the reducer whose outcome is a sentence, and the reducer is the
+      // one layer here that cannot translate one. `startTrackedOpen` reads this
+      // refusal from the dispatch result and reports it.
+      if (Object.keys(state.openAttempts).length >= MAX_WINDOW_PENDING_OPENS) return state;
+      const replacement = action.replaceTabId ? state.tabs[action.replaceTabId] : null;
+      const tabId = replacement?.kind === "opening" && replacement.failure !== null
+        ? replacement.id : `opening-${action.openRequestId}`;
+      const started: InspectorWorkspaceState = {
+        ...state,
+        openAttempts: { ...state.openAttempts, [action.openRequestId]: {
+          openRequestId: action.openRequestId, snapshot: null, cancelRequest: "idle",
+        } },
+        tabs: { ...state.tabs, [tabId]: {
+          id: tabId, kind: "opening", openRequestId: action.openRequestId,
+          target: action.target ?? EMPTY_OPENING_TARGET, deadlineSeconds: null,
+          heldPhaseUnits: null, failure: null,
+        } },
+      };
+      return tabId === replacement?.id ? started
+        : placeNewTab(started, tabId, action.placement ?? "current", state.activePaneId);
+    }
     case "workspace/open-progress": {
-      const attempt = state.openAttempt;
-      if (
-        !state.opening
-        || !attempt
-        || attempt.openRequestId !== action.openRequestId
-        || action.snapshot.openRequestId !== action.openRequestId
-      ) return state;
+      const attempt = state.openAttempts[action.openRequestId];
+      if (!attempt || action.snapshot.openRequestId !== action.openRequestId) return state;
+      const tab = currentOpeningTab(state, action.openRequestId);
+      const advanced = tab ? advanceOpeningTab(tab, action.snapshot) : undefined;
       return {
         ...state,
-        openAttempt: {
-          ...attempt,
-          snapshot: action.snapshot,
-          cancelRequest: action.snapshot.progress.cancelRequested
-              || action.snapshot.status === "canceling"
-            ? "accepted"
-            : attempt.cancelRequest,
-        },
+        openAttempts: { ...state.openAttempts, [action.openRequestId]: {
+          ...attempt, snapshot: action.snapshot,
+          cancelRequest: action.snapshot.status === "canceling"
+            ? "accepted" : attempt.cancelRequest,
+        } },
+        tabs: advanced && advanced !== tab
+          ? { ...state.tabs, [advanced.id]: advanced }
+          : state.tabs,
       };
     }
     case "workspace/open-cancel-requested": {
-      const attempt = state.openAttempt;
-      if (
-        !state.opening
-        || !attempt?.snapshot
-        || attempt.openRequestId !== action.openRequestId
-        || attempt.cancelRequest === "requesting"
-        || attempt.cancelRequest === "accepted"
-        || attempt.snapshot.status !== "running"
-      ) return state;
-      return {
-        ...state,
-        openAttempt: { ...attempt, cancelRequest: "requesting" },
-      };
+      const attempt = state.openAttempts[action.openRequestId];
+      if (!attempt || (!action.close && attempt.snapshot
+        && ["succeeded", "failed", "canceled"].includes(attempt.snapshot.status))) return state;
+      return { ...state, openAttempts: { ...state.openAttempts, [action.openRequestId]: {
+        ...attempt, closeRequested: attempt.closeRequested || action.close,
+        cancelRequest: attempt.cancelRequest === "accepted" ? "accepted" : "requesting",
+      } } };
     }
     case "workspace/open-cancel-result": {
-      const attempt = state.openAttempt;
-      if (
-        !state.opening
-        || !attempt
-        || attempt.openRequestId !== action.openRequestId
-        || attempt.cancelRequest !== "requesting"
-      ) return state;
-      return {
-        ...state,
-        openAttempt: {
-          ...attempt,
-          cancelRequest: action.accepted ? "accepted" : "rejected",
-        },
-      };
+      const attempt = state.openAttempts[action.openRequestId];
+      if (!attempt || attempt.cancelRequest !== "requesting") return state;
+      return { ...state, openAttempts: { ...state.openAttempts, [action.openRequestId]: {
+        ...attempt, cancelRequest: action.accepted ? "accepted" : "rejected",
+      } } };
     }
-    case "workspace/open-cancelled":
-      return { ...state, opening: false, openAttempt: null };
-    case "workspace/open-failed":
-      return {
-        ...state,
-        opening: false,
-        openAttempt: null,
-        error: action.error,
-        errorCategory: "sourceOpen",
-      };
+    case "workspace/open-cancelled": {
+      if (!state.openAttempts[action.openRequestId]) return state;
+      const tab = currentOpeningTab(state, action.openRequestId);
+      const ended = finishOpenRequest(state, action.openRequestId);
+      return tab ? closeWorkspaceTab(ended, tab.id) : ended;
+    }
+    case "workspace/open-failed": {
+      if (!state.openAttempts[action.openRequestId]) return state;
+      const tab = currentOpeningTab(state, action.openRequestId);
+      const ended = finishOpenRequest(state, action.openRequestId);
+      return tab ? { ...ended, tabs: { ...ended.tabs, [tab.id]: { ...tab, failure: action.error } } } : ended;
+    }
     case "workspace/set-error":
       return {
         ...state,
@@ -301,13 +316,6 @@ export function inspectorWorkspaceReducer(
       return failWorkspaceEntryLoad(state, action);
     case "workspace-entry/recognition-succeeded":
       return applyWorkspaceEntryRecognition(state, action.batch);
-    case "workspace-entry/focus-existing":
-      return focusExistingWorkspaceSession(
-        state,
-        action.sessionIds,
-        action.sourceRevision,
-        action.preferredPaneId,
-      );
     case "session/opened":
       return openSession(state, action);
     case "pane/activate":
@@ -785,7 +793,7 @@ export function inspectorWorkspaceReducer(
       const expandingTab = state.tabs[action.tabId];
       if (
         !expandingTab
-        || expandingTab.kind === "generation"
+        || !isSessionTab(expandingTab)
         || expandingTab.quickLookExpanded.includes(action.key)
       ) {
         return state;
@@ -805,7 +813,7 @@ export function inspectorWorkspaceReducer(
       const hoveringTab = state.tabs[action.tabId];
       if (
         !hoveringTab
-        || hoveringTab.kind === "generation"
+        || !isSessionTab(hoveringTab)
         || hoveringTab.quickLookHover === action.key
       ) return state;
       return {
@@ -2060,8 +2068,8 @@ export function inspectorWorkspaceReducer(
       ) return state;
       const session = state.sessions[action.sessionId];
       if (
-        state.opening
-        || state.runningSessionId !== null
+        state.runningSessionId !== null
+        || Object.values(state.openAttempts).some(({ snapshot }) => snapshot?.status === "running" || snapshot?.status === "canceling")
         || !session
         || session.closeRequest !== null
         || sessionHasPendingActivity(state, action.sessionId)
@@ -2129,6 +2137,9 @@ export function inspectorWorkspaceReducer(
       if (!tab) return state;
       // A generation Tab holds nothing native, so closing it is only a
       // Workspace transition; the generation itself keeps running.
+      if (tab.kind === "opening") {
+        return tab.failure !== null ? closeWorkspaceTab(state, action.tabId) : state;
+      }
       if (tab.kind === "generation") return closeWorkspaceTab(state, action.tabId);
       return state.runningSessionId === tab.sessionId
         || state.sessions[tab.sessionId]?.closeRequest !== null
@@ -2161,9 +2172,16 @@ function openSession(
   state: InspectorWorkspaceState,
   action: Extract<InspectorWorkspaceAction, { type: "session/opened" }>,
 ): InspectorWorkspaceState {
+  if (action.openRequestId && !state.openAttempts[action.openRequestId]) return state;
   const sessionId = action.session.overview.sessionId;
   if (!sessionId || state.sessions[sessionId]) {
-    return { ...state, opening: false };
+    // Publication that names a Session this Workspace already holds ends the
+    // attempt without minting a Tab — and so has to release the placeholder
+    // itself. Leaving it would strand a Tab no later transition can reach:
+    // The exact request must release its placeholder without touching peers.
+    const stranded = currentOpeningTab(state, action.openRequestId);
+    const ended = finishOpenRequest(state, action.openRequestId);
+    return stranded ? closeWorkspaceTab(ended, stranded.id) : ended;
   }
 
   const copied = action.copyFromSessionId
@@ -2238,51 +2256,145 @@ function openSession(
     pageDetail: null,
   };
   const withSession: InspectorWorkspaceState = {
-    ...state,
+    ...finishOpenRequest(state, action.openRequestId),
     sessions: { ...state.sessions, [sessionId]: session },
     tabs: { ...state.tabs, [page.id]: page },
-    opening: false,
-    openAttempt: null,
-    error: null,
-    errorCategory: null,
+
   };
 
-  const legacyOriginPaneId = copied
+  const pending = currentOpeningTab(state, action.openRequestId);
+  if (pending) {
+    // Replace the exact slot, including any move or focus change made during Open.
+    const tabs = { ...withSession.tabs };
+    delete tabs[pending.id];
+    return {
+      ...withSession,
+      tabs,
+      panes: Object.fromEntries(Object.entries(state.panes).map(([id, pane]) => [id, {
+        ...pane,
+        tabIds: pane.tabIds.map((id) => id === pending.id ? page.id : id),
+        activeTabId: pane.activeTabId === pending.id ? page.id : pane.activeTabId,
+      }])),
+    };
+  }
+  const originPaneId = copied
     ? findSessionPaneId(state, copied.id) ?? state.activePaneId
     : state.activePaneId;
-  const directPlacement = typeof action.placement === "object"
-    && action.placement.kind === "pane"
-    ? action.placement
+  return placeNewTab(withSession, page.id, action.placement, originPaneId);
+}
+
+function currentOpeningTab(state: InspectorWorkspaceState, id?: string) {
+  if (!id) return undefined;
+  return Object.values(state.tabs).find(
+    (tab): tab is OpeningTabState => (
+      tab.kind === "opening" && tab.openRequestId === id && tab.failure === null
+    ),
+  );
+}
+
+/**
+ * Fold one progress snapshot into the Tab facts that outlive it.
+ *
+ * Returns the same Tab when nothing it holds changed, so a reading that repeats
+ * four times a second does not invalidate this Pane's memoised binding.
+ */
+function advanceOpeningTab(
+  tab: OpeningTabState,
+  snapshot: OpenAttemptSnapshot,
+): OpeningTabState {
+  const target = snapshot.sourceName && snapshot.sourceName !== tab.target.sourceName
+    ? { ...tab.target, sourceName: snapshot.sourceName }
+    : tab.target;
+  const deadlineSeconds = snapshot.deadlineMillis === undefined
+    ? tab.deadlineSeconds
+    : snapshot.deadlineMillis / 1000;
+  const heldPhaseUnits = holdPhaseUnits(tab, snapshot);
+  return target === tab.target
+    && deadlineSeconds === tab.deadlineSeconds
+    && heldPhaseUnits === tab.heldPhaseUnits
+    ? tab
+    : { ...tab, target, deadlineSeconds, heldPhaseUnits };
+}
+
+/**
+ * ADR-0116's "hold the last count that meant something", applied where the
+ * count arrives rather than where it is drawn.
+ *
+ * `rowGroups` is recorded with the count because only a local standalone
+ * Parquet capture's metadata phase counts Row Groups, and the band names them;
+ * a held reading that forgot which one it was would relabel itself when the
+ * next phase arrived.
+ */
+function holdPhaseUnits(
+  tab: OpeningTabState,
+  snapshot: OpenAttemptSnapshot,
+): OpeningPhaseUnits | null {
+  const progress = snapshot.progress;
+  if (!progress || !phaseUnitsAreMeaningful(progress.completedUnits, progress.totalUnits)) {
+    return tab.heldPhaseUnits;
+  }
+  const held: OpeningPhaseUnits = {
+    completedUnits: progress.completedUnits,
+    totalUnits: progress.totalUnits ?? null,
+    rowGroups: !tab.target.remote
+      && tab.target.targetKind === "parquetFile"
+      && progress.phase === "capturingMetadata",
+  };
+  const previous = tab.heldPhaseUnits;
+  return previous
+    && previous.completedUnits === held.completedUnits
+    && previous.totalUnits === held.totalUnits
+    && previous.rowGroups === held.rowGroups
+    ? previous
+    : held;
+}
+
+function finishOpenRequest(state: InspectorWorkspaceState, id?: string): InspectorWorkspaceState {
+  if (!id) return state;
+  const openAttempts = { ...state.openAttempts };
+  delete openAttempts[id];
+  return { ...state, openAttempts };
+}
+
+function placeNewTab(
+  state: InspectorWorkspaceState,
+  tabId: string,
+  placement: SessionOpenPlacement,
+  originPaneIdHint: string,
+): InspectorWorkspaceState {
+  const directPlacement = typeof placement === "object"
+    && placement.kind === "pane"
+    ? placement
     : null;
-  if (action.placement === "current" || directPlacement) {
+  if (placement === "current" || directPlacement) {
     return appendTabToPane(
-      withSession,
+      state,
       directPlacement
         ? stablePaneFallback(state, directPlacement.paneId)
-        : stablePaneFallback(state, legacyOriginPaneId),
-      page.id,
+        : stablePaneFallback(state, originPaneIdHint),
+      tabId,
     );
   }
 
-  const originPaneId = typeof action.placement === "object"
-    && action.placement.kind === "other-column"
-    ? stablePaneFallback(state, action.placement.originPaneId)
-    : stablePaneFallback(state, legacyOriginPaneId);
+  const originPaneId = typeof placement === "object"
+    && placement.kind === "other-column"
+    ? stablePaneFallback(state, placement.originPaneId)
+    : stablePaneFallback(state, originPaneIdHint);
 
   const otherPaneId = getLeafPaneIds(state.layout).find(
     (paneId) => paneId !== originPaneId,
   );
-  if (otherPaneId) return appendTabToPane(withSession, otherPaneId, page.id);
+  if (otherPaneId) return appendTabToPane(state, otherPaneId, tabId);
   const newPaneId = `pane-${state.nextPaneOrdinal}`;
   const splitId = `split-${state.nextSplitOrdinal}`;
   return {
-    ...withSession,
+    ...state,
     panes: {
-      ...withSession.panes,
+      ...state.panes,
       [newPaneId]: {
         id: newPaneId,
-        tabIds: [page.id],
-        activeTabId: page.id,
+        tabIds: [tabId],
+        activeTabId: tabId,
       },
     },
     layout: splitPaneNode(
@@ -2760,8 +2872,8 @@ function removeTabRecord(
   if (!tab) return state;
   const tabs = { ...state.tabs };
   delete tabs[tabId];
-  // A generation Tab references no Session, so nothing else is released.
-  if (tab.kind === "generation") return { ...state, tabs };
+  // A Session-less Tab releases no native Session.
+  if (!isSessionTab(tab)) return { ...state, tabs };
   const hasSessionReference = Object.values(tabs).some(
     (candidate) => tabSessionId(candidate) === tab.sessionId,
   );
@@ -3108,7 +3220,6 @@ function startSessionClose(
     || tabSessionId(tab) !== action.sessionId
     || !session
     || session.closeRequest !== null
-    || state.opening
     || state.runningSessionId === action.sessionId
     || sessionTabReferenceCount(state, action.sessionId) !== 1
   ) return state;

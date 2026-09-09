@@ -99,8 +99,7 @@ describe("ORC Physical entries Tool", () => {
         <WorkbenchProjectionProvider
           panes={[pane]}
           activePaneId={pane.id}
-          opening={false}
-          openAttempt={null}
+          rootSelectionInFlight={false}
           runningSessionId={null}
           scrollMemory={{ read: () => 0, write() {} }}
           actions={workspaceActions}

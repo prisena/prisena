@@ -173,8 +173,12 @@ A Split Tree leaf that owns one local Workbench Tab Group, focus, and layout pos
 _Avoid_: Inspection Session, Query Context, comparison participant, detached window
 
 **Workbench Tab Group**:
-One Pane's ordered collection of File Tabs and Run Tabs together with its active Tab. It has no Pinned/Preview partition.
+One Pane's ordered collection of File, Run, generation, and Opening Tabs together with its active Tab. It has no Pinned/Preview partition.
 _Avoid_: Open Sessions, source list, Pane Assignment, Page Tab Group
+
+**Opening Tab**:
+The Pane-local work item for one source Open before an Inspection Session exists. It names and addresses the requested source when known, presents that attempt's progress and cancellation, and becomes its File Tab in the same position on success. Cancellation is offered from the moment the attempt starts, not from its first progress reading. An unsuccessful Open owns no Session; cancellation removes the Tab after work drains, while failure leaves its source-specific error until closed, and offers Retry when the source can be asked for again.
+_Avoid_: Inspection Session, partial File Tab, Query Run, global loading overlay
 
 **File Tab**:
 The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable format-native File-or-Query Route and one replaceable, route-local Preview; navigating within that Target's native Structure changes this Route in place and never creates another Tab.
@@ -324,8 +328,16 @@ _Avoid_: Avro reader, Avro Session, source object
 The complete, revision-bound structural outcome captured while an Inspection Session opens. Every reachable node in the supported Structure Views has retained evidence or an explicit Structure Availability such as `unavailable` or `notImplemented`; none remains unloaded for a later source read. Later bounded structure navigation and paging project this retained outcome without rereading the source. It is not a byte snapshot and excludes later payload or row evidence such as Preview, Page Detail and its Stored payload or decoded positions, and Execution Runs.
 _Avoid_: WebView preload, complete file copy, data cache, query snapshot
 
+**Open Request**:
+One Window-owned intent to open an authorized source, from selection through waiting, capture and terminal outcome. It has its own Opening Tab and cancellation; it becomes an Open Attempt only when a reader is assigned.
+_Avoid_: Inspection Session, Query Run, partial file
+
+**Open Queue**:
+The bounded waiting order of authorized source requests competing for the application's available readers. It owns neither source evidence nor a Target Revision, and its positions are not completion estimates.
+_Avoid_: Session history, query queue, progress percentage
+
 **Open Attempt**:
-One foreground effort to capture and admit an Open-time Structure Snapshot for a new Inspection Session. It owns progress and cancellation until it publishes that Session or ends without one, and is neither a queued job nor a partial Session.
+One admitted effort to capture and publish an Open-time Structure Snapshot for a new Inspection Session. It starts when its source request receives a reader, owns progress and cancellation through drain or publication, and contains no queued waiting time or partial Session.
 _Avoid_: Open Session, background job, open queue item
 
 **Open Budget Policy**:

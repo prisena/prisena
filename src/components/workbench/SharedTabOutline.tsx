@@ -46,6 +46,10 @@ export function SharedTabOutline({
   // A generation Tab is active but has no tree: the header still names it,
   // and the body says why nothing is under it rather than "no active tab".
   const generation = activePane?.activeGeneration ?? null;
+  // Only the content-only body reads this. The header above is behind
+  // `showHeader`, which the Tool View — this component's one caller — always
+  // passes as false, so a branch there would state a case nothing can reach.
+  const openingTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
   const planSelection = usePlanInspectorProjection(session?.tab.tabId ?? null);
   const planInspector = session
     && session.tab.kind === "run"
@@ -117,7 +121,9 @@ export function SharedTabOutline({
       </div>
       {!showHeader && !session && (
         <p className="shared-tab-outline__empty">
-          {t(generation ? "workspace.outlineNoOutline" : "workspace.outlineNoActiveTab")}
+          {openingTab?.kind === "opening"
+            ? t(openingTab.failure !== null ? "workspace.openOutlineFailed" : "workspace.openOutlinePending")
+            : t(generation ? "workspace.outlineNoOutline" : "workspace.outlineNoActiveTab")}
         </p>
       )}
     </section>

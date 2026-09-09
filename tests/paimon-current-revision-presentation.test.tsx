@@ -140,7 +140,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     // identity band names the build and the card claims no provenance at all:
     // a build fact has no reading origin, and stamping one would make the
     // compiled decoder look like something the table said about itself.
-    expect(markup).toContain('class="eyebrow">Reader build</span><h1>Paimon reader support</h1>');
+    expect(markup).toContain('class="eyebrow">Reader build</span><h1 title="Paimon reader support">Paimon reader support</h1>');
     expect(markup).toContain('title="paimon-open-v2">paimon-open-v2<');
     expect(markup).toContain("Build support is separate from this Revision");
     expect(markup).not.toContain("account-chip--provenance");
@@ -256,7 +256,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     // The addressed occurrence is the page's own subject, not a detail block
     // wedged above the collection it came out of.
     expect(occurrenceMarkup).toContain(
-      `class="eyebrow">Manifest entry occurrence</span><h1>${entry.fileName}</h1>`,
+      `class="eyebrow">Manifest entry occurrence</span><h1 title="${entry.fileName}">${entry.fileName}</h1>`,
     );
     expect(occurrenceMarkup).toContain("not itself a current data file");
     // The reveal is attached to the very reference it resolves, so the reader
@@ -393,7 +393,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
       </I18nProvider>,
     );
     expect(markup).toContain(
-      `class="eyebrow">Changelog occurrence</span><h1>${item.fileName}</h1>`,
+      `class="eyebrow">Changelog occurrence</span><h1 title="${item.fileName}">${item.fileName}</h1>`,
     );
     expect(markup).toContain("Physical records");
     expect(markup).toContain(item.manifestEntryReference);
@@ -1176,7 +1176,7 @@ describe("Paimon account readings keep their own reading", () => {
       </I18nProvider>,
     );
     expect(selectedMarkup).toContain(
-      `class="eyebrow">Deletion-vector declaration</span><h1>${ranged.items[0]!.declaredFileName}</h1>`,
+      `class="eyebrow">Deletion-vector declaration</span><h1 title="${ranged.items[0]!.declaredFileName}">${ranged.items[0]!.declaredFileName}</h1>`,
     );
     expect(selectedMarkup).toContain("Reveal current data identity");
     // The declaration is the page's subject and the collection stays a peer

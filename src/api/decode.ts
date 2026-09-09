@@ -1363,6 +1363,8 @@ const OPEN_ATTEMPT_PHASES: readonly OpenAttemptPhase[] = [
 ];
 
 const OPEN_ATTEMPT_STATUSES = [
+  "selecting",
+  "queued",
   "running",
   "canceling",
   "succeeded",
@@ -1509,6 +1511,22 @@ export function normalizeOpenAttempt(
   ) {
     throw new Error("Open attempt returned an invalid status");
   }
+  const status = raw.status as OpenAttemptSnapshot["status"];
+  const queuePosition = optionalNonNegativeInteger(raw.queuePosition, "queuePosition");
+  if (queuePosition === 0 || (queuePosition !== undefined && status !== "queued")) throw new Error("Invalid queue position");
+  if (raw.waitReason !== undefined && raw.waitReason !== "readers" && raw.waitReason !== "query") throw new Error("Invalid Open wait reason");
+  const common = {
+    openRequestId, status, queuePosition,
+    waitingMillis: optionalNonNegativeInteger(raw.waitingMillis, "waitingMillis"),
+    waitReason: raw.waitReason as "readers" | "query" | undefined,
+    deadlineMillis: optionalNonNegativeInteger(raw.deadlineMillis, "deadlineMillis"),
+    sourceName: optionalText(raw.sourceName), failure: optionalText(raw.failure),
+  };
+  if (status === "queued" || status === "selecting") {
+    if (raw.progress != null || raw.remoteReadProgress !== undefined) throw new Error("Waiting Open cannot report capture readings");
+    return { ...common, progress: null };
+  }
+  if (raw.progress === null) return { ...common, progress: null };
   const progress = record(raw.progress);
   if (
     typeof progress.phase !== "string"
@@ -1517,8 +1535,7 @@ export function normalizeOpenAttempt(
     throw new Error("Open attempt returned an invalid phase");
   }
   return {
-    openRequestId,
-    status: raw.status as OpenAttemptSnapshot["status"],
+    ...common,
     progress: {
       phase: progress.phase as OpenAttemptPhase,
       completedUnits: requiredNonNegativeInteger(

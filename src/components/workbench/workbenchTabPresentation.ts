@@ -1,4 +1,5 @@
 import { useI18n } from "../../i18n";
+import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import type { WorkspaceTabBinding } from "../../types";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -11,6 +12,7 @@ export function workbenchTabTitle(
   tab: WorkspaceTabBinding,
   t: Translate,
 ): string {
+  if (tab.kind === "opening") return tab.target.sourceName ?? t(openingTargetLabel(tab.target));
   if (tab.kind === "generation") return tab.snapshot.directoryName;
   return tab.kind === "file"
     ? tab.sourceName

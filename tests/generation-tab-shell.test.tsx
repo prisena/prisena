@@ -22,7 +22,7 @@ const workspaceActions = {
   navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {}, syncGenerationTab() {},
   async openFile() {}, async openOrc() {}, async openAvro() {}, async openCsv() {}, async openPaimonTable() {}, async openIcebergTable() {},
   async openDeltaTable() {}, async openHudiTable() {}, async openGeneratedTarget() {}, async pickWorkspaceRoot() {}, async loadWorkspaceEntries() {},
-  async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {},
+  async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {}, async retryFailedOpen() {},
   async openLatestRevision() {},
 } satisfies InspectorWorkspaceActions;
 
@@ -43,8 +43,7 @@ describe("generation Tab in the Workbench shell", () => {
             panes={[pane]}
             layout={{ kind: "pane", paneId: "pane-1" }}
             activePaneId="pane-1"
-            opening={false}
-            openAttempt={null}
+            rootSelectionInFlight={false}
             runningSessionId={null}
             error={null}
             errorCategory={null}

@@ -175,13 +175,10 @@ async fn cow_open_pages_leaf_preview_run_binding_member_and_dml_are_exact() {
         .is_err()
     );
 
-    let independent = prisena_core::open_table_member_as_target(
-        &state,
-        opened.session_id.clone(),
-        file_reference.clone(),
-    )
-    .await
-    .expect("independent Hudi base target");
+    let independent =
+        prepared_member_open(&state, opened.session_id.clone(), file_reference.clone())
+            .await
+            .expect("independent Hudi base target");
     let independent_session_id = independent.session_id().to_owned();
     assert!(matches!(independent, FileOverview::ParquetFile { .. }));
     assert!(prisena_core::close_inspection_session(&state, &opened.session_id).await);
@@ -525,4 +522,14 @@ async fn inferred_custom_merge_with_active_logs_is_typed_and_consumes_no_run_ide
 #[test]
 fn fixture_paths_are_contained() {
     assert!(Path::new(&fixture_archive("v6_nonpartitioned")).is_file());
+}
+
+async fn prepared_member_open(
+    state: &prisena_core::Workbench,
+    session_id: String,
+    reference: String,
+) -> prisena_core::CommandResult<prisena_core::FileOverview> {
+    let prepared = prisena_core::prepare_member_open(state, &session_id, &reference).await?;
+    let request = prisena_core::new_open_request(state, None)?;
+    prisena_core::open_prepared_member(state, prepared, request, None).await
 }

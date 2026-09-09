@@ -47,24 +47,7 @@
 .status-bar__busy { color: var(--text-primary); }
 .status-bar .tag { font-size: 11px; }
 .workspace-split-host { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
-.workspace-split-host.has-open-attempt { grid-template-rows: auto minmax(0, 1fr); }
-.open-attempt-bar { z-index: 5; min-width: 0; min-height: 38px; display: grid; grid-template-columns: minmax(260px, .9fr) minmax(0, 1.1fr); align-items: center; gap: 12px; padding: 5px 10px; color: var(--text-secondary); background: color-mix(in srgb, var(--accent-soft) 28%, var(--surface-header)); border-bottom: 1px solid var(--accent-border); }
-.open-attempt-progress { gap: 14px; }
-.open-attempt-progress__heading { min-width: 0; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; }
-.open-attempt-progress__spinner { width: 30px; height: 30px; display: grid; place-items: center; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); }
-.open-attempt-progress__spinner .spinner { width: 15px; height: 15px; border-width: 2px; }
-.open-attempt-progress__heading > div { min-width: 0; }
-.open-attempt-progress__heading strong { display: block; overflow: hidden; color: var(--text-primary); font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.open-attempt-progress__heading p { margin: 3px 0 0; overflow: hidden; color: var(--text-muted); font-size: 11px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-.open-attempt-progress__heading > button { min-height: 25px; padding: 3px 8px; color: var(--accent-fg); background: var(--surface-action); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; white-space: nowrap; }
-.open-attempt-progress__heading > button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
-.open-attempt-progress__metrics { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 15px; margin: 0; }
-.open-attempt-progress__metrics > div { min-width: 0; display: inline-flex; align-items: baseline; gap: 5px; }
-.open-attempt-progress__metrics dt { color: var(--text-faint); font-size: 11px; white-space: nowrap; }
-.open-attempt-progress__metrics dd { margin: 0; color: var(--text-code); font: 11px var(--font-mono); white-space: nowrap; }
-.open-attempt-progress .open-attempt-progress__heading { grid-template-columns: 38px minmax(0, 1fr) auto; }
-.open-attempt-progress .open-attempt-progress__spinner { width: 38px; height: 38px; border-radius: var(--radius-inner); }
-.open-attempt-progress .open-attempt-progress__metrics { padding-top: 2px; border-top: 1px solid var(--border-subtle); }
+
 .workspace-explorer { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: 44px minmax(0, 1fr); overflow: hidden; color: var(--text-secondary); background: transparent; }
 .workspace-explorer.is-content-only { height: 100%; grid-template-rows: minmax(0, 1fr); }
 .workspace-explorer__heading { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 27px; align-items: center; gap: 2px; padding: 5px 6px 5px 10px; border-bottom: 1px solid var(--border-subtle); }

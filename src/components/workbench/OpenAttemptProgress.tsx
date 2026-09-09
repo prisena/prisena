@@ -1,231 +1,200 @@
 import { useI18n } from "../../i18n";
-import type {
-  OpenAttemptProgress as OpenAttemptProgressValue,
-  OpenAttemptPhase,
-  RemoteReadProgressCounter,
-  WorkspaceOpenAttempt,
-} from "../../types";
+import type { OpeningPhaseUnits, OpeningTabBinding } from "../../types";
+import {
+  averageOpenDownloadSpeed,
+  awaitsNativeSelection,
+  openElapsedText,
+  openingTargetLabel,
+  openPhaseLabels,
+} from "../../workbench/openAttemptPresentation";
+import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
+import { AccountAction } from "../primitives/AccountAction";
+import type { AccountClaim } from "../primitives/accountEvidence";
 import { Spinner } from "../primitives/Spinner";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { targetKindIcon } from "../primitives/targetKindIcon";
 
-export function OpenAttemptProgress({
-  attempt,
-  variant,
-  onCancel,
-}: {
-  attempt: WorkspaceOpenAttempt;
-  variant: "card" | "bar";
+/** One source Open, inside its own Tab. Unknown readings stay unknown. */
+export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
+  tab: OpeningTabBinding;
   onCancel(): void;
+  onClose(): void;
+  onRetry(): void;
 }) {
   const { t, formats } = useI18n();
-  const snapshot = attempt.snapshot;
-  const progress = snapshot?.progress ?? null;
-  const remote = snapshot?.remoteReadProgress;
-  const cancellationPending = attempt.cancelRequest === "requesting"
-    || attempt.cancelRequest === "accepted"
-    || progress?.cancelRequested === true
-    || snapshot?.status === "canceling";
-  const canCancel = snapshot?.status === "running" && !cancellationPending;
-  const phase = progress
-    ? openAttemptPhaseLabel(progress.phase, t)
-    : t("workspace.openingTitle");
-  const message = cancellationPending
-    ? t("workspace.openCancelDraining")
-    : attempt.cancelRequest === "rejected"
-      ? t("workspace.openCancelRejected")
-      : progress
-        ? t("workspace.openProgressCurrent")
-        : t("workspace.openingMessage");
-  const content = (
+  const failed = tab.failure !== null;
+  const snapshot = tab.attempt?.snapshot;
+  const progress = snapshot?.progress ?? undefined;
+  const queued = snapshot?.status === "queued";
+  // Which readings this Open *has* is declared by whoever asked for it; what
+  // they currently say arrives a poll later. Keying the set on the ledger made
+  // every remote Open draw three claims and then four part-way through the same
+  // read, moving the page's one control out from under the pointer — so the set
+  // is fixed from the first frame and an unread value is `—`, exactly as it is
+  // for every other reading here.
+  const isRemote = tab.target.remote;
+  const remote = isRemote ? snapshot?.remoteReadProgress : undefined;
+  const canceling = tab.closing || progress?.cancelRequested || snapshot?.status === "canceling";
+  const awaitingSelection = awaitsNativeSelection(tab.target);
+  const phase = failed ? t("workspace.openFailed")
+    : canceling ? t("workspace.openPhaseCanceling")
+    : queued ? t("workspace.openQueued")
+    : progress ? t(openPhaseLabels[progress.phase])
+    : t(awaitingSelection ? "workspace.openWaiting" : "workspace.openConnecting");
+  const named = tab.target.sourceName;
+  const title = named ?? t(openingTargetLabel(tab.target));
+  const speed = averageOpenDownloadSpeed(remote);
+  // The held reading and which one it was both arrive from the reducer, which
+  // is where ADR-0116's "hold the last count that meant something" now lives.
+  const held = tab.heldPhaseUnits;
+  const unitsClaim: AccountClaim = held?.rowGroups
+    ? {
+        id: "items", icon: "rowGroup", tone: "row-group",
+        label: t("workspace.openRowGroups"),
+        value: unitsText(held, formats),
+        of: t("workspace.openRowGroupsDetail"),
+      }
+    : {
+        id: "items", icon: "schema", tone: "file",
+        label: t("workspace.openPhaseItems"),
+        value: unitsText(held, formats),
+        of: t("workspace.openPhaseItemsDetail"),
+      };
+  const claims: AccountClaim[] = [
+    {
+      id: "read-bytes", icon: "dataFile", tone: "file",
+      label: t(isRemote ? "workspace.openDownloaded" : "workspace.openMetadataRequested"),
+      value: isRemote
+        ? remote ? formats.bytes(remote.wireBodyBytes.completed) : "—"
+        : progress ? formats.bytes(progress.metadataSourceReadBytes) : "—",
+      of: t(isRemote ? "workspace.openDownloadedDetail" : "workspace.openMetadataRequestedDetail"),
+    },
+    // `arrowDown` rather than a second `run`: `workbench.run` means "Run the
+    // query", and one strip printing the same play triangle for download speed
+    // and for a stopwatch says neither.
+    ...(isRemote ? [{
+      id: "read-speed", icon: "arrowDown" as const, tone: "file" as const,
+      label: t("workspace.openAverageSpeed"),
+      value: speed === null ? "—" : t("workspace.openBytesPerSecond", { bytes: formats.bytes(speed) }),
+      of: t("workspace.openAverageSpeedDetail"),
+    }] : []),
+    unitsClaim,
+    {
+      id: "elapsed", icon: "run", tone: "file",
+      label: t("workspace.openElapsed"),
+      value: progress ? openElapsedText(progress.elapsedMillis, formats) : "—",
+      // The Open deadline is the one whole an elapsed reading genuinely has:
+      // an attempt that reaches it fails rather than loading partially. It is
+      // the setting this attempt started under, never a later edit.
+      of: tab.deadlineSeconds === null
+        ? t("workspace.openElapsedDetail")
+        : t("workspace.openElapsedBudget", {
+            budget: openElapsedText(tab.deadlineSeconds * 1000, formats),
+          }),
+    },
+  ];
+  const message = tab.failure ?? (canceling ? t("workspace.openCancelDraining")
+    : tab.attempt?.cancelRequest === "rejected" ? t("workspace.openCancelRejected")
+    : queued ? t(snapshot?.waitReason === "query" ? "workspace.openQueuedQuery" : "workspace.openQueuedReaders")
+    : progress ? t("workspace.openReadingHelp")
+    : t(awaitingSelection ? "workspace.openWaitingHelp" : "workspace.openConnectingHelp"));
+
+  const report = (
     <>
-      <div className="open-attempt-progress__heading">
-        <span className="open-attempt-progress__spinner"><Spinner /></span>
-        <div>
-          <strong>{phase}</strong>
-          <p>{message}</p>
-        </div>
-        {snapshot?.status === "running" || snapshot?.status === "canceling" ? (
-          <button
-            type="button"
-            disabled={!canCancel}
-            onClick={onCancel}
-          >
-            {attempt.cancelRequest === "requesting"
-              ? t("workspace.openCancelRequesting")
-              : cancellationPending
-                ? t("workspace.openCanceling")
-                : t("workspace.openCancel")}
-          </button>
-        ) : null}
+      <div className="opening-page__status-heading">
+        <span className="opening-page__indicator" aria-hidden="true">
+          {failed ? <WorkbenchIcon name="error" /> : queued ? <span className="opening-queued-icon" /> : <Spinner />}
+        </span>
+        <strong>{phase}</strong>
+        {/* Ambient, and deliberately outside what the live region announces:
+          * a constant inside an atomic region is re-read on every phase
+          * change, and during a drain it also contradicts the heading. */}
+        {!failed && !canceling && !queued && (
+          <span className="opening-page__live" aria-hidden="true">
+            {t("workspace.openInProgress")}
+          </span>
+        )}
       </div>
-      {progress ? (
-        <dl className="open-attempt-progress__metrics">
-          <Metric
-            label={t("workspace.openUnits")}
-            value={progress.totalUnits === undefined
-              ? formats.number(progress.completedUnits)
-              : `${formats.number(progress.completedUnits)} / ${formats.number(progress.totalUnits)}`}
-          />
-          {remote ? (
-            <>
-              <Metric
-                label={t("workspace.openRequests")}
-                value={formatCounter(remote.logicalRequests, formats.number)}
-              />
-              <Metric
-                label={t("workspace.openSourceBytes")}
-                value={formatByteCounter(remote.admittedSourceBytes, formats.bytes)}
-              />
-              <Metric
-                label={t("workspace.openWireBytes")}
-                value={formatByteCounter(remote.wireBodyBytes, formats.bytes)}
-              />
-              <Metric
-                label={t("workspace.openCacheHits")}
-                value={formats.number(remote.cacheHitRequests)}
-              />
-            </>
-          ) : (
-            <>
-              <Metric
-                label={t("workspace.openRetainedBytes")}
-                value={formats.bytes(progress.retainedBytes)}
-              />
-              <Metric
-                label={t("workspace.openWorkingBytes")}
-                value={formats.bytes(progress.workingBytes)}
-              />
-            </>
-          )}
-          <Metric
-            label={t("workspace.openElapsed")}
-            value={formats.duration(progress.elapsedMillis)}
-          />
-          {hasPaimonProgress(progress) ? (
-            <>
-              <PaimonByteMetric
-                label={t("workspace.openPaimonCurrentRevision")}
-                retained={progress.paimonRetained.currentRevisionRetainedBytes}
-                reserved={progress.paimonReserved.currentRevisionRetainedBytes}
-              />
-              <PaimonByteMetric
-                label={t("workspace.openPaimonHistory")}
-                retained={progress.paimonRetained.historyRetainedBytes}
-                reserved={progress.paimonReserved.historyRetainedBytes}
-              />
-              <PaimonByteMetric
-                label={t("workspace.openPaimonClosure")}
-                retained={progress.paimonRetained.remoteClosureRetainedBytes}
-                reserved={progress.paimonReserved.remoteClosureRetainedBytes}
-              />
-              <PaimonByteMetric
-                label={t("workspace.openPaimonPhysicalStructure")}
-                retained={progress.paimonRetained.physicalStructureRetainedBytes}
-                reserved={progress.paimonReserved.physicalStructureRetainedBytes}
-              />
-              {progress.paimonPhysicalWorkingBytes > 0 ? (
-                <Metric
-                  label={t("workspace.openPaimonPhysicalWorking")}
-                  value={formats.bytes(progress.paimonPhysicalWorkingBytes)}
-                />
-              ) : null}
-            </>
-          ) : null}
-        </dl>
-      ) : null}
+      {!failed && !queued && <div className="opening-page__activity" aria-hidden="true"><span /></div>}
+      <p className={failed ? "opening-page__failure" : undefined}>{message}</p>
     </>
   );
 
-  if (variant === "bar") {
-    return (
-      <div
-        className="open-attempt-bar"
-        role="status"
-        aria-live="polite"
-        aria-busy="true"
-        data-open-request-id={attempt.openRequestId}
-      >
-        {content}
-      </div>
-    );
-  }
   return (
     <div
-      className="workbench-loading-state is-opening-local"
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-      data-open-request-id={attempt.openRequestId}
+      className={`opening-page session-page-scroll is-flow ${isRemote ? "is-remote" : "is-local"}`}
+      data-open-request-id={tab.openRequestId}
+      aria-busy={failed ? undefined : true}
     >
-      <div className="workbench-loading-state__card open-attempt-progress">
-        {content}
+      <div className="session-page-content is-flow">
+        <AccountGridPage
+          className="opening-page__account"
+          identity={<AccountSubjectBar
+            icon={tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile"}
+            tone="file"
+            // Once the source has a name, the band's eyebrow is free to say what
+            // *kind* of thing it is, which is what every peer identity bar puts
+            // there. Only an unnamed Open spends it on the activity, because
+            // there the label is already carrying the heading.
+            kind={named ? t(openingTargetLabel(tab.target)) : t("workspace.openingSource")}
+            name={title}
+            address={tab.target.sourcePath ?? undefined}
+          />}
+          actions={<>
+            {failed && tab.target.replay !== null && (
+              <AccountAction
+                kind="retry"
+                label={t("workspace.openRetry")}
+                onInvoke={onRetry}
+              />
+            )}
+            <button
+              type="button"
+              className="account-action"
+              disabled={!failed && !tab.cancellable}
+              title={!failed && !tab.cancellable ? t("workspace.openCancelUnavailable") : undefined}
+              onClick={failed ? onClose : onCancel}
+            >
+              <span className="account-action__icon" aria-hidden="true"><WorkbenchIcon name="close" /></span>
+              <span className="account-action__label">{t(failed ? "workspace.openClose" : canceling ? "workspace.openCanceling" : "workspace.openCancel")}</span>
+            </button>
+          </>}
+          claims={failed ? undefined : queued ? [
+            { id: "position", icon: "outline", tone: "file", label: t("workspace.openQueuePosition"), value: snapshot.queuePosition === undefined ? "—" : formats.number(snapshot.queuePosition), of: t("workspace.openQueuePositionDetail") },
+            { id: "wait", icon: "run", tone: "file", label: t("workspace.openQueueWait"), value: snapshot.waitingMillis === undefined ? "—" : openElapsedText(snapshot.waitingMillis, formats), of: t("workspace.openQueueWaitDetail") },
+          ] : claims}
+        >
+          <section className="opening-page__status" aria-label={t("workspace.openStatus")}>
+            {/* A failed Open states its reason here but does not announce it
+              * here: the page only exists while its Tab is the active one, and
+              * the shell's own alert is what reaches a reader who took the
+              * page's advice and switched Tabs while it opened. */}
+            {failed ? report : (
+              <div role="status" aria-live="polite" aria-atomic="true">{report}</div>
+            )}
+            {isRemote && !queued && <dl className="opening-page__details">
+              <div>
+                <dt>{t("workspace.openRequests")}</dt>
+                <dd>{remote ? formats.number(remote.logicalRequests.completed) : "—"}</dd>
+              </div>
+              <div>
+                <dt>{t("workspace.openCacheHits")}</dt>
+                <dd>{remote ? formats.number(remote.cacheHitRequests) : "—"}</dd>
+              </div>
+            </dl>}
+          </section>
+        </AccountGridPage>
       </div>
     </div>
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return <div><dt>{label}</dt><dd>{value}</dd></div>;
-}
-
-function PaimonByteMetric({
-  label,
-  retained,
-  reserved,
-}: {
-  label: string;
-  retained: number;
-  reserved: number;
-}) {
-  const { t, formats } = useI18n();
-  if (retained === 0 && reserved === 0) return null;
-  return (
-    <Metric
-      label={label}
-      value={t("workspace.openPaimonRetainedReserved", {
-        retained: formats.bytes(retained),
-        reserved: formats.bytes(reserved),
-      })}
-    />
-  );
-}
-
-function hasPaimonProgress(progress: OpenAttemptProgressValue): boolean {
-  return progress.paimonPhysicalWorkingBytes > 0
-    || Object.values(progress.paimonRetained).some((value) => value > 0)
-    || Object.values(progress.paimonReserved).some((value) => value > 0);
-}
-
-function formatCounter(
-  counter: RemoteReadProgressCounter,
-  format: (value: number) => string,
-) {
-  const completed = format(counter.completed);
-  return counter.limit === undefined
-    ? completed
-    : `${completed} / ${format(counter.limit)}`;
-}
-
-function formatByteCounter(
-  counter: RemoteReadProgressCounter,
-  format: (value: number) => string,
-) {
-  const completed = format(counter.completed);
-  return counter.limit === undefined
-    ? completed
-    : `${completed} / ${format(counter.limit)}`;
-}
-
-function openAttemptPhaseLabel(
-  phase: OpenAttemptPhase,
-  t: ReturnType<typeof useI18n>["t"],
-) {
-  switch (phase) {
-    case "bindingRevision": return t("workspace.openPhaseBinding");
-    case "capturingMetadata": return t("workspace.openPhaseMetadata");
-    case "capturingChildren": return t("workspace.openPhaseChildren");
-    case "finalValidation": return t("workspace.openPhaseValidation");
-    case "admission": return t("workspace.openPhaseAdmission");
-    case "publishing": return t("workspace.openPhasePublishing");
-    case "canceling": return t("workspace.openPhaseCanceling");
-  }
+function unitsText(
+  held: OpeningPhaseUnits | null,
+  formats: ReturnType<typeof useI18n>["formats"],
+): string {
+  if (!held) return "—";
+  return held.totalUnits === null
+    ? formats.number(held.completedUnits)
+    : `${formats.number(held.completedUnits)} / ${formats.number(held.totalUnits)}`;
 }

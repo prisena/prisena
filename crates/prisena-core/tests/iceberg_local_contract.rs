@@ -144,10 +144,9 @@ async fn explicit_metadata_open_publishes_pages_leaf_reads_and_nonparquet_query_
             .is_array()
     );
 
-    let child =
-        prisena_core::open_table_member_as_target(&state, session_id.clone(), parquet_reference)
-            .await
-            .expect("member as independent Target");
+    let child = prepared_member_open(&state, session_id.clone(), parquet_reference)
+        .await
+        .expect("member as independent Target");
     assert!(matches!(child, FileOverview::ParquetFile { .. }));
     let child_session_id = child.session_id().to_owned();
 
@@ -575,4 +574,14 @@ fn field_with_id(name: &str, data_type: DataType, field_id: i32) -> Field {
 
 fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+async fn prepared_member_open(
+    state: &prisena_core::Workbench,
+    session_id: String,
+    reference: String,
+) -> prisena_core::CommandResult<prisena_core::FileOverview> {
+    let prepared = prisena_core::prepare_member_open(state, &session_id, &reference).await?;
+    let request = prisena_core::new_open_request(state, None)?;
+    prisena_core::open_prepared_member(state, prepared, request, None).await
 }

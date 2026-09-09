@@ -28,7 +28,7 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 interface ConnectionsSidebarProps {
   canBindRootHere: boolean;
-  opening: boolean;
+  rootSelectionInFlight: boolean;
   onOpenMountedRoot(
     mountId: string,
     disposition: "focusOrOpen" | "newWindow",
@@ -43,7 +43,7 @@ interface ConnectionsSidebarProps {
  */
 export function ConnectionsSidebar({
   canBindRootHere,
-  opening,
+  rootSelectionInFlight,
   onOpenMountedRoot,
 }: ConnectionsSidebarProps) {
   const { t } = useI18n();
@@ -204,7 +204,7 @@ export function ConnectionsSidebar({
             rootChecks={rootChecks}
             busy={busy}
             canBindRootHere={canBindRootHere}
-            opening={opening}
+            rootSelectionInFlight={rootSelectionInFlight}
             onBack={() => go({ kind: "list" })}
             onRename={() => go({ kind: "rename", connectionId: connection.connectionId })}
             onEditAccess={() => go({ kind: "access", connectionId: connection.connectionId })}
@@ -487,7 +487,7 @@ function ConnectionDetail({
   rootChecks,
   busy,
   canBindRootHere,
-  opening,
+  rootSelectionInFlight,
   onBack,
   onRename,
   onEditAccess,
@@ -506,7 +506,7 @@ function ConnectionDetail({
   rootChecks: Record<string, string>;
   busy: string | null;
   canBindRootHere: boolean;
-  opening: boolean;
+  rootSelectionInFlight: boolean;
   onBack(): void;
   onRename(): void;
   onEditAccess(): void;
@@ -574,7 +574,7 @@ function ConnectionDetail({
           <div className="connections-sidebar__actions">
             <button
               type="button"
-              disabled={busy !== null || opening}
+              disabled={busy !== null || rootSelectionInFlight}
               onClick={() => onOpenRoot(root.mountId)}
             >
               {canBindRootHere ? t("connections.openHere") : t("connections.openNewWindow")}

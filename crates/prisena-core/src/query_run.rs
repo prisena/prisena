@@ -152,6 +152,11 @@ async fn run_query_with_settings_and_remote_table_scope(
 
     // The first prototype intentionally allows one complete run at a time.
     let _run_guard = state.process_runtime.run_gate.lock().await;
+    let _window_run = state
+        .process_runtime
+        .open_scheduler
+        .query(state.open_window)
+        .map_err(SessionCommandError::Local)?;
     let session = inspection_session(state, session_id)
         .await
         .map_err(SessionCommandError::Local)?;

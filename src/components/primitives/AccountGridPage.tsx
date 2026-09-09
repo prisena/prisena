@@ -254,7 +254,10 @@ export function AccountSubjectBar({
       </span>
       <span className="account-subject__copy">
         <span className="eyebrow">{kind}</span>
-        <h1>{name}</h1>
+        {/* The heading is `nowrap` with an ellipsis, and a long source name is
+          * the common case, not the edge one — without this the only way to
+          * read a truncated subject was to widen the Pane. */}
+        <h1 title={name}>{name}</h1>
       </span>
       {address && (
         <span className="account-subject__address" title={address}>{address}</span>

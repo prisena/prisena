@@ -1710,8 +1710,13 @@ export interface RemoteReadProgress {
 
 export interface OpenAttemptSnapshot {
   openRequestId: string;
-  status: "running" | "canceling" | "succeeded" | "failed" | "canceled";
-  progress: OpenAttemptProgress;
+  status: "selecting" | "queued" | "running" | "canceling" | "succeeded" | "failed" | "canceled";
+  progress: OpenAttemptProgress | null;
+  queuePosition?: number;
+  waitingMillis?: number;
+  waitReason?: "readers" | "query";
+  deadlineMillis?: number;
+  sourceName?: string;
   remoteReadProgress?: RemoteReadProgress;
   failure?: string;
 }
@@ -1727,6 +1732,70 @@ export interface WorkspaceOpenAttempt {
   openRequestId: string;
   snapshot: OpenAttemptSnapshot | null;
   cancelRequest: OpenAttemptCancelRequest;
+  closeRequested?: boolean;
+}
+
+/**
+ * How to ask for the same source again after a failed Open.
+ *
+ * Display hints cannot carry this: a name and a kind say *what* was being
+ * opened, never *who* can open it. Each variant is exactly the arguments its
+ * own command already takes, so a Retry re-enters the seam that failed rather
+ * than a second one that would have to re-derive the same authority. A native
+ * picker has nothing to replay — the dialog *is* the request — so its Open
+ * carries `null` and its failed Tab offers no Retry rather than a Retry that
+ * would silently reopen the picker on a different file.
+ */
+export type OpeningReplay =
+  | {
+      kind: "workspaceEntry";
+      rootId: string;
+      entryId: string;
+      mode: WorkspaceEntryActivationOptions["mode"];
+      openToSide: boolean;
+    }
+  | { kind: "latestRevision"; sourceTabId: string; placement: "current" | "other-column" }
+  | { kind: "generatedTarget"; jobId: string; outputId: string }
+  | { kind: "tableMember"; sessionId: string; fileReference: string };
+
+/**
+ * The last phase count that said something, held against the request itself.
+ *
+ * ADR-0116 refuses to spend the metric band on a count that is trivially
+ * satisfied. That rule needs a memory — the count to keep showing once the
+ * meaningless ones start arriving — and the memory belongs to the request, not
+ * to the page: the Opening page renders only while its Tab is its Pane's active
+ * Tab, and the same ADR made Tab and Pane moves legal during an Open. A memory
+ * whose lifetime is a component mount is dropped by exactly the gesture the ADR
+ * set out to allow, and comes back as the `1 / 1` the rule bans.
+ */
+export interface OpeningPhaseUnits {
+  completedUnits: number;
+  totalUnits: number | null;
+  /** Whether that count was of Parquet Row Groups, which the band names. */
+  rowGroups: boolean;
+}
+
+/** Display hints only; neither a source authority nor a bound Revision. */
+export interface OpeningTarget {
+  sourceName: string | null;
+  /**
+   * Where the source sits, when the surface that asked already knew. Two
+   * `part-00000.parquet` under different prefixes are one page without it, and
+   * a failed Open states a native reason with nothing to attach it to.
+   */
+  sourcePath: string | null;
+  targetKind: TargetKind | null;
+  /**
+   * Whether this Open reads a remote source.
+   *
+   * Declared by the caller rather than derived from the first snapshot's
+   * `remoteReadProgress`: that field arrives late, so a page keyed on it draws
+   * the local reading set first and then swaps both the metric band's shape and
+   * the leading claim's quantity part-way through the same read.
+   */
+  remote: boolean;
+  replay: OpeningReplay | null;
 }
 
 export interface PaimonManifestEntryPage {
@@ -3541,8 +3610,41 @@ export interface GenerationTabBinding {
   closing: false;
 }
 
-/** Every Tab a Pane can hold: the two Session-bound kinds, or a generation. */
-export type WorkspaceTabBinding = InspectionTabBinding | GenerationTabBinding;
+/** A source Open is not a Session until native publication succeeds. */
+export interface OpeningTabBinding {
+  tabId: string;
+  kind: "opening";
+  openRequestId: string;
+  target: OpeningTarget;
+  attempt: WorkspaceOpenAttempt | null;
+  /**
+   * The Open deadline native froze for this attempt at dispatch, in seconds.
+   *
+   * Reported by the snapshot rather than read from settings while rendering:
+   * the setting is `nextOpen`, and a request can wait in the queue across an
+   * edit, so the renderer inferring it from the current document would state a
+   * bound native is not running under (ADR-0117). `null` until the first
+   * snapshot that carries one — a queued request has no frozen policy yet —
+   * which keeps elapsed a bare reading rather than one over a guessed whole.
+   */
+  deadlineSeconds: number | null;
+  /** The held phase reading, or `null` before any count has meant something. */
+  heldPhaseUnits: OpeningPhaseUnits | null;
+  /**
+   * Whether this Open can still be asked to stop.
+   *
+   * Derived once here so the page's own action and the Tab's ✕ cannot disagree
+   * with the reducer about it — three separate expressions keyed on
+   * `snapshot.status` are how both controls came to be dead for the whole
+   * pre-first-poll window while the ✕ still announced itself as "Cancel".
+   */
+  cancellable: boolean;
+  failure: string | null;
+  hasError: boolean;
+  closing: boolean;
+}
+
+export type WorkspaceTabBinding = InspectionTabBinding | GenerationTabBinding | OpeningTabBinding;
 
 export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
@@ -3624,7 +3726,12 @@ export interface InspectorWorkspaceActions {
     mountId: string,
     disposition: "focusOrOpen" | "newWindow",
   ): Promise<void>;
-  cancelOpenAttempt(): Promise<void>;
+  cancelOpenAttempt(openRequestId: string): Promise<void>;
+  /**
+   * Ask for a failed Open's source again from its own Tab. A no-op for an Open
+   * with no replayable origin — a native picker's request is its dialog.
+   */
+  retryFailedOpen(tabId: string): Promise<void>;
   activatePane(paneId: PaneId): void;
   activateTab(paneId: PaneId, tabId: string): void;
   closeTab(tabId: string): Promise<void>;
@@ -3655,8 +3762,8 @@ export interface WorkbenchProps {
   panes: WorkspacePaneBinding[];
   layout: WorkspaceSplitNode;
   activePaneId: PaneId;
-  opening: boolean;
-  openAttempt: WorkspaceOpenAttempt | null;
+  /** Root discovery is in flight; see `InspectorWorkspaceState`. */
+  rootSelectionInFlight: boolean;
   runningSessionId: string | null;
   error: string | null;
   errorCategory: InspectorErrorCategory | null;

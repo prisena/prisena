@@ -32,6 +32,7 @@ export function QueryEditor({
   error = null,
   errorCategory = null,
   unavailableReason = null,
+  blockedReason = null,
 }: {
   sessionId: string;
   query: QueryResult | null;
@@ -40,6 +41,15 @@ export function QueryEditor({
   running: boolean;
   /** Disabled by work outside this editor, without claiming this query runs. */
   disabled?: boolean;
+  /**
+   * Why work outside this editor is holding the Run button, when something is.
+   *
+   * Distinct from `unavailableReason`, which says this target cannot be
+   * queried at all: this one always clears on its own. Without it the button
+   * simply went dead — the one state a reader cannot wait out is the one they
+   * are given no reason for.
+   */
+  blockedReason?: string | null;
   sourceName?: string;
   /** Column paths this target's query surface exposes, for completion. */
   completionFields: readonly string[];
@@ -68,7 +78,7 @@ export function QueryEditor({
           kind="run"
           busy={running}
           disabled={disabled || !sql.trim() || Boolean(unavailableReason)}
-          title={unavailableReason ?? undefined}
+          title={unavailableReason ?? blockedReason ?? undefined}
           onInvoke={() => void onRun(sql)}
         />
       }

@@ -1,5 +1,22 @@
 # Product Map
 
+## Source loading in its own Tab
+
+ADR-0116's loading page is now composed with ADR-0117's process-wide two-reader
+queue. Every accepted source request immediately gets a Tab; two can load at
+once, and additional requests wait with a static icon and queue position.
+Source counters and cancellation are independent per Tab. Completion replaces
+that Tab in place; failure offers Retry in the same position. Existing files
+remain navigable and closeable. Waiting time and actual capture time are separate,
+and only native dispatch determines the frozen deadline.
+
+The local debug WKWebView check on 2026-09-08 used three real 400,000-page Parquet
+files to observe two active readers, a third queued request, automatic completion
+and independent queued cancellation. Picker dismissal and closing a Window during
+capture also passed. Required-size light/dark Browser Mock checks remain visual
+evidence only. Wider remote/distribution acceptance remains governed by the
+existing format, credential and artifact gates.
+
 ## Offline test-data Generator Activity
 
 ADR-0091 adds the working-tree Generator Activity in Primary Sidebar: TPC-H,

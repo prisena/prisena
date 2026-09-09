@@ -1,3 +1,4 @@
+import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAIMON_PREVIEW_OFFSET } from "../shared/previewPolicy";
 /**
  * The command surface the frontend calls, and the module every consumer
@@ -144,6 +145,9 @@ import {
   browserParquetFixture,
   browserSession,
   browserSessions,
+  cancelBrowserOpen,
+  discardBrowserOpenResult,
+  mockPick,
   browserWorkspaceCursors,
   browserWorkspacePublishedEntries,
   browserWorkspaceRoots,
@@ -956,6 +960,7 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<WorkspaceActivation> {
     if (!isTauri()) {
+      return browserOpen(openRequestId, async () => {
       if (!browserWorkspaceRoots.has(rootId)) {
         throw new Error("Mock Workspace Root is not open");
       }
@@ -976,10 +981,13 @@ export const inspectorApi = {
           }, 90);
         }
       }
-      return mockDelay({
-        kind: "opened",
+      const activation = await mockDelay({
+        kind: "opened" as const,
         overview: freshMockOverview(template, entryId),
       }, 260);
+      return activation;
+
+      }, 0, discardBrowserOpenResult);
     }
     return normalizeWorkspaceActivation(
       await invokeRemoteSessionCommand<unknown>("activate_workspace_entry", {
@@ -1006,8 +1014,9 @@ export const inspectorApi = {
 
   async pickParquet(openRequestId: string): Promise<PickResult> {
     if (!isTauri()) {
-      return mockDelay(
-        { canceled: false, file: freshMockOverview(mockOverview) },
+      return mockPick(
+        openRequestId,
+        () => ({ canceled: false, file: freshMockOverview(mockOverview) }),
         340,
       );
     }
@@ -1021,8 +1030,9 @@ export const inspectorApi = {
 
   async pickOrc(openRequestId: string): Promise<PickResult> {
     if (!isTauri()) {
-      return mockDelay(
-        { canceled: false, file: freshMockOverview(mockOrcOverview) },
+      return mockPick(
+        openRequestId,
+        () => ({ canceled: false, file: freshMockOverview(mockOrcOverview) }),
         180,
       );
     }
@@ -1036,8 +1046,9 @@ export const inspectorApi = {
 
   async pickAvro(openRequestId: string): Promise<PickResult> {
     if (!isTauri()) {
-      return mockDelay(
-        { canceled: false, file: freshMockOverview(mockAvroOverview) },
+      return mockPick(
+        openRequestId,
+        () => ({ canceled: false, file: freshMockOverview(mockAvroOverview) }),
         180,
       );
     }
@@ -1048,8 +1059,9 @@ export const inspectorApi = {
 
   async pickCsv(openRequestId: string): Promise<PickResult> {
     if (!isTauri()) {
-      return mockDelay(
-        { canceled: false, file: freshMockOverview(mockCsvOverview) },
+      return mockPick(
+        openRequestId,
+        () => ({ canceled: false, file: freshMockOverview(mockCsvOverview) }),
         180,
       );
     }
@@ -1301,8 +1313,9 @@ export const inspectorApi = {
    */
   async pickPaimonTable(openRequestId: string): Promise<PickResult> {
     if (!isTauri()) {
-      return mockDelay(
-        { canceled: false, file: freshMockOverview(mockPaimonOverview, null) },
+      return mockPick(
+        openRequestId,
+        () => ({ canceled: false, file: freshMockOverview(mockPaimonOverview, null) }),
         340,
       );
     }
@@ -1319,13 +1332,13 @@ export const inspectorApi = {
       const alreadyHasIceberg = [...browserSessions.values()].some(({ overview }) => (
         overview.targetKind === "icebergTable"
       ));
-      return mockDelay({
+      return mockPick(openRequestId, () => ({
         canceled: false,
         file: freshMockOverview(
           alreadyHasIceberg ? mockQueryableIcebergOverview() : mockIcebergOverview(),
           null,
         ),
-      }, 340);
+      }), 340);
     }
     const raw = await invoke<unknown>("pick_iceberg_metadata_json", { openRequestId });
     const envelope = record(raw);
@@ -1336,7 +1349,7 @@ export const inspectorApi = {
   },
 
   async pickDeltaTable(openRequestId: string): Promise<PickResult> {
-    if (!isTauri()) return mockDelay({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }, 340);
+    if (!isTauri()) return mockPick(openRequestId, () => ({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }), 340);
     const raw = await invoke<unknown>("pick_delta_table", { openRequestId });
     const envelope = record(raw);
     return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
@@ -1363,7 +1376,7 @@ export const inspectorApi = {
     return normalizeDeltaPage(await invoke<unknown>("get_delta_account_page", { sessionId, request }), request, kind);
   },
   async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return normalizeDeltaRetainedRawWindow(await invoke<unknown>("get_delta_retained_raw", { sessionId, request }), request); },
-  async pickHudiTable(openRequestId:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockDelay({canceled:false,file:freshMockOverview(template,null)},340)}const raw=await invoke<unknown>("pick_hudi_table",{openRequestId});return{canceled:record(raw).canceled===true,file:normalizeOverview(raw)}},
+  async pickHudiTable(openRequestId:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)}const raw=await invoke<unknown>("pick_hudi_table",{openRequestId});return{canceled:record(raw).canceled===true,file:normalizeOverview(raw)}},
   async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)}return normalizeHudiArenaRoot(await invoke<unknown>("get_hudi_revision_account",{sessionId}))},
   async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)}return normalizeHudiPage(await invoke<unknown>("get_hudi_account_page",{sessionId,request}),request)},
   async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)}return normalizeHudiRaw(await invoke<unknown>("get_hudi_retained_raw",{sessionId,request}),request)},
@@ -1741,6 +1754,7 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<FileOverview> {
     if (!isTauri()) {
+      return browserOpen(openRequestId, async () => {
       const overview = browserPaimonSession(sessionId);
       if (
         !mockPaimonFileReferences.has(fileReference)
@@ -1756,9 +1770,15 @@ export const inspectorApi = {
           : mockPaimonParquetOverview,
         null,
       ), 340);
+
+      }, 0, discardBrowserOpenResult);
     }
+    // The typed envelope, not plain `invoke`: ADR-0117 resolves a member's
+    // credentials after its queue wait, so `credentialExpired` and `revoked`
+    // are outcomes this command reaches — and only this path can turn them into
+    // an unlock or reconnect affordance instead of a raw sentence.
     const overview = normalizeOverview(
-      await invoke<unknown>("open_paimon_data_file_as_target", {
+      await invokeRemoteSessionCommand<unknown>("open_paimon_data_file_as_target", {
         sessionId,
         fileReference,
         openRequestId,
@@ -1776,6 +1796,7 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<FileOverview> {
     if (!isTauri()) {
+      return browserOpen(openRequestId, async () => {
       const source = browserSession(sessionId).overview;
       if (!(
         (source.targetKind === "icebergTable" && browserIcebergOwnsFileReference(fileReference))
@@ -1808,9 +1829,15 @@ export const inspectorApi = {
             sourceRevision: fileReference,
           }
         : opened, 340);
+
+      }, 0, discardBrowserOpenResult);
     }
+    // The typed envelope, not plain `invoke`: ADR-0117 resolves a member's
+    // credentials after its queue wait, so `credentialExpired` and `revoked`
+    // are outcomes this command reaches — and only this path can turn them into
+    // an unlock or reconnect affordance instead of a raw sentence.
     const overview = normalizeOverview(
-      await invoke<unknown>("open_table_member_as_target", {
+      await invokeRemoteSessionCommand<unknown>("open_table_member_as_target", {
         sessionId,
         fileReference,
         openRequestId,
@@ -1825,11 +1852,14 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<FileOverview> {
     if (!isTauri()) {
+      return browserOpen(openRequestId, async () => {
       const source = browserSessions.get(sessionId);
       return mockDelay(freshMockOverview(
         source?.overview ?? mockOverview,
         source?.entryId ?? null,
       ), 340);
+
+      }, 0, discardBrowserOpenResult);
     }
     const overview = normalizeOverview(
       await invokeRemoteSessionCommand<unknown>("open_latest_revision", {
@@ -1839,6 +1869,25 @@ export const inspectorApi = {
     );
     if (!overview) throw new Error("Native session did not return a file overview");
     return overview;
+  },
+
+  async getOpenRequests(openRequestIds: string[]): Promise<OpenAttemptSnapshot[]> {
+    if (!isTauri()) return browserOpenSnapshots(openRequestIds);
+    const raw = await invoke<unknown>("get_open_requests", { openRequestIds });
+    if (!Array.isArray(raw) || raw.length > openRequestIds.length) throw new Error("Invalid Open request batch");
+    const seen = new Set<string>();
+    return raw.map(value => {
+      const id = requiredText(record(value).openRequestId, "openRequestId");
+      if (!openRequestIds.includes(id) || seen.has(id)) throw new Error("Unexpected Open request in batch");
+      seen.add(id);
+      return normalizeOpenAttempt(value, id);
+    });
+  },
+  async cancelOpenRequest(openRequestId: string): Promise<"accepted" | "alreadyRequested" | "tooLate" | "notRegistered"> {
+    if (!isTauri()) return cancelBrowserRequest(openRequestId);
+    const raw = await invoke<unknown>("cancel_open_request", { openRequestId });
+    if (raw !== "accepted" && raw !== "alreadyRequested" && raw !== "tooLate" && raw !== "notRegistered") throw new Error("Invalid Open cancellation result");
+    return raw;
   },
 
   async getOpenAttempt(openRequestId: string): Promise<OpenAttemptSnapshot> {
@@ -1852,7 +1901,14 @@ export const inspectorApi = {
   },
 
   async cancelOpenAttempt(openRequestId: string): Promise<boolean> {
-    if (!isTauri()) return false;
+    // The Browser Mock models cancellation because ADR-0116 puts two cancel
+    // affordances on the Opening Tab, and the Browser Mock is the build
+    // AGENTS.md requires a visual check in. Returning a flat `false` here left
+    // both of them impossible to exercise anywhere but a native run.
+    if (!isTauri()) {
+      cancelBrowserOpen(openRequestId);
+      return mockDelay(true, 40);
+    }
     const raw = await invoke<unknown>("cancel_open_attempt", { openRequestId });
     if (typeof raw !== "boolean") {
       throw new Error("Native Open cancellation returned an invalid response");
@@ -2115,6 +2171,17 @@ export const inspectorApi = {
     if (deltaQuery !== undefined && deltaQuery !== "available") throw new Error(`Delta Query is ${deltaQuery}.`);
     if(hudiQuery?.status==="disabled")throw Error(hudiQuery.reason);
     if (!isTauri()) {
+      // Native arbitrates Query start against Open dispatch at one Window gate,
+      // so the mock's queue has to know a Query holds this Window; otherwise its
+      // queued Tabs blame readers for a wait a Query is causing.
+      setBrowserQueryRunning(true);
+      try {
+        return await browserRunQuery();
+      } finally {
+        setBrowserQueryRunning(false);
+      }
+    }
+    async function browserRunQuery(): Promise<QueryResult> {
       const overview = browserSession(sessionId).overview;
       if (overview.targetKind === "icebergTable" && overview.query.status === "disabled") {
         throw new Error(overview.query.reason);

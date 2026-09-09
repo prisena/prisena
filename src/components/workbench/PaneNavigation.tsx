@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef, type FocusEvent } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   AvroFileRoute,
@@ -6,6 +6,7 @@ import type {
   GenerationTabBinding,
   InspectionRoute,
   InspectionSessionBinding,
+  OpeningTabBinding,
   PaneId,
   ParquetFileRoute,
   ParquetLevels,
@@ -57,6 +58,7 @@ import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
 import { tabStripWheelDelta } from "./tabStripWheel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
+import { Spinner } from "../primitives/Spinner";
 import { cx } from "../../shared/classNames";
 
 export const PaneNavigation = memo(function PaneNavigation({
@@ -76,8 +78,9 @@ export const PaneNavigation = memo(function PaneNavigation({
   const generation = pane.activeGeneration;
   // The strip's own actions act on whichever Tab is active, Session-bound or
   // not; only the Session-specific ones below ask which kind it is.
-  const activeTab = session?.tab ?? generation;
+  const activeTab = pane.tabs.find((tab) => tab.tabId === pane.activeTabId) ?? null;
   const tabStripRef = useTabStripWheelScrolling();
+  const holdFocusedTab = useTabReplacementFocus(pane.tabs, pane.activeTabId);
 
   return (
     <div className="pane-managed-navigation">
@@ -93,6 +96,7 @@ export const PaneNavigation = memo(function PaneNavigation({
           className="pane-local-tabs"
           role="tablist"
           aria-label={t("workspace.columnTabsAria", { column: paneIndex + 1 })}
+          onFocus={holdFocusedTab}
         >
           {pane.tabs.map((tab, index) => (
             <WorkbenchTab
@@ -102,7 +106,8 @@ export const PaneNavigation = memo(function PaneNavigation({
               index={index}
               active={tab.tabId === pane.activeTabId}
               closeDisabled={tab.closing
-                || (tab.kind !== "generation" && tab.sessionId === runningSessionId)}
+                || ((tab.kind === "file" || tab.kind === "run") && tab.sessionId === runningSessionId)
+                || (tab.kind === "opening" && tab.failure === null && !tab.cancellable)}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
@@ -161,7 +166,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                 {session?.tab.kind === "file" && (
                   <DropdownMenuItem
                     className="pane-tab-overflow__item is-action"
-                    disabled={runningSessionId !== null}
+                    disabled={false}
                     onSelect={() => void workspaceActions.openLatestRevision(
                       session.tab.tabId,
                       "other-column",
@@ -177,7 +182,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               <>
                 <button
                   type="button"
-                  disabled={runningSessionId !== null}
+                  disabled={false}
                   aria-label={t("workspace.openLatest")}
                   title={t("workspace.openLatestCurrentHelp")}
                   onClick={() => void workspaceActions.openLatestRevision(
@@ -224,10 +229,47 @@ export const PaneNavigation = memo(function PaneNavigation({
         />
       ) : generation ? (
         <GenerationNavigation tab={generation} />
+      ) : activeTab?.kind === "opening" ? (
+        <OpeningNavigation tab={activeTab} />
       ) : <div className="pane-empty-breadcrumb" />}
     </div>
   );
 });
+
+/**
+ * Returns focus to whatever replaced the Tab that had it.
+ *
+ * Publication swaps an Opening Tab's slot for its File Tab, so the button
+ * holding focus unmounts and no successor claims it: a keyboard reader who
+ * tabbed to a slow Open and waited is dropped at the top of the document the
+ * moment it succeeds. The strip already restores focus across a reorder and
+ * across roving arrow keys, so this is the one transition it did not cover.
+ *
+ * Guarded on `document.body` actually holding focus, which is what a lost
+ * focus looks like and what a reader who moved on does not — so it can only
+ * ever recover focus, never steal it. Closing the focused Tab lands in the
+ * same guard and is recovered the same way.
+ */
+function useTabReplacementFocus(
+  tabs: readonly WorkspaceTabBinding[],
+  activeTabId: string | null,
+) {
+  const held = useRef<string | null>(null);
+  const hold = useCallback((event: FocusEvent<HTMLDivElement>) => {
+    held.current = event.target instanceof Element
+      ? event.target.closest("[data-workspace-tab]")?.getAttribute("data-workspace-tab") ?? null
+      : null;
+  }, []);
+  useEffect(() => {
+    const previous = held.current;
+    if (previous === null || tabs.some((tab) => tab.tabId === previous)) return;
+    held.current = null;
+    if (typeof document === "undefined" || document.activeElement !== document.body) return;
+    if (activeTabId === null) return;
+    document.getElementById(inspectionTabId(activeTabId))?.focus();
+  }, [tabs, activeTabId]);
+  return hold;
+}
 
 /**
  * Upstream gives the Tab strip a `ScrollableElement` with `scrollYToX`, so a
@@ -254,6 +296,46 @@ function useTabStripWheelScrolling() {
     return () => element.removeEventListener("wheel", onWheel);
   }, []);
   return strip;
+}
+
+/**
+ * The route strip of an Opening Tab. One crumb: the source being read, with no
+ * Quick Navigation, because nothing inside it is addressable until it publishes.
+ *
+ * The `<ol>/<li>` and the tone class are not decoration. `--breadcrumb-tone` is
+ * defined only by the `.structural-breadcrumbs .is-tone-*` rules and consumed
+ * with no fallback, so a crumb without one draws in inherited grey and then
+ * changes colour the instant the Session lands in the same slot — while every
+ * other surface has already been calling this Open a file.
+ */
+function OpeningNavigation({ tab }: { tab: OpeningTabBinding }) {
+  const { t } = useI18n();
+  return (
+    <div className="session-navigation">
+      <div className="session-route-bar">
+        <nav className="structural-breadcrumbs" aria-label={t("workspace.breadcrumbAria")}>
+          <ol>
+            <li>
+              <span className="structural-breadcrumbs__item is-tone-file" aria-current="page">
+                <span className="structural-breadcrumbs__item-icon">
+                  <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile"} />
+                </span>
+                <span
+                  className="structural-breadcrumbs__item-label"
+                  title={tab.target.sourcePath ?? undefined}
+                >
+                  {workbenchTabTitle(tab, t)}
+                </span>
+              </span>
+              <span className="structural-breadcrumbs__separator" aria-hidden="true">
+                <WorkbenchIcon name="chevron" />
+              </span>
+            </li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -349,7 +431,9 @@ function WorkbenchTab({
     label: t(label),
     value,
   });
-  const tooltip = tab.kind === "generation"
+  const tooltip = tab.kind === "opening"
+    ? [title, t(tab.failure !== null ? "workspace.openFailed" : "workspace.openingTab"), tab.failure].filter(Boolean).join("\n")
+    : tab.kind === "generation"
     ? [
         title,
         tab.snapshot.destinationDisplayPath,
@@ -398,6 +482,7 @@ function WorkbenchTab({
               id={inspectionTabId(tab.tabId)}
               aria-controls={inspectionPanelId(tab.tabId)}
               aria-selected={active}
+              aria-busy={tab.kind === "opening" && tab.failure === null ? true : undefined}
               aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
               tabIndex={active ? 0 : -1}
               title={tooltip}
@@ -424,6 +509,13 @@ function WorkbenchTab({
               }}
             >
               <span className="workbench-tab__icon" aria-hidden="true"><TabGlyph tab={tab} /></span>
+              {/* The spinner that stands in for this Tab's glyph is decorative
+                * in both its own markup and its wrapper's, so the Tab's name is
+                * all a screen reader gets — and it is the same name the Tab will
+                * still have once the Session is published. */}
+              {tab.kind === "opening" && tab.failure === null && (
+                <span className="visually-hidden">{t("workspace.openingTab")}</span>
+              )}
               <span className="workbench-tab__name">{title}</span>
               {tab.hasError && (
                 <span
@@ -441,9 +533,17 @@ function WorkbenchTab({
             <button
               type="button"
               className="workbench-tab__close"
-              aria-label={t("workspace.closeTab", { name: title })}
+              aria-label={tab.kind === "opening" && tab.failure === null
+                ? t("workspace.cancelOpeningTab", { name: title })
+                : t("workspace.closeTab", { name: title })}
               disabled={closeDisabled}
-              title={closeDisabled ? t("workspace.closeBusy") : undefined}
+              // A disabled Cancel on an Opening Tab is not a busy read — nothing
+              // has been read yet. Reusing the Session copy told the reader to
+              // wait for a read to finish while the same button announced itself
+              // as "Cancel opening".
+              title={!closeDisabled ? undefined
+                : tab.kind === "opening" ? t("workspace.openCancelUnavailable")
+                : t("workspace.closeBusy")}
               onClick={(event) => {
                 event.stopPropagation();
                 onClose();
@@ -481,6 +581,9 @@ export function nextWorkbenchTabIndex(
 type Translate = ReturnType<typeof useI18n>["t"];
 
 function TabGlyph({ tab }: { tab: WorkspaceTabBinding }) {
+  if (tab.kind === "opening") return tab.failure !== null
+    ? <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile"} />
+    : tab.attempt?.snapshot?.status === "queued" ? <span className="opening-queued-icon" /> : <Spinner />;
   if (tab.kind === "generation") return <WorkbenchIcon name="generator" />;
   if (tab.kind === "run") return <WorkbenchIcon name="run" />;
   return <WorkbenchIcon name={targetKindIcon[tab.targetKind]} />;

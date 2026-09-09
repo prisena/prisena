@@ -187,6 +187,7 @@ export function App() {
     openGeneratedTarget,
     openDataFileAsTarget,
     openLatestRevision,
+    retryFailedOpen,
     closeTab,
   } = useWorkspaceSources({
     workspaceRef,
@@ -218,9 +219,8 @@ export function App() {
 
   const navigate = useCallback((tabId: string, route: InspectionRoute) => {
     const snapshot = workspaceRef.current;
-    if (snapshot.opening) return;
     const tab = getTabState(snapshot, tabId);
-    if (!tab || tab.kind === "generation") return;
+    if (!tab || (tab.kind !== "file" && tab.kind !== "run")) return;
     const sessionId = tab.sessionId;
     if (!getSessionState(snapshot, sessionId)) return;
     dispatch({ type: "tab/navigate", sourceTabId: tabId, route });
@@ -262,7 +262,7 @@ export function App() {
 
   const selectSection = useCallback((tabId: string, section: SectionKey) => {
     const tab = getTabState(workspaceRef.current, tabId);
-    if (!tab || tab.kind === "generation") return;
+    if (!tab || (tab.kind !== "file" && tab.kind !== "run")) return;
     const sessionId = tab.sessionId;
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session) return;
@@ -895,6 +895,7 @@ export function App() {
     removeWorkspaceRoot,
     openMountedRoot,
     cancelOpenAttempt: cancelCurrentOpenAttempt,
+    retryFailedOpen,
     activatePane(paneId) {
       dispatch({ type: "pane/activate", paneId });
     },
@@ -902,20 +903,21 @@ export function App() {
       dispatch({ type: "tab/activate", paneId, tabId });
     },
     closeTab,
+    // Deliberately ungated on `opening`. These four move Tabs between Panes and
+    // touch nothing native, and ADR-0116 turns on a publication landing in the
+    // slot its Opening Tab was *moved* to. The guards predate that Tab and made
+    // the promise unreachable: the strip still offered the drag, showed the drop
+    // highlight, and dropped the gesture on release.
     moveTab(tabId, targetPaneId, targetIndex) {
-      if (workspaceRef.current.opening) return;
       dispatch({ type: "tab/move", tabId, targetPaneId, targetIndex });
     },
     splitTab(tabId, targetPaneId, direction) {
-      if (workspaceRef.current.opening) return;
       dispatch({ type: "tab/split", tabId, targetPaneId, direction });
     },
     movePaneGroup(sourcePaneId, targetPaneId) {
-      if (workspaceRef.current.opening) return;
       dispatch({ type: "pane/move", sourcePaneId, targetPaneId });
     },
     splitPaneGroup(sourcePaneId, targetPaneId, direction) {
-      if (workspaceRef.current.opening) return;
       dispatch({ type: "pane/split", sourcePaneId, targetPaneId, direction });
     },
     openLatestRevision,
@@ -957,8 +959,7 @@ export function App() {
         panes={panes}
         layout={workspace.layout}
         activePaneId={workspace.activePaneId}
-        opening={workspace.opening}
-        openAttempt={workspace.openAttempt}
+        rootSelectionInFlight={workspace.rootSelectionInFlight}
         runningSessionId={workspace.runningSessionId}
         error={workspace.error}
         errorCategory={workspace.errorCategory}

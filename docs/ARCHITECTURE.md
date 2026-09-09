@@ -1,5 +1,71 @@
 # Architecture
 
+## Concurrent source Open requests
+
+ADR-0117 implements two active source readers across the process. Each native
+Window owns its request records, source grants, Tabs and Sessions; the shared
+`open_scheduler` module owns FIFO tickets and two running-or-draining permits.
+There are at most 32 pending requests per Window and 64 per process, with a
+bounded cache of 64 terminal request records per Window. A native picker owns
+no read permit. Requests become queued after their source authority is prepared,
+and get a CaptureRuntime only after admission. Query start and Open dispatch
+arbitrate at the same Window gate, while the process retains its one Query Run.
+The two directions are not symmetric, and the asymmetry is deliberate: an Open
+submitted while this Window runs a Query is **queued**, with `waitReason:
+"query"`, and dispatches when the Query releases the gate; a Query started while
+this Window has a running or draining reader is **refused** outright rather than
+queued, because ADR-0117 introduces no Query queue. The renderer therefore
+states that refusal itself — it disables Run from the same running-or-draining
+condition and names the cause — since nothing arrives later to explain a button
+that simply went dead, and the 250 ms poll can leave it live for one tick after
+native has already begun refusing.
+
+`open_requests` keeps source requests addressable before a capture exists.
+`get_open_requests` returns one batch of matching snapshots for at most 32 ids;
+an unregistered id is omitted, without failing unrelated items in the batch.
+The frontend retains a pre-registration cancel intent and resends it when that
+exact id appears. `cancel_open_request` distinguishes accepted, already requested,
+too late and not registered. Existing single-attempt commands remain compatible
+for narrower native consumers. No new command accepts a source path from the
+WebView.
+
+The Workspace reducer owns `openAttempts` by request id and one Opening Tab per
+request. Success replaces only its matching Tab slot, preserving moves, order
+and focus. Failure stays on that Tab; Retry replaces the same slot using a new
+request id. A queued cancel removes the request after native acknowledges it;
+a running cancel retains its permit until readers and workers drain. Closing a
+Tab after publication won cancellation releases its new unreferenced Session.
+Unrelated navigation, SQL draft edits, Tab movement and Session close remain
+usable. Root selection retains separate discovery state.
+
+The frontend batches progress at no more than 4 Hz for the entire Window. Queued
+Tabs use a static waiting icon, queue position and waiting duration, with no
+read counters. Active Tabs show the existing indeterminate loading presentation
+and actual source-specific readings. Native policy/deadline freezes at dispatch,
+so queue time consumes no capture deadline and a settings edit cannot make the
+renderer display a different bound. Local bytes remain requested metadata bytes,
+including in-flight allowances; only remote received bytes support the average
+download calculation. No percentage, ETA or file-size denominator is inferred.
+
+Native pickers and prepared Explorer/Open Latest/member sources hand safe display
+names to their request before capture finishes. Prepared member grants retain
+only the exact file witness rather than a parent arena. Remote native facade
+paths reacquire fresh credentials after dispatch against the exact deferred
+Connection/Mount binding, and compare the member witness before decoding. Existing
+per-attempt budgets, process published-Session admission and shared transport/cache
+bounds remain authoritative. Blocking workers retain their own capture permits
+even if an awaiting future is abandoned. Window/app close stops admission,
+cancels its requests and waits for drain.
+
+The maintained native command facade uses prepared source grants. Low-level
+injected-transport helpers remain available to tests with caller-supplied leases
+and scopes; they do not authorize credential reuse in the native facade.
+The local debug WKWebView smoke on 2026-09-08 exercised overlapping real Parquet
+Opens, a third queued Tab, automatic advancement, queued cancellation, independent
+close, picker dismissal and Window close during capture. Required-size light/dark
+Browser Mock checks cover presentation only. This is prototype acceptance, not
+remote distribution, signing or notarization acceptance.
+
 ## Offline generation module
 
 `prisena-generator` owns the independent Generation Attempt lifecycle, exact
@@ -18,7 +84,7 @@ native lifecycle. The one generation controller a Window mounts uses strict
 decoders and at most four sequential polls per second; it owns no source truth
 or Inspection Session.
 
-ADR-0092 adds the generation Tab, the Workspace reducer's one Session-less Tab
+ADR-0092 adds the generation Tab, a Session-less Workbench Tab
 kind. `generation/tab-opened` appends one Tab per job to the asked-for Pane
 (or activates the existing one); `generation/tab-synced` replaces a Tab's
 snapshot copy only while its held phase is still active, so an ended batch is
