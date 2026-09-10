@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppChrome } from "../src/components/workbench/AppChrome";
+import { I18nProvider } from "../src/i18n";
 
 interface WindowConfig {
   decorations?: boolean;
@@ -28,11 +32,10 @@ const capability = await Bun.file(
 const editorCapability = await Bun.file(
   new URL("../src-tauri/capabilities/editor-window.json", import.meta.url),
 ).json() as { windows?: string[]; permissions?: string[] };
-// The drag region lives on the app chrome, which is the only element that
-// spans the title surface.
-const appChrome = await Bun.file(
-  new URL("../src/components/workbench/AppChrome.tsx", import.meta.url),
-).text();
+// Only a Workspace's fused title surface delegates movement through the DOM.
+const chromeMarkup = (nativeTitlebar: boolean) => renderToStaticMarkup(
+  createElement(I18nProvider, null, createElement(AppChrome, { nativeTitlebar })),
+);
 
 describe("macOS window chrome", () => {
   test("overlays native traffic lights into the WebView title surface", () => {
@@ -45,10 +48,12 @@ describe("macOS window chrome", () => {
   });
 
   test("authorizes every owned native Window without widening to arbitrary labels", () => {
-    expect(appChrome).toContain('data-tauri-drag-region="deep"');
+    expect(chromeMarkup(false)).toContain('data-tauri-drag-region="deep"');
+    expect(chromeMarkup(true)).not.toContain('data-tauri-drag-region="deep"');
+    expect(chromeMarkup(true)).not.toContain('app-chrome__native-controls');
     expect(capability.windows).toEqual(["main", "prisena-window-*"]);
     expect(editorCapability.windows).toEqual(["prisena-editor-*"]);
-    expect(editorCapability.permissions).toEqual(["core:default", "core:window:allow-start-dragging"]);
+    expect(editorCapability.permissions).toEqual(["core:default"]);
     expect(capability.windows).not.toContain("*");
     expect(capability.permissions).toContain(
       "core:window:allow-start-dragging",

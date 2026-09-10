@@ -49,6 +49,16 @@ pub(crate) fn build_workbench_window<R: Runtime>(
             if !is_editor_window_url(&owner_url, &url) {
                 return tauri::webview::NewWindowResponse::Deny;
             }
+            #[cfg(target_os = "macos")]
+            {
+                let Some(main_thread) = objc2::MainThreadMarker::new() else {
+                    return tauri::webview::NewWindowResponse::Deny;
+                };
+                crate::editor_window_configuration::prepare_editor_window_configuration(
+                    &features.opener().target_configuration,
+                    main_thread,
+                );
+            }
             let directory = popup_app.state::<NativeWindowDirectory>();
             let child_label = format!("prisena-editor-{}", directory.next_native_window_label());
             let admitted_url = url.clone();
@@ -62,9 +72,8 @@ pub(crate) fn build_workbench_window<R: Runtime>(
             .inner_size(1080.0, 700.0)
             .min_inner_size(720.0, 500.0)
             .decorations(true)
-            .title_bar_style(TitleBarStyle::Overlay)
-            .hidden_title(true)
-            .traffic_light_position(LogicalPosition::new(14.0, 17.0))
+            .title_bar_style(TitleBarStyle::Visible)
+            .hidden_title(false)
             .on_navigation(move |next| next.as_str() == "about:blank" || next == &admitted_url)
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
             .on_document_title_changed(|window, title| {

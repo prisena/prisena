@@ -188,6 +188,12 @@ exact spellings may be finalized at implementation.
   Attempt (ADR-0052's replace-affects-later-attempts semantics). Windows
   never diverge on settings state.
 
+ADR-0120 also applies `appearance.mode` to the native application at startup
+and after a successful settings mutation: Light/Dark select an explicit AppKit
+appearance, while System clears the override. This keeps Editor Windows'
+visible native title bars aligned with their HTML tools and applies to windows
+created later. The existing application-wide frontend broadcast remains intact.
+
 ## 5. Engine adapter and bundled fixed policy
 
 One per-version adapter maps the `queryEngine` section to engine calls at the

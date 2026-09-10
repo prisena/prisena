@@ -435,6 +435,7 @@ function InspectorWorkbenchLayout({
     <GeneratorControllerProvider controller={generator}>
     <div ref={workbenchRef} className="inspector-workbench">
       <AppChrome
+        nativeTitlebar={auxiliaryWindow}
         center={(
           <CommandCenter
             workspaceRoot={workspaceRoot}

@@ -6,10 +6,13 @@ export function AppChrome({
   compact = false,
   center,
   actions,
+  nativeTitlebar = false,
 }: {
   compact?: boolean;
   center?: ReactNode;
   actions?: ReactNode;
+  /** Window movement belongs to AppKit; this row contains only tools. */
+  nativeTitlebar?: boolean;
 }) {
   const { t } = useI18n();
   // Upstream dims the whole title strip while the Window is inactive. The
@@ -33,11 +36,12 @@ export function AppChrome({
       className={cx(
         "app-chrome",
         compact && "is-compact",
+        nativeTitlebar && "is-native-toolbar",
         !windowActive && "is-inactive",
       )}
-      data-tauri-drag-region="deep"
+      data-tauri-drag-region={nativeTitlebar ? undefined : "deep"}
     >
-      <div className="app-chrome__leading">
+      {!nativeTitlebar && <div className="app-chrome__leading">
         <div className="app-chrome__native-controls" aria-hidden="true" />
         <div className="app-chrome__identity">
           <div>
@@ -45,9 +49,9 @@ export function AppChrome({
             <span className="prototype-label">{t("app.prototypeLabel")}</span>
           </div>
         </div>
-      </div>
-      <div className="app-chrome__center">{center}</div>
-      <div className="app-chrome__actions" role="toolbar" aria-label={t("commandCenter.groupActions")}>
+      </div>}
+      <div className="app-chrome__center" data-tauri-drag-region="false">{center}</div>
+      <div className="app-chrome__actions" data-tauri-drag-region="false" role="toolbar" aria-label={t("commandCenter.groupActions")}>
         {actions}
       </div>
     </header>

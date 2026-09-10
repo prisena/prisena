@@ -3,6 +3,7 @@ import type { WorkbenchProps } from "../../types";
 import { parentEditorWindowHost } from "../../editorWindows";
 import { useI18n } from "../../i18n";
 import { InspectorWorkbench } from "./InspectorWorkbench";
+import { workbenchTabTitle } from "./workbenchTabPresentation";
 
 export function EditorWindowApp({ id }: { id: string }) {
   const { t } = useI18n();
@@ -21,10 +22,9 @@ export function EditorWindowApp({ id }: { id: string }) {
   useEffect(() => {
     const pane = props?.panes.find((pane) => pane.id === props.activePaneId);
     const tab = pane?.tabs.find((tab) => tab.tabId === pane.activeTabId);
-    document.title = tab && (tab.kind === "file" || tab.kind === "run")
-      ? `${tab.sourceName} — Prisena` : "Prisena";
-  }, [props]);
-  return <div className="prototype-root">
+    document.title = tab ? t("app.editorWindowTitle", { title: workbenchTabTitle(tab, t) }) : t("app.title");
+  }, [props, t]);
+  return <div className="prototype-root editor-window-root">
     {props ? <InspectorWorkbench {...props} auxiliaryWindow />
       : <div className="empty-table" role="status">{t(failed ? "workspace.editorWindowUnavailable" : "workspace.editorWindowLoading")}</div>}
   </div>;

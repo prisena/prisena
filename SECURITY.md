@@ -11,6 +11,14 @@ the opener's existing actions; native Session registries, source permissions,
 Open budgets and query serialization remain owned by the original Workbench.
 This same-origin UI relationship is not an isolation boundary or a sandbox.
 
+ADR-0120 gives each popup a fresh WebKit user-content controller before Wry
+installs its scripts and message handler. WebKit's supplied opener configuration,
+data store and immutable URL-scheme handlers remain shared; this does not claim
+independent native IPC authority. Editor Window movement uses AppKit's system
+title bar, so its capability now contains only `core:default`, with no dialog
+or `allow-start-dragging` permission. Source operations still use the owner's
+existing actions.
+
 ## Offline generated-output authority
 
 ADR-0091 adds local creation only through the Generator Activity. The native

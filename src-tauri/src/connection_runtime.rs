@@ -97,6 +97,14 @@ fn emit_application_settings_changed<R: Runtime>(
         .emit(APPLICATION_SETTINGS_CHANGED_EVENT, view);
 }
 
+fn native_appearance(mode: AppearanceMode) -> Option<tauri::Theme> {
+    match mode {
+        AppearanceMode::System => None,
+        AppearanceMode::Light => Some(tauri::Theme::Light),
+        AppearanceMode::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
 struct BucketCursorRegistry {
     entries: HashMap<String, BucketCursorEntry>,
     now: Arc<dyn Fn() -> Instant + Send + Sync>,
@@ -737,7 +745,11 @@ pub(crate) fn install_application_registry<R: Runtime>(
     // Adopt the committed Open budget policy before any Window opens a source,
     // so a restart honors the stored limits rather than the defaults.
     let window_directory = app.state::<NativeWindowDirectory>().inner().clone();
+    let appearance_app = app.handle().clone();
     tauri::async_runtime::spawn(async move {
+        if let Ok(view) = state.application_settings_view().await {
+            appearance_app.set_theme(native_appearance(view.appearance.mode.value));
+        }
         if let Some(policy) = state.open_budget_policy().await {
             window_directory.replace_open_budget_policy(&policy).await;
         }
@@ -947,6 +959,9 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     if let Some(policy) = state.open_budget_policy().await {
         window_directory.replace_open_budget_policy(&policy).await;
     }
+    owner_window
+        .app_handle()
+        .set_theme(native_appearance(view.appearance.mode.value));
     emit_application_settings_changed(&owner_window, &view);
     Ok(view)
 }

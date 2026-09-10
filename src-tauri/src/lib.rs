@@ -8,6 +8,8 @@
 
 #[cfg(target_os = "macos")]
 mod connection_runtime;
+#[cfg(target_os = "macos")]
+mod editor_window_configuration;
 mod generator_commands;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;

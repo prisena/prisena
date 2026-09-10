@@ -4,7 +4,6 @@
   "description": "Workspace-owned Editor Window chrome and application events",
   "windows": ["prisena-editor-*"],
   "permissions": [
-    "core:default",
-    "core:window:allow-start-dragging"
+    "core:default"
   ]
 }

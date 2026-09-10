@@ -801,6 +801,16 @@ width. Closing an Editor Window merges its Tabs back; closing the Workspace
 owner closes all of its children. No Session-transfer IPC or Root duplication
 is involved. See [ADR-0119](decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md).
 
+ADR-0120 gives the linked WebKit configuration a fresh user-content controller
+before Wry initializes the child, preserving the supplied configuration and
+opener while separating script/message-handler lifetimes. Registered URL-scheme
+handlers cannot be replaced and remain inherited. The Editor Window therefore
+uses a visible AppKit title bar for native movement, with the active Tab's title
+and system traffic lights. Its HTML search/layout/appearance row has no drag
+region or traffic-light spacer. The native application appearance follows the
+committed application setting on startup and mutation, including later windows.
+See [ADR-0120](decisions/0120-use-native-title-bars-for-editor-windows.md).
+
 [ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) widens
 what can be moved without widening who owns layout:
 

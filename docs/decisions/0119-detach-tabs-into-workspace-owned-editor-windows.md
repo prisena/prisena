@@ -81,3 +81,15 @@ transfer and saved window restoration remain outside this decision.
   controller, have automated lifecycle coverage. The native smoke above
   exercised File/Run windows; it does not extend native generator, clean-log,
   remote-format or distribution acceptance.
+
+### 2026-09-10 title-bar correction
+
+The title-bar movement claim above was overstated: the earlier screenshot,
+focus and centering checks did not prove that a real drag moved the child.
+The owner subsequently reported broken movement. ADR-0120 replaces the child's
+HTML drag surface with AppKit's system title bar and isolates its WebKit script
+controller. The owner then confirmed that physically dragging the system title
+bar moves the new window normally; a native coordinate probe also recorded
+child movement with the main window unchanged. Tool-generated drag gestures
+failed even on the native title bar and are not accepted as movement evidence.
+The other dated File/Run checks above remain independent of that correction.
