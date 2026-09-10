@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { GeneratorController } from "./generator/useGenerator";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
 import { createEditorWindowHost } from "./editorWindows";
-import { projectEditorWindowState } from "./workbench/editorWindowState";
-import { inspectorApi, isTauri } from "./api";
+import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
+import { createNativeWorkspaceWindowPlatform } from "./api/workspaceWindowPlatform";
+import { editorTabPlacement, projectEditorWindowState } from "./workbench/editorWindowState";
+import { inspectorApi, isTauri, nativeWindowLabel } from "./api";
 import {
   makeMockColumnChunks,
   makeMockParquetPages,
@@ -16,6 +18,7 @@ import type {
   AvroBlock,
   AvroFileRoute,
   ColumnChunk,
+  GenerationSnapshot,
   InspectionRoute,
   InspectorActions,
   InspectorData,
@@ -61,9 +64,11 @@ import {
   sessionTabRoute,
   getSessionState,
   projectWorkspaceRootBinding,
-  projectWorkspacePaneBindings,
 } from "./workbench/workspaceSelectors";
-import type { InspectionSessionState } from "./workbench/workspaceState";
+import type {
+  InspectionSessionState,
+  InspectorWorkspaceState,
+} from "./workbench/workspaceState";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
 import {
 } from "./workbench/inspectionPaging";
@@ -127,13 +132,27 @@ const initialData: InspectorData = {
 export function App() {
   const { t } = useI18n();
   const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
-  const [generatorController, setGeneratorController] = useState<GeneratorController>();
+  const reportWindowError = useRef(() => {});
+  reportWindowError.current = () => { dispatch({ type: "workspace/set-error", error: t("workspace.editorWindowUnavailable") }); };
+  const nativeTabDrag = useMemo(() => createNativeWorkspaceTabDrag((source) => {
+    const state = workspaceRef.current;
+    const tab = state.tabs[source.tabId];
+    return Boolean(tab && state.panes[source.paneId]?.tabIds.includes(source.tabId)
+      && (!(tab.kind === "file" || tab.kind === "run") || !state.sessions[tab.sessionId]?.closeRequest));
+  }), [workspaceRef]);
   const editorWindows = useMemo(() => createEditorWindowHost({
     detach: (tabId, windowId) => dispatch({ type: "editor-window/detach", tabId, windowId }),
     restore: (windowId) => { dispatch({ type: "editor-window/return", windowId }); },
-    reportError: () => { dispatch({ type: "workspace/set-error", error: t("workspace.editorWindowUnavailable") }); },
-  }), [dispatch, t]);
-  useEffect(() => editorWindows.start(), [editorWindows]);
+    moveTab: (tabId, windowId) => { dispatch({ type: "editor-window/move-tab", tabId, windowId }); },
+    focus: (windowId) => { dispatch({ type: "editor-window/focus", windowId }); },
+    reportError: () => reportWindowError.current(),
+    source: (tabId) => editorTabPlacement(workspaceRef.current, tabId),
+    nativeWindows: isTauri() ? createNativeWorkspaceWindowPlatform(nativeWindowLabel()!) : undefined,
+  }), [dispatch, workspaceRef]);
+  useEffect(() => {
+    const stop = editorWindows.start();
+    return () => { const drag = nativeTabDrag.current(); if (drag) nativeTabDrag.cancel(drag.token); stop(); };
+  }, [editorWindows, nativeTabDrag]);
   const retainedSqlSessionIdsRef = useRef(new Set(Object.keys(workspace.sessions)));
   const paimonRevealSequenceRef = useRef(0);
   const paimonRevealByTabRef = useRef(new Map<string, string>());
@@ -215,9 +234,17 @@ export function App() {
     let disconnect: (() => void) | null = null;
     void connectNativeFileMenu(
       {
-        openFile,
-        openFolder: pickWorkspaceRoot,
+        openFile: async (presentingWindow) => {
+          if (presentingWindow && !editorWindows.activate(presentingWindow)) return;
+          await openFile({ presentingWindow });
+        },
+        openFolder: async (presentingWindow) => {
+          if (presentingWindow && !editorWindows.activate(presentingWindow)) return;
+          await pickWorkspaceRoot();
+        },
       },
+      undefined,
+      nativeWindowLabel() ?? undefined,
     ).then((registeredDisconnect) => {
       if (disposed) registeredDisconnect();
       else disconnect = registeredDisconnect;
@@ -230,7 +257,7 @@ export function App() {
       disposed = true;
       disconnect?.();
     };
-  }, [openFile, pickWorkspaceRoot]);
+  }, [editorWindows, openFile, pickWorkspaceRoot]);
 
   const navigate = useCallback((tabId: string, route: InspectionRoute) => {
     const snapshot = workspaceRef.current;
@@ -860,8 +887,32 @@ export function App() {
     () => projectWorkspaceRootBinding(workspace),
     [workspace],
   );
+  const showGenerationTab = useCallback((snapshot: GenerationSnapshot) => {
+    dispatch({
+      type: "generation/tab-opened",
+      snapshot,
+      paneId: workspaceRef.current.activePaneId,
+    });
+  }, []);
+  // The Workspace owner runs the one generation controller (ADR-0121). Editor
+  // Windows present the same Workspace and receive this controller with their
+  // snapshot, so no window starts a second poller or claims the live job.
+  const generatorController = useGenerator({
+    root: workspaceRoot,
+    openTarget: openGeneratedTarget,
+    refreshRoot: loadWorkspaceEntries,
+    showJob: showGenerationTab,
+  });
+  // Every Tab showing the live job follows it (ADR-0092). The reducer decides
+  // whether a Tab is still following, so this only forwards.
+  const generationSnapshot = generatorController.snapshot;
+  useEffect(() => {
+    if (generationSnapshot) dispatch({ type: "generation/tab-synced", snapshot: generationSnapshot });
+  }, [generationSnapshot]);
   const workspaceActions = useMemo<InspectorWorkspaceActions>(() => ({
+    nativeTabDrag,
     moveTabToNewWindow: editorWindows.open,
+    moveTabAtNativePointer: browser ? undefined : editorWindows.moveAtPointer,
     openFile,
     openOrc,
     openAvro,
@@ -871,16 +922,7 @@ export function App() {
     openDeltaTable,
     openHudiTable,
     openGeneratedTarget,
-    openGenerationTab(snapshot) {
-      dispatch({
-        type: "generation/tab-opened",
-        snapshot,
-        paneId: workspaceRef.current.activePaneId,
-      });
-    },
-    syncGenerationTab(snapshot) {
-      dispatch({ type: "generation/tab-synced", snapshot });
-    },
+    openGenerationTab: showGenerationTab,
     pickWorkspaceRoot,
     loadWorkspaceEntries,
     activateWorkspaceEntry,
@@ -924,6 +966,7 @@ export function App() {
     },
   }), [
     editorWindows,
+    nativeTabDrag,
     activateWorkspaceEntry,
     cancelCurrentOpenAttempt,
     closeTab,
@@ -942,10 +985,12 @@ export function App() {
     openMountedRoot,
     pickWorkspaceRoot,
     removeWorkspaceRoot,
+    showGenerationTab,
   ]);
 
-  const workbenchProps: WorkbenchProps = {
+  const workbenchProps = useMemo<WorkbenchProps>(() => ({
     browserPreview: browser,
+    generatorController,
     workspaceRoot,
     panes,
     layout: workspace.layout,
@@ -955,40 +1000,94 @@ export function App() {
     error: workspace.error,
     errorCategory: workspace.errorCategory,
     workspaceActions,
-  };
+  }), [
+    generatorController,
+    panes,
+    workspace.error,
+    workspace.errorCategory,
+    workspace.layout,
+    workspace.mainActivePaneId,
+    workspace.rootSelectionInFlight,
+    workspace.runningSessionId,
+    workspaceActions,
+    workspaceRoot,
+  ]);
+  // One projector and one actions object per Editor Window, so a child sees the
+  // same identity-preserving Pane bindings the main Window does and a render
+  // here does not re-render every `useWorkbenchActions` consumer over there.
+  const editorWindowProjections = useRef(new Map<string, {
+    factory: typeof makeSessionActions;
+    project: (state: InspectorWorkspaceState) => WorkbenchProps["panes"];
+    base: InspectorWorkspaceActions;
+    actions: InspectorWorkspaceActions;
+  }>());
   useLayoutEffect(() => {
+    for (const id of editorWindowProjections.current.keys()) {
+      if (!workspace.editorWindows[id]) editorWindowProjections.current.delete(id);
+    }
     editorWindows.publish((id) => {
       if (!workspace.editorWindows[id]) return null;
+      const previous = editorWindowProjections.current.get(id);
+      const held = previous?.base === workspaceActions && previous.factory === makeSessionActions
+        ? previous
+        : {
+            factory: makeSessionActions,
+            project: previous?.factory === makeSessionActions
+              ? previous.project
+              : createWorkspacePaneBindingsProjector(makeSessionActions),
+            base: workspaceActions,
+            actions: {
+              ...workspaceActions,
+              ...presentingOnEditorWindow(workspaceActions, () => editorWindows.nativeLabel(id)),
+              moveTabToMainWindow: (tabId: string) => {
+                editorWindows.move(tabId, null);
+              },
+              returnToMainWindow: () => editorWindows.returnWindow(id),
+            },
+          };
+      if (held !== previous) editorWindowProjections.current.set(id, held);
       const view = projectEditorWindowState(workspace, id);
       return {
         ...workbenchProps,
         workspaceRoot: null,
-        generatorController,
-        panes: projectWorkspacePaneBindings(view, makeSessionActions),
+        panes: held.project(view),
         layout: view.layout,
         activePaneId: view.activePaneId,
-        workspaceActions: { ...workspaceActions, returnToMainWindow: () => editorWindows.returnWindow(id) },
+        workspaceActions: held.actions,
       };
     });
-  });
+  }, [editorWindows, makeSessionActions, workbenchProps, workspace, workspaceActions]);
 
   return (
     <div className="prototype-root">
-      <InspectorWorkbench
-        onGeneratorControllerChange={setGeneratorController}
-        browserPreview={browser}
-        workspaceRoot={workspaceRoot}
-        panes={panes}
-        layout={workspace.layout}
-        activePaneId={workspace.mainActivePaneId}
-        rootSelectionInFlight={workspace.rootSelectionInFlight}
-        runningSessionId={workspace.runningSessionId}
-        error={workspace.error}
-        errorCategory={workspace.errorCategory}
-        workspaceActions={workspaceActions}
-      />
+      <InspectorWorkbench {...workbenchProps} />
     </div>
   );
+}
+
+/** The Opens that end in a native picker, and so have a sheet to present. */
+const PRESENTED_OPENS = [
+  "openFile", "openOrc", "openAvro", "openCsv",
+  "openPaimonTable", "openIcebergTable", "openDeltaTable", "openHudiTable",
+] as const;
+
+/**
+ * Re-bind those Opens for one Editor Window, so each names that window when it
+ * asks the shell for a picker (ADR-0121). The action still runs in the owner's
+ * realm — only the sheet moves — and the label is read when the command runs,
+ * not when this object is built, so it is whatever the window reported.
+ */
+function presentingOnEditorWindow(
+  actions: InspectorWorkspaceActions,
+  nativeLabel: () => string | null,
+): Pick<InspectorWorkspaceActions, (typeof PRESENTED_OPENS)[number]> {
+  const presented = {} as Record<
+    (typeof PRESENTED_OPENS)[number], () => Promise<void>
+  >;
+  for (const open of PRESENTED_OPENS) {
+    presented[open] = () => actions[open]({ presentingWindow: nativeLabel() ?? undefined });
+  }
+  return presented;
 }
 
 /** The Paimon destination a section names, staying inside the open table. */

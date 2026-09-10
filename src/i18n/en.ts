@@ -1,8 +1,9 @@
 export const en = {
   "app.editorWindowTitle": "{title} — Prisena",
   "workspace.moveTabToNewWindow": "Move into New Window",
+  "workspace.moveTabToMainWindow": "Move into Main Window",
   "workspace.returnToMainWindow": "Move All Tabs Back to Main Window",
-  "workspace.editorWindowUnavailable": "Could not open the editor window. Your Tab remains in this workspace. Allow pop-up windows if using the browser preview, then try again.",
+  "workspace.editorWindowUnavailable": "Could not open the editor window. Your Tab remains in this workspace. Please try again.",
   "workspace.editorWindowLoading": "Opening editor window…",
   "shell.generatorActivity": "Data generator",
   "generator.title": "Data generator",

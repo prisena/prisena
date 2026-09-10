@@ -4,7 +4,7 @@ import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkben
 import { I18nProvider } from "../src/i18n";
 import { ThemeProvider } from "../src/theme";
 import type { GenerationTabBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
-import { generationJob } from "./generationFixtures";
+import { generationJob, idleGeneratorController } from "./generationFixtures";
 import { createGenerationDraft } from "../src/generator/generationModel";
 import type { GeneratorController } from "../src/generator/useGenerator";
 
@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, "window", {
 
 const workspaceActions = {
   activateTab() {}, activatePane() {}, async closeTab() {}, moveTab() {}, splitTab() {}, movePaneGroup() {}, splitPaneGroup() {},
-  navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {}, syncGenerationTab() {},
+  navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {},
   async openFile() {}, async openOrc() {}, async openAvro() {}, async openCsv() {}, async openPaimonTable() {}, async openIcebergTable() {},
   async openDeltaTable() {}, async openHudiTable() {}, async openGeneratedTarget() {}, async pickWorkspaceRoot() {}, async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {}, async retryFailedOpen() {},
@@ -60,6 +60,7 @@ describe("generation Tab in the Workbench shell", () => {
       <I18nProvider locale="en">
         <ThemeProvider>
           <InspectorWorkbench
+            generatorController={idleGeneratorController()}
             workspaceRoot={null}
             panes={[pane]}
             layout={{ kind: "pane", paneId: "pane-1" }}

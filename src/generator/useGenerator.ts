@@ -7,9 +7,8 @@ import { monitorGeneration } from "./generationMonitor";
 import { sameGenerationFormatOptions } from "./formatOptions";
 import { useI18n } from "../i18n";
 
-/** Mount once per Workbench Window, above the replaceable Activity presentation. */
-export function useGenerator({ root, openTarget, refreshRoot, showJob, api = inspectorApi, enabled = true }: {
-  enabled?: boolean;
+/** Mounted once, by the Workspace owner; every window it presents follows it. */
+export function useGenerator({ root, openTarget, refreshRoot, showJob, api = inspectorApi }: {
   root: WorkspaceRootBinding | null;
   openTarget(jobId: string, outputId: string): Promise<void>;
   refreshRoot(rootId: string): Promise<void>;
@@ -48,7 +47,6 @@ export function useGenerator({ root, openTarget, refreshRoot, showJob, api = ins
   }, [replaceSnapshot, t]);
 
   useEffect(() => {
-    if (!enabled) return;
     const owner = ++lifetime.current;
     void api.getGenerationState().then((state) => {
       if (lifetime.current === owner) replaceSnapshot(state);
@@ -56,7 +54,7 @@ export function useGenerator({ root, openTarget, refreshRoot, showJob, api = ins
       if (lifetime.current === owner) setFailure(generationErrorMessage(error));
     }).finally(() => { if (lifetime.current === owner) setBusy(null); });
     return () => { lifetime.current += 1; };
-  }, [api, enabled, replaceSnapshot, setBusy]);
+  }, [api, replaceSnapshot, setBusy]);
 
   const jobId = snapshot?.jobId ?? null;
   const active = snapshot !== null && generationIsActive(snapshot.phase);

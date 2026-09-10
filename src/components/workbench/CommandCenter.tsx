@@ -30,6 +30,7 @@ import {
 } from "./inspectionNavigationModel";
 import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
+import type { WorkbenchWindowCapabilities } from "./workbenchWindowRole";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
@@ -75,12 +76,14 @@ export function nextCommandCenterIndex(
 }
 
 export function CommandCenter({
+  capabilities,
   workspaceRoot,
   layout,
   explorerVisible,
   connectionPickerRequest,
   onToggleExplorer,
 }: {
+  capabilities: WorkbenchWindowCapabilities;
   workspaceRoot: WorkspaceRootBinding | null;
   layout: WorkspaceSplitNode;
   explorerVisible: boolean;
@@ -289,7 +292,10 @@ export function CommandCenter({
     }
 
     if (!rootSelectionInFlight) {
-      next.push({
+      // The Root belongs to the window that owns this Workspace; an Editor
+      // Window is offered the Opens, which land in whichever window is focused,
+      // but never the command that would replace someone else's Root.
+      if (capabilities.workspaceRootActions) next.push({
         id: "action:workspace-root",
         group: "actions",
         label: workspaceRoot
@@ -299,7 +305,8 @@ export function CommandCenter({
         keywords: "open replace workspace root folder",
         icon: "root",
         run: () => { void workspaceActions.pickWorkspaceRoot(); },
-      }, {
+      });
+      next.push({
         id: "action:open-parquet",
         group: "actions",
         label: t("commandCenter.openParquet"),
@@ -366,7 +373,7 @@ export function CommandCenter({
       });
     }
 
-    next.push({
+    if (capabilities.explorer) next.push({
       id: "action:toggle-explorer",
       group: "actions",
       label: explorerVisible
@@ -453,6 +460,7 @@ export function CommandCenter({
     activePaneId,
     activeSession,
     activeTab,
+    capabilities,
     explorerVisible,
     layout,
     onToggleExplorer,

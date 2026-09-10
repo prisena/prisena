@@ -3106,9 +3106,11 @@ mod tests {
         let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
             .build()
             .expect("build owner Window");
+        let caller = directory.caller_workbench_for_test(window.label());
         let crate::window_runtime::OpenRootOutcome::BoundCaller { root } = directory
             .open_mounted_root(
                 &window,
+                &caller,
                 &prepared,
                 crate::window_runtime::OpenRootDisposition::FocusOrOpen,
             )
@@ -3124,9 +3126,11 @@ mod tests {
         let second_window = WebviewWindowBuilder::new(&app, "second", WebviewUrl::default())
             .build()
             .expect("build second caller Window");
+        let second_caller = directory.caller_workbench_for_test(second_window.label());
         let crate::window_runtime::OpenRootOutcome::FocusedExisting { window_id } = directory
             .open_mounted_root(
                 &second_window,
+                &second_caller,
                 &prepared,
                 crate::window_runtime::OpenRootDisposition::NewWindow,
             )
@@ -3143,7 +3147,7 @@ mod tests {
             1
         );
         assert!(
-            prisena_core::current_workspace_root(&directory.workbench_for(&window))
+            prisena_core::current_workspace_root(&directory.workbench_for_label(window.label()))
                 .await
                 .is_none(),
             "a changed Mount unbinds only the runtime Root"

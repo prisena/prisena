@@ -740,10 +740,12 @@ function QuickLookPicture({
           onChange={onSpan}
         />
         {expandableColumns.size > 0 && (
+          // No `aria-expanded`: this button controls no disclosure of its own,
+          // it retitles every column head beside it. Its label already names
+          // the state, and each head carries the disclosure it does control.
           <button
             type="button"
             className="quick-look-expand-columns"
-            aria-expanded={allColumnsExpanded}
             onClick={() => setExpandedColumns(
               allColumnsExpanded ? NO_COLUMNS_EXPANDED : expandableColumns,
             )}

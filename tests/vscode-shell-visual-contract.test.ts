@@ -1038,6 +1038,24 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(inspectorWorkbench).toContain("activeTabTools.availableViews");
   });
 
+  test("reads one window-role descriptor rather than branching on the window flag", () => {
+    // ADR-0121: `auxiliaryWindow` stays the public input, and becomes described
+    // capabilities once. Nothing below that may ask about the flag again.
+    expect(inspectorWorkbench).toContain(
+      'windowCapabilities(auxiliaryWindow ? "editor" : "workspace")',
+    );
+    expect(inspectorWorkbench).toContain("nativeTitlebar={capabilities.nativeTitlebar}");
+    expect(inspectorWorkbench).toContain("role={capabilities.role}");
+    // The prop, the comment that names it, the one read, and its dependency.
+    expect(inspectorWorkbench.match(/auxiliaryWindow/g) ?? []).toHaveLength(4);
+    // The Shell class follows the stated role, not the absence of a rail.
+    expect(dockHost).toContain('role === "editor" && "is-editor-window"');
+    expect(dockHost).not.toContain('!activity && "is-editor-window"');
+    // Neither Root nor Explorer commands are offered where they mean nothing.
+    expect(commandCenter).toContain("if (capabilities.workspaceRootActions) next.push({");
+    expect(commandCenter).toContain("if (capabilities.explorer) next.push({");
+  });
+
   test("uses the VS Code 1.132 breadcrumb geometry with Prisena tone on icons", () => {
     expect(styles).toContain(
       ".session-navigation { min-width: 0; height: 22px; background: var(--surface-workbench); }",

@@ -676,6 +676,24 @@ state. Each Editor Window can arrange its own Groups; closing it returns its
 Tabs to the main window. It does not open another Root or read the source again.
 Cross-workspace transfer and persisted window restoration remain deferred.
 
+ADR-0121 finishes that gesture in both directions. Dropping a Tab on a window
+of the same Workspace moves it into that window instead of opening another, and
+dropping it back on the window it came from does nothing. **Move into Main
+Window** returns one Tab, while **Move All Tabs Back to Main Window** moved to
+the Tab strip's own menu. A newly opened file or table appears in the window the
+reader is working in, not the one used last, and its native picker is presented
+on that same window rather than on the main one. An Editor Window no longer offers
+the Explorer, the Workspace Root command or a Primary Side Bar it could only
+show empty, and its Command Center is centred as in the main window.
+
+ADR-0124 gives each presentation an independently managed macOS window. The
+Window menu lists them separately and exposes the system movement, resize,
+minimize, fullscreen and tiling controls. Minimizing the Workspace's main
+window leaves its Editor Windows usable. Moving a Tab back to main restores
+and focuses that native window; closing the Workspace ends its own Editor
+Windows after pending work drains. Workspace ownership keeps the inspection
+lifetime shared while macOS manages each presentation independently.
+
 Plan Phase Pair remains a focused same-Run presentation inside one Run Tab's
 Plans route. ADR-0008's Twin Canvas remains independent from Workspace
 splitting and does not infer cross-phase identity.

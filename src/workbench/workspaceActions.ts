@@ -59,6 +59,10 @@ import type { PaimonOutlineStructureResult } from "./paimonOutlineStructureState
 export type InspectorWorkspaceAction =
   | { type: "editor-window/detach"; tabId: string; windowId: string }
   | { type: "editor-window/return"; windowId: string }
+  /** One Tab into an existing window of this Workspace; `null` is the main one. */
+  | { type: "editor-window/move-tab"; tabId: string; windowId: string | null }
+  /** Which window the reader is in, so a new Tab lands where they are looking. */
+  | { type: "editor-window/focus"; windowId: string | null }
   /*
    * Every `workspace/open-*` action names its request. Root discovery used to
    * share these three by leaving the id off, which made

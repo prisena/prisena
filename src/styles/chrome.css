@@ -3,9 +3,14 @@
 /* App chrome and appearance */
 .app-chrome { position: relative; z-index: 2; height: var(--titlebar-height); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: 0 12px; color: var(--titlebar-foreground); background: var(--surface-titlebar); border-bottom: 1px solid var(--border-titlebar); box-shadow: var(--shadow-titlebar); -webkit-app-region: drag; }
 .app-chrome.is-compact { height: 44px; }
-/* Editor Windows use AppKit's title bar; their HTML row is an ordinary toolbar. */
-.app-chrome.is-native-toolbar { grid-template-columns: minmax(0, 1fr) auto; -webkit-app-region: no-drag; }
-.app-chrome.is-native-toolbar .app-chrome__center { width: min(45vw, 600px); justify-self: start; }
+/* Editor Windows use AppKit's title bar; their HTML row is an ordinary toolbar.
+ * It keeps the same three columns, with the leading one empty: no drag region
+ * and no traffic-light spacer, but the Command Center still stands in the
+ * middle column, so the Quick Access widget above still opens concentric with
+ * it the way it does in a Workspace window. */
+.app-chrome.is-native-toolbar { -webkit-app-region: no-drag; }
+.app-chrome.is-native-toolbar .app-chrome__center { grid-column: 2; }
+.app-chrome.is-native-toolbar .app-chrome__actions { grid-column: 3; }
 /* Upstream `.part.titlebar.inactive > *`: the whole strip dims with the Window. */
 .app-chrome.is-inactive > * { opacity: .6; }
 /* Upstream's `.titlebar-left` / `.titlebar-right` are equal flex siblings, so

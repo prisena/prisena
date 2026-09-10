@@ -63,23 +63,116 @@ export function rememberEditorFocus(state: InspectorWorkspaceState): InspectorWo
     : { ...state, activePaneId, mainActivePaneId, editorWindows };
 }
 
-export function detachEditorTab(
-  state: InspectorWorkspaceState, tabId: string, windowId: string,
+/**
+ * Which window the reader is working in. `activePaneId` is the whole
+ * Workspace's last-active Pane, so a new Tab would otherwise land in whichever
+ * window was touched last rather than the one that asked for it. Upstream
+ * opens a new editor in the active group of the *focused* window; this action
+ * is how that focus reaches the reducer.
+ */
+export function focusEditorWindow(
+  state: InspectorWorkspaceState, windowId: string | null,
 ): InspectorWorkspaceState {
+  const activePaneId = windowId === null
+    ? state.mainActivePaneId
+    : state.editorWindows[windowId]?.activePaneId;
+  return activePaneId === undefined || activePaneId === state.activePaneId
+    ? state
+    : { ...state, activePaneId };
+}
+
+/** Where a window's next Tab goes, and the Pane a moved Tab joins. */
+function windowActivePane(state: InspectorWorkspaceState, windowId: string | null) {
+  const window = windowId === null ? null : state.editorWindows[windowId];
+  if (windowId !== null && !window) return null;
+  const paneIds = getLeafPaneIds(window?.layout ?? state.layout);
+  const preferred = window ? window.activePaneId : state.mainActivePaneId;
+  return state.panes[paneIds.includes(preferred) ? preferred : paneIds[0]] ?? null;
+}
+
+/**
+ * The one live Pane a Tab may be moved out of. Ambiguous membership cannot
+ * authorize a move, and a closing Session is already on its way out.
+ */
+function movableTabSource(state: InspectorWorkspaceState, tabId: string) {
   const tab = state.tabs[tabId];
-  const source = Object.values(state.panes).find((pane) => pane.tabIds.includes(tabId));
-  if (!tab || !source || state.editorWindows[windowId]
-    || ((tab.kind === "file" || tab.kind === "run") && state.sessions[tab.sessionId]?.closeRequest)) return state;
-  const paneId = `pane-${state.nextPaneOrdinal}`;
-  const remaining = source.tabIds.filter((id) => id !== tabId);
-  const sourceActive = source.activeTabId === tabId
-    ? remaining[Math.min(source.tabIds.indexOf(tabId), remaining.length - 1)] ?? null
-    : source.activeTabId;
+  if (!tab) return null;
+  if (tab.kind === "file" || tab.kind === "run") {
+    const session = state.sessions[tab.sessionId];
+    if (!session || session.closeRequest) return null;
+  }
+  let source: InspectorWorkspaceState["panes"][string] | null = null;
+  for (const [paneId, pane] of Object.entries(state.panes)) {
+    for (const id of pane.tabIds) {
+      if (id !== tabId) continue;
+      if (source || pane.id !== paneId) return null;
+      source = pane;
+    }
+  }
+  if (!source || workspacePaneIds(state).filter((id) => id === source.id).length !== 1) return null;
+  return source;
+}
+
+/**
+ * Capture before an asynchronous window operation and compare before moving.
+ * Focus and ordering do not change this placement; a move or close does.
+ */
+export function editorTabPlacement(state: InspectorWorkspaceState, tabId: string): string | null {
+  return movableTabSource(state, tabId)?.id ?? null;
+}
+
+/** The Pane the source keeps once this Tab leaves it. */
+function paneWithoutTab(
+  source: InspectorWorkspaceState["panes"][string], tabId: string,
+) {
+  const tabIds = source.tabIds.filter((id) => id !== tabId);
+  return {
+    ...source,
+    tabIds,
+    activeTabId: source.activeTabId === tabId
+      ? tabIds[Math.min(source.tabIds.indexOf(tabId), tabIds.length - 1)] ?? null
+      : source.activeTabId,
+  };
+}
+
+/**
+ * Move one open Tab into another window of this Workspace, the way upstream's
+ * `multiEditorTabsControl` moves an editor into an existing auxiliary part
+ * rather than opening a third window. Dropping a Tab back onto the window it
+ * already belongs to is no move at all.
+ */
+export function moveEditorTab(
+  state: InspectorWorkspaceState, tabId: string, windowId: string | null,
+): InspectorWorkspaceState {
+  const source = movableTabSource(state, tabId);
+  const target = windowActivePane(state, windowId);
+  if (!source || !target) return state;
+  const targetPaneIds = getLeafPaneIds(
+    windowId === null ? state.layout : state.editorWindows[windowId].layout,
+  );
+  if (targetPaneIds.includes(source.id)) return state;
   return contractEditorPanes({
     ...state,
     panes: {
       ...state.panes,
-      [source.id]: { ...source, tabIds: remaining, activeTabId: sourceActive },
+      [source.id]: paneWithoutTab(source, tabId),
+      [target.id]: { ...target, tabIds: [...target.tabIds, tabId], activeTabId: tabId },
+    },
+    activePaneId: target.id,
+  });
+}
+
+export function detachEditorTab(
+  state: InspectorWorkspaceState, tabId: string, windowId: string,
+): InspectorWorkspaceState {
+  const source = movableTabSource(state, tabId);
+  if (!source || state.editorWindows[windowId]) return state;
+  const paneId = `pane-${state.nextPaneOrdinal}`;
+  return contractEditorPanes({
+    ...state,
+    panes: {
+      ...state.panes,
+      [source.id]: paneWithoutTab(source, tabId),
       [paneId]: { id: paneId, tabIds: [tabId], activeTabId: tabId },
     },
     editorWindows: {
@@ -98,6 +191,16 @@ export function returnEditorWindow(state: InspectorWorkspaceState, windowId: str
   const sourceIds = getLeafPaneIds(window.layout);
   const tabIds = sourceIds.flatMap((id) => state.panes[id]?.tabIds ?? []);
   const target = state.panes[state.mainActivePaneId] ?? state.panes[getLeafPaneIds(state.layout)[0]];
+  if (tabIds.length === 0) {
+    // A last-Tab move has already focused its destination. Releasing the empty
+    // presentation must not redirect the Workspace's next Open back to main.
+    const panes = { ...state.panes };
+    for (const id of sourceIds) delete panes[id];
+    const editorWindows = { ...state.editorWindows };
+    delete editorWindows[windowId];
+    const activePaneId = sourceIds.includes(state.activePaneId) ? target.id : state.activePaneId;
+    return { ...state, panes, editorWindows, activePaneId };
+  }
   const activeTabId = state.panes[window.activePaneId]?.activeTabId ?? tabIds[0] ?? target.activeTabId;
   const panes = { ...state.panes, [target.id]: {
     ...target, tabIds: [...target.tabIds, ...tabIds], activeTabId,

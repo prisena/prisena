@@ -55,7 +55,7 @@ export interface TabContextMenuInput {
   readonly otherPaneId: PaneId | null;
   /** The strip's own rule for which Tabs may close right now. */
   readonly canClose: (tab: WorkspaceTabBinding) => boolean;
-  readonly actions: Pick<InspectorWorkspaceActions, "closeTab" | "moveTab" | "splitTab" | "moveTabToNewWindow" | "returnToMainWindow">;
+  readonly actions: Pick<InspectorWorkspaceActions, "closeTab" | "moveTab" | "splitTab" | "moveTabToNewWindow" | "moveTabToMainWindow">;
   readonly copyText: (text: string) => void;
   readonly t: Translate;
 }
@@ -123,14 +123,17 @@ export function tabContextMenuEntries({
       ),
     },
   ];
+  // Upstream's `moveEditorToNewWindow` sits beside `moveEditorToMainWindow`;
+  // both act on this one Tab. Moving the *group* back belongs to the strip's
+  // own menu, not to a Tab that is only one of the Tabs it would move.
   const windowGroup: ContextMenuEntry[] = [];
   if (actions.moveTabToNewWindow) windowGroup.push(action(
     "tab.moveToNewWindow", t("workspace.moveTabToNewWindow"), !tab.closing,
     () => actions.moveTabToNewWindow?.(tab.tabId),
   ));
-  if (actions.returnToMainWindow) windowGroup.push(action(
-    "tab.returnToMainWindow", t("workspace.returnToMainWindow"), true,
-    () => actions.returnToMainWindow?.(),
+  if (actions.moveTabToMainWindow) windowGroup.push(action(
+    "tab.moveToMainWindow", t("workspace.moveTabToMainWindow"), !tab.closing,
+    () => actions.moveTabToMainWindow?.(tab.tabId),
   ));
   return joinContextMenuGroups(closeGroup, copyGroup, splitGroup, windowGroup);
 }
@@ -237,7 +240,7 @@ export interface TabBarContextMenuInput {
   readonly activeTab: WorkspaceTabBinding | null;
   readonly tabs: readonly WorkspaceTabBinding[];
   readonly paneId: PaneId;
-  readonly actions: Pick<InspectorWorkspaceActions, "splitTab">;
+  readonly actions: Pick<InspectorWorkspaceActions, "splitTab" | "returnToMainWindow">;
   readonly t: Translate;
 }
 
@@ -245,6 +248,10 @@ export interface TabBarContextMenuInput {
  * The strip beside the Tabs: upstream's `2_split` group, acting on the
  * Pane's active Tab as the strip's own split button does. Upstream's Tab Bar
  * and Editor Actions settings submenus have no Prisena setting behind them.
+ *
+ * In an Editor Window it also carries the one command that acts on every Tab
+ * this window holds — upstream's Move Editor Group to Main Window, on the
+ * group's own menu rather than on any single Tab's.
  */
 export function tabBarContextMenuEntries({
   activeTab,
@@ -253,14 +260,21 @@ export function tabBarContextMenuEntries({
   actions,
   t,
 }: TabBarContextMenuInput): ContextMenuEntry[] {
-  if (activeTab === null) return [];
   const canSplit = tabs.length > 1;
-  return SPLIT_DIRECTIONS.map((direction) => action(
-    `tabBar.split.${direction}`,
-    t(SPLIT_LABEL[direction]),
-    canSplit,
-    () => actions.splitTab(activeTab.tabId, paneId, direction),
-  ));
+  const splitGroup: ContextMenuEntry[] = activeTab === null ? [] : SPLIT_DIRECTIONS.map(
+    (direction) => action(
+      `tabBar.split.${direction}`,
+      t(SPLIT_LABEL[direction]),
+      canSplit,
+      () => actions.splitTab(activeTab.tabId, paneId, direction),
+    ),
+  );
+  const windowGroup: ContextMenuEntry[] = actions.returnToMainWindow
+    ? [action("tabBar.returnToMainWindow", t("workspace.returnToMainWindow"), true, () => {
+        actions.returnToMainWindow?.();
+      })]
+    : [];
+  return joinContextMenuGroups(splitGroup, windowGroup);
 }
 
 export interface ActivityBarContextMenuInput {

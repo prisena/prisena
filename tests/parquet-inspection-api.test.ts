@@ -173,6 +173,24 @@ describe("Parquet inspection browser adapter", () => {
     expect(opened.file).not.toHaveProperty("secretAccessKey");
   });
 
+  test("a picker presents on the window that asked, and says nothing when none did", async () => {
+    const calls = await withRecordedInvocations(
+      { canceled: true },
+      async () => {
+        await inspectorApi.pickParquet("open.editor", "prisena-editor-3");
+        await inspectorApi.pickParquet("open.owner");
+      },
+    );
+
+    expect(calls).toEqual([
+      ["pick_parquet", { openRequestId: "open.editor", presentingWindow: "prisena-editor-3" }],
+      ["pick_parquet", { openRequestId: "open.owner" }],
+    ]);
+    // The owner's own Open sends no key at all, rather than an empty one the
+    // shell would have to interpret.
+    expect(calls[1][1]).not.toHaveProperty("presentingWindow");
+  });
+
   test("rejects unbounded or guard-mismatched Revision fingerprints", async () => {
     for (const revisionFingerprint of [
       "etag·0a1b2c3d4e5f00",
@@ -975,6 +993,33 @@ async function withNativeResponse<T>(
   });
   try {
     return await operation();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
+
+/** Every native command one operation issued, in order, with its arguments. */
+async function withRecordedInvocations(
+  response: unknown,
+  operation: () => Promise<unknown>,
+): Promise<Array<[string, Record<string, unknown>]>> {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      __TAURI_INTERNALS__: {
+        invoke: async (command: string, args: Record<string, unknown>) => {
+          calls.push([command, args]);
+          return response;
+        },
+      },
+    },
+  });
+  try {
+    await operation();
+    return calls;
   } finally {
     if (previous) Object.defineProperty(globalThis, "window", previous);
     else Reflect.deleteProperty(globalThis, "window");

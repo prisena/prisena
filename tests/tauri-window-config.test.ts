@@ -32,6 +32,9 @@ const capability = await Bun.file(
 const editorCapability = await Bun.file(
   new URL("../src-tauri/capabilities/editor-window.json", import.meta.url),
 ).json() as { windows?: string[]; permissions?: string[] };
+const chromeStyles = await Bun.file(
+  new URL("../src/styles/chrome.css", import.meta.url),
+).text();
 // Only a Workspace's fused title surface delegates movement through the DOM.
 const chromeMarkup = (nativeTitlebar: boolean) => renderToStaticMarkup(
   createElement(I18nProvider, null, createElement(AppChrome, { nativeTitlebar })),
@@ -45,6 +48,28 @@ describe("macOS window chrome", () => {
     expect(mainWindow?.titleBarStyle).toBe("Overlay");
     expect(mainWindow?.hiddenTitle).toBe(true);
     expect(mainWindow?.trafficLightPosition).toEqual({ x: 14, y: 17 });
+  });
+
+  test("keeps the Editor Window toolbar's Command Center in the same centred column", () => {
+    // The leading grid cell stays empty rather than collapsing the three-column
+    // grid, so the Quick Access widget — which centres on the Window — still
+    // opens concentric with the trigger it belongs to (ADR-0121).
+    expect(chromeStyles).toContain(
+      ".app-chrome.is-native-toolbar { -webkit-app-region: no-drag; }",
+    );
+    expect(chromeStyles).toContain(
+      ".app-chrome.is-native-toolbar .app-chrome__center { grid-column: 2; }",
+    );
+    expect(chromeStyles).toContain(
+      ".app-chrome.is-native-toolbar .app-chrome__actions { grid-column: 3; }",
+    );
+    expect(chromeStyles).toMatch(
+      /\.app-chrome \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/,
+    );
+    expect(chromeStyles).not.toContain("justify-self: start");
+    expect(chromeStyles).toMatch(
+      /\.app-chrome__center \{[^}]*justify-self: center/,
+    );
   });
 
   test("authorizes every owned native Window without widening to arbitrary labels", () => {

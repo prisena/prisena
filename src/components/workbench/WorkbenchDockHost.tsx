@@ -32,10 +32,13 @@ import {
   type ContextMenuAnchor,
 } from "../overlays/contextMenuModel";
 import { panelContextMenuEntries } from "./workbenchContextMenus";
+import type { WorkbenchWindowRole } from "./workbenchWindowRole";
 
 interface WorkbenchDockHostProps {
   state: WorkbenchLayoutState;
   projection: WorkbenchLayoutProjection;
+  /** Which kind of window this Shell stands in; an Editor Window has no rail. */
+  role?: WorkbenchWindowRole;
   activity: ReactNode;
   primaryActivity?: {
     id?: "connections" | "generator";
@@ -137,6 +140,7 @@ const REGION_META: Record<WorkbenchRegionId, {
 export function WorkbenchDockHost({
   state,
   projection,
+  role = "workspace",
   activity,
   primaryActivity,
   editor,
@@ -255,7 +259,7 @@ export function WorkbenchDockHost({
     <main
       className={cx(
         "workspace-shell",
-        !activity && "is-editor-window",
+        role === "editor" && "is-editor-window",
         `is-panel-${position}`,
         `is-panel-align-${projection.panelAlignment}`,
         projection.panelMaximized && "is-panel-maximized",

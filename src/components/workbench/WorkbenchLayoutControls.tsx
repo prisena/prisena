@@ -78,6 +78,21 @@ const panelAlignments = [
   readonly icon: WorkbenchIconName;
 }>;
 
+type RegionControl = (typeof regionControlById)[keyof typeof regionControlById];
+
+/**
+ * A Region this window can give no View is not offered a switch. An Editor
+ * Window has no Explorer, so its Primary Side Bar would open on nothing but
+ * the empty drop destination — and the same control would be the only way
+ * back out of it.
+ */
+function availableRegionControls(
+  items: readonly RegionControl[],
+  projection: WorkbenchLayoutProjection,
+): readonly RegionControl[] {
+  return items.filter((item) => projection.regions[item.region].available);
+}
+
 export function WorkbenchLayoutControls({
   projection,
   onTransition,
@@ -97,7 +112,7 @@ export function WorkbenchLayoutControls({
       role="group"
       aria-label={t("layout.ariaLabel")}
     >
-      {titleBarRegionControls.map((item) => (
+      {availableRegionControls(titleBarRegionControls, projection).map((item) => (
         <RegionVisibilityToggle
           key={item.region}
           item={item}
@@ -142,7 +157,7 @@ export function WorkbenchLayoutControls({
           <fieldset className="customize-layout-visibility">
             <legend>{t("layout.visibility")}</legend>
             <div className="customize-layout-visibility__options">
-              {customizeLayoutRegionControls.map((item) => (
+              {availableRegionControls(customizeLayoutRegionControls, projection).map((item) => (
                 <RegionVisibilityToggle
                   key={item.region}
                   item={item}
@@ -222,7 +237,7 @@ function RegionVisibilityToggle({
   presentation,
   onToggle,
 }: {
-  item: (typeof regionControlById)[keyof typeof regionControlById];
+  item: RegionControl;
   projection: WorkbenchLayoutProjection;
   presentation: "toolbar" | "popover";
   onToggle(): void;

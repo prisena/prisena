@@ -21,7 +21,7 @@ A typed discovery scope from which the Workspace Explorer may enumerate or resol
 _Avoid_: Inspection Session, dataset, source Revision
 
 **Editor Window**:
-A separate native window presenting Editor Groups from one existing Workspace. Its Tabs retain their Inspection Sessions and Runs in that Workspace; it owns no Workspace Root or independent source authority.
+A separate, independently managed native window presenting Editor Groups from one existing Workspace. Its Tabs retain their Inspection Sessions and Runs in that Workspace; it owns no Workspace Root or independent source authority. Workspace ownership ties its data and lifetime to that Workspace, while its position, size, minimized state and full-screen state remain independent of the other windows.
 _Avoid_: new Workspace, copied Session, Open Latest Revision
 
 **Workspace Entry**:

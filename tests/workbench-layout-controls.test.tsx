@@ -8,8 +8,10 @@ import {
   createWorkbenchLayout,
   projectWorkbenchLayout,
   transitionWorkbenchLayout,
+  WORKBENCH_VIEW_IDS,
   type WorkbenchLayoutProjection,
   type WorkbenchLayoutState,
+  type WorkbenchViewId,
 } from "../src/workbenchLayout";
 
 describe("Workbench layout controls", () => {
@@ -88,6 +90,32 @@ describe("Workbench layout controls", () => {
     expect(markup).toContain("Toggle Secondary Side Bar · Hidden");
   });
 
+  test("offers no switch for a Region this window could only open empty", () => {
+    // An Editor Window has no Explorer, so its Primary Side Bar holds nothing
+    // it could ever show — and the toggle would be the only way back out of it.
+    const editorWindow = projectWorkbenchLayout(
+      defaultLayout(),
+      { width: 1440, height: 920, activityBarVisible: false },
+      WORKBENCH_VIEW_IDS,
+      WORKBENCH_VIEW_IDS.filter((view) => view !== "workspaceExplorer"),
+    );
+    if (!editorWindow.ok) throw new Error(editorWindow.error.message);
+    expect(editorWindow.projection.regions.primarySidebar.available).toBe(false);
+    expect(editorWindow.projection.regions.primarySidebar.visible).toBe(false);
+    expect(editorWindow.projection.regions.secondarySidebar.available).toBe(true);
+
+    const markup = renderControls(editorWindow.projection);
+    expect(markup).not.toContain('data-region="primarySidebar"');
+    expect(markup).toContain('data-region="secondarySidebar"');
+    expect(markup).toContain('data-region="bottomPanel"');
+    expect(markup).not.toContain("Primary Side Bar");
+    // A Region the *active Tab* has nothing for is a different absence: it
+    // keeps its switch, and stays an explicit drop destination.
+    const betweenTabs = project(defaultLayout(), ["workspaceExplorer"]);
+    expect(betweenTabs.regions.bottomPanel.available).toBe(true);
+    expect(renderControls(betweenTabs)).toContain('data-region="bottomPanel"');
+  });
+
   test("keeps layout intents behind the two-prop adapter", async () => {
     const source = await componentSource();
 
@@ -115,8 +143,15 @@ function componentSource(): Promise<string> {
   )).text();
 }
 
-function project(state: WorkbenchLayoutState): WorkbenchLayoutProjection {
-  const outcome = projectWorkbenchLayout(state, { width: 1440, height: 920 });
+function project(
+  state: WorkbenchLayoutState,
+  availableViews: readonly WorkbenchViewId[] = WORKBENCH_VIEW_IDS,
+): WorkbenchLayoutProjection {
+  const outcome = projectWorkbenchLayout(
+    state,
+    { width: 1440, height: 920 },
+    availableViews,
+  );
   if (!outcome.ok) throw new Error(outcome.error.message);
   return outcome.projection;
 }

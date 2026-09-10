@@ -1,4 +1,4 @@
-import { listen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen, type EventCallback, type EventName, type Options, type UnlistenFn } from "@tauri-apps/api/event";
 
 export const NATIVE_MENU_OPEN_SETTINGS_EVENT =
   "prisena://native-menu/open-settings";
@@ -6,6 +6,7 @@ export const NATIVE_MENU_OPEN_SETTINGS_EVENT =
 export type NativeMenuListen = (
   event: EventName,
   handler: EventCallback<null>,
+  options?: Options,
 ) => Promise<UnlistenFn>;
 
 /**
@@ -17,8 +18,11 @@ export type NativeMenuListen = (
 export async function connectNativeSettingsMenu(
   openSettings: () => void,
   listenForEvent: NativeMenuListen = listen,
+  windowLabel?: string,
 ): Promise<UnlistenFn> {
   return listenForEvent(NATIVE_MENU_OPEN_SETTINGS_EVENT, () => {
     openSettings();
+  }, windowLabel === undefined ? undefined : {
+    target: { kind: "WebviewWindow", label: windowLabel },
   });
 }

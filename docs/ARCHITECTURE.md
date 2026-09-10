@@ -811,6 +811,58 @@ region or traffic-light spacer. The native application appearance follows the
 committed application setting on startup and mutation, including later windows.
 See [ADR-0120](decisions/0120-use-native-title-bars-for-editor-windows.md).
 
+ADR-0121 makes those windows agree about where work goes. Window focus is an
+explicit reducer action, so `activePaneId` follows the focused window and a new
+Tab opens in the active Pane of the window that asked for it. Because every
+action runs in the owner's realm, an Editor Window's Open also names its own
+native window label, and the eight picker commands present their sheet there
+when the shell recognises that label as a child of the caller. The tear-off
+contract carries only the pointer's screen position; the Editor Window host
+hit-tests it against the owner's and every connected child's outer rectangle, so
+a drop inside an existing window moves the Tab into it and a drop on the source
+window is a no-op, with a new window reserved for a point beyond all of them.
+The same move is a per-Tab command, while returning the whole group belongs to
+the Tab strip's menu. The Tool Dock projection now separates a View this window
+lacks from one the active Tab lacks: the first makes its Region unavailable, so
+no control — including Reset Layout — can open an empty Explorer Region in an
+Editor Window, while the second keeps the Region as an explicit drop
+destination. One `workspace`/`editor` role descriptor replaces the scattered
+auxiliary-window branches. The Workspace owner runs the single generation
+controller and passes it down, and publishes to each child through that child's
+own identity-preserving Pane projector, with unchanged snapshots skipped.
+See [ADR-0121](decisions/0121-open-new-tabs-in-the-focused-window-and-move-tabs-between-existing-ones.md).
+
+ADR-0122 corrects the shell lifecycle that carries those windows. Because the
+configured `main` Window is declared with `"create": false` so the popup
+handshake can be attached to its builder, one setup hook — the only one Tauri
+keeps — now creates it on every platform, with the macOS Connection registry
+install as a gated statement inside it. The fixed `prisena-editor-` label
+namespace becomes one shared constant, and the extractor that derives a
+Workbench from the invoking Window refuses it, so a child never materialises an
+empty Workbench of its own. The Editor Window registry keeps a named
+`forget_editor_window` for the child side beside `close_editor_windows` for the
+owner side. Its 2026-09-10 follow-up makes that extractor the only way any
+command reaches a Workbench — the get-or-create lookup that took a Window is
+gone, and the one that takes a label is Workspace-owner-only — gives the
+non-macOS build a counterpart Connection registry so the registered command
+surface no longer depends on the platform, and lets a native Open picker be
+presented on the caller's own registered Editor Window.
+See [ADR-0122](decisions/0122-create-the-main-window-once-and-deny-editor-windows-a-workbench.md).
+
+ADR-0124 replaces the AppKit parent relationship introduced by ADR-0123 with
+independently managed native windows. `native_window_management` configures
+normal macOS windows with separate movement, minimization, fullscreen and
+tiling eligibility, native Window-menu membership and no automatic OS tab
+grouping. `WorkspaceWindowPlatform` separates native geometry/focus/close and
+targeted lifecycle events from the retained frontend host. The directory
+continues to own Workspace membership and close-after-drain behavior without
+coupling window frames or Spaces. Source placement is checked across every
+asynchronous move, and the same admitted pointer is used for destination
+selection and creation. Application menu events are scoped to the focused
+native window and its logical owner. See
+[ADR-0124](decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md)
+for the VS Code 1.136.2 source comparison and current native acceptance.
+
 [ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) widens
 what can be moved without widening who owns layout:
 

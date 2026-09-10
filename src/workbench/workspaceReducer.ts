@@ -1,4 +1,4 @@
-import { contractEditorPanes, detachEditorTab, layoutForPane, mapEditorLayouts, rememberEditorFocus, returnEditorWindow, workspacePaneIds } from "./editorWindowState";
+import { contractEditorPanes, detachEditorTab, focusEditorWindow, layoutForPane, mapEditorLayouts, moveEditorTab, rememberEditorFocus, returnEditorWindow, workspacePaneIds } from "./editorWindowState";
 import { defaultQueryForOverview } from "../queryDraft";
 import type {
   FileOverview,
@@ -187,6 +187,10 @@ function reduceInspectorWorkspace(
       return detachEditorTab(state, action.tabId, action.windowId);
     case "editor-window/return":
       return returnEditorWindow(state, action.windowId);
+    case "editor-window/move-tab":
+      return moveEditorTab(state, action.tabId, action.windowId);
+    case "editor-window/focus":
+      return focusEditorWindow(state, action.windowId);
     case "workspace-root/selection-started":
       return state.rootSelectionInFlight
         ? state

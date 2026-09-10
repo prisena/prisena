@@ -15,6 +15,7 @@ import {
   mockRowGroups,
 } from "../src/mockData";
 import { ThemeProvider } from "../src/theme";
+import { idleGeneratorController } from "./generationFixtures";
 import {
   browserPaimonAccountPage,
   browserPaimonCurrentRevisionRoot,
@@ -101,7 +102,6 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openHudiTable() {},
   async openGeneratedTarget() {},
   openGenerationTab() {},
-  syncGenerationTab() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -2618,6 +2618,7 @@ function renderWorkbench(
     <I18nProvider locale="en">
       <ThemeProvider>
         <InspectorWorkbench
+          generatorController={idleGeneratorController()}
           workspaceRoot={workspaceRoot}
           panes={panes}
           layout={layout}

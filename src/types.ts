@@ -1,4 +1,5 @@
 import type { GeneratorController } from "./generator/useGenerator";
+import type { NativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 
 export type SectionKey =
   | "overview"
@@ -3707,24 +3708,35 @@ export type WorkspaceSplitNode =
       second: WorkspaceSplitNode;
     };
 
+/**
+ * What an Open command needs to know about the window it was invoked from.
+ * The Workspace owner runs every action, so an Editor Window's Command Center
+ * states its own native window label and the native picker presents its sheet
+ * there instead of on the owner (ADR-0121). Omitted, and in the Browser Mock,
+ * the shell falls back to the calling window.
+ */
+export interface SourceOpenPresentation {
+  presentingWindow?: string;
+}
+
 export interface InspectorWorkspaceActions {
-  openFile(): Promise<void>;
-  openOrc(): Promise<void>;
-  openAvro(): Promise<void>;
-  openCsv(): Promise<void>;
+  /** One drag transaction owner shared by this Workspace's presentation windows. */
+  nativeTabDrag?: NativeWorkspaceTabDrag;
+  openFile(options?: SourceOpenPresentation): Promise<void>;
+  openOrc(options?: SourceOpenPresentation): Promise<void>;
+  openAvro(options?: SourceOpenPresentation): Promise<void>;
+  openCsv(options?: SourceOpenPresentation): Promise<void>;
   /** The picker entry point; the Explorer's is `activateWorkspaceEntry`. */
-  openPaimonTable(): Promise<void>;
-  openIcebergTable(): Promise<void>;
-  openDeltaTable(): Promise<void>;
-  openHudiTable():Promise<void>;
+  openPaimonTable(options?: SourceOpenPresentation): Promise<void>;
+  openIcebergTable(options?: SourceOpenPresentation): Promise<void>;
+  openDeltaTable(options?: SourceOpenPresentation): Promise<void>;
+  openHudiTable(options?: SourceOpenPresentation):Promise<void>;
   openGeneratedTarget(jobId: string, outputId: string): Promise<void>;
   /**
    * Show one generation as a Tab in the active Pane. A Tab already showing
    * that job is activated rather than duplicated.
    */
   openGenerationTab(snapshot: GenerationSnapshot): void;
-  /** Let every Tab showing this job follow it while it is still running. */
-  syncGenerationTab(snapshot: GenerationSnapshot): void;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(
     rootId: string,
@@ -3751,7 +3763,17 @@ export interface InspectorWorkspaceActions {
   activateTab(paneId: PaneId, tabId: string): void;
   closeTab(tabId: string): Promise<void>;
   moveTab(tabId: string, targetPaneId: PaneId, targetIndex?: number): void;
-  moveTabToNewWindow?(tabId: string, position?: { x: number; y: number }): void;
+  /**
+   * Tear one Tab off this window. The pointer is where the reader let go, in
+   * screen coordinates; the Editor Window host decides from it whether that is
+   * an existing window of this Workspace or a new one.
+   */
+  moveTabToNewWindow?(tabId: string, pointer?: { screenX: number; screenY: number }): void;
+  /** Resolve an unconsumed native drag using the OS cursor and window bounds. */
+  moveTabAtNativePointer?(tabId: string): void;
+  /** Offered only inside an Editor Window: one Tab back to the owner. */
+  moveTabToMainWindow?(tabId: string): void;
+  /** Offered only inside an Editor Window: every Tab back, and close it. */
   returnToMainWindow?(): void;
   splitTab(
     tabId: string,
@@ -3775,8 +3797,8 @@ export interface InspectorWorkspaceActions {
 
 export interface WorkbenchProps {
   auxiliaryWindow?: boolean;
-  generatorController?: GeneratorController;
-  onGeneratorControllerChange?(controller: GeneratorController): void;
+  /** The Workspace owner's one generation controller; children follow it. */
+  generatorController: GeneratorController;
   browserPreview?: boolean;
   workspaceRoot: WorkspaceRootBinding | null;
   panes: WorkspacePaneBinding[];

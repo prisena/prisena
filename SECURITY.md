@@ -11,6 +11,16 @@ the opener's existing actions; native Session registries, source permissions,
 Open budgets and query serialization remain owned by the original Workbench.
 This same-origin UI relationship is not an isolation boundary or a sandbox.
 
+ADR-0124 makes each presentation an independent top-level macOS window. The
+owner/Editor relationship is recorded in the application directory, never as
+an AppKit parent that couples native movement or Spaces. Native geometry,
+focus/restore and Editor close commands still derive the Workspace owner from
+the invoking Window and validate the requested native label against that
+directory. They grant no new source authority and cannot manage another
+Workspace's windows. Native focus/closed events are directed to that owner;
+Open menu actions target only the focused window's owner, and Settings targets
+only the focused presentation.
+
 ADR-0120 gives each popup a fresh WebKit user-content controller before Wry
 installs its scripts and message handler. WebKit's supplied opener configuration,
 data store and immutable URL-scheme handlers remain shared; this does not claim
@@ -18,6 +28,27 @@ independent native IPC authority. Editor Window movement uses AppKit's system
 title bar, so its capability now contains only `core:default`, with no dialog
 or `allow-start-dragging` permission. Source operations still use the owner's
 existing actions.
+
+ADR-0122 makes that ownership rule enforced rather than merely intended. The
+command extractor that derives a Workbench from the invoking native Window
+refuses the fixed Editor Window label namespace instead of resolving it, so a
+child cannot obtain a native Workbench, Root, Session registry or Open budget
+of its own. That invariant now holds for every Workbench-deriving command path
+rather than for the extractor family alone: every such command takes the
+extractor, the directory offers no Window-shaped lookup at all, and the
+remaining label lookup is Workspace-owner-only by contract and assertion.
+Closing a child only removes registry entries.
+
+A native Open picker may be presented on an Editor Window, because the child's
+Command Center runs action closures the owner holds and the sheet would
+otherwise appear on a Window the reader is not looking at. The requested Window
+is honoured only when the shell's own Editor Window registry maps it to exactly
+the calling Window; any other label falls back to the owner rather than failing
+the Open. Presentation is all that moves: the Workbench, Open budget, Open
+Attempt registry and resulting Session stay with the caller, and the Editor
+Window capability still carries no dialog permission, so a child cannot open a
+picker itself. All of this is a consistency rule inside one trusted same-origin
+relationship, not an isolation boundary.
 
 ## Offline generated-output authority
 
