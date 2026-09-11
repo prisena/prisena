@@ -15,6 +15,7 @@ import {
   mockRowGroups,
 } from "../src/mockData";
 import { ThemeProvider } from "../src/theme";
+import { idleGeneratorController } from "./generationFixtures";
 import {
   browserPaimonAccountPage,
   browserPaimonCurrentRevisionRoot,
@@ -101,7 +102,6 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openHudiTable() {},
   async openGeneratedTarget() {},
   openGenerationTab() {},
-  syncGenerationTab() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -173,7 +173,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('aria-label="Open workspace options"');
     expect(markup).not.toContain('aria-haspopup="menu"');
     expect(markup).not.toContain('aria-label="Open local source"');
-    expect(markup).toContain('data-tauri-drag-region="deep"');
+    // No drag region anywhere: the row moves its own window by name (ADR-0127).
+    expect(markup).not.toContain("data-tauri-drag-region");
     expect(markup).toContain('class="app-chrome__native-controls"');
     expect(markup).not.toContain('class="traffic-lights"');
     expect(markup).toContain('class="command-center"');
@@ -2618,6 +2619,7 @@ function renderWorkbench(
     <I18nProvider locale="en">
       <ThemeProvider>
         <InspectorWorkbench
+          generatorController={idleGeneratorController()}
           workspaceRoot={workspaceRoot}
           panes={panes}
           layout={layout}

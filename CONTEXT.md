@@ -5,11 +5,11 @@ Prisena is an environment for examining data-storage structure and query evidenc
 ## Language
 
 **Workspace**:
-The active environment of one Prisena Window, containing zero or one bound Workspace Root, open File and Run Tabs, Inspection Sessions, and their presentation arrangement. Application-wide Connections and Mounted Root Specifications are visible to it but are not owned by it.
+The active environment owned by one Prisena Window, containing zero or one bound Workspace Root, open Tabs, Inspection Sessions, and their arrangement across its main window and Editor Windows. Application-wide Connections and Mounted Root Specifications are visible to it but are not owned by it.
 _Avoid_: application registry, Session, project, canvas
 
 **Prisena Window**:
-One native application window and its Window-owned Workspace, Activity selection, Root binding, Tabs, Sessions, configuration draft/task state, discovery generation, and focus memory. It owns zero or one local or remote path; several paths use several native Windows rather than a multi-root Explorer.
+The main native window that owns a Workspace, its Activity selection, Root binding, Tabs, Sessions, configuration draft/task state, discovery generation, and focus memory. It owns zero or one local or remote path; its Editor Windows present the same Workspace, while several paths use several owning Windows.
 _Avoid_: Pane, WebView route, Connection, application registry
 
 **Application Registry**:
@@ -19,6 +19,10 @@ _Avoid_: Workspace, Connection list component, persisted Window state
 **Workspace Root**:
 A typed discovery scope from which the Workspace Explorer may enumerate or resolve Inspection Targets. It owns no Tab, Inspection Session, Query Context, Target Revision, Run, route, or evidence, and browsing a Root does not make it one logical dataset.
 _Avoid_: Inspection Session, dataset, source Revision
+
+**Editor Window**:
+A separate, independently managed native window presenting Editor Groups from one existing Workspace. Its Tabs retain their Inspection Sessions and Runs in that Workspace; it owns no Workspace Root or independent source authority. Workspace ownership ties its data and lifetime to that Workspace, while its position, size, minimized state and full-screen state remain independent of the other windows.
+_Avoid_: new Workspace, copied Session, Open Latest Revision
 
 **Workspace Entry**:
 One opaque, process-local immediate child retained by a Workspace Root's live discovery generation. Its structural kind determines whether it can disclose children, while its separate Entry Recognition determines whether it is a candidate Inspection Target; neither property is Session evidence.

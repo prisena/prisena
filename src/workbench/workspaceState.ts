@@ -352,6 +352,8 @@ export interface InspectorWorkspaceState {
   panes: Record<PaneId, InspectorPaneState>;
   layout: WorkspaceSplitNode;
   activePaneId: PaneId;
+  mainActivePaneId: PaneId;
+  editorWindows: Record<string, { layout: WorkspaceSplitNode; activePaneId: PaneId }>;
   /**
    * A Workspace Root is being chosen or mounted — discovery, not a source Open.
    *

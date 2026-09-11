@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorApi } from "../api";
 import { generationErrorMessage, type GeneratorApi } from "../api/generatorApi";
 import type { GenerationSnapshot, WorkspaceRootBinding } from "../types";
@@ -7,7 +7,7 @@ import { monitorGeneration } from "./generationMonitor";
 import { sameGenerationFormatOptions } from "./formatOptions";
 import { useI18n } from "../i18n";
 
-/** Mount once per Workbench Window, above the replaceable Activity presentation. */
+/** Mounted once, by the Workspace owner; every window it presents follows it. */
 export function useGenerator({ root, openTarget, refreshRoot, showJob, api = inspectorApi }: {
   root: WorkspaceRootBinding | null;
   openTarget(jobId: string, outputId: string): Promise<void>;
@@ -170,7 +170,8 @@ export function useGenerator({ root, openTarget, refreshRoot, showJob, api = ins
     updateDraft((current) => ({ ...current, directoryName: generationDirectoryName(current.scaleFactor) }));
   }, [replaceSnapshot]);
 
-  return { draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show };
+  return useMemo(() => ({ draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show }),
+    [draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show]);
 }
 
 export type GeneratorController = ReturnType<typeof useGenerator>;

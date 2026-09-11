@@ -1,6 +1,6 @@
 //! Native pickers and command adapters for the offline generator.
 
-use super::window_runtime::NativeWindowDirectory;
+use super::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::generator::{
     GenerationDestination, GenerationDirectory, GenerationError, GenerationSnapshot,
     GenerationSpec, JavaRuntime, OrcRuntime, StartGenerationRequest,
@@ -53,6 +53,7 @@ pub(crate) async fn pick_generation_directory<R: Runtime>(
 pub(crate) async fn start_generation<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    caller: CallerWorkbench,
     request: StartGenerationRequest,
 ) -> Result<GenerationSnapshot, GenerationError> {
     let generator = state.generator().clone();
@@ -65,8 +66,7 @@ pub(crate) async fn start_generation<R: Runtime>(
     let owner = owner_window.label().to_owned();
     let directory = match &request.destination {
         GenerationDestination::Workspace { root_id } => {
-            let workbench = state.workbench_for(&owner_window);
-            prisena_core::generator::authorize_workspace_output(&workbench, root_id).await?
+            prisena_core::generator::authorize_workspace_output(caller.inner(), root_id).await?
         }
         GenerationDestination::Selected { directory_id } => {
             generator.selected_directory(&owner, directory_id)?
@@ -98,13 +98,13 @@ pub(crate) fn cancel_generation<R: Runtime>(
 pub(crate) async fn open_generated_target<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    caller: CallerWorkbench,
     job_id: String,
     output_id: String,
     open_request_id: String,
 ) -> CommandResult<OpenFileResponse> {
-    let workbench = state.workbench_for(&owner_window);
     let overview = prisena_core::generator::open_generated_target(
-        &workbench,
+        caller.inner(),
         state.generator(),
         owner_window.label(),
         &job_id,

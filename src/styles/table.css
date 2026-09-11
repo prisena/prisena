@@ -44,7 +44,7 @@
 .virtual-table__row.is-selected code { color: var(--accent-fg); }
 .virtual-table__row code.storage-type-tag,
 .virtual-table__row code.storage-codec-tag,
-.virtual-table__row code.storage-encoding-tag { color: var(--storage-tag-color); }
+.virtual-table__row code.storage-encoding-tag { max-width: 100%; color: var(--storage-tag-color); }
 .virtual-table__row.is-selected code.storage-codec-tag,
 .virtual-table__row.is-selected code.storage-encoding-tag { --storage-tag-color: var(--accent-fg); }
 .table-drill-link { width: 100%; min-width: 0; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 5px; color: var(--accent-muted); background: transparent; border-radius: var(--radius-control); text-align: left; }

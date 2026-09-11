@@ -389,6 +389,54 @@ describe("Route strip text selection", () => {
   });
 });
 
+describe("Editor Window Tab commands", () => {
+  test("a Tab's menu offers the two single-Tab window moves the window provides", () => {
+    const moved: string[] = [];
+    const main = tabMenu({ actions: { ...recorder().actions, moveTabToNewWindow: (tabId) => moved.push(`new ${tabId}`) } });
+    expect(labels(main.entries).slice(-3)).toEqual(["Split & Move", "—", "Move into New Window"]);
+    action(main.entries, "tab.moveToNewWindow").run();
+    expect(moved).toEqual(["new b"]);
+
+    const child = tabMenu({ actions: {
+      ...recorder().actions,
+      moveTabToNewWindow: (tabId) => moved.push(`new ${tabId}`),
+      moveTabToMainWindow: (tabId) => moved.push(`main ${tabId}`),
+    } });
+    expect(labels(child.entries).slice(-2)).toEqual(["Move into New Window", "Move into Main Window"]);
+    action(child.entries, "tab.moveToMainWindow").run();
+    expect(moved).toEqual(["new b", "main b"]);
+    // Moving the whole group belongs to the strip, not to any one Tab.
+    expect(labels(child.entries)).not.toContain("Move All Tabs Back to Main Window");
+    // A Tab already closing is moved nowhere.
+    const closing = tabMenu({
+      tab: { ...tabs[1], closing: true },
+      actions: { ...recorder().actions, moveTabToNewWindow() {}, moveTabToMainWindow() {} },
+    });
+    expect(action(closing.entries, "tab.moveToNewWindow").enabled).toBe(false);
+    expect(action(closing.entries, "tab.moveToMainWindow").enabled).toBe(false);
+  });
+
+  test("the strip's own menu carries the command that moves every Tab back", () => {
+    const { actions } = recorder();
+    let returned = 0;
+    const entries = tabBarContextMenuEntries({
+      activeTab: tabs[0], tabs, paneId: "pane-1",
+      actions: { ...actions, returnToMainWindow: () => { returned += 1; } }, t,
+    });
+    expect(labels(entries)).toEqual([
+      "Split Up", "Split Down", "Split Left", "Split Right",
+      "—", "Move All Tabs Back to Main Window",
+    ]);
+    action(entries, "tabBar.returnToMainWindow").run();
+    expect(returned).toBe(1);
+    // An Editor Window whose Pane is momentarily empty still offers the way back.
+    expect(labels(tabBarContextMenuEntries({
+      activeTab: null, tabs: [], paneId: "pane-1",
+      actions: { ...actions, returnToMainWindow: () => { returned += 1; } }, t,
+    }))).toEqual(["Move All Tabs Back to Main Window"]);
+  });
+});
+
 describe("Tab strip context menu", () => {
   test("splits the active Tab in upstream's four directions and offers nothing without one", () => {
     const { calls, actions } = recorder();

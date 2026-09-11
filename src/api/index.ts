@@ -258,6 +258,38 @@ export const isTauri = () => (
   typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__)
 );
 
+/** The one field of Tauri's internals this module reads, and nothing else. */
+interface NativeWindowInternals {
+  metadata?: { currentWindow?: { label?: unknown } };
+}
+
+/**
+ * The native label of the window this bundle is running in, e.g.
+ * `prisena-editor-3`, or `null` where there is no shell. Read straight off the
+ * internals rather than through `@tauri-apps/api/window`, whose
+ * `getCurrentWindow()` dereferences the same object unguarded and therefore
+ * throws in the Browser Mock, which has no `__TAURI_INTERNALS__` at all.
+ */
+export const nativeWindowLabel = (): string | null => {
+  if (!isTauri()) return null;
+  const label = (window.__TAURI_INTERNALS__ as NativeWindowInternals)
+    .metadata?.currentWindow?.label;
+  return typeof label === "string" && label.length > 0 ? label : null;
+};
+
+/**
+ * Which window a native picker should present its sheet on (ADR-0121). A
+ * picker command runs in the Workspace owner's realm even when an Editor
+ * Window's Command Center asked for it, so the request names the window that
+ * asked; the shell honours it only for a registered child of the caller. The
+ * key is omitted entirely when there is nothing to say.
+ */
+const pickArgs = (openRequestId: string, presentingWindow?: string) => (
+  presentingWindow === undefined
+    ? { openRequestId }
+    : { openRequestId, presentingWindow }
+);
+
 async function invokeRemoteSessionCommand<T>(
   command: string,
   args: Record<string, unknown>,
@@ -1012,7 +1044,7 @@ export const inspectorApi = {
     return raw;
   },
 
-  async pickParquet(openRequestId: string): Promise<PickResult> {
+  async pickParquet(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1020,7 +1052,7 @@ export const inspectorApi = {
         340,
       );
     }
-    const raw = await invoke<unknown>("pick_parquet", { openRequestId });
+    const raw = await invoke<unknown>("pick_parquet", pickArgs(openRequestId, presentingWindow));
     const envelope = record(raw);
     return {
       canceled: envelope.canceled === true,
@@ -1028,7 +1060,7 @@ export const inspectorApi = {
     };
   },
 
-  async pickOrc(openRequestId: string): Promise<PickResult> {
+  async pickOrc(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1036,7 +1068,7 @@ export const inspectorApi = {
         180,
       );
     }
-    const raw = await invoke<unknown>("pick_orc", { openRequestId });
+    const raw = await invoke<unknown>("pick_orc", pickArgs(openRequestId, presentingWindow));
     const envelope = record(raw);
     return {
       canceled: envelope.canceled === true,
@@ -1044,7 +1076,7 @@ export const inspectorApi = {
     };
   },
 
-  async pickAvro(openRequestId: string): Promise<PickResult> {
+  async pickAvro(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1052,12 +1084,12 @@ export const inspectorApi = {
         180,
       );
     }
-    const raw = await invoke<unknown>("pick_avro", { openRequestId });
+    const raw = await invoke<unknown>("pick_avro", pickArgs(openRequestId, presentingWindow));
     const envelope = record(raw);
     return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
   },
 
-  async pickCsv(openRequestId: string): Promise<PickResult> {
+  async pickCsv(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1065,7 +1097,7 @@ export const inspectorApi = {
         180,
       );
     }
-    const raw = await invoke<unknown>("pick_csv", { openRequestId });
+    const raw = await invoke<unknown>("pick_csv", pickArgs(openRequestId, presentingWindow));
     const envelope = record(raw);
     return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
   },
@@ -1311,7 +1343,7 @@ export const inspectorApi = {
    * opens an illustrative table instead, labelled the same way every other
    * browser-mock payload is.
    */
-  async pickPaimonTable(openRequestId: string): Promise<PickResult> {
+  async pickPaimonTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1319,7 +1351,7 @@ export const inspectorApi = {
         340,
       );
     }
-    const raw = await invoke<unknown>("pick_paimon_table", { openRequestId });
+    const raw = await invoke<unknown>("pick_paimon_table", pickArgs(openRequestId, presentingWindow));
     const envelope = record(raw);
     return {
       canceled: envelope.canceled === true,
@@ -1327,7 +1359,7 @@ export const inspectorApi = {
     };
   },
 
-  async pickIcebergTable(openRequestId: string): Promise<PickResult> {
+  async pickIcebergTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) {
       const alreadyHasIceberg = [...browserSessions.values()].some(({ overview }) => (
         overview.targetKind === "icebergTable"
@@ -1340,7 +1372,7 @@ export const inspectorApi = {
         ),
       }), 340);
     }
-    const raw = await invoke<unknown>("pick_iceberg_metadata_json", { openRequestId });
+    const raw = await invoke<unknown>("pick_iceberg_metadata_json", pickArgs(openRequestId, presentingWindow));
     const envelope = record(raw);
     return {
       canceled: envelope.canceled === true,
@@ -1348,9 +1380,9 @@ export const inspectorApi = {
     };
   },
 
-  async pickDeltaTable(openRequestId: string): Promise<PickResult> {
+  async pickDeltaTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) return mockPick(openRequestId, () => ({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }), 340);
-    const raw = await invoke<unknown>("pick_delta_table", { openRequestId });
+    const raw = await invoke<unknown>("pick_delta_table", pickArgs(openRequestId, presentingWindow));
     const envelope = record(raw);
     return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
   },
@@ -1376,7 +1408,7 @@ export const inspectorApi = {
     return normalizeDeltaPage(await invoke<unknown>("get_delta_account_page", { sessionId, request }), request, kind);
   },
   async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return normalizeDeltaRetainedRawWindow(await invoke<unknown>("get_delta_retained_raw", { sessionId, request }), request); },
-  async pickHudiTable(openRequestId:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)}const raw=await invoke<unknown>("pick_hudi_table",{openRequestId});return{canceled:record(raw).canceled===true,file:normalizeOverview(raw)}},
+  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)}const raw=await invoke<unknown>("pick_hudi_table",pickArgs(openRequestId,presentingWindow));return{canceled:record(raw).canceled===true,file:normalizeOverview(raw)}},
   async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)}return normalizeHudiArenaRoot(await invoke<unknown>("get_hudi_revision_account",{sessionId}))},
   async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)}return normalizeHudiPage(await invoke<unknown>("get_hudi_account_page",{sessionId,request}),request)},
   async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)}return normalizeHudiRaw(await invoke<unknown>("get_hudi_retained_raw",{sessionId,request}),request)},

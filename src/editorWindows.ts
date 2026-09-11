@@ -1,0 +1,605 @@
+import type { WorkbenchProps } from "./types";
+
+/** Where the reader let go of a Tab, in screen coordinates. */
+export interface EditorWindowPointer { screenX: number; screenY: number }
+/**
+ * Where inside the Tab the reader held it, and how big that Tab was, in CSS
+ * pixels from its top-left corner. The drag ghost hangs from the offset, so the
+ * shell can place a new window's first Tab exactly where the ghost was
+ * released, and grow that window out of the released Tab (ADR-0125).
+ */
+export interface EditorWindowTabOffset { x: number; y: number; width: number; height: number }
+export interface WorkspaceWindowGeometry {
+  ownerNativeLabel: string;
+  pointer: EditorWindowPointer & { primaryButtonDown: boolean };
+  windows: Array<WindowRect & { nativeLabel: string }>;
+}
+export interface WorkspaceWindowEvent {
+  kind: "focused" | "closed";
+  nativeLabel: string;
+}
+
+/** Native Window identity and control, separate from Workspace/Tab ownership. */
+export interface WorkspaceWindowPlatform {
+  ownerLabel: string;
+  read(): Promise<WorkspaceWindowGeometry>;
+  focus(nativeLabel: string): Promise<unknown>;
+  close(nativeLabel: string): Promise<unknown>;
+  present(
+    nativeLabel: string,
+    screenPoint?: EditorWindowPointer,
+    tabOffset?: EditorWindowTabOffset,
+  ): Promise<boolean>;
+  listen(receive: (event: WorkspaceWindowEvent) => void): Promise<() => void>;
+}
+const HOST_KEY = "__prisenaEditorWindows";
+const HASH_PREFIX = "#editor-window=";
+/**
+ * Where a torn-off window opens relative to the pointer: far enough left and
+ * up that the dragged Tab lands under the cursor in the new window's strip
+ * rather than beside it. The host owns this because only the host knows what
+ * the new window's chrome looks like.
+ */
+const TEAR_OFF_OFFSET = { x: 80, y: 80 };
+/** Placement for a window opened without a pointer, e.g. from a Tab's menu. */
+const CASCADE_OFFSET = 80;
+/**
+ * Upstream marks `code/auxiliaryWindow/willOpen`/`didOpen` around the same
+ * moment. These are silent: nothing reads them but the Web Inspector, or
+ * `performance.getEntriesByType("measure")` in the owner's realm (ADR-0125).
+ */
+const MARK_PREFIX = "prisena/editorWindow/";
+type EditorWindowMark =
+  | "dragend" | "geometry" | "detached" | "presentRequested" | "presented" | "rendered";
+
+export function editorWindowId(hash: string = window.location.hash): string | null {
+  if (!hash.startsWith(HASH_PREFIX)) return null;
+  const [id, placement, ...rest] = hash.slice(HASH_PREFIX.length).split("&");
+  if (!/^editor-[0-9]+$/.test(id) || rest.length > 0) return null;
+  if (placement === undefined || placement === "at-pointer" || placement === "warm") return id;
+  if (!placement.startsWith("at-pointer=")) return null;
+  const coordinates = placement.slice("at-pointer=".length).split(",");
+  return coordinates.length === 2 && coordinates.every((value) =>
+    /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) && Number.isFinite(Number(value))) ? id : null;
+}
+
+interface EditorWindowAssignment {
+  tabId: string;
+  sourcePlacement: string | undefined;
+  destinationPlacement?: string;
+  pointer?: EditorWindowPointer;
+  /** Retained beside the release point; the shell needs both to place the Tab. */
+  grab?: EditorWindowTabOffset;
+  applied: boolean;
+}
+
+interface EditorWindowEntry {
+  id: string;
+  window: Window;
+  assignment: EditorWindowAssignment | null;
+  connected: boolean;
+  /** The window has been ordered front. Its Tab may not have arrived yet. */
+  presented: boolean;
+  presenting: boolean;
+  /** The child acknowledged the committed Tab's first layout in this window. */
+  rendered: boolean;
+  /** Raised once when this window becomes visible, so the child can explain a wait. */
+  onPresented: (() => void) | null;
+  snapshot: WorkbenchProps | null;
+  listener: ((snapshot: WorkbenchProps | null) => void) | null;
+  timeout: number;
+  /** Removed with the entry, so a closed child cannot keep claiming focus. */
+  focused: (() => void) | null;
+  /**
+   * The child's own native window label, as the child reported it when it
+   * connected. `null` wherever there is no shell, e.g. the Browser Mock.
+   */
+  nativeLabel: string | null;
+  whenSettled: Promise<void>;
+  settle(): void;
+  retryClose?: () => Promise<boolean>;
+}
+
+/** The outer screen rectangle a window occupies, including its native chrome. */
+interface WindowRect {
+  screenX: number;
+  screenY: number;
+  outerWidth: number;
+  outerHeight: number;
+}
+
+function pointerIsInsideWindow(
+  rect: WindowRect, pointer: EditorWindowPointer,
+): boolean {
+  return pointer.screenX >= rect.screenX
+    && pointer.screenX <= rect.screenX + rect.outerWidth
+    && pointer.screenY >= rect.screenY
+    && pointer.screenY <= rect.screenY + rect.outerHeight;
+}
+
+export interface EditorWindowHost {
+  connect(
+    id: string,
+    child: Window,
+    receive: (props: WorkbenchProps | null) => void,
+    /**
+     * What the child knows about itself that the owner cannot see: its native
+     * window label, so an action run in the owner's realm can still name the
+     * window that asked for it (ADR-0121); and what only the owner knows about
+     * the child: that its window is now on screen, so a wait in a window
+     * nobody can see is never explained (ADR-0125).
+     */
+    options?: { nativeLabel?: string | null; onPresented?(): void },
+  ): () => void;
+  returnToMain(id: string, child: Window): void;
+  /**
+   * The Tab's first content commit, not a hidden-window animation frame. The
+   * window is already on screen by then; this only acknowledges that what it
+   * was opened for arrived, and stops the watchdog that would take it away.
+   */
+  didRender(id: string, child: Window, snapshot: WorkbenchProps): void;
+}
+
+type OwnerWindow = Window & { [HOST_KEY]?: EditorWindowHost };
+
+export function parentEditorWindowHost(): EditorWindowHost | null {
+  try { return (window.opener as OwnerWindow | null)?.[HOST_KEY] ?? null; }
+  catch { return null; }
+}
+
+/** The opener retains all evidence and actions. Children mount their own UI
+ * realm so focus, menus, CodeMirror and drag sensors use their own document. */
+export function createEditorWindowHost({
+  detach, restore, moveTab, focus, reportError, nativeWindows, source,
+  performance = globalThis.performance,
+}: {
+  detach(tabId: string, windowId: string): boolean;
+  restore(windowId: string): void;
+  moveTab(tabId: string, windowId: string | null): void;
+  focus(windowId: string | null): void;
+  reportError(): void;
+  nativeWindows?: WorkspaceWindowPlatform;
+  /** A movable Tab's current Pane, or null after close/revocation. */
+  source?(tabId: string): string | null;
+  /** The owner realm's timeline. Injected so a test can read the sequence. */
+  performance?: Pick<Performance, "mark" | "measure">;
+}, owner: Window = window) {
+  const entries = new Map<string, EditorWindowEntry>();
+  let sequence = 0;
+  let stopping = false;
+  let poll: number | undefined;
+  let idlePreparation: number | undefined;
+  let staging: EditorWindowEntry | null = null;
+  const resolving = new Map<string, symbol>();
+  let lifetime = 0;
+  let publication = 0;
+  let nativeReady: Promise<void> | undefined;
+  let unlistenNative: (() => void) | undefined;
+  let focusedNativeLabel = nativeWindows?.ownerLabel;
+  let stopWaiting = () => {};
+  let stopped = new Promise<void>((resolve) => { stopWaiting = resolve; });
+  const ownerFocused = () => focus(null);
+  let previousMark: EditorWindowMark | null = null;
+  /**
+   * One linear chain per request, so each step is measured against the step
+   * that actually preceded it rather than against a fixed predecessor a
+   * Browser Mock or a menu request never records.
+   */
+  const mark = (name: EditorWindowMark) => {
+    if (typeof performance?.mark !== "function") return;
+    const from = previousMark;
+    previousMark = name;
+    performance.mark(`${MARK_PREFIX}${name}`);
+    if (from === null || typeof performance.measure !== "function") return;
+    try { performance.measure(`${MARK_PREFIX}${from}→${name}`, `${MARK_PREFIX}${from}`, `${MARK_PREFIX}${name}`); }
+    catch { /* a discarded start mark is not worth an error banner */ }
+  };
+
+  const nativeFocus = (label: string | undefined) => {
+    if (!label || stopping) return false;
+    if (label === nativeWindows?.ownerLabel) { focus(null); return true; }
+    const target = [...entries].find(([, entry]) => entry.presented && entry.nativeLabel === label);
+    if (!target) return false;
+    focus(target[0]);
+    return true;
+  };
+  const focusPresentation = (id: string | null) => {
+    const entry = id === null ? null : entries.get(id);
+    if (nativeWindows && entry && !entry.presented) return;
+    const label = id === null ? nativeWindows?.ownerLabel : entry?.nativeLabel;
+    if (nativeWindows && label) {
+      const requestedInLifetime = lifetime;
+      void nativeWindows.focus(label).catch(() => {
+        if (!stopping && requestedInLifetime === lifetime) reportError();
+      });
+    } else (id === null ? owner : entry?.window)?.focus();
+  };
+  const releaseStage = (entry: EditorWindowEntry) => {
+    if (staging === entry) staging = null;
+    entry.settle();
+  };
+  const close = (id: string, returnTabs: boolean, closePresentation = true) => {
+    const entry = entries.get(id);
+    if (!entry) return;
+    entries.delete(id);
+    owner.clearTimeout(entry.timeout);
+    if (entry.focused) entry.window.removeEventListener("focus", entry.focused);
+    const tabIds = snapshotTabIds(entry.snapshot);
+    // A window can now be on screen before its Tab has arrived, so what frees
+    // the request is the acknowledged content, not the reveal.
+    if (entry.assignment && (!entry.rendered || !entry.snapshot)) tabIds.add(entry.assignment.tabId);
+    for (const tabId of tabIds) resolving.delete(tabId);
+    entry.snapshot = null;
+    entry.listener?.(null);
+    entry.listener = null;
+    if (returnTabs && entry.assignment?.applied) restore(id);
+    if (!closePresentation) { releaseStage(entry); return; }
+    if (nativeWindows && entry.nativeLabel) {
+      const requestedInLifetime = lifetime;
+      let closing: Promise<boolean> | undefined;
+      const label = entry.nativeLabel;
+      // A refused native close must not orphan the one hidden slot. Keep a
+      // retryable cleanup handle until native close or destruction confirms it.
+      entry.retryClose = () => closing ??= nativeWindows.close(label).then(() => {
+        releaseStage(entry);
+        return true;
+      }).catch(() => {
+        if (!stopping && requestedInLifetime === lifetime) reportError();
+        return false;
+      }).finally(() => { closing = undefined; });
+      void entry.retryClose();
+      // Wake requests waiting for presentation so they can join this cleanup
+      // attempt. Capacity stays occupied until native close actually succeeds.
+      entry.settle();
+    } else {
+      if (!entry.window.closed) entry.window.close();
+      releaseStage(entry);
+    }
+  };
+  /**
+   * A window that was revealed but never received its Tab is taken away again,
+   * which is why the reveal does not stop this clock (ADR-0125).
+   */
+  const watch = (entry: EditorWindowEntry) => {
+    owner.clearTimeout(entry.timeout);
+    entry.timeout = owner.setTimeout(() => {
+      if (entries.get(entry.id) !== entry || entry.rendered) return;
+      const requested = entry.assignment !== null;
+      close(entry.id, true);
+      if (requested && !stopping) {
+        reportError();
+        // A revealed window that never filled is gone; keep a warm one ready.
+        prepareWhenIdle();
+      }
+    }, 15000);
+  };
+  const announcePresented = (entry: EditorWindowEntry) => {
+    const announce = entry.onPresented;
+    entry.onPresented = null;
+    announce?.();
+  };
+  /**
+   * Order the window front as soon as the Tab has left its source, and let the
+   * owner's render, the publication and the child's own render fill it
+   * afterwards. Upstream opens its auxiliary window first for the same reason:
+   * a hidden WKWebView paints nothing, so waiting for content is waiting for
+   * every one of those steps before the first pixel exists (ADR-0125).
+   */
+  const present = (entry: EditorWindowEntry) => {
+    const assignment = entry.assignment;
+    if (!nativeWindows || !entry.nativeLabel || !assignment?.applied
+      || entry.presented || entry.presenting || stopping) return;
+    entry.presenting = true;
+    mark("presentRequested");
+    const presentedInLifetime = lifetime;
+    void nativeWindows.present(entry.nativeLabel, assignment.pointer, assignment.grab).then((shown) => {
+      if (stopping || lifetime !== presentedInLifetime || entries.get(entry.id) !== entry) return;
+      if (!shown || (source && source(assignment.tabId) !== assignment.destinationPlacement)) {
+        close(entry.id, true);
+        if (!shown) reportError();
+        return;
+      }
+      entry.presented = true;
+      entry.presenting = false;
+      mark("presented");
+      announcePresented(entry);
+      releaseStage(entry);
+      nativeFocus(focusedNativeLabel);
+      // The next warm document is not prepared yet: the owner and its
+      // children share one WebContent process, so loading another bundle now
+      // would compete with the render that is about to fill this window.
+    }).catch(() => {
+      if (stopping || lifetime !== presentedInLifetime || entries.get(entry.id) !== entry) return;
+      close(entry.id, true);
+      reportError();
+    });
+  };
+  const assign = (entry: EditorWindowEntry): boolean => {
+    const assignment = entry.assignment;
+    if (!entry.connected || !assignment || assignment.applied) return false;
+    if ((source && source(assignment.tabId) !== assignment.sourcePlacement)
+      || !detach(assignment.tabId, entry.id)) {
+      close(entry.id, false);
+      return false;
+    }
+    assignment.applied = true;
+    assignment.destinationPlacement = source?.(assignment.tabId) ?? undefined;
+    mark("detached");
+    if (nativeWindows) {
+      // The hidden destination must not claim the active Window before show.
+      nativeFocus(focusedNativeLabel);
+      present(entry);
+    } else {
+      // The Browser Mock's popup has been visible since `open`.
+      entry.presented = true;
+      owner.clearTimeout(entry.timeout);
+      announcePresented(entry);
+      entry.focused = () => focus(entry.id);
+      entry.window.addEventListener("focus", entry.focused);
+      entry.focused();
+    }
+    return true;
+  };
+  const create = (assignment: EditorWindowAssignment | null): EditorWindowEntry | null => {
+    owner.clearTimeout(idlePreparation);
+    idlePreparation = undefined;
+    const id = `editor-${++sequence}`;
+    const url = new URL(owner.location.href);
+    const pointer = assignment?.pointer;
+    url.hash = `${HASH_PREFIX}${id}${nativeWindows ? "&warm" : pointer ? `&at-pointer=${pointer.screenX},${pointer.screenY}` : ""}`;
+    const x = Math.round(pointer ? pointer.screenX - TEAR_OFF_OFFSET.x : owner.screenX + CASCADE_OFFSET);
+    const y = Math.round(pointer ? pointer.screenY - TEAR_OFF_OFFSET.y : owner.screenY + CASCADE_OFFSET);
+    const child = owner.open(url.href, "_blank", `popup,width=1080,height=700,left=${x},top=${y}`);
+    if (!child) return null;
+    let settle = () => {};
+    const whenSettled = new Promise<void>((resolve) => { settle = resolve; });
+    const entry: EditorWindowEntry = {
+      id, window: child, assignment, connected: false, presented: false, presenting: false,
+      rendered: false, onPresented: null, snapshot: null, listener: null, timeout: 0,
+      focused: null, nativeLabel: null, whenSettled, settle,
+    };
+    entries.set(id, entry);
+    if (nativeWindows) staging = entry;
+    watch(entry);
+    return entry;
+  };
+  const prepare = () => {
+    if (!nativeWindows || stopping || (staging && entries.has(staging.id))) return;
+    const preparedInLifetime = lifetime;
+    void (nativeReady ?? Promise.resolve()).then(async () => {
+      if (staging?.retryClose && !await staging.retryClose()) return;
+      if (stopping || lifetime !== preparedInLifetime || staging) return;
+      // Automatic preparation is one best effort. It neither binds data nor
+      // produces an error banner or a repeating retry loop if it cannot start.
+      try { create(null); } catch { /* a later explicit move can retry */ }
+    }).catch(() => undefined);
+  };
+  const prepareWhenIdle = () => {
+    if (!nativeWindows || stopping || idlePreparation !== undefined) return;
+    idlePreparation = owner.setTimeout(() => {
+      idlePreparation = undefined;
+      prepare();
+    }, 100);
+  };
+  const host: EditorWindowHost = {
+    connect(id, child, receive, options) {
+      const entry = entries.get(id);
+      if (!entry || entry.window !== child || stopping) throw new Error("Unknown editor window");
+      entry.nativeLabel = options?.nativeLabel ?? null;
+      entry.onPresented = options?.onPresented ?? null;
+      const shownBefore = entry.presented;
+      entry.listener = receive;
+      if (!entry.connected) {
+        entry.connected = true;
+        if (entry.assignment) {
+          if (!assign(entry)) {
+            if (!nativeWindows) throw new Error("The Tab is no longer available");
+            return () => {};
+          }
+        } else owner.clearTimeout(entry.timeout);
+      }
+      // A child that reconnects into a window already on screen learns at once;
+      // one connecting into a warm window learns when `present` resolves.
+      if (shownBefore) announcePresented(entry);
+      if (entry.snapshot) receive(entry.snapshot);
+      return () => { if (entry.listener === receive) entry.listener = null; };
+    },
+    didRender(id, child, snapshot) {
+      const entry = entries.get(id);
+      const assignment = entry?.assignment;
+      if (!entry || entry.window !== child || !assignment?.applied || entry.snapshot !== snapshot
+        || entry.rendered || (source && source(assignment.tabId) !== assignment.destinationPlacement)
+        || !snapshotTabIds(snapshot).has(assignment.tabId) || stopping) return;
+      entry.rendered = true;
+      owner.clearTimeout(entry.timeout);
+      mark("rendered");
+      // The Tab is on screen; the JS thread is free for the next warm document.
+      prepareWhenIdle();
+    },
+    returnToMain(id, child) {
+      if (entries.get(id)?.window === child) close(id, !stopping);
+    },
+  };
+  const stop = () => {
+    stopping = true;
+    lifetime++;
+    stopWaiting();
+    resolving.clear();
+    owner.clearTimeout(idlePreparation);
+    idlePreparation = undefined;
+    unlistenNative?.();
+    unlistenNative = undefined;
+    owner.clearInterval(poll);
+    for (const id of entries.keys()) close(id, true);
+    if (staging?.retryClose) void staging.retryClose();
+    if ((owner as OwnerWindow)[HOST_KEY] === host) delete (owner as OwnerWindow)[HOST_KEY];
+    owner.removeEventListener("beforeunload", stop);
+    owner.removeEventListener("focus", ownerFocused);
+  };
+  const windowAt = (pointer: EditorWindowPointer): string | null | undefined => {
+    for (const [id, entry] of entries) {
+      if (entry.presented && !entry.window.closed && pointerIsInsideWindow(entry.window, pointer)) return id;
+    }
+    return pointerIsInsideWindow(owner, pointer) ? null : undefined;
+  };
+  const openAt = async (
+    tabId: string, pointer?: EditorWindowPointer, atNativePointer = false, grab?: EditorWindowTabOffset,
+  ): Promise<void> => {
+    if (atNativePointer && !nativeWindows) return;
+    const sourcePlacement = source?.(tabId);
+    if (stopping || sourcePlacement === null || resolving.has(tabId)) return;
+    const existing = [...entries].find(([, entry]) => !entry.presented && entry.assignment?.tabId === tabId);
+    if (existing) return;
+    const openedInLifetime = lifetime;
+    const request = Symbol();
+    resolving.set(tabId, request);
+    const stillAdmitted = () => !stopping && lifetime === openedInLifetime
+      && resolving.get(tabId) === request && source?.(tabId) === sourcePlacement;
+    try {
+      if (nativeReady) await nativeReady;
+      if (!stillAdmitted()) return;
+      if (pointer || atNativePointer) {
+        let target: string | null | undefined;
+        if (nativeWindows) {
+          const geometry = await nativeWindows.read();
+          mark("geometry");
+          if (!stillAdmitted()) return;
+          if (geometry.ownerNativeLabel !== nativeWindows.ownerLabel) { reportError(); return; }
+          if (geometry.pointer.primaryButtonDown) return;
+          pointer = geometry.pointer;
+          for (const rect of geometry.windows) {
+            if (!pointerIsInsideWindow(rect, pointer)) continue;
+            if (rect.nativeLabel === nativeWindows.ownerLabel) { target = null; break; }
+            const hit = [...entries].find(([, entry]) => entry.presented
+              && !entry.window.closed && entry.nativeLabel === rect.nativeLabel);
+            if (hit) { target = hit[0]; break; }
+          }
+        } else if (pointer) target = windowAt(pointer);
+        if (target !== undefined) {
+          moveTab(tabId, target);
+          focusPresentation(target);
+          return;
+        }
+      }
+      // Existing-window moves never wait for preparation. For a new Window,
+      // retain the release point while the single staging slot is occupied.
+      while (nativeWindows && staging && (staging.assignment || !entries.has(staging.id))) {
+        if (!entries.has(staging.id) && staging.retryClose) {
+          if (!await staging.retryClose()) return;
+        } else await Promise.race([staging.whenSettled, stopped]);
+        if (!stillAdmitted()) return;
+      }
+      if (!stillAdmitted()) return;
+      const assignment: EditorWindowAssignment = { tabId, sourcePlacement, pointer, grab, applied: false };
+      const entry = nativeWindows && staging ? staging : create(assignment);
+      if (!entry) { reportError(); return; }
+      entry.assignment = assignment;
+      watch(entry);
+      // The detach and the reveal are one step. A window admitted for a Tab
+      // that has not connected yet is revealed when it does (ADR-0125).
+      if (entry.connected) assign(entry);
+    } catch { if (stillAdmitted()) reportError(); }
+    finally { if (resolving.get(tabId) === request) resolving.delete(tabId); }
+  };
+  return {
+    start() {
+      if (stopping) stopped = new Promise<void>((resolve) => { stopWaiting = resolve; });
+      stopping = false;
+      focusedNativeLabel = nativeWindows?.ownerLabel;
+      (owner as OwnerWindow)[HOST_KEY] = host;
+      owner.addEventListener("beforeunload", stop);
+      if (nativeWindows) {
+        const startedInLifetime = lifetime;
+        nativeReady = nativeWindows.listen((event) => {
+          if (stopping || startedInLifetime !== lifetime) return;
+          const target = [...entries].find(([, entry]) => entry.nativeLabel === event.nativeLabel);
+          if (event.kind === "focused") {
+            if (event.nativeLabel !== nativeWindows.ownerLabel && !target?.[1].presented && !target?.[1].presenting) return;
+            focusedNativeLabel = event.nativeLabel;
+            nativeFocus(event.nativeLabel);
+          } else if (target) close(target[0], true, false);
+          else if (staging?.nativeLabel === event.nativeLabel) releaseStage(staging);
+        }).then((unlisten) => {
+          if (stopping || startedInLifetime !== lifetime) unlisten();
+          else unlistenNative = unlisten;
+        });
+        void nativeReady.catch(() => { if (!stopping && startedInLifetime === lifetime) reportError(); });
+        prepareWhenIdle();
+      } else owner.addEventListener("focus", ownerFocused);
+      poll = owner.setInterval(() => {
+        for (const [id, entry] of entries) if (entry.window.closed) close(id, true, false);
+        if (staging?.window.closed) releaseStage(staging);
+      }, 500);
+      return stop;
+    },
+    prepare,
+    open(tabId: string, pointer?: EditorWindowPointer) {
+      previousMark = null;
+      return openAt(tabId, pointer);
+    },
+    moveAtPointer(tabId: string, grab?: EditorWindowTabOffset) {
+      // The owner's realm, and the first thing that happens after WebKit
+      // finally delivers `dragend`: everything measured here follows it.
+      previousMark = null;
+      mark("dragend");
+      return openAt(tabId, undefined, true, grab);
+    },
+    nativeLabel(id: string): string | null { return entries.get(id)?.nativeLabel ?? null; },
+    activate: nativeFocus,
+    move(tabId: string, windowId: string | null) {
+      if (stopping || source?.(tabId) === null) return;
+      if (windowId !== null && !entries.get(windowId)?.presented) return;
+      resolving.delete(tabId);
+      moveTab(tabId, windowId);
+      focusPresentation(windowId);
+    },
+    publish(project: (id: string) => WorkbenchProps | null) {
+      const currentPublication = ++publication;
+      const changes: Array<{ entry: EditorWindowEntry; snapshot: WorkbenchProps | null; withdrawal: boolean }> = [];
+      for (const entry of entries.values()) {
+        if (!entry.assignment?.applied) continue;
+        const snapshot = project(entry.id);
+        if (publication !== currentPublication) return;
+        const next = snapshot && snapshot.panes.some((pane) => pane.tabs.length > 0) ? snapshot : null;
+        if (next && sameWorkbenchSnapshot(entry.snapshot, next)) continue;
+        const nextIds = snapshotTabIds(next);
+        const withdrawal = !next || [...snapshotTabIds(entry.snapshot)].some((id) => !nextIds.has(id));
+        changes.push({ entry, snapshot: next, withdrawal });
+      }
+      // Retire every source first. Source listeners synchronously withdraw
+      // removed Tabs before another realm can commit a target and show it.
+      for (const { entry, snapshot } of changes.filter((change) => change.withdrawal)) {
+        if (publication !== currentPublication) return;
+        if (entries.get(entry.id) !== entry) continue;
+        if (!snapshot) close(entry.id, true);
+        else { entry.snapshot = snapshot; entry.listener?.(snapshot); }
+      }
+      for (const { entry, snapshot, withdrawal } of changes) {
+        if (publication !== currentPublication) return;
+        if (withdrawal || !snapshot || entries.get(entry.id) !== entry) continue;
+        entry.snapshot = snapshot;
+        entry.listener?.(snapshot);
+      }
+    },
+    returnWindow(id: string) {
+      if (stopping || !entries.has(id)) return;
+      const hadTab = entries.get(id)?.assignment?.applied;
+      close(id, true);
+      if (hadTab) focusPresentation(null);
+    },
+  };
+}
+
+function snapshotTabIds(snapshot: WorkbenchProps | null): Set<string> {
+  return new Set(snapshot?.panes.flatMap((pane) => pane.tabs.map((tab) => tab.tabId)) ?? []);
+}
+
+/** Shallow, because every field is either a value or a memoised projection. */
+function sameWorkbenchSnapshot(
+  previous: WorkbenchProps | null, next: WorkbenchProps,
+): boolean {
+  if (!previous) return false;
+  const keys = Object.keys(next) as Array<keyof WorkbenchProps>;
+  return keys.length === Object.keys(previous).length
+    && keys.every((key) => previous[key] === next[key]);
+}

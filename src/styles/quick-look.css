@@ -78,6 +78,21 @@
   color: var(--text-primary);
 }
 
+.quick-look-expand-columns {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--control-bottom);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.quick-look-expand-columns:hover {
+  background: var(--surface-hover-neutral);
+  color: var(--text-primary);
+}
+
 /*
  * The legend is the ramp's only appearance outside a cell, and it is the ramp
  * itself rather than a sample of it: the same lookup table the fills come from,
@@ -375,6 +390,12 @@
    * the picture sideways rather than squeezing the cells narrower. */
   width: fit-content;
   min-width: 100%;
+}
+
+/* Intrinsic sizing gives every 1fr column the widest head's width. The
+ * picture scrolls within its card when the equal tracks exceed the viewport. */
+.quick-look-grid.is-columns-expanded {
+  width: max-content;
 }
 
 .quick-look-corner {

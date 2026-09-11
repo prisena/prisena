@@ -4,7 +4,9 @@ import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkben
 import { I18nProvider } from "../src/i18n";
 import { ThemeProvider } from "../src/theme";
 import type { GenerationTabBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
-import { generationJob } from "./generationFixtures";
+import { generationJob, idleGeneratorController } from "./generationFixtures";
+import { createGenerationDraft } from "../src/generator/generationModel";
+import type { GeneratorController } from "../src/generator/useGenerator";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -19,7 +21,7 @@ Object.defineProperty(globalThis, "window", {
 
 const workspaceActions = {
   activateTab() {}, activatePane() {}, async closeTab() {}, moveTab() {}, splitTab() {}, movePaneGroup() {}, splitPaneGroup() {},
-  navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {}, syncGenerationTab() {},
+  navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {},
   async openFile() {}, async openOrc() {}, async openAvro() {}, async openCsv() {}, async openPaimonTable() {}, async openIcebergTable() {},
   async openDeltaTable() {}, async openHudiTable() {}, async openGeneratedTarget() {}, async pickWorkspaceRoot() {}, async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {}, async retryFailedOpen() {},
@@ -32,6 +34,25 @@ function generationTab(): GenerationTabBinding {
 }
 
 describe("generation Tab in the Workbench shell", () => {
+  test("an Editor Window keeps the owning generation's live actions without creating another job", () => {
+    const tab = generationTab();
+    const controller: GeneratorController = {
+      draft: createGenerationDraft(), snapshot: tab.snapshot, busy: null, failure: null, active: true,
+      edit() {}, async pickDirectory() {}, async start() {}, async cancel() {},
+      async useOutput() {}, async retryStatus() {}, newBatch() {}, show() {},
+    };
+    const markup = renderToStaticMarkup(<I18nProvider><ThemeProvider>
+      <InspectorWorkbench auxiliaryWindow generatorController={controller}
+        workspaceRoot={null}
+        panes={[{ id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab }]}
+        layout={{ kind: "pane", paneId: "pane-1" }} activePaneId="pane-1"
+        rootSelectionInFlight={false} runningSessionId={null} error={null} errorCategory={null}
+        browserPreview workspaceActions={workspaceActions} />
+    </ThemeProvider></I18nProvider>);
+    expect(markup).toContain("Cancel generation");
+    expect(markup).not.toContain("A later generation replaced this batch");
+    expect(markup).not.toContain('aria-label="Activity Bar"');
+  });
   test("draws the Tab by its folder name, hosts the page in a tabpanel and offers no Session actions", () => {
     const tab = generationTab();
     const pane: WorkspacePaneBinding = { id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab };
@@ -39,6 +60,7 @@ describe("generation Tab in the Workbench shell", () => {
       <I18nProvider locale="en">
         <ThemeProvider>
           <InspectorWorkbench
+            generatorController={idleGeneratorController()}
             workspaceRoot={null}
             panes={[pane]}
             layout={{ kind: "pane", paneId: "pane-1" }}

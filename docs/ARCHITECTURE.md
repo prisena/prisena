@@ -789,6 +789,166 @@ does not accept this corrected placement.
 
 ### ADR-0037 movable Panel and group drag
 
+ADR-0119 additionally lets a Tab leave its native window. The Workspace reducer
+retains the Tab, its Session and every pending request; `editorWindows` owns a
+separate Split Tree and active Pane for each auxiliary presentation. Window
+projections select those Panes without copying evidence. The exact opener/child
+handshake admits the move only when the child is ready. Source I/O and query
+actions remain closures owned by the original Workbench; the child mounts its
+own document, UI, Outline and contextual Tool Dock. The Dock's viewport declares
+whether an Activity rail exists so auxiliary geometry spends no phantom rail
+width. Closing an Editor Window merges its Tabs back; closing the Workspace
+owner closes all of its children. No Session-transfer IPC or Root duplication
+is involved. See [ADR-0119](decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md).
+
+ADR-0120 gives the linked WebKit configuration a fresh user-content controller
+before Wry initializes the child, preserving the supplied configuration and
+opener while separating script/message-handler lifetimes. Registered URL-scheme
+handlers cannot be replaced and remain inherited. That isolation is what
+attributes the child's own `invoke` to the child; the visible AppKit title bar
+this record introduced for native movement is replaced by ADR-0126 below with
+the Workspace window's fused chrome. The native application appearance follows the
+committed application setting on startup and mutation, including later windows.
+See [ADR-0120](decisions/0120-use-native-title-bars-for-editor-windows.md).
+
+ADR-0121 makes those windows agree about where work goes. Window focus is an
+explicit reducer action, so `activePaneId` follows the focused window and a new
+Tab opens in the active Pane of the window that asked for it. Because every
+action runs in the owner's realm, an Editor Window's Open also names its own
+native window label, and the eight picker commands present their sheet there
+when the shell recognises that label as a child of the caller. The tear-off
+contract carries only the pointer's screen position; the Editor Window host
+hit-tests it against the owner's and every connected child's outer rectangle, so
+a drop inside an existing window moves the Tab into it and a drop on the source
+window is a no-op, with a new window reserved for a point beyond all of them.
+The same move is a per-Tab command, while returning the whole group belongs to
+the Tab strip's menu. The Tool Dock projection now separates a View this window
+lacks from one the active Tab lacks: the first makes its Region unavailable, so
+no control — including Reset Layout — can open an empty Explorer Region in an
+Editor Window, while the second keeps the Region as an explicit drop
+destination. One `workspace`/`editor` role descriptor replaces the scattered
+auxiliary-window branches. The Workspace owner runs the single generation
+controller and passes it down, and publishes to each child through that child's
+own identity-preserving Pane projector, with unchanged snapshots skipped.
+See [ADR-0121](decisions/0121-open-new-tabs-in-the-focused-window-and-move-tabs-between-existing-ones.md).
+
+ADR-0122 corrects the shell lifecycle that carries those windows. Because the
+configured `main` Window is declared with `"create": false` so the popup
+handshake can be attached to its builder, one setup hook — the only one Tauri
+keeps — now creates it on every platform, with the macOS Connection registry
+install as a gated statement inside it. The fixed `prisena-editor-` label
+namespace becomes one shared constant, and the extractor that derives a
+Workbench from the invoking Window refuses it, so a child never materialises an
+empty Workbench of its own. The Editor Window registry keeps a named
+`forget_editor_window` for the child side beside `close_editor_windows` for the
+owner side. Its 2026-09-10 follow-up makes that extractor the only way any
+command reaches a Workbench — the get-or-create lookup that took a Window is
+gone, and the one that takes a label is Workspace-owner-only — gives the
+non-macOS build a counterpart Connection registry so the registered command
+surface no longer depends on the platform, and lets a native Open picker be
+presented on the caller's own registered Editor Window.
+See [ADR-0122](decisions/0122-create-the-main-window-once-and-deny-editor-windows-a-workbench.md).
+
+ADR-0124 replaces the AppKit parent relationship introduced by ADR-0123 with
+independently managed native windows. `native_window_management` configures
+normal macOS windows with separate movement, minimization, fullscreen and
+tiling eligibility, native Window-menu membership and no automatic OS tab
+grouping. `WorkspaceWindowPlatform` separates native geometry/focus/close and
+targeted lifecycle events from the retained frontend host. The directory
+continues to own Workspace membership and close-after-drain behavior without
+coupling window frames or Spaces. Source placement is checked across every
+asynchronous move, and the same admitted pointer is used for destination
+selection and creation. Application menu events are scoped to the focused
+native window and its logical owner. See
+[ADR-0124](decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md)
+for the VS Code 1.136.2 source comparison and current native acceptance.
+
+ADR-0125 states what that presentation looks like when a Tab is dragged out.
+A Tab drag never slides back. The shell adds five drag-source methods to Wry's
+live WKWebView subclass once — `draggingSession:movedToPoint:`,
+`draggingSession:willBeginAtPoint:`, overrides of
+`beginDraggingSessionWithItems:event:source:` and `…:gesture:source:` that
+forward to the installed class's superclass and then decide on the session it
+returns, and an override of the deprecated
+`dragImage:at:offset:event:pasteboard:source:slideBack:`. That last one is the
+entry the shipping WebKit actually uses: `WebViewImpl::startDrag` begins a
+session with items only for a promised attachment and calls the legacy `NSView`
+method with `YES` for every other page drag, which takes the slide-back as an
+argument AppKit never asks the source about — so the override forwards every
+argument unchanged except that one, which becomes false unless the supplied
+pasteboard advertises content and is never raised from a caller's own false.
+Every one of the five withholds AppKit's slide-back — through
+`animatesToStartingPositionsOnCancelOrFail` at the four session hooks and
+through the argument at the legacy one — for a drag whose pasteboard declares
+none of AppKit's content types, which is what a Tab drag is, and leaves a
+content drag alone. There is no geometry gate: during a drag AppKit's own
+drag-image window is an application window under the pointer, so where the
+release lands is the *host's* decision from projected geometry and never the
+shell's. At the two begin overrides WebKit's pasteboard still holds only the
+placeholder item it hands the dragging-item initializer, so `movedToPoint:` —
+which re-reads the pasteboard after WebKit has restored its own types — is what
+hands a real content drag its slide-back back. Whichever moment AppKit samples
+the flag, the ghost ends where it was let go instead of sliding home before
+`dragend` fires. `prepare_independent_window` states
+`NSWindowAnimationBehavior::DocumentWindow` on both Workspace and Editor
+Windows, and `present_editor_window` remains the only path that shows one. The
+window is revealed at admission, not at render: the host applies the detach and
+*immediately* requests `present`, so the window is ordered front bare while the
+owner's render, the publication and the child's render fill it — upstream opens
+its auxiliary window first for the same reason. `didRender` only acknowledges
+that the Tab arrived and stops the watchdog, which now takes away a window that
+was revealed but never filled. The gesture lease records the grab offset the
+drag image already hangs from together with the Tab element's own measured size,
+`moveTabAtNativePointer` and the host carry both to `present`, and the native
+adapter sends them as one strict `tabOffset: { x, y, width, height }` argument
+beside `screenPoint`; placement then puts the new window's first Tab at
+`pointer − grab`, using the Tab strip's measured offsets inside an Editor Window
+document, still clamped to the destination display. The reveal then grows out of
+that Tab: the window is ordered front at the band the released Tab occupied —
+the same top-left, the strip's padding either side of the Tab and the title bar,
+toolbar and list padding around it — with its animation behaviour suspended, and
+an `NSAnimationContext` group animates it into the prepared frame in 180 ms
+before restoring `DocumentWindow`. A programmatic frame is not bounded by the
+window's minimum size, which the window harness proves on a real window. Without
+a grab — the Tab menu, the Browser Mock — the reveal stays the plain
+document-window materialisation. The child learns
+from the host that its window is on screen and only then starts the 400 ms
+after which a wait is worth explaining, so a window nobody can see never
+explains anything. The host records silent `prisena/editorWindow/*` marks and
+measures in the owner's realm the way upstream marks `code/auxiliaryWindow/*`,
+and a debug build started with `PRISENA_TRACE_TEAR_OFF` set prints one stderr
+line from each hook and each reveal. See
+[ADR-0125](decisions/0125-reveal-a-torn-off-editor-window-under-the-released-tab.md).
+
+ADR-0126 makes the two windows look the same. An Editor Window is built with the
+three chrome properties the Workspace window already uses — `TitleBarStyle::Overlay`,
+`hidden_title(true)` and traffic lights at `(14, 17)` — so it wears one fused
+35-point row instead of AppKit's title bar above a separate toolbar, and the
+active Tab still names it for the Window menu through
+`on_document_title_changed`. `windowCapabilities` no longer describes a title
+bar: the `nativeTitlebar` capability, the prop that carried it and the
+`is-native-toolbar` rules are gone rather than set false, and both roles render
+the same `AppChrome` with its leading column, traffic-light spacer and the press
+that moves the window. ADR-0127 settles which window that is. Tauri carries
+every `invoke` over the `ipc://localhost/<command>` scheme, whose handler is
+registered per WebView, and WebKit refuses to replace a popup's inherited
+URL-scheme handler, so an Editor Window's `invoke` arrives as its opener and
+anything window-scoped it asks for has to carry an explicit label. The chrome's
+drag does exactly that: a primary, single press on the row itself invokes
+`plugin:window|start_dragging` with the label the per-WebView bootstrap gave
+this document, and no drag region is rendered at all. So
+`core:window:allow-start-dragging` stays on the Workspace capability alone,
+where the invoking window always is, and the editor capability holds
+`core:default` and nothing more. This rests on ADR-0120's controller isolation,
+which is what gives the child its own bootstrap and therefore its own label;
+only that record's chrome choice is superseded. Because a
+fused window's content view spans the whole frame, ADR-0125's placement stops
+measuring `contentLayoutRect` — which still subtracts a title band from such a
+window — and measures `frame.height − contentView.frame.height` instead: the
+document's own top offset, a title height for a titled window and zero for a
+fused one. See
+[ADR-0126](decisions/0126-give-an-editor-window-the-workspace-windows-chrome.md).
+
 [ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) widens
 what can be moved without widening who owns layout:
 
@@ -1107,13 +1267,24 @@ Artifact-local Plan selection. Fill panels explicitly contract to header height
 while folded.
 
 Presentation tables keep column width, active sort, and keyboard-focus state in
-the WebView only. Resizing is bounded by each column's declared minimum and
-maximum; spare width is assigned only to columns that explicitly opt into
-growth, so a final identifier column never expands implicitly. Sorting applies
+the WebView only. Pointer and keyboard resizing keep each column's declared
+minimum but have no maximum width. Declared maxima apply only to initial layout
+and automatic growth; spare width is assigned only to columns that explicitly
+opt into growth, so a final identifier column never expands implicitly.
+Arrow keys resize, Home returns to the minimum, and double-clicking the
+separator restores automatic sizing. Type, codec, and encoding tags in table
+cells truncate at the available column width. Sorting applies
 only to the already-loaded bounded page and is labeled **Current window**. The
 Schema tree is the exception in shape, not scope: it sorts siblings within each
 visible parent while preserving every parent/subtree relationship and labels
 that projection **Current structure**. Neither mode claims a backend-wide sort.
+
+Quick Look's **Expand all columns** opens every individual column name in the
+drawn account and gives the picture equal-width columns sized to the widest
+head, scrolling horizontally inside the card. **Collapse all columns** restores
+compact heads; individual head toggles remain available. This local presentation
+choice resets with the account and does not load folded members; **Load all**
+remains the separate bounded account projection.
 
 The presentation theme also distinguishes storage structure evidence from row
 values without reclassifying either as status: Parquet structure and Arrow

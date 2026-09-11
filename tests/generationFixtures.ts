@@ -1,4 +1,6 @@
 import { createDefaultGenerationFormatOptions } from "../src/generator/formatOptions";
+import { createGenerationDraft, generationIsActive } from "../src/generator/generationModel";
+import type { GeneratorController } from "../src/generator/useGenerator";
 import type { GenerationSnapshot } from "../src/types";
 
 /** One TPC-H generation snapshot in the requested phase, for state and page tests. */
@@ -29,5 +31,24 @@ export function generationJob(
       : [],
     error: phase === "failed" ? { code: "writeFailed", message: "Native output failed." } : null,
     ...overrides,
+  };
+}
+
+/**
+ * A generation controller that answers but starts nothing. The Workspace owner
+ * runs the real one (ADR-0121); a test rendering the Workbench on its own still
+ * has to hand it the controller every window now receives.
+ */
+export function idleGeneratorController(
+  snapshot: GenerationSnapshot | null = null,
+): GeneratorController {
+  return {
+    draft: createGenerationDraft(),
+    snapshot,
+    busy: null,
+    failure: null,
+    active: snapshot !== null && generationIsActive(snapshot.phase),
+    edit() {}, async pickDirectory() {}, async start() {}, async cancel() {},
+    async useOutput() {}, async retryStatus() {}, newBatch() {}, show() {},
   };
 }

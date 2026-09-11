@@ -46,8 +46,9 @@ describe("VirtualTable column interface", () => {
     expect(markup).toContain('role="columnheader" aria-sort="none"');
     expect(markup).toContain('aria-label="Sort current window by Name"');
     expect(markup).not.toContain('aria-label="Sort current window by ID"');
-    expect(markup).toContain('role="separator" aria-orientation="vertical" aria-label="Resize Name column" aria-valuemin="120" aria-valuemax="360" aria-valuenow="180" tabindex="0"');
-    expect(markup).toContain('aria-label="Resize ID column" aria-valuemin="56" aria-valuemax="112" aria-valuenow="72" tabindex="0"');
+    expect(markup).toContain('role="separator" aria-orientation="vertical" aria-label="Resize Name column" aria-valuemin="120" aria-valuenow="180" tabindex="0"');
+    expect(markup).toContain('aria-label="Resize ID column" aria-valuemin="56" aria-valuenow="72" tabindex="0"');
+    expect(markup).not.toContain("aria-valuemax");
   });
 
   test("names a column by its visible label, and only falls back to the key when the label is not text", () => {

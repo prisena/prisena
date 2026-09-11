@@ -524,6 +524,8 @@ function QuickLookPicture({
     () => quickLookColumnTracks(account.columns, expandedColumns),
     [account.columns, expandedColumns],
   );
+  const allColumnsExpanded = expandableColumns.size > 0
+    && [...expandableColumns].every((key) => expandedColumns.has(key));
   const toggleColumn = (key: string) => {
     setExpandedColumns((current) => {
       const next = new Set(current);
@@ -737,6 +739,20 @@ function QuickLookPicture({
           })}
           onChange={onSpan}
         />
+        {expandableColumns.size > 0 && (
+          // No `aria-expanded`: this button controls no disclosure of its own,
+          // it retitles every column head beside it. Its label already names
+          // the state, and each head carries the disclosure it does control.
+          <button
+            type="button"
+            className="quick-look-expand-columns"
+            onClick={() => setExpandedColumns(
+              allColumnsExpanded ? NO_COLUMNS_EXPANDED : expandableColumns,
+            )}
+          >
+            {t(allColumnsExpanded ? "quickLook.collapseAllColumns" : "quickLook.expandAllColumns")}
+          </button>
+        )}
         <div
           className="quick-look-legend"
           role="group"
@@ -802,7 +818,7 @@ function QuickLookPicture({
         * 256 columns asked for all of them. A tall one simply grows the page. */}
       <div className="quick-look-scroll" ref={scrollRef}>
         <div
-          className="quick-look-grid"
+          className={cx("quick-look-grid", allColumnsExpanded && "is-columns-expanded")}
           style={gridStyle}
           role="group"
           aria-label={t("quickLook.gridLabel", { rows: rowsWord, columns: columnsWord })}

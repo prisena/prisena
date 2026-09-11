@@ -103,6 +103,7 @@ export type WorkbenchLayoutOutcome =
   | { readonly ok: false; readonly error: WorkbenchLayoutError };
 
 export interface WorkbenchViewport {
+  readonly activityBarVisible?: boolean;
   readonly width: number;
   readonly height: number;
 }
@@ -113,6 +114,13 @@ export interface ProjectedWorkbenchView {
 }
 
 export interface ProjectedWorkbenchRegion {
+  /**
+   * Whether this context gives the Region anything to show. A Region holding
+   * only Views this window does not have — the Explorer in an Editor Window —
+   * is unavailable, and cannot be opened. A Region holding no Views at all
+   * stays available: it is the empty destination a Tool View is dropped into.
+   */
+  readonly available: boolean;
   readonly requestedVisible: boolean;
   readonly visible: boolean;
   readonly suppressed: boolean;
@@ -414,12 +422,34 @@ export function transitionWorkbenchLayout(
 }
 
 export function projectWorkbenchLayout(
-  state: WorkbenchLayoutState,
+  requested: WorkbenchLayoutState,
   viewport: WorkbenchViewport,
   availableViewIds: readonly WorkbenchViewId[] = WORKBENCH_VIEW_IDS,
+  windowViewIds: readonly WorkbenchViewId[] = WORKBENCH_VIEW_IDS,
 ): WorkbenchProjectionOutcome {
-  const stateError = validateWorkbenchLayoutState(state);
+  const stateError = validateWorkbenchLayoutState(requested);
   if (stateError !== null) return { ok: false, error: stateError };
+
+  // Two different absences. A View this window does not have — the Explorer in
+  // an Editor Window — makes its Region unavailable: nothing can open it and it
+  // is never drawn. A View the active Tab has nothing for is only contextually
+  // absent; its Region stays as it was, including as an empty drop target.
+  const windowViews = new Set(windowViewIds);
+  const contextualViews = new Set(
+    availableViewIds.filter((view) => windowViews.has(view)),
+  );
+  const regionAvailable = (regionId: WorkbenchRegionId): boolean => {
+    const views = requested.regions[regionId].views;
+    return views.length === 0 || views.some((view) => windowViews.has(view));
+  };
+  // Settled before any size is spent, so the Editor's projected width agrees
+  // with the columns the Shell actually lays out.
+  const state = WORKBENCH_REGION_IDS.reduce(
+    (current, regionId) => regionAvailable(regionId) || !current.regions[regionId].visible
+      ? current
+      : updateRegion(current, regionId, (region) => ({ ...region, visible: false })),
+    requested,
+  );
 
   if (
     !Number.isFinite(viewport.width)
@@ -439,7 +469,7 @@ export function projectWorkbenchLayout(
 
   // The smallest Window keeps only the Editor, so the rail stands alone.
   const minimumViewport = {
-    width: horizontalChrome(false) + MINIMUM_EDITOR_WIDTH,
+    width: horizontalChrome(false, viewport.activityBarVisible) + MINIMUM_EDITOR_WIDTH,
     height: VERTICAL_CHROME + MINIMUM_EDITOR_HEIGHT,
   };
   if (
@@ -474,11 +504,11 @@ export function projectWorkbenchLayout(
         },
         suppressed: [] as const,
       }
-    : projectSideRegions(projectionState, viewport.width);
+    : projectSideRegions(projectionState, viewport.width, viewport.activityBarVisible);
   const panelProjection = state.panelMaximized
     ? {
         size: panelIsColumn
-          ? maximizedSidePanelSize(state, viewport.width, sideProjection)
+          ? maximizedSidePanelSize(state, viewport.width, sideProjection, viewport.activityBarVisible)
           : viewport.height - VERTICAL_CHROME,
         suppressed: [] as const,
       }
@@ -506,7 +536,7 @@ export function projectWorkbenchLayout(
   const editorWidth = state.panelMaximized
     ? 0
     : viewport.width
-    - horizontalChrome(primaryColumnVisible)
+    - horizontalChrome(primaryColumnVisible, viewport.activityBarVisible)
     - visibleColumnCount * REGION_GAP
     - effectiveSizes.primarySidebar
     - effectiveSizes.secondarySidebar
@@ -520,7 +550,6 @@ export function projectWorkbenchLayout(
     - (panelVisible && !panelIsColumn ? REGION_GAP : 0)
     - (panelIsColumn ? 0 : effectiveSizes.bottomPanel);
 
-  const availableViews = new Set(availableViewIds);
   const projectRegion = (
     regionId: WorkbenchRegionId,
   ): ProjectedWorkbenchRegion => {
@@ -530,7 +559,7 @@ export function projectWorkbenchLayout(
       && regionId !== "bottomPanel"
       && region.visible;
     const views = region.views
-      .filter((view) => availableViews.has(view))
+      .filter((view) => contextualViews.has(view))
       .map((view) => ({
         id: view,
         collapsed: state.collapsedViews.includes(view),
@@ -544,6 +573,7 @@ export function projectWorkbenchLayout(
         ? region.activeViewId
         : activeCandidates[0]?.id ?? null;
     return {
+      available: regionAvailable(regionId),
       requestedVisible: region.visible,
       visible: region.visible && !isSuppressed && !isOccluded,
       suppressed: isSuppressed,
@@ -588,7 +618,8 @@ const WORKBENCH_REGION_IDS = [
   "secondarySidebar",
   "bottomPanel",
 ] as const satisfies readonly WorkbenchRegionId[];
-const WORKBENCH_VIEW_IDS = [
+/** Every Tool View the Workbench owns, in their reset order. */
+export const WORKBENCH_VIEW_IDS = [
   "workspaceExplorer",
   "activeTabOutline",
   "evidence",
@@ -612,13 +643,19 @@ const MINIMUM_EDITOR_HEIGHT = 360;
 // deliberately drags a bottom-docked Panel upward. Maximize is the distinct
 // mode that replaces this final Editor restore strip as well.
 export const WORKBENCH_EDITOR_RESTORE_HEIGHT = 35;
-// 4px Shell inset + the 44px Activity rail card (a 36px action column in an
-// 8px lane) + 8px trailing inset. The rail meets the Primary Side Bar flush;
-// when no Primary card stands beside it the Shell spends the 4px inter-card
-// margin after the rail as well (`--activitybar-gap` in the sheet).
-const HORIZONTAL_CHROME = 56;
+// The Shell's own horizontal padding: `.workspace-shell { padding: 0 8px 2px
+// 4px }`. An Editor Window zeroes `--activitybar-width/lane/gap`
+// (`.workspace-shell.is-editor-window`), so these two insets are all the
+// horizontal chrome it spends.
+const SHELL_HORIZONTAL_INSET = 4 + 8;
+// Plus the 44px Activity rail card: a 36px action column (`--activitybar-width`)
+// in an 8px lane (`--activitybar-lane`). The rail meets the Primary Side Bar
+// flush; when no Primary card stands beside it the Shell spends the 4px
+// inter-card margin after the rail as well (`--activitybar-gap` in the sheet).
+const HORIZONTAL_CHROME = SHELL_HORIZONTAL_INSET + 36 + 8;
 const RAIL_STANDALONE_GAP = 4;
-function horizontalChrome(primaryVisible: boolean): number {
+function horizontalChrome(primaryVisible: boolean, activityBarVisible = true): number {
+  if (!activityBarVisible) return SHELL_HORIZONTAL_INSET;
   return HORIZONTAL_CHROME + (primaryVisible ? 0 : RAIL_STANDALONE_GAP);
 }
 // 35px title + 22px status + 2px Dock host bottom inset.
@@ -637,6 +674,7 @@ const REGION_GAP = 4;
 function projectSideRegions(
   state: WorkbenchLayoutState,
   viewportWidth: number,
+  activityBarVisible = true,
 ): {
   readonly sizes: Record<WorkbenchRegionId, number>;
   readonly suppressed: readonly WorkbenchRegionId[];
@@ -657,7 +695,7 @@ function projectSideRegions(
 
   while (true) {
     const budget = viewportWidth
-      - horizontalChrome(active.includes("primarySidebar"))
+      - horizontalChrome(active.includes("primarySidebar"), activityBarVisible)
       - active.length * REGION_GAP
       - MINIMUM_EDITOR_WIDTH;
     const minimumTotal = active.reduce(
@@ -717,6 +755,7 @@ function maximizedSidePanelSize(
   state: WorkbenchLayoutState,
   viewportWidth: number,
   sideProjection: ReturnType<typeof projectSideRegions>,
+  activityBarVisible = true,
 ): number {
   const visibleSidebars = SIDEBAR_IDS.filter(
     (region) => state.regions[region].visible
@@ -727,7 +766,7 @@ function maximizedSidePanelSize(
     0,
   );
   return viewportWidth
-    - horizontalChrome(visibleSidebars.includes("primarySidebar"))
+    - horizontalChrome(visibleSidebars.includes("primarySidebar"), activityBarVisible)
     - (visibleSidebars.length + 1) * REGION_GAP
     - sidebarWidth;
 }

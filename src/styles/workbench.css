@@ -308,3 +308,6 @@
 .workbench-dock-resizer:focus-visible { background: linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat; outline: 0; }
 .is-panel-bottom .workbench-dock-resizer.is-bottomPanel:hover,
 .is-panel-bottom .workbench-dock-resizer.is-bottomPanel:focus-visible { background-size: 100% 1px; }
+
+/* Editor Windows share the Tool Dock without the Workspace Activity rail. */
+.workspace-shell.is-editor-window { --activitybar-width: 0px; --activitybar-lane: 0px; --activitybar-gap: 0px; }

@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "editor-window",
+  "description": "Workspace-owned Editor Window chrome and application events",
+  "windows": ["prisena-editor-*"],
+  "permissions": [
+    "core:default"
+  ]
+}

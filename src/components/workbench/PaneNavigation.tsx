@@ -534,7 +534,7 @@ function WorkbenchTab({
       index={index}
       title={title}
     >
-      {({ ref, handleRef, dragging, dropTarget }) => {
+      {({ ref, handleRef, dragHandleProps, dragging, dropTarget }) => {
         sortableElement.current = ref;
         return (
           <div
@@ -559,6 +559,7 @@ function WorkbenchTab({
           >
             <button
               ref={handleRef}
+              {...dragHandleProps}
               type="button"
               role="tab"
               id={inspectionTabId(tab.tabId)}

@@ -11,6 +11,7 @@ import {
   type CSSProperties,
 } from "react";
 import { useI18n } from "../../i18n";
+import { nativeWindowLabel } from "../../api";
 import type {
   InspectionRoute,
   PaneId,
@@ -28,6 +29,7 @@ import {
   createWelcomeWorkbenchLayout,
   projectWorkbenchLayout,
   transitionWorkbenchLayout,
+  WORKBENCH_VIEW_IDS,
   type WorkbenchLayoutProjection,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
@@ -76,8 +78,11 @@ import { ConnectionsSidebar } from "../connections/ConnectionsSidebar";
 import { GeneratorSidebar } from "../generator/GeneratorSidebar";
 import { GenerationTabPage } from "../generator/GenerationTabPage";
 import { GeneratorControllerProvider, useGeneratorController } from "../generator/generatorContext";
-import { useGenerator } from "../../generator/useGenerator";
 import { generationIsActive } from "../../generator/generationModel";
+import {
+  windowCapabilities,
+  type WorkbenchWindowCapabilities,
+} from "./workbenchWindowRole";
 import { StatusBar } from "./StatusBar";
 import { CommandCenter } from "./CommandCenter";
 import { SharedTabOutline } from "./SharedTabOutline";
@@ -128,6 +133,8 @@ function useOpenConnectionQuickPick(): () => void {
 }
 
 export function InspectorWorkbench({
+  auxiliaryWindow = false,
+  generatorController,
   workspaceRoot,
   panes,
   layout,
@@ -145,6 +152,12 @@ export function InspectorWorkbench({
     read: (key) => scrollPositions.current.get(key) ?? 0,
     write: (key, value) => scrollPositions.current.set(key, value),
   }), []);
+  // The one place the public `auxiliaryWindow` input becomes a described role;
+  // everything below reads the capabilities rather than the flag.
+  const capabilities = useMemo(
+    () => windowCapabilities(auxiliaryWindow ? "editor" : "workspace"),
+    [auxiliaryWindow],
+  );
 
   return (
     <WorkbenchProjectionProvider
@@ -158,6 +171,8 @@ export function InspectorWorkbench({
       <ContextMenuProvider>
         <FileDataToolPresentationProvider>
           <InspectorWorkbenchLayout
+            capabilities={capabilities}
+            generatorController={generatorController}
             workspaceRoot={workspaceRoot}
             layout={layout}
             error={error}
@@ -171,6 +186,8 @@ export function InspectorWorkbench({
 }
 
 function InspectorWorkbenchLayout({
+  capabilities,
+  generatorController: generator,
   workspaceRoot,
   layout,
   error,
@@ -178,8 +195,10 @@ function InspectorWorkbenchLayout({
   browserPreview,
 }: Pick<
   WorkbenchProps,
-  "workspaceRoot" | "layout" | "error" | "browserPreview"
-> & Pick<WorkbenchProps, "errorCategory">) {
+  "workspaceRoot" | "layout" | "error" | "browserPreview" | "generatorController"
+> & Pick<WorkbenchProps, "errorCategory"> & {
+  capabilities: WorkbenchWindowCapabilities;
+}) {
   const { t } = useI18n();
   const {
     paneMap,
@@ -189,18 +208,9 @@ function InspectorWorkbenchLayout({
     runningSessionId,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
-  const generator = useGenerator({
-    root: workspaceRoot,
-    openTarget: workspaceActions.openGeneratedTarget,
-    refreshRoot: workspaceActions.loadWorkspaceEntries,
-    showJob: workspaceActions.openGenerationTab,
-  });
-  // Every Tab showing the live job follows it (ADR-0092). The reducer is what
-  // decides whether a Tab is still following, so this only forwards.
+  // ADR-0121: the Workspace owner runs the one generation controller and every
+  // window it presents follows it, so no window has to ask whether it may.
   const generationSnapshot = generator.snapshot;
-  useEffect(() => {
-    if (generationSnapshot) workspaceActions.syncGenerationTab(generationSnapshot);
-  }, [generationSnapshot, workspaceActions]);
   const generating = generationSnapshot !== null && generationIsActive(generationSnapshot.phase);
   const [draggingWorkspaceEntry, setDraggingWorkspaceEntry] = useState<
     WorkspaceEntryDragPayload | null
@@ -245,13 +255,29 @@ function InspectorWorkbenchLayout({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  // The Views this window has at all, as opposed to the ones the active Tab
+  // currently offers. An Editor Window presents someone else's Root, so it
+  // never has the Explorer and its Primary Side Bar can never be opened.
+  const windowViews = useMemo(
+    () => capabilities.explorer
+      ? WORKBENCH_VIEW_IDS
+      : WORKBENCH_VIEW_IDS.filter((view) => view !== "workspaceExplorer"),
+    [capabilities.explorer],
+  );
   const dockProjection = useMemo(
     () => projectWorkbenchLayoutOrMinimum(
       dockLayout,
-      workbenchViewport,
+      { ...workbenchViewport, activityBarVisible: capabilities.activityBar },
       activeTabTools.availableViews,
+      windowViews,
     ),
-    [activeTabTools.availableViews, dockLayout, workbenchViewport],
+    [
+      activeTabTools.availableViews,
+      capabilities.activityBar,
+      dockLayout,
+      windowViews,
+      workbenchViewport,
+    ],
   );
   const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
     dispatchDockLayout(transition);
@@ -356,7 +382,7 @@ function InspectorWorkbenchLayout({
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let active = true;
-    connectNativeSettingsMenu(() => setSettingsOpen(true))
+    connectNativeSettingsMenu(() => setSettingsOpen(true), undefined, nativeWindowLabel() ?? undefined)
       .then((dispose) => {
         if (active) unlisten = dispose;
         else dispose();
@@ -418,6 +444,7 @@ function InspectorWorkbenchLayout({
       <AppChrome
         center={(
           <CommandCenter
+            capabilities={capabilities}
             workspaceRoot={workspaceRoot}
             layout={layout}
             explorerVisible={explorerVisible}
@@ -444,7 +471,8 @@ function InspectorWorkbenchLayout({
           state={dockLayout}
           projection={dockProjection}
           onTransition={applyDockTransition}
-          activity={(
+          role={capabilities.role}
+          activity={!capabilities.activityBar ? null : (
             <ActivityBar
               activeActivity={activeActivity}
               explorerVisible={explorerVisible}
@@ -455,7 +483,7 @@ function InspectorWorkbenchLayout({
               onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
-          primaryActivity={{
+          primaryActivity={!capabilities.activityBar ? undefined : {
             id: activeActivity === "generator" ? "generator" : "connections",
             active: activeActivity !== "explorer",
             label: t(activeActivity === "generator" ? "generator.title" : "connections.ariaLabel"),
@@ -565,6 +593,9 @@ function InspectorWorkbenchLayout({
           )}
           editor={(
             <WorkspaceTabDnd
+              nativeTabDrag={workspaceActions.nativeTabDrag}
+              onMoveToNewWindow={workspaceActions.moveTabToNewWindow}
+              onNativeDragEnd={workspaceActions.moveTabAtNativePointer}
               onActivate={workspaceActions.activateTab}
               onMove={workspaceActions.moveTab}
               onSplit={workspaceActions.splitTab}
@@ -937,21 +968,24 @@ function createInitialWorkbenchLayout(
 
 function projectWorkbenchLayoutOrMinimum(
   state: WorkbenchLayoutState,
-  viewport: { width: number; height: number },
+  viewport: { width: number; height: number; activityBarVisible?: boolean },
   availableViews: readonly WorkbenchViewId[],
+  windowViews: readonly WorkbenchViewId[],
 ): WorkbenchLayoutProjection {
-  const projected = projectWorkbenchLayout(state, viewport, availableViews);
+  const projected = projectWorkbenchLayout(state, viewport, availableViews, windowViews);
   if (projected.ok) return projected.projection;
   const boundedViewport = {
+    activityBarVisible: viewport.activityBarVisible,
     width: Math.max(MINIMUM_WORKBENCH_VIEWPORT.width, viewport.width),
     height: Math.max(MINIMUM_WORKBENCH_VIEWPORT.height, viewport.height),
   };
-  const bounded = projectWorkbenchLayout(state, boundedViewport, availableViews);
+  const bounded = projectWorkbenchLayout(state, boundedViewport, availableViews, windowViews);
   if (bounded.ok) return bounded.projection;
   const fallback = projectWorkbenchLayout(
     createWorkbenchLayout(),
     MINIMUM_WORKBENCH_VIEWPORT,
     availableViews,
+    windowViews,
   );
   if (fallback.ok) return fallback.projection;
   throw new Error("The default Workbench Layout could not be projected");

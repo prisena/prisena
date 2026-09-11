@@ -10,7 +10,11 @@
 .workspace-column.is-tab-drop-target::after { position: absolute; z-index: 60; inset: 4px; border: 2px solid var(--accent); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--accent-soft) 44%, transparent); content: ""; pointer-events: none; }
 .workspace-column:has(.workspace-pane-split-drop.is-active)::after { display: none; }
 .workspace-pane-split-drop-layer { position: absolute; z-index: 76; inset: 1px; pointer-events: none; }
-.workspace-pane-split-drop { position: absolute; z-index: 0; pointer-events: auto; }
+/* These edges supply geometry and feedback; the document drag adapter and
+ * group collision detector read their rectangles. Making an edge a pointer
+ * target covers the source Tab during dragstart and aborts the native drag
+ * before it can leave the strip. Keep the original Tab under the pointer. */
+.workspace-pane-split-drop { position: absolute; z-index: 0; pointer-events: none; }
 /* A single Tab claims the upstream 10% edge; dragging a whole group widens the
  * edges to 30% the way Code-OSS enlarges its threshold for group drags, since
  * a group has no "merge into this tab strip" reading to compete with. */

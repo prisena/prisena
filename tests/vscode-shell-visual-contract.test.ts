@@ -29,6 +29,9 @@ const layoutControls = await Bun.file(
 const commandCenter = await Bun.file(
   new URL("../src/components/workbench/CommandCenter.tsx", import.meta.url),
 ).text();
+const appChrome = await Bun.file(
+  new URL("../src/components/workbench/AppChrome.tsx", import.meta.url),
+).text();
 // `stylesheet` inlines the imports, so the order the cascade depends on is only
 // visible in the manifest itself.
 const styleManifest = await Bun.file(
@@ -1036,6 +1039,44 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(inspectorWorkbench).toContain('view: "physicalEntries"');
     expect(inspectorWorkbench).toContain('view === "physicalEntries"');
     expect(inspectorWorkbench).toContain("activeTabTools.availableViews");
+  });
+
+  test("reads one window-role descriptor rather than branching on the window flag", () => {
+    // ADR-0121: `auxiliaryWindow` stays the public input, and becomes described
+    // capabilities once. Nothing below that may ask about the flag again.
+    expect(inspectorWorkbench).toContain(
+      'windowCapabilities(auxiliaryWindow ? "editor" : "workspace")',
+    );
+    expect(inspectorWorkbench).toContain("role={capabilities.role}");
+    // The prop, the comment that names it, the one read, and its dependency.
+    expect(inspectorWorkbench.match(/auxiliaryWindow/g) ?? []).toHaveLength(4);
+    // The Shell class follows the stated role, not the absence of a rail.
+    expect(dockHost).toContain('role === "editor" && "is-editor-window"');
+    expect(dockHost).not.toContain('!activity && "is-editor-window"');
+    // Neither Root nor Explorer commands are offered where they mean nothing.
+    expect(commandCenter).toContain("if (capabilities.workspaceRootActions) next.push({");
+    expect(commandCenter).toContain("if (capabilities.explorer) next.push({");
+  });
+
+  test("gives both windows the one fused chrome, with no title-bar branch left", () => {
+    // ADR-0126: the chrome stopped being a capability. The Workbench renders one
+    // unconditioned `AppChrome`, and that row itself always carries the leading
+    // traffic-light spacer, in either window. ADR-0127: it carries no drag
+    // region at all, because Tauri's injected script invokes on the window the
+    // transport belongs to, which in a child is the opener. The row presses
+    // instead, and names the window it is drawn in.
+    expect(inspectorWorkbench.match(/<AppChrome/g) ?? []).toHaveLength(1);
+    expect(appChrome).not.toContain("data-tauri-drag-region");
+    expect(appChrome).toContain("onMouseDown={startChromeWindowDrag}");
+    expect(appChrome).toContain("const label = nativeWindowLabel();");
+    expect(appChrome).toContain("void startNativeWindowDrag(label)");
+    expect(appChrome).toContain(
+      '<div className="app-chrome__native-controls" aria-hidden="true" />',
+    );
+    for (const source of [appChrome, inspectorWorkbench, styles]) {
+      expect(source).not.toContain("nativeTitlebar");
+      expect(source).not.toContain("is-native-toolbar");
+    }
   });
 
   test("uses the VS Code 1.132 breadcrumb geometry with Prisena tone on icons", () => {

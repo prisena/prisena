@@ -52,7 +52,6 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openHudiTable(){},
   async openGeneratedTarget() {},
   openGenerationTab() {},
-  syncGenerationTab() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
