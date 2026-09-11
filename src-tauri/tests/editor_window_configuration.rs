@@ -45,7 +45,7 @@ fn main() {
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSNormalWindowLevel,
         NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
-        NSWindowTabbingMode,
+        NSWindowTabbingMode, NSWindowTitleVisibility,
     };
     use objc2_foundation::{NSCopying, ns_string};
     use objc2_foundation::{NSDate, NSPoint, NSRect, NSRunLoop, NSSize};
@@ -128,22 +128,33 @@ fn main() {
             "PASS: popup owns its script/IPC controller; owner and opener state are preserved"
         );
 
-        let window = || {
+        let window = |fused: bool| {
+            let mut style = NSWindowStyleMask::Titled
+                | NSWindowStyleMask::Closable
+                | NSWindowStyleMask::Miniaturizable
+                | NSWindowStyleMask::Resizable;
+            if fused {
+                style |= NSWindowStyleMask::FullSizeContentView;
+            }
             let window = NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
                 NSRect::new(NSPoint::new(120.0, 80.0), NSSize::new(720.0, 500.0)),
-                NSWindowStyleMask::Titled
-                    | NSWindowStyleMask::Closable
-                    | NSWindowStyleMask::Miniaturizable
-                    | NSWindowStyleMask::Resizable,
+                style,
                 NSBackingStoreType::Buffered,
                 false,
             );
             window.setReleasedWhenClosed(false);
+            if fused {
+                // ADR-0126's chrome, as Tauri's `TitleBarStyle::Overlay` with
+                // `hidden_title` builds it: the content view spans the whole
+                // frame and the title band is drawn through it.
+                window.setTitlebarAppearsTransparent(true);
+                window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+            }
             window
         };
-        let workspace = window();
-        let editor = window();
+        let workspace = window(false);
+        let editor = window(false);
         let pointer = NSPoint::new(640.0, 680.0);
         let visible_frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1800.0, 1200.0));
         native_window_management::prepare_independent_window(&workspace);
@@ -218,10 +229,10 @@ fn main() {
                 | NSWindowCollectionBehavior::IgnoresCycle
         ));
         let frame = editor.frame();
-        let native_title_height = frame.size.height - editor.contentLayoutRect().size.height;
+        let document_top = editor_window_presentation::document_top_offset(&editor);
         assert_eq!(frame.origin.x + 80.0, pointer.x);
         assert_eq!(
-            frame.origin.y + frame.size.height - native_title_height - 52.0,
+            frame.origin.y + frame.size.height - document_top - 52.0,
             pointer.y
         );
 
@@ -270,90 +281,124 @@ fn main() {
         // where the released ghost was — its top-left at `pointer - grab`,
         // where the grab's Y is measured downward from the Tab's own top edge.
         // Whole points, because AppKit snaps a fractional frame origin.
+        // ADR-0126: the same arithmetic serves either chrome, because what it
+        // measures is the document's own top edge and not a title bar.
         let grab = editor_window_presentation::TabGrabOffset {
             x: 96.0,
             y: 13.0,
             width: 150.0,
             height: 35.0,
         };
-        editor_window_presentation::prepare_editor_window_presentation(
-            &workspace,
-            &editor,
-            Some(pointer),
-            Some(grab),
-            visible_frame,
-        );
-        let grabbed = editor.frame();
-        let grabbed_title = grabbed.size.height - editor.contentLayoutRect().size.height;
+        let land_and_grow = |child: &NSWindow| -> f64 {
+            editor_window_presentation::prepare_editor_window_presentation(
+                &workspace,
+                child,
+                Some(pointer),
+                Some(grab),
+                visible_frame,
+            );
+            let grabbed = child.frame();
+            let document_top = editor_window_presentation::document_top_offset(child);
+            assert_eq!(
+                grabbed.origin.x + editor_window_presentation::STRIP_LEFT,
+                pointer.x - grab.x
+            );
+            assert_eq!(
+                grabbed.origin.y + grabbed.size.height
+                    - document_top
+                    - editor_window_presentation::STRIP_TOP,
+                pointer.y + grab.y
+            );
+
+            // ADR-0125: that prepared frame is what the released Tab grows into.
+            // The Window is ordered front as the band the Tab occupied — same
+            // top-left, the strip's padding either side of the Tab and whatever
+            // stands above the document, with the HTML title row and the list's
+            // padding around it — with AppKit's own materialisation suspended,
+            // and it is a document window again once it has arrived.
+            let band =
+                editor_window_presentation::tab_band_start_frame(grabbed, grab, document_top);
+            assert_eq!(
+                band.size.width,
+                editor_window_presentation::STRIP_LEFT * 2.0 + grab.width
+            );
+            assert_eq!(
+                band.size.height,
+                document_top
+                    + editor_window_presentation::STRIP_TOP
+                    + grab.height
+                    + editor_window_presentation::STRIP_BOTTOM
+            );
+            assert_eq!(band.origin.x, grabbed.origin.x);
+            assert_eq!(
+                band.origin.y + band.size.height,
+                grabbed.origin.y + grabbed.size.height,
+            );
+            // An Editor Window is built with a minimum a reader may not resize
+            // below. The reveal's own frame is not subject to it.
+            child.setContentMinSize(NSSize::new(720.0, 500.0));
+            assert!(child.minSize().width > band.size.width);
+            assert!(child.minSize().height > band.size.height);
+            editor_window_presentation::begin_editor_window_growth(child, band);
+            assert_eq!(child.animationBehavior(), NSWindowAnimationBehavior::None);
+            assert_eq!(
+                child.frame(),
+                band,
+                "a programmatic frame is not bounded by the Window's minimum size",
+            );
+            child.orderFrontRegardless();
+            editor_window_presentation::finish_editor_window_growth(child, grabbed);
+            settle_window_transition(|| child.frame() == grabbed);
+            settle_window_transition(|| {
+                child.animationBehavior() == NSWindowAnimationBehavior::DocumentWindow
+            });
+            assert_eq!(
+                child.frame(),
+                grabbed,
+                "the grown Window ends at exactly the prepared frame",
+            );
+            // The fallback, for a Window that could not be ordered front at the
+            // band: the prepared frame at once, and no suspended animation left
+            // behind, rather than a Window stranded at the size of one Tab.
+            editor_window_presentation::begin_editor_window_growth(child, band);
+            assert_eq!(child.frame(), band);
+            editor_window_presentation::cancel_editor_window_growth(child, grabbed);
+            assert_eq!(child.frame(), grabbed);
+            assert_eq!(
+                child.animationBehavior(),
+                NSWindowAnimationBehavior::DocumentWindow
+            );
+            child.setContentMinSize(NSSize::new(0.0, 0.0));
+            document_top
+        };
+
+        // ADR-0120's chrome: the document begins below AppKit's own title band,
+        // and placement lifts the Window by exactly that band.
+        let titled_top = land_and_grow(&editor);
+        assert!(titled_top > 0.0);
         assert_eq!(
-            grabbed.origin.x + editor_window_presentation::STRIP_LEFT,
-            pointer.x - grab.x
-        );
-        assert_eq!(
-            grabbed.origin.y + grabbed.size.height
-                - grabbed_title
-                - editor_window_presentation::STRIP_TOP,
-            pointer.y + grab.y
+            titled_top,
+            editor.frame().size.height - editor.contentLayoutRect().size.height,
         );
 
-        // ADR-0125: that prepared frame is what the released Tab grows into.
-        // The Window is ordered front as the band the Tab occupied — same
-        // top-left, the strip's padding either side of the Tab and the title
-        // bar, toolbar and list padding around it — with AppKit's own
-        // materialisation suspended, and it is a document window again once it
-        // has arrived.
-        let band = editor_window_presentation::tab_band_start_frame(grabbed, grab, grabbed_title);
+        // ADR-0126's chrome: the content view spans the whole frame, so the
+        // document's top edge *is* the Window's and nothing is lifted. This is
+        // what `contentLayoutRect` cannot answer — it still subtracts a title
+        // band from a full-size content view, and would have lifted a fused
+        // Window by a band its document does not have.
+        let fused = window(true);
+        let fused_layout_gap = fused.frame().size.height - fused.contentLayoutRect().size.height;
+        assert_eq!(editor_window_presentation::document_top_offset(&fused), 0.0);
         assert_eq!(
-            band.size.width,
-            editor_window_presentation::STRIP_LEFT * 2.0 + grab.width
+            fused_layout_gap, titled_top,
+            "the withdrawn measure still reports a title band for a fused Window",
         );
-        assert_eq!(
-            band.size.height,
-            grabbed_title
-                + editor_window_presentation::STRIP_TOP
-                + grab.height
-                + editor_window_presentation::STRIP_BOTTOM
+        assert_eq!(land_and_grow(&fused), 0.0);
+        fused.close();
+        println!(
+            "PASS: the released Tab lands at `pointer - grab` and grows out of its band for both chromes; document top is {titled_top} for a titled Window and 0 for a fused one, whose contentLayoutRect still subtracts {fused_layout_gap}"
         );
-        assert_eq!(band.origin.x, grabbed.origin.x);
-        assert_eq!(
-            band.origin.y + band.size.height,
-            grabbed.origin.y + grabbed.size.height,
-        );
-        // An Editor Window is built with a minimum a reader may not resize
-        // below. The reveal's own frame is not subject to it.
-        editor.setContentMinSize(NSSize::new(720.0, 500.0));
-        assert!(editor.minSize().width > band.size.width);
-        assert!(editor.minSize().height > band.size.height);
-        editor_window_presentation::begin_editor_window_growth(&editor, band);
-        assert_eq!(editor.animationBehavior(), NSWindowAnimationBehavior::None);
-        assert_eq!(
-            editor.frame(),
-            band,
-            "a programmatic frame is not bounded by the Window's minimum size",
-        );
-        editor.orderFrontRegardless();
-        editor_window_presentation::finish_editor_window_growth(&editor, grabbed);
-        settle_window_transition(|| editor.frame() == grabbed);
-        settle_window_transition(|| {
-            editor.animationBehavior() == NSWindowAnimationBehavior::DocumentWindow
-        });
-        assert_eq!(
-            editor.frame(),
-            grabbed,
-            "the grown Window ends at exactly the prepared frame",
-        );
-        // The fallback, for a Window that could not be ordered front at the
-        // band: the prepared frame at once, and no suspended animation left
-        // behind, rather than a Window stranded at the size of one Tab.
-        editor_window_presentation::begin_editor_window_growth(&editor, band);
-        assert_eq!(editor.frame(), band);
-        editor_window_presentation::cancel_editor_window_growth(&editor, grabbed);
-        assert_eq!(editor.frame(), grabbed);
-        assert_eq!(
-            editor.animationBehavior(),
-            NSWindowAnimationBehavior::DocumentWindow
-        );
-        editor.setContentMinSize(NSSize::new(0.0, 0.0));
+
         // The destination display still wins over the released ghost.
         editor_window_presentation::prepare_editor_window_presentation(
             &workspace,

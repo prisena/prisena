@@ -804,10 +804,10 @@ is involved. See [ADR-0119](decisions/0119-detach-tabs-into-workspace-owned-edit
 ADR-0120 gives the linked WebKit configuration a fresh user-content controller
 before Wry initializes the child, preserving the supplied configuration and
 opener while separating script/message-handler lifetimes. Registered URL-scheme
-handlers cannot be replaced and remain inherited. The Editor Window therefore
-uses a visible AppKit title bar for native movement, with the active Tab's title
-and system traffic lights. Its HTML search/layout/appearance row has no drag
-region or traffic-light spacer. The native application appearance follows the
+handlers cannot be replaced and remain inherited. That isolation is what
+attributes the child's own `invoke` to the child; the visible AppKit title bar
+this record introduced for native movement is replaced by ADR-0126 below with
+the Workspace window's fused chrome. The native application appearance follows the
 committed application setting on startup and mutation, including later windows.
 See [ADR-0120](decisions/0120-use-native-title-bars-for-editor-windows.md).
 
@@ -919,6 +919,35 @@ measures in the owner's realm the way upstream marks `code/auxiliaryWindow/*`,
 and a debug build started with `PRISENA_TRACE_TEAR_OFF` set prints one stderr
 line from each hook and each reveal. See
 [ADR-0125](decisions/0125-reveal-a-torn-off-editor-window-under-the-released-tab.md).
+
+ADR-0126 makes the two windows look the same. An Editor Window is built with the
+three chrome properties the Workspace window already uses — `TitleBarStyle::Overlay`,
+`hidden_title(true)` and traffic lights at `(14, 17)` — so it wears one fused
+35-point row instead of AppKit's title bar above a separate toolbar, and the
+active Tab still names it for the Window menu through
+`on_document_title_changed`. `windowCapabilities` no longer describes a title
+bar: the `nativeTitlebar` capability, the prop that carried it and the
+`is-native-toolbar` rules are gone rather than set false, and both roles render
+the same `AppChrome` with its leading column, traffic-light spacer and the press
+that moves the window. ADR-0127 settles which window that is. Tauri carries
+every `invoke` over the `ipc://localhost/<command>` scheme, whose handler is
+registered per WebView, and WebKit refuses to replace a popup's inherited
+URL-scheme handler, so an Editor Window's `invoke` arrives as its opener and
+anything window-scoped it asks for has to carry an explicit label. The chrome's
+drag does exactly that: a primary, single press on the row itself invokes
+`plugin:window|start_dragging` with the label the per-WebView bootstrap gave
+this document, and no drag region is rendered at all. So
+`core:window:allow-start-dragging` stays on the Workspace capability alone,
+where the invoking window always is, and the editor capability holds
+`core:default` and nothing more. This rests on ADR-0120's controller isolation,
+which is what gives the child its own bootstrap and therefore its own label;
+only that record's chrome choice is superseded. Because a
+fused window's content view spans the whole frame, ADR-0125's placement stops
+measuring `contentLayoutRect` — which still subtracts a title band from such a
+window — and measures `frame.height − contentView.frame.height` instead: the
+document's own top offset, a title height for a titled window and zero for a
+fused one. See
+[ADR-0126](decisions/0126-give-an-editor-window-the-workspace-windows-chrome.md).
 
 [ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) widens
 what can be moved without widening who owns layout:

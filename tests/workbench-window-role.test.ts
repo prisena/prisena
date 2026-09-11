@@ -10,16 +10,14 @@ describe("Workbench window role", () => {
       role: "workspace",
       activityBar: true,
       explorer: true,
-      nativeTitlebar: false,
       workspaceRootActions: true,
     });
-    // An Editor Window presents someone else's Workspace: no rail, no Explorer,
-    // no command that would replace that Root, and AppKit's own title bar.
+    // An Editor Window presents someone else's Workspace: no rail, no Explorer
+    // and no command that would replace that Root.
     expect(windowCapabilities("editor")).toEqual({
       role: "editor",
       activityBar: false,
       explorer: false,
-      nativeTitlebar: true,
       workspaceRootActions: false,
     });
   });
@@ -30,11 +28,25 @@ describe("Workbench window role", () => {
       expect(windowCapabilities(role)).toEqual(windowCapabilities(role));
       expect(windowCapabilities(role)).not.toBe(windowCapabilities(role));
     }
-    // Every capability but the title bar follows ownership of the Workspace.
+    // Every remaining capability follows ownership of the Workspace.
     for (const role of roles) {
       const capabilities = windowCapabilities(role);
-      expect(capabilities.nativeTitlebar).toBe(!capabilities.activityBar);
+      expect(capabilities.explorer).toBe(capabilities.activityBar);
       expect(capabilities.explorer).toBe(capabilities.workspaceRootActions);
+    }
+  });
+
+  test("claims no native title bar, because both windows wear the same chrome", () => {
+    // ADR-0126 removes the capability rather than reporting it false: the two
+    // windows differ in what they may do, never in how their title row is drawn.
+    for (const role of ["workspace", "editor"] as const) {
+      expect(Object.keys(windowCapabilities(role))).toEqual([
+        "role",
+        "activityBar",
+        "explorer",
+        "workspaceRootActions",
+      ]);
+      expect(windowCapabilities(role)).not.toHaveProperty("nativeTitlebar");
     }
   });
 });

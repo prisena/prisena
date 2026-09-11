@@ -108,6 +108,56 @@ pub(crate) fn trace_tear_off(line: impl FnOnce() -> String) {
     }
 }
 
+// The three items below report a *Window* event rather than a drag-source
+// callback, so the two drag harnesses that include this file reach none of
+// them. They are allowed to be dead there and nowhere else, which is how the
+// drag hooks themselves stay covered by those harnesses.
+
+/// How often at most one Window's movement is reported. AppKit delivers a
+/// `Moved` event for every step of a drag, so a single gesture would otherwise
+/// fill the terminal the trace is being read in.
+#[cfg_attr(test, allow(dead_code))]
+#[cfg(debug_assertions)]
+const MOVED_TRACE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// When each Window last had a movement line printed. Keyed by native label, so
+/// two Windows moved in turn each report; debug-only, like the trace itself.
+#[cfg_attr(test, allow(dead_code))]
+#[cfg(debug_assertions)]
+static TRACED_MOVES: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::BTreeMap<String, std::time::Instant>>,
+> = std::sync::LazyLock::new(std::sync::Mutex::default);
+
+/// One line for a native `Moved` event on an Editor Window, in the same
+/// debug-only, environment-gated form as the drag hooks above. ADR-0126 gives
+/// the child the Workspace window's fused chrome and the one permission its
+/// drag region invokes; this is how a bundle started from a terminal shows
+/// whether that gesture reaches AppKit at all.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn trace_editor_window_moved(label: &str, position: tauri::PhysicalPosition<i32>) {
+    #[cfg(not(debug_assertions))]
+    let _ = (label, position);
+    #[cfg(debug_assertions)]
+    {
+        if std::env::var_os("PRISENA_TRACE_TEAR_OFF").is_none() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let Ok(mut reported) = TRACED_MOVES.lock() else {
+            return;
+        };
+        if reported
+            .get(label)
+            .is_some_and(|last| now.duration_since(*last) < MOVED_TRACE_INTERVAL)
+        {
+            return;
+        }
+        reported.insert(label.to_owned(), now);
+        drop(reported);
+        trace_tear_off(|| format!("moved {label} to ({}, {})", position.x, position.y));
+    }
+}
+
 /// The added move method. `screen_point` no longer decides anything: what a
 /// session carries is the rule, and it is re-read on every move because WebKit
 /// restores its own pasteboard types only after the session has begun.

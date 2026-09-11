@@ -35,9 +35,10 @@ const editorCapability = await Bun.file(
 const chromeStyles = await Bun.file(
   new URL("../src/styles/chrome.css", import.meta.url),
 ).text();
-// Only a Workspace's fused title surface delegates movement through the DOM.
-const chromeMarkup = (nativeTitlebar: boolean) => renderToStaticMarkup(
-  createElement(I18nProvider, null, createElement(AppChrome, { nativeTitlebar })),
+// One fused title surface, worn by every window, which moves the window it is
+// drawn in by naming it (ADR-0126, ADR-0127).
+const chromeMarkup = renderToStaticMarkup(
+  createElement(I18nProvider, null, createElement(AppChrome, null)),
 );
 
 describe("macOS window chrome", () => {
@@ -50,19 +51,12 @@ describe("macOS window chrome", () => {
     expect(mainWindow?.trafficLightPosition).toEqual({ x: 14, y: 17 });
   });
 
-  test("keeps the Editor Window toolbar's Command Center in the same centred column", () => {
-    // The leading grid cell stays empty rather than collapsing the three-column
-    // grid, so the Quick Access widget — which centres on the Window — still
-    // opens concentric with the trigger it belongs to (ADR-0121).
-    expect(chromeStyles).toContain(
-      ".app-chrome.is-native-toolbar { -webkit-app-region: no-drag; }",
-    );
-    expect(chromeStyles).toContain(
-      ".app-chrome.is-native-toolbar .app-chrome__center { grid-column: 2; }",
-    );
-    expect(chromeStyles).toContain(
-      ".app-chrome.is-native-toolbar .app-chrome__actions { grid-column: 3; }",
-    );
+  test("keeps every window's Command Center in the same centred column", () => {
+    // One three-column grid, stated once. The Quick Access widget centres on
+    // the Window, so the Command Center has to as well (ADR-0121), and there is
+    // no longer a toolbar variant that moves either column (ADR-0126).
+    expect(chromeStyles).not.toContain("is-native-toolbar");
+    expect(chromeStyles).not.toContain("grid-column");
     expect(chromeStyles).toMatch(
       /\.app-chrome \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/,
     );
@@ -73,16 +67,21 @@ describe("macOS window chrome", () => {
   });
 
   test("authorizes every owned native Window without widening to arbitrary labels", () => {
-    expect(chromeMarkup(false)).toContain('data-tauri-drag-region="deep"');
-    expect(chromeMarkup(true)).not.toContain('data-tauri-drag-region="deep"');
-    expect(chromeMarkup(true)).not.toContain('app-chrome__native-controls');
+    // The one chrome carries the traffic-light spacer wherever it is rendered
+    // and no drag region at all: an Editor Window's `invoke` arrives as its
+    // opener, so the row names its own window instead and only the Workspace
+    // capability has to hold the permission that names it (ADR-0127).
+    expect(chromeMarkup).not.toContain("data-tauri-drag-region");
+    expect(chromeMarkup).toContain("app-chrome__native-controls");
     expect(capability.windows).toEqual(["main", "prisena-window-*"]);
     expect(editorCapability.windows).toEqual(["prisena-editor-*"]);
     expect(editorCapability.permissions).toEqual(["core:default"]);
     expect(capability.windows).not.toContain("*");
-    expect(capability.permissions).toContain(
+    expect(capability.permissions).toEqual([
+      "core:default",
       "core:window:allow-start-dragging",
-    );
+      "dialog:allow-open",
+    ]);
   });
 
   test("keeps the macOS delivery on an exact application resource allowlist", () => {

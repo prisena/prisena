@@ -8,13 +8,29 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
+/// How far the web document's own top edge sits below the Window's top edge.
+///
+/// A Window with a visible AppKit title bar puts its document under that band,
+/// so this is the title height; a fused Window — ADR-0126's Editor Window, and
+/// the Workspace owner before it — spans its content view over the whole frame,
+/// so its document starts at the frame's top and this is zero. Measured from the
+/// content view rather than from `contentLayoutRect`, which still subtracts
+/// AppKit's title band for a full-size content view and would therefore lift a
+/// fused Window by a band its document does not have.
+pub(crate) fn document_top_offset(window: &NSWindow) -> f64 {
+    match window.contentView() {
+        Some(content) => window.frame().size.height - content.frame().size.height,
+        None => 0.0,
+    }
+}
+
 /// Where inside an Editor Window's document its first Tab sits, measured in the
 /// Browser Mock Editor Window on 2026-09-11 at two window sizes:
 /// `document.querySelector('[data-workspace-tab]').getBoundingClientRect()`
 /// reported `{ x: 9, y: 40 }` at both 1080x665 and 760x520. The left offset is
 /// the Workbench shell's 4-point left padding, the editor host's 1-point
 /// border and the Tab strip's 4-point left padding; the top offset is the
-/// 35-point HTML toolbar (`--titlebar-height`), that same 1-point border and
+/// 35-point HTML title row (`--titlebar-height`), that same 1-point border and
 /// the Tab list's 4-point top padding. That last padding is below the Tab as
 /// well as above it, and is what closes the band the released Tab occupies.
 pub(crate) const STRIP_LEFT: f64 = 9.0;
@@ -53,18 +69,20 @@ pub(crate) fn prepare_editor_window_presentation(
     let frame = child.frame();
     let top_left = match pointer {
         Some(pointer) => {
-            // The visible native title bar is followed by the HTML toolbar and
-            // then the Tab strip, so the window's own top edge is that much
-            // higher than the Tab. With a grab point the released ghost decides
-            // where the Tab lands; without one — the Tab menu, or the Browser
-            // Mock — the pointer keeps landing 17 points into the strip.
-            let title_height = frame.size.height - child.contentLayoutRect().size.height;
+            // The document's top is followed by the HTML title row and then the
+            // Tab strip, so the window's own top edge is that much higher than
+            // the Tab — the whole distance for a fused Window, and one title
+            // band more for a Window that still has one. With a grab point the
+            // released ghost decides where the Tab lands; without one — the Tab
+            // menu, or the Browser Mock — the pointer keeps landing 17 points
+            // into the strip.
+            let document_top = document_top_offset(child);
             match tab_offset {
                 Some(grab) => NSPoint::new(
                     pointer.x - grab.x - STRIP_LEFT,
-                    pointer.y + grab.y + STRIP_TOP + title_height,
+                    pointer.y + grab.y + STRIP_TOP + document_top,
                 ),
-                None => NSPoint::new(pointer.x - 80.0, pointer.y + title_height + 52.0),
+                None => NSPoint::new(pointer.x - 80.0, pointer.y + document_top + 52.0),
             }
         }
         None => {
@@ -87,18 +105,18 @@ pub(crate) fn prepare_editor_window_presentation(
 
 /// The frame a torn-off Editor Window grows *from*: the same top-left as the
 /// prepared frame, and just the band the released Tab occupied — the Tab strip's
-/// left padding on either side of the Tab, and the native title bar plus the
-/// HTML toolbar above it with the Tab list's own padding below. Never larger
+/// left padding on either side of the Tab, and whatever sits above the document
+/// plus the HTML title row, with the Tab list's own padding below. Never larger
 /// than the prepared frame in either dimension, so a window whose final size is
 /// already tiny simply does not grow. Pure, so the arithmetic can be read and
 /// tested without a window (ADR-0125).
 pub(crate) fn tab_band_start_frame(
     frame: NSRect,
     grab: TabGrabOffset,
-    title_height: f64,
+    document_top: f64,
 ) -> NSRect {
     let width = (STRIP_LEFT + grab.width + STRIP_LEFT).min(frame.size.width);
-    let height = (title_height + STRIP_TOP + grab.height + STRIP_BOTTOM).min(frame.size.height);
+    let height = (document_top + STRIP_TOP + grab.height + STRIP_BOTTOM).min(frame.size.height);
     NSRect::new(
         NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height - height),
         NSSize::new(width, height),

@@ -17,6 +17,20 @@ async function control(command: string, nativeLabel: string): Promise<boolean> {
   return result;
 }
 
+/**
+ * Move the native window named by `nativeLabel` with the pointer.
+ *
+ * The label is not optional here, and that is the whole point. WebKit refuses
+ * to replace a popup's inherited `ipc` URL-scheme handler (ADR-0120), so every
+ * `invoke` from an Editor Window arrives as its opener: an unnamed
+ * `start_dragging` moves the Workspace owner, whichever window the gesture
+ * started in (ADR-0127). The window plugin's own `label` argument is the
+ * naming Tauri already offers, so Prisena adds no command of its own for this.
+ */
+export function startNativeWindowDrag(nativeLabel: string): Promise<void> {
+  return invoke<void>("plugin:window|start_dragging", { label: nativeLabel });
+}
+
 /** The owner's native adapter; an Editor Window never invokes these directly. */
 export function createNativeWorkspaceWindowPlatform(ownerLabel: string): WorkspaceWindowPlatform {
   return {

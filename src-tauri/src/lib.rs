@@ -1965,6 +1965,17 @@ pub fn run() {
                         WorkspaceWindowEventKind::Focused,
                     );
             }
+            // ADR-0126: an Editor Window is moved by the same drag region and
+            // the same permission as its Workspace owner. Under the existing
+            // tear-off trace, a debug bundle started from a terminal reports
+            // that the gesture reached AppKit, rate limited so a whole drag is
+            // a handful of lines rather than one per step.
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::Moved(position) = event
+                && window_runtime::is_editor_window_label(window.label())
+            {
+                native_tab_drag_reveal::trace_editor_window_moved(window.label(), *position);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let directory = window.state::<NativeWindowDirectory>().inner().clone();
                 if let Some(workbench) = directory.pending_open_workbench(window.label()) {

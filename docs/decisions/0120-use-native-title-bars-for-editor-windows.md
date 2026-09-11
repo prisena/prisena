@@ -1,5 +1,17 @@
 # ADR-0120: Use native title bars for Editor Windows
 
+**Superseded by ADR-0126:** [ADR-0126](0126-give-an-editor-window-the-workspace-windows-chrome.md)
+replaces this record's visible AppKit title bar, and the separate 35-point HTML
+toolbar beneath it, with the Workspace window's own fused chrome. Only that
+chrome choice is superseded. The WebKit user-content-controller isolation below
+stays in force: replacing the popup's inherited `WKUserContentController` with a
+fresh one before Wry initializes the child is what attributes the child's
+`invoke` to the child, and therefore what lets a drag region in the child's own
+document move the child's own window. The dated movement evidence below is
+historical — it recorded that AppKit's title bar moved the new window, which was
+never in doubt; it did not test an HTML drag surface on top of the controller
+fix, because the fix and this workaround landed together.
+
 - **Status:** Implemented; owner-confirmed real-mouse movement, automated gates,
   focused Browser Mock and clean macOS debug-bundle checks pass on 2026-09-10
 - **Amends:** ADR-0119's popup configuration, chrome and movement verification

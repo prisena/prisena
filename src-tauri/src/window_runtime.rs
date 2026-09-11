@@ -29,7 +29,7 @@ const EDITOR_WINDOW_LABEL_PREFIX: &str = "prisena-editor-";
 /// An Editor Window owns no native Workbench, Root, Session or Open budget:
 /// it reads projections and calls action closures held by its opener, so its
 /// label must never resolve to a Workbench of its own.
-fn is_editor_window_label(label: &str) -> bool {
+pub(crate) fn is_editor_window_label(label: &str) -> bool {
     label.starts_with(EDITOR_WINDOW_LABEL_PREFIX)
 }
 
@@ -135,14 +135,18 @@ pub(crate) fn build_workbench_window<R: Runtime>(
             .closable(true)
             .always_on_top(false)
             .decorations(true);
-            // ADR-0120's system title bar is an AppKit concept and Tauri only
-            // offers these builder steps on macOS. The Window is otherwise
-            // identical, so the gate carries the chrome and nothing else.
+            // ADR-0126: the same fused chrome the Workspace owner is built with
+            // below — one HTML title row with AppKit's traffic lights inset into
+            // it — because the two windows present the same Workspace and should
+            // read as the same kind of window. These are AppKit concepts and
+            // Tauri only offers the builder steps on macOS, so the gate carries
+            // the chrome and nothing else; the Window is otherwise identical.
             #[cfg(target_os = "macos")]
             let child = child
-                .title_bar_style(TitleBarStyle::Visible)
+                .title_bar_style(TitleBarStyle::Overlay)
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
-                .hidden_title(false);
+                .hidden_title(true)
+                .traffic_light_position(LogicalPosition::new(14.0, 17.0));
             let result = child
                 .on_navigation(move |next| next.as_str() == "about:blank" || next == &admitted_url)
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
@@ -647,7 +651,7 @@ pub(crate) async fn present_editor_window<R: Runtime>(
                         crate::editor_window_presentation::tab_band_start_frame(
                             prepared,
                             grab,
-                            prepared.size.height - native_child.contentLayoutRect().size.height,
+                            crate::editor_window_presentation::document_top_offset(native_child),
                         )
                     });
                     crate::native_tab_drag_reveal::trace_tear_off(|| match start {
@@ -1537,6 +1541,16 @@ mod tests {
         assert_eq!(start.origin.x, prepared.origin.x);
         assert_eq!(
             start.origin.y + start.size.height,
+            prepared.origin.y + prepared.size.height
+        );
+        // ADR-0126: a fused Window's document starts at the frame's own top, so
+        // the same band simply has no title band above it.
+        let fused = tab_band_start_frame(prepared, grab, 0.0);
+        assert_eq!(fused.size.width, start.size.width);
+        assert_eq!(fused.size.height, STRIP_TOP + 35.0 + STRIP_BOTTOM);
+        assert_eq!(fused.origin.x, prepared.origin.x);
+        assert_eq!(
+            fused.origin.y + fused.size.height,
             prepared.origin.y + prepared.size.height
         );
         // A prepared frame no larger than the band is not grown into.

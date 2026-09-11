@@ -6,6 +6,10 @@
  * Workspace and owns none of them. Both render the same Workbench, so every
  * difference between them is stated once here rather than as a branch at each
  * site that happens to notice.
+ *
+ * The window's chrome is not one of those differences. ADR-0126 gives an Editor
+ * Window the Workspace window's fused title row, so neither role describes a
+ * title bar at all.
  */
 export type WorkbenchWindowRole = "workspace" | "editor";
 
@@ -15,8 +19,6 @@ export interface WorkbenchWindowCapabilities {
   readonly activityBar: boolean;
   /** The Workspace Explorer Tool View; an Editor Window has no Root to show. */
   readonly explorer: boolean;
-  /** AppKit draws this window's title bar (ADR-0120), so the HTML row is a toolbar. */
-  readonly nativeTitlebar: boolean;
   /** Commands that pick or replace this Workspace's Root. */
   readonly workspaceRootActions: boolean;
 }
@@ -29,7 +31,6 @@ export function windowCapabilities(
     role,
     activityBar: owner,
     explorer: owner,
-    nativeTitlebar: !owner,
     workspaceRootActions: owner,
   };
 }
