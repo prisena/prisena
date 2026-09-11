@@ -44,7 +44,8 @@ fn main() {
     };
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSNormalWindowLevel,
-        NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTabbingMode,
+        NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+        NSWindowTabbingMode,
     };
     use objc2_foundation::{NSCopying, ns_string};
     use objc2_foundation::{NSDate, NSPoint, NSRect, NSRunLoop, NSSize};
@@ -145,7 +146,18 @@ fn main() {
         let editor = window();
         let pointer = NSPoint::new(640.0, 680.0);
         let visible_frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1800.0, 1200.0));
+        native_window_management::prepare_independent_window(&workspace);
         native_window_management::prepare_independent_window(&editor);
+        // ADR-0125: both presentations arrive and leave with the system's
+        // document-window animation rather than AppKit's inferred default.
+        assert_eq!(
+            workspace.animationBehavior(),
+            NSWindowAnimationBehavior::DocumentWindow
+        );
+        assert_eq!(
+            editor.animationBehavior(),
+            NSWindowAnimationBehavior::DocumentWindow
+        );
         native_window_management::prepare_hidden_editor_window(&editor);
         assert!(!editor.isVisible());
         assert!(!editor.isKeyWindow());
@@ -166,6 +178,7 @@ fn main() {
             &workspace,
             &editor,
             Some(pointer),
+            None,
             visible_frame,
         );
         assert!(
@@ -246,14 +259,131 @@ fn main() {
             &workspace,
             &editor,
             Some(NSPoint::new(1795.0, 5.0)),
+            None,
             visible_frame,
         );
         let edge_frame = editor.frame();
         assert_eq!(edge_frame.origin.x + edge_frame.size.width, 1800.0);
         assert_eq!(edge_frame.origin.y, 0.0);
+
+        // ADR-0125: with a grab point the new Window's first Tab lands exactly
+        // where the released ghost was — its top-left at `pointer - grab`,
+        // where the grab's Y is measured downward from the Tab's own top edge.
+        // Whole points, because AppKit snaps a fractional frame origin.
+        let grab = editor_window_presentation::TabGrabOffset {
+            x: 96.0,
+            y: 13.0,
+            width: 150.0,
+            height: 35.0,
+        };
         editor_window_presentation::prepare_editor_window_presentation(
             &workspace,
             &editor,
+            Some(pointer),
+            Some(grab),
+            visible_frame,
+        );
+        let grabbed = editor.frame();
+        let grabbed_title = grabbed.size.height - editor.contentLayoutRect().size.height;
+        assert_eq!(
+            grabbed.origin.x + editor_window_presentation::STRIP_LEFT,
+            pointer.x - grab.x
+        );
+        assert_eq!(
+            grabbed.origin.y + grabbed.size.height
+                - grabbed_title
+                - editor_window_presentation::STRIP_TOP,
+            pointer.y + grab.y
+        );
+
+        // ADR-0125: that prepared frame is what the released Tab grows into.
+        // The Window is ordered front as the band the Tab occupied — same
+        // top-left, the strip's padding either side of the Tab and the title
+        // bar, toolbar and list padding around it — with AppKit's own
+        // materialisation suspended, and it is a document window again once it
+        // has arrived.
+        let band = editor_window_presentation::tab_band_start_frame(grabbed, grab, grabbed_title);
+        assert_eq!(
+            band.size.width,
+            editor_window_presentation::STRIP_LEFT * 2.0 + grab.width
+        );
+        assert_eq!(
+            band.size.height,
+            grabbed_title
+                + editor_window_presentation::STRIP_TOP
+                + grab.height
+                + editor_window_presentation::STRIP_BOTTOM
+        );
+        assert_eq!(band.origin.x, grabbed.origin.x);
+        assert_eq!(
+            band.origin.y + band.size.height,
+            grabbed.origin.y + grabbed.size.height,
+        );
+        // An Editor Window is built with a minimum a reader may not resize
+        // below. The reveal's own frame is not subject to it.
+        editor.setContentMinSize(NSSize::new(720.0, 500.0));
+        assert!(editor.minSize().width > band.size.width);
+        assert!(editor.minSize().height > band.size.height);
+        editor_window_presentation::begin_editor_window_growth(&editor, band);
+        assert_eq!(editor.animationBehavior(), NSWindowAnimationBehavior::None);
+        assert_eq!(
+            editor.frame(),
+            band,
+            "a programmatic frame is not bounded by the Window's minimum size",
+        );
+        editor.orderFrontRegardless();
+        editor_window_presentation::finish_editor_window_growth(&editor, grabbed);
+        settle_window_transition(|| editor.frame() == grabbed);
+        settle_window_transition(|| {
+            editor.animationBehavior() == NSWindowAnimationBehavior::DocumentWindow
+        });
+        assert_eq!(
+            editor.frame(),
+            grabbed,
+            "the grown Window ends at exactly the prepared frame",
+        );
+        // The fallback, for a Window that could not be ordered front at the
+        // band: the prepared frame at once, and no suspended animation left
+        // behind, rather than a Window stranded at the size of one Tab.
+        editor_window_presentation::begin_editor_window_growth(&editor, band);
+        assert_eq!(editor.frame(), band);
+        editor_window_presentation::cancel_editor_window_growth(&editor, grabbed);
+        assert_eq!(editor.frame(), grabbed);
+        assert_eq!(
+            editor.animationBehavior(),
+            NSWindowAnimationBehavior::DocumentWindow
+        );
+        editor.setContentMinSize(NSSize::new(0.0, 0.0));
+        // The destination display still wins over the released ghost.
+        editor_window_presentation::prepare_editor_window_presentation(
+            &workspace,
+            &editor,
+            Some(NSPoint::new(4.0, 1198.0)),
+            Some(grab),
+            visible_frame,
+        );
+        let clamped = editor.frame();
+        assert_eq!(clamped.origin.x, 0.0);
+        assert_eq!(clamped.origin.y + clamped.size.height, 1200.0);
+        // The same geometry that decides the release also decides whether the
+        // drag ghost slides home, now against a real prepared window frame.
+        let frames = [workspace.frame(), clamped];
+        assert!(editor_window_presentation::point_within_any_frame(
+            frames,
+            NSPoint::new(
+                clamped.origin.x + clamped.size.width / 2.0,
+                clamped.origin.y + clamped.size.height / 2.0,
+            ),
+        ));
+        assert!(!editor_window_presentation::point_within_any_frame(
+            frames,
+            NSPoint::new(-90_000.0, -90_000.0),
+        ));
+
+        editor_window_presentation::prepare_editor_window_presentation(
+            &workspace,
+            &editor,
+            None,
             None,
             visible_frame,
         );

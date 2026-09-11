@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createEditorWindowHost, type EditorWindowHost, type EditorWindowPointer, type WorkspaceWindowEvent, type WorkspaceWindowGeometry, type WorkspaceWindowPlatform } from "../src/editorWindows";
+import { createEditorWindowHost, type EditorWindowHost, type EditorWindowPointer, type EditorWindowTabOffset, type WorkspaceWindowEvent, type WorkspaceWindowGeometry, type WorkspaceWindowPlatform } from "../src/editorWindows";
 import { createNativeWorkspaceTabDrag, finishNativeWorkspaceTabDrag } from "../src/workbench/nativeWorkspaceTabDrag";
 import type { WorkbenchProps } from "../src/types";
 
@@ -10,7 +10,7 @@ const geometry: WorkspaceWindowGeometry = {
 
 function fixture(overrides: Partial<WorkspaceWindowPlatform> = {}) {
   const calls: string[] = [];
-  const shown: Array<{ label: string; pointer: EditorWindowPointer | undefined }> = [];
+  const shown: Array<{ label: string; pointer: EditorWindowPointer | undefined; tabOffset?: EditorWindowTabOffset }> = [];
   let listener: (event: WorkspaceWindowEvent) => void = () => {};
   let placement: string | null = "pane-1";
   let openedUrl = "";
@@ -26,8 +26,18 @@ function fixture(overrides: Partial<WorkspaceWindowPlatform> = {}) {
     ownerLabel: "main", read: async () => geometry,
     focus: async (label) => { calls.push(`native-focus:${label}`); },
     close: async (label) => { calls.push(`native-close:${label}`); },
-    present: async (label, pointer) => {
-      shown.push({ label, pointer: pointer && { screenX: pointer.screenX, screenY: pointer.screenY } });
+    present: async (label, pointer, tabOffset) => {
+      shown.push({
+        label,
+        pointer: pointer && { screenX: pointer.screenX, screenY: pointer.screenY },
+        ...tabOffset
+          ? {
+            tabOffset: {
+              x: tabOffset.x, y: tabOffset.y, width: tabOffset.width, height: tabOffset.height,
+            },
+          }
+          : {},
+      });
       return true;
     },
     listen: async (receive) => { listener = receive; return () => calls.push("unlisten"); },
@@ -44,15 +54,17 @@ function fixture(overrides: Partial<WorkspaceWindowPlatform> = {}) {
   }, owner as unknown as Window);
   const stop = host.start();
   const bridge = owner.__prisenaEditorWindows!;
-  const show = async (receive: (snapshot: WorkbenchProps | null) => void = () => {}) => {
+  const connectChild = (receive: (snapshot: WorkbenchProps | null) => void = () => {}) =>
     bridge.connect("editor-1", child, receive, { nativeLabel: "prisena-editor-1" });
+  const show = async (receive: (snapshot: WorkbenchProps | null) => void = () => {}) => {
+    connectChild(receive);
     const snapshot = { panes: [{ tabs: [{ tabId: "tab" }] }] } as unknown as WorkbenchProps;
     host.publish(() => snapshot);
     bridge.didRender("editor-1", child, snapshot);
     await Promise.resolve();
     await Promise.resolve();
   };
-  return { host, stop, calls, shown, show, child, bridge, fire: (event: WorkspaceWindowEvent) => listener(event), place: (value: string | null) => { placement = value; }, url: () => openedUrl };
+  return { host, stop, calls, shown, show, connectChild, child, bridge, fire: (event: WorkspaceWindowEvent) => listener(event), place: (value: string | null) => { placement = value; }, url: () => openedUrl };
 }
 
 test("native Window focus drives Workspace placement without a DOM focus event", async () => {
@@ -181,29 +193,39 @@ test("a popup that connects after its source moved cannot steal that Tab", async
   f.stop();
 });
 
-test("the admitted native drop point is carried through to presentation after the hidden document commits", async () => {
+test("the admitted native drop point is carried through to presentation as soon as the document takes the Tab", async () => {
   const f = fixture({ read: async () => ({ ...geometry, windows: [] }) });
   await f.host.open("tab", { screenX: 9999, screenY: 9999 });
   expect(new URL(f.url()).hash).toBe("#editor-window=editor-1&warm");
+  // A document that has not connected owns no Tab, so there is nothing to show.
   expect(f.shown).toEqual([]);
-  await f.show();
+  f.connectChild();
   expect(f.shown).toEqual([{ label: "prisena-editor-1", pointer: { screenX: -1200, screenY: 300 } }]);
+  await f.show();
+  expect(f.shown).toHaveLength(1);
   f.stop();
 });
 
 test("native drag-end with unusable DOM fields still creates a window at the OS release point", async () => {
   const f = fixture({ read: async () => ({ ...geometry, windows: [] }) });
   const controller = createNativeWorkspaceTabDrag();
-  const token = controller.begin({ tabId: "tab", paneId: "pane-1", title: "Retained Tab" })!;
+  const token = controller.begin({ tabId: "tab", paneId: "pane-1", title: "Retained Tab" },
+    { x: 96.5, y: 13, width: 150, height: 35 })!;
   let completion: Promise<void> | undefined;
-  const release = (id: string) => { completion = f.host.moveAtPointer(id); };
+  const release = (id: string, grab?: EditorWindowTabOffset) => { completion = f.host.moveAtPointer(id, grab); };
   const event = { clientX: 0, clientY: 0, screenX: 0, screenY: 0, buttons: 1, dropEffect: "move" };
   finishNativeWorkspaceTabDrag(controller, token, event, { innerWidth: 1000, innerHeight: 700 }, undefined, release);
   await completion;
   expect(f.calls).toEqual(["open"]);
   expect(new URL(f.url()).hash).toBe("#editor-window=editor-1&warm");
   await f.show();
-  expect(f.shown).toEqual([{ label: "prisena-editor-1", pointer: { screenX: -1200, screenY: 300 } }]);
+  // The release point and the grab offset are retained together from the
+  // release until the detach that reveals the window (ADR-0125).
+  expect(f.shown).toEqual([{
+    label: "prisena-editor-1",
+    pointer: { screenX: -1200, screenY: 300 },
+    tabOffset: { x: 96.5, y: 13, width: 150, height: 35 },
+  }]);
   const afterPresentation = f.calls.slice();
   finishNativeWorkspaceTabDrag(controller, token, event, { innerWidth: 1000, innerHeight: 700 }, undefined, release);
   expect(f.calls).toEqual(afterPresentation);

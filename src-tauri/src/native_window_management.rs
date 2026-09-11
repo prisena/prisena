@@ -6,7 +6,8 @@
 
 use objc2::MainThreadOnly;
 use objc2_app_kit::{
-    NSNormalWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowTabbingMode,
+    NSNormalWindowLevel, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSWindowTabbingMode,
 };
 
 pub(crate) fn prepare_independent_window(window: &NSWindow) {
@@ -17,6 +18,11 @@ pub(crate) fn prepare_independent_window(window: &NSWindow) {
         parent.removeChildWindow(window);
     }
     window.setLevel(NSNormalWindowLevel);
+    // AppKit's Default behaviour infers an animation from the window's apparent
+    // type. Both presentations are ordinary documents, so state it: the reveal
+    // of a torn-off Editor Window and the departure of an emptied one are the
+    // same system zoom and fade every other Mac document window gets (ADR-0125).
+    window.setAnimationBehavior(NSWindowAnimationBehavior::DocumentWindow);
     window.setMovable(true);
     window.setHidesOnDeactivate(false);
     window.setCanHide(true);

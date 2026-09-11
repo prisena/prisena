@@ -26,6 +26,8 @@ mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
 mod macos_keychain;
 #[cfg(target_os = "macos")]
+mod native_tab_drag_reveal;
+#[cfg(target_os = "macos")]
 mod native_window_management;
 mod window_runtime;
 mod workspace_webview;

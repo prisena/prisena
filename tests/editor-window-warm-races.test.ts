@@ -39,6 +39,7 @@ function fixture() {
   let nextTimer = 0;
   let read: (() => Promise<WorkspaceWindowGeometry>) | undefined;
   let close: (() => Promise<unknown>) | undefined;
+  let present: (() => Promise<boolean>) | undefined;
   const geometry: WorkspaceWindowGeometry = {
     ownerNativeLabel: "main",
     pointer: { screenX: 1900, screenY: 300, primaryButtonDown: false },
@@ -72,8 +73,9 @@ function fixture() {
     async focus() {},
     async present(label) {
       events.push(`present:${label}`);
-      if (nativeSlot === label) nativeSlot = null;
-      return true;
+      const shown = present ? await present() : true;
+      if (shown && nativeSlot === label) nativeSlot = null;
+      return shown;
     },
     async close(label) {
       events.push(`close:${label}`);
@@ -124,6 +126,7 @@ function fixture() {
     host, bridge, children, sources, snapshots, events, geometry, connect, snapshot, publish, shown,
     readWith: (replacement: () => Promise<WorkspaceWindowGeometry>) => { read = replacement; },
     closeWith: (replacement: () => Promise<unknown>) => { close = replacement; },
+    presentWith: (replacement: () => Promise<boolean>) => { present = replacement; },
   };
 }
 
@@ -196,6 +199,8 @@ test("a failed native close retains cleanup authority and a later tear-off retri
 
 test("a tear-off already waiting on staging can be retried after that stage fails to close", async () => {
   const f = fixture();
+  // A reveal the shell has not answered yet still holds the one hidden slot.
+  f.presentWith(() => new Promise<boolean>(() => {}));
   await f.host.open("A");
   f.connect(0);
   const failedClose = deferred<unknown>();

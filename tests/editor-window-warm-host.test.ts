@@ -28,7 +28,7 @@ afterEach(() => {
 function fixture() {
   const events: Array<{ kind: string; tab?: string; id?: string; pointer?: EditorWindowPointer }> = [];
   const sources = new Map<string, string>([["tab", "main-pane"], ["other", "main-pane"]]);
-  const timeoutCallbacks = new Map<number, () => void>();
+  const timeoutCallbacks = new Map<number, { callback: () => void; delay: number }>();
   let timer = 0;
   let receiveNative!: (event: WorkspaceWindowEvent) => void;
   let geometry: WorkspaceWindowGeometry = {
@@ -46,6 +46,12 @@ function fixture() {
     window: Window;
     received: Array<WorkbenchProps | null>;
   }> = [];
+  const marks: string[] = [];
+  const measures: string[] = [];
+  const timeline = {
+    mark(name: string) { marks.push(name); },
+    measure(name: string) { measures.push(name); },
+  } as unknown as Pick<Performance, "mark" | "measure">;
   const owner = {
     __prisenaEditorWindows: undefined as EditorWindowHost | undefined,
     location: { href: "http://localhost:1420/" },
@@ -64,7 +70,7 @@ function fixture() {
       events.push({ kind: "open", id });
       return child;
     },
-    setTimeout(callback: () => void) { timeoutCallbacks.set(++timer, callback); return timer; },
+    setTimeout(callback: () => void, delay = 0) { timeoutCallbacks.set(++timer, { callback, delay }); return timer; },
     clearTimeout(id: number) { timeoutCallbacks.delete(id); },
     setInterval() { return 0; }, clearInterval() {},
     addEventListener() {}, removeEventListener() {},
@@ -104,17 +110,20 @@ function fixture() {
     focus(id) { events.push({ kind: "active", id: id ?? "main" }); },
     reportError() { events.push({ kind: "error" }); },
     nativeWindows,
+    performance: timeline,
   }, owner as unknown as Window);
   const stop = host.start();
   disposers.push(stop);
   const bridge = owner.__prisenaEditorWindows!;
   const calls = (kind: string) => events.filter((event) => event.kind === kind);
-  const connect = (index = 0, receive?: (value: WorkbenchProps | null) => void) => {
+  const connect = (
+    index = 0, receive?: (value: WorkbenchProps | null) => void, onPresented?: () => void,
+  ) => {
     const child = children[index];
     return bridge.connect(child.id, child.window, (snapshot) => {
       child.received.push(snapshot);
       receive?.(snapshot);
-    }, { nativeLabel: child.label });
+    }, { nativeLabel: child.label, onPresented });
   };
   const snapshot = (tab = "tab", revision = 0) => ({
     panes: [{ id: "pane", tabs: [{ tabId: tab }], activeTabId: tab }],
@@ -130,20 +139,25 @@ function fixture() {
     const child = children[index];
     bridge.didRender(child.id, child.window, value);
   };
-  const warm = async () => {
+  const warm = async (onPresented?: () => void) => {
     host.prepare();
     await settle();
-    connect();
+    connect(0, undefined, onPresented);
     await settle();
   };
   return {
     host, bridge, owner, children, sources, events, calls, connect, snapshot, publish, rendered, warm, stop,
+    marks, measures,
     native: (event: WorkspaceWindowEvent) => receiveNative(event),
     geometry: (value: WorkspaceWindowGeometry) => { geometry = value; },
     delayRead: (value: Promise<WorkspaceWindowGeometry>) => { readResult = () => value; },
     delayPresent: (value: Promise<boolean>) => { presentResult = () => value; },
     delayClose: (value: Promise<unknown>) => { closeResult = () => value; },
-    expire: () => { for (const callback of [...timeoutCallbacks.values()]) callback(); },
+    expire: () => { for (const { callback } of [...timeoutCallbacks.values()]) callback(); },
+    /** Only the 100 ms idle preparation, never the 15 s watchdog. */
+    expireIdle: () => {
+      for (const { callback, delay } of [...timeoutCallbacks.values()]) if (delay < 15000) callback();
+    },
   };
 }
 
@@ -179,26 +193,24 @@ test("a connected spare stays hidden, unfocused and unowned across owner publica
   expect(f.children[0].received.filter((value) => value !== null)).toHaveLength(0);
 });
 
-test("a warm tear-off reuses the connected document and presents only its exact committed snapshot", async () => {
+test("a warm tear-off reuses the connected document and is revealed as soon as its Tab is detached", async () => {
   const f = fixture();
   await f.warm();
   await f.host.moveAtPointer("tab");
   expect(f.children).toHaveLength(1);
-  expect(f.calls("detach")).toEqual([{ kind: "detach", tab: "tab", id: "editor-1" }]);
-  expect(f.calls("present")).toHaveLength(0);
-  const value = f.snapshot();
-  f.publish(value);
-  expect(f.children[0].received.at(-1)).toBe(value);
-  expect(f.calls("present")).toHaveLength(0);
-  f.bridge.didRender("editor-1", {} as Window, value);
-  f.rendered({ ...value });
-  await settle();
-  expect(f.calls("present")).toHaveLength(0);
-  f.rendered(value);
-  await settle();
+  // The reveal is ordered with the release point, before the owner publishes
+  // anything and before the child renders the Tab's page (ADR-0125).
+  expect(f.events.map((event) => event.kind).filter((kind) => kind === "detach" || kind === "present"))
+    .toEqual(["detach", "present"]);
   expect(f.calls("present")).toEqual([{
     kind: "present", id: "native-editor-1", pointer: { screenX: 1900, screenY: 440 },
   }]);
+  const value = f.snapshot();
+  f.publish(value);
+  expect(f.children[0].received.at(-1)).toBe(value);
+  f.bridge.didRender("editor-1", {} as Window, value);
+  f.rendered({ ...value });
+  f.rendered(value);
   f.rendered(value);
   await settle();
   expect(f.calls("present")).toHaveLength(1);
@@ -206,29 +218,50 @@ test("a warm tear-off reuses the connected document and presents only its exact 
   expect(f.calls("restore")).toHaveLength(0);
 });
 
-test("a replaced snapshot invalidates an earlier child render acknowledgement", async () => {
-  const f = fixture();
-  await f.warm();
-  await f.host.open("tab");
-  const earlier = f.snapshot("tab", 1);
-  const current = f.snapshot("tab", 2);
-  f.publish(earlier);
-  f.publish(current);
-  f.rendered(earlier);
+test("a revealed window whose exact committed Tab never arrives is taken away and its Tab restored", async () => {
+  const stale = fixture();
+  await stale.warm();
+  await stale.host.open("tab");
+  const earlier = stale.snapshot("tab", 1);
+  const current = stale.snapshot("tab", 2);
+  stale.publish(earlier);
+  stale.publish(current);
+  // A replaced snapshot invalidates the acknowledgement that quotes it, and a
+  // foreign window's acknowledgement was never this window's.
+  stale.rendered(earlier);
+  stale.bridge.didRender("editor-1", {} as Window, current);
   await settle();
-  expect(f.calls("present")).toHaveLength(0);
-  f.rendered(current);
+  expect(stale.calls("present")).toHaveLength(1);
+  stale.expire();
   await settle();
-  expect(f.calls("present")).toEqual([{ kind: "present", id: "native-editor-1", pointer: undefined }]);
+  expect(stale.calls("restore")).toEqual([{ kind: "restore", id: "editor-1" }]);
+  expect(stale.calls("close")).toEqual([{ kind: "close", id: "native-editor-1" }]);
+  expect(stale.sources.get("tab")).toBe("main-pane");
+  expect(stale.children[0].received.at(-1)).toBeNull();
+
+  const acknowledged = fixture();
+  await acknowledged.warm();
+  await acknowledged.host.open("tab");
+  const value = acknowledged.snapshot("tab", 2);
+  acknowledged.publish(value);
+  acknowledged.rendered(value);
+  await settle();
+  acknowledged.expire();
+  await settle();
+  expect(acknowledged.calls("restore")).toHaveLength(0);
+  expect(acknowledged.calls("close")).toHaveLength(0);
+  expect(acknowledged.sources.get("tab")).toBe("editor-1-pane");
 });
 
-test("repeated tear-off requests cannot bind one Tab or present its staging window twice", async () => {
+test("repeated tear-off requests of one gesture cannot bind that Tab or reveal its window twice", async () => {
   const f = fixture();
   await f.warm();
-  await Promise.all([f.host.moveAtPointer("tab"), f.host.moveAtPointer("tab")]);
-  await f.host.moveAtPointer("tab");
+  await Promise.all([
+    f.host.moveAtPointer("tab"), f.host.moveAtPointer("tab"), f.host.moveAtPointer("tab"),
+  ]);
   expect(f.children).toHaveLength(1);
   expect(f.calls("detach")).toHaveLength(1);
+  expect(f.calls("present")).toHaveLength(1);
   const value = f.snapshot();
   f.publish(value);
   f.rendered(value);
@@ -297,9 +330,11 @@ test("moving a staged Tab back revokes its old render acknowledgement before ano
   f.rendered(value);
   await settle();
   expect(f.sources.get("tab")).toBe("main-pane");
-  expect(f.calls("present")).toHaveLength(0);
-  f.host.publish(() => null);
+  // The stale acknowledgement leaves the watchdog in charge of the window it
+  // no longer describes.
+  f.expire();
   await settle();
+  expect(f.calls("restore")).toEqual([{ kind: "restore", id: "editor-1" }]);
   expect(f.children[0].received.at(-1)).toBeNull();
 });
 
@@ -334,12 +369,14 @@ test("a refused native presentation returns the original Tab once and retires it
   const f = fixture();
   await f.warm();
   f.delayPresent(Promise.resolve(false));
+  // The refusal now precedes any publication, so the Tab goes home before the
+  // child could have been given it.
   await f.host.open("tab");
+  expect(f.sources.get("tab")).toBe("main-pane");
   const value = f.snapshot();
   f.publish(value);
   f.rendered(value);
   await settle();
-  expect(f.sources.get("tab")).toBe("main-pane");
   expect(f.calls("restore")).toEqual([{ kind: "restore", id: "editor-1" }]);
   expect(f.calls("close")).toEqual([{ kind: "close", id: "native-editor-1" }]);
   expect(f.children[0].received.at(-1)).toBeNull();
@@ -416,31 +453,48 @@ test("an expired prewarm does not repeatedly reopen itself or move a Tab", async
   expect(f.calls("restore")).toHaveLength(0);
 });
 
-test("a connected destination that never commits content expires and releases the slot for the next Tab", async () => {
+test("a revealed window releases the staging slot at once, and the next Tab gets its own window", async () => {
   const f = fixture();
   await f.warm();
   await f.host.open("tab");
   const first = f.snapshot();
   f.publish(first);
-  const next = f.host.open("other");
+  f.rendered(first);
   await settle();
-  expect(f.children).toHaveLength(1);
-  expect(f.calls("present")).toHaveLength(0);
-  f.expire();
-  await settle();
-  expect(f.calls("restore")).toEqual([{ kind: "restore", id: "editor-1" }]);
-  expect(f.calls("close")).toEqual([{ kind: "close", id: "native-editor-1" }]);
-  expect(f.sources.get("tab")).toBe("main-pane");
-  expect(f.children[0].received.at(-1)).toBeNull();
+  // Presentation, not content, is what frees the one hidden slot, so the next
+  // Tab no longer queues behind the first window's render.
+  expect(f.calls("present")).toEqual([{ kind: "present", id: "native-editor-1", pointer: undefined }]);
+  await f.host.open("other");
   expect(f.children).toHaveLength(2);
   f.connect(1);
-  await next;
   const second = f.snapshot("other");
-  f.publish(second, 1);
-  f.rendered(first);
+  f.host.publish((id) => id === "editor-1" ? first : second);
   f.rendered(second, 1);
   await settle();
-  expect(f.calls("present")).toEqual([{ kind: "present", id: "native-editor-2", pointer: undefined }]);
+  expect(f.calls("present").at(-1)).toEqual({ kind: "present", id: "native-editor-2", pointer: undefined });
+  expect(f.calls("restore")).toHaveLength(0);
+});
+
+test("the next warm document is prepared only after the revealed window's Tab has rendered", async () => {
+  const f = fixture();
+  await f.warm();
+  await f.host.moveAtPointer("tab");
+  await settle();
+  expect(f.calls("present")).toHaveLength(1);
+  // The reveal has resolved and its idle timer has run, yet nothing opens: the
+  // owner and its children share one WebContent process, so another bundle
+  // loading now would compete with the render that fills this window.
+  f.expireIdle();
+  await settle();
+  expect(f.calls("open")).toHaveLength(1);
+  const first = f.snapshot();
+  f.publish(first);
+  f.rendered(first);
+  f.expireIdle();
+  await settle();
+  expect(f.calls("open").map((event) => event.id)).toEqual(["editor-1", "editor-2"]);
+  expect(new URL(f.children[1].url).hash).toBe("#editor-window=editor-2&warm");
+  expect(f.calls("restore")).toHaveLength(0);
 });
 
 test("a tear-off waiting for the staging slot retains the native release point sampled before the wait", async () => {
@@ -473,6 +527,51 @@ test("a tear-off waiting for the staging slot retains the native release point s
   expect(f.calls("present").at(-1)).toEqual({
     kind: "present", id: "native-editor-2", pointer: { screenX: 1900, screenY: 440 },
   });
+});
+
+test("a child learns once that its window is on screen, and only after the shell has shown it", async () => {
+  const f = fixture();
+  const presenting = deferred<boolean>();
+  f.delayPresent(presenting.promise);
+  let announced = 0;
+  await f.warm(() => { announced += 1; });
+  await f.host.moveAtPointer("tab");
+  expect(f.calls("present")).toHaveLength(1);
+  expect(announced).toBe(0);
+  presenting.resolve(true);
+  await settle();
+  expect(announced).toBe(1);
+  const value = f.snapshot();
+  f.publish(value);
+  f.rendered(value);
+  await settle();
+  expect(announced).toBe(1);
+});
+
+test("the owner's timeline records the release, the detach, the reveal and the Tab's arrival", async () => {
+  const f = fixture();
+  await f.warm();
+  await f.host.moveAtPointer("tab");
+  const value = f.snapshot();
+  f.publish(value);
+  f.rendered(value);
+  await settle();
+  expect(f.marks).toEqual([
+    "prisena/editorWindow/dragend",
+    "prisena/editorWindow/geometry",
+    "prisena/editorWindow/detached",
+    "prisena/editorWindow/presentRequested",
+    "prisena/editorWindow/presented",
+    "prisena/editorWindow/rendered",
+  ]);
+  expect(f.measures).toEqual([
+    "prisena/editorWindow/dragend→geometry",
+    "prisena/editorWindow/geometry→detached",
+    "prisena/editorWindow/detached→presentRequested",
+    "prisena/editorWindow/presentRequested→presented",
+    "prisena/editorWindow/presented→rendered",
+  ]);
+  expect(f.calls("error")).toHaveLength(0);
 });
 
 test("a nonempty source withdraws its moved Tab before an earlier-created target receives or acknowledges it", async () => {

@@ -24,11 +24,15 @@ export function createNativeWorkspaceWindowPlatform(ownerLabel: string): Workspa
     read: readWorkspaceWindowGeometry,
     focus: (nativeLabel) => control("focus_workspace_window", nativeLabel),
     close: (nativeLabel) => control("close_editor_window", nativeLabel),
-    async present(nativeLabel, screenPoint) {
-      // Native geometry also carries button state. Send only the position
-      // admitted by the presentation command's strict wire contract.
+    async present(nativeLabel, screenPoint, tabOffset) {
+      // Native geometry also carries button state, and the gesture lease
+      // carries more than the grab point. Send only the two positions admitted
+      // by the presentation command's strict wire contract.
       const position = screenPoint && { screenX: screenPoint.screenX, screenY: screenPoint.screenY };
-      const result = await invoke<unknown>("present_editor_window", { nativeLabel, screenPoint: position });
+      const offset = tabOffset && {
+        x: tabOffset.x, y: tabOffset.y, width: tabOffset.width, height: tabOffset.height,
+      };
+      const result = await invoke<unknown>("present_editor_window", { nativeLabel, screenPoint: position, tabOffset: offset });
       if (typeof result !== "boolean") throw new Error("Invalid Workspace window presentation result");
       return result;
     },

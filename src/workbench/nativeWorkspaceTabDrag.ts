@@ -9,14 +9,29 @@ export interface NativeWorkspaceTabDragSource {
   title: string;
 }
 
+/**
+ * Where inside the Tab the reader took hold of it, in CSS pixels right and
+ * down from the Tab element's top-left corner at `dragstart`, and how big that
+ * element measured. The drag image hangs from the offset, so a torn-off window
+ * can put its first Tab exactly where the ghost was; the size is the band that
+ * window grows out of (ADR-0125).
+ */
+export interface NativeWorkspaceTabGrab {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface NativeWorkspaceTabDragSession {
   token: string;
   source: NativeWorkspaceTabDragSource;
+  grab?: NativeWorkspaceTabGrab;
 }
 
 /** One controller is held by the Workspace owner and shared with its children. */
 export interface NativeWorkspaceTabDrag {
-  begin(source: NativeWorkspaceTabDragSource): string | null;
+  begin(source: NativeWorkspaceTabDragSource, grab?: NativeWorkspaceTabGrab): string | null;
   current(): NativeWorkspaceTabDragSession | null;
   consume(token: string): NativeWorkspaceTabDragSource | null;
   cancel(token: string): void;
@@ -30,13 +45,13 @@ export function createNativeWorkspaceTabDrag(
   const listeners = new Set<() => void>();
   const publish = () => { for (const listener of listeners) listener(); };
   return {
-    begin(source) {
+    begin(source, grab) {
       if (!canBegin(source)) return null;
       // getRandomValues is available to the native custom-scheme origin too;
       // randomUUID requires a browser-recognized secure context.
       const token = Array.from(crypto.getRandomValues(new Uint32Array(4)),
         (word) => word.toString(16).padStart(8, "0")).join("");
-      active = { token, source: { ...source } };
+      active = { token, source: { ...source }, grab: grab && { ...grab } };
       publish();
       return token;
     },
@@ -86,23 +101,33 @@ export function beginNativeWorkspaceTabDrag(
   image: HTMLElement,
 ): string | null {
   const transfer = event.dataTransfer;
-  const token = transfer ? controller.begin(source) : null;
-  if (!transfer || token === null) {
+  if (!transfer) {
     event.preventDefault();
     return null;
   }
+  let token: string | null = null;
   try {
+    // One measurement serves both the drag image and the lease: the window a
+    // release opens must land its Tab exactly where this ghost hangs, and grow
+    // out of exactly the band this element occupies.
+    const rect = image.getBoundingClientRect();
+    const grab = {
+      x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+      y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+      width: rect.width,
+      height: rect.height,
+    };
+    token = controller.begin(source, grab);
+    if (token === null) {
+      event.preventDefault();
+      return null;
+    }
     transfer.effectAllowed = "move";
     transfer.setData(WORKSPACE_TAB_DRAG_TYPE, token);
-    const rect = image.getBoundingClientRect();
-    transfer.setDragImage(
-      image,
-      Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
-      Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
-    );
+    transfer.setDragImage(image, grab.x, grab.y);
     return token;
   } catch {
-    controller.cancel(token);
+    if (token !== null) controller.cancel(token);
     event.preventDefault();
     return null;
   }
@@ -124,15 +149,16 @@ export function finishNativeWorkspaceTabDrag(
   event: NativeWorkspaceTabDragEnd,
   viewport: { innerWidth: number; innerHeight: number },
   tearOff?: (tabId: string, pointer: { screenX: number; screenY: number }) => void,
-  onNativeDragEnd?: (tabId: string) => void,
+  onNativeDragEnd?: (tabId: string, grab?: NativeWorkspaceTabGrab) => void,
 ): void {
   if (onNativeDragEnd) {
     // WebKit's final DOM coordinates, buttons and dropEffect do not describe
     // an unhandled native release reliably. The owner-held lease proves this
     // drag has not already moved; the native host decides from AppKit's actual
     // pointer, buttons and window rectangles whether and where it may move.
+    const grab = controller.current()?.token === token ? controller.current()?.grab : undefined;
     const source = controller.consume(token);
-    if (source) onNativeDragEnd(source.tabId);
+    if (source) onNativeDragEnd(source.tabId, grab);
     return;
   }
   const outside = event.clientX < 0 || event.clientY < 0

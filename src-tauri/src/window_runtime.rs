@@ -194,6 +194,10 @@ pub(crate) fn build_workbench_window<R: Runtime>(
                                 native_owner,
                                 native_child,
                                 pointer,
+                                // The admitted URL carries a release point but
+                                // no grab point; placement keeps its cascade
+                                // and pointer offsets here.
+                                None,
                                 visible_frame,
                             );
                             if warm {
@@ -245,6 +249,11 @@ pub(crate) fn build_workbench_window<R: Runtime>(
     let window = owner.build()?;
     #[cfg(target_os = "macos")]
     {
+        // Wry's WKWebView subclass is shared by every presentation, so the one
+        // added drag-source method belongs to the class rather than to this
+        // Window. Installing it here means it exists before any Tab can be
+        // dragged out of a Workspace (ADR-0125).
+        crate::native_tab_drag_reveal::install(&window);
         let native_window = window.clone();
         window.run_on_main_thread(move || {
             // The real runtime dispatches onto AppKit's main thread. Tauri's
@@ -514,6 +523,38 @@ pub(crate) struct EditorWindowScreenPoint {
     screen_y: f64,
 }
 
+/// Where the reader held the dragged Tab and how big that Tab is, in CSS pixels
+/// right and down from the Tab element's own top-left corner. The drag image
+/// hangs from the offset, so it decides where the new Window's first Tab must
+/// land; the size is the band that Window grows out of (ADR-0125).
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct EditorWindowTabOffset {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// A grab point lies inside the dragged Tab, and a Tab is never wider than the
+/// display its strip is on: its title is not truncated, so a long name makes a
+/// wide Tab rather than a clipped one. The bound therefore refuses only values
+/// no Tab element can produce, not a long name held near its right edge.
+const MAX_TAB_GRAB_OFFSET: f64 = 4096.0;
+
+impl EditorWindowTabOffset {
+    fn is_admissible(&self) -> bool {
+        [self.x, self.y]
+            .iter()
+            .all(|value| value.is_finite() && *value >= 0.0 && *value <= MAX_TAB_GRAB_OFFSET)
+            // A Tab that measured zero in either dimension is not a Tab the
+            // reader can have taken hold of, and a window may not grow from it.
+            && [self.width, self.height]
+                .iter()
+                .all(|value| value.is_finite() && *value > 0.0 && *value <= MAX_TAB_GRAB_OFFSET)
+    }
+}
+
 /// The Workspace has committed its existing Tab into a connected, hidden
 /// document. Present that one document without creating a WebView, reloading
 /// it or changing the source Session. Ownership and warm state are rechecked
@@ -525,6 +566,7 @@ pub(crate) async fn present_editor_window<R: Runtime>(
     directory: tauri::State<'_, NativeWindowDirectory>,
     native_label: String,
     screen_point: Option<EditorWindowScreenPoint>,
+    tab_offset: Option<EditorWindowTabOffset>,
 ) -> CommandResult<bool> {
     if !directory.can_present_editor_window(caller.label(), &native_label) {
         return Ok(false);
@@ -532,6 +574,9 @@ pub(crate) async fn present_editor_window<R: Runtime>(
     if screen_point.is_some_and(|point| !point.screen_x.is_finite() || !point.screen_y.is_finite())
     {
         return Err("The Editor Window position must contain finite coordinates".to_owned());
+    }
+    if tab_offset.is_some_and(|offset| !offset.is_admissible()) {
+        return Err("The Editor Window Tab offset must be a bounded grab point".to_owned());
     }
     #[cfg(target_os = "macos")]
     {
@@ -577,16 +622,64 @@ pub(crate) async fn present_editor_window<R: Runtime>(
                     let visible_frame =
                         crate::editor_window_presentation::visible_frame_at(main_thread, anchor)
                             .ok_or_else(failure)?;
+                    let grab =
+                        tab_offset.map(|offset| crate::editor_window_presentation::TabGrabOffset {
+                            x: offset.x,
+                            y: offset.y,
+                            width: offset.width,
+                            height: offset.height,
+                        });
                     crate::editor_window_presentation::prepare_editor_window_presentation(
                         native_owner,
                         native_child,
                         pointer,
+                        grab,
                         visible_frame,
                     );
+                    // The released Tab expands into its Window: order the
+                    // prepared Window front at the band that Tab occupied and
+                    // let AppKit grow it into the frame just prepared. Without a
+                    // grab point — the Tab menu, the Browser Mock — there is no
+                    // ghost to grow out of and the reveal stays D2's plain
+                    // document-window materialisation (ADR-0125).
+                    let prepared = native_child.frame();
+                    let start = grab.map(|grab| {
+                        crate::editor_window_presentation::tab_band_start_frame(
+                            prepared,
+                            grab,
+                            prepared.size.height - native_child.contentLayoutRect().size.height,
+                        )
+                    });
+                    crate::native_tab_drag_reveal::trace_tear_off(|| match start {
+                        Some(start) => format!(
+                            "present_editor_window {native_label} grows {start:?} into {prepared:?}"
+                        ),
+                        None => format!(
+                            "present_editor_window {native_label} plain reveal at {prepared:?}"
+                        ),
+                    });
+                    if let Some(start) = start {
+                        crate::editor_window_presentation::begin_editor_window_growth(
+                            native_child,
+                            start,
+                        );
+                    }
                     if window.show().and_then(|()| window.set_focus()).is_err() {
+                        if start.is_some() {
+                            crate::editor_window_presentation::cancel_editor_window_growth(
+                                native_child,
+                                prepared,
+                            );
+                        }
                         let _ = window.hide();
                         crate::native_window_management::prepare_hidden_editor_window(native_child);
                         return Err(failure());
+                    }
+                    if start.is_some() {
+                        crate::editor_window_presentation::finish_editor_window_growth(
+                            native_child,
+                            prepared,
+                        );
                     }
                     directory.finish_editor_presentation(&native_label);
                     // A synchronous AppKit focus callback was intentionally ignored
@@ -1355,6 +1448,127 @@ mod tests {
         .expect("the projected position retains the admitted release coordinates");
         assert_eq!(position.screen_x, 1534.0);
         assert_eq!(position.screen_y, 820.0);
+    }
+
+    #[test]
+    fn the_tab_grab_offset_admits_only_a_bounded_point_inside_a_measured_tab() {
+        let rejection = serde_json::from_value::<EditorWindowTabOffset>(serde_json::json!({
+            "x": 24.0,
+            "y": 11.0,
+            "width": 150.0,
+            "height": 35.0,
+            "tabId": "retained-tab",
+        }))
+        .err()
+        .expect("the grab point carries no Tab, Session or gesture identity");
+        assert_eq!(
+            rejection.to_string(),
+            "unknown field `tabId`, expected one of `x`, `y`, `width`, `height`"
+        );
+        let offset = serde_json::from_value::<EditorWindowTabOffset>(serde_json::json!({
+            "x": 96.5,
+            "y": 13.0,
+            "width": 150.0,
+            "height": 35.0,
+        }))
+        .expect("the projected grab point retains the drag image's offset and the Tab's size");
+        assert_eq!(
+            (offset.x, offset.y, offset.width, offset.height),
+            (96.5, 13.0, 150.0, 35.0)
+        );
+        assert!(offset.is_admissible());
+        for refused in [
+            (-1.0, 13.0, 150.0, 35.0),
+            (96.5, -0.5, 150.0, 35.0),
+            (MAX_TAB_GRAB_OFFSET + 1.0, 13.0, 150.0, 35.0),
+            (96.5, MAX_TAB_GRAB_OFFSET + 1.0, 150.0, 35.0),
+            (f64::NAN, 13.0, 150.0, 35.0),
+            (96.5, f64::INFINITY, 150.0, 35.0),
+            // A Tab with no measured extent is not one a window can grow from.
+            (96.5, 13.0, 0.0, 35.0),
+            (96.5, 13.0, 150.0, 0.0),
+            (96.5, 13.0, -150.0, 35.0),
+            (96.5, 13.0, 150.0, f64::NAN),
+            (96.5, 13.0, MAX_TAB_GRAB_OFFSET + 1.0, 35.0),
+            (96.5, 13.0, 150.0, MAX_TAB_GRAB_OFFSET + 1.0),
+        ] {
+            assert!(
+                !EditorWindowTabOffset {
+                    x: refused.0,
+                    y: refused.1,
+                    width: refused.2,
+                    height: refused.3,
+                }
+                .is_admissible(),
+                "a grab outside a measured Tab must not place a Window: {refused:?}"
+            );
+        }
+        assert!(
+            EditorWindowTabOffset {
+                x: 0.0,
+                y: MAX_TAB_GRAB_OFFSET,
+                width: MAX_TAB_GRAB_OFFSET,
+                height: MAX_TAB_GRAB_OFFSET,
+            }
+            .is_admissible()
+        );
+    }
+
+    /// ADR-0125's band: the window a released Tab grows out of is that Tab plus
+    /// the chrome around it, hung from the prepared frame's own top-left.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_torn_off_window_grows_from_the_band_its_released_tab_occupied() {
+        use crate::editor_window_presentation::{
+            STRIP_BOTTOM, STRIP_LEFT, STRIP_TOP, TabGrabOffset, tab_band_start_frame,
+        };
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        let prepared = NSRect::new(NSPoint::new(448.0, 520.0), NSSize::new(1080.0, 700.0));
+        let grab = TabGrabOffset {
+            x: 96.0,
+            y: 13.0,
+            width: 150.0,
+            height: 35.0,
+        };
+        let start = tab_band_start_frame(prepared, grab, 28.0);
+        assert_eq!(start.size.width, STRIP_LEFT + 150.0 + STRIP_LEFT);
+        assert_eq!(start.size.height, 28.0 + STRIP_TOP + 35.0 + STRIP_BOTTOM);
+        // The same top-left, so the Tab does not move while the window grows.
+        assert_eq!(start.origin.x, prepared.origin.x);
+        assert_eq!(
+            start.origin.y + start.size.height,
+            prepared.origin.y + prepared.size.height
+        );
+        // A prepared frame no larger than the band is not grown into.
+        let narrow = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(40.0, 32.0));
+        assert_eq!(
+            tab_band_start_frame(narrow, grab, 28.0),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(40.0, 32.0))
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_release_beyond_every_window_frame_is_outside_the_application() {
+        use crate::editor_window_presentation::point_within_any_frame as inside;
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        let frame = |x: f64, y: f64, width: f64, height: f64| {
+            NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+        };
+        // A second display left of and above the primary one keeps negative
+        // AppKit coordinates, exactly as the geometry projection reports them.
+        let windows = [
+            frame(0.0, 0.0, 1440.0, 900.0),
+            frame(-1600.0, 200.0, 800.0, 600.0),
+        ];
+        assert!(inside(windows, NSPoint::new(720.0, 450.0)));
+        assert!(inside(windows, NSPoint::new(-1200.0, 300.0)));
+        // An edge belongs to its window, matching the frontend's own test.
+        assert!(inside(windows, NSPoint::new(1440.0, 900.0)));
+        assert!(!inside(windows, NSPoint::new(1441.0, 450.0)));
+        assert!(!inside(windows, NSPoint::new(-1601.0, 300.0)));
+        assert!(!inside(windows, NSPoint::new(720.0, -1.0)));
+        assert!(!inside([] as [NSRect; 0], NSPoint::new(0.0, 0.0)));
     }
 
     #[test]

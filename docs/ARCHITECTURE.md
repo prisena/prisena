@@ -863,6 +863,63 @@ native window and its logical owner. See
 [ADR-0124](decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md)
 for the VS Code 1.136.2 source comparison and current native acceptance.
 
+ADR-0125 states what that presentation looks like when a Tab is dragged out.
+A Tab drag never slides back. The shell adds five drag-source methods to Wry's
+live WKWebView subclass once — `draggingSession:movedToPoint:`,
+`draggingSession:willBeginAtPoint:`, overrides of
+`beginDraggingSessionWithItems:event:source:` and `…:gesture:source:` that
+forward to the installed class's superclass and then decide on the session it
+returns, and an override of the deprecated
+`dragImage:at:offset:event:pasteboard:source:slideBack:`. That last one is the
+entry the shipping WebKit actually uses: `WebViewImpl::startDrag` begins a
+session with items only for a promised attachment and calls the legacy `NSView`
+method with `YES` for every other page drag, which takes the slide-back as an
+argument AppKit never asks the source about — so the override forwards every
+argument unchanged except that one, which becomes false unless the supplied
+pasteboard advertises content and is never raised from a caller's own false.
+Every one of the five withholds AppKit's slide-back — through
+`animatesToStartingPositionsOnCancelOrFail` at the four session hooks and
+through the argument at the legacy one — for a drag whose pasteboard declares
+none of AppKit's content types, which is what a Tab drag is, and leaves a
+content drag alone. There is no geometry gate: during a drag AppKit's own
+drag-image window is an application window under the pointer, so where the
+release lands is the *host's* decision from projected geometry and never the
+shell's. At the two begin overrides WebKit's pasteboard still holds only the
+placeholder item it hands the dragging-item initializer, so `movedToPoint:` —
+which re-reads the pasteboard after WebKit has restored its own types — is what
+hands a real content drag its slide-back back. Whichever moment AppKit samples
+the flag, the ghost ends where it was let go instead of sliding home before
+`dragend` fires. `prepare_independent_window` states
+`NSWindowAnimationBehavior::DocumentWindow` on both Workspace and Editor
+Windows, and `present_editor_window` remains the only path that shows one. The
+window is revealed at admission, not at render: the host applies the detach and
+*immediately* requests `present`, so the window is ordered front bare while the
+owner's render, the publication and the child's render fill it — upstream opens
+its auxiliary window first for the same reason. `didRender` only acknowledges
+that the Tab arrived and stops the watchdog, which now takes away a window that
+was revealed but never filled. The gesture lease records the grab offset the
+drag image already hangs from together with the Tab element's own measured size,
+`moveTabAtNativePointer` and the host carry both to `present`, and the native
+adapter sends them as one strict `tabOffset: { x, y, width, height }` argument
+beside `screenPoint`; placement then puts the new window's first Tab at
+`pointer − grab`, using the Tab strip's measured offsets inside an Editor Window
+document, still clamped to the destination display. The reveal then grows out of
+that Tab: the window is ordered front at the band the released Tab occupied —
+the same top-left, the strip's padding either side of the Tab and the title bar,
+toolbar and list padding around it — with its animation behaviour suspended, and
+an `NSAnimationContext` group animates it into the prepared frame in 180 ms
+before restoring `DocumentWindow`. A programmatic frame is not bounded by the
+window's minimum size, which the window harness proves on a real window. Without
+a grab — the Tab menu, the Browser Mock — the reveal stays the plain
+document-window materialisation. The child learns
+from the host that its window is on screen and only then starts the 400 ms
+after which a wait is worth explaining, so a window nobody can see never
+explains anything. The host records silent `prisena/editorWindow/*` marks and
+measures in the owner's realm the way upstream marks `code/auxiliaryWindow/*`,
+and a debug build started with `PRISENA_TRACE_TEAR_OFF` set prints one stderr
+line from each hook and each reveal. See
+[ADR-0125](decisions/0125-reveal-a-torn-off-editor-window-under-the-released-tab.md).
+
 [ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) widens
 what can be moved without widening who owns layout:
 

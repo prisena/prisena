@@ -8,11 +8,44 @@ import { InspectorWorkbench } from "./InspectorWorkbench";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { preloadSqlEditor } from "../sql-editor/LazyCodeMirrorEditor";
 
+/**
+ * How long a window that is already on screen stays a bare themed surface. The
+ * reveal is ordered as soon as the Tab leaves its source, so the first frames
+ * are a blank themed window — which reads as the window arriving — whereas a
+ * message reads as a stall. Only a wait longer than this is worth explaining
+ * (ADR-0125).
+ */
+export const EDITOR_WINDOW_EXPLANATION_DELAY_MS = 400;
+
+export interface EditorWindowTimers {
+  setTimeout(run: () => void, delay: number): number;
+  clearTimeout(handle: number): void;
+}
+
+/**
+ * The delayed explanation, without React's scheduling, so the delay itself can
+ * be exercised. Nothing is scheduled until the owner says this window has been
+ * presented: a warm document nobody can see has no wait to explain. Returns the
+ * same disposal the effect returns.
+ */
+export function explainEditorWindowWaitAfterDelay(
+  presented: boolean,
+  explain: () => void,
+  timers: EditorWindowTimers = window,
+): (() => void) | undefined {
+  if (!presented) return undefined;
+  const handle = timers.setTimeout(explain, EDITOR_WINDOW_EXPLANATION_DELAY_MS);
+  return () => timers.clearTimeout(handle);
+}
+
 export function EditorWindowApp({ id }: { id: string }) {
   const { t } = useI18n();
   const [props, setProps] = useState<WorkbenchProps | null>(null);
   const received = useRef<WorkbenchProps | null>(null);
   const [failed, setFailed] = useState(false);
+  const [presented, setPresented] = useState(false);
+  const [explaining, setExplaining] = useState(false);
+  useEffect(() => explainEditorWindowWaitAfterDelay(presented, () => setExplaining(true)), [presented]);
   useEffect(() => {
     const host = parentEditorWindowHost();
     if (!host) { setFailed(true); return; }
@@ -34,7 +67,7 @@ export function EditorWindowApp({ id }: { id: string }) {
         // window. The target must never appear before the old UI releases it.
         if (snapshot === null || withdrawn) flushSync(() => setProps(snapshot));
         else setProps(snapshot);
-      }, { nativeLabel: label });
+      }, { nativeLabel: label, onPresented: () => setPresented(true) });
     }).catch(() => { if (!disposed) setFailed(true); });
     return () => {
       disposed = true;
@@ -46,12 +79,14 @@ export function EditorWindowApp({ id }: { id: string }) {
     const pane = props?.panes.find((pane) => pane.id === props.activePaneId);
     const tab = pane?.tabs.find((tab) => tab.tabId === pane.activeTabId);
     document.title = tab ? t("app.editorWindowTitle", { title: workbenchTabTitle(tab, t) }) : t("app.title");
-    // Hidden WKWebViews may not run animation frames. DOM layout commit is
-    // the acknowledgement that the host can show this exact retained view.
+    // Hidden WKWebViews may not run animation frames. DOM layout commit is the
+    // acknowledgement that this exact retained view arrived in the window the
+    // owner already revealed for it (ADR-0125).
     if (props) parentEditorWindowHost()?.didRender(id, window, props);
   }, [id, props, t]);
   return <div className="prototype-root editor-window-root">
     {props ? <InspectorWorkbench {...props} auxiliaryWindow />
-      : <div className="empty-table" role="status">{t(failed ? "workspace.editorWindowUnavailable" : "workspace.editorWindowLoading")}</div>}
+      : explaining ? <div className="empty-table" role="status">{t(failed ? "workspace.editorWindowUnavailable" : "workspace.editorWindowLoading")}</div>
+      : null}
   </div>;
 }

@@ -263,6 +263,20 @@ test("a stopped Workspace host cannot reopen a window from a stale child action"
   expect(f.calls).toEqual([]);
 });
 
+test("a Browser Mock child learns its popup is on screen as soon as it takes the Tab", () => {
+  const f = fixture();
+  const announced: string[] = [];
+  f.host.open("tab");
+  // There is no shell to ask: the popup has been visible since `open`, so the
+  // assignment itself is the reveal (ADR-0125).
+  f.bridge.connect("editor-1", f.childWindow, () => {}, { onPresented: () => announced.push("first") });
+  expect(announced).toEqual(["first"]);
+  expect(opened(f.calls)).toEqual(["detach:tab:editor-1", "focused:editor-1"]);
+  f.bridge.connect("editor-1", f.childWindow, () => {}, { onPresented: () => announced.push("again") });
+  expect(announced).toEqual(["first", "again"]);
+  f.stop();
+});
+
 test("a child names its own native window, and that name goes away with the child", () => {
   const f = fixture();
   f.host.open("tab");

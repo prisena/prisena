@@ -3769,8 +3769,15 @@ export interface InspectorWorkspaceActions {
    * an existing window of this Workspace or a new one.
    */
   moveTabToNewWindow?(tabId: string, pointer?: { screenX: number; screenY: number }): void;
-  /** Resolve an unconsumed native drag using the OS cursor and window bounds. */
-  moveTabAtNativePointer?(tabId: string): void;
+  /**
+   * Resolve an unconsumed native drag using the OS cursor and window bounds.
+   * The grab offset is where the reader held the Tab and how big it measured,
+   * in CSS pixels from its top-left corner, so a new window's first Tab lands
+   * under the ghost and the window grows out of it.
+   */
+  moveTabAtNativePointer?(
+    tabId: string, grab?: { x: number; y: number; width: number; height: number },
+  ): void;
   /** Offered only inside an Editor Window: one Tab back to the owner. */
   moveTabToMainWindow?(tabId: string): void;
   /** Offered only inside an Editor Window: every Tab back, and close it. */

@@ -102,6 +102,38 @@ test("dragstart gives the OS an image at the pointer and exports only a move tok
   expect(transfer.getData(WORKSPACE_TAB_DRAG_TYPE)).toBe(token!);
   expect(transfer.getData(WORKSPACE_TAB_DRAG_TYPE)).not.toContain(source.tabId);
   expect(images).toEqual([{ image, x: 23, y: 11 }]);
+  // The lease records the same clamped measurement the ghost hangs from and the
+  // Tab's own size, so a released Tab and the window it opens cannot disagree
+  // about where it lands or what it grows out of (ADR-0125).
+  expect(controller.current()?.grab).toEqual({ x: 23, y: 11, width: 150, height: 35 });
+});
+
+test("a grab beyond the Tab is clamped to it for both the ghost and the lease", () => {
+  const controller = createNativeWorkspaceTabDrag();
+  const { transfer, images } = transferFixture();
+  const image = {
+    getBoundingClientRect: () => ({ left: 100, top: 40, width: 150, height: 35 }),
+  } as HTMLElement;
+  beginNativeWorkspaceTabDrag(controller, source, {
+    dataTransfer: transfer, clientX: 1000, clientY: 4,
+    preventDefault() { throw new Error("The authorized Tab must start dragging"); },
+  }, image);
+  expect(images).toEqual([{ image, x: 150, y: 0 }]);
+  expect(controller.current()?.grab).toEqual({ x: 150, y: 0, width: 150, height: 35 });
+});
+
+test("a refused drag leaves no lease even though the grab is measured first", () => {
+  const controller = createNativeWorkspaceTabDrag(() => false);
+  const { transfer, images } = transferFixture();
+  let prevented = false;
+  const token = beginNativeWorkspaceTabDrag(controller, source, {
+    dataTransfer: transfer, clientX: 123, clientY: 51,
+    preventDefault() { prevented = true; },
+  }, { getBoundingClientRect: () => ({ left: 100, top: 40, width: 150, height: 35 }) } as HTMLElement);
+  expect(token).toBeNull();
+  expect(prevented).toBe(true);
+  expect(images).toEqual([]);
+  expect(controller.current()).toBeNull();
 });
 
 test("child-to-main document drop consumes once, so the trailing dragend cannot tear off again", () => {
@@ -236,19 +268,30 @@ test("one genuine unhandled outside release tears off once; an inside release le
 test("an unconsumed native drag delegates to the native pointer despite stale DOM end fields", () => {
   const controller = createNativeWorkspaceTabDrag();
   const browserTearOffs: string[] = [];
-  const nativeEnds: string[] = [];
-  const token = controller.begin(source)!;
+  const nativeEnds: Array<[string, unknown]> = [];
+  const token = controller.begin(source, { x: 23, y: 11, width: 150, height: 35 })!;
   const staleEnd = {
     clientX: 0, clientY: 0, screenX: 0, screenY: 0, buttons: 1, dropEffect: "move",
   };
   finishNativeWorkspaceTabDrag(controller, token, staleEnd, viewport,
-    (tabId) => browserTearOffs.push(tabId), (tabId) => nativeEnds.push(tabId));
-  expect(nativeEnds).toEqual(["file-1"]);
+    (tabId) => browserTearOffs.push(tabId), (tabId, grab) => nativeEnds.push([tabId, grab]));
+  // The release carries where the ghost hung, so the new window's first Tab
+  // can land there rather than at a fixed offset (ADR-0125).
+  expect(nativeEnds).toEqual([["file-1", { x: 23, y: 11, width: 150, height: 35 }]]);
   expect(browserTearOffs).toEqual([]);
   expect(controller.current()).toBeNull();
   finishNativeWorkspaceTabDrag(controller, token, staleEnd, viewport,
-    (tabId) => browserTearOffs.push(tabId), (tabId) => nativeEnds.push(tabId));
-  expect(nativeEnds).toEqual(["file-1"]);
+    (tabId) => browserTearOffs.push(tabId), (tabId, grab) => nativeEnds.push([tabId, grab]));
+  expect(nativeEnds).toHaveLength(1);
+});
+
+test("a gesture begun without a measurable grab still releases, with no offset", () => {
+  const controller = createNativeWorkspaceTabDrag();
+  const nativeEnds: Array<[string, unknown]> = [];
+  const token = controller.begin(source)!;
+  finishNativeWorkspaceTabDrag(controller, token, outside, viewport, undefined,
+    (tabId, grab) => nativeEnds.push([tabId, grab]));
+  expect(nativeEnds).toEqual([["file-1", undefined]]);
 });
 
 test("a drop-consumed or Escape-canceled native gesture cannot ask the host to move again", () => {

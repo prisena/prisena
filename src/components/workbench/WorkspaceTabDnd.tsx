@@ -30,6 +30,7 @@ import {
   type NativeWorkspaceTabDrag,
   type NativeWorkspaceTabDragEnd,
   type NativeWorkspaceTabDragSession,
+  type NativeWorkspaceTabGrab,
 } from "../../workbench/nativeWorkspaceTabDrag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
@@ -120,8 +121,12 @@ interface WorkspaceTabDndProps {
    * the Editor Window host's to decide (ADR-0121).
   */
   onMoveToNewWindow?(tabId: string, pointer: { screenX: number; screenY: number }): void;
-  /** Resolve an unconsumed native gesture using the host's actual pointer. */
-  onNativeDragEnd?(tabId: string): void;
+  /**
+   * Resolve an unconsumed native gesture using the host's actual pointer. The
+   * grab offset is where the ghost hung from that pointer, so a new window can
+   * put its first Tab where the ghost vanished (ADR-0125).
+   */
+  onNativeDragEnd?(tabId: string, grab?: NativeWorkspaceTabGrab): void;
   children(): ReactNode;
   onActivate(paneId: PaneId, tabId: string): void;
   onMove(tabId: string, paneId: PaneId, index: number): void;
