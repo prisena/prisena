@@ -740,12 +740,16 @@ The current transition and presentation contracts are:
   neither admits nor focuses it;
 - Preview and Physical entries share ephemeral, default-visible File-data
   presentation preferences for metadata-rail visibility and requested width
-  and for table metadata-column visibility. Hiding the rail exposes its restore
-  action in the Tool's current region: at the leading edge of the Bottom Panel
-  before its Tool tablist, or in the matching stacked Sidebar header. The
-  disappearing control hands focus to its replacement on the next animation
-  frame; headers at or below 320px keep the restore icon and accessible
-  name/title while suppressing only its visible label.
+  and for table metadata-column visibility. In the Bottom Panel, each Preview
+  or Physical entries tab shows a Metadata restore icon and divider only while
+  the rail is hidden. With the rail expanded, the action slot disappears and
+  the tab contracts to its label without reserving blank space. The label and
+  restore action are sibling buttons; the restore has an accessible name/title.
+  Tab width follows visible content while switching active Tools changes only
+  selection styling. Clicking restore also reveals its Tool. A stacked Sidebar keeps
+  restore in its matching View header. Hiding from the rail focuses restore;
+  showing focuses Metadata columns on the next animation frame. Sidebar headers
+  at or below 320px suppress only the restore label, preserving its icon and accessible name.
   Toggling metadata columns happens inside the visible rail and changes only
   the structural/provenance columns in the table; it retains the rail and its
   separator. These preferences are presentation state, not Tool Dock,
@@ -771,12 +775,13 @@ hierarchy, locates value provenance in the metadata rail, and keeps encoded
 source summaries compact with full detail in hover titles; Preview and
 Physical entries switch independently and share rail visibility, requested
 width, and table metadata-column visibility. With the rail hidden, its restore
-control is the Bottom Panel's leading accessory (`x = 51`) before the Tool
-tablist (`x = 166`), and the tablist contains no ordinary buttons. Moving the
+control was historically the Bottom Panel's leading accessory (`x = 51`)
+before the Tool tablist (`x = 166`), which contained no ordinary buttons. Moving the
 Tool to a Sidebar keeps restore in that stacked View header; Hide focuses the
 replacement restore, Show focuses the rail's Metadata columns control, and a
 header at or below 320px uses an icon-only restore without losing its accessible
-name or title. In a Column
+name or title. The owner's 2026-09-11 tab redesign supersedes that leading
+accessory placement with the per-Tool restore action described above. In a Column
 Chunk Preview, turning metadata columns off removes Physical Page, Column Chunk
 row offset, and Page row offset while retaining the data column, metadata rail,
 and separator. Dismissing Physical entries preserves the Page Route and
@@ -786,6 +791,22 @@ restores **Inspect bytes** focus; horizontal body overflow and console errors
 are both zero. Complete required-size light/dark four-Panel-Alignment and
 native WKWebView acceptance remain pending. ADR-0044's focused browser evidence
 does not accept this corrected placement.
+
+The 2026-09-11 tab refinement removes an empty leading accessory whose flex
+gap shifted both tabs by 4px when Preview became active. Browser Mock checks
+at 1440×920 and 1080×700 in light and dark appearance confirm identical tab
+rectangles across selection, hide, and restore, keyboard activation and focus
+handoff, no document overflow, and no console warnings/errors. The frontend
+build and 71 focused tests pass. The wider frontend run passes 1,608 tests;
+the icon suite's Xcode service access fails in the sandbox and all six icon
+tests pass when rerun outside it. The same-size light/dark checks, build, and
+71 focused tests pass again after the owner's follow-up makes the icon visible
+only while Metadata is collapsed. The final content-sized refinement removes
+the placeholder: Preview measures 89.54px without restore and 116.54px with it,
+and returns to its original width after restoration. Both sizes and appearances
+pass again; switching selected Tools preserves geometry, keyboard restoration
+returns focus to Metadata columns, and the build plus 71 focused tests pass.
+This is presentation evidence only.
 
 ### ADR-0037 movable Panel and group drag
 

@@ -334,13 +334,9 @@
 .file-data-tool-metadata-columns-toggle[aria-pressed="true"] { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
 .file-data-tool-metadata-columns-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .file-data-tool-metadata-columns-toggle__state { width: 16px; height: 16px; flex: 0 0 16px; display: grid; place-items: center; margin-left: auto; border: 1px solid currentColor; border-radius: 3px; }
-.workbench-dock-tabs__leading > .file-data-tool-metadata-toggle.is-restore,
 .workbench-tool-view__actions > .file-data-tool-metadata-toggle.is-restore { width: auto; min-width: 22px; max-width: none; padding: 0 6px; }
 .file-data-tool-metadata-toggle.is-restore > span { white-space: nowrap; }
-@container dock-tabs (max-width: 320px) {
-  .workbench-dock-tabs__leading > .file-data-tool-metadata-toggle.is-restore > span { display: none; }
-  .workbench-dock-tabs__leading > .file-data-tool-metadata-toggle.is-restore { width: 24px; padding: 0; }
-}
+.file-data-tool-metadata-toggle.is-tab { width: 22px; height: 22px; padding: 0; color: inherit; }
 @container tool-view-header (max-width: 320px) {
   .workbench-tool-view__actions > .file-data-tool-metadata-toggle.is-restore > span { display: none; }
   .workbench-tool-view__actions > .file-data-tool-metadata-toggle.is-restore { width: 24px; padding: 0; }

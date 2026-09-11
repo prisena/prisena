@@ -94,7 +94,7 @@ describe("Workbench Dock host", () => {
     );
   });
 
-  test("places an active View's leading accessory at the Panel start before every tab", () => {
+  test("keeps the metadata action inside its Tool tab group without a leading slot", () => {
     const state = createWorkbenchLayout();
     const revealed = transitionWorkbenchLayout(state, {
       type: "view.reveal",
@@ -115,7 +115,7 @@ describe("Workbench Dock host", () => {
           activity={null}
           editor={<div>Editor</div>}
           renderView={(view) => <div>{view}-content</div>}
-          renderPanelLeadingAccessory={(view) => view === "preview"
+          renderPanelTabActions={(view) => view === "preview"
             ? <button type="button">Show metadata</button>
             : null}
           renderViewActions={() => <button type="button">Trailing action</button>}
@@ -126,13 +126,14 @@ describe("Workbench Dock host", () => {
 
     const panelStart = markup.indexOf('data-workbench-tool-region="bottomPanel"');
     const panelMarkup = markup.slice(panelStart);
-    const leading = panelMarkup.indexOf("Show metadata");
+    const action = panelMarkup.indexOf("Show metadata");
+    const previewTab = panelMarkup.indexOf('data-workbench-dock-tab-view="preview"');
     const firstTab = panelMarkup.indexOf('data-workbench-dock-tab-view="evidence"');
     const trailing = panelMarkup.indexOf("Trailing action");
-    expect(leading).toBeGreaterThan(-1);
-    expect(leading).toBeLessThan(firstTab);
+    expect(action).toBeGreaterThan(previewTab);
+    expect(panelMarkup.slice(previewTab, action)).toContain('</button><div class="workbench-dock-tab__actions"');
     expect(trailing).toBeGreaterThan(firstTab);
-    expect(panelMarkup).toContain('class="workbench-dock-tabs__leading"');
+    expect(panelMarkup).not.toContain('class="workbench-dock-tabs__leading"');
     expect(panelMarkup).toContain(
       'class="workbench-dock-tabs__tablist" role="tablist"',
     );
@@ -160,7 +161,7 @@ describe("Workbench Dock host", () => {
           activity={null}
           editor={<div>Editor</div>}
           renderView={(view) => <div>{view}-content</div>}
-          renderPanelLeadingAccessory={(view) => view === "preview"
+          renderPanelTabActions={(view) => view === "preview"
             ? <button type="button">Wrong Panel restore</button>
             : null}
           renderStackedViewActions={(view) => view === "preview"

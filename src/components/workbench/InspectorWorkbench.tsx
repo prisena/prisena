@@ -581,9 +581,9 @@ function InspectorWorkbenchLayout({
               </>
             ) : null;
           }}
-          renderPanelLeadingAccessory={(view) => (
+          renderPanelTabActions={(view, active) => (
             view === "preview" || view === "physicalEntries"
-              ? <FileDataToolMetadataToggle view={view} />
+              ? <FileDataToolMetadataToggle view={view} placement="tab" active={active} />
               : null
           )}
           renderStackedViewActions={(view) => (

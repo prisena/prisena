@@ -207,11 +207,15 @@ export function FileDataToolFrame({
   );
 }
 
-/** Panel-leading restore action shown only while the metadata rail is hidden. */
+/** Restore only while hidden, without reserving space when expanded. */
 export function FileDataToolMetadataToggle({
   view,
+  placement = "header",
+  active = true,
 }: {
   view: FileDataToolViewId;
+  placement?: "tab" | "header";
+  active?: boolean;
 }) {
   const { t } = useI18n();
   const presentation = useFileDataToolPresentation();
@@ -221,7 +225,8 @@ export function FileDataToolMetadataToggle({
     <button
       id={metadataControlId("restore", view)}
       type="button"
-      className="file-data-tool-metadata-toggle is-restore"
+      className={`file-data-tool-metadata-toggle is-${placement === "tab" ? "tab" : "restore"}`}
+      tabIndex={active ? 0 : -1}
       aria-label={label}
       title={label}
       onClick={() => {
@@ -230,7 +235,7 @@ export function FileDataToolMetadataToggle({
       }}
     >
       <WorkbenchIcon name="secondarySidebar" />
-      <span>{label}</span>
+      {placement === "header" && <span>{label}</span>}
     </button>
   );
 }

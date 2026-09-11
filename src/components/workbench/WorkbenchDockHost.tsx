@@ -48,7 +48,7 @@ interface WorkbenchDockHostProps {
   };
   editor: ReactNode;
   renderView(view: WorkbenchViewId): ReactNode;
-  renderPanelLeadingAccessory?(view: WorkbenchViewId): ReactNode;
+  renderPanelTabActions?(view: WorkbenchViewId, active: boolean): ReactNode;
   renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
@@ -145,7 +145,7 @@ export function WorkbenchDockHost({
   primaryActivity,
   editor,
   renderView,
-  renderPanelLeadingAccessory,
+  renderPanelTabActions,
   renderStackedViewActions,
   renderViewActions,
   onTransition,
@@ -220,7 +220,7 @@ export function WorkbenchDockHost({
       projection={projection}
       dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
       renderView={renderView}
-      renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+      renderPanelTabActions={renderPanelTabActions}
       renderStackedViewActions={renderStackedViewActions}
       renderViewActions={renderViewActions}
       onTransition={dispatchTransition}
@@ -298,7 +298,7 @@ export function WorkbenchDockHost({
           projection={projection}
           dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
-          renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+          renderPanelTabActions={renderPanelTabActions}
           renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
           onTransition={dispatchTransition}
@@ -350,7 +350,7 @@ export function WorkbenchDockHost({
           projection={projection}
           dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
-          renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+          renderPanelTabActions={renderPanelTabActions}
           renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
           onTransition={dispatchTransition}
@@ -456,7 +456,7 @@ function DockRegion({
   projection,
   dropIndex,
   renderView,
-  renderPanelLeadingAccessory,
+  renderPanelTabActions,
   renderStackedViewActions,
   renderViewActions,
   onTransition,
@@ -467,7 +467,7 @@ function DockRegion({
   projection: WorkbenchLayoutProjection;
   dropIndex: number | null;
   renderView(view: WorkbenchViewId): ReactNode;
-  renderPanelLeadingAccessory?(view: WorkbenchViewId): ReactNode;
+  renderPanelTabActions?(view: WorkbenchViewId, active: boolean): ReactNode;
   renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
@@ -510,9 +510,6 @@ function DockRegion({
       }),
     });
   };
-  const panelLeadingAccessory = tabbed && activeView
-    ? renderPanelLeadingAccessory?.(activeView)
-    : null;
 
   return (
     <section
@@ -535,11 +532,6 @@ function DockRegion({
             openPanelContextMenu(pointerContextMenuAnchor(event));
           }}
         >
-          {panelLeadingAccessory && (
-            <div className="workbench-dock-tabs__leading" role="presentation">
-              {panelLeadingAccessory}
-            </div>
-          )}
           <div
             className="workbench-dock-tabs__tablist"
             role="tablist"
@@ -550,46 +542,61 @@ function DockRegion({
               {dropIndex === index && (
                 <span className="workbench-dock-drop-position" aria-hidden="true" />
               )}
-              <button
-                id={dockTabId(region, view)}
-                type="button"
-                role="tab"
-                aria-selected={activeView === view}
-                aria-controls={dockPanelId(region, view)}
-                tabIndex={activeView === view ? 0 : -1}
-                className={activeView === view ? "is-active" : ""}
-                data-workbench-dock-tab-view={view}
-                title={t("shell.moveView", { view: t(VIEW_META[view].title) })}
-                onPointerDown={(event) => onBeginDrag(view, event, true)}
-                onClick={() => onTransition({ type: "view.reveal", view })}
-                onKeyDown={(event) => {
-                  if (isContextMenuKey(event)) {
-                    event.preventDefault();
-                    openPanelContextMenu(elementContextMenuAnchor(event.currentTarget), true);
-                    return;
-                  }
-                  const last = visibleViews.length - 1;
-                  const next = event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? last
-                      : event.key === "ArrowLeft"
-                        ? Math.max(0, index - 1)
-                        : event.key === "ArrowRight"
-                          ? Math.min(last, index + 1)
-                          : null;
-                  if (next === null || next === index) return;
-                  event.preventDefault();
-                  const nextView = visibleViews[next];
-                  onTransition({ type: "view.reveal", view: nextView });
-                  window.requestAnimationFrame(() => {
-                    document.getElementById(dockTabId(region, nextView))?.focus();
-                  });
-                }}
+              <div
+                className={cx("workbench-dock-tab", activeView === view && "is-active")}
+                role="presentation"
               >
-                <WorkbenchIcon name={VIEW_META[view].icon} />
-                <span>{t(VIEW_META[view].title)}</span>
-              </button>
+                <button
+                  id={dockTabId(region, view)}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeView === view}
+                  aria-controls={dockPanelId(region, view)}
+                  tabIndex={activeView === view ? 0 : -1}
+                  className={activeView === view ? "is-active" : ""}
+                  data-workbench-dock-tab-view={view}
+                  title={t("shell.moveView", { view: t(VIEW_META[view].title) })}
+                  onPointerDown={(event) => onBeginDrag(view, event, true)}
+                  onClick={() => onTransition({ type: "view.reveal", view })}
+                  onKeyDown={(event) => {
+                    if (isContextMenuKey(event)) {
+                      event.preventDefault();
+                      openPanelContextMenu(elementContextMenuAnchor(event.currentTarget), true);
+                      return;
+                    }
+                    const last = visibleViews.length - 1;
+                    const next = event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? last
+                        : event.key === "ArrowLeft"
+                          ? Math.max(0, index - 1)
+                          : event.key === "ArrowRight"
+                            ? Math.min(last, index + 1)
+                            : null;
+                    if (next === null || next === index) return;
+                    event.preventDefault();
+                    const nextView = visibleViews[next];
+                    onTransition({ type: "view.reveal", view: nextView });
+                    window.requestAnimationFrame(() => {
+                      document.getElementById(dockTabId(region, nextView))?.focus();
+                    });
+                  }}
+                >
+                  <WorkbenchIcon name={VIEW_META[view].icon} />
+                  <span>{t(VIEW_META[view].title)}</span>
+                </button>
+                {renderPanelTabActions && (
+                  <div
+                    className="workbench-dock-tab__actions"
+                    role="presentation"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => onTransition({ type: "view.reveal", view })}
+                  >
+                    {renderPanelTabActions(view, activeView === view)}
+                  </div>
+                )}
+              </div>
               </Fragment>
             ))}
             {dropIndex === visibleViews.length && (
