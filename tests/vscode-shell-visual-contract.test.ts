@@ -623,10 +623,10 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.file-data-tool-metadata-rail \{[^}]*grid-template-rows: max-content minmax\(0, 1fr\)[^}]*overflow: hidden/,
     );
     expect(styles).toMatch(
-      /\.workbench-dock-tabs__leading > \.file-data-tool-metadata-toggle\.is-restore,[\s\S]*?max-width: none; padding: 0 6px;/,
+      /\.workbench-tool-view__actions > \.file-data-tool-metadata-toggle\.is-restore \{[^}]*max-width: none; padding: 0 6px;/,
     );
     expect(styles).toMatch(
-      /@container dock-tabs \(max-width: 320px\) \{[\s\S]*?\.workbench-dock-tabs__leading > \.file-data-tool-metadata-toggle\.is-restore > span \{ display: none; \}[\s\S]*?\.workbench-dock-tabs__leading > \.file-data-tool-metadata-toggle\.is-restore \{ width: 24px; padding: 0; \}/,
+      /\.file-data-tool-metadata-toggle\.is-tab \{ width: 22px; height: 22px; padding: 0;/,
     );
     expect(styles).toMatch(
       /@container tool-view-header \(max-width: 320px\) \{[\s\S]*?\.workbench-tool-view__actions > \.file-data-tool-metadata-toggle\.is-restore > span \{ display: none; \}/,
@@ -1003,7 +1003,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(/\.status-bar__kind \{[^}]*border: 1px solid currentColor/);
     expect(styles).toMatch(/\.workbench-tool-view > header > strong \{[^}]*font-size: 12px; font-weight: 600/);
     expect(styles).toContain(".workbench-tool-view > header > small { display: none; }");
-    expect(styles).toContain('.workbench-dock-tabs__tablist > button[role="tab"] {');
+    expect(styles).toContain('.workbench-dock-tab > button[role="tab"] {');
     expect(styles).not.toContain(".workbench-dock-tabs button { min-width: 72px");
     expect(styles).toMatch(
       /\.workbench-dock-tabs__actions > button,[^}]*min-width: 22px; max-width: 22px/,
@@ -1012,16 +1012,16 @@ describe("VS Code-shaped Shell visual contract", () => {
     // 13px label, and the one selection fill the rail and the Tabs use.
     expect(styles).toMatch(/\.workbench-dock-tabs \{[^}]*height: 32px[^}]*padding: 4px;/);
     expect(styles).toMatch(
-      /\.workbench-dock-tabs__tablist > button\[role="tab"\] \{[^}]*height: 24px[^}]*padding: 0 10px[^}]*color: color-mix\(in srgb, var\(--text-primary\) 50%, transparent\)/,
+      /\.workbench-dock-tab > button\[role="tab"\] \{[^}]*height: 24px[^}]*padding: 0 10px[^}]*color: inherit/,
     );
     expect(styles).toMatch(
-      /\.workbench-dock-tabs__tablist > button\[role="tab"\]:hover \{ color: var\(--list-hover-fg\); background: var\(--list-hover-bg\); \}/,
+      /\.workbench-dock-tab:hover \{ color: var\(--list-hover-fg\); background: var\(--list-hover-bg\); \}/,
     );
     expect(styles).toMatch(
-      /\.workbench-dock-tabs__tablist > button\[role="tab"\]\.is-active \{ color: var\(--list-selection-fg\); background: var\(--list-inactive-selection-bg\); \}/,
+      /\.workbench-dock-tab\.is-active \{ color: var\(--list-selection-fg\); background: var\(--list-inactive-selection-bg\); \}/,
     );
     expect(styles).toMatch(
-      /\.workbench-dock-tabs__tablist > button\[role="tab"\] > span:not\(\.workbench-icon\) \{[^}]*font-size: 13px; font-weight: 400/,
+      /\.workbench-dock-tab > button\[role="tab"\] > span:not\(\.workbench-icon\) \{[^}]*font-size: 13px; font-weight: 400/,
     );
   });
 

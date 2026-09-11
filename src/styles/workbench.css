@@ -230,7 +230,6 @@
 .workbench-dock-empty-region .workbench-icon { width: 20px; height: 20px; }
 .workbench-dock-empty-region span { padding: 0 12px; font-size: 11px; }
 .workbench-dock-tabs { min-width: 0; height: 32px; display: flex; align-items: center; gap: 4px; padding: 4px; overflow: hidden; cursor: grab; touch-action: none; container: dock-tabs / inline-size; }
-.workbench-dock-tabs__leading { min-width: max-content; flex: 0 0 auto; display: flex; align-items: center; }
 .workbench-dock-tabs__tablist { min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; }
 .workbench-dock-tabs__actions { min-width: max-content; margin-left: auto; padding-right: 2px; flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
 .workbench-dock-tabs__actions > button,
@@ -249,13 +248,17 @@
 .is-panel-align-center .workbench-panel-drop-target.is-bottom,
 .is-panel-align-left .workbench-panel-drop-target.is-bottom { right: calc(8px + var(--dock-secondary-size) + var(--dock-secondary-track)); }
 .workbench-dock-drop-position { width: 2px; height: 20px; flex: 0 0 2px; align-self: center; background: var(--accent); border-radius: 2px; }
-/* Tool tabs are the pane composite pills of `tabs.css`: a 24px pill carried by
- * the 32px strip, a regular 13px label, and the one selection fill the rail and
- * the editor Tabs use. */
-.workbench-dock-tabs__tablist > button[role="tab"] { min-width: 72px; max-width: 180px; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 10px; overflow: hidden; color: color-mix(in srgb, var(--text-primary) 50%, transparent); background: transparent; border-radius: var(--radius-control); }
-.workbench-dock-tabs__tablist > button[role="tab"]:hover { color: var(--list-hover-fg); background: var(--list-hover-bg); }
-.workbench-dock-tabs__tablist > button[role="tab"].is-active { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); }
-.workbench-dock-tabs__tablist > button[role="tab"] > span:not(.workbench-icon) { overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+/* Each 24px Tool tab fits its label and currently visible actions.
+ * Selection changes only paint, never the strip's geometry. */
+.workbench-dock-tab { min-width: 0; max-width: 210px; height: 24px; flex: 0 1 auto; display: flex; align-items: center; color: color-mix(in srgb, var(--text-primary) 50%, transparent); background: transparent; border-radius: var(--radius-control); }
+.workbench-dock-tab:hover { color: var(--list-hover-fg); background: var(--list-hover-bg); }
+.workbench-dock-tab.is-active { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); }
+.workbench-dock-tab > button[role="tab"] { min-width: 0; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 10px; overflow: hidden; color: inherit; background: transparent; border-radius: var(--radius-control); line-height: 16px; }
+.workbench-dock-tab > button[role="tab"] > span:not(.workbench-icon) { overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.workbench-dock-tab__actions { height: 18px; flex: 0 0 auto; display: flex; align-items: center; padding: 0 2px; border-left: 1px solid var(--border-subtle); }
+.workbench-dock-tab__actions:empty { display: none; }
+.workbench-dock-tab > button:focus-visible,
+.workbench-dock-tab__actions > button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
 .workbench-dock-tabs .workbench-icon { flex: 0 0 auto; }
 
 .workbench-tool-view { min-width: 0; min-height: 28px; flex: 1 1 0; display: grid; grid-template-rows: 28px minmax(0, 1fr); overflow: hidden; }
