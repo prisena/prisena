@@ -1,7 +1,7 @@
 # Prototype Governance
 
 - **Status:** Active inventory
-- **Reviewed:** 2026-09-05
+- **Reviewed:** 2026-09-11
 
 Throwaway routes answer bounded design questions. They are never runtime or
 native evidence, do not define product state, and stop evolving after their
@@ -10,6 +10,7 @@ is disposable decision evidence, not a parallel implementation.
 
 | Prototype | Decision state | Production outcome | Archive condition |
 | --- | --- | --- | --- |
+| `paimon-quicklook` | Graduated: owner selected A on 2026-09-11 | [ADR-0128](decisions/0128-use-a-paimon-matrix-to-enter-the-bucket-lsm.md) implements the Partition × Bucket matrix and bucket LSM using retained native counts, source Manifest kinds and existing authorized file drill-in | Full sources, A/B/C evaluation, entry patch and hashes captured in the ignored local `target/prototype-archives/paimon-quicklook-20260911-A.tar.gz`; disposable sources and route removed. Git archival awaits an explicit commit request |
 | `workbench-projection` | Graduated | Scoped Context projection is implemented in the Workbench | Archive after the File/Run Tab native recheck |
 | `plan-map` | Graduated | Direct surface, pure model, focused viewport hook, and bounded rendering are implemented | Archive after Map keyboard/viewport browser acceptance |
 | `workbench-tab-management` | Superseded | ADR-0018 binds Tabs to Files and immutable Runs; preview/pin and route-level Tabs were rejected | Archive after ADR-0018 native recheck |

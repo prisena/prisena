@@ -280,6 +280,17 @@ pub struct QuickLookCell {
     pub load: QuickLookLoad,
     pub identity: Option<QuickLookIdentity>,
     pub flags: Vec<QuickLookFlag>,
+    /// Non-additive population beneath one exact cell. A folded cell carries
+    /// none: summing distinct populations would invent a count for the range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nested_count: Option<QuickLookNestedCount>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookNestedCount {
+    pub kind: QuickLookAxisKind,
+    pub count: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -605,6 +616,7 @@ impl Projection {
                 load,
                 identity: slot.identity.clone(),
                 flags: slot.flags.iter().copied().collect(),
+                nested_count: None,
             });
         }
 

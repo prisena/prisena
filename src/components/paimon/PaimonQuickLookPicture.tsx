@@ -8,6 +8,7 @@ import type {
   PaimonInspectorData,
 } from "../../types";
 import { QuickLookCard } from "../quicklook/QuickLookCard";
+import { PaimonQuickLookCard } from "./PaimonQuickLookCard";
 import { quickLookMountRequest } from "../quicklook/quickLookModel";
 import {
   paimonIdentityLabel,
@@ -24,10 +25,10 @@ import {
  * hook called conditionally. Built once at the top, it is handed to whichever
  * page places it — and the pages that place none simply drop it.
  *
- * It owns exactly one thing the adapter cannot: the two asks. The Route asks
- * the Session for the `folded` account; this host asks for whatever that pass
- * never saw, and for the `all` account of a subject the Tab remembers the
- * reader asked to see in full.
+ * The Route asks for the folded account; this host supplies a missing mount
+ * request and the Tab's remembered all-account request. It also composes
+ * Paimon's matrix or LSM with the same retained file window used by the page,
+ * and keeps every drill on the existing route/reveal seam.
  */
 export function usePaimonQuickLookPicture({
   route,
@@ -43,6 +44,7 @@ export function usePaimonQuickLookPicture({
     | "loadQuickLook"
     | "expandQuickLook"
     | "setQuickLookHover"
+    | "loadCurrentRevisionPage"
     // Where a data file cell goes. A reveal rather than a Route because only
     // the Session's bounded pages hold the File Reference that authorizes
     // reading the file, and a picture carries identities and never authority.
@@ -85,30 +87,36 @@ export function usePaimonQuickLookPicture({
   }, [actions, owedFolded, owedAll]);
 
   if (subject === null || foldedKey === null || allKey === null) return null;
-  return (
-    <QuickLookCard
-      folded={data.quickLook[foldedKey] ?? null}
-      all={data.quickLook[allKey] ?? null}
-      expanded={expanded}
-      onExpand={() => {
-        actions.expandQuickLook(foldedKey);
-        void actions.loadQuickLook({ subject, detail: "all" });
-      }}
-      hoverKey={ui.quickLookHover}
-      onHover={actions.setQuickLookHover}
-      onDrill={(identity) => {
-        const destination = paimonQuickLookDestination(identity, route);
-        if (destination === null) return;
-        if (destination.kind === "route") {
-          onNavigate(destination.route);
-          return;
-        }
-        void actions.revealDataFileIdentity(
-          destination.dataFileIdentityReference,
-          destination.revealPath,
-        );
-      }}
-      identityLabel={(identity) => paimonIdentityLabel(identity, t, formats)}
-    />
-  );
+  const props = {
+    folded: data.quickLook[foldedKey] ?? null,
+    all: data.quickLook[allKey] ?? null,
+    expanded,
+    onExpand: () => {
+      actions.expandQuickLook(foldedKey);
+      void actions.loadQuickLook({ subject, detail: "all" });
+    },
+    hoverKey: ui.quickLookHover,
+    onHover: actions.setQuickLookHover,
+    onDrill: (identity: Parameters<typeof paimonQuickLookDestination>[0], partitionLabel?: string) => {
+      const destination = paimonQuickLookDestination(identity, route, partitionLabel);
+      if (destination === null) return;
+      if (destination.kind === "route") onNavigate(destination.route);
+      else void actions.revealDataFileIdentity(destination.dataFileIdentityReference, destination.revealPath);
+    },
+    identityLabel: (identity: Parameters<typeof paimonIdentityLabel>[0]) => paimonIdentityLabel(identity, t, formats),
+  };
+  if (subject.kind === "target" || subject.kind === "paimonBucket") {
+    const page = data.sessionProjection.currentRevisionPage;
+    return <PaimonQuickLookCard {...props} subject={subject}
+      filePage={page}
+      filesPending={Boolean(data.sessionProjection.currentRevisionPagePending)}
+      filesError={data.sessionProjection.currentRevisionPageError}
+      onFilePage={(offset) => {
+        if (subject.kind !== "paimonBucket" || page?.kind !== "dataFileIdentities"
+          || page.parent?.kind !== "bucketCoordinate"
+          || page.parent.bucketCoordinateReference !== subject.bucketCoordinateReference) return;
+        void actions.loadCurrentRevisionPage({ kind: page.kind, parent: page.parent, offset, limit: page.limit });
+      }} />;
+  }
+  return <QuickLookCard {...props} />;
 }

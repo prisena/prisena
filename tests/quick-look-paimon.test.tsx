@@ -502,7 +502,7 @@ function useQuickLookPicture(page: PaimonTableRoute, hover: string | null = null
   const route: InspectionRoute = { root: "file", file: paimonRoute(page) };
   return usePaimonQuickLookPicture({
     route,
-    data: { quickLook } as unknown as PaimonInspectorData,
+    data: { quickLook, sessionProjection: { currentRevisionPage: null, currentRevisionPagePending: null, currentRevisionPageError: null } } as unknown as PaimonInspectorData,
     actions,
     ui: tabState(hover),
     onNavigate: () => undefined,
@@ -527,7 +527,7 @@ function cardTitles(markup: string): string[] {
 describe("Paimon pages under the Quick Look picture", () => {
   test("builds a picture for the target and for each addressed Layout node", () => {
     for (const page of [{ page: "overview" } as const, partitionPage, bucketPage]) {
-      expect(cardTitles(renderPicture(page))).toEqual(["Quick look"]);
+      expect(cardTitles(renderPicture(page))).toEqual([page.page === "overview" ? "Partition × Bucket" : page.bucketReference ? "LSM structure" : "Quick look"]);
     }
   });
 
@@ -573,8 +573,8 @@ describe("Paimon pages under the Quick Look picture", () => {
     );
     const titles = cardTitles(markup);
 
-    expect(titles[0]).toBe("Quick look");
-    expect(titles.filter((title) => title === "Quick look")).toHaveLength(1);
+    expect(titles[0]).toBe("Partition × Bucket");
+    expect(titles.filter((title) => title === "Partition × Bucket")).toHaveLength(1);
     // The picture stands above the table's own readings, not among them.
     expect(titles).toContain("Bound Revision");
   });
@@ -631,8 +631,8 @@ describe("Paimon pages under the Quick Look picture", () => {
       );
       const titles = cardTitles(markup);
 
-      expect(titles[0], `${quickLookKey(request)} is not first`).toBe("Quick look");
-      expect(titles.filter((title) => title === "Quick look")).toHaveLength(1);
+      expect(titles[0], `${quickLookKey(request)} is not first`).toBe(request.subject.kind === "paimonBucket" ? "LSM structure" : "Quick look");
+      expect(titles.filter((title) => title === (request.subject.kind === "paimonBucket" ? "LSM structure" : "Quick look"))).toHaveLength(1);
     }
   });
 
@@ -699,7 +699,7 @@ describe("the picture a page still owes on mount", () => {
     function Picture() {
       return <>{usePaimonQuickLookPicture({
         route: { root: "file", file: paimonRoute({ page: "overview" }) },
-        data: { quickLook } as unknown as PaimonInspectorData,
+        data: { quickLook, sessionProjection: { currentRevisionPage: null, currentRevisionPagePending: null, currentRevisionPageError: null } } as unknown as PaimonInspectorData,
         actions: hostActions,
         ui: {
           quickLookExpanded: [quickLookKey(targetRequest)],

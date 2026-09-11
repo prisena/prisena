@@ -366,6 +366,8 @@ impl PaimonEvidenceProvenance {
 pub struct PaimonDataFileIdentityAccountItem {
     data_file_identity_reference: String,
     manifest_entry_references: Vec<String>,
+    /// Distinct source entry kinds, not inferred from current membership.
+    manifest_entry_kinds: Vec<&'static str>,
     membership: PaimonMembershipOutcome,
     metadata_status: PaimonIdentityMetadataStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2699,6 +2701,7 @@ fn shrink_account_item(item: &mut PaimonAccountItem) {
     match item {
         PaimonAccountItem::DataFileIdentity(item) => {
             item.manifest_entry_references.shrink_to_fit();
+            item.manifest_entry_kinds.shrink_to_fit();
             match item.statistics.as_mut() {
                 PaimonStatisticsDisposition::Available { typed_fields, .. }
                 | PaimonStatisticsDisposition::Unknown { typed_fields, .. } => {
@@ -2920,6 +2923,7 @@ fn measure_account_item(
             total.fixed::<PaimonDataFileIdentityAccountItem>(1)?;
             total.string(&item.data_file_identity_reference)?;
             total.fixed::<String>(item.manifest_entry_references.capacity())?;
+            total.fixed::<&str>(item.manifest_entry_kinds.capacity())?;
             for reference in &item.manifest_entry_references {
                 total.string(reference)?;
             }
@@ -3715,6 +3719,12 @@ fn data_file_identity_items(context: &DataIdentityProjectionContext<'_>) -> Vec<
                 manifest_entry_references: positions
                     .iter()
                     .filter_map(|position| entry_references.get(position).cloned())
+                    .collect(),
+                manifest_entry_kinds: positions
+                    .iter()
+                    .map(|(manifest, entry)| occurrence_lookup.get(*manifest, *entry).map_or("unknown", |item| item.kind))
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
                     .collect(),
                 membership: membership_outcome,
                 metadata_status: if metadata_available {

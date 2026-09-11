@@ -213,7 +213,7 @@ export function QuickLookCard({
  * and never when it was refused, because a refusal draws nothing and the
  * elided picture is what stands in its place with the bound on its strip.
  */
-function drawnQuickLookState({
+export function drawnQuickLookState({
   folded,
   all,
   expanded,
@@ -255,7 +255,7 @@ QuickLookCard.accountBody = (props: unknown): AccountBodyKind => {
  * request rather than to the projection. Mapping here is what keeps a request
  * in flight from having to be modelled as a kind of account.
  */
-function cardCoverage(
+export function cardCoverage(
   state: QuickLookState | null,
   t: QuickLookTranslate,
   formats: Formatters,

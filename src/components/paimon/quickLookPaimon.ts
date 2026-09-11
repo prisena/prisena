@@ -160,6 +160,7 @@ export type PaimonQuickLookDestination =
 export function paimonQuickLookDestination(
   identity: QuickLookIdentity,
   route: InspectionRoute,
+  partitionLabel?: string,
 ): PaimonQuickLookDestination | null {
   switch (identity.kind) {
     case "paimonPartition":
@@ -175,7 +176,7 @@ export function paimonQuickLookDestination(
         kind: "route",
         route: routeForPaimonBucketReference(
           identity,
-          paimonPartitionLabelForRoute(route, identity.partitionReference),
+          partitionLabel ?? paimonPartitionLabelForRoute(route, identity.partitionReference),
         ),
       };
     case "paimonDataFile":

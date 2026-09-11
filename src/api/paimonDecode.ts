@@ -1107,6 +1107,13 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
   ) {
     throw new Error("Paimon identity requires unique Source Reveal references");
   }
+  const manifestEntryKinds = list(raw.manifestEntryKinds, "Manifest entry kinds").map((value) =>
+    enumValue(value, ["add", "delete", "unknown"] as const, "Manifest entry kind"));
+  if (manifestEntryKinds.length === 0 || manifestEntryKinds.length > 3
+    || new Set(manifestEntryKinds).size !== manifestEntryKinds.length
+    || manifestEntryKinds.length > manifestEntryReferences.length) {
+    throw new Error("Paimon identity requires distinct retained Manifest entry kinds");
+  }
   const fileBytes = decimal(raw.fileSize, "Data File Identity fileSize", true);
   const physicalRecords = decimal(
     raw.physicalRecords,
@@ -1147,6 +1154,7 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
       "data-file-identity",
     ),
     manifestEntryReferences,
+    manifestEntryKinds,
     membership: membershipOutcome,
     metadataStatus,
     fileName: string(raw.fileName, "Data File Identity fileName"),

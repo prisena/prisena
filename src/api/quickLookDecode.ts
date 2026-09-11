@@ -369,12 +369,25 @@ function normalizeCell(value: unknown, rows: number, columns: number): QuickLook
   if (row >= rows || column >= columns) {
     throw new Error("Quick Look cell addresses an axis position this account does not carry");
   }
+  const load = normalizeLoad(raw.load, "cell");
+  const identity = normalizeIdentity(raw.identity);
+  let nestedCount: QuickLookCell["nestedCount"];
+  if (raw.nestedCount !== undefined) {
+    const nested = object(raw.nestedCount, "cell nested count");
+    const kind = enumValue(nested.kind, ["level"] as const, "cell nested axis");
+    const count = unsignedInteger(nested.count, "cell nested count");
+    if (identity?.kind !== "paimonBucket" || count > load.leaves || (count === 0) !== (load.leaves === 0)) {
+      throw new Error("Quick Look level count disagrees with its exact bucket population");
+    }
+    nestedCount = { kind, count };
+  }
   return {
     row,
     column,
-    load: normalizeLoad(raw.load, "cell"),
-    identity: normalizeIdentity(raw.identity),
+    load,
+    identity,
     flags: list(raw.flags, "cell flags").map((flag) => enumValue(flag, FLAGS, "cell flag")),
+    ...(nestedCount ? { nestedCount } : {}),
   };
 }
 
@@ -463,6 +476,13 @@ export function normalizeQuickLookAccount(raw: unknown): QuickLookAccount {
     bounds.cells,
     "cells",
   ).map((cell) => normalizeCell(cell, rows.length, columns.length));
+  for (const cell of cells) {
+    if (cell.nestedCount && (subject.kind !== "target"
+      || value.rowKind !== "partition" || value.columnKind !== "bucket"
+      || rows[cell.row].folded !== null || columns[cell.column].folded !== null)) {
+      throw new Error("Quick Look level count cannot describe a folded or non-bucket crossing");
+    }
+  }
   // The ribbon is the target's own lineage. A layer beneath it inherits
   // nothing, so a ribbon arriving on one is a projection that lost track of
   // whose metadata it was reading.

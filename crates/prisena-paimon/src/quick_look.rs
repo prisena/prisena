@@ -29,9 +29,9 @@ use prisena_model::PaimonResourceAxis;
 use prisena_model::quick_look::{
     AxisHead, NoteBook, Projection, QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LEAD_BYTES,
     QUICK_LOOK_MAX_RIBBON_HEADS, QuickLookAccount, QuickLookAxisKind, QuickLookDetail,
-    QuickLookFlag, QuickLookIdentity, QuickLookLeafKind, QuickLookLoad, QuickLookRecordWord,
-    QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind, QuickLookSubject, SourceCell,
-    SourceRibbonMember, bounded_utf8, ribbon_members,
+    QuickLookFlag, QuickLookIdentity, QuickLookLeafKind, QuickLookLoad, QuickLookNestedCount,
+    QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind,
+    QuickLookSubject, SourceCell, SourceRibbonMember, bounded_utf8, ribbon_members,
 };
 
 use crate::current_revision::{
@@ -195,10 +195,37 @@ fn target_account(
     // because a picture the arena cannot draw still has one.
     let ribbon = ribbon(arena, &mut notes)?;
     let projection = target_projection(rows, columns, cells, ribbon);
-    match layout_refusal(arena) {
+    let mut account = match layout_refusal(arena) {
         Some(refusal) => Ok(refusal.apply(projection, detail)),
         None => projection.finish(detail, notes),
+    }?;
+    // Count from the same retained active identities as the bucket's LSM.
+    // Enrich only exact, addressable coordinates after neutral folding; a
+    // range must never inherit one member's count or sum distinct counts.
+    let mut levels_by_bucket: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
+    for file in data_file_identities(arena).filter(|file| file.is_active()) {
+        if let Some(reference) = file.bucket_coordinate_reference() {
+            levels_by_bucket
+                .entry(reference)
+                .or_default()
+                .insert(file.level());
+        }
     }
+    for cell in &mut account.cells {
+        if let Some(QuickLookIdentity::PaimonBucket {
+            bucket_coordinate_reference,
+            ..
+        }) = &cell.identity
+        {
+            cell.nested_count = Some(QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: levels_by_bucket
+                    .get(bucket_coordinate_reference.as_str())
+                    .map_or(0, |levels| levels.len() as u64),
+            });
+        }
+    }
+    Ok(account)
 }
 
 fn target_projection(
@@ -975,6 +1002,79 @@ mod tests {
             .iter()
             .map(|item| serde_json::to_value(item).expect("an account item serializes"))
             .collect()
+    }
+
+    #[tokio::test]
+    async fn file_kind_labels_reconcile_to_their_retained_source_entries() {
+        let session = open("pk_dv").await;
+        let entries: BTreeMap<String, String> = session
+            .current_revision
+            .retained_items(PaimonAccountPageKind::ManifestEntries)
+            .iter()
+            .map(|item| {
+                let entry = serde_json::to_value(item).unwrap();
+                (
+                    entry["manifestEntryReference"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                    entry["kind"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        let files = page(&session, PaimonAccountPageKind::DataFileIdentities);
+        assert!(!files.items.is_empty());
+        for item in files.items {
+            let file = serde_json::to_value(item).unwrap();
+            let expected: BTreeSet<&str> = file["manifestEntryReferences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|reference| entries[reference.as_str().unwrap()].as_str())
+                .collect();
+            let actual: BTreeSet<&str> = file["manifestEntryKinds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|kind| kind.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                actual, expected,
+                "kinds must come from source entries, not membership"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn matrix_level_counts_match_each_complete_bucket_account() {
+        for fixture in ["partitioned_buckets", "showcase_pk_dv"] {
+            let session = open(fixture).await;
+            let account = target(&session);
+            for cell in &account.cells {
+                let Some(QuickLookIdentity::PaimonBucket {
+                    bucket_coordinate_reference,
+                    ..
+                }) = &cell.identity
+                else {
+                    continue;
+                };
+                let bucket = asked(
+                    &session,
+                    QuickLookSubject::PaimonBucket {
+                        bucket_coordinate_reference: bucket_coordinate_reference.clone(),
+                    },
+                    QuickLookDetail::All,
+                );
+                let nested = cell
+                    .nested_count
+                    .as_ref()
+                    .expect("an exact bucket declares its level population");
+                assert_eq!(nested.kind, QuickLookAxisKind::Level);
+                assert_eq!(nested.count, bucket.columns.len() as u64);
+                assert!(nested.count <= cell.load.leaves);
+                assert_eq!(bucket.rows[0].load.leaves, cell.load.leaves);
+            }
+        }
     }
 
     #[tokio::test]

@@ -258,13 +258,14 @@ function withDetail(
       }));
       // A crossing the inventory never made is an absence, not a zero.
       if (covered.length === 0) continue;
-      const one = covered.length === 1 ? covered[0] : null;
+      const one = covered.length === 1 && rowMembers.length === 1 && columnMembers.length === 1 ? covered[0] : null;
       cells.push({
         row,
         column,
         load: sumCells(covered.map((cell) => cell.load)),
         identity: one?.identity ?? null,
         flags: [...new Set(covered.flatMap((cell) => cell.flags))],
+        ...(one?.nestedCount ? { nestedCount: one.nestedCount } : {}),
       });
     }
   }
@@ -736,6 +737,7 @@ function paimonTargetAccount(
   const partitions = paimonPage(overview, "partitions").items;
   const buckets = paimonPage(overview, "bucketCoordinates").items;
   const indexes = paimonPage(overview, "indexEntries").items;
+  const identities = paimonPage(overview, "dataFileIdentities").items;
   const bucketIds = [...new Set(buckets.map((bucket) => bucket.bucketId))]
     .sort((left, right) => left - right);
 
@@ -770,6 +772,11 @@ function paimonTargetAccount(
           bucketId: bucket.bucketId,
         },
         flags: declaresDeletionVectors ? ["deletionVector"] : [],
+        nestedCount: {
+          kind: "level",
+          count: new Set(identities.filter((file) => file.membership === "active"
+            && file.bucketCoordinateReference === bucket.bucketCoordinateReference).map((file) => file.level)).size,
+        },
       });
     }
     return {

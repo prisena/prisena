@@ -1178,6 +1178,7 @@ export interface PaimonManifestEntryItem extends PaimonAccountItemEvidence {
 export interface PaimonDataFileIdentityItem extends PaimonAccountItemEvidence {
   dataFileIdentityReference: PaimonDataFileIdentityReference;
   manifestEntryReferences: PaimonManifestEntryReference[];
+  manifestEntryKinds: Array<"add" | "delete" | "unknown">;
   membership: PaimonMembership;
   metadataStatus: "available" | "conflict";
   fileName: string;
@@ -2505,6 +2506,8 @@ export interface QuickLookCell {
   load: QuickLookLoad;
   identity: QuickLookIdentity | null;
   flags: QuickLookFlag[];
+  /** A non-additive population beneath an exact cell; absent on folded cells. */
+  nestedCount?: { kind: "level"; count: number };
 }
 
 export interface QuickLookRibbonMember {
