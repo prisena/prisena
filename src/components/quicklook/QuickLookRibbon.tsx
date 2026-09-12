@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
@@ -78,12 +79,20 @@ export function QuickLookRibbon({
   );
 }
 
-function RibbonHeadChip({
+/**
+ * One head as its chip and, after it, its members. Exported so a picture that
+ * lays the same heads out as a tree (Paimon's lineage, ADR-0128) draws the very
+ * same chips, keys and bars; `between` is what such a layout puts between the
+ * head and its members, and the ribbon itself puts nothing there.
+ */
+export function RibbonHeadChip({
   head,
   hoverKey,
+  between,
 }: {
   head: QuickLookRibbonHead;
   hoverKey: string | null;
+  between?: ReactNode;
 }) {
   const { t, formats } = useI18n();
   const key = ribbonNodeKey(head);
@@ -114,6 +123,7 @@ function RibbonHeadChip({
               })}
         </span>
       </button>
+      {head.members.length > 0 && between}
       {head.members.length > 0 && (
         <span className="quick-look-ribbon__members">
           {head.members.map((member) => (

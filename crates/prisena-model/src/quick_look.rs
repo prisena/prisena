@@ -282,11 +282,16 @@ pub struct QuickLookCell {
     pub flags: Vec<QuickLookFlag>,
     /// Non-additive population beneath one exact cell. A folded cell carries
     /// none: summing distinct populations would invent a count for the range.
+    ///
+    /// The format states it on its [`SourceCell`] and [`Projection::finish`]
+    /// keeps it exactly where it keeps the identity, so no format enriches a
+    /// finished account afterwards and no reading of the fold can drift from
+    /// the reading of the identity.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nested_count: Option<QuickLookNestedCount>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookNestedCount {
     pub kind: QuickLookAxisKind,
@@ -463,6 +468,15 @@ pub struct SourceCell {
     pub load: QuickLookLoad,
     pub identity: Option<QuickLookIdentity>,
     pub flags: Vec<QuickLookFlag>,
+    /// A non-additive population beneath this one cell, which the format states
+    /// here rather than enriching the finished account afterwards.
+    ///
+    /// It survives exactly where the identity survives: a slot that stands for
+    /// several source cells — because an axis folded, or because two nodes of
+    /// the format crossed at one position — is a reading of several, and a
+    /// distinct population is neither summed nor inherited from one member. A
+    /// format with no such reading passes `None`.
+    pub nested: Option<QuickLookNestedCount>,
 }
 
 /// Everything one account needs before folding and bounds are applied.
@@ -594,12 +608,13 @@ impl Projection {
             // A slot standing for more than one source cell — because an axis
             // folded, or because two nodes of the format crossed at the same
             // position — is a reading of several, and the contract has no
-            // identity for "these nodes".
-            slot.identity = if first && !folded {
-                cell.identity.clone()
-            } else {
-                None
-            };
+            // identity for "these nodes". A non-additive population beneath the
+            // cell is kept under exactly the same condition and for the same
+            // reason: distinct counts are neither summed nor inherited from one
+            // member of a range.
+            let exact = first && !folded;
+            slot.identity = if exact { cell.identity.clone() } else { None };
+            slot.nested = if exact { cell.nested } else { None };
         }
 
         let mut leaves = 0_u64;
@@ -616,7 +631,7 @@ impl Projection {
                 load,
                 identity: slot.identity.clone(),
                 flags: slot.flags.iter().copied().collect(),
-                nested_count: None,
+                nested_count: slot.nested,
             });
         }
 
@@ -1239,6 +1254,7 @@ struct CellSum {
     load: LoadSum,
     identity: Option<QuickLookIdentity>,
     flags: BTreeSet<QuickLookFlag>,
+    nested: Option<QuickLookNestedCount>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1542,11 +1558,125 @@ mod tests {
                         },
                         identity: None,
                         flags: Vec::new(),
+                        nested: None,
                     })
                 })
                 .collect(),
             ribbon: None,
         }
+    }
+
+    /// The same crossing with an address and a non-additive population on every
+    /// source cell, which is what a format states when one cell is one node.
+    fn counted(rows: usize, columns: usize) -> Projection {
+        let mut projection = crossed(rows, columns);
+        for (ordinal, cell) in projection.cells.iter_mut().enumerate() {
+            cell.identity = Some(QuickLookIdentity::AvroBlock { block: ordinal });
+            cell.nested = Some(QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: ordinal as u64 + 1,
+            });
+        }
+        projection
+    }
+
+    /// A non-additive population is the format's own reading of one exact cell,
+    /// so the assembly keeps it under exactly the condition it keeps an
+    /// identity under: summing distinct counts, or inheriting one member's for
+    /// a range, would both publish a number the evidence never stated.
+    #[test]
+    fn a_non_additive_population_survives_exactly_where_the_identity_does() {
+        let exact = folded(counted(3, 4));
+        assert!(exact.rows.iter().all(|head| head.folded.is_none()));
+        assert!(exact.columns.iter().all(|head| head.folded.is_none()));
+        assert!(
+            exact
+                .cells
+                .iter()
+                .all(|cell| cell.identity.is_some() && cell.nested_count.is_some())
+        );
+        assert_eq!(
+            exact.cells[5].nested_count,
+            Some(QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: 6,
+            }),
+            "an exact cell publishes the count the format read, unchanged"
+        );
+
+        // The `all` state elides nothing on either axis, so every cell is exact
+        // and every count survives.
+        let whole = all(counted(3, 4));
+        assert!(
+            whole
+                .cells
+                .iter()
+                .all(|cell| cell.identity.is_some() && cell.nested_count.is_some())
+        );
+
+        // One folded row: the ranges are drawn beside heads standing for one
+        // member each, and only the cells beneath the range lose both readings.
+        let tall = folded(counted(QUICK_LOOK_FOLDED_MAX_ROWS + 1, 2));
+        let last = tall.rows.len() - 1;
+        assert_eq!(tall.rows[last].folded, Some(2));
+        for cell in &tall.cells {
+            let folded_row = cell.row == last;
+            assert_eq!(cell.identity.is_none(), folded_row);
+            assert_eq!(
+                cell.nested_count.is_none(),
+                folded_row,
+                "row {} carries the wrong nested count",
+                cell.row
+            );
+        }
+
+        // A folded column reads the same way on the other axis.
+        let wide = folded(counted(2, QUICK_LOOK_FOLDED_MAX_COLUMNS + 1));
+        let last = wide.columns.len() - 1;
+        assert_eq!(wide.columns[last].folded, Some(2));
+        for cell in &wide.cells {
+            let folded_column = cell.column == last;
+            assert_eq!(cell.identity.is_none(), folded_column);
+            assert_eq!(cell.nested_count.is_none(), folded_column);
+        }
+
+        // Two source cells at one crossing: nothing folded, and still neither
+        // reading survives, because the slot stands for two nodes.
+        let mut crowded = counted(1, 1);
+        crowded.cells.push(SourceCell {
+            row: 0,
+            column: 0,
+            load: QuickLookLoad {
+                bytes: 4,
+                records: Some(1),
+                delete_records: Some(0),
+                leaves: 1,
+            },
+            identity: Some(QuickLookIdentity::AvroBlock { block: 9 }),
+            nested: Some(QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: 3,
+            }),
+            flags: Vec::new(),
+        });
+        let crowded = all(crowded);
+        assert_eq!(crowded.cells.len(), 1);
+        assert!(crowded.cells[0].identity.is_none());
+        assert_eq!(crowded.cells[0].nested_count, None);
+        assert_eq!(crowded.cells[0].load.leaves, 2);
+    }
+
+    /// The count is absent from the wire when the format declares none, so a
+    /// picture that has no such reading carries no field for it at all.
+    #[test]
+    fn a_cell_with_no_nested_population_publishes_no_field_for_one() {
+        let bare = serde_json::to_value(folded(crossed(1, 1))).expect("an account serializes");
+        assert!(bare["cells"][0].get("nestedCount").is_none());
+
+        let counted =
+            serde_json::to_value(folded(counted(1, 1))).expect("a counted account serializes");
+        assert_eq!(counted["cells"][0]["nestedCount"]["kind"], "level");
+        assert_eq!(counted["cells"][0]["nestedCount"]["count"], 1);
     }
 
     #[test]

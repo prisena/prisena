@@ -371,13 +371,18 @@ function normalizeCell(value: unknown, rows: number, columns: number): QuickLook
   }
   const load = normalizeLoad(raw.load, "cell");
   const identity = normalizeIdentity(raw.identity);
+  // The shape, not one format's reading of it: a nested count is a population
+  // counted in one of the account's own axis words, beneath one cell that is
+  // one node. It can never exceed the leaves that cell holds, it is zero
+  // exactly when the cell holds nothing, and a cell that opens nothing stands
+  // for more than one node — which is the case the contract has no count for.
   let nestedCount: QuickLookCell["nestedCount"];
   if (raw.nestedCount !== undefined) {
     const nested = object(raw.nestedCount, "cell nested count");
-    const kind = enumValue(nested.kind, ["level"] as const, "cell nested axis");
+    const kind = enumValue(nested.kind, AXIS_KINDS, "cell nested axis kind");
     const count = unsignedInteger(nested.count, "cell nested count");
-    if (identity?.kind !== "paimonBucket" || count > load.leaves || (count === 0) !== (load.leaves === 0)) {
-      throw new Error("Quick Look level count disagrees with its exact bucket population");
+    if (identity === null || count > load.leaves || (count === 0) !== (load.leaves === 0)) {
+      throw new Error("Quick Look nested count disagrees with the exact cell it counts");
     }
     nestedCount = { kind, count };
   }
@@ -476,11 +481,13 @@ export function normalizeQuickLookAccount(raw: unknown): QuickLookAccount {
     bounds.cells,
     "cells",
   ).map((cell) => normalizeCell(cell, rows.length, columns.length));
+  // A count beneath a crossing either of whose heads is a range would be a
+  // reading the fold invented: the cell stands for several members, and a
+  // distinct population is neither summed nor inherited from one of them.
   for (const cell of cells) {
-    if (cell.nestedCount && (subject.kind !== "target"
-      || value.rowKind !== "partition" || value.columnKind !== "bucket"
-      || rows[cell.row].folded !== null || columns[cell.column].folded !== null)) {
-      throw new Error("Quick Look level count cannot describe a folded or non-bucket crossing");
+    if (cell.nestedCount
+      && (rows[cell.row].folded !== null || columns[cell.column].folded !== null)) {
+      throw new Error("Quick Look nested count cannot describe a folded crossing");
     }
   }
   // The ribbon is the target's own lineage. A layer beneath it inherits

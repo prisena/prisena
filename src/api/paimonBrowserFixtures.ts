@@ -591,7 +591,7 @@ export function browserPaimonAccountPageWire(
     }],
   };
 
-  const filtered = filterForParent(request.kind, request.parent, items[request.kind]);
+  const filtered = windowItems(request.kind, request.parent, items[request.kind]);
   const start = Math.min(request.offset, filtered.length);
   const pageItems = filtered.slice(start, start + request.limit);
   return {
@@ -616,6 +616,28 @@ export function browserPaimonAccountPage(
     request,
     "browserMock",
   );
+}
+
+/**
+ * The items of one window, in the order the page publishes them.
+ *
+ * A bucket's own file window walks its LSM — ordered by `level` ascending with
+ * ties left in the retained order (ADR-0128) — so a reader paging through one
+ * bucket meets level 0 before level 1 instead of meeting each level scattered
+ * across every window. The rule mirrors the native page projection exactly, and
+ * like it applies to that parent only: the unparented file inventory and every
+ * other collection keep the order the fixture writes them in.
+ */
+function windowItems(
+  kind: PaimonAccountPageKind,
+  parent: PaimonAccountPageParent,
+  items: Array<Record<string, unknown>>,
+) {
+  const filtered = filterForParent(kind, parent, items);
+  if (kind !== "dataFileIdentities" || parent?.kind !== "bucketCoordinate") return filtered;
+  const level = (item: Record<string, unknown>) =>
+    typeof item.level === "number" ? item.level : Number.MAX_SAFE_INTEGER;
+  return [...filtered].sort((left, right) => level(left) - level(right));
 }
 
 function filterForParent(

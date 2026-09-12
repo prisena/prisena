@@ -214,4 +214,60 @@ describe("Paimon Current Revision inspector API", () => {
       indexes,
     ].every((page) => page.origin === "browserMock")).toBe(true);
   });
+
+  test("a Browser Mock bucket's file window walks the LSM in level order", async () => {
+    // The mock mirrors the native page projection (ADR-0128): one bucket's own
+    // file window is ordered by level, so a reader paging through it meets
+    // level 0 before level 1 rather than one level's files scattered across
+    // every window. The revision's whole inventory keeps the retained order.
+    const picked = await inspectorApi.pickPaimonTable("open-current-lsm-order");
+    if (picked.file?.targetKind !== "paimonTable") throw new Error("expected Paimon");
+    const sessionId = picked.file.sessionId;
+    const inventory = await inspectorApi.getPaimonAccountPage(sessionId, request);
+    if (inventory.kind !== "dataFileIdentities") throw new Error("wrong page");
+
+    const buckets = new Set(
+      inventory.items
+        .flatMap((item) => item.bucketCoordinateReference === null
+          ? []
+          : [item.bucketCoordinateReference]),
+    );
+    expect(buckets.size).toBeGreaterThan(0);
+    for (const bucketCoordinateReference of buckets) {
+      const parent = { kind: "bucketCoordinate" as const, bucketCoordinateReference };
+      const expected = inventory.items
+        .filter((item) => item.bucketCoordinateReference === bucketCoordinateReference);
+      const window = await inspectorApi.getPaimonAccountPage(sessionId, {
+        kind: "dataFileIdentities",
+        parent,
+        offset: 0,
+        limit: 100,
+      });
+      if (window.kind !== "dataFileIdentities") throw new Error("wrong page");
+
+      // Same files, same total; only their order in the window is the LSM's.
+      expect(window.total).toBe(expected.length);
+      expect(new Set(window.items.map((item) => item.dataFileIdentityReference)))
+        .toEqual(new Set(expected.map((item) => item.dataFileIdentityReference)));
+      expect(window.items.map((item) => item.level))
+        .toEqual([...expected].sort((left, right) => left.level - right.level)
+          .map((item) => item.level));
+
+      // Level-monotonic across every window of the whole range, one at a time.
+      const walked: number[] = [];
+      for (let offset = 0; offset < window.total; offset += 1) {
+        const one = await inspectorApi.getPaimonAccountPage(sessionId, {
+          kind: "dataFileIdentities",
+          parent,
+          offset,
+          limit: 1,
+        });
+        if (one.kind !== "dataFileIdentities") throw new Error("wrong page");
+        expect(one.total).toBe(window.total);
+        walked.push(...one.items.map((item) => item.level));
+      }
+      expect(walked).toEqual(window.items.map((item) => item.level));
+      expect(walked.every((level, at) => at === 0 || walked[at - 1]! <= level)).toBe(true);
+    }
+  });
 });

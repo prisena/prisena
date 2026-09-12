@@ -26,7 +26,7 @@ function render(account: QuickLookAccount, filePage: PaimonAccountPage | null = 
     subject={account.subject}
     folded={{ requestId: "fixture", request, data: account, loading: false, error: null }} all={null} expanded={false}
     onExpand={() => undefined} hoverKey={null} onHover={() => undefined} onDrill={() => undefined}
-    filePage={filePage} filesPending={false} filesError={null} onFilePage={() => undefined}
+    filePage={filePage} pendingFilePage={null} filesError={null} onFilePage={() => undefined}
   /></I18nProvider>);
 }
 
@@ -35,7 +35,7 @@ describe("Paimon matrix and LSM retained evidence", () => {
     const html = renderToStaticMarkup(<I18nProvider><PaimonQuickLookCard
       subject={bucketRequest.subject} folded={null} all={null} expanded={false}
       onExpand={() => undefined} hoverKey={null} onHover={() => undefined} onDrill={() => undefined}
-      filePage={null} filesPending filesError={null} onFilePage={() => undefined}
+      filePage={null} pendingFilePage={{ kind: "dataFileIdentities", parent: { kind: "bucketCoordinate", bucketCoordinateReference: coordinate.bucketCoordinateReference }, offset: 0, limit: 100 }} filesError={null} onFilePage={() => undefined}
     /></I18nProvider>);
     expect(html).toContain("LSM structure");
     expect(html).not.toContain("Partition × Bucket");
@@ -62,7 +62,7 @@ describe("Paimon matrix and LSM retained evidence", () => {
     }
     const folded = structuredClone(target);
     folded.cells[0].identity = null;
-    expect(() => normalizeQuickLookAccount(folded)).toThrow(/exact bucket/);
+    expect(() => normalizeQuickLookAccount(folded)).toThrow(/exact cell/);
     const misleadingFold = structuredClone(target);
     misleadingFold.detail = "folded";
     misleadingFold.rows[0].folded = 2;
@@ -106,8 +106,11 @@ describe("Paimon matrix and LSM retained evidence", () => {
     const html = render(bucket, partial);
     expect(html).toContain("0 of 1 active files in this window");
     expect(html).toContain("account-chip--coverage is-bounded");
-    expect(html).toContain("Next window of File window");
-    expect(html).toContain("outside the current window");
+    expect(html).toContain("Next window of Data files");
+    // The bucket window walks the LSM in level order (ADR-0128, Phase 12), so a
+    // level with no file on screen says which side of the window its files are
+    // on rather than only that they are off it.
+    expect(html).toContain("files are in a later window");
   });
 
   test("files retain source kinds, sequence numbers and format-native identity", () => {

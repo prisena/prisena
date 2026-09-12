@@ -152,6 +152,9 @@ fn target_account(
             } else {
                 vec![QuickLookFlag::DeleteFile]
             },
+            // A live file is this picture's leaf, so there is no non-additive
+            // population beneath the crossing to state.
+            nested: None,
         });
     }
 

@@ -114,6 +114,20 @@ fn target_account(
         .map(|(column, id)| (*id, column))
         .collect();
 
+    // The distinct LSM levels each coordinate's own active files were written
+    // at, counted from the same retained identities the bucket's own picture
+    // crosses, in one pass and before any cell is built. A coordinate with no
+    // active file counts zero levels, which is a reading and not an absence.
+    let mut levels_by_bucket: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
+    for file in data_file_identities(arena).filter(|file| file.is_active()) {
+        if let Some(reference) = file.bucket_coordinate_reference() {
+            levels_by_bucket
+                .entry(reference)
+                .or_default()
+                .insert(file.level());
+        }
+    }
+
     let mut unaddressed = 0_usize;
     let mut cells = Vec::with_capacity(coordinates.len());
     for coordinate in &coordinates {
@@ -124,6 +138,7 @@ fn target_account(
             unaddressed = unaddressed.saturating_add(1);
             continue;
         };
+        let identity = bucket_identity(coordinate, &mut notes);
         cells.push(SourceCell {
             row,
             column,
@@ -139,12 +154,22 @@ fn target_account(
                 )?),
                 leaves: coordinate.active_files() as u64,
             },
-            identity: bucket_identity(coordinate, &mut notes),
             flags: if deletion_vectors.contains(coordinate.bucket_coordinate_reference()) {
                 vec![QuickLookFlag::DeletionVector]
             } else {
                 Vec::new()
             },
+            // A distinct level count is non-additive, so an unaddressable
+            // coordinate carries none (ADR-0128) and the shared assembly drops
+            // it wherever it drops the identity — under a fold, or where a
+            // second source cell lands in the same slot.
+            nested: identity.as_ref().map(|_| QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: levels_by_bucket
+                    .get(coordinate.bucket_coordinate_reference())
+                    .map_or(0, |levels| levels.len() as u64),
+            }),
+            identity,
         });
     }
     if unaddressed > 0 {
@@ -195,37 +220,10 @@ fn target_account(
     // because a picture the arena cannot draw still has one.
     let ribbon = ribbon(arena, &mut notes)?;
     let projection = target_projection(rows, columns, cells, ribbon);
-    let mut account = match layout_refusal(arena) {
+    match layout_refusal(arena) {
         Some(refusal) => Ok(refusal.apply(projection, detail)),
         None => projection.finish(detail, notes),
-    }?;
-    // Count from the same retained active identities as the bucket's LSM.
-    // Enrich only exact, addressable coordinates after neutral folding; a
-    // range must never inherit one member's count or sum distinct counts.
-    let mut levels_by_bucket: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
-    for file in data_file_identities(arena).filter(|file| file.is_active()) {
-        if let Some(reference) = file.bucket_coordinate_reference() {
-            levels_by_bucket
-                .entry(reference)
-                .or_default()
-                .insert(file.level());
-        }
     }
-    for cell in &mut account.cells {
-        if let Some(QuickLookIdentity::PaimonBucket {
-            bucket_coordinate_reference,
-            ..
-        }) = &cell.identity
-        {
-            cell.nested_count = Some(QuickLookNestedCount {
-                kind: QuickLookAxisKind::Level,
-                count: levels_by_bucket
-                    .get(bucket_coordinate_reference.as_str())
-                    .map_or(0, |levels| levels.len() as u64),
-            });
-        }
-    }
-    Ok(account)
 }
 
 fn target_projection(
@@ -415,6 +413,9 @@ fn layout_account(
                 } else {
                     Vec::new()
                 },
+                // The level is this picture's own column, so a cell beneath it
+                // has no further population to count.
+                nested: None,
             });
         }
     }
@@ -1042,6 +1043,67 @@ mod tests {
                 actual, expected,
                 "kinds must come from source entries, not membership"
             );
+        }
+    }
+
+    /// A level count is a reading of one addressable Bucket Coordinate, so it
+    /// appears exactly where the coordinate's own address does and nowhere
+    /// else: not on a layer beneath the target, whose columns already are the
+    /// levels, and never beside a cell the picture cannot open (ADR-0128).
+    #[tokio::test]
+    async fn only_an_addressable_coordinate_carries_a_level_count() {
+        for fixture in ["partitioned_buckets", "showcase_pk_dv"] {
+            let session = open(fixture).await;
+            for detail in [QuickLookDetail::Folded, QuickLookDetail::All] {
+                let account = asked(&session, QuickLookSubject::Target, detail);
+                for cell in &account.cells {
+                    assert_eq!(
+                        cell.nested_count.is_some(),
+                        cell.identity.is_some(),
+                        "a count belongs to the cell's own address, or to no cell"
+                    );
+                    let Some(nested) = &cell.nested_count else {
+                        continue;
+                    };
+                    assert!(matches!(
+                        cell.identity,
+                        Some(QuickLookIdentity::PaimonBucket { .. })
+                    ));
+                    assert!(nested.count <= cell.load.leaves);
+                    assert_eq!(
+                        nested.count == 0,
+                        cell.load.leaves == 0,
+                        "a coordinate holding files occupies levels, and one holding none occupies none"
+                    );
+                }
+
+                // A partition and a bucket cross the levels themselves, so
+                // there is nothing left beneath one of their cells to count.
+                for cell in &account.cells {
+                    let Some(QuickLookIdentity::PaimonBucket {
+                        bucket_coordinate_reference,
+                        partition_reference,
+                        ..
+                    }) = &cell.identity
+                    else {
+                        continue;
+                    };
+                    for subject in [
+                        QuickLookSubject::PaimonPartition {
+                            partition_reference: partition_reference.clone(),
+                        },
+                        QuickLookSubject::PaimonBucket {
+                            bucket_coordinate_reference: bucket_coordinate_reference.clone(),
+                        },
+                    ] {
+                        let beneath = asked(&session, subject, detail);
+                        assert!(
+                            beneath.cells.iter().all(|cell| cell.nested_count.is_none()),
+                            "a layer whose columns are the levels counts none of them again"
+                        );
+                    }
+                }
+            }
         }
     }
 

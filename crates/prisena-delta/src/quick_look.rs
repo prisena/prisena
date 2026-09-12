@@ -139,6 +139,9 @@ fn target_account(
             } else {
                 Vec::new()
             },
+            // An active file is this picture's leaf, so there is no
+            // non-additive population beneath the crossing to state.
+            nested: None,
         });
     }
 

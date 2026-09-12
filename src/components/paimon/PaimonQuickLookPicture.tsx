@@ -109,7 +109,12 @@ export function usePaimonQuickLookPicture({
     const page = data.sessionProjection.currentRevisionPage;
     return <PaimonQuickLookCard {...props} subject={subject}
       filePage={page}
-      filesPending={Boolean(data.sessionProjection.currentRevisionPagePending)}
+      // The REQUEST, not a boolean. The Current Revision slot is one per
+      // Session and every collection on the page moves it, so "something is in
+      // flight" told a bucket picture nothing about its own window — and a
+      // picture that claimed `pending` for a read that was never for it showed
+      // a coverage chip no window would ever answer (ADR-0128, Phase 12).
+      pendingFilePage={data.sessionProjection.currentRevisionPagePending?.request ?? null}
       filesError={data.sessionProjection.currentRevisionPageError}
       onFilePage={(offset) => {
         if (subject.kind !== "paimonBucket" || page?.kind !== "dataFileIdentities"

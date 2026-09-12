@@ -161,6 +161,9 @@ fn target_account(arena: &HudiArena, detail: QuickLookDetail) -> CommandResult<Q
             // The contract's `pendingClean` flag needs a clean plan this Session
             // does not decode; see `NO_PENDING_CLEAN`.
             flags: Vec::new(),
+            // A slice's artifact is this picture's leaf; it declares no
+            // non-additive population beneath itself.
+            nested: None,
         });
     }
     if unaddressed > 0 {

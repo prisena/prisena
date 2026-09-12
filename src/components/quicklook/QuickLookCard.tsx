@@ -72,6 +72,13 @@ import {
   subjectLabel,
   twinRows,
 } from "./quickLookModel";
+import {
+  createTipStore,
+  placeQuickLookRings,
+  QUICK_LOOK_HOVER_REST_MS,
+  tipTransform,
+  type TipStore,
+} from "./quickLookPointer";
 import type {
   QuickLookAccount,
   QuickLookCell,
@@ -314,57 +321,6 @@ export interface PictureNode {
 }
 
 
-/** How long the pointer rests on a node before the Tab is told about it. */
-const QUICK_LOOK_HOVER_REST_MS = 80;
-
-function tipTransform(x: number, y: number): string {
-  return `translate3d(${x}px, ${y}px, 0)`;
-}
-
-/**
- * The node under the pointer, kept outside React's tree so that only the tip
- * subscribes to it: a pointer crossing a cell re-renders the tip and nothing
- * else.
- */
-interface TipStore {
-  get(): string | null;
-  set(key: string | null): void;
-  subscribe(listener: () => void): () => void;
-}
-
-function createTipStore(): TipStore {
-  let key: string | null = null;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => key,
-    set(next) {
-      if (next === key) return;
-      key = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
-
-/** The row and column heads a cell key names; nothing for a head or a chip. */
-function headsOf(key: string): string[] {
-  if (key.startsWith("row:") || key.startsWith("column:") || key.startsWith("ribbon")) return [];
-  const bar = key.indexOf("|");
-  if (bar < 0) return [];
-  return [`row:${key.slice(0, bar)}`, `column:${key.slice(bar + 1)}`];
-}
-
-function escapeAttribute(value: string): string {
-  return typeof CSS !== "undefined" && typeof CSS.escape === "function"
-    ? CSS.escape(value)
-    : value.replace(/["\\]/g, "\\$&");
-}
-
 /**
  * No column expanded, as one shared value: the reset an arriving account runs
  * is then a no-op re-render rather than a fresh set on every account change.
@@ -595,29 +551,11 @@ function QuickLookPicture({
   // (`highlighted`), so the two agree once the pointer stops. A node outside
   // the scrolling grid (a ribbon chip) keeps its own hover style instead.
   const light = (key: string | null) => {
-    const rings = [cellRingRef.current, rowRingRef.current, columnRingRef.current];
-    const wrap = scrollRef.current;
-    const targets = key === null || wrap === null ? [] : [key, ...headsOf(key)];
-    const frame = wrap === null || targets.length === 0 ? null : wrap.getBoundingClientRect();
-    rings.forEach((ring, index) => {
-      if (ring === null) return;
-      const node = targets[index];
-      const element = node === undefined || wrap === null || frame === null
-        ? null
-        : wrap.querySelector<HTMLElement>(`[data-node="${escapeAttribute(node)}"]`);
-      if (element === null || wrap === null || frame === null) {
-        ring.style.visibility = "hidden";
-        return;
-      }
-      const box = element.getBoundingClientRect();
-      ring.style.width = `${box.width}px`;
-      ring.style.height = `${box.height}px`;
-      ring.style.transform = tipTransform(
-        box.left - frame.left + wrap.scrollLeft,
-        box.top - frame.top + wrap.scrollTop,
-      );
-      ring.style.visibility = "visible";
-    });
+    placeQuickLookRings(
+      scrollRef.current,
+      [cellRingRef.current, rowRingRef.current, columnRingRef.current],
+      key,
+    );
   };
 
   const point = (key: string | null) => {
@@ -1440,7 +1378,7 @@ const PictureTwin = memo(function PictureTwin({
  * rebuilding it whenever the reader changes the metric or the range would spend
  * the whole of Phase 7's hover budget on a line of text.
  */
-function nodeLines(
+export function nodeLines(
   node: PictureNode,
   metric: QuickLookMetric,
   even: number | null,
@@ -1677,7 +1615,16 @@ export function SelectionStrip({
   );
 }
 
-function Segmented<T extends string>({
+/**
+ * The one control shape a picture chooses a reading with.
+ *
+ * Exported because Paimon's matrix draws its own grid but must not draw its own
+ * controls (ADR-0128, Phase 12): the metric and the span are the same two
+ * choices with the same two groups of words, and a second implementation of
+ * them is how one picture came to call the ramp's reach "Range" and the other
+ * "Span".
+ */
+export function Segmented<T extends string>({
   label,
   value,
   options,

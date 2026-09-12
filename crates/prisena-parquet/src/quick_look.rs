@@ -149,6 +149,9 @@ fn target_account(
                 } else {
                     Vec::new()
                 },
+                // A Column Chunk's Pages are this picture's leaves, which the
+                // load already counts; it declares no second population.
+                nested: None,
             });
         }
     }
@@ -250,6 +253,8 @@ fn pages_account(
                     } else {
                         Vec::new()
                     },
+                    // A Page is a leaf: there is nothing beneath it to count.
+                    nested: None,
                 });
             }
         }

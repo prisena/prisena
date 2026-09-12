@@ -136,6 +136,9 @@ fn target_account(
                 block: block.ordinal,
             }),
             flags: Vec::new(),
+            // An OCF Block holds no population this picture counts apart from
+            // its objects, which the load already states.
+            nested: None,
         });
     }
 

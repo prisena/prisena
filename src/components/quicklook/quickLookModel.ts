@@ -96,6 +96,18 @@ export const QUICK_LOOK_COLUMN_FLOOR = 32;
 export const QUICK_LOOK_COLUMN_EXPANDED_CAP = 320;
 
 /**
+ * The two tracks that are not cells: the row-head column and the row-margin
+ * column, as the `minmax` bounds `quickLookColumnTracks` writes.
+ *
+ * Named rather than inlined because a second picture has to measure against
+ * them: Paimon's matrix decides whether a column track is wide enough to carry
+ * a second line of text, and it can only do that from the same two numbers the
+ * template spends before the cells get any width at all (ADR-0128, Phase 12).
+ */
+export const QUICK_LOOK_ROW_HEAD_TRACK = { min: 96, max: 168 } as const;
+export const QUICK_LOOK_MARGIN_TRACK = { min: 80, max: 150 } as const;
+
+/**
  * The picture's grid template: the row-head track, one track per column, and
  * the row-margin track.
  *
@@ -121,7 +133,9 @@ export function quickLookColumnTracks(
         .map((column) => (expanded.has(columnNodeKey(column)) ? "minmax(auto, 1fr)" : compact))
         .join(" ")
     : `repeat(${columns.length}, ${compact})`;
-  return `minmax(96px, 168px) ${body} minmax(80px, 150px)`;
+  return `minmax(${QUICK_LOOK_ROW_HEAD_TRACK.min}px, ${QUICK_LOOK_ROW_HEAD_TRACK.max}px)`
+    + ` ${body}`
+    + ` minmax(${QUICK_LOOK_MARGIN_TRACK.min}px, ${QUICK_LOOK_MARGIN_TRACK.max}px)`;
 }
 
 /**

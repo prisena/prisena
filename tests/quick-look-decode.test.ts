@@ -234,6 +234,68 @@ describe("the Quick Look account decoder", () => {
     }))).toThrow();
   });
 
+  test("accepts a nested population in any axis word the account could name", () => {
+    // The decoder validates the shape, not one format's reading of it: a
+    // nested count is a population beneath one exact cell, counted in an axis
+    // word the contract already knows. Naming Paimon's level here would make
+    // the next format's count a decoder change rather than a projection.
+    const counted = (nestedCount: unknown, overrides: Record<string, unknown> = {}) =>
+      normalizeQuickLookAccount(account({
+        cells: [{ ...account().cells[0], nestedCount }],
+        ...overrides,
+      }));
+
+    expect(counted({ kind: "page", count: 1 }).cells[0]?.nestedCount)
+      .toEqual({ kind: "page", count: 1 });
+    expect(counted({ kind: "level", count: 1 }).cells[0]?.nestedCount)
+      .toEqual({ kind: "level", count: 1 });
+    // A cell that holds nothing counts nothing, which is a reading rather than
+    // an absence, so both zeroes decode together.
+    expect(normalizeQuickLookAccount(account({
+      cells: [{
+        ...account().cells[0],
+        load: { bytes: 0, records: 0, deleteRecords: null, leaves: 0 },
+        nestedCount: { kind: "level", count: 0 },
+      }],
+      coverage: { kind: "complete", leaves: 0 },
+    })).cells[0]?.nestedCount).toEqual({ kind: "level", count: 0 });
+    // A cell with no such reading carries no field for one.
+    expect(normalizeQuickLookAccount(account()).cells[0]?.nestedCount).toBeUndefined();
+
+    // An axis word nobody defined has no catalog key, so it would print
+    // nothing at all.
+    expect(() => counted({ kind: "lsm", count: 1 })).toThrow();
+    expect(() => counted({ count: 1 })).toThrow();
+    // A population beneath a cell cannot exceed the leaves the cell holds, and
+    // cannot be zero where the cell holds leaves or non-zero where it holds
+    // none: either way the count and the load describe two different cells.
+    expect(() => counted({ kind: "level", count: 2 })).toThrow(/exact cell/);
+    expect(() => counted({ kind: "level", count: 0 })).toThrow(/exact cell/);
+    expect(() => counted({ kind: "level", count: -1 })).toThrow();
+    expect(() => counted({ kind: "level", count: 0.5 })).toThrow();
+    expect(() => counted({ kind: "level", count: "1" })).toThrow();
+  });
+
+  test("rejects a nested population on a cell that stands for more than one node", () => {
+    // A cell with no identity is a reading of several nodes — a fold, or two
+    // of the format's own nodes at one crossing — and a distinct population is
+    // neither summed nor inherited from one of them.
+    expect(() => normalizeQuickLookAccount(account({
+      cells: [{ ...account().cells[0], identity: null, nestedCount: { kind: "level", count: 1 } }],
+    }))).toThrow(/exact cell/);
+
+    // The same rule read off the heads: a range on either axis takes the count
+    // with it, however exact the cell beneath it looks.
+    expect(() => normalizeQuickLookAccount(account({
+      rows: [head("rows:0-3", "#0–#3", { folded: 4 })],
+      cells: [{ ...account().cells[0], nestedCount: { kind: "level", count: 1 } }],
+    }))).toThrow(/folded/);
+    expect(() => normalizeQuickLookAccount(account({
+      columns: [head("columns:0-3", "a–d", { folded: 4 })],
+      cells: [{ ...account().cells[0], nestedCount: { kind: "level", count: 1 } }],
+    }))).toThrow(/folded/);
+  });
+
   test("rejects a ribbon on a layer beneath the target", () => {
     expect(() => normalizeQuickLookAccount(account({
       subject: { kind: "parquetRowGroup", rowGroup: 2 },

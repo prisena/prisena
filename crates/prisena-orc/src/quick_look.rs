@@ -133,6 +133,9 @@ fn target_account(
                 column: structure.schema[column].column_id as usize,
             }),
             flags: Vec::new(),
+            // A crossing's Streams are this picture's leaves, which the load
+            // already counts; ORC declares no second population here.
+            nested: None,
         })
         .collect::<Vec<_>>();
 
@@ -266,6 +269,7 @@ fn streams_account(
                 stream: stream.stream_ordinal,
             }),
             flags: Vec::new(),
+            nested: None,
         });
     }
     if crowded > 0 {
@@ -991,6 +995,7 @@ mod tests {
                         stream: stream.stream_ordinal,
                     }),
                     flags: Vec::new(),
+                    nested: None,
                 })
                 .collect(),
             ribbon: None,

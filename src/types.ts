@@ -2506,8 +2506,13 @@ export interface QuickLookCell {
   load: QuickLookLoad;
   identity: QuickLookIdentity | null;
   flags: QuickLookFlag[];
-  /** A non-additive population beneath an exact cell; absent on folded cells. */
-  nestedCount?: { kind: "level"; count: number };
+  /**
+   * A non-additive population beneath an exact cell, counted in one of the
+   * account's own axis words; absent on folded cells and on any cell that
+   * stands for more than one node, because a distinct count is neither summed
+   * nor inherited from one member of a range.
+   */
+  nestedCount?: { kind: QuickLookAxisKind; count: number };
 }
 
 export interface QuickLookRibbonMember {

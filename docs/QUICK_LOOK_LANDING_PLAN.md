@@ -1006,6 +1006,201 @@ Center's own popover is equally invisible in them — so the popover was
 verified by geometry, computed style and `elementFromPoint`, not by pixels.
 Registering an `info` mark in the icon system remains the recorded follow-up.
 
+### Phase 12 — The Paimon matrix at scale: ADR-0128 hardening (2026-09-11)
+
+Review of the `paimon-quick-lookup` branch (ADR-0128, one commit) against the
+bounds this plan already fixed. The retained Current Revision arena is bounded
+at 20,000 data-file identities / partitions / bucket coordinates; beyond that
+the layout section is `notRetained` and no picture is drawn, so "large" here
+means everything up to that bound. Inside it the landed matrix measured:
+
+| Reading | Landed | Shared card (Phases 7–11) |
+| --- | --- | --- |
+| Cell geometry | 116px × 66px, three lines of text | `minmax(32px, 1fr)` tracks, 26px cells, one line |
+| Folded overview (24 × 48) | ≈ 5,800 × 1,600px, ~8 rows visible | one horizontal scroll, all rows visible |
+| Row head while scrolling sideways | scrolls away | — (no sticky head either; fixed here) |
+| Colour | `8% + 45% × value ÷ max`, linear | even share in log₂ doublings, 2×/4×/8× span |
+| Hover | `setQuickLookHover` per `mouseenter`, class per cell | delegated pointer, transform-moved rings, 80ms rest |
+| Keyboard | one `<button>` per cell, ~4,096 tab stops at `all` | delegated `keyAt` |
+| Level count on the wire | Paimon post-pass over finished cells | — |
+| Bucket file window | page order, so one level's files scatter across windows | — |
+
+Main agent designed; two Opus subagents implement disjoint packages in
+parallel (A: presentation, B: contract); main agent runs the gates, smokes the
+Browser Mock and writes the ADR-0128 amendment.
+
+**Fixed decisions — Package A (presentation; `src/components/paimon/**`,
+`src/styles/paimon-picture.css`, `paimon.picture.*` keys, picture tests):**
+
+- **Q1 — Geometry follows the shared card.** Column tracks come from
+  `quickLookColumnTracks` (uniform, 32px floor, ONE column opened out by a
+  click — the owner's twice-stated head rule from Phases 10/11). The head row
+  is sticky top and the row-head column sticky left inside the card's own
+  scroll box; scrolling is never elision. A cell is the shared 26px height and
+  prints one ellipsized line: the chosen metric's value. The three readings an
+  exact coordinate states — stored bytes, active files, non-empty levels — are
+  together in the cell's `aria-label`/`title`, in the pointer tip, in the
+  pinned reading (click pins, as the shared `SelectionStrip` does), and as a
+  second in-cell line only when the track is ≥ 96px (`data-density="wide"`
+  from the same measurement that sizes the tracks). Row virtualization stays;
+  the row height is ONE constant published to CSS as `--paimon-matrix-row` and
+  read by the virtualizer from the same module — never two literals. A test
+  renders a 2,048-row `all` account and asserts the rendered row count is
+  bounded by the window plus its two spacers.
+- **Q2 — Colour is the even share.** ADR-0087's rule holds for every picture
+  and ADR-0128 amended presentation, not colour semantics. Metric ∈
+  `QUICK_LOOK_METRICS` (bytes / records / leaves) through the shared segmented
+  control, span ∈ `QUICK_LOOK_SPANS` (default 4×); fill from `evenShare`,
+  `expectedLoad`, `shareRatio`, `sharePosition`, `buildQuickLookLut`,
+  `fillAt`, `readQuickLookRamp`, per member crossing (`cellCrossings`), with
+  the even share computed over the whole account whatever the partition filter
+  shows (one scale across the account, including filters — ADR-0128). Zero load
+  stays the empty surface; an absent crossing stays the dashed `—` and is never
+  coloured. **"Levels" leaves the heat selector:** a distinct-level count is
+  non-additive and declares no even share, and ADR-0087 makes such a metric a
+  stated caveat, not a colour; the count remains a reading in every exact
+  cell's text/tip/aria and the folded note stays. The legend ramp and the ⓘ
+  popover reuse `QuickLookInfo` + `quickLookInfoParagraphs` with the account's
+  own axis words; the inline scale caption moves into the popover. Column
+  totals reuse the exported `PictureColumnTotals` under the grid (Phase 9
+  shape), which is what answers "which bucket is a thousand small files"; the
+  per-row "Total" column goes.
+- **Q3 — Hover never re-renders the grid.** One delegated pointer handler on
+  the scroll box resolves `[data-node]`; the live highlight is ring overlays
+  (cell, row head, column head) moved by `transform` on their own layer; the
+  tip is portalled to `document.body` and positioned through a ref; the Tab
+  hears `onHover` only after the pointer rests (`QUICK_LOOK_HOVER_REST_MS`,
+  exported from where it lives today or moved to `quickLookModel.ts`), and the
+  Tab's `hoverKey` renders as `is-hover` only while the pointer is outside the
+  picture (the shared `pointerInside` rule). No `setState` per mousemove;
+  maxima, even share and LUT memoised on `[account, metric, span]`. Lift the
+  shared card's pointer/ring/tip logic into a hook used by both cards only if
+  every existing quick-look test stays green unchanged; otherwise implement the
+  same pattern locally and record the duplication.
+- **Q4 — One tab stop.** `role="grid"` with roving `tabIndex`: arrows move the
+  focused cell (the virtualizer scrolls it into view), Home/End reach the row's
+  ends, PageUp/PageDown move by the visible row count, Enter/Space opens the
+  focused exact cell or row head, Escape unpins. Folded heads and cells are
+  `is-drill` and a click or Enter loads all and lands on the first member
+  (`foldedReveal`, the shared rule of 2026-09-04) — not when `all` was refused.
+- **Q5 — The filter belongs to `all`.** The partition filter renders only when
+  no row head is folded; in the `folded` state the fold strip's "Load all" is
+  the one way in (two-state rule). Case-insensitive substring over
+  `head.label`; an empty result prints `paimon.picture.noMatches`; the colour
+  scale and the column totals ignore the filter because they describe the
+  account.
+- **Q6 — The LSM bar is a share of its level.** A file's bar is its bytes over
+  the level column's complete bytes, so it keeps its length across windows; the
+  caption says so. For a level with no file in the window: when the window's
+  items are level-monotonic, say whether the level's files lie in earlier or
+  later windows; otherwise the current generic sentence. The Pager's subject is
+  the data-file noun, so the readout is "Next window of Data files".
+- **Q7 — Coverage tells the truth about the window.** The host passes the
+  pending page *request* (or null), and the card says `pending` only when that
+  request is THIS bucket's `dataFileIdentities` window; when the route slot
+  holds some other page with nothing pending and no error, coverage is
+  `unavailable` with `paimon.picture.windowNotLoaded` — never a spinner-less
+  "pending".
+- **Q8 — Copy and contract.** Plural forms follow the catalog's `…CountOne` +
+  `…Count` convention; bucket heads stay horizontal, uniform and ellipsized with
+  the whole name in `title`; only `paimon-(picture|matrix|lsm)` class prefixes
+  (the Shell contract test), tokens only, radii `var(--radius-control)`,
+  no text under 11px; `<AccountCard id="quick-look" bodyKind="picture">`, the
+  `accountBody` protocol, `drawnQuickLookState`/`cardCoverage`, the ribbon in
+  its `<details>`, the notes line and every drill target stay as landed.
+  Threading the row's partition label through `onDrill` stays deliberately:
+  carrying it on every `PaimonBucket` identity would repeat up to 128 bytes per
+  cell across 32,768 cells.
+
+**Fixed decisions — Package B (contract; `crates/prisena-model`,
+`crates/prisena-paimon`, `src/api/**`, `src/types.ts`, decoder/API tests):**
+
+- **R1 — The projection owns the nested count.** `SourceCell` gains
+  `nested: Option<QuickLookNestedCount>`; `Projection::finish` keeps it exactly
+  when it keeps the identity (`first && !folded`; a second source cell in the
+  slot clears both). The Paimon post-pass over finished cells is deleted;
+  `target_account` computes distinct active levels per bucket coordinate in one
+  pass over `data_file_identities(arena)` before building cells and sets
+  `nested` on each `SourceCell`. Wire shape unchanged. `prisena-model` tests:
+  exact keeps, folded row or column drops, two sources in one slot drop, `all`
+  keeps.
+- **R2 — The decoder validates the shape, not the format.** `nestedCount.kind`
+  is any axis kind the decoder already accepts for `rowKind`/`columnKind`;
+  `count` is an unsigned integer ≤ `load.leaves` with `(count === 0) ===
+  (leaves === 0)`; the cell has an identity and both of its heads are unfolded.
+  The `target` / `partition` × `bucket` / `paimonBucket` checks go.
+  `QuickLookCell.nestedCount` is typed `{ kind: QuickLookAxisKind; count }`.
+  The two `toThrow` regexes in `tests/paimon-lsm-picture.test.tsx` may be
+  updated to the new wording; nothing else in that file is Package B's.
+- **R3 — Manifest entry kinds are a typed set.** `PaimonManifestEntryKind
+  { Add, Delete, Unknown }` (serde lowercase) and a `Copy` bitset newtype that
+  serializes as the ordered list, so `manifestEntryKinds: Array<"add" | "delete"
+  | "unknown">` is unchanged on the wire and the item carries no heap term for
+  it (`shrink_account_item`/`measure_account_item` follow). Convert the other
+  `kind: &'static str` fields only if it does not ripple past
+  `current_revision.rs`. Decide whether an `occurrence_lookup` miss is reachable
+  for a position taken from the same walk: if not, `Unknown` is the typed
+  fallback with a comment saying it marks an inconsistency; if it is, count the
+  misses and surface them the way the arena surfaces other inconsistencies.
+- **R4 — A bucket's file window walks the LSM in level order.** For
+  `dataFileIdentities` under `parent: bucketCoordinate`, items are ordered by
+  `level` ascending with ties in retained order, at page-projection time for
+  that parent only; `parent: null` and every other page keep their order. The
+  Browser fixtures apply the same order for the same parent. Tests: every bucket
+  page of `partitioned_buckets` and `showcase_pk_dv` is level-monotonic across
+  its whole range, its item set equals the unsorted filter and `total` is
+  unchanged.
+
+**Not in scope, recorded:** lifting metric/span (and now the filter) into Tab
+UI state — the shared card keeps them component-local since Phase 11, so
+either both cards move or neither; column virtualization (16 × 256 cells with
+overlay hover is within the measured budget); a per-level file page kind (the
+picture and the collection share one route window by ADR-0128's own decision);
+the dynamic-bucket matrix (a sparse union of bucket ids reads as a ragged
+table — an owner question, not a defect).
+
+**Gates:** §8 for both packages, plus the Rust gates for Package B. The
+standalone `editor_window_configuration` test's three-second native wait times
+out on this machine (ADR-0128 records it); report it, do not hide it. Then the
+main agent's Browser Mock smoke: folded and `all` target pictures at a 1,200px
+and a 700px card, sticky heads while scrolling both axes, an even-share legend
+that reads yellow on an even table, no `mousemove` re-render (frame cost via
+`requestAnimationFrame` pairs), arrow-key travel across a virtualized row
+boundary, a bucket LSM whose bars keep their length across two windows, light
+and dark, no console errors.
+
+**Outcome (2026-09-12):** both packages landed in parallel (A: presentation, B: contract), gates green — frontend 1,622 → 1,650 tests, build, diff-check; Rust 816 → 822, fmt, Clippy; `editor_window_configuration` still times out in its pre-existing native wait. Departures accepted: the stateful pointer hook (rest timer, `pointerInside`, portal, rings) is implemented in both cards while the pure primitives moved to `quickLookPointer.ts`; the two Paimon ⓘ sentences are appended after the shared paragraphs; a Paimon cell drills rather than pins, as in the shared card (pinning stays reachable from the column-total lines); the nested count is gated on `bucket_identity`, so a postponed or negative bucket carries none; `ManifestOccurrence.kind` stays a `&'static str` because converting it ripples into `lib.rs` and `remote.rs`; the bucket window order was already produced by the arena's `BTreeMap` key and is now a stated, tested rule. Browser Mock smoke facts and what remains unverified are in ADR-0128's amendment of 2026-09-12. Follow-up recorded: an `info` mark for the icon registry is still owed from Phase 11.
+
+**Owner review (2026-09-12):** on seeing the landed card the owner asked for
+the lineage before the matrix ("lineage在前面，然后才是矩阵") and for the
+matrix's text to be designed rather than plain ("矩阵的字可以设计一下，现在太
+简单"). Landed by the main agent, superseding Q8's "ribbon in its `<details>`":
+the ribbon stands between the controls and the grid exactly where the shared
+picture draws it and the disclosure is gone (`paimon.picture.lineage` removed);
+heads and values set in the mono face at tabular widths — bucket ids and the
+leading reading `500 12px/14px`, partition specs and row totals `11px` — the
+second register `11px/12px` at 80% with a middle-dot separator
+(`paimon.picture.readingSeparator`), and the frozen head row and row-head
+column each carry an inset hairline. `tests/paimon-matrix-picture.test.tsx`
+pins controls → ribbon → grid and the absence of any disclosure.
+
+**Owner review, second round (2026-09-12):** "这里排布能不能做一下，能看出具体的
+血缘关系". The flat ribbon became a tree for the Paimon target only:
+`paimonLineageTree` (pure, `paimonLineageModel.ts`) roots the ribbon at its
+`snapshot` head and makes every other head a branch in ribbon order, `null`
+for an empty or unrooted ribbon; `PaimonLineageTree.tsx` draws root, a
+`<ul>` of branches with a CSS stem and elbows (`paimon-picture-lineage*`),
+and each head's members after the shared arrow, through the shared
+`RibbonHeadChip` (exported, with a `between` slot the ribbon leaves empty) so
+keys, bars and hover are unchanged; it falls back to `QuickLookRibbon` when
+there is no snapshot root. Not generalised: the wire carries no parent
+relation, and Parquet/ORC/Iceberg/Delta/Hudi ribbons keep Phase 11's row.
+Tests: `tests/paimon-lineage-model.test.ts` and the tree assertions in
+`tests/paimon-matrix-picture.test.tsx` (root first, one `<li>` per head in
+order, members inside their own branch, arrow only where there are members).
+Browser Mock: four branches under the snapshot, tree 225px tall at a 1,100px
+card (the row was 100px), stem and ticks drawn, matrix unchanged beneath.
+
 ## 8. Gates (every phase)
 
 ```bash

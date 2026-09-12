@@ -1,37 +1,80 @@
 /* Paimon's selected matrix → LSM picture, using the Workbench color owners. */
 .paimon-picture { min-width: 0; color: var(--text-primary); }
-.paimon-picture-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--card-inset); }
-.paimon-picture-toolbar input { width: 210px; min-width: 100px; max-width: 100%; }
-.paimon-picture-toolbar input, .paimon-picture-toolbar select { border: 1px solid var(--control-border); background: var(--control-bottom); color: var(--text-primary); padding: 4px 8px; border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-xs); }
-.paimon-picture-toolbar label { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; font-size: var(--font-size-xs); color: var(--text-muted); }
-.paimon-matrix-scroll { max-height: min(520px,65vh); overflow: auto; min-width: 0; padding: 0 var(--space-2); overscroll-behavior: contain; }
-.paimon-matrix { border-collapse: collapse; table-layout: fixed; width: 100%; font-variant-numeric: tabular-nums; }
-.paimon-matrix thead th { position: sticky; top: 0; z-index: 2; height: 34px; font-size: var(--font-size-2xs); font-weight: 500; color: var(--text-muted); background: var(--surface-workbench); padding: 4px; text-align: center; }
-.paimon-matrix th:first-child { width: 180px; text-align: left; }.paimon-matrix th:last-child { width: 74px; }
-.paimon-matrix tbody tr:not(.paimon-matrix-spacer) { height: 66px; }
-.paimon-matrix tbody th { padding: 4px 10px 4px 2px; color: var(--text-primary); font-weight: 400; font-size: var(--font-size-xs); }
-.paimon-matrix tbody th > span, .paimon-matrix tbody th > button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.paimon-matrix tbody th > button { text-align: left; border: 0; padding: 0; background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
-.paimon-matrix tbody th > button:hover { color: var(--text-link); }
-.paimon-matrix tbody th.is-hover { background: var(--semantic-data-soft); outline: 1px solid var(--semantic-data-border); outline-offset: -1px; }
-.paimon-matrix tbody th small { display: block; color: var(--text-muted); font: var(--font-size-2xs) var(--font-mono); margin-top: 5px; }
-.paimon-matrix td { padding: 4px; }
-.paimon-matrix-cell { display: flex; flex-direction: column; justify-content: center; gap: 6px; width: 100%; height: 58px; padding: 7px; border: 1px solid var(--semantic-data-border); border-radius: var(--radius-control); background: color-mix(in oklab,var(--semantic-data) var(--paimon-cell-fill),var(--surface-workbench)); color: var(--text-primary); text-align: left; font: inherit; }
-button.paimon-matrix-cell { cursor: pointer; }
-.paimon-matrix-cell > strong { white-space: nowrap; font: 500 var(--font-size-base) var(--font-mono); }
-.paimon-matrix-cell > span { display: flex; gap: 4px; white-space: nowrap; font-size: var(--font-size-2xs); }.paimon-matrix-cell i { font-style: normal; color: var(--text-muted); }
-.paimon-matrix-cell.is-empty { border-style: dashed; background: var(--quick-look-empty); color: var(--text-muted); }
-button.paimon-matrix-cell:hover, .paimon-matrix-cell.is-hover { outline: 1px solid var(--semantic-data); outline-offset: -1px; }
-.paimon-matrix-absent { display: grid; place-items: center; height: 58px; border: 1px dashed var(--border-editor); color: var(--text-faint); font-size: var(--font-size-xs); }
-.paimon-matrix-total { text-align: center; color: var(--text-muted); font-size: var(--font-size-2xs); }
-.paimon-matrix-spacer td { padding: 0; border: 0; }
+.paimon-matrix-picture { min-width: 0; }
+.paimon-picture-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--card-inset); }
+.paimon-picture-filter { width: 180px; min-width: 100px; max-width: 100%; border: 1px solid var(--control-border); background: var(--control-bottom); color: var(--text-primary); padding: 3px 8px; border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-2xs); }
+.paimon-picture-controls > .quick-look-legend { margin-inline-start: auto; }
+
+/*
+ * The one geometry ADR-0128 bought with its styling exception: a head row that
+ * stays put while the reader scrolls down 2,048 partitions, and a partition
+ * column that stays put while they scroll sideways across 256 buckets. Every
+ * other measurement is the shared picture's — `quickLookColumnTracks` writes
+ * the template, and the row pitch and the gap come from `paimonMatrixModel`,
+ * which is also what the virtualizer counts in.
+ */
+.paimon-matrix-scroll { position: relative; max-height: min(560px,68vh); overflow: auto; min-width: 0; padding: 0 var(--card-inset) var(--space-2); overscroll-behavior: contain; }
+.paimon-matrix { display: grid; gap: var(--paimon-matrix-gap); grid-auto-rows: minmax(calc(var(--paimon-matrix-row) - var(--paimon-matrix-gap)),auto); align-items: stretch; width: fit-content; min-width: 100%; font-variant-numeric: tabular-nums; }
+/* The row is the grid's own row: it carries `role="row"` for the reader and no
+ * box at all for the layout, so every cell of every row sits on one template
+ * and two rows can never disagree about where a column starts. */
+.paimon-matrix-line { display: contents; }
+.paimon-matrix-spacer { grid-column: 1 / -1; }
+/* The frozen edges announce themselves with one hairline each, so a picture scrolled on either axis still shows where its heads end and its cells begin. */
+.paimon-matrix-corner, .paimon-matrix-head { position: sticky; top: 0; z-index: 2; background: var(--surface-panel); box-shadow: inset 0 -1px 0 var(--border-subtle); }
+.paimon-matrix-corner { display: grid; align-content: center; left: 0; z-index: 3; padding: 0 6px; color: var(--text-faint); font-size: var(--font-size-2xs); line-height: 1.2; }
+/* Heads and values are numerals and evidence strings, so they set in the mono face at tabular widths; the shared sans stays for the words around them. */
+.paimon-matrix-head { display: grid; place-items: center; min-width: 0; padding: 0 2px; color: var(--text-secondary); font: 500 var(--font-size-sm) var(--font-mono); overflow: hidden; }
+.paimon-matrix-head.is-margin { color: var(--text-faint); }
+.paimon-matrix-head__label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paimon-matrix-head__label.is-expanded { min-width: max-content; max-width: 320px; white-space: normal; }
+.paimon-matrix-head__label.is-expanded > span { display: block; }
+.paimon-matrix-head.is-drill, .paimon-matrix-head[data-action] { cursor: pointer; }
+.paimon-matrix-head.is-hover { background: var(--list-hover-bg); border-radius: var(--radius-control); }
+.paimon-matrix-head.is-pinned { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); border-radius: var(--radius-control); }
+.paimon-matrix-rowhead { position: sticky; left: 0; z-index: 1; display: flex; align-items: center; min-width: 0; padding: 0 8px 0 2px; background: var(--surface-panel); color: var(--text-primary); font: var(--font-size-2xs)/1.25 var(--font-mono); box-shadow: inset -1px 0 0 var(--border-subtle); }
+.paimon-matrix-rowhead__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paimon-matrix-rowhead.is-drill { cursor: pointer; }
+.paimon-matrix-rowhead.is-hover { background: var(--list-hover-bg); }
+.paimon-matrix-rowhead.is-pinned { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); }
+/*
+ * A cell is the shared 26px line, and it prints the chosen metric's value. The
+ * other two readings the coordinate states join it on a second line only where
+ * a track is wide enough to print one — the `wide` density — and are in the
+ * label, the tip and the pinned strip at every width.
+ */
+/* A cell is two registers in 26px: the chosen reading leads in medium mono, and at a wide track the other two readings follow in the smaller sans, a step quieter. */
+.paimon-matrix-cell { position: relative; display: grid; align-content: center; min-width: 0; padding: 0 4px; border-radius: 3px; color: var(--quick-look-ink,var(--text-primary)); overflow: hidden; }
+.paimon-matrix-cell__lead, .paimon-matrix-cell__rest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paimon-matrix-cell__lead { font: 500 var(--font-size-2xs)/14px var(--font-mono); letter-spacing: -0.01em; }
+/* A compact track is the 32px floor and up: the lead stays at the small size so `80.3 KiB` fits a 66px cell whole; the wide track earns the step up. */
+.paimon-matrix[data-density="wide"] .paimon-matrix-cell__lead { font-size: var(--font-size-sm); }
+.paimon-matrix-cell__rest { display: none; font-size: var(--font-size-2xs); line-height: 12px; opacity: .8; }
+.paimon-matrix .quick-look-margin small { font: var(--font-size-2xs) var(--font-mono); }
+.paimon-matrix[data-density="wide"] .paimon-matrix-cell__rest { display: block; }
+.paimon-matrix-cell.is-empty { background: var(--quick-look-empty); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+/* A coordinate the revision never retained: a dash, never a colour. */
+.paimon-matrix-cell.is-absent { place-items: center; border: 1px dashed var(--border-editor); color: var(--text-faint); }
+.paimon-matrix-cell.is-drill { cursor: pointer; }
+.paimon-matrix-cell.is-hover { box-shadow: inset 0 0 0 100vmax var(--list-hover-bg); }
+.paimon-matrix-cell.is-pinned { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.paimon-matrix-cell.is-flagged::after { content: ""; position: absolute; inset-block-start: 1px; inset-inline-end: 1px; width: 5px; height: 5px; clip-path: polygon(100% 0,100% 100%,0 0); background: var(--quick-look-ink,var(--text-muted)); }
 .paimon-picture-caption, .paimon-picture-notes, .paimon-picture-empty { margin: 0; padding: var(--space-2) var(--card-inset); color: var(--text-muted); font-size: var(--font-size-2xs); line-height: 1.5; }
 .paimon-picture-empty { padding-block: var(--space-4); }
 .paimon-picture-notes { color: var(--text-faint); border-top: 1px solid var(--card-border); }
 .paimon-picture-expand { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--card-inset); font-size: var(--font-size-xs); color: var(--text-muted); border-top: 1px solid var(--card-border); }
 .paimon-picture-expand button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--control-bottom); color: var(--text-primary); font: inherit; cursor: pointer; }
-.paimon-picture-lineage { margin: 0; padding: var(--space-2) var(--card-inset); border-top: 1px solid var(--card-border); }
-.paimon-picture-lineage summary { color: var(--text-muted); cursor: pointer; font-size: var(--font-size-2xs); }.paimon-picture-lineage > .quick-look-ribbon { margin-top: var(--space-2); }
+/* The target's lineage stands between the controls and the matrix, as in the shared picture: read first, then the cells it accounts for (owner, 2026-09-12). */
+.paimon-matrix-picture > .quick-look-ribbon { margin: 0 var(--card-inset) var(--space-2); }
+/* Drawn as the tree it is: the snapshot at the root, a stem down its left, one elbow per head it names, and that head's artifacts after an arrow. The chips are the shared ribbon's; only the arrangement is Paimon's. */
+.paimon-picture-lineage { display: grid; gap: 4px; align-items: start; }
+.paimon-picture-lineage__root { display: flex; }
+.paimon-picture-lineage__branches { list-style: none; margin: 0; padding: 0 0 0 11px; display: grid; gap: 4px; }
+.paimon-picture-lineage__branch { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; padding-left: 16px; }
+.paimon-picture-lineage__branch::before { content: ""; position: absolute; left: 0; top: -4px; bottom: 0; border-left: 1px solid var(--border-strong); }
+.paimon-picture-lineage__branch:last-child::before { bottom: auto; height: 19px; }
+.paimon-picture-lineage__branch::after { content: ""; position: absolute; left: 0; top: 15px; width: 11px; border-top: 1px solid var(--border-strong); }
+.paimon-picture-lineage__branch > .quick-look-chip { min-height: 30px; }
 .paimon-lsm-totals { display: flex; flex-wrap: wrap; gap: 12px 28px; padding: var(--space-3) var(--card-inset); border-bottom: 1px solid var(--card-border); }
 .paimon-lsm-totals > span { display: flex; align-items: baseline; gap: 9px; color: var(--text-muted); font-size: var(--font-size-xs); }.paimon-lsm-totals strong { color: var(--text-primary); font: 500 var(--font-size-lg) var(--font-mono); }
 .paimon-lsm-scroll { max-height: min(560px,68vh); overflow: auto; overscroll-behavior: contain; padding: 0 var(--card-inset); }
@@ -48,4 +91,21 @@ button.paimon-matrix-cell:hover, .paimon-matrix-cell.is-hover { outline: 1px sol
 .paimon-lsm-file-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: var(--font-size-2xs); color: var(--text-secondary); }.paimon-lsm-file-facts strong { color: var(--text-primary); font-weight: 500; }.paimon-lsm-sequence { color: var(--text-muted); font: var(--font-size-2xs) var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paimon-lsm-byte-bar { height: 3px; background: var(--surface-hover-neutral); }.paimon-lsm-byte-bar i { display: block; height: 100%; background: var(--semantic-data); }.paimon-lsm-level[data-level="0"] .paimon-lsm-byte-bar i { background: var(--semantic-metadata); }
 .paimon-picture .pager { border-top: 1px solid var(--card-border); padding: var(--space-2) var(--card-inset); }
-.paimon-picture button:focus-visible, .paimon-picture input:focus-visible, .paimon-picture select:focus-visible, .paimon-picture summary:focus-visible, .paimon-matrix-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.paimon-picture button:focus-visible, .paimon-picture input:focus-visible, .paimon-picture summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The matrix has exactly one tab stop, and it moves: the roving node is the
+ * only thing in the grid that is focusable, so the ring belongs to whatever
+ * currently holds it rather than to a control. */
+.paimon-matrix [tabindex]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* The card is the container, not the viewport: a narrow pane of a wide window
+ * is where a picture is actually read narrow (ADR-0087, Phase 11). */
+@container account-card (max-width: 640px) {
+  .paimon-picture-controls { gap: var(--space-1) var(--space-2); }
+  .paimon-picture-controls > .quick-look-legend { margin-inline-start: 0; }
+  .paimon-picture-filter { width: 120px; }
+  .paimon-lsm-level { grid-template-columns: 76px minmax(0,1fr); }
+}
+
+@container account-card (max-width: 480px) {
+  .paimon-picture-filter { width: 100%; }
+}

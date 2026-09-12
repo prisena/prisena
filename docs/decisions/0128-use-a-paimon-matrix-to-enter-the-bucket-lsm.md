@@ -79,3 +79,100 @@ captured in the ignored local source archive
 Its disposable route, script and sources have left the working source tree.
 No commit, archive branch, push or issue publication was authorized; the local
 source capture can be moved to a throwaway Git branch when requested.
+
+## Amendment 2026-09-12 — the matrix at scale (Phase 12)
+
+A review of the landed picture against ADR-0087's bounds found that the
+matrix's cell geometry, colour, hover path and keyboard path had each
+re-decided something the shared card already settled, and that the level count
+was patched onto a finished account. `docs/QUICK_LOOK_LANDING_PLAN.md`
+Phase 12 records the decisions; this amendment records what now holds.
+
+**Colour reads the even share.** The styling exception above covered the matrix
+and LSM selectors, never colour semantics, so ADR-0087's rule stands here as in
+every picture: a cell is its skew against the even share per member crossing,
+in log₂ doublings, clamped to the span the reader picks (2× / 4× / 8×), with
+the even share computed over the whole account whatever the partition filter
+shows. The landed `8% + 45% × value ÷ max` fill is withdrawn. "Levels" is no
+longer a heat choice: a distinct-level count is non-additive and declares no
+even share, so it is stated in words on every exact cell — in the cell's second
+line where the track is wide enough, in the tip, in the accessible name — and
+never coloured. Metric, span, legend ramp, ⓘ popover and column totals are the
+shared card's own.
+
+**Geometry follows the shared card.** Column tracks come from the shared
+track rule (32px floor, uniform, one column opened out by a click, horizontal
+ellipsized heads with the whole name in `title`); cells are the shared 26px
+line; the head row is sticky top and the row-head column sticky left inside
+the card's own scroll box, so scrolling is never elision. Rows are virtualized
+against one published row pitch, and the 2,048-row `all` bound is now asserted
+at the DOM rather than assumed.
+
+**Hover and keyboard follow the shared card.** One delegated pointer path,
+ring overlays moved by `transform`, a tip portalled to `document.body`, and the
+Tab hears a hover only after the pointer rests. The grid is one tab stop with
+arrow, Home/End, PageUp/PageDown, Enter/Space and Escape travel; a folded head
+or cell loads all and lands on its first member, as everywhere else. The
+partition filter exists only in the `all` state, because the folded state's
+rows are ranges and the two-state rule admits no third.
+
+**The bucket picture.** A file's bar is its share of its level's complete
+stored bytes, so it keeps its length across windows. A bucket's file window is
+ordered by level ascending (ties in retained order), applied at page projection
+for that parent only — an ordering the retained arena already produced by
+accident and now states — so a level whose files are outside the window can say
+whether they lie in earlier or later windows. The picture claims `pending` only
+for a request that is its own bucket's window and answers `unavailable` with a
+stated reason when the route slot holds some other page.
+
+**The contract.** A nested population count is stated by the format on its
+source cell and kept by the shared assembly exactly where it keeps the
+identity: never on a folded range, never summed, never on a coordinate with no
+address. No format enriches a finished account. The decoder validates the
+shape — an axis word, a count bounded by the cell's leaves, an exact cell —
+rather than one format's reading of it. Manifest entry kinds are a typed set
+(`add`, `delete`, `unknown`) carried without a heap term; the wire list is
+unchanged. A missing occurrence for a retained position is unreachable, so
+`unknown` marks an inconsistency rather than a guess.
+
+**The lineage leads, as a tree, and the matrix sets its numerals.** On seeing
+the landed card the owner reversed the disclosure below the matrix: the
+target's lineage is drawn between the controls and the grid, where the shared
+picture draws its ribbon, and no disclosure remains. Asked next to make the
+relationships themselves visible ("能看出具体的血缘关系"), the row of chips
+became the tree Paimon's own metadata defines: the snapshot at the root, one
+branch per head it names — schema, base and delta manifest lists, index
+manifest — and each branch's retained artifacts as its leaves after an arrow.
+The chips, node keys, bars and hover are the shared ribbon's own; only the
+arrangement is Paimon's, and a ribbon not rooted at a snapshot falls back to
+the shared row rather than inventing a root. Other formats keep the row: the
+wire carries no parent relation, and only Paimon's structure is fixed enough
+to read one off the head kinds. The matrix's text gained two registers:
+heads and values set in the mono face at tabular widths (bucket ids and the
+leading reading in medium 12px, partition specs and row totals in 11px), the
+second reading a step quieter with a middle-dot separator, and a hairline on
+each frozen edge so a scrolled picture still shows where its heads end.
+
+**Deliberately unchanged.** The row's partition label still travels through the
+drill rather than on every bucket identity (a label on 32,768 cells is the wire
+cost that decision avoids). Metric, span and filter stay component-local, as
+the shared card's do since Phase 11; a per-level file page kind is not added,
+because the picture and the collection share one route window by this record's
+own decision; the sparse matrix a dynamic-bucket table produces is an owner
+question, not a defect.
+
+**Validation.** Frontend build and 1,650 tests, `git diff --check`, rustfmt,
+workspace all-target Clippy with warnings denied, and 822 ordinary Rust tests
+pass; the standalone `editor_window_configuration` target still times out in
+its unchanged native wait. Browser Mock smoke on the illustrative table: the
+picture is one `role="grid"` with one tab stop, sticky computed positions on
+the head row and row heads, 26px cells, a tip in `document.body` and three
+rings positioned by `transform`, forty synthetic `mousemove`s causing no
+mutation inside any row, arrow travel across rows and heads, the bucket drill
+to an LSM whose bars are level shares and whose Pager names data files, light
+and dark, and a 480px card. Not verified here: the native app, a wide or tall
+account (the fixture is 2 × 2; the bounds are tested, not seen), a physical
+pointer, and WKWebView's rendering of `display: contents` rows. One console
+error on the Browser Mock, `File data Tool presentation is unavailable`, comes
+from a file untouched by this branch and is recorded rather than claimed
+fixed.
