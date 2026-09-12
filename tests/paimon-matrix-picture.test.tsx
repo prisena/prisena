@@ -36,6 +36,7 @@ const bucket = browserPaimonQuickLookAccount(mockPaimonOverview, {
 function render(
   account: QuickLookAccount,
   pendingFilePage: PaimonAccountPageRequest | null = null,
+  hoverKey: string | null = null,
 ): string {
   const request = { subject: account.subject, detail: account.detail };
   return renderToStaticMarkup(
@@ -46,7 +47,7 @@ function render(
         all={null}
         expanded={false}
         onExpand={() => undefined}
-        hoverKey={null}
+        hoverKey={hoverKey}
         onHover={() => undefined}
         onDrill={() => undefined}
         filePage={null}
@@ -286,15 +287,20 @@ describe("what the Paimon card says about itself", () => {
   });
 });
 
-describe("the lineage before the matrix, as a tree (owner, 2026-09-12)", () => {
-  test("the target's lineage is drawn between the controls and the grid, not behind a disclosure", () => {
+describe("the shared Snapshot scope for metadata and distribution", () => {
+  test("the metadata tree precedes its peer distribution inside one revision map", () => {
     const html = render(normalizeQuickLookAccount(target));
     const controls = html.indexOf('class="paimon-picture-controls"');
-    const ribbon = html.indexOf('class="quick-look-ribbon paimon-picture-lineage"');
+    const root = html.indexOf('class="paimon-picture-revision-scope"');
+    const metadata = html.indexOf('class="paimon-picture-revision-metadata"');
+    const distribution = html.indexOf('class="paimon-picture-revision-distribution"');
     const grid = html.indexOf('role="grid"');
     expect(controls).toBeGreaterThan(-1);
-    expect(ribbon).toBeGreaterThan(controls);
-    expect(grid).toBeGreaterThan(ribbon);
+    expect(root).toBeGreaterThan(-1);
+    expect(metadata).toBeGreaterThan(root);
+    expect(distribution).toBeGreaterThan(metadata);
+    expect(controls).toBeGreaterThan(distribution);
+    expect(grid).toBeGreaterThan(controls);
     // The ribbon keeps its own accessible name; what is gone is the disclosure.
     expect(html).not.toContain("<details");
     expect(html).not.toContain("<summary");
@@ -305,9 +311,9 @@ describe("the lineage before the matrix, as a tree (owner, 2026-09-12)", () => {
     const ribbon = account.ribbon!;
     expect(ribbon[0].kind).toBe("snapshot");
     const html = render(account);
-    const tree = html.slice(html.indexOf('class="quick-look-ribbon paimon-picture-lineage"'), html.indexOf('class="paimon-matrix-scroll"'));
+    const tree = html.slice(html.indexOf('class="paimon-picture-revision-map"'), html.indexOf('class="paimon-matrix-scroll"'));
     // The root stands alone before the branch list; one <li> per remaining head, in ribbon order.
-    const root = tree.indexOf('class="paimon-picture-lineage__root"');
+    const root = tree.indexOf('class="paimon-picture-revision-scope"');
     const list = tree.indexOf('class="paimon-picture-lineage__branches"');
     expect(root).toBeGreaterThan(-1);
     expect(list).toBeGreaterThan(root);
@@ -329,33 +335,26 @@ describe("the lineage before the matrix, as a tree (owner, 2026-09-12)", () => {
     }
   });
 
-  test("aligns every lineage branch on one shared head-to-member grid", () => {
-    const tree = styles.match(/\.paimon-picture-lineage \{([^}]*)\}/)?.[1] ?? "";
-    const branches = styles.match(/\.paimon-picture-lineage__branches \{([^}]*)\}/)?.[1] ?? "";
-    const branch = styles.match(/\.paimon-picture-lineage__branch \{([^}]*)\}/)?.[1] ?? "";
+  test("keeps a rootless ribbon and the full distribution without inventing a Snapshot", () => {
+    const rootless = structuredClone(target);
+    rootless.ribbon = rootless.ribbon!.slice(1);
+    const html = render(rootless);
+    expect(html).not.toContain('class="paimon-picture-revision-scope"');
+    expect(html).toContain('aria-label="Metadata lineage"');
+    expect(html).toContain('role="grid"');
+  });
 
-    // The Snapshot owns one root rail and every child enters the same branch
-    // rail. A content-width auto-fit row scatters siblings across unrelated x
-    // positions and makes four independent chains look like one tree.
-    expect(tree).toContain("grid-template-columns: max-content 18px minmax(0,1fr)");
-    expect(branches).toContain("grid-column: 3");
-    expect(branches).not.toContain("auto-fit");
-    // Every branch reserves the same head, arrow and member tracks, so a long
-    // manifest name cannot shift the artifact column for only that row.
-    expect(branch).toContain("display: grid");
-    expect(branch).toContain(
-      "grid-template-columns: minmax(0,220px) 12px minmax(0,1fr)",
-    );
-    // Build the trunk out of each live branch row. Fixed top/bottom offsets on
-    // the whole list leave a dangling stem when the first or last row wraps.
-    expect(styles).toContain(".paimon-picture-lineage__branch::after {");
-    expect(styles).toContain(
-      ".paimon-picture-lineage__branch:first-child::after { top: 50%; }",
-    );
-    expect(styles).toContain(
-      ".paimon-picture-lineage__branch:last-child::after { bottom: 50%; }",
-    );
-    expect(styles).not.toContain(".paimon-picture-lineage__branches::before");
+  test("traces only a metadata member's declaring branch back to the shared Snapshot", () => {
+    const head = target.ribbon!.find((head) => head.kind === "manifestList")!;
+    const key = `ribbon:${head.key}/${head.members[0].key}`;
+    const html = render(target, null, key);
+    expect(html).toContain('class="paimon-picture-revision-scope is-related"');
+    expect([...html.matchAll(/class="paimon-picture-lineage__branch is-related"/g)]).toHaveLength(1);
+    const selected = html.slice(html.indexOf('class="paimon-picture-lineage__branch is-related"'));
+    expect(selected.slice(0, selected.indexOf('</li>'))).toContain(`data-node="${key}"`);
+    // Both data and metadata keep the same complete revision totals.
+    expect(html).toContain('class="paimon-picture-revision-scope__facts"');
+    expect(html).toContain('role="grid"');
   });
 
   test("a bucket picture, which carries no lineage, draws no ribbon", () => {

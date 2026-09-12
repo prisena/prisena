@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { quickLookKey } from "../../api/quickLookDecode";
 import { useI18n } from "../../i18n";
 import type {
@@ -7,13 +7,15 @@ import type {
   PaimonInspectorActions,
   PaimonInspectorData,
 } from "../../types";
-import { QuickLookCard } from "../quicklook/QuickLookCard";
+import { drawnQuickLookState, QuickLookCard } from "../quicklook/QuickLookCard";
 import { PaimonQuickLookCard } from "./PaimonQuickLookCard";
 import { quickLookMountRequest } from "../quicklook/quickLookModel";
 import {
   paimonIdentityLabel,
   paimonQuickLookDestination,
+  paimonQuickLookMetadataLinks,
   paimonQuickLookSubject,
+  type PaimonQuickLookMetadataLink,
 } from "./quickLookPaimon";
 import { paimonAccountPageFailureForCollection } from "../../workbench/paimonCurrentRevisionState";
 import { paimonAccountRequestForRoute } from "../../workbench/inspectionRoute";
@@ -88,10 +90,25 @@ export function usePaimonQuickLookPicture({
     if (owedAll !== null) void actions.loadQuickLook(owedAll);
   }, [actions, owedFolded, owedAll]);
 
+  const folded = foldedKey === null ? null : data.quickLook[foldedKey] ?? null;
+  const all = allKey === null ? null : data.quickLook[allKey] ?? null;
+  const drawnAccount = drawnQuickLookState({ folded, all, expanded })?.data ?? null;
+  const page = data.sessionProjection.currentRevisionPage;
+  const outlinePages = data.sessionProjection.outlineAccountPages;
+  const metadataLinks = useMemo(() => drawnAccount === null
+    ? new Map<string, PaimonQuickLookMetadataLink>()
+    : paimonQuickLookMetadataLinks(drawnAccount, [
+      ...(page === null ? [] : [page]),
+      ...Object.values(outlinePages ?? {}),
+    ]), [drawnAccount, page, outlinePages]);
+  const metadataDestinations = useMemo(() => new Set(
+    [...metadataLinks].filter(([, link]) => link.route !== null).map(([key]) => key),
+  ), [metadataLinks]);
+
   if (subject === null || foldedKey === null || allKey === null) return null;
   const props = {
-    folded: data.quickLook[foldedKey] ?? null,
-    all: data.quickLook[allKey] ?? null,
+    folded,
+    all,
     expanded,
     onExpand: () => {
       actions.expandQuickLook(foldedKey);
@@ -108,7 +125,6 @@ export function usePaimonQuickLookPicture({
     identityLabel: (identity: Parameters<typeof paimonIdentityLabel>[0]) => paimonIdentityLabel(identity, t, formats),
   };
   if (subject.kind === "target" || subject.kind === "paimonBucket") {
-    const page = data.sessionProjection.currentRevisionPage;
     const filesError = subject.kind === "paimonBucket"
       ? paimonAccountPageFailureForCollection(
           data.sessionProjection.currentRevisionPageError,
@@ -116,6 +132,13 @@ export function usePaimonQuickLookPicture({
         )
       : null;
     return <PaimonQuickLookCard {...props} subject={subject}
+      metadataDestinations={metadataDestinations}
+      onOpenMetadata={(key) => {
+        const destination = metadataLinks.get(key)?.route;
+        if (!destination) return false;
+        onNavigate(destination);
+        return true;
+      }}
       filePage={page}
       // The REQUEST, not a boolean. The Current Revision slot is one per
       // Session and every collection on the page moves it, so "something is in

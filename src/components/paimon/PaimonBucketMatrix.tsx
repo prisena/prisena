@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type MutableRefObject,
+  type ComponentProps,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Formatters } from "../../format";
@@ -31,7 +32,7 @@ import {
   SelectionStrip,
   type PictureNode,
 } from "../quicklook/QuickLookCard";
-import { PaimonLineageTree } from "./PaimonLineageTree";
+import { PaimonRevisionMap } from "./PaimonRevisionMap";
 import {
   axisKey,
   axisMembers,
@@ -72,6 +73,7 @@ import {
 import {
   createTipStore,
   placeQuickLookRings,
+  headsOf,
   tipTransform,
   type TipStore,
 } from "../quicklook/quickLookPointer";
@@ -116,6 +118,8 @@ interface MatrixFocus {
 const NO_COLUMNS_EXPANDED: ReadonlySet<string> = new Set<string>();
 
 export interface PaimonBucketMatrixProps {
+  onOpenMetadata?(nodeKey: string): boolean;
+  metadataDestinations?: ReadonlySet<string>;
   /**
    * The target's own metadata lineage, drawn between the controls and the
    * matrix exactly where the shared picture draws it (ADR-0087), because the
@@ -156,6 +160,8 @@ export function PaimonBucketMatrix({
   identityLabel,
   revealsAll,
   onExpand,
+  onOpenMetadata,
+  metadataDestinations,
 }: PaimonBucketMatrixProps) {
   const { t, formats } = useI18n();
   const [filter, setFilter] = useState("");
@@ -340,6 +346,7 @@ export function PaimonBucketMatrix({
 
   const activate = (key: string | null, action: string | null) => {
     if (key === null) return;
+    if (onOpenMetadata?.(key)) return;
     if (action === "toggle-column") {
       toggleColumn(key);
       return;
@@ -518,6 +525,8 @@ export function PaimonBucketMatrix({
       onClick={handleClick}
       onKeyDown={handleKeyDown}
     >
+      <PaimonRevisionMap ribbon={ribbon} hoverKey={hoverKey} pinnedKey={pinned}
+        pointer={tipStore} total={totals.all} metadataDestinations={metadataDestinations}>
       {/* The same two choices the shared picture offers, through the same
         * control: "Levels" is not among them, because a distinct-level count is
         * non-additive and declares no even share to be read against. It stays a
@@ -585,10 +594,6 @@ export function PaimonBucketMatrix({
           </span>
         </div>
       </div>
-
-      {ribbon !== null && ribbon.length > 0 && (
-        <PaimonLineageTree ribbon={ribbon} hoverKey={highlighted} />
-      )}
 
       {/* A state of THIS account rather than a hint, so it stays in the flow:
         * a matrix of empty cells that did not say why would look like one that
@@ -698,7 +703,8 @@ export function PaimonBucketMatrix({
       {/* The other margin, read horizontally like the first one, and a reading
         * of the account rather than of the filter: it is what answers "which
         * bucket is a thousand small files". */}
-      <PictureColumnTotals
+      <LinkedColumnTotals
+        pointer={tipStore}
         columns={account.columns}
         metric={metric}
         span={span}
@@ -716,6 +722,7 @@ export function PaimonBucketMatrix({
         t={t}
         formats={formats}
       />
+      </PaimonRevisionMap>
 
       <SelectionStrip
         node={pinnedNode}
@@ -741,6 +748,17 @@ export function PaimonBucketMatrix({
       />
     </div>
   );
+}
+
+/** The column margin follows a pointed cell without re-rendering its grid. */
+function LinkedColumnTotals({
+  pointer,
+  ...props
+}: ComponentProps<typeof PictureColumnTotals> & { pointer: TipStore }) {
+  const pointed = useSyncExternalStore(pointer.subscribe, pointer.get, pointer.get);
+  const key = pointed ?? props.hoverKey;
+  const column = key?.startsWith("column:") ? key : key === null ? null : headsOf(key)[1] ?? null;
+  return <PictureColumnTotals {...props} hoverKey={column} />;
 }
 
 /** The hover or pin key when it names this row's head or one of its cells. */

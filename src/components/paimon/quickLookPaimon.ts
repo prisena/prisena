@@ -24,6 +24,8 @@ import type { Formatters } from "../../format";
 import {
   cellKey,
   columnNodeKey,
+  ribbonMemberNodeKey,
+  ribbonNodeKey,
   rowNodeKey,
   type QuickLookTranslate,
 } from "../quicklook/quickLookModel";
@@ -33,6 +35,8 @@ import type {
   PaimonAccountPage,
   PaimonDataFileIdentityReference,
   PaimonDataFileRevealPath,
+  PaimonIndexEntryItem,
+  PaimonManifestOccurrenceItem,
   PaimonTableRoute,
   QuickLookAccount,
   QuickLookIdentity,
@@ -40,7 +44,10 @@ import type {
 } from "../../types";
 import {
   paimonPartitionLabelForRoute,
+  paimonRoute,
   routeForPaimonBucketReference,
+  routeForPaimonIndexEntry,
+  routeForPaimonManifestOccurrence,
   routeForPaimonPartitionReference,
 } from "../../workbench/inspectionRoute";
 import {
@@ -246,6 +253,81 @@ export function paimonIdentityLabel(
   }
 }
 
+export interface PaimonQuickLookMetadataLink {
+  /** An exact Outline identity, never an approximate collection ancestor. */
+  outlineId: string | null;
+  /** Only a retained typed item may supply an occurrence's complete address. */
+  route: FileTabRoute | null;
+}
+
+/**
+ * Metadata nodes read the same retained addresses as the Outline and ledgers.
+ *
+ * The ribbon's format-native head kind declares a member key's namespace; its
+ * text is opaque and is never split or parsed. Occurrence routes additionally
+ * need the artifact and ancestry retained in a typed Account page, so a member
+ * may ring an Outline identity before that page supplies its Open destination.
+ * Labels are bounded display evidence and never participate in this join.
+ *
+ * Manifest-list heads have grouping identities but no Editor route. Index
+ * manifests have neither: their entries are the addressable native nodes. No
+ * collection route is substituted and presented as an exact artifact address.
+ */
+export function paimonQuickLookMetadataLinks(
+  account: QuickLookAccount,
+  retainedPages: readonly PaimonAccountPage[] = [],
+): ReadonlyMap<string, PaimonQuickLookMetadataLink> {
+  const links = new Map<string, PaimonQuickLookMetadataLink>();
+  if (account.subject.kind !== "target") return links;
+  const occurrences = new Map<string, PaimonManifestOccurrenceItem>();
+  const indexes = new Map<string, PaimonIndexEntryItem>();
+  for (const page of retainedPages) {
+    if (page.kind === "manifestOccurrences") {
+      for (const item of page.items) occurrences.set(item.manifestOccurrenceReference, item);
+    } else if (page.kind === "indexEntries") {
+      for (const item of page.items) indexes.set(item.indexEntryReference, item);
+    }
+  }
+  for (const head of account.ribbon ?? []) {
+    const key = ribbonNodeKey(head);
+    if (head.kind === "snapshot" || head.kind === "schema") {
+      links.set(key, {
+        outlineId: head.kind,
+        route: { root: "file", file: paimonRoute({ page: head.kind }) },
+      });
+    } else if (head.kind === "manifestList") {
+      const groups = new Set([...occurrences.values()]
+        .filter((item) => head.key === `manifestList:${item.declaringManifestList}`)
+        .map((item) => `manifest-list:${item.role}:${item.declaringManifestList}`));
+      if (groups.size === 1) {
+        links.set(key, { outlineId: [...groups][0], route: null });
+      }
+      for (const member of head.members) {
+        if (member.folded !== null) continue;
+        const item = occurrences.get(member.key);
+        links.set(ribbonMemberNodeKey(head, member), {
+          outlineId: `account-manifest:${member.key}`,
+          route: item && head.key === `manifestList:${item.declaringManifestList}`
+            ? routeForPaimonManifestOccurrence(item)
+            : null,
+        });
+      }
+    } else if (head.kind === "indexManifest") {
+      for (const member of head.members) {
+        if (member.folded !== null) continue;
+        const item = indexes.get(member.key);
+        links.set(ribbonMemberNodeKey(head, member), {
+          outlineId: `account-index:${member.key}`,
+          route: item && head.key === `indexManifest:${item.indexManifestFileName}`
+            ? routeForPaimonIndexEntry(item)
+            : null,
+        });
+      }
+    }
+  }
+  return links;
+}
+
 /**
  * Every node key this account mints, paired with the Outline id it rings.
  *
@@ -259,6 +341,7 @@ export function paimonQuickLookOutlineIds(
   account: QuickLookAccount,
   route: InspectionRoute,
   filePage: PaimonAccountPage | null = null,
+  retainedPages: readonly PaimonAccountPage[] = [],
 ): ReadonlyMap<string, string> {
   const nodes = new Map<string, string>();
   const add = (key: string, identity: QuickLookIdentity | null) => {
@@ -266,6 +349,10 @@ export function paimonQuickLookOutlineIds(
     const id = paimonQuickLookOutlineId(identity, route);
     if (id !== null) nodes.set(key, id);
   };
+  const metadataPages = filePage === null ? retainedPages : [filePage, ...retainedPages];
+  for (const [key, link] of paimonQuickLookMetadataLinks(account, metadataPages)) {
+    if (link.outlineId !== null) nodes.set(key, link.outlineId);
+  }
   // File cards are independent picture nodes even when several share a Level.
   // Add them first so Outline's reverse projection prefers the visible card to
   // the account cell identity that exists only for a one-file Level.

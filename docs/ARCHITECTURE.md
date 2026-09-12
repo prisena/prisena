@@ -1918,6 +1918,16 @@ ADR-0087 so that the card and every format's projection are written against one
 already-published shape; the projections themselves land per format, and a
 Session whose kind has none says so rather than answering an empty account.
 
+Paimon's target Picture composes that retained account as **Revision structure**
+(ADR-0129): a common bound Snapshot scopes peer metadata lineage and active-file
+distribution, with complete counts in its scope strip. Metadata links join
+exact ribbon references to retained typed Account items through
+`paimonQuickLookMetadataLinks`; the matching Outline identity can be highlighted
+without loading an Editor destination. No per-Manifest-to-Bucket relationship
+or new source authority is inferred. The bounded map and column margin consume
+immediate hover independently of the virtualized matrix, while the Tab keeps
+its existing rested-hover interface.
+
 | Command | Input | Output | Ordering and failure behavior |
 | --- | --- | --- | --- |
 | `pick_local_workspace_root` | None | Tagged `canceled`, `boundCaller { root }`, `focusedExisting { windowId }`, or `openedWindow { windowId, root }`; Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker and validates/canonicalizes a regular non-symlink directory. It focuses the existing owner of the same canonical path, binds a truly blank caller, or creates a new native Window for an occupied caller; it never appends a second path to one Window |

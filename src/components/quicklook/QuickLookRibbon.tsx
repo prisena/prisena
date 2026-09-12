@@ -89,10 +89,13 @@ export function RibbonHeadChip({
   head,
   hoverKey,
   between,
+  destinations,
 }: {
   head: QuickLookRibbonHead;
   hoverKey: string | null;
   between?: ReactNode;
+  /** Node keys the host can resolve to an existing typed destination. */
+  destinations?: ReadonlySet<string>;
 }) {
   const { t, formats } = useI18n();
   const key = ribbonNodeKey(head);
@@ -104,8 +107,9 @@ export function RibbonHeadChip({
     <>
       <button
         type="button"
-        className={cx("quick-look-chip", hoverKey === key && "is-hover")}
+        className={cx("quick-look-chip", hoverKey === key && "is-hover", destinations?.has(key) && "is-drill")}
         data-node={key}
+        aria-label={destinations?.has(key) ? t("quickLook.drill", { label: head.label }) : undefined}
         title={head.label}
       >
         <span className="quick-look-chip__title">
@@ -113,6 +117,7 @@ export function RibbonHeadChip({
           {/* Verbatim evidence: a manifest's own file name, never translated.
             * The kind is the translated word, and it is the chip's kind mark. */}
           {head.label}
+          {destinations?.has(key) && <WorkbenchIcon name="navigate" />}
         </span>
         <span className="quick-look-chip__sub">
           {head.lead === null
@@ -133,6 +138,7 @@ export function RibbonHeadChip({
               member={member}
               widest={widest}
               hoverKey={hoverKey}
+              opens={destinations?.has(ribbonMemberNodeKey(head, member))}
             />
           ))}
         </span>
@@ -146,11 +152,13 @@ function RibbonMemberChip({
   member,
   widest,
   hoverKey,
+  opens,
 }: {
   head: QuickLookRibbonHead;
   member: QuickLookRibbonMember;
   widest: number;
   hoverKey: string | null;
+  opens?: boolean;
 }) {
   const { t, formats } = useI18n();
   const key = ribbonMemberNodeKey(head, member);
@@ -163,8 +171,10 @@ function RibbonMemberChip({
         "is-compact",
         folded !== null && "is-range",
         hoverKey === key && "is-hover",
+        opens && "is-drill",
       )}
       data-node={key}
+      aria-label={opens ? t("quickLook.drill", { label: member.label }) : undefined}
       title={
         folded === null
           ? member.label
@@ -175,6 +185,7 @@ function RibbonMemberChip({
         {/* The member's own lead reading — "29 entries", "v512",
           * "deltacommit" — as the source wrote it. */}
         {member.lead}
+        {opens && <WorkbenchIcon name="navigate" />}
         {folded !== null && (
           <span className="quick-look-chip__fold">
             {t("quickLook.ribbonFoldedCount", { count: formats.number(folded) })}

@@ -478,9 +478,12 @@ function quickLookOutlineIdByNode(
     const filePage = session.data.targetKind === "paimonTable"
       ? session.data.sessionProjection.currentRevisionPage
       : null;
+    const retainedPages = session.data.targetKind === "paimonTable"
+      ? Object.values(session.data.sessionProjection.outlineAccountPages ?? {})
+      : [];
     return account === null
       ? NO_QUICK_LOOK_RING
-      : paimonQuickLookOutlineIds(account, route, filePage);
+      : paimonQuickLookOutlineIds(account, route, filePage, retainedPages);
   }
   // A standalone ORC or Avro Session, whose Outline ids are unqualified. A
   // member file's Outline prefixes the same coordinates with the identity that
@@ -599,9 +602,12 @@ export function InspectionSessionOutline({
   const paimonFilePage = session.data.targetKind === "paimonTable"
     ? session.data.sessionProjection.currentRevisionPage
     : null;
+  const paimonOutlinePages = session.data.targetKind === "paimonTable"
+    ? session.data.sessionProjection.outlineAccountPages
+    : null;
   const quickLookRing = useMemo(
     () => projectQuickLookOutlineRing(session),
-    [routeKey, session.data.quickLook, session.ui.quickLookExpanded, paimonFilePage],
+    [routeKey, session.data.quickLook, session.ui.quickLookExpanded, paimonFilePage, paimonOutlinePages],
   );
   const hoveredNode = session.ui.quickLookHover;
   const quickLookHoverId = hoveredNode === null

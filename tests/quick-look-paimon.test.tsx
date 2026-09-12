@@ -10,6 +10,7 @@ import { projectQuickLookOutlineRing } from "../src/components/workbench/Inspect
 import {
   paimonIdentityLabel,
   paimonQuickLookDestination,
+  paimonQuickLookMetadataLinks,
   paimonQuickLookOutlineId,
   paimonQuickLookOutlineIds,
   paimonQuickLookSubject,
@@ -21,6 +22,8 @@ import {
 import {
   cellKey,
   quickLookMountRequest,
+  ribbonMemberNodeKey,
+  ribbonNodeKey,
   rowNodeKey,
   sumLoads,
   type QuickLookTranslate,
@@ -49,6 +52,8 @@ import {
 import {
   paimonRoute,
   routeForPaimonBucketCoordinate,
+  routeForPaimonIndexEntry,
+  routeForPaimonManifestOccurrence,
   routeForPaimonPartition,
 } from "../src/workbench/inspectionRoute";
 
@@ -126,6 +131,14 @@ const bucketRequest: QuickLookRequest = {
 };
 
 const target = account(targetRequest);
+const occurrencesPage = accountPage({
+  kind: "manifestOccurrences", parent: null, offset: 0, limit: paimonAccountPageLimit(),
+});
+if (occurrencesPage.kind !== "manifestOccurrences") throw new Error("occurrence fixture");
+const indexPage = accountPage({
+  kind: "indexEntries", parent: null, offset: 0, limit: paimonAccountPageLimit(),
+});
+if (indexPage.kind !== "indexEntries") throw new Error("index fixture");
 const partitionAccount = account(partitionRequest);
 const bucketAccount = account(bucketRequest);
 const bucketFilesPage = accountPage({
@@ -380,6 +393,92 @@ describe("the Paimon Quick Look adapter", () => {
   });
 });
 
+describe("Paimon's retained metadata links", () => {
+  test("opens Snapshot and Schema by kind, without guessing from bounded labels", () => {
+    const picture = structuredClone(target);
+    for (const head of picture.ribbon ?? []) {
+      head.label = "same truncated display…";
+      if (head.kind === "snapshot" || head.kind === "schema") head.key = `opaque/${head.kind}:17`;
+    }
+    const links = paimonQuickLookMetadataLinks(picture);
+    for (const head of picture.ribbon ?? []) {
+      if (head.kind !== "snapshot" && head.kind !== "schema") continue;
+      expect(links.get(ribbonNodeKey(head))).toEqual({
+        outlineId: head.kind,
+        route: { root: "file", file: paimonRoute({ page: head.kind }) },
+      });
+    }
+  });
+
+  test("joins exact occurrence and index references to the existing native route builders", () => {
+    const picture = structuredClone(target);
+    // Neither a truncated label nor the human-readable lead supplies identity.
+    for (const head of picture.ribbon ?? []) {
+      head.label = "same truncated display…";
+      head.lead = "same truncated display…";
+      for (const member of head.members) member.label = "same truncated display…";
+    }
+    const links = paimonQuickLookMetadataLinks(picture, [occurrencesPage, indexPage]);
+    for (const head of picture.ribbon ?? []) {
+      if (head.kind === "manifestList") {
+        for (const member of head.members) {
+          const item = occurrencesPage.items.find((item) => item.manifestOccurrenceReference === member.key);
+          if (!item) throw new Error("unmatched occurrence fixture");
+          expect(links.get(ribbonNodeKey(head))).toEqual({
+            outlineId: `manifest-list:${item.role}:${item.declaringManifestList}`,
+            route: null,
+          });
+          expect(links.get(ribbonMemberNodeKey(head, member))).toEqual({
+            outlineId: `account-manifest:${item.manifestOccurrenceReference}`,
+            route: routeForPaimonManifestOccurrence(item),
+          });
+        }
+      } else if (head.kind === "indexManifest") {
+        // An Index manifest has no exact native route or Outline node of its own.
+        expect(links.has(ribbonNodeKey(head))).toBe(false);
+        for (const member of head.members) {
+          const item = indexPage.items.find((item) => item.indexEntryReference === member.key);
+          if (!item) throw new Error("unmatched index fixture");
+          expect(links.get(ribbonMemberNodeKey(head, member))).toEqual({
+            outlineId: `account-index:${item.indexEntryReference}`,
+            route: routeForPaimonIndexEntry(item),
+          });
+        }
+      }
+    }
+  });
+
+  test("keeps an unloaded member's ring but exposes no made-up or folded destination", () => {
+    const picture = structuredClone(target);
+    const head = picture.ribbon!.find((head) => head.kind === "manifestList")!;
+    const member = head.members[0];
+    let links = paimonQuickLookMetadataLinks(picture, [indexPage, bucketFilesPage]);
+    expect(links.get(ribbonMemberNodeKey(head, member))).toEqual({
+      outlineId: `account-manifest:${member.key}`, route: null,
+    });
+    expect(links.has(ribbonNodeKey(head))).toBe(false);
+    member.folded = 3;
+    links = paimonQuickLookMetadataLinks(picture, [occurrencesPage]);
+    expect(links.has(ribbonMemberNodeKey(head, member))).toBe(false);
+  });
+
+  test("preserves opaque references and refuses a join to a different declaring head", () => {
+    const picture = structuredClone(target);
+    const pages = structuredClone(occurrencesPage);
+    const head = picture.ribbon!.find((head) => head.kind === "manifestList")!;
+    const member = head.members[0];
+    const item = pages.items.find((item) => item.manifestOccurrenceReference === member.key)!;
+    item.manifestOccurrenceReference = "opaque:/occurrence:%2F/9" as typeof item.manifestOccurrenceReference;
+    member.key = item.manifestOccurrenceReference;
+    expect(paimonQuickLookMetadataLinks(picture, [pages]).get(ribbonMemberNodeKey(head, member))?.route)
+      .toEqual(routeForPaimonManifestOccurrence(item));
+    // Even an exact reference match cannot move the member under another list.
+    head.key = "manifestList:another-list";
+    expect(paimonQuickLookMetadataLinks(picture, [pages]).get(ribbonMemberNodeKey(head, member))?.route)
+      .toBeNull();
+  });
+});
+
 describe("the Browser Mock's Paimon layout accounts", () => {
   test("decode through the strict decoder the native payload will use", () => {
     for (const value of [target, partitionAccount, bucketAccount]) {
@@ -547,7 +646,7 @@ function cardTitles(markup: string): string[] {
 describe("Paimon pages under the Quick Look picture", () => {
   test("builds a picture for the target and for each addressed Layout node", () => {
     for (const page of [{ page: "overview" } as const, partitionPage, bucketPage]) {
-      expect(cardTitles(renderPicture(page))).toEqual([page.page === "overview" ? "Partition × Bucket" : page.bucketReference ? "LSM structure" : "Quick look"]);
+      expect(cardTitles(renderPicture(page))).toEqual([page.page === "overview" ? "Revision structure" : page.bucketReference ? "LSM structure" : "Quick look"]);
     }
   });
 
@@ -666,8 +765,8 @@ describe("Paimon pages under the Quick Look picture", () => {
     );
     const titles = cardTitles(markup);
 
-    expect(titles[0]).toBe("Partition × Bucket");
-    expect(titles.filter((title) => title === "Partition × Bucket")).toHaveLength(1);
+    expect(titles[0]).toBe("Revision structure");
+    expect(titles.filter((title) => title === "Revision structure")).toHaveLength(1);
     // The picture stands above the table's own readings, not among them.
     expect(titles).toContain("Bound Revision");
   });
@@ -824,13 +923,14 @@ describe("the Outline's end of the Tab's hover", () => {
   function outlineSession(
     page: PaimonTableRoute,
     filePage: PaimonAccountPage | null = null,
+    retainedPages: Record<string, PaimonAccountPage> = {},
   ): InspectionSessionBinding {
     return {
       route: { root: "file", file: paimonRoute(page) },
       data: {
         targetKind: "paimonTable",
         quickLook,
-        sessionProjection: { currentRevisionPage: filePage },
+        sessionProjection: { currentRevisionPage: filePage, outlineAccountPages: retainedPages },
       },
       ui: { quickLookExpanded: [], quickLookHover: null },
     } as unknown as InspectionSessionBinding;
@@ -876,6 +976,18 @@ describe("the Outline's end of the Tab's hover", () => {
 
     expect(ring.outlineIdByNode.get(node))
       .toBe(`account-partition:${partition.partitionReference}`);
+  });
+
+  test("links metadata in both directions using the retained Outline page windows", () => {
+    const ring = projectQuickLookOutlineRing(outlineSession({ page: "overview" }, null, {
+      occurrences: occurrencesPage, indexes: indexPage,
+    }));
+    const links = paimonQuickLookMetadataLinks(target, [occurrencesPage, indexPage]);
+    for (const [node, link] of links) {
+      if (link.outlineId === null) continue;
+      expect(ring.outlineIdByNode.get(node)).toBe(link.outlineId);
+      expect(ring.nodeByOutlineId.get(link.outlineId)).toBe(node);
+    }
   });
 
   test("rings nothing from a Route with no picture, or from a member's", () => {

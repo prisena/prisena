@@ -1,6 +1,8 @@
 export const en = {
+  "paimon.picture.revisionStructure": "Revision structure",
+  "paimon.picture.boundSnapshot": "Bound revision",
   "paimon.picture.matrix": "Partition × Bucket",
-  "paimon.picture.question": "Stored bytes, active files and non-empty LSM levels at each bucket coordinate.",
+  "paimon.picture.question": "Metadata lineage and active-file layout of the same bound Snapshot.",
   "paimon.picture.lsm": "LSM structure",
   "paimon.picture.lsmQuestion": "The complete level account, with the current window of retained data files.",
   "paimon.picture.bytes": "Stored bytes",

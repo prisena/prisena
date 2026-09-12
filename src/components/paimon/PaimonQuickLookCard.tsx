@@ -29,6 +29,9 @@ import { paimonBucketFileWindow } from "./paimonLsmModel";
 export interface PaimonQuickLookCardProps extends Omit<QuickLookCardProps, "onDrill"> {
   subject: QuickLookSubject;
   onDrill(identity: QuickLookIdentity, partitionLabel?: string): void;
+  /** Exact retained metadata nodes with an existing native Editor address. */
+  metadataDestinations?: ReadonlySet<string>;
+  onOpenMetadata?(nodeKey: string): boolean;
   filePage: PaimonAccountPage | null;
   /**
    * The page request in flight in the page's one Current Revision slot, or
@@ -112,7 +115,7 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
       tone="data"
       wide
       bodyKind="picture"
-      title={t(bucket ? "paimon.picture.lsm" : "paimon.picture.matrix")}
+      title={t(bucket ? "paimon.picture.lsm" : "paimon.picture.revisionStructure")}
       question={t(bucket ? "paimon.picture.lsmQuestion" : "paimon.picture.question")}
       coverage={coverage}
       provenance="accountDerived"
@@ -150,6 +153,8 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
                   hoverKey={props.hoverKey}
                   onHover={props.onHover}
                   onDrill={props.onDrill}
+                  metadataDestinations={props.metadataDestinations}
+                  onOpenMetadata={props.onOpenMetadata}
                   identityLabel={props.identityLabel}
                   revealsAll={Boolean(revealsAll)}
                   onExpand={props.onExpand}
