@@ -29,8 +29,9 @@ import { paimonBucketFileWindow } from "./paimonLsmModel";
 export interface PaimonQuickLookCardProps extends Omit<QuickLookCardProps, "onDrill"> {
   subject: QuickLookSubject;
   onDrill(identity: QuickLookIdentity, partitionLabel?: string): void;
-  /** Exact retained metadata nodes with an existing native Editor address. */
-  metadataDestinations?: ReadonlySet<string>;
+  /** Clickable nodes and optional collection-navigation labels. */
+  metadataDestinations?: ReadonlyMap<string, string | null>;
+  metadataPending?: boolean;
   onOpenMetadata?(nodeKey: string): boolean;
   filePage: PaimonAccountPage | null;
   /**
@@ -119,7 +120,12 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
       question={t(bucket ? "paimon.picture.lsmQuestion" : "paimon.picture.question")}
       coverage={coverage}
       provenance="accountDerived"
-      actions={info === null ? undefined : <QuickLookInfo paragraphs={info} />}
+      actions={info === null && !props.metadataPending ? undefined : <>
+        {props.metadataPending && <span className="loading-label" role="status">
+          <Spinner />{t("paimon.picture.openingMetadata")}
+        </span>}
+        {info !== null && <QuickLookInfo paragraphs={info} />}
+      </>}
     >
       {drawable && account && (
         <div className="paimon-picture">

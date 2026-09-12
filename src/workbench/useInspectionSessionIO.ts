@@ -26,6 +26,7 @@ import type {
   HudiRawRequest,
   PaimonAccountPageRequest,
   PaimonOutlineStructureRequest,
+  PaimonMetadataNavigationTarget,
   InspectionPreviewScope,
   QuickLookRequest,
 } from "../types";
@@ -60,6 +61,7 @@ import {
 } from "./inspectionPaging";
 import { paimonOutlineStructureRequestKey } from "./paimonOutlineStructureState";
 import { structureWindowRows } from "./inspectionPaging";
+import { resolvePaimonMetadataDestination } from "./paimonMetadataNavigation";
 
 /** Matches the backend's own manifest and entry page defaults. */
 
@@ -714,6 +716,48 @@ function createInspectionSessionIOCallbacks({
         }
       },
     );
+  };
+
+  const findPaimonMetadataDestination = async (
+    sessionId: string,
+    target: PaimonMetadataNavigationTarget,
+    canContinue: () => boolean,
+  ) => {
+    const initial = getSessionState(workspaceRef.current, sessionId);
+    if (initial?.overview.targetKind !== "paimonTable" || initial.closeRequest) return null;
+    const targetRevision = initial.overview.sourceRevision;
+    const isCurrent = () => {
+      const session = getSessionState(workspaceRef.current, sessionId);
+      return canContinue() && session?.overview.targetKind === "paimonTable"
+        && session.overview.sourceRevision === targetRevision && !session.closeRequest;
+    };
+    const section = initial.paimonCurrentRevision.root?.sections[
+      target.kind === "manifestOccurrence" ? "manifestLedger" : "indexes"
+    ];
+    if (section && section.status !== "available") return null;
+    const found = await resolvePaimonMetadataDestination({
+      target,
+      cachedPages: [
+        initial.paimonCurrentRevision.routePage.committed,
+        ...Object.values(initial.paimonCurrentRevision.outlinePages),
+      ],
+      knownTotal: section?.status === "available" ? section.total : undefined,
+      readPage: (request) => inspectorApi.getPaimonAccountPage(sessionId, request),
+      canContinue: isCurrent,
+    });
+    if (!found || !isCurrent()) return null;
+    // The destination needs its exact parent in the bounded Outline cache.
+    // Publish only the matched window; intermediate search pages stay local.
+    const requestId = `paimon-metadata-reveal-${++sequences.metadata}`;
+    if (!dispatch({
+      type: "paimon-current/page-started", sessionId, targetRevision,
+      owner: "outline", requestId, request: found.request,
+    })) return null;
+    if (!dispatch({
+      type: "paimon-current/page-loaded", sessionId, targetRevision,
+      owner: "outline", requestId, request: found.request, page: found.page,
+    })) return null;
+    return found.route;
   };
 
   const findPaimonDataFileIdentityPageBy = async (
@@ -2723,6 +2767,7 @@ function createInspectionSessionIOCallbacks({
     loadManifestEntryPage,
     loadPaimonCurrentRevisionRoot,
     loadPaimonAccountPage,
+    findPaimonMetadataDestination,
     findPaimonDataFileIdentityPage,
     findPaimonDataFileIdentityByFileReference,
     loadPaimonCurrentRevisionRawValue,

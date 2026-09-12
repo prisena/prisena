@@ -119,7 +119,7 @@ const NO_COLUMNS_EXPANDED: ReadonlySet<string> = new Set<string>();
 
 export interface PaimonBucketMatrixProps {
   onOpenMetadata?(nodeKey: string): boolean;
-  metadataDestinations?: ReadonlySet<string>;
+  metadataDestinations?: ReadonlyMap<string, string | null>;
   /**
    * The target's own metadata lineage, drawn between the controls and the
    * matrix exactly where the shared picture draws it (ADR-0087), because the

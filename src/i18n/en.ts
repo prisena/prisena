@@ -1,6 +1,8 @@
 export const en = {
   "paimon.picture.revisionStructure": "Revision structure",
   "paimon.picture.boundSnapshot": "Bound revision",
+  "paimon.picture.browseMetadata": "Browse {collection}",
+  "paimon.picture.openingMetadata": "Opening metadata…",
   "paimon.picture.matrix": "Partition × Bucket",
   "paimon.picture.question": "Metadata lineage and active-file layout of the same bound Snapshot.",
   "paimon.picture.lsm": "LSM structure",

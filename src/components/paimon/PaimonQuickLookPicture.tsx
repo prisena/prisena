@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { quickLookKey } from "../../api/quickLookDecode";
 import { useI18n } from "../../i18n";
 import type {
@@ -18,7 +18,7 @@ import {
   type PaimonQuickLookMetadataLink,
 } from "./quickLookPaimon";
 import { paimonAccountPageFailureForCollection } from "../../workbench/paimonCurrentRevisionState";
-import { paimonAccountRequestForRoute } from "../../workbench/inspectionRoute";
+import { inspectionRouteKey, paimonAccountRequestForRoute } from "../../workbench/inspectionRoute";
 
 /**
  * The Paimon page host for one Quick Look picture (ADR-0087).
@@ -53,11 +53,19 @@ export function usePaimonQuickLookPicture({
     // the Session's bounded pages hold the File Reference that authorizes
     // reading the file, and a picture carries identities and never authority.
     | "revealDataFileIdentity"
+    | "revealMetadata"
   >;
   ui: InspectorUiState;
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
   const { formats, t } = useI18n();
+  const [openingMetadata, setOpeningMetadata] = useState<string | null>(null);
+  const metadataRequestId = useRef(0);
+  const routeKey = inspectionRouteKey(route);
+  useEffect(() => {
+    setOpeningMetadata(null);
+    return () => { metadataRequestId.current += 1; };
+  }, [routeKey]);
 
   const asked = route.root === "file" && route.file.kind === "paimonTable"
     ? paimonQuickLookSubject(route.file.page)
@@ -101,9 +109,16 @@ export function usePaimonQuickLookPicture({
       ...(page === null ? [] : [page]),
       ...Object.values(outlinePages ?? {}),
     ]), [drawnAccount, page, outlinePages]);
-  const metadataDestinations = useMemo(() => new Set(
-    [...metadataLinks].filter(([, link]) => link.route !== null).map(([key]) => key),
-  ), [metadataLinks]);
+  const metadataDestinations = useMemo(() => new Map(
+    [...metadataLinks]
+      .filter(([, link]) => link.route !== null || link.reveal !== undefined)
+      .map(([key, link]): [string, string | null] => [key,
+        link.collection === undefined ? null : t("paimon.picture.browseMetadata", {
+          collection: t(link.collection === "manifestOccurrences"
+            ? "paimon.manifestOccurrencesTitle" : "paimon.tableIndexesTitle"),
+        }),
+      ]),
+  ), [metadataLinks, t]);
 
   if (subject === null || foldedKey === null || allKey === null) return null;
   const props = {
@@ -133,10 +148,24 @@ export function usePaimonQuickLookPicture({
       : null;
     return <PaimonQuickLookCard {...props} subject={subject}
       metadataDestinations={metadataDestinations}
+      metadataPending={openingMetadata !== null}
       onOpenMetadata={(key) => {
-        const destination = metadataLinks.get(key)?.route;
-        if (!destination) return false;
-        onNavigate(destination);
+        const link = metadataLinks.get(key);
+        if (!link) return false;
+        if (link.route) {
+          onNavigate(link.route);
+          return true;
+        }
+        if (!link.reveal) return false;
+        if (openingMetadata === key) return true;
+        const requestId = ++metadataRequestId.current;
+        setOpeningMetadata(key);
+        const settled = () => {
+          if (metadataRequestId.current === requestId) setOpeningMetadata(null);
+        };
+        // The action owns stale navigation and safe errors. This local reading
+        // only indicates that the explicit click is resolving its destination.
+        void actions.revealMetadata(link.reveal).then(settled, settled);
         return true;
       }}
       filePage={page}

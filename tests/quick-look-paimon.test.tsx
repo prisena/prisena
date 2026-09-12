@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { browserPaimonAccountPage } from "../src/api/paimonBrowserFixtures";
+import { normalizePaimonReference } from "../src/api/paimonDecode";
 import { normalizeQuickLookAccount, quickLookKey } from "../src/api/quickLookDecode";
 import { browserPaimonQuickLookAccount } from "../src/api/quickLookBrowserFixtures";
 import { PaimonAccountPageView } from "../src/components/paimon/PaimonCurrentRevisionViews";
@@ -426,7 +427,8 @@ describe("Paimon's retained metadata links", () => {
           if (!item) throw new Error("unmatched occurrence fixture");
           expect(links.get(ribbonNodeKey(head))).toEqual({
             outlineId: `manifest-list:${item.role}:${item.declaringManifestList}`,
-            route: null,
+            route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+            collection: "manifestOccurrences",
           });
           expect(links.get(ribbonMemberNodeKey(head, member))).toEqual({
             outlineId: `account-manifest:${item.manifestOccurrenceReference}`,
@@ -434,8 +436,12 @@ describe("Paimon's retained metadata links", () => {
           });
         }
       } else if (head.kind === "indexManifest") {
-        // An Index manifest has no exact native route or Outline node of its own.
-        expect(links.has(ribbonNodeKey(head))).toBe(false);
+        // The head browses the Index collection; each member has its own detail.
+        expect(links.get(ribbonNodeKey(head))).toEqual({
+          outlineId: null,
+          route: { root: "file", file: paimonRoute({ page: "index" }) },
+          collection: "indexEntries",
+        });
         for (const member of head.members) {
           const item = indexPage.items.find((item) => item.indexEntryReference === member.key);
           if (!item) throw new Error("unmatched index fixture");
@@ -448,15 +454,22 @@ describe("Paimon's retained metadata links", () => {
     }
   });
 
-  test("keeps an unloaded member's ring but exposes no made-up or folded destination", () => {
+  test("an unloaded exact member requests resolution while a folded group stays informational", () => {
     const picture = structuredClone(target);
     const head = picture.ribbon!.find((head) => head.kind === "manifestList")!;
     const member = head.members[0];
     let links = paimonQuickLookMetadataLinks(picture, [indexPage, bucketFilesPage]);
     expect(links.get(ribbonMemberNodeKey(head, member))).toEqual({
       outlineId: `account-manifest:${member.key}`, route: null,
+      reveal: { kind: "manifestOccurrence", reference: normalizePaimonReference(member.key, "manifest-occurrence"), headKey: head.key },
     });
-    expect(links.has(ribbonNodeKey(head))).toBe(false);
+    const indexHead = picture.ribbon!.find((head) => head.kind === "indexManifest")!;
+    const unloadedIndex = paimonQuickLookMetadataLinks(picture)
+      .get(ribbonMemberNodeKey(indexHead, indexHead.members[0]));
+    expect(unloadedIndex?.reveal).toEqual({
+      kind: "indexEntry", reference: normalizePaimonReference(indexHead.members[0].key, "index-entry"), headKey: indexHead.key,
+    });
+    expect(links.get(ribbonNodeKey(head))?.collection).toBe("manifestOccurrences");
     member.folded = 3;
     links = paimonQuickLookMetadataLinks(picture, [occurrencesPage]);
     expect(links.has(ribbonMemberNodeKey(head, member))).toBe(false);
@@ -644,6 +657,17 @@ function cardTitles(markup: string): string[] {
 }
 
 describe("Paimon pages under the Quick Look picture", () => {
+  test("offers every exact lineage member on first Open and names list-head destinations honestly", () => {
+    const html = renderPicture({ page: "overview" });
+    expect(html).toContain('aria-label="Browse Manifest occurrences"');
+    expect(html).toContain('aria-label="Browse Table indexes"');
+    for (const head of target.ribbon ?? []) {
+      for (const member of head.members) {
+        if (member.folded !== null) continue;
+        expect(html).toContain(`data-node="${ribbonMemberNodeKey(head, member)}" aria-label="Open ${member.label}"`);
+      }
+    }
+  });
   test("builds a picture for the target and for each addressed Layout node", () => {
     for (const page of [{ page: "overview" } as const, partitionPage, bucketPage]) {
       expect(cardTitles(renderPicture(page))).toEqual([page.page === "overview" ? "Revision structure" : page.bucketReference ? "LSM structure" : "Quick look"]);

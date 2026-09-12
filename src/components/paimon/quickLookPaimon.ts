@@ -21,6 +21,7 @@
  * Outline and the account pages already open data files through.
  */
 import type { Formatters } from "../../format";
+import { normalizePaimonReference } from "../../api/paimonDecode";
 import {
   cellKey,
   columnNodeKey,
@@ -37,6 +38,7 @@ import type {
   PaimonDataFileRevealPath,
   PaimonIndexEntryItem,
   PaimonManifestOccurrenceItem,
+  PaimonMetadataNavigationTarget,
   PaimonTableRoute,
   QuickLookAccount,
   QuickLookIdentity,
@@ -258,6 +260,10 @@ export interface PaimonQuickLookMetadataLink {
   outlineId: string | null;
   /** Only a retained typed item may supply an occurrence's complete address. */
   route: FileTabRoute | null;
+  /** Explicit-click resolution for an exact member not in a cached page yet. */
+  reveal?: PaimonMetadataNavigationTarget;
+  /** Head navigation is labelled as browsing a collection, not a file detail. */
+  collection?: "manifestOccurrences" | "indexEntries";
 }
 
 /**
@@ -269,9 +275,9 @@ export interface PaimonQuickLookMetadataLink {
  * may ring an Outline identity before that page supplies its Open destination.
  * Labels are bounded display evidence and never participate in this join.
  *
- * Manifest-list heads have grouping identities but no Editor route. Index
- * manifests have neither: their entries are the addressable native nodes. No
- * collection route is substituted and presented as an exact artifact address.
+ * A list head browses its existing collection, labelled as such. An exact
+ * member can be resolved through bounded retained-account pages on click;
+ * hover never starts that resolution.
  */
 export function paimonQuickLookMetadataLinks(
   account: QuickLookAccount,
@@ -299,28 +305,51 @@ export function paimonQuickLookMetadataLinks(
       const groups = new Set([...occurrences.values()]
         .filter((item) => head.key === `manifestList:${item.declaringManifestList}`)
         .map((item) => `manifest-list:${item.role}:${item.declaringManifestList}`));
-      if (groups.size === 1) {
-        links.set(key, { outlineId: [...groups][0], route: null });
-      }
+      links.set(key, {
+        outlineId: groups.size === 1 ? [...groups][0] : null,
+        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+        collection: "manifestOccurrences",
+      });
       for (const member of head.members) {
         if (member.folded !== null) continue;
         const item = occurrences.get(member.key);
+        const route = item && head.key === `manifestList:${item.declaringManifestList}`
+          ? routeForPaimonManifestOccurrence(item)
+          : null;
         links.set(ribbonMemberNodeKey(head, member), {
           outlineId: `account-manifest:${member.key}`,
-          route: item && head.key === `manifestList:${item.declaringManifestList}`
-            ? routeForPaimonManifestOccurrence(item)
-            : null,
+          route,
+          ...(route === null && item === undefined ? {
+            reveal: {
+              kind: "manifestOccurrence" as const,
+              reference: normalizePaimonReference(member.key, "manifest-occurrence"),
+              headKey: head.key,
+            },
+          } : {}),
         });
       }
     } else if (head.kind === "indexManifest") {
+      links.set(key, {
+        outlineId: null,
+        route: { root: "file", file: paimonRoute({ page: "index" }) },
+        collection: "indexEntries",
+      });
       for (const member of head.members) {
         if (member.folded !== null) continue;
         const item = indexes.get(member.key);
+        const route = item && head.key === `indexManifest:${item.indexManifestFileName}`
+          ? routeForPaimonIndexEntry(item)
+          : null;
         links.set(ribbonMemberNodeKey(head, member), {
           outlineId: `account-index:${member.key}`,
-          route: item && head.key === `indexManifest:${item.indexManifestFileName}`
-            ? routeForPaimonIndexEntry(item)
-            : null,
+          route,
+          ...(route === null && item === undefined ? {
+            reveal: {
+              kind: "indexEntry" as const,
+              reference: normalizePaimonReference(member.key, "index-entry"),
+              headKey: head.key,
+            },
+          } : {}),
         });
       }
     }

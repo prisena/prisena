@@ -94,8 +94,8 @@ export function RibbonHeadChip({
   head: QuickLookRibbonHead;
   hoverKey: string | null;
   between?: ReactNode;
-  /** Node keys the host can resolve to an existing typed destination. */
-  destinations?: ReadonlySet<string>;
+  /** Clickable keys; a custom label names a collection rather than a detail. */
+  destinations?: ReadonlyMap<string, string | null>;
 }) {
   const { t, formats } = useI18n();
   const key = ribbonNodeKey(head);
@@ -109,8 +109,10 @@ export function RibbonHeadChip({
         type="button"
         className={cx("quick-look-chip", hoverKey === key && "is-hover", destinations?.has(key) && "is-drill")}
         data-node={key}
-        aria-label={destinations?.has(key) ? t("quickLook.drill", { label: head.label }) : undefined}
-        title={head.label}
+        aria-label={destinations?.has(key)
+          ? destinations.get(key) ?? t("quickLook.drill", { label: head.label })
+          : undefined}
+        title={destinations?.get(key) ?? head.label}
       >
         <span className="quick-look-chip__title">
           <WorkbenchIcon name={RIBBON_HEAD_ICON[head.kind]} />

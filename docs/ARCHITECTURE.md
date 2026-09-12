@@ -1928,6 +1928,13 @@ or new source authority is inferred. The bounded map and column margin consume
 immediate hover independently of the virtualized matrix, while the Tab keeps
 its existing rested-hover interface.
 
+ADR-0130 adds explicit first-visit metadata navigation. `revealMetadata` resolves
+an uncached exact occurrence or Index entry through retained Account pages of
+at most 500 items, checks its declaring-head key, and caches only the matching
+window for Outline. A Tab request token plus Route, Revision and close guards
+reject late navigation. List heads explicitly browse the existing Manifest or
+Index collection; hover starts no search or source reads.
+
 | Command | Input | Output | Ordering and failure behavior |
 | --- | --- | --- | --- |
 | `pick_local_workspace_root` | None | Tagged `canceled`, `boundCaller { root }`, `focusedExisting { windowId }`, or `openedWindow { windowId, root }`; Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker and validates/canonicalizes a regular non-symlink directory. It focuses the existing owner of the same canonical path, binds a truly blank caller, or creates a new native Window for an occupied caller; it never appends a second path to one Window |

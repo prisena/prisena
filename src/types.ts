@@ -1085,6 +1085,19 @@ export interface PaimonAccountPageRequest {
   limit: number;
 }
 
+/** An exact lineage member, reconciled against its retained declaring head. */
+export type PaimonMetadataNavigationTarget =
+  | {
+      kind: "manifestOccurrence";
+      reference: PaimonManifestOccurrenceReference;
+      headKey: string;
+    }
+  | {
+      kind: "indexEntry";
+      reference: PaimonIndexEntryReference;
+      headKey: string;
+    };
+
 /** One failed read of the Session's route-local Paimon Account page slot. */
 export interface PaimonAccountPageFailure {
   request: PaimonAccountPageRequest;
@@ -3030,6 +3043,8 @@ export interface PaimonInspectorActions
     owner?: "route" | "outline",
   ): Promise<void>;
   loadOutlineStructure(request: PaimonOutlineStructureRequest): Promise<void>;
+  /** Resolves one exact retained lineage member only after explicit activation. */
+  revealMetadata(target: PaimonMetadataNavigationTarget): Promise<void>;
   revealDataFileIdentity(
     dataFileIdentityReference: PaimonDataFileIdentityReference,
     revealPath: PaimonDataFileRevealPath,

@@ -3751,6 +3751,7 @@ const paimonOverview: PaimonTableOverview = {
 
 const paimonActions: PaimonInspectorActions = {
   targetKind: "paimonTable",
+  async revealMetadata() {},
   async loadCurrentRevisionRoot() {},
   async loadCurrentRevisionPage() {},
   async loadCurrentRevisionRawValue() {},

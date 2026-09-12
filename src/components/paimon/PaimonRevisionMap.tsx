@@ -29,7 +29,7 @@ export function PaimonRevisionMap({
   pointer: TipStore;
   total: QuickLookLoad;
   children: ReactNode;
-  metadataDestinations?: ReadonlySet<string>;
+  metadataDestinations?: ReadonlyMap<string, string | null>;
 }) {
   const { t, formats } = useI18n();
   // Only this bounded metadata map subscribes to immediate hover. The large
