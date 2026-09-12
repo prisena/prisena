@@ -30,6 +30,7 @@ import {
 import type {
   FileTabRoute,
   InspectionRoute,
+  PaimonAccountPage,
   PaimonDataFileIdentityReference,
   PaimonDataFileRevealPath,
   PaimonTableRoute,
@@ -47,6 +48,12 @@ import {
   paimonDataFileRevealPathForRoute,
 } from "./paimonInformationArchitecture";
 import { parquetQuickLookSubject } from "../parquet/quickLookParquet";
+import {
+  paimonBucketFileWindow,
+  paimonLsmFileIdentity,
+  paimonLsmFileNodeKey,
+  paimonLsmLevels,
+} from "./paimonLsmModel";
 
 /**
  * Which node the page addressing this Route draws a picture for, and the member
@@ -251,6 +258,7 @@ export function paimonIdentityLabel(
 export function paimonQuickLookOutlineIds(
   account: QuickLookAccount,
   route: InspectionRoute,
+  filePage: PaimonAccountPage | null = null,
 ): ReadonlyMap<string, string> {
   const nodes = new Map<string, string>();
   const add = (key: string, identity: QuickLookIdentity | null) => {
@@ -258,6 +266,15 @@ export function paimonQuickLookOutlineIds(
     const id = paimonQuickLookOutlineId(identity, route);
     if (id !== null) nodes.set(key, id);
   };
+  // File cards are independent picture nodes even when several share a Level.
+  // Add them first so Outline's reverse projection prefers the visible card to
+  // the account cell identity that exists only for a one-file Level.
+  if (paimonBucketFileWindow(account, filePage) !== null) {
+    for (const file of paimonLsmLevels(account, filePage).flatMap((level) => level.files)) {
+      const identity = paimonLsmFileIdentity(file);
+      add(paimonLsmFileNodeKey(identity), identity);
+    }
+  }
   for (const row of account.rows) add(rowNodeKey(row), row.identity);
   for (const column of account.columns) add(columnNodeKey(column), column.identity);
   for (const cell of account.cells) {

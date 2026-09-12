@@ -164,6 +164,16 @@ describe("the Paimon matrix at the retained bounds", () => {
     expect([...html.matchAll(/tabindex="0"/g)]).toHaveLength(1);
     expect(html).toContain('data-roving="true" tabindex="0"');
   });
+
+  test("publishes each focusable node's real coordinate for delegated focus", () => {
+    const html = render(target);
+    // Pointer-focus on Bucket 1 has to replace the roving model's previous
+    // stop before ArrowDown is interpreted. These coordinates are the bridge
+    // from the focused DOM node to that model position.
+    expect(html).toContain('data-matrix-row="-1" data-matrix-column="1"');
+    expect(html).toContain('data-matrix-row="0" data-matrix-column="1"');
+    expect(html).toContain('data-matrix-row="1" data-matrix-column="-1"');
+  });
 });
 
 describe("the Paimon matrix's colour", () => {
@@ -317,6 +327,35 @@ describe("the lineage before the matrix, as a tree (owner, 2026-09-12)", () => {
         expect(branch).toContain(`data-node="ribbon:${head.key}/${member.key}"`);
       }
     }
+  });
+
+  test("aligns every lineage branch on one shared head-to-member grid", () => {
+    const tree = styles.match(/\.paimon-picture-lineage \{([^}]*)\}/)?.[1] ?? "";
+    const branches = styles.match(/\.paimon-picture-lineage__branches \{([^}]*)\}/)?.[1] ?? "";
+    const branch = styles.match(/\.paimon-picture-lineage__branch \{([^}]*)\}/)?.[1] ?? "";
+
+    // The Snapshot owns one root rail and every child enters the same branch
+    // rail. A content-width auto-fit row scatters siblings across unrelated x
+    // positions and makes four independent chains look like one tree.
+    expect(tree).toContain("grid-template-columns: max-content 18px minmax(0,1fr)");
+    expect(branches).toContain("grid-column: 3");
+    expect(branches).not.toContain("auto-fit");
+    // Every branch reserves the same head, arrow and member tracks, so a long
+    // manifest name cannot shift the artifact column for only that row.
+    expect(branch).toContain("display: grid");
+    expect(branch).toContain(
+      "grid-template-columns: minmax(0,220px) 12px minmax(0,1fr)",
+    );
+    // Build the trunk out of each live branch row. Fixed top/bottom offsets on
+    // the whole list leave a dangling stem when the first or last row wraps.
+    expect(styles).toContain(".paimon-picture-lineage__branch::after {");
+    expect(styles).toContain(
+      ".paimon-picture-lineage__branch:first-child::after { top: 50%; }",
+    );
+    expect(styles).toContain(
+      ".paimon-picture-lineage__branch:last-child::after { bottom: 50%; }",
+    );
+    expect(styles).not.toContain(".paimon-picture-lineage__branches::before");
   });
 
   test("a bucket picture, which carries no lineage, draws no ribbon", () => {

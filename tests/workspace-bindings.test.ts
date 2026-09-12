@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview, mockQueryResult } from "../src/mockData";
-import type { InspectorActions } from "../src/types";
+import { mockOverview, mockPaimonOverview, mockQueryResult } from "../src/mockData";
+import type { InspectorActions, PaimonAccountPageRequest } from "../src/types";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
@@ -157,6 +157,63 @@ describe("Workspace Pane binding projector", () => {
       },
     };
     expect(project(state)[0]).not.toBe(afterLatestRun[0]);
+  });
+
+  test("invalidates a Paimon projection when an equal-message failure belongs to another page", () => {
+    let state = createInspectorWorkspaceState();
+    state = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: "current",
+      session: {
+        overview: { ...mockPaimonOverview, sessionId: "session-paimon" },
+        openedAt: "2026-09-12T00:00:00Z",
+      },
+    });
+    const firstRequest: PaimonAccountPageRequest = {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const secondRequest: PaimonAccountPageRequest = {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const fail = (requestId: string, request: PaimonAccountPageRequest) => {
+      state = inspectorWorkspaceReducer(state, {
+        type: "paimon-current/page-started",
+        sessionId: "session-paimon",
+        targetRevision: mockPaimonOverview.sourceRevision,
+        owner: "route",
+        requestId,
+        request,
+      });
+      state = inspectorWorkspaceReducer(state, {
+        type: "paimon-current/page-failed",
+        sessionId: "session-paimon",
+        targetRevision: mockPaimonOverview.sourceRevision,
+        owner: "route",
+        requestId,
+        request,
+        error: "same transport failure",
+      });
+    };
+    const project = createWorkspacePaneBindingsProjector(() => inspectorActions);
+
+    fail("paimon-page-a", firstRequest);
+    const afterFirstFailure = project(state);
+    fail("paimon-page-b", secondRequest);
+    const afterSecondFailure = project(state);
+
+    expect(afterSecondFailure[0]).not.toBe(afterFirstFailure[0]);
+    const data = afterSecondFailure[0].activeSession?.data;
+    if (data?.targetKind !== "paimonTable") throw new Error("Paimon binding");
+    expect(data.sessionProjection.currentRevisionPageError).toEqual({
+      request: secondRequest,
+      message: "same transport failure",
+    });
   });
 });
 

@@ -5,6 +5,7 @@ import {
   PAIMON_MATRIX_VISIBLE,
   paimonLevelWindowDirection,
   paimonMatrixDensity,
+  paimonMatrixPageRows,
   paimonMatrixReveal,
   paimonMatrixTrack,
   paimonMatrixWindow,
@@ -55,6 +56,25 @@ describe("the Paimon matrix's virtual window", () => {
     // The head row is the one row always in view, so reaching it is the top.
     expect(paimonMatrixReveal(settled, -1)).toBe(0);
     expect(paimonMatrixReveal(0, 0)).toBe(0);
+  });
+
+  test("reveals against the measured viewport instead of a nineteen-row assumption", () => {
+    const viewport = PAIMON_MATRIX_ROW * 6;
+    const stickyPitch = PAIMON_MATRIX_ROW;
+    // Five body rows fit below the sticky head. The sixth therefore advances
+    // the real scroll position by one pitch rather than remaining covered at
+    // the bottom of this shorter viewport.
+    expect(paimonMatrixPageRows(viewport, stickyPitch)).toBe(5);
+    expect(paimonMatrixReveal(0, 5, viewport, stickyPitch)).toBe(PAIMON_MATRIX_ROW);
+    // Moving back up must put the row below the sticky head, rather than merely
+    // asking native scrollIntoView for the nearest edge behind that overlay.
+    expect(paimonMatrixReveal(PAIMON_MATRIX_ROW, 0, viewport, stickyPitch)).toBe(0);
+
+    // A wrapped head spends two pitches and leaves four full body rows. Row 4
+    // starts after that measured head, so revealing it advances one pitch.
+    const wrappedHead = PAIMON_MATRIX_ROW * 2;
+    expect(paimonMatrixPageRows(viewport, wrappedHead)).toBe(4);
+    expect(paimonMatrixReveal(0, 4, viewport, wrappedHead)).toBe(PAIMON_MATRIX_ROW);
   });
 
   test("the focused row is always drawn, wherever the scroll position is", () => {

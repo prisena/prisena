@@ -937,7 +937,7 @@ function reduceInspectorWorkspace(
                 routePage: {
                   ...session.paimonCurrentRevision.routePage,
                   pending: null,
-                  error: action.error,
+                  error: { request: action.request, message: action.error },
                 },
               }
             : {

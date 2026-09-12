@@ -75,10 +75,10 @@ import {
 import {
   createTipStore,
   placeQuickLookRings,
-  QUICK_LOOK_HOVER_REST_MS,
   tipTransform,
   type TipStore,
 } from "./quickLookPointer";
+import { useRestedQuickLookHover } from "./useRestedQuickLookHover";
 import type {
   QuickLookAccount,
   QuickLookCell,
@@ -392,19 +392,9 @@ function QuickLookPicture({
   const cellRingRef = useRef<HTMLDivElement | null>(null);
   const rowRingRef = useRef<HTMLDivElement | null>(null);
   const columnRingRef = useRef<HTMLDivElement | null>(null);
-  // The picture highlights what its own pointer is over at once, from the tip
-  // key. The Tab's hover id is what the Outline rings and what the Outline
-  // sets, and a Tab re-render is the whole workbench, so the picture reports
-  // its own hover to the Tab only once the pointer has rested on a node.
-  const hoverSent = useRef<string | null>(hoverKey);
-  const hoverPending = useRef<string | null>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    hoverSent.current = hoverKey;
-  }, [hoverKey]);
-  useEffect(() => () => {
-    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-  }, []);
+  // The picture highlights locally at once. The shared interface reports only
+  // a rested node to the Tab, whose hover also drives Outline.
+  const reportRestedHover = useRestedQuickLookHover(hoverKey, onHover);
   // A click on a folded node asks for the whole layer (the strip's own ask)
   // and remembers the first member it stood for, so the un-elided picture
   // lands on it: there is nothing between elided and all, and a folded node
@@ -522,20 +512,6 @@ function QuickLookPicture({
   const keyAt = (target: EventTarget | null): string | null =>
     elementAt(target)?.dataset.node ?? null;
 
-  const ring = (key: string | null) => {
-    // Only a change is news, and only a rested one: the Tab hears where the
-    // pointer settled, not every cell it crossed on the way.
-    hoverPending.current = key;
-    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(() => {
-      hoverTimer.current = null;
-      const next = hoverPending.current;
-      if (next === hoverSent.current) return;
-      hoverSent.current = next;
-      onHover(next);
-    }, QUICK_LOOK_HOVER_REST_MS);
-  };
-
   // The tip moves on the compositor: a transform on a fixed, own-layer element
   // costs no layout and no repaint of the picture beneath it, where a `left` /
   // `top` write per pointer move laid the tip out and repainted its shadow on
@@ -569,13 +545,13 @@ function QuickLookPicture({
     placeTip(event.clientX, event.clientY);
     if (!pointerInside) setPointerInside(true);
     point(key);
-    ring(key);
+    reportRestedHover(key);
   };
 
   const handleMouseLeave = () => {
     setPointerInside(false);
     point(null);
-    ring(null);
+    reportRestedHover(null);
   };
 
   // Focus reads exactly what the pointer reads. A picture whose only reading is
@@ -588,12 +564,12 @@ function QuickLookPicture({
     const box = element.getBoundingClientRect();
     placeTip(box.left + Math.min(box.width / 2, 120), box.bottom);
     point(key);
-    ring(key);
+    reportRestedHover(key);
   };
 
   const handleBlur = () => {
     point(null);
-    ring(null);
+    reportRestedHover(null);
   };
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {

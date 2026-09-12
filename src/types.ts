@@ -1085,6 +1085,12 @@ export interface PaimonAccountPageRequest {
   limit: number;
 }
 
+/** One failed read of the Session's route-local Paimon Account page slot. */
+export interface PaimonAccountPageFailure {
+  request: PaimonAccountPageRequest;
+  message: string;
+}
+
 export interface PaimonAccountItemEvidence {
   provenance: PaimonEvidenceProvenance;
   retainedValueReference?: PaimonRetainedValueReference;
@@ -2795,7 +2801,7 @@ export interface PaimonSessionProjection {
     requestId: string;
     request: PaimonAccountPageRequest;
   } | null;
-  currentRevisionPageError: string | null;
+  currentRevisionPageError: PaimonAccountPageFailure | null;
   outlineAccountPages: Record<string, PaimonAccountPage>;
   outlineStructure: PaimonOutlineStructureProjection;
   retainedText: Record<"snapshotJson" | "schemaJson", {

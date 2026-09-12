@@ -1,6 +1,7 @@
 import { evidenceWindowRows } from "../evidenceWindow";
 import type {
   PaimonAccountPage,
+  PaimonAccountPageFailure,
   PaimonAccountPageRequest,
   PaimonCurrentRevisionRoot,
   PaimonRetainedValueWindow,
@@ -29,7 +30,7 @@ export interface PaimonCurrentRevisionPageRequest {
 export interface PaimonCurrentRevisionPageSlot {
   committed: PaimonAccountPage | null;
   pending: PaimonCurrentRevisionPageRequest | null;
-  error: string | null;
+  error: PaimonAccountPageFailure | null;
 }
 
 export type PaimonRetainedTextKind = "snapshotJson" | "schemaJson";
@@ -119,6 +120,37 @@ export function samePaimonAccountPageRequest(
   right: PaimonAccountPageRequest,
 ): boolean {
   return paimonAccountPageKey(left) === paimonAccountPageKey(right);
+}
+
+/** Whether two windows read the same format-native retained collection. */
+export function samePaimonAccountPageCollection(
+  left: PaimonAccountPageRequest,
+  right: PaimonAccountPageRequest,
+): boolean {
+  return left.kind === right.kind
+    && JSON.stringify(left.parent) === JSON.stringify(right.parent);
+}
+
+/** Project a failed read only on the Route for its retained collection. */
+export function paimonAccountPageFailureForCollection(
+  failure: PaimonAccountPageFailure | null,
+  request: PaimonAccountPageRequest | null,
+): string | null {
+  return paimonAccountPageReadForCollection(failure, request)?.message ?? null;
+}
+
+/** Keep a pending or failed window only on the Route for its collection. */
+export function paimonAccountPageReadForCollection<
+  Read extends { request: PaimonAccountPageRequest },
+>(
+  read: Read | null,
+  request: PaimonAccountPageRequest | null,
+): Read | null {
+  return request !== null
+    && read !== null
+    && samePaimonAccountPageCollection(read.request, request)
+    ? read
+    : null;
 }
 
 export function retainPaimonOutlinePage(

@@ -5,11 +5,19 @@ import { normalizePaimonAccountPage } from "../src/api/paimonDecode";
 import { browserPaimonQuickLookAccount } from "../src/api/quickLookBrowserFixtures";
 import { normalizeQuickLookAccount } from "../src/api/quickLookDecode";
 import { PaimonQuickLookCard } from "../src/components/paimon/PaimonQuickLookCard";
-import { paimonBucketFileWindow, paimonLsmLevels } from "../src/components/paimon/paimonLsmModel";
+import {
+  paimonBucketFileWindow,
+  paimonLsmFileIdentity,
+  paimonLsmFileNodeKey,
+  paimonLsmLevel,
+  paimonLsmLevels,
+} from "../src/components/paimon/paimonLsmModel";
 import { paimonQuickLookDestination } from "../src/components/paimon/quickLookPaimon";
+import { columnNodeKey } from "../src/components/quicklook/quickLookModel";
 import { I18nProvider } from "../src/i18n";
 import { mockPaimonOverview } from "../src/mockData";
 import type { PaimonAccountPage, QuickLookAccount, QuickLookRequest } from "../src/types";
+import { stylesheet as styles } from "./stylesheet";
 
 const targetRequest: QuickLookRequest = { subject: { kind: "target" }, detail: "all" };
 const target = browserPaimonQuickLookAccount(mockPaimonOverview, targetRequest);
@@ -20,12 +28,16 @@ const bucket = browserPaimonQuickLookAccount(mockPaimonOverview, bucketRequest);
 const page = browserPaimonAccountPage(mockPaimonOverview, { kind: "dataFileIdentities", parent: { kind: "bucketCoordinate", bucketCoordinateReference: coordinate.bucketCoordinateReference }, offset: 0, limit: 100 });
 if (page.kind !== "dataFileIdentities") throw new Error("expected file window");
 
-function render(account: QuickLookAccount, filePage: PaimonAccountPage | null = page) {
+function render(
+  account: QuickLookAccount,
+  filePage: PaimonAccountPage | null = page,
+  hoverKey: string | null = null,
+) {
   const request = { subject: account.subject, detail: account.detail };
   return renderToStaticMarkup(<I18nProvider><PaimonQuickLookCard
     subject={account.subject}
     folded={{ requestId: "fixture", request, data: account, loading: false, error: null }} all={null} expanded={false}
-    onExpand={() => undefined} hoverKey={null} onHover={() => undefined} onDrill={() => undefined}
+    onExpand={() => undefined} hoverKey={hoverKey} onHover={() => undefined} onDrill={() => undefined}
     filePage={filePage} pendingFilePage={null} filesError={null} onFilePage={() => undefined}
   /></I18nProvider>);
 }
@@ -118,8 +130,69 @@ describe("Paimon matrix and LSM retained evidence", () => {
     expect(html).toContain("Manifest kind: ADD");
     expect(html).toContain("Sequence 1–1");
     expect(html).toContain("data-browser-orc-0.orc");
-    expect(html).toContain("horizontal position does not imply a key range");
+    expect(html).toContain('class="quick-look-info__trigger"');
+    expect(html).not.toContain("horizontal position does not imply a key range");
     expect(paimonLsmLevels(bucket, page).flatMap((level) => level.files).map((file) => file.dataFileIdentityReference))
       .toEqual(page.items.map((file) => file.dataFileIdentityReference));
+  });
+
+  test("keeps every LSM level on the Data semantic and compacts the leading summary", () => {
+    expect(styles).not.toMatch(
+      /\.paimon-lsm-level\[data-level="0"\][^{]*\{[^}]*semantic-metadata/,
+    );
+    expect(styles).toContain(
+      ".paimon-lsm-file:hover, .paimon-lsm-file.is-hover { outline: 1px solid var(--semantic-data);",
+    );
+    expect(styles).toContain(".paimon-lsm-totals { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 6px");
+  });
+
+  test("gives every file its own bidirectional node even when a level has several files", () => {
+    const account = structuredClone(bucket);
+    const multi = structuredClone(page);
+    const original = multi.items[0];
+    const second = {
+      ...structuredClone(original),
+      dataFileIdentityReference: `${original.dataFileIdentityReference}-second` as never,
+      fileName: `${original.fileName}.second`,
+    };
+    multi.items.push(second);
+    multi.total = multi.items.length;
+    const column = account.columns.findIndex((head) => paimonLsmLevel(head) === original.level);
+    const cell = account.cells.find((candidate) => candidate.column === column)!;
+    cell.identity = null;
+    cell.load.leaves = 2;
+
+    const firstIdentity = paimonLsmFileIdentity(original);
+    const secondIdentity = paimonLsmFileIdentity(second);
+    const firstKey = paimonLsmFileNodeKey(firstIdentity);
+    const secondKey = paimonLsmFileNodeKey(secondIdentity);
+    const html = render(account, multi, secondKey);
+
+    expect(firstKey).not.toBe(secondKey);
+    expect(html).toContain(`data-node="${firstKey}"`);
+    expect(html).toMatch(new RegExp(
+      `class="paimon-lsm-file is-hover" data-node="${secondKey}"`,
+    ));
+    // The heading remains the Level classification; it never borrows either
+    // file node just because the two happen to share one cell.
+    expect(html).toContain(`data-node="${columnNodeKey(account.columns[column])}"`);
+  });
+
+  test("validates the format-neutral head's canonical retained Level boundary", () => {
+    expect(paimonLsmLevel({ ...bucket.columns[0], key: "level:-7" })).toBe(-7);
+    expect(() => paimonLsmLevel({ ...bucket.columns[0], key: "level:01" }))
+      .toThrow(/invalid key/);
+    expect(() => paimonLsmLevel({ ...bucket.columns[0], key: "writer-level:1" }))
+      .toThrow(/invalid key/);
+    expect(() => paimonLsmLevel({ ...bucket.columns[0], key: "level:2147483648" }))
+      .toThrow(/i32 contract/);
+
+    const repeated = structuredClone(bucket);
+    repeated.columns[1].key = repeated.columns[0].key;
+    expect(() => paimonLsmLevels(repeated, page)).toThrow(/repeats exact level/);
+
+    const unaccounted = structuredClone(page);
+    unaccounted.items[0].level = 2_000_000;
+    expect(() => paimonLsmLevels(bucket, unaccounted)).toThrow(/unaccounted level/);
   });
 });

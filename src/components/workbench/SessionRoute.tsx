@@ -76,6 +76,8 @@ import {
 } from "../../workbench/inspectionRoute";
 import {
   formatPaimonPartitionValues,
+  paimonAccountPageFailureForCollection,
+  paimonAccountPageReadForCollection,
   paimonAccountPageLimit,
 } from "../../workbench/paimonCurrentRevisionState";
 import { paimonDataFileRevealPathForRoute } from "../paimon/paimonInformationArchitecture";
@@ -1225,6 +1227,15 @@ function PaimonRouteView({
   const accountRequest = retainedAccountPage
     ? paimonAccountRequestForPage(retainedAccountPage)
     : undefined;
+  const routeAccountRequest = paimonAccountRequestForRoute(route);
+  const routeAccountFailure = paimonAccountPageFailureForCollection(
+    sessionProjection.currentRevisionPageError,
+    routeAccountRequest,
+  );
+  const routeAccountPending = paimonAccountPageReadForCollection(
+    sessionProjection.currentRevisionPagePending,
+    routeAccountRequest,
+  );
   const drills: PaimonAccountDrills = {
     openManifestOccurrence: (item) => onNavigate(routeForPaimonManifestOccurrence(item)),
     openManifestArtifact: (item) => void actions.loadCurrentRevisionPage({
@@ -1379,9 +1390,10 @@ function PaimonRouteView({
         picture={page.page === "layout" && page.partitionReference ? picture : undefined}
         // Whether the retained page answers this Route is a Route question, and
         // the page view already knows how to say "not yet" without leaving.
+        routePageRequest={routeAccountRequest}
         routePageStale={Boolean(
           accountPage
-          && paimonAccountRequestForRoute(route)
+          && routeAccountRequest
           && !paimonRouteMatchesAccountPage(route, accountPage),
         )}
         selectedManifestEntryReference={page.page === "manifest-entry"
@@ -1420,15 +1432,15 @@ function PaimonRouteView({
           ?? page.dataFileIdentityReference
           ?? t("inspector.notReported")}
         title={t("paimon.dataFileKind")}
-        question={sessionProjection.currentRevisionPagePending
+        question={routeAccountPending
           ? t("paimon.accountPageLoading")
           : undefined}
-        coverage={sessionProjection.currentRevisionPagePending
+        coverage={routeAccountPending
           ? { kind: "pending" }
-          : sessionProjection.currentRevisionPageError
+          : routeAccountFailure
             ? {
                 kind: "unavailable",
-                reason: sessionProjection.currentRevisionPageError,
+                reason: routeAccountFailure,
               }
             : { kind: "notRetained", reason: t("paimon.dataFileOutsidePage") }}
       />

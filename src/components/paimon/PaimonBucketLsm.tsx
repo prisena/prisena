@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
+import { cx } from "../../shared/classNames";
 import type { PaimonAccountPage, QuickLookAccount, QuickLookIdentity } from "../../types";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { Pager } from "../table/Pager";
-import { cellKey, leafTitleKey } from "../quicklook/quickLookModel";
-import { paimonBucketFileWindow, paimonFileBytes, paimonLsmLevels } from "./paimonLsmModel";
+import { columnNodeKey, leafTitleKey } from "../quicklook/quickLookModel";
+import { useRestedQuickLookHover } from "../quicklook/useRestedQuickLookHover";
+import {
+  paimonBucketFileWindow,
+  paimonFileBytes,
+  paimonLsmFileIdentity,
+  paimonLsmFileNodeKey,
+  paimonLsmLevels,
+} from "./paimonLsmModel";
 import { paimonLevelWindowDirection } from "./paimonMatrixModel";
 
 /**
@@ -25,6 +33,7 @@ export function PaimonBucketLsm({
   filePage,
   filesPending,
   filesError,
+  hoverKey,
   onFilePage,
   onDrill,
   onHover,
@@ -33,6 +42,7 @@ export function PaimonBucketLsm({
   filePage: PaimonAccountPage | null;
   filesPending: boolean;
   filesError: string | null;
+  hoverKey: string | null;
   onFilePage(offset: number): void;
   onDrill(identity: QuickLookIdentity): void;
   onHover(key: string | null): void;
@@ -40,6 +50,7 @@ export function PaimonBucketLsm({
   const { t, formats } = useI18n();
   const page = paimonBucketFileWindow(account, filePage);
   const levels = paimonLsmLevels(account, page);
+  const reportRestedHover = useRestedQuickLookHover(hoverKey, onHover);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   useEffect(() => setCollapsed(new Set()), [account.subject]);
   const total = account.rows[0]?.load;
@@ -61,7 +72,6 @@ export function PaimonBucketLsm({
           </strong>
         </span>
       </div>
-      <p className="paimon-picture-caption">{t("paimon.picture.lsmBasis")}</p>
       {filesPending && (
         <p className="paimon-picture-caption" role="status">
           <Spinner />
@@ -77,7 +87,11 @@ export function PaimonBucketLsm({
       <div className="paimon-lsm-scroll">
         {levels.map(({ head, level, cell, files }) => {
           const isCollapsed = collapsed.has(head.key);
-          const key = account.rows[0] ? cellKey(account.rows[0], head) : head.key;
+          // A level is a classification of every file beneath it. Keep its
+          // hover identity on the column even when exactly one file happens to
+          // occupy it; borrowing that file's cell key made a multi-file level
+          // switch meaning as compaction changed its population.
+          const key = columnNodeKey(head);
           // A file's bar is its share of its own level's complete bytes, so it
           // keeps its length whatever window the reader is on.
           const levelBytes = cell?.load.bytes ?? 0;
@@ -91,7 +105,8 @@ export function PaimonBucketLsm({
             <section key={head.key} className="paimon-lsm-level" data-level={level ?? "folded"}>
               <button
                 type="button"
-                className="paimon-lsm-heading"
+                className={cx("paimon-lsm-heading", hoverKey === key && "is-hover")}
+                data-node={key}
                 aria-expanded={!isCollapsed}
                 onClick={() => setCollapsed((previous) => {
                   const next = new Set(previous);
@@ -99,8 +114,10 @@ export function PaimonBucketLsm({
                   else next.add(head.key);
                   return next;
                 })}
-                onMouseEnter={() => onHover(key)}
-                onMouseLeave={() => onHover(null)}
+                onMouseEnter={() => reportRestedHover(key)}
+                onMouseLeave={() => reportRestedHover(null)}
+                onFocus={() => reportRestedHover(key)}
+                onBlur={() => reportRestedHover(null)}
               >
                 <strong>
                   <WorkbenchIcon name={isCollapsed ? "chevron" : "chevronDown"} />
@@ -125,6 +142,8 @@ export function PaimonBucketLsm({
                   </p>
                   {files.map((file) => {
                     const bytes = paimonFileBytes(file);
+                    const identity = paimonLsmFileIdentity(file);
+                    const fileKey = paimonLsmFileNodeKey(identity);
                     const kinds = file.manifestEntryKinds
                       .map((kind) => kind.toUpperCase())
                       .join(" / ");
@@ -132,14 +151,18 @@ export function PaimonBucketLsm({
                       <button
                         type="button"
                         key={file.dataFileIdentityReference}
-                        className="paimon-lsm-file"
+                        className={cx(
+                          "paimon-lsm-file",
+                          hoverKey === fileKey && "is-hover",
+                        )}
+                        data-node={fileKey}
                         title={file.fileName}
                         aria-label={t("paimon.picture.openFile", { file: file.fileName })}
-                        onClick={() => onDrill({
-                          kind: "paimonDataFile",
-                          dataFileIdentityReference: file.dataFileIdentityReference,
-                          fileName: file.fileName,
-                        })}
+                        onMouseEnter={() => reportRestedHover(fileKey)}
+                        onMouseLeave={() => reportRestedHover(null)}
+                        onFocus={() => reportRestedHover(fileKey)}
+                        onBlur={() => reportRestedHover(null)}
+                        onClick={() => onDrill(identity)}
                       >
                         <span className="paimon-lsm-file-name">
                           <WorkbenchIcon

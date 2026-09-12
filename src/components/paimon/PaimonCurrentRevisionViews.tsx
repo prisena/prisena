@@ -2,6 +2,7 @@ import type {
   BoundedPage,
   PaimonAccountDrills,
   PaimonAccountPage,
+  PaimonAccountPageRequest,
   PaimonAccountPageKind,
   PaimonAccountCoverage,
   PaimonCurrentRevisionSectionKey,
@@ -18,7 +19,11 @@ import type {
 } from "../../types";
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import { formatPaimonPartitionValues } from "../../workbench/paimonCurrentRevisionState";
+import {
+  formatPaimonPartitionValues,
+  paimonAccountPageFailureForCollection,
+  paimonAccountPageReadForCollection,
+} from "../../workbench/paimonCurrentRevisionState";
 import { AccountAction } from "../primitives/AccountAction";
 import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
 import {
@@ -660,6 +665,7 @@ export function PaimonAccountPageView({
   selectedManifestEntryReference = null,
   selectedChangelogEntryReference = null,
   selectedDeletionVectorReference = null,
+  routePageRequest = null,
   routePageStale = false,
 }: {
   data: PaimonInspectorData;
@@ -683,6 +689,8 @@ export function PaimonAccountPageView({
   selectedManifestEntryReference?: string | null;
   selectedChangelogEntryReference?: string | null;
   selectedDeletionVectorReference?: string | null;
+  /** The exact retained window this Editor Route currently addresses. */
+  routePageRequest?: PaimonAccountPageRequest | null;
   /**
    * Whether the retained page answers a different request than the Route asks
    * for. Only the Route layer can tell, and from here it is the same absence as
@@ -694,8 +702,14 @@ export function PaimonAccountPageView({
   const { formats, t } = useI18n();
   const projection = data.sessionProjection;
   const page = routePageStale ? null : projection.currentRevisionPage;
-  const pending = projection.currentRevisionPagePending;
-  const failure = projection.currentRevisionPageError;
+  const pending = paimonAccountPageReadForCollection(
+    projection.currentRevisionPagePending,
+    routePageRequest,
+  );
+  const failure = paimonAccountPageFailureForCollection(
+    projection.currentRevisionPageError,
+    routePageRequest,
+  );
   if (!page) {
     return (
       <AccountGridPage

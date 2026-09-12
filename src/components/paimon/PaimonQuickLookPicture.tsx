@@ -15,6 +15,8 @@ import {
   paimonQuickLookDestination,
   paimonQuickLookSubject,
 } from "./quickLookPaimon";
+import { paimonAccountPageFailureForCollection } from "../../workbench/paimonCurrentRevisionState";
+import { paimonAccountRequestForRoute } from "../../workbench/inspectionRoute";
 
 /**
  * The Paimon page host for one Quick Look picture (ADR-0087).
@@ -107,6 +109,12 @@ export function usePaimonQuickLookPicture({
   };
   if (subject.kind === "target" || subject.kind === "paimonBucket") {
     const page = data.sessionProjection.currentRevisionPage;
+    const filesError = subject.kind === "paimonBucket"
+      ? paimonAccountPageFailureForCollection(
+          data.sessionProjection.currentRevisionPageError,
+          paimonAccountRequestForRoute(route),
+        )
+      : null;
     return <PaimonQuickLookCard {...props} subject={subject}
       filePage={page}
       // The REQUEST, not a boolean. The Current Revision slot is one per
@@ -115,7 +123,7 @@ export function usePaimonQuickLookPicture({
       // picture that claimed `pending` for a read that was never for it showed
       // a coverage chip no window would ever answer (ADR-0128, Phase 12).
       pendingFilePage={data.sessionProjection.currentRevisionPagePending?.request ?? null}
-      filesError={data.sessionProjection.currentRevisionPageError}
+      filesError={filesError}
       onFilePage={(offset) => {
         if (subject.kind !== "paimonBucket" || page?.kind !== "dataFileIdentities"
           || page.parent?.kind !== "bucketCoordinate"

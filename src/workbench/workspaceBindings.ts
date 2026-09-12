@@ -10,6 +10,7 @@ import type {
 } from "../types";
 import { projectWorkspacePaneBindings } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
+import { samePaimonAccountPageRequest } from "./paimonCurrentRevisionState";
 
 /**
  * Builds reducer-owned Pane bindings while preserving the identity of every
@@ -437,8 +438,17 @@ function sameInspectorData(
         === rightSessionProjection.currentRevisionPage
       && leftSessionProjection.currentRevisionPagePending?.requestId
         === rightSessionProjection.currentRevisionPagePending?.requestId
-      && leftSessionProjection.currentRevisionPageError
-        === rightSessionProjection.currentRevisionPageError
+      && leftSessionProjection.currentRevisionPageError?.message
+        === rightSessionProjection.currentRevisionPageError?.message
+      && (
+        leftSessionProjection.currentRevisionPageError === null
+          ? rightSessionProjection.currentRevisionPageError === null
+          : rightSessionProjection.currentRevisionPageError !== null
+            && samePaimonAccountPageRequest(
+              leftSessionProjection.currentRevisionPageError.request,
+              rightSessionProjection.currentRevisionPageError.request,
+            )
+      )
       && leftSessionProjection.outlineAccountPages
         === rightSessionProjection.outlineAccountPages
       && leftSessionProjection.retainedText.snapshotJson.committed

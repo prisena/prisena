@@ -88,14 +88,15 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
           limit: formats.number(props.all.data.coverage.limit),
         })
       : null);
-  // How to read the picture, one gesture away from it (Phase 11). Paimon adds
-  // the two sentences ADR-0128 owes the reader — that the scale spans the whole
-  // account whatever the filter shows, and why the level count never colours a
-  // cell — appended rather than spliced, so the shared guide keeps its own
-  // order and this card does not depend on what that order currently is.
+  // How to read the picture, one gesture away from it (Phase 11). The matrix
+  // appends the two Paimon-specific readings to the shared guide; a Bucket has
+  // its own short guide to the Level-relative bars. Neither spends scarce
+  // vertical space ahead of the first cell or file card.
   const info = useMemo(
-    () => (crossable && account !== null && !bucket
-      ? [
+    () => (crossable && account !== null
+      ? bucket
+        ? [t("paimon.picture.lsmBasis")]
+        : [
           ...quickLookInfoParagraphs(account, metric, span, t, formats),
           t("paimon.picture.scale"),
           t("paimon.picture.levelsNotColoured"),
@@ -132,6 +133,7 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
                       props.subject.bucketCoordinateReference,
                     )}
                   filesError={props.filesError}
+                  hoverKey={props.hoverKey}
                   onFilePage={props.onFilePage}
                   onDrill={props.onDrill}
                   onHover={props.onHover}

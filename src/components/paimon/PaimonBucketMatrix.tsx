@@ -72,15 +72,16 @@ import {
 import {
   createTipStore,
   placeQuickLookRings,
-  QUICK_LOOK_HOVER_REST_MS,
   tipTransform,
   type TipStore,
 } from "../quicklook/quickLookPointer";
+import { useRestedQuickLookHover } from "../quicklook/useRestedQuickLookHover";
 import {
   PAIMON_MATRIX_GAP,
   PAIMON_MATRIX_ROW,
   PAIMON_MATRIX_VISIBLE,
   paimonMatrixDensity,
+  paimonMatrixPageRows,
   paimonMatrixReveal,
   paimonMatrixWindow,
   type PaimonMatrixDensity,
@@ -177,11 +178,9 @@ export function PaimonBucketMatrix({
   const tipRef = useRef<HTMLDivElement | null>(null);
   const tipPosition = useRef({ x: 0, y: 0 });
   const tipStore = useMemo(createTipStore, []);
-  // The Tab hears where the pointer settled, not every cell it crossed: a Tab
-  // re-render is the whole workbench.
-  const hoverSent = useRef<string | null>(hoverKey);
-  const hoverPending = useRef<string | null>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The grid lights locally at once. The shared interface reports only a
+  // rested node to the Tab, whose hover also drives Outline.
+  const reportRestedHover = useRestedQuickLookHover(hoverKey, onHover);
   // A click on a folded node asks for the whole layer and remembers the first
   // member it stood for, so the un-elided picture lands on it.
   const revealRef = useRef<ReturnType<typeof foldedReveal>>(null);
@@ -189,13 +188,6 @@ export function PaimonBucketMatrix({
   // that focused its roving cell on every account would steal the caret from
   // whatever the reader was actually typing in.
   const moved = useRef(false);
-
-  useEffect(() => {
-    hoverSent.current = hoverKey;
-  }, [hoverKey]);
-  useEffect(() => () => {
-    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-  }, []);
 
   const ramp = readQuickLookRamp();
   const lut = useMemo(() => buildQuickLookLut(ramp), [rampSignature(ramp)]);
@@ -314,18 +306,6 @@ export function PaimonBucketMatrix({
     );
   };
 
-  const ring = (key: string | null) => {
-    hoverPending.current = key;
-    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(() => {
-      hoverTimer.current = null;
-      const next = hoverPending.current;
-      if (next === hoverSent.current) return;
-      hoverSent.current = next;
-      onHover(next);
-    }, QUICK_LOOK_HOVER_REST_MS);
-  };
-
   const placeTip = (x: number, y: number) => {
     tipPosition.current = { x, y };
     const element = tipRef.current;
@@ -390,28 +370,41 @@ export function PaimonBucketMatrix({
     placeTip(event.clientX, event.clientY);
     if (!pointerInside) setPointerInside(true);
     point(key);
-    ring(key);
+    reportRestedHover(key);
   };
 
   const handleMouseLeave = () => {
     setPointerInside(false);
     point(null);
-    ring(null);
+    reportRestedHover(null);
   };
 
   const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const position = event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-matrix-row][data-matrix-column]")
+      : null;
+    if (position !== null) {
+      const row = Number(position.dataset.matrixRow);
+      const column = Number(position.dataset.matrixColumn);
+      if (Number.isInteger(row) && Number.isInteger(column)) {
+        const next = clampFocus({ row, column }, rows.length, account.columns.length);
+        setFocus((current) => (
+          current?.row === next.row && current.column === next.column ? current : next
+        ));
+      }
+    }
     const element = elementAt(event.target);
     const key = element?.dataset.node;
     if (element === null || key === undefined) return;
     const box = element.getBoundingClientRect();
     placeTip(box.left + Math.min(box.width / 2, 120), box.bottom);
     point(key);
-    ring(key);
+    reportRestedHover(key);
   };
 
   const handleBlur = () => {
     point(null);
-    ring(null);
+    reportRestedHover(null);
   };
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -424,11 +417,22 @@ export function PaimonBucketMatrix({
 
   const go = (row: number, column: number) => {
     const next = clampFocus({ row, column }, rows.length, account.columns.length);
+    const box = scrollRef.current;
+    const viewport = measureMatrixViewport(box);
+    const nextScrollTop = paimonMatrixReveal(
+      box?.scrollTop ?? scrollTop,
+      next.row,
+      viewport.height,
+      viewport.stickyPitch,
+    );
     moved.current = true;
     setFocus(next);
     // The virtualizer follows the stop, which is what keeps an arrow key from
-    // moving the reading to a row the reader cannot see.
-    setScrollTop((current) => paimonMatrixReveal(current, next.row));
+    // moving the reading to a row the reader cannot see. This is also a real
+    // DOM scroll: React state selects the virtual window, but cannot itself
+    // move the scroll box away from a row hidden behind the sticky head.
+    if (box !== null && box.scrollTop !== nextScrollTop) box.scrollTop = nextScrollTop;
+    setScrollTop(nextScrollTop);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -439,6 +443,8 @@ export function PaimonBucketMatrix({
     const { row, column } = stop;
     const lastRow = rows.length - 1;
     const lastColumn = account.columns.length - 1;
+    const viewport = measureMatrixViewport(scrollRef.current);
+    const pageRows = paimonMatrixPageRows(viewport.height, viewport.stickyPitch);
     switch (event.key) {
       case "ArrowDown":
         go(Math.min(lastRow, row + 1), column);
@@ -459,10 +465,10 @@ export function PaimonBucketMatrix({
         go(row, lastColumn);
         break;
       case "PageDown":
-        go(Math.min(lastRow, row + PAIMON_MATRIX_VISIBLE), column);
+        go(Math.min(lastRow, row + pageRows), column);
         break;
       case "PageUp":
-        go(Math.max(0, row - PAIMON_MATRIX_VISIBLE), column);
+        go(Math.max(0, row - pageRows), column);
         break;
       case "Enter":
       case " ": {
@@ -626,6 +632,7 @@ export function PaimonBucketMatrix({
               <MatrixColumnHead
                 key={column.key}
                 column={column}
+                columnIndex={index}
                 expanded={expandedColumns.has(columnNodeKey(column))}
                 revealsAll={revealsAll}
                 roving={stop.row === -1 && stop.column === index}
@@ -761,6 +768,28 @@ function clampFocus(
   return { row, column };
 }
 
+/** The live vertical geometry sticky-aware keyboard travel has to respect. */
+function measureMatrixViewport(box: HTMLDivElement | null): {
+  height: number;
+  stickyPitch: number;
+} {
+  const fallback = {
+    height: (PAIMON_MATRIX_VISIBLE + 1) * PAIMON_MATRIX_ROW,
+    stickyPitch: PAIMON_MATRIX_ROW,
+  };
+  if (box === null || box.clientHeight <= 0) return fallback;
+  const grid = box.querySelector<HTMLElement>(".paimon-matrix");
+  const head = grid?.querySelector<HTMLElement>(".paimon-matrix-corner") ?? null;
+  if (grid === null || head === null) return { ...fallback, height: box.clientHeight };
+  const declaredGap = Number.parseFloat(getComputedStyle(grid).rowGap);
+  const gap = Number.isFinite(declaredGap) ? declaredGap : PAIMON_MATRIX_GAP;
+  const stickyPitch = head.getBoundingClientRect().height + gap;
+  return {
+    height: box.clientHeight,
+    stickyPitch: stickyPitch > 0 ? stickyPitch : PAIMON_MATRIX_ROW,
+  };
+}
+
 /**
  * Every node the picture can read, with Paimon's own third reading folded into
  * the exact cells.
@@ -848,6 +877,7 @@ function cellReading(
 
 const MatrixColumnHead = memo(function MatrixColumnHead({
   column,
+  columnIndex,
   expanded,
   revealsAll,
   roving,
@@ -858,6 +888,7 @@ const MatrixColumnHead = memo(function MatrixColumnHead({
   formats,
 }: {
   column: QuickLookHead;
+  columnIndex: number;
   expanded: boolean;
   revealsAll: boolean;
   roving: boolean;
@@ -891,6 +922,8 @@ const MatrixColumnHead = memo(function MatrixColumnHead({
       )}
       role="columnheader"
       data-node={key}
+      data-matrix-row={-1}
+      data-matrix-column={columnIndex}
       data-action={folded === null ? "toggle-column" : undefined}
       data-roving={roving ? "true" : undefined}
       tabIndex={roving ? 0 : -1}
@@ -985,6 +1018,8 @@ const MatrixRow = memo(function MatrixRow({
         )}
         role="rowheader"
         data-node={key}
+        data-matrix-row={rowNumber}
+        data-matrix-column={-1}
         data-roving={roving === -1 ? "true" : undefined}
         tabIndex={roving === -1 ? 0 : -1}
         aria-label={headLabel}
@@ -1003,6 +1038,8 @@ const MatrixRow = memo(function MatrixRow({
               key={column.key}
               className="paimon-matrix-cell is-absent"
               role="gridcell"
+              data-matrix-row={rowNumber}
+              data-matrix-column={columnIndex}
               data-roving={focused ? "true" : undefined}
               tabIndex={focused ? 0 : -1}
               aria-label={t("paimon.picture.unobserved")}
@@ -1053,6 +1090,8 @@ const MatrixRow = memo(function MatrixRow({
             )}
             role="gridcell"
             data-node={node}
+            data-matrix-row={rowNumber}
+            data-matrix-column={columnIndex}
             data-roving={focused ? "true" : undefined}
             tabIndex={focused ? 0 : -1}
             style={fill === null

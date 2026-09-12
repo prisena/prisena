@@ -15,6 +15,10 @@ import {
   paimonQuickLookSubject,
 } from "../src/components/paimon/quickLookPaimon";
 import {
+  paimonLsmFileIdentity,
+  paimonLsmFileNodeKey,
+} from "../src/components/paimon/paimonLsmModel";
+import {
   cellKey,
   quickLookMountRequest,
   rowNodeKey,
@@ -124,6 +128,16 @@ const bucketRequest: QuickLookRequest = {
 const target = account(targetRequest);
 const partitionAccount = account(partitionRequest);
 const bucketAccount = account(bucketRequest);
+const bucketFilesPage = accountPage({
+  kind: "dataFileIdentities",
+  parent: {
+    kind: "bucketCoordinate",
+    bucketCoordinateReference: bucket.bucketCoordinateReference,
+  },
+  offset: 0,
+  limit: paimonAccountPageLimit(),
+});
+if (bucketFilesPage.kind !== "dataFileIdentities") throw new Error("bucket file fixture");
 
 /** The Layout Routes the two layer pages are addressed by. */
 const partitionPage: PaimonTableRoute = {
@@ -352,11 +366,17 @@ describe("the Paimon Quick Look adapter", () => {
 
     // On the Bucket page the cells are its own files, under the bucket that
     // holds them.
-    const bucketNodes = paimonQuickLookOutlineIds(bucketAccount, bucketRoute);
+    const bucketNodes = paimonQuickLookOutlineIds(bucketAccount, bucketRoute, bucketFilesPage);
     const files = [...bucketNodes.values()].filter(
       (id) => id.startsWith(`account-bucket-file:${bucket.bucketCoordinateReference}:`),
     );
     expect(files.length).toBeGreaterThan(0);
+    for (const file of bucketFilesPage.items) {
+      const identity = paimonLsmFileIdentity(file);
+      expect(bucketNodes.get(paimonLsmFileNodeKey(identity))).toBe(
+        `account-bucket-file:${bucket.bucketCoordinateReference}:${file.dataFileIdentityReference}`,
+      );
+    }
   });
 });
 
@@ -529,6 +549,79 @@ describe("Paimon pages under the Quick Look picture", () => {
     for (const page of [{ page: "overview" } as const, partitionPage, bucketPage]) {
       expect(cardTitles(renderPicture(page))).toEqual([page.page === "overview" ? "Partition × Bucket" : page.bucketReference ? "LSM structure" : "Quick look"]);
     }
+  });
+
+  test("shows a route-page failure only in the bucket picture that owns it", () => {
+    const otherBucket = buckets.find(
+      (item) => item.bucketCoordinateReference !== bucket.bucketCoordinateReference,
+    );
+    if (!otherBucket) throw new Error("the mock needs two bucket coordinates");
+    const bucketFiles = accountPage({
+      kind: "dataFileIdentities",
+      parent: {
+        kind: "bucketCoordinate",
+        bucketCoordinateReference: bucket.bucketCoordinateReference,
+      },
+      offset: 0,
+      limit: paimonAccountPageLimit(),
+    });
+    const renderFailure = (
+      failure: NonNullable<
+        PaimonInspectorData["sessionProjection"]["currentRevisionPageError"]
+      >,
+    ) => {
+      function Picture() {
+        return <>{usePaimonQuickLookPicture({
+          route: bucketRoute,
+          data: {
+            quickLook,
+            sessionProjection: {
+              currentRevisionPage: bucketFiles,
+              currentRevisionPagePending: null,
+              currentRevisionPageError: failure,
+            },
+          } as unknown as PaimonInspectorData,
+          actions,
+          ui: tabState(null),
+          onNavigate: () => undefined,
+        })}</>;
+      }
+      return renderToStaticMarkup(
+        <I18nProvider locale="en"><Picture /></I18nProvider>,
+      );
+    };
+
+    // Bucket A's committed file window survives while the shared route slot
+    // records Bucket X's failure. Returning to A must not attach X's error to A.
+    const otherFailure = renderFailure({
+      request: {
+        kind: "dataFileIdentities",
+        parent: {
+          kind: "bucketCoordinate",
+          bucketCoordinateReference: otherBucket.bucketCoordinateReference,
+        },
+        offset: 0,
+        limit: paimonAccountPageLimit(),
+      },
+      message: "bucket X failed",
+    });
+    expect(otherFailure).not.toContain("bucket X failed");
+
+    // A later page of A is still A's file collection and its failure belongs
+    // beside A's retained first window.
+    const sameFailure = renderFailure({
+      request: {
+        kind: "dataFileIdentities",
+        parent: {
+          kind: "bucketCoordinate",
+          bucketCoordinateReference: bucket.bucketCoordinateReference,
+        },
+        offset: paimonAccountPageLimit(),
+        limit: paimonAccountPageLimit(),
+      },
+      message: "bucket A failed",
+    });
+    expect(sameFailure).toContain("bucket A failed");
   });
 
   test("builds none for a page that reads nothing crossable", () => {
@@ -728,10 +821,17 @@ describe("the picture a page still owes on mount", () => {
 
 describe("the Outline's end of the Tab's hover", () => {
   /** Enough of a Tab for the ring projection: a Route and the Session's accounts. */
-  function outlineSession(page: PaimonTableRoute): InspectionSessionBinding {
+  function outlineSession(
+    page: PaimonTableRoute,
+    filePage: PaimonAccountPage | null = null,
+  ): InspectionSessionBinding {
     return {
       route: { root: "file", file: paimonRoute(page) },
-      data: { quickLook },
+      data: {
+        targetKind: "paimonTable",
+        quickLook,
+        sessionProjection: { currentRevisionPage: filePage },
+      },
       ui: { quickLookExpanded: [], quickLookHover: null },
     } as unknown as InspectionSessionBinding;
   }
@@ -747,6 +847,27 @@ describe("the Outline's end of the Tab's hover", () => {
 
     expect(ring.outlineIdByNode.get(node)).toBe(id);
     expect(ring.nodeByOutlineId.get(id)).toBe(node);
+  });
+
+  test("prefers each visible file card in the reverse ring, including a multi-file Level", () => {
+    const multi = structuredClone(bucketFilesPage);
+    const original = multi.items[0];
+    const second = {
+      ...structuredClone(original),
+      dataFileIdentityReference: `${original.dataFileIdentityReference}-same-level` as never,
+      fileName: `${original.fileName}.same-level`,
+    };
+    multi.items.push(second);
+    multi.total = multi.items.length;
+
+    const ring = projectQuickLookOutlineRing(outlineSession(bucketPage, multi));
+    for (const file of [original, second]) {
+      const identity = paimonLsmFileIdentity(file);
+      const node = paimonLsmFileNodeKey(identity);
+      const id = `account-bucket-file:${bucket.bucketCoordinateReference}:${file.dataFileIdentityReference}`;
+      expect(ring.outlineIdByNode.get(node)).toBe(id);
+      expect(ring.nodeByOutlineId.get(id)).toBe(node);
+    }
   });
 
   test("rings the partition rows the table's own picture addresses", () => {

@@ -475,9 +475,12 @@ function quickLookOutlineIdByNode(
     // A member's picture is Parquet's, and its ids are qualified elsewhere.
     if (asked === null || asked.fileReference !== undefined) return NO_QUICK_LOOK_RING;
     const account = drawnQuickLookAccount(session, asked.subject);
+    const filePage = session.data.targetKind === "paimonTable"
+      ? session.data.sessionProjection.currentRevisionPage
+      : null;
     return account === null
       ? NO_QUICK_LOOK_RING
-      : paimonQuickLookOutlineIds(account, route);
+      : paimonQuickLookOutlineIds(account, route, filePage);
   }
   // A standalone ORC or Avro Session, whose Outline ids are unqualified. A
   // member file's Outline prefixes the same coordinates with the identity that
@@ -593,9 +596,12 @@ export function InspectionSessionOutline({
   // Memoized on the Route and the account map rather than on the binding: the
   // binding is rebuilt on every hover, and the walk this does is over an
   // account that can carry thousands of cells.
+  const paimonFilePage = session.data.targetKind === "paimonTable"
+    ? session.data.sessionProjection.currentRevisionPage
+    : null;
   const quickLookRing = useMemo(
     () => projectQuickLookOutlineRing(session),
-    [routeKey, session.data.quickLook, session.ui.quickLookExpanded],
+    [routeKey, session.data.quickLook, session.ui.quickLookExpanded, paimonFilePage],
   );
   const hoveredNode = session.ui.quickLookHover;
   const quickLookHoverId = hoveredNode === null

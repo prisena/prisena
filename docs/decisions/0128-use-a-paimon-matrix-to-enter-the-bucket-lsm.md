@@ -176,3 +176,45 @@ pointer, and WKWebView's rendering of `display: contents` rows. One console
 error on the Browser Mock, `File data Tool presentation is unavailable`, comes
 from a file untouched by this branch and is recorded rather than claimed
 fixed.
+
+## Implementation repair 2026-09-12
+
+A post-landing architecture and interaction review repaired four places where
+the implementation did not yet uphold the decisions above. The route-local
+Current Revision page slot now retains a failed request together with its
+message, and every page projects pending or failed state only for the matching
+format-native collection. A failure from another Bucket or namespace can no
+longer make the current Bucket's retained file window claim `unavailable`.
+
+The matrix now derives keyboard page travel from the live scroll viewport and
+sticky-head height, writes the revealed position to the scroll owner, and
+synchronizes its roving position from the DOM node that actually received
+focus. Pointer-clicking a head therefore cannot leave arrow travel anchored to
+an older node, and upward travel cannot put the focused row beneath the sticky
+head. The shared card, matrix and LSM also cross one rested-hover interface for
+their Tab-owned hover rather than each maintaining the timer protocol.
+
+Every visible LSM file now has its own typed hover node and maps in both
+directions to the matching Outline data-file identity, including when several
+files occupy one Level. Exact Level keys are validated as canonical retained
+`i32` values instead of silently dropping files after a malformed key. L0 and
+later levels use the same Data semantic colour; Level remains visible in the
+structure and labels. The LSM reading guide moved to the card's existing info
+popover, and its totals, levels, file cards and target lineage tree use a more
+compact responsive layout while preserving lineage-before-matrix order and
+relationships.
+
+A subsequent wide-window review rejected the compact `auto-fit` branch row:
+it distributed siblings according to available width and let each flex row set
+its own head and member positions, so the result read as several unrelated
+chains. The lineage now has one Snapshot root rail, one shared trunk, one
+aligned branch-head rail and one aligned artifact rail. Labels may truncate
+inside those tracks, but their length cannot move a relationship.
+
+The production frontend build, `git diff --check`, and all 1,665 frontend tests
+pass. Browser Mock checks cover 1440×920 and 1080×700 in light and dark, the
+file-card/Outline link, the LSM info popover, and a synthetic 2,048×2 matrix:
+column-head click then ArrowDown stays in that column, PageDown uses the 16 rows
+the measured viewport admits, and ArrowUp returns to a first row visibly below
+the sticky head. No native WKWebView, physical-pointer, remote, signing, or
+distribution acceptance is claimed by this repair.

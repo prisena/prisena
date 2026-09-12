@@ -2,10 +2,11 @@
  * The arithmetic behind Paimon's matrix, with no DOM and no React
  * (ADR-0128, Phase 12).
  *
- * Three readings live here because each of them was a literal somewhere else
+ * The readings live here because each of them was a literal somewhere else
  * before: the row pitch the virtualizer counts in and the sheet draws in, the
- * width at which a column track can carry a second line of text, and where a
- * level's files are when none of them is in the window on screen. A number that
+ * measured page size keyboard travel uses, the width at which a column track
+ * can carry a second line of text, and where a level's files are when none of
+ * them is in the window on screen. A number that
  * two files each spell out is a number they eventually disagree about — the
  * landed matrix scrolled by `66` and drew rows at `66px`, with the sticky head
  * separately worth `34` in one of them and nothing in the other.
@@ -40,6 +41,25 @@ export const PAIMON_MATRIX_GAP = 2;
  */
 export const PAIMON_MATRIX_VISIBLE = 19;
 export const PAIMON_MATRIX_OVERSCAN = 4;
+
+/**
+ * How many complete body rows fit below the matrix's measured sticky head.
+ *
+ * The CSS maximum happens to admit nineteen rows, but a shorter Workbench,
+ * wrapped column head or resized card may admit fewer. Page travel and reveal
+ * therefore consume the live viewport rather than treating that maximum as
+ * the viewport the reader actually has.
+ */
+export function paimonMatrixPageRows(
+  viewportHeight: number,
+  stickyPitch: number,
+): number {
+  const height = Number.isFinite(viewportHeight) ? Math.max(0, viewportHeight) : 0;
+  const sticky = Number.isFinite(stickyPitch)
+    ? Math.max(0, Math.min(height, stickyPitch))
+    : 0;
+  return Math.max(1, Math.floor((height - sticky) / PAIMON_MATRIX_ROW));
+}
 
 /**
  * The track width at which a cell prints its second line.
@@ -128,15 +148,26 @@ export function paimonMatrixWindow(
  * to a row the reader cannot see. The head row is sticky over the first pitch,
  * so a row scrolled to the very top would sit underneath it.
  */
-export function paimonMatrixReveal(scrollTop: number, row: number): number {
+export function paimonMatrixReveal(
+  scrollTop: number,
+  row: number,
+  viewportHeight = (PAIMON_MATRIX_VISIBLE + 1) * PAIMON_MATRIX_ROW,
+  stickyPitch = PAIMON_MATRIX_ROW,
+): number {
   // The head row is the one row that is always in view; reaching it is the top.
   if (row < 0) return 0;
-  const top = (row + 1) * PAIMON_MATRIX_ROW;
-  const above = scrollTop + PAIMON_MATRIX_ROW;
-  const below = scrollTop + (PAIMON_MATRIX_VISIBLE + 1) * PAIMON_MATRIX_ROW;
-  if (top < above) return Math.max(0, top - PAIMON_MATRIX_ROW);
+  const height = Number.isFinite(viewportHeight) && viewportHeight > 0
+    ? viewportHeight
+    : (PAIMON_MATRIX_VISIBLE + 1) * PAIMON_MATRIX_ROW;
+  const sticky = Number.isFinite(stickyPitch)
+    ? Math.max(0, Math.min(height, stickyPitch))
+    : PAIMON_MATRIX_ROW;
+  const top = sticky + row * PAIMON_MATRIX_ROW;
+  const above = scrollTop + sticky;
+  const below = scrollTop + height;
+  if (top < above) return Math.max(0, top - sticky);
   if (top + PAIMON_MATRIX_ROW > below) {
-    return top + PAIMON_MATRIX_ROW - (PAIMON_MATRIX_VISIBLE + 1) * PAIMON_MATRIX_ROW;
+    return top + PAIMON_MATRIX_ROW - height;
   }
   return scrollTop;
 }
