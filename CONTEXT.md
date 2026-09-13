@@ -416,6 +416,22 @@ _Avoid_: Per-Session process, plugin sandbox, Inspection Session owner, source a
 The planned exact compatibility identity shared by a host and its admitted Format Plugins for their common operations and semantics. It remains distinct from the identity of any particular plugin artifact or repository revision.
 _Avoid_: Repository commit, application version, plugin artifact hash, compatible version range
 
+**Format Capability**:
+A planned, format-namespaced function supplied by a Format Plugin, with its own operation contract, prerequisites and associated View Modules. One function can provide several pages while preserving the format's native concepts.
+_Avoid_: Universal feature flag, Structure Availability, shared page template
+
+**Capability Selection**:
+The planned set of Format Capabilities requested for a development or application build. The requested set is distinct from the complete dependencies required to provide it.
+_Avoid_: Runtime setting, source capability evidence, complete dependency closure
+
+**Capability Closure**:
+The planned complete set of capability prerequisites and implementation resources required to provide a Capability Selection. It includes required readers, writers and presentation without making every internal dependency an independently selectable product feature.
+_Avoid_: Selected options only, installed standalone plugins, file membership
+
+**Capability Availability**:
+The planned build- and worker-scoped eligibility to invoke a Format Capability, distinct from evidence about an opened source. A function that was not selected differs from a missing required package dependency, a worker failure and a source-derived availability outcome.
+_Avoid_: Structure Availability, source corruption, supported boolean
+
 **Format Candidate**:
 One unpublished worker-owned inspection subject built and prepared for host admission during an Open Attempt. It is not an Inspection Session, even after the worker acknowledges commitment but before the host publishes it.
 _Avoid_: Partial Session, published snapshot, Open Request

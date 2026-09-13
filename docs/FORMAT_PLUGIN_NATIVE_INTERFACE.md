@@ -74,6 +74,7 @@ Each registered operation key has one immutable host-known class:
 
 | Class | Required host transaction |
 | --- | --- |
+| Discovery | Root/entry/generation-bound recognition grant and discovery budget; no Open Attempt or Session |
 | Open | Accepted source grant, queued then admitted Open Attempt |
 | Retained projection | Session/epoch validation; no live source operation |
 | Live read | Fresh purpose-scoped source operation and matching live budget |
@@ -85,6 +86,11 @@ A plugin-private key names a bounded format-specific request/response schema.
 The admission descriptor fixes its class, schema and limits before any renderer
 can call it. The renderer never supplies an operation class or authority.
 Unknown keys, schema mismatches and owner/epoch mismatches fail before dispatch.
+
+ADR-0134 makes bounded recognition an independently selectable function.
+Its Discovery class uses the existing Root discovery lifecycle and rejects
+stale generations; it cannot borrow a Session source port or start unadmitted
+capture. Already accepted Open source grants retain their existing lifetime.
 
 Common events are progress, host-port request, prepared candidate, acknowledged
 commit, bounded result, failure and drained. Every host-port reply identifies the
@@ -338,9 +344,10 @@ failure cannot roll it back or delete it; cleanup is confined to the
 identity-verified unpublished staging tree.
 
 Excluding Generator must actually exclude its unrelated writers/TPC-H/helper
-inputs. Detailed capability combinations and static child closures remain with
-[Define selectable format capabilities and the required reader, writer, and
-helper dependency closure](https://github.com/prisena/prisena/issues/247).
+inputs. [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
+and the [capability contract](FORMAT_PLUGIN_CAPABILITIES.md) refine this design
+with selectable format-native functions, complete mandatory Open capture,
+static child-function closures and independent Generator.
 
 ## Failure, close and teardown
 

@@ -9,6 +9,13 @@ keeps complete Query execution and static table-child implementations inside
 each worker. This is accepted design only: the static kernel below remains the
 implemented architecture until the native prototype and migration gates pass.
 
+[ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
+adds the [format-native capability selection contract](FORMAT_PLUGIN_CAPABILITIES.md):
+function-level native views and operations, complete required Open capture,
+independent Generator and deterministic reader/writer/frontend/helper closure.
+Its capability availability is separate from source evidence. This too remains
+design-only; no conditional format build or runtime selector is implemented.
+
 ## Concurrent source Open requests
 
 ADR-0117 implements two active source readers across the process. Each native
