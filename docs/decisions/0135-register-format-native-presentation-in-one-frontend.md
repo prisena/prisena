@@ -29,7 +29,8 @@ Keep these action outcomes separate:
 - `function` names one real Function ID and its frozen decision;
 - `notProvided` means the format has no corresponding Function ID and carries
   no fabricated ID;
-- `notApplicable` means the selected route does not present that action; and
+- `notApplicable` means the selected route does not present that action; the
+  fixed File-Tab Preview Tool may remain empty without exposing the action; and
 - `unresolved` means a Paimon member still needs retained child-format context.
 
 Source failure and source capability evidence stay in the existing format DTOs.
@@ -59,8 +60,8 @@ Issue #248 wires the shared registry into real frontend paths:
    non-navigable context.
 2. Workbench Query projection reads the descriptor. Revision and successful Run
    remain Workbench-owned.
-3. Applicable Preview and retained Physical entries Tool admission follows the
-   exact format-owned function.
+3. Applicable Preview and retained Physical entries Tool content follows the
+   exact format-owned function while fixed Tool identities remain Workbench-owned.
 4. Session I/O rechecks the function before representative route loading,
    Quick Look, Preview, and standalone or Paimon-child Parquet Page Introspect;
    Query execution rechecks the Workbench descriptor.

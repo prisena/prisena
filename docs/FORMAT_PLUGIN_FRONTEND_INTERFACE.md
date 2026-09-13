@@ -108,7 +108,7 @@ Action projection has four meanings:
 | --- | --- |
 | `function` | A real format-owned Function ID exists; its decision is `available` or `notSelected`. |
 | `notProvided` | The requested action has no format-native Function ID, such as CSV Introspect. It carries no synthetic ID. |
-| `notApplicable` | The format supports the action class, but the selected route does not present it. |
+| `notApplicable` | The format supports the action class, but the selected route does not present it. A fixed File-Tab Tool may remain as an empty contextual surface; it exposes no matching action. |
 | `unresolved` | A Paimon member action still needs the retained child format before it can select the exact parent-owned function. This is not package or source availability. |
 
 Source corruption, an `unknown` retained child format, drift, revocation,
@@ -142,7 +142,9 @@ boundaries:
    present; Query follows the descriptor; successful Run presentation remains
    immutable.
 2. Active Preview and Physical entries Tool admission checks the exact
-   applicable Parquet or Paimon action without changing the six Tool identities.
+   applicable Parquet or Paimon function without changing the six Tool
+   identities. Route-level `notApplicable` removes the action, while ADR-0040's
+   fixed empty Preview Tool remains admitted for an ordinary File Tab.
 3. Session I/O rechecks the same function before representative route loading,
    Quick Look, Preview, or Parquet Page Introspect dispatch, and Query execution
    rechecks the Workbench descriptor. A reduced snapshot therefore produces no

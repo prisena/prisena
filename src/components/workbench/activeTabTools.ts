@@ -5,7 +5,6 @@ import type {
   InspectionSessionBinding,
   OrcStream,
   ParquetPage,
-  PaimonDataFileFormat,
   PaimonPreviewScopeDisplay,
 } from "../../types";
 import {
@@ -25,6 +24,7 @@ import {
   bundledFormatFrontends,
   projectPaimonPreview,
   projectParquetPreview,
+  resolvePaimonChildFormat,
   type AdmittedFormatFunctions,
   type FormatNativeActionProjection,
 } from "../../formats/frontend";
@@ -308,58 +308,17 @@ export function projectActivePreviewContext(
   };
 }
 
-function actionIsAvailableOrLegacy(
+/**
+ * Preview is a fixed File-Tab Tool under ADR-0040. Route inapplicability leaves
+ * that empty Tool in place; only a real omitted Preview function or a format
+ * with no Preview counterpart removes it. An unresolved child keeps the Tool
+ * while its existing source outcome decides what the member is.
+ */
+function actionKeepsFixedPreviewTool(
   action: FormatNativeActionProjection,
 ): boolean {
-  return action.kind !== "function" || action.decision === "available";
-}
-
-/**
- * The top-level Paimon data-file route does not state its child format. Resolve
- * it only from the retained Current Revision identity; an unresolved identity
- * keeps the existing presentation until the native snapshot can decide.
- */
-function resolvedPaimonChildFormat(
-  session: InspectionSessionBinding,
-): PaimonDataFileFormat | null {
-  if (
-    session.data.targetKind !== "paimonTable"
-    || session.route.root !== "file"
-    || session.route.file.kind !== "paimonTable"
-    || session.route.file.page.page !== "data-file"
-  ) return null;
-  const route = session.route.file.page;
-  const routedFormat: PaimonDataFileFormat | null = route.within !== null
-    ? "parquet"
-    : route.physical?.kind === "orcFile"
-      ? "orc"
-      : route.physical?.kind === "avroFile"
-        ? "avro"
-        : null;
-  const identityReference = route.dataFileIdentityReference;
-  const pages = [
-    session.data.sessionProjection.currentRevisionPage,
-    ...Object.values(session.data.sessionProjection.outlineAccountPages),
-  ];
-  for (const page of pages) {
-    if (page?.kind !== "dataFileIdentities") continue;
-    const identity = page.items.find((item) => (
-      identityReference !== undefined
-        ? item.dataFileIdentityReference === identityReference
-        : route.fileReference !== null && item.fileReference === route.fileReference
-    ));
-    if (identity) return identity.fileFormat;
-  }
-  const retained = session.data.sessionProjection.outlineStructure?.files.find((item) => (
-    identityReference !== undefined
-      ? item.dataFile.dataFileIdentityReference === identityReference
-      : route.fileReference !== null
-        && item.dataFile.fileReference === route.fileReference
-  ));
-  if (retained?.structure.kind === "orcFile") return "orc";
-  if (retained?.structure.kind === "avroFile") return "avro";
-  if (retained?.structure.kind === "parquetFile") return "parquet";
-  return routedFormat;
+  if (action.kind === "function") return action.decision === "available";
+  return action.kind === "notApplicable" || action.kind === "unresolved";
 }
 
 function projectFormatPreviewAvailability(
@@ -371,7 +330,7 @@ function projectFormatPreviewAvailability(
       && session.route.file.kind === "parquetFile"
       ? session.route.file.page
       : { page: "overview" as const };
-    return actionIsAvailableOrLegacy(projectParquetPreview(
+    return actionKeepsFixedPreviewTool(projectParquetPreview(
       admittedFormatFunctions,
       route,
     ));
@@ -381,10 +340,12 @@ function projectFormatPreviewAvailability(
     || session.route.root !== "file"
     || session.route.file.kind !== "paimonTable"
   ) return true;
-  return actionIsAvailableOrLegacy(projectPaimonPreview(
+  return actionKeepsFixedPreviewTool(projectPaimonPreview(
     admittedFormatFunctions,
     session.route.file.page,
-    resolvedPaimonChildFormat(session),
+    session.route.file.page.page === "data-file"
+      ? resolvePaimonChildFormat(session, session.route.file.page)
+      : null,
   ));
 }
 

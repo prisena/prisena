@@ -177,6 +177,7 @@ function render(
   override: Partial<OrcInspectorData> = {},
   read?: Parameters<typeof OrcStructureView>[0]["read"],
   hostClaims?: Parameters<typeof OrcStructureView>[0]["hostClaims"],
+  streamIntrospectAvailable = true,
 ) {
   return renderToStaticMarkup(
     <I18nProvider>
@@ -186,6 +187,7 @@ function render(
         route={route}
         read={read}
         hostClaims={hostClaims}
+        streamIntrospectAvailable={streamIntrospectAvailable}
         onOpenSchema={() => {}}
         onOpenStripes={() => {}}
         onOpenStoredPayload={() => {}}
@@ -755,6 +757,29 @@ describe("ORC structure presentation", () => {
     // An unadmitted account is the system working: neutral, never a warning.
     expect(markup).toContain("account-chip--coverage is-declared");
     expect(markup).not.toContain("account-chip--coverage is-warning");
+  });
+
+  test("omits Paimon Stream Introspect and its retained-payload route when not built", () => {
+    const before = render(
+      { page: "stream", stripe: 0, stream: 1 },
+      { streamDetails: {}, streamDetail: null },
+      undefined,
+      undefined,
+      false,
+    );
+    expect(before).toContain("Stream Introspect is not included in this build");
+    expect(before).not.toContain('data-data-action="introspect"');
+    expect(before).not.toContain("account-chip__admit");
+
+    const retained = render(
+      { page: "stream", stripe: 0, stream: 0 },
+      {},
+      undefined,
+      undefined,
+      false,
+    );
+    expect(retained).toContain("3.00 B sampled of 11.0 B");
+    expect(retained).not.toContain("Inspect bytes");
   });
 
   test("names no origin for a reading Introspect has not made", () => {

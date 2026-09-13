@@ -71,6 +71,7 @@ import {
 } from "../../shared/paging";
 import {
   bundledFormatFrontends,
+  resolvePaimonChildFormat,
   type AdmittedFormatFunctions,
   type FormatFunctionId,
   type ManagedFormatTargetKind,
@@ -634,27 +635,10 @@ function paimonChildStructureFunction(
   session: InspectionSessionBinding,
   route: Extract<PaimonTableRoute, { page: "data-file" }>,
 ): FormatFunctionId | null {
-  if (session.data.targetKind !== "paimonTable") return null;
-  const identityReference = route.dataFileIdentityReference;
-  if (identityReference === undefined) return null;
-  const pages = [
-    session.data.sessionProjection.currentRevisionPage,
-    ...Object.values(session.data.sessionProjection.outlineAccountPages),
-  ];
-  const format = pages.flatMap((page) => (
-    page?.kind === "dataFileIdentities" ? page.items : []
-  )).find((item) => (
-    item.dataFileIdentityReference === identityReference
-  ))?.fileFormat;
+  const format = resolvePaimonChildFormat(session, route);
   if (format === "parquet") return "paimon.child.parquet.structure";
   if (format === "orc") return "paimon.child.orc.structure";
   if (format === "avro") return "paimon.child.avro.structure";
-  const retained = session.data.sessionProjection.outlineStructure.files.find((file) => (
-    file.dataFile.dataFileIdentityReference === identityReference
-  ));
-  if (retained?.structure.kind === "parquetFile") return "paimon.child.parquet.structure";
-  if (retained?.structure.kind === "orcFile") return "paimon.child.orc.structure";
-  if (retained?.structure.kind === "avroFile") return "paimon.child.avro.structure";
   return null;
 }
 

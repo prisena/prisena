@@ -1,5 +1,6 @@
 import type {
   AvroFileRoute,
+  InspectionSessionBinding,
   OrcFileRoute,
   PaimonDataFileFormat,
   PaimonTableRoute,
@@ -47,6 +48,80 @@ export const PAIMON_FUNCTION_IDS = Object.freeze([
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
 type KnownPaimonChildFormat = Exclude<PaimonDataFileFormat, "unknown">;
 
+function routeChildFormat(
+  route: PaimonDataFileRoute,
+): KnownPaimonChildFormat | null {
+  if (route.within !== null && route.physical != null) {
+    throw new FormatFrontendError(
+      "conflictingChildRoute",
+      "A Paimon data-file Route cannot address Parquet and ORC/Avro children together",
+    );
+  }
+  if (route.within !== null) return "parquet";
+  if (route.physical?.kind === "orcFile") return "orc";
+  if (route.physical?.kind === "avroFile") return "avro";
+  return null;
+}
+
+function matchesPaimonDataFile(
+  route: PaimonDataFileRoute,
+  identity: {
+    readonly dataFileIdentityReference: string;
+    readonly fileReference: string | null;
+  },
+): boolean {
+  if (
+    route.dataFileIdentityReference !== undefined
+    && identity.dataFileIdentityReference !== route.dataFileIdentityReference
+  ) return false;
+  if (
+    route.fileReference !== null
+    && identity.fileReference !== route.fileReference
+  ) return false;
+  return route.dataFileIdentityReference !== undefined
+    || route.fileReference !== null;
+}
+
+/**
+ * Resolve a Paimon member's format from retained evidence before consulting
+ * mutable Route presentation. `unknown` is an authoritative retained outcome:
+ * callers keep their existing unresolved source path instead of guessing from
+ * a stale nested Route.
+ */
+export function resolvePaimonChildFormat(
+  session: Pick<InspectionSessionBinding, "data">,
+  route: PaimonDataFileRoute,
+): PaimonDataFileFormat | null {
+  const routed = routeChildFormat(route);
+  if (session.data.targetKind !== "paimonTable") return routed;
+
+  const pages = [
+    session.data.sessionProjection.currentRevisionPage,
+    ...Object.values(session.data.sessionProjection.outlineAccountPages),
+  ];
+  for (const page of pages) {
+    if (page?.kind !== "dataFileIdentities") continue;
+    const identity = page.items.find((candidate) => (
+      matchesPaimonDataFile(route, candidate)
+    ));
+    if (identity !== undefined) return identity.fileFormat;
+  }
+
+  const retained = session.data.sessionProjection.outlineStructure.files.find(
+    (candidate) => matchesPaimonDataFile(route, candidate.dataFile),
+  );
+  // The current outline state seeds an empty Parquet-shaped slot before an
+  // unresolved landing member has produced format evidence. Treat it as
+  // Parquet only after the Route itself has entered Parquet structure; ORC
+  // and Avro outline kinds are actual format-specific observations.
+  if (retained?.structure.kind === "parquetFile" && routed === "parquet") {
+    return "parquet";
+  }
+  if (retained?.structure.kind === "orcFile") return "orc";
+  if (retained?.structure.kind === "avroFile") return "avro";
+  return routed;
+}
+
 function parquetChildRequired(route: ParquetFileRoute): PaimonFunctionId {
   return route.page === "page-stored-payload"
     ? "paimon.child.parquet.page-introspect"
@@ -66,16 +141,7 @@ function avroChildRequired(route: AvroFileRoute): PaimonFunctionId {
 }
 
 function childFormatFromRoute(route: PaimonDataFileRoute): KnownPaimonChildFormat | null {
-  if (route.within !== null && route.physical != null) {
-    throw new FormatFrontendError(
-      "conflictingChildRoute",
-      "A Paimon data-file Route cannot address Parquet and ORC/Avro children together",
-    );
-  }
-  if (route.within !== null) return "parquet";
-  if (route.physical?.kind === "orcFile") return "orc";
-  if (route.physical?.kind === "avroFile") return "avro";
-  return null;
+  return routeChildFormat(route);
 }
 
 function resolveChildFormat(
@@ -83,7 +149,10 @@ function resolveChildFormat(
   resolvedChildFormat: PaimonDataFileFormat | null,
 ): KnownPaimonChildFormat | null {
   const routed = childFormatFromRoute(route);
-  const resolved = resolvedChildFormat === "unknown" ? null : resolvedChildFormat;
+  // `unknown` is a retained answer, unlike `null` (no retained answer yet).
+  // Do not let Route shape turn it into a guessed child format.
+  if (resolvedChildFormat === "unknown") return null;
+  const resolved = resolvedChildFormat;
   if (routed !== null && resolved !== null && routed !== resolved) {
     throw new FormatFrontendError(
       "resolvedChildFormatMismatch",
@@ -224,6 +293,48 @@ export function projectPaimonParquetPageIntrospect(
     "paimonTable",
     "pageIntrospect",
     functionId,
+  );
+}
+
+/** Explicit ORC Stream Introspect owned by a Paimon member-file route. */
+export function projectPaimonOrcStreamIntrospect(
+  admitted: AdmittedFormatFunctions,
+  route: PaimonTableRoute,
+): FormatNativeActionProjection<"streamIntrospect"> {
+  if (route.page === "data-file") childFormatFromRoute(route);
+  if (
+    route.page !== "data-file"
+    || route.physical?.kind !== "orcFile"
+    || route.physical.page.page !== "stream"
+  ) {
+    return notApplicableFormatNativeAction("paimonTable", "streamIntrospect");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "paimonTable",
+    "streamIntrospect",
+    "paimon.child.orc.stream-introspect",
+  );
+}
+
+/** Explicit Avro Block Detail owned by a Paimon member-file route. */
+export function projectPaimonAvroBlockDetail(
+  admitted: AdmittedFormatFunctions,
+  route: PaimonTableRoute,
+): FormatNativeActionProjection<"blockDetail"> {
+  if (route.page === "data-file") childFormatFromRoute(route);
+  if (
+    route.page !== "data-file"
+    || route.physical?.kind !== "avroFile"
+    || route.physical.page.page !== "block"
+  ) {
+    return notApplicableFormatNativeAction("paimonTable", "blockDetail");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "paimonTable",
+    "blockDetail",
+    "paimon.child.avro.block-detail",
   );
 }
 

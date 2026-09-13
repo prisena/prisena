@@ -375,6 +375,22 @@ describe("Avro structure presentation", () => {
     expect(sample).not.toContain("reading…");
   });
 
+  test("omits Paimon Block Detail and its retained-payload route when not built", () => {
+    const before = render(
+      { page: "block", block: 0 },
+      { data: unadmitted, blockDetailAvailable: false },
+    );
+    expect(before).toContain("Block Detail is not included in this build");
+    expect(before).not.toContain('data-data-action="introspect"');
+
+    const retained = render(
+      { page: "block", block: 0 },
+      { blockDetailAvailable: false },
+    );
+    expect(retained).toContain("4.00 B sampled of 14.0 B");
+    expect(retained).not.toContain("Inspect bytes");
+  });
+
   test("admits the bounded sample only after Introspect, and counts what it kept", () => {
     const markup = render({ page: "block", block: 0 });
     const sample = card(markup, "Bounded stored sample");

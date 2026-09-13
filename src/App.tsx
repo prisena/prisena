@@ -80,6 +80,7 @@ import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInfo
 import { connectNativeFileMenu } from "./nativeFileMenu";
 import { structureWindowRows } from "./workbench/inspectionPaging";
 import { evidenceWindowRows } from "./evidenceWindow";
+import { useAdmittedFormatFunctions } from "./formats/frontend";
 
 const browser = !isTauri();
 const initialMockChunks = makeMockColumnChunks(0);
@@ -131,6 +132,7 @@ const initialData: InspectorData = {
 
 export function App() {
   const { t } = useI18n();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
   const reportWindowError = useRef(() => {});
   reportWindowError.current = () => { dispatch({ type: "workspace/set-error", error: t("workspace.editorWindowUnavailable") }); };
@@ -203,6 +205,7 @@ export function App() {
   } = useInspectionSessionIO({
     workspaceRef,
     dispatch,
+    formatFunctions: admittedFormatFunctions,
   });
   const {
     loadWorkspaceEntries,
@@ -319,8 +322,15 @@ export function App() {
     tabId: string,
     sql: string,
   ) => {
-    await executeSessionQuery(workspaceRef, dispatch, sessionId, tabId, sql);
-  }, []);
+    await executeSessionQuery(
+      workspaceRef,
+      dispatch,
+      sessionId,
+      tabId,
+      sql,
+      admittedFormatFunctions,
+    );
+  }, [admittedFormatFunctions, dispatch, workspaceRef]);
 
   const makeSessionActions = useCallback((
     sessionId: string,

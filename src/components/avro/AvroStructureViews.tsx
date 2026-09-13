@@ -82,6 +82,7 @@ export function AvroStructureView({
   onOpenStoredPayload,
   onSchemaPageChange,
   onBlockPageChange,
+  blockDetailAvailable = true,
 }: {
   data: AvroInspectorData;
   /** What the Session's structure read is doing, so an absence can say why. */
@@ -102,6 +103,8 @@ export function AvroStructureView({
   onOpenSchema?(): void;
   onOpenBlocks?(): void;
   onOpenStoredPayload?(): void;
+  /** A Paimon host can omit its child Block Detail function. */
+  blockDetailAvailable?: boolean;
   onSchemaPageChange?(offset: number): void | Promise<void>;
   onBlockPageChange?(offset: number): void | Promise<void>;
   /**
@@ -164,7 +167,8 @@ export function AvroStructureView({
         ? data.blockDetail
         : null}
       onIntrospect={() => void actions.introspectAvroBlock(route.block)}
-      onOpenStoredPayload={onOpenStoredPayload}
+      blockDetailAvailable={blockDetailAvailable}
+      onOpenStoredPayload={blockDetailAvailable ? onOpenStoredPayload : undefined}
     />
   );
 }
@@ -578,6 +582,7 @@ function AvroBlockPage({
   detail,
   detailState,
   onIntrospect,
+  blockDetailAvailable,
   onOpenStoredPayload,
 }: {
   overview: AvroFileOverview | null;
@@ -588,6 +593,7 @@ function AvroBlockPage({
   detail?: AvroBlockDetail;
   detailState: InspectionAvroBlockDetailState | null;
   onIntrospect(): void;
+  blockDetailAvailable: boolean;
   onOpenStoredPayload?(): void;
 }) {
   const { formats, t } = useI18n();
@@ -647,12 +653,12 @@ function AvroBlockPage({
       // chip rather than instead of it.
       boundary={(
         <>
-          {detailState?.loading && (
+          {blockDetailAvailable && detailState?.loading && (
             <span className="loading-label" role="status" aria-busy="true">
               {t("avro.detailLoadingMessage")}
             </span>
           )}
-          {detailState?.error && (
+          {blockDetailAvailable && detailState?.error && (
             <div className="evidence-warnings is-standalone" role="alert">
               <strong>{t("avro.detailFailed")}</strong>
               <span>{detailState.error}</span>
@@ -700,9 +706,9 @@ function AvroBlockPage({
         tone="data"
         title={t("avro.boundedSample")}
         bodyKind="facts"
-        coverage={sampleCoverage(block, detail, detailState, t)}
+        coverage={sampleCoverage(block, detail, detailState, blockDetailAvailable, t)}
         provenance="observedRead"
-        actions={detail
+        actions={detail || !blockDetailAvailable
           ? undefined
           : (
               <DataActionButton
@@ -810,6 +816,7 @@ function sampleCoverage(
   block: AvroBlock,
   detail: AvroBlockDetail | undefined,
   state: InspectionAvroBlockDetailState | null,
+  blockDetailAvailable: boolean,
   t: Translate,
 ): AccountCoverage {
   if (detail) {
@@ -819,6 +826,9 @@ function sampleCoverage(
       totalBytes: block.storedBytes,
       truncated: detail.sampleTruncated,
     };
+  }
+  if (!blockDetailAvailable) {
+    return { kind: "notImplemented", reason: t("avro.blockDetailNotIncluded") };
   }
   if (state?.loading) return { kind: "pending" };
   if (state?.error) return { kind: "unavailable", reason: state.error };

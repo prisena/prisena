@@ -394,6 +394,12 @@ describe("Bound Revision Outline projection", () => {
       availableViews: ["workspaceExplorer", "activeTabOutline", "evidence"],
       preview: null,
     });
+    // Preview remains one fixed File-Tab Tool under ADR-0040 even on a route
+    // with no Preview action. `notApplicable` removes the button, not the empty
+    // Tool identity or its remembered placement.
+    expect(projectActiveTabTools(session({
+      route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+    }), logicalOnly).availableViews).toContain("preview");
 
     const request = {
       kind: "dataFileIdentities" as const,

@@ -61,6 +61,7 @@ import {
   toggleInspectionOutlineDisclosure,
   type InspectionOutlineDisclosureState,
 } from "../../workbench/outlineDisclosureState";
+import { useAdmittedFormatFunctions } from "../../formats/frontend";
 
 export type InspectionSessionOutlineLabels = InspectionNavigationLabels;
 
@@ -558,6 +559,7 @@ export function InspectionSessionOutline({
   className,
 }: InspectionSessionOutlineProps) {
   const { t } = useI18n();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const treeId = useId().replaceAll(":", "");
   const [disclosureByTab, setDisclosureByTab] = useState<ReadonlyMap<
     string,
@@ -604,8 +606,13 @@ export function InspectionSessionOutline({
   }, [routeAncestorIds, routeKey]);
 
   const rows = useMemo(
-    () => projectInspectionOutline(session, labels, expandedIds),
-    [expandedIds, labels, session],
+    () => projectInspectionOutline(
+      session,
+      labels,
+      expandedIds,
+      admittedFormatFunctions,
+    ),
+    [admittedFormatFunctions, expandedIds, labels, session],
   );
   // Memoized on the Route and the account map rather than on the binding: the
   // binding is rebuilt on every hover, and the walk this does is over an

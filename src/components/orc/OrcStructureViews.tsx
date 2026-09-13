@@ -102,6 +102,7 @@ export function OrcStructureView({
   onOpenStoredPayload,
   onOpenStripeStreams,
   onOpenStreamEntries,
+  streamIntrospectAvailable = true,
 }: {
   data: OrcInspectorData;
   /** What the Session's structure read is doing, so an absence can say why. */
@@ -124,6 +125,8 @@ export function OrcStructureView({
   onOpenStoredPayload?(): void;
   onOpenStripeStreams?(): void;
   onOpenStreamEntries?(family: OrcStreamEntryFamily): void;
+  /** A Paimon host can omit its child Stream Introspect function. */
+  streamIntrospectAvailable?: boolean;
   /**
    * The wholes a nested listing's rows are parts of, when the file itself
    * declares none. A data file inside a Paimon table is not a Target and
@@ -238,8 +241,9 @@ export function OrcStructureView({
           ? data.streamDetail
           : null}
         actions={actions}
-        onOpenStoredPayload={onOpenStoredPayload}
-        onOpenStreamEntries={onOpenStreamEntries}
+        streamIntrospectAvailable={streamIntrospectAvailable}
+        onOpenStoredPayload={streamIntrospectAvailable ? onOpenStoredPayload : undefined}
+        onOpenStreamEntries={streamIntrospectAvailable ? onOpenStreamEntries : undefined}
       />
     );
   }
@@ -987,6 +991,7 @@ function OrcStreamPage({
   detail,
   detailState,
   actions,
+  streamIntrospectAvailable,
   onOpenStoredPayload,
   onOpenStreamEntries,
 }: {
@@ -997,6 +1002,7 @@ function OrcStreamPage({
   detail?: OrcStreamDetail;
   detailState: OrcInspectorData["streamDetail"];
   actions: Pick<OrcStructureActions, "introspectOrcStream">;
+  streamIntrospectAvailable: boolean;
   onOpenStoredPayload?(): void;
   onOpenStreamEntries?(family: OrcStreamEntryFamily): void;
 }) {
@@ -1016,8 +1022,8 @@ function OrcStreamPage({
     );
   }
 
-  const busy = Boolean(detailState?.loading);
-  const failure = detailState?.error ?? null;
+  const busy = streamIntrospectAvailable && Boolean(detailState?.loading);
+  const failure = streamIntrospectAvailable ? detailState?.error ?? null : null;
   /**
    * What a Detail-backed account says before it has been admitted. Introspect
    * is a Live operation, so `pending` is honest here in a way it never is for
@@ -1025,6 +1031,9 @@ function OrcStreamPage({
    * not-yet-invoked one stays neutral.
    */
   const unadmitted = (): AccountCoverage => {
+    if (!streamIntrospectAvailable) {
+      return { kind: "notImplemented", reason: t("orc.streamIntrospectNotIncluded") };
+    }
     if (busy) return { kind: "pending" };
     if (failure) return { kind: "unavailable", reason: t("orc.streamDetailFailed") };
     // A chip that names the operation it is waiting on can be that operation.
@@ -1057,7 +1066,7 @@ function OrcStreamPage({
    * a failed move to another window left the reader with the last window that
    * succeeded and nothing to retry with.
    */
-  const introspect = !detail || failure
+  const introspect = streamIntrospectAvailable && (!detail || failure)
     ? (
         <DataActionButton
           kind="introspect"

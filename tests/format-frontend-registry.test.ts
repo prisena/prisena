@@ -9,6 +9,8 @@ import {
   paimonFrontendModule,
   parquetFrontendModule,
   projectFormatNativeAction,
+  projectPaimonAvroBlockDetail,
+  projectPaimonOrcStreamIntrospect,
   projectPaimonParquetPageIntrospect,
   projectPaimonPreview,
   projectPaimonQuickLook,
@@ -191,6 +193,16 @@ describe("format frontend registry", () => {
       bundledFormatFrontends,
       paimonDataFile(),
     ).kind).toBe("unresolved");
+    expect(projectPaimonPreview(
+      bundledFormatFrontends,
+      paimonDataFile({ within: { page: "overview" } }),
+      "unknown",
+    )).toEqual({
+      kind: "unresolved",
+      targetKind: "paimonTable",
+      action: "preview",
+      required: "resolvedChildFormat",
+    });
 
     expect(projectPaimonPreview(bundledFormatFrontends, paimonDataFile({
       within: { page: "page-stored-payload", rowGroup: 0, column: 1, parquetPage: 2 },
@@ -241,6 +253,36 @@ describe("format frontend registry", () => {
       targetKind: "parquetFile",
       action: "pageIntrospect",
     });
+  });
+
+  test("keeps Paimon ORC Stream Introspect and Avro Block Detail distinct", () => {
+    expect(projectPaimonOrcStreamIntrospect(
+      bundledFormatFrontends,
+      paimonDataFile({
+        physical: {
+          kind: "orcFile",
+          page: { page: "stream", stripe: 0, stream: 1 },
+        },
+      }),
+    )).toMatchObject({
+      action: "streamIntrospect",
+      functionId: "paimon.child.orc.stream-introspect",
+    });
+    expect(projectPaimonAvroBlockDetail(
+      bundledFormatFrontends,
+      paimonDataFile({
+        physical: { kind: "avroFile", page: { page: "block", block: 2 } },
+      }),
+    )).toMatchObject({
+      action: "blockDetail",
+      functionId: "paimon.child.avro.block-detail",
+    });
+    expect(projectPaimonOrcStreamIntrospect(
+      bundledFormatFrontends,
+      paimonDataFile({
+        physical: { kind: "avroFile", page: { page: "block", block: 2 } },
+      }),
+    ).kind).toBe("notApplicable");
   });
 
   test("does not claim Paimon Quick Look for ORC or Avro children", () => {

@@ -98,6 +98,7 @@ import {
 import { WorkbenchDockHost } from "./WorkbenchDockHost";
 import { ContextMenuProvider } from "../overlays/ContextMenu";
 import { useNoTextSelectionGuard } from "../../shared/textSelection";
+import { useAdmittedFormatFunctions } from "../../formats/frontend";
 import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import { OpenAttemptProgress } from "./OpenAttemptProgress";
 import { WorkspaceWelcome } from "./WorkspaceWelcome";
@@ -200,6 +201,7 @@ function InspectorWorkbenchLayout({
   capabilities: WorkbenchWindowCapabilities;
 }) {
   const { t } = useI18n();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const {
     paneMap,
     paneCount,
@@ -237,8 +239,8 @@ function InspectorWorkbenchLayout({
   const activeSession = activePane?.activeSession ?? null;
   const activeOpeningTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
   const activeTabTools = useMemo(
-    () => projectActiveTabTools(activeSession),
-    [activeSession],
+    () => projectActiveTabTools(activeSession, admittedFormatFunctions),
+    [activeSession, admittedFormatFunctions],
   );
   useEffect(() => {
     const element = workbenchRef.current;

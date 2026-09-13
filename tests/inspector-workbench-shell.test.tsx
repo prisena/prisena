@@ -58,6 +58,13 @@ import {
   formatPaimonPartitionValues,
   paimonAccountPageKey,
 } from "../src/workbench/paimonCurrentRevisionState";
+import {
+  FormatFrontendProvider,
+  createReducedFormatFrontendsForTest,
+  projectPaimonPreview,
+  resolvePaimonChildFormat,
+  type AdmittedFormatFunctions,
+} from "../src/formats/frontend";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -1533,6 +1540,355 @@ describe("Inspector Workbench shell", () => {
     expect(introspectButton).not.toContain(" disabled");
   });
 
+  test("replaces an unselected Parquet Route and removes its native actions", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
+    };
+    const formats = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+        "parquet.column-chunks",
+      ],
+    });
+    const markup = renderWorkbench(
+      [pane("pane-reduced-parquet", session("reduced-parquet", route))],
+      { kind: "pane", paneId: "pane-reduced-parquet" },
+      "pane-reduced-parquet",
+      null,
+      null,
+      false,
+      false,
+      formats,
+    );
+
+    expect(markup).toContain('data-format-function-id="parquet.pages"');
+    expect(markup).toContain("This format view is not included in this build.");
+    expect(markup).not.toContain('class="account-page');
+    expect(markup).not.toContain('data-data-action="preview"');
+    expect(markup).not.toContain('data-data-action="introspect"');
+  });
+
+  test("keeps an admitted Parquet Page while precisely omitting Preview and Introspect", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
+    };
+    const formats = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+        "parquet.column-chunks",
+        "parquet.pages",
+      ],
+    });
+    const current = session("reduced-parquet-actions", route);
+    const pages = makeMockParquetPages(0, 0);
+    current.data.pages = {
+      "0:0": {
+        status: "available",
+        rowGroup: 0,
+        column: 0,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+    current.data.pageDetail = {
+      requestId: "reduced-parquet-detail",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 0,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 0, 1),
+      loading: false,
+      error: null,
+    };
+    const markup = renderWorkbench(
+      [pane("pane-reduced-parquet-actions", current)],
+      { kind: "pane", paneId: "pane-reduced-parquet-actions" },
+      "pane-reduced-parquet-actions",
+      null,
+      null,
+      false,
+      false,
+      formats,
+    );
+
+    expect(markup).not.toContain("format-function-unavailable");
+    expect(markup).toContain('class="account-page');
+    expect(markup).not.toContain('data-data-action="preview"');
+    expect(markup).not.toContain('data-data-action="introspect"');
+    expect(markup).not.toContain("Inspect bytes");
+  });
+
+  test("keeps Paimon child structure independent from its Preview and Introspect functions", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: fixtureReference("id-1"),
+        fileReference: "df-0",
+        within: { page: "page", rowGroup: 0, column: 0, parquetPage: 1 },
+      }),
+    };
+    const base = [
+      "paimon.recognize",
+      "paimon.open",
+      "paimon.membership",
+    ] as const;
+    const omitted = createReducedFormatFrontendsForTest({ available: base });
+    const omittedMarkup = renderWorkbench(
+      [pane("pane-reduced-paimon", paimonSession("reduced-paimon", route))],
+      { kind: "pane", paneId: "pane-reduced-paimon" },
+      "pane-reduced-paimon",
+      null,
+      null,
+      false,
+      false,
+      omitted,
+    );
+    expect(omittedMarkup).toContain(
+      'data-format-function-id="paimon.child.parquet.structure"',
+    );
+    expect(omittedMarkup).not.toContain('class="account-page');
+
+    const structureOnly = createReducedFormatFrontendsForTest({
+      available: [...base, "paimon.child.parquet.structure"],
+    });
+    const current = paimonSession("reduced-paimon-actions", route);
+    if (!current.data.nested) throw new Error("Paimon Parquet child");
+    const pages = makeMockParquetPages(0, 0);
+    current.data.nested.pages = {
+      "0:0": {
+        status: "available",
+        rowGroup: 0,
+        column: 0,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+    current.data.pageDetail = {
+      requestId: "reduced-paimon-detail",
+      subjectKey: "file:df-0",
+      rowGroup: 0,
+      column: 0,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 0, 1),
+      loading: false,
+      error: null,
+    };
+    const structureMarkup = renderWorkbench(
+      [pane("pane-reduced-paimon-actions", current)],
+      { kind: "pane", paneId: "pane-reduced-paimon-actions" },
+      "pane-reduced-paimon-actions",
+      null,
+      null,
+      false,
+      false,
+      structureOnly,
+    );
+    expect(structureMarkup).not.toContain("format-function-unavailable");
+    expect(structureMarkup).toContain('class="account-page');
+    expect(structureMarkup).not.toContain('data-data-action="preview"');
+    expect(structureMarkup).not.toContain('data-data-action="introspect"');
+    expect(structureMarkup).not.toContain("Inspect bytes");
+  });
+
+  test("resolves a Paimon child from exact retained identity before Route fallback", () => {
+    const route = paimonRoute({
+      page: "data-file",
+      dataFileIdentityReference: fixtureReference("id-1"),
+      fileReference: "df-0",
+      within: { page: "overview" },
+    }).page;
+    if (route.page !== "data-file") throw new Error("Paimon data-file Route");
+    const current = paimonSession("paimon-child-format", {
+      root: "file",
+      file: { kind: "paimonTable", page: route },
+    });
+    expect(resolvePaimonChildFormat(current, route)).toBe("parquet");
+
+    const page = current.data.sessionProjection.currentRevisionPage;
+    if (page?.kind !== "dataFileIdentities") throw new Error("Paimon identity page");
+    current.data.sessionProjection.currentRevisionPage = {
+      ...page,
+      items: page.items.map((item) => ({ ...item, fileFormat: "unknown" as const })),
+    };
+    expect(resolvePaimonChildFormat(current, route)).toBe("unknown");
+    const unknownFormats = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.membership",
+        "paimon.child.parquet.structure",
+        "paimon.child.parquet.preview",
+      ],
+    });
+    expect(projectPaimonPreview(
+      unknownFormats,
+      route,
+      resolvePaimonChildFormat(current, route),
+    ).kind).toBe("unresolved");
+
+    const landingRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ ...route, within: null }),
+    };
+    const landing = paimonSession("paimon-child-format-landing", landingRoute);
+    const landingPage = landing.data.sessionProjection.currentRevisionPage;
+    if (landingPage?.kind !== "dataFileIdentities") {
+      throw new Error("Paimon landing identity page");
+    }
+    landing.data.sessionProjection.currentRevisionPage = {
+      ...landingPage,
+      items: landingPage.items.map((item) => ({ ...item, fileFormat: "unknown" as const })),
+    };
+    const landingMarkup = renderWorkbench(
+      [pane("pane-paimon-child-format-landing", landing)],
+      { kind: "pane", paneId: "pane-paimon-child-format-landing" },
+      "pane-paimon-child-format-landing",
+      null,
+      null,
+      false,
+      false,
+      unknownFormats,
+    );
+    expect(landingMarkup).toContain('data-data-action="preview"');
+
+    const mismatchedFileReference = {
+      ...route,
+      fileReference: "forged-file-reference",
+      within: null,
+    };
+    expect(resolvePaimonChildFormat(current, mismatchedFileReference)).toBeNull();
+    expect(() => resolvePaimonChildFormat(current, {
+      ...route,
+      physical: { kind: "orcFile", page: { page: "overview" } },
+    })).toThrow("cannot address Parquet and ORC/Avro children together");
+  });
+
+  test("gates managed Query without changing Run or sibling Paimon child formats", () => {
+    const queryFormats = createReducedFormatFrontendsForTest({
+      available: ["parquet.recognize", "parquet.open"],
+    });
+    const queryMarkup = renderWorkbench(
+      [pane("pane-reduced-query", session("reduced-query", { root: "query" }))],
+      { kind: "pane", paneId: "pane-reduced-query" },
+      "pane-reduced-query",
+      null,
+      null,
+      false,
+      false,
+      queryFormats,
+    );
+    expect(queryMarkup).toContain('data-format-function-id="parquet.query"');
+    expect(queryMarkup).not.toContain("query-editor-panel");
+    expect(queryMarkup).not.toContain('data-data-action="run"');
+
+    const runMarkup = renderWorkbench(
+      [pane("pane-reduced-run", session(
+        "reduced-run",
+        { root: "run", page: "summary" },
+        mockQueryResult,
+      ))],
+      { kind: "pane", paneId: "pane-reduced-run" },
+      "pane-reduced-run",
+      null,
+      null,
+      false,
+      false,
+      queryFormats,
+    );
+    expect(runMarkup).not.toContain("format-function-unavailable");
+    expect(runMarkup).toContain("run-summary");
+
+    const siblingAvailable = [
+      "paimon.recognize",
+      "paimon.open",
+      "paimon.membership",
+      "paimon.child.orc.structure",
+      "paimon.child.orc.preview",
+      "paimon.child.avro.structure",
+      "paimon.child.avro.preview",
+    ] as const;
+    const siblingFormats = createReducedFormatFrontendsForTest({
+      available: siblingAvailable,
+    });
+    const children = [
+      {
+        name: "orc",
+        physical: { kind: "orcFile", page: { page: "stream", stripe: 2, stream: 7 } },
+        detailFunction: "paimon.child.orc.stream-introspect",
+        omittedCopy: "Stream Introspect is not included in this build",
+      },
+      {
+        name: "avro",
+        physical: { kind: "avroFile", page: { page: "block", block: 0 } },
+        detailFunction: "paimon.child.avro.block-detail",
+        omittedCopy: "Block Detail is not included in this build",
+      },
+    ] as const;
+    for (const child of children) {
+      const childRoute: InspectionRoute = {
+        root: "file",
+        file: paimonRoute({
+          page: "data-file",
+          dataFileIdentityReference: fixtureReference("id-1"),
+          fileReference: `df-${child.name}-0`,
+          within: null,
+          physical: child.physical,
+        }),
+      };
+      const current = paimonSession(`reduced-${child.name}`, childRoute);
+      if (child.name === "orc" && current.data.nestedOrc) {
+        current.data.nestedOrc = {
+          ...current.data.nestedOrc,
+          streamDetails: {},
+          streamDetail: null,
+        };
+      }
+      const markup = renderWorkbench(
+        [pane(`pane-reduced-${child.name}`, current)],
+        { kind: "pane", paneId: `pane-reduced-${child.name}` },
+        `pane-reduced-${child.name}`,
+        null,
+        null,
+        false,
+        false,
+        siblingFormats,
+      );
+      expect(markup, child.name).not.toContain("format-function-unavailable");
+      expect(markup, child.name).toContain('data-data-action="preview"');
+      expect(markup, child.name).not.toContain('data-data-action="introspect"');
+      expect(markup, child.name).toContain(child.omittedCopy);
+
+      const withDetail = createReducedFormatFrontendsForTest({
+        available: [...siblingAvailable, child.detailFunction],
+      });
+      const admittedMarkup = renderWorkbench(
+        [pane(`pane-admitted-${child.name}`, current)],
+        { kind: "pane", paneId: `pane-admitted-${child.name}` },
+        `pane-admitted-${child.name}`,
+        null,
+        null,
+        false,
+        false,
+        withDetail,
+      );
+      expect(admittedMarkup, child.name).toContain('data-data-action="introspect"');
+      expect(admittedMarkup, child.name).not.toContain(child.omittedCopy);
+    }
+  });
+
   test("drills from a Column Chunk into physical Dictionary and Data Pages", () => {
     const current = session("session-pages", {
       root: "file",
@@ -2615,24 +2971,27 @@ function renderWorkbench(
   workspaceRoot: WorkspaceRootBinding | null = null,
   browserPreview = false,
   rootSelectionInFlight = false,
+  admittedFormatFunctions?: AdmittedFormatFunctions,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
-      <ThemeProvider>
-        <InspectorWorkbench
-          generatorController={idleGeneratorController()}
-          workspaceRoot={workspaceRoot}
-          panes={panes}
-          layout={layout}
-          activePaneId={activePaneId}
-          rootSelectionInFlight={rootSelectionInFlight}
-          runningSessionId={runningSessionId}
-          error={null}
-          errorCategory={null}
-          browserPreview={browserPreview}
-          workspaceActions={workspaceActions}
-        />
-      </ThemeProvider>
+      <FormatFrontendProvider admitted={admittedFormatFunctions}>
+        <ThemeProvider>
+          <InspectorWorkbench
+            generatorController={idleGeneratorController()}
+            workspaceRoot={workspaceRoot}
+            panes={panes}
+            layout={layout}
+            activePaneId={activePaneId}
+            rootSelectionInFlight={rootSelectionInFlight}
+            runningSessionId={runningSessionId}
+            error={null}
+            errorCategory={null}
+            browserPreview={browserPreview}
+            workspaceActions={workspaceActions}
+          />
+        </ThemeProvider>
+      </FormatFrontendProvider>
     </I18nProvider>,
   );
 }
@@ -4129,7 +4488,39 @@ function paimonSession(
           pageDetail: null,
         }
       : null,
-    nestedAvro: null,
+    nestedAvro: routePage?.page === "data-file"
+      && routePage.physical?.kind === "avroFile"
+      ? {
+          fileEvidence: null,
+          header: {
+            writerSchemaJson: '{"type":"record","name":"Row","fields":[{"name":"id","type":"int"}]}',
+          },
+          schema: {
+            offset: 0,
+            limit: 100,
+            total: 1,
+            items: [{ pointer: "", kind: "record", typeFamily: "nested", name: "Row" }],
+          },
+          blocks: {
+            offset: 0,
+            limit: 100,
+            total: 1,
+            items: [{
+              blockReference: "avro-block-0",
+              ordinal: 0,
+              framingOffset: 240,
+              payloadOffset: 242,
+              storedBytes: 14,
+              objectCount: 1,
+              syncOffset: 256,
+            }],
+          },
+          blockDetails: {},
+          blockDetail: null,
+          preview: null,
+          pageDetail: null,
+        }
+      : null,
     preview: null,
     pageDetail: null,
     query: null,

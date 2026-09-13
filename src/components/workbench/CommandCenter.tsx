@@ -38,6 +38,7 @@ import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
 import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
 import { deltaRouteTitle } from "../delta/DeltaStructureViews";
 import { hudiRouteTitle } from "../hudi/HudiStructureViews";
+import { useAdmittedFormatFunctions } from "../../formats/frontend";
 
 type CommandGroup = "connections" | "tabs" | "routes" | "actions";
 type QuickAccessMode = "all" | "connections";
@@ -91,6 +92,7 @@ export function CommandCenter({
   onToggleExplorer(): void;
 }) {
   const { t } = useI18n();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const {
     paneMap,
     paneIds,
@@ -242,6 +244,7 @@ export function CommandCenter({
       const routes = projectQuickInspectionNavigation(
         activeSession,
         inspectionNavigationLabels(activeSession, t),
+        admittedFormatFunctions,
       );
       for (const item of routes) {
         next.push({
@@ -459,6 +462,7 @@ export function CommandCenter({
     activePane,
     activePaneId,
     activeSession,
+    admittedFormatFunctions,
     activeTab,
     capabilities,
     explorerVisible,

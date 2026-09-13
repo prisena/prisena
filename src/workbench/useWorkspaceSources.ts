@@ -43,6 +43,7 @@ import {
 } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import { executeSessionQuery, SELECT_ALL_SQL } from "./queryExecution";
+import { useAdmittedFormatFunctions } from "../formats/frontend";
 
 /**
  * Which command opens one table member as its own Target.
@@ -72,6 +73,7 @@ export function useWorkspaceSources({
   // The one sentence this controller owns: the reducer enforces the pending
   // bound but cannot translate its outcome, and native never sees the request.
   const { t, formats } = useI18n();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const workspaceRootRemovalSequenceRef = useRef(0);
   const sessionCloseSequenceRef = useRef(0);
   const workspaceEntryRequestSequenceRef = useRef(0);
@@ -382,12 +384,19 @@ export function useWorkspaceSources({
   }, [dispatch]);
 
   const queryOpenedEntry = useCallback(async (sessionId: string, tabId: string) => {
-    const outcome = await executeSessionQuery(workspaceRef, dispatch, sessionId, tabId, SELECT_ALL_SQL);
+    const outcome = await executeSessionQuery(
+      workspaceRef,
+      dispatch,
+      sessionId,
+      tabId,
+      SELECT_ALL_SQL,
+      admittedFormatFunctions,
+    );
     if (outcome === "busy" || outcome === "unavailable") {
       dispatch({ type: "workspace/set-error", category: "query",
         error: t(outcome === "busy" ? "query.quickRunBusy" : "query.quickRunUnavailable") });
     }
-  }, [dispatch, t, workspaceRef]);
+  }, [admittedFormatFunctions, dispatch, t, workspaceRef]);
 
   const activateWorkspaceEntry = useCallback(async (
     rootId: string,

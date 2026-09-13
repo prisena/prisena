@@ -182,6 +182,19 @@ import {
   useWorkbenchPane,
   type WorkbenchScrollMemory,
 } from "./WorkbenchProjectionContext";
+import {
+  projectPaimonAvroBlockDetail,
+  projectPaimonOrcStreamIntrospect,
+  projectPaimonParquetPageIntrospect,
+  projectPaimonPreview,
+  projectParquetPageIntrospect,
+  projectParquetPreview,
+  resolvePaimonChildFormat,
+  useAdmittedFormatFunctions,
+  type AdmittedFormatFunctions,
+  type FormatFunctionId,
+  type FormatNativeActionProjection,
+} from "../../formats/frontend";
 
 export const SessionRoute = memo(function SessionRoute({
   session,
@@ -192,6 +205,7 @@ export const SessionRoute = memo(function SessionRoute({
   const { runningSessionId, scrollMemory } = useWorkbenchPane();
   const openReadersBusy = useOpenReadersBusy();
   const workspaceActions = useWorkbenchActions();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const onNavigate = useCallback((route: InspectionRoute) => {
     workspaceActions.navigate(session.tab.tabId, route);
   }, [session.tab.tabId, workspaceActions]);
@@ -215,6 +229,7 @@ export const SessionRoute = memo(function SessionRoute({
       <RevisionLinkScope onOpen={openRevision}>
         <SessionRouteView
           session={session}
+          admittedFormatFunctions={admittedFormatFunctions}
           scrollMemory={scrollMemory}
           // Native arbitrates Query start against Open dispatch at one Window
           // gate and *refuses* rather than queues, so this is a real wait with
@@ -315,11 +330,13 @@ function structureReadInFlight(
 
 function SessionRouteView({
   session,
+  admittedFormatFunctions,
   scrollMemory,
   queryBlockedReason = null,
   onNavigate,
 }: {
   session: InspectionSessionBinding;
+  admittedFormatFunctions: AdmittedFormatFunctions;
   scrollMemory: WorkbenchScrollMemory;
   queryBlockedReason?: string | null;
   onNavigate(route: InspectionRoute): void;
@@ -332,6 +349,12 @@ function SessionRouteView({
   // per-format render (ADR-0109).
   if (route.root === "revision") return <RevisionAccountPage session={session} />;
   if (route.root === "query") {
+    if (data.targetKind === "parquetFile" || data.targetKind === "paimonTable") {
+      const query = admittedFormatFunctions.projectQuery(data.targetKind);
+      if (query.kind === "function" && query.decision === "notSelected") {
+        return <FormatFunctionUnavailable functionId={query.functionId} />;
+      }
+    }
     return (
       <QueryEditor
         sessionId={sessionReference.sessionId}
@@ -374,10 +397,21 @@ function SessionRouteView({
     return <ArrowAccountPage query={data.query} />;
   }
 
+  if (
+    (data.targetKind === "parquetFile" && route.file.kind === "parquetFile")
+    || (data.targetKind === "paimonTable" && route.file.kind === "paimonTable")
+  ) {
+    const required = admittedFormatFunctions.projectRoute(route.file).required;
+    if (required.decision === "notSelected") {
+      return <FormatFunctionUnavailable functionId={required.functionId} />;
+    }
+  }
+
   if (data.targetKind === "paimonTable" && actions.targetKind === "paimonTable") {
     return (
       <PaimonRouteView
         session={session}
+        admittedFormatFunctions={admittedFormatFunctions}
         data={data}
         actions={actions}
         tableScroll={tableScroll}
@@ -458,6 +492,10 @@ function SessionRouteView({
   const previewScope = page.page === "page-stored-payload"
     ? null
     : parquetFilePreviewScope(page);
+  const pageIntrospectAdmission = projectParquetPageIntrospect(
+    admittedFormatFunctions,
+    page,
+  );
   // Composition belongs to the format module, the way it does for every other
   // format: this branch owns only the Route vocabulary — which level is
   // addressed, and where each drill leads.
@@ -490,6 +528,7 @@ function SessionRouteView({
         file: parquetRoute({ page: "schema-field", fieldId }),
       })}
       onOpenStoredPayload={page.page === "page"
+        && formatActionIsPresented(pageIntrospectAdmission)
         ? () => onNavigate(routeToParquetLevel(route, {
             page: "page-stored-payload",
             rowGroup: page.rowGroup,
@@ -507,8 +546,10 @@ function SessionRouteView({
       scope={previewScope}
       ui={ui}
       actions={actions}
+      previewAdmission={projectParquetPreview(admittedFormatFunctions, page)}
       introspect={page.page === "page"
         ? {
+            admission: pageIntrospectAdmission,
             busy: pageDetailIsLoading(
               data.pageDetail,
               subjectKey,
@@ -526,6 +567,23 @@ function SessionRouteView({
     >
       {routeContent}
     </StructureRoutePage>
+  );
+}
+
+function FormatFunctionUnavailable({
+  functionId,
+}: {
+  functionId: FormatFunctionId;
+}) {
+  const { t } = useI18n();
+  return (
+    <div
+      className="empty-table format-function-unavailable"
+      role="status"
+      data-format-function-id={functionId}
+    >
+      {t("formatFrontend.notIncluded")}
+    </div>
   );
 }
 
@@ -1154,6 +1212,7 @@ function MemberStructurePendingCard({
  */
 function PaimonRouteView({
   session,
+  admittedFormatFunctions,
   data,
   actions,
   tableScroll,
@@ -1161,6 +1220,7 @@ function PaimonRouteView({
   onNavigate,
 }: {
   session: InspectionSessionBinding;
+  admittedFormatFunctions: AdmittedFormatFunctions;
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
   tableScroll: number;
@@ -1210,7 +1270,12 @@ function PaimonRouteView({
 
   const tablePreviewScope = inspectionPreviewScopeForRoute(route);
   const atTableLevel = (content: ReactNode) => tablePreviewScope ? (
-    <StructureRoutePage scope={tablePreviewScope} ui={ui} actions={actions}>
+    <StructureRoutePage
+      scope={tablePreviewScope}
+      ui={ui}
+      actions={actions}
+      previewAdmission={projectPaimonPreview(admittedFormatFunctions, page)}
+    >
       {content}
     </StructureRoutePage>
   ) : content;
@@ -1447,6 +1512,8 @@ function PaimonRouteView({
     );
   }
 
+  const resolvedChildFormat = resolvePaimonChildFormat(session, page);
+
   // The nested levels genuinely are Parquet levels; there is no Parquet
   // overview, because the subject is a file inside a table rather than a
   // standalone Target.
@@ -1510,6 +1577,7 @@ function PaimonRouteView({
       : parquetFilePreviewScope(within ?? { page: "overview" })
     : null;
   const content = dataFileRouteContent({
+    admittedFormatFunctions,
     identity,
     formats,
     dataFilePage: page,
@@ -1545,8 +1613,17 @@ function PaimonRouteView({
       scope={scope}
       ui={ui}
       actions={actions}
+      previewAdmission={projectPaimonPreview(
+        admittedFormatFunctions,
+        page,
+        resolvedChildFormat,
+      )}
       introspect={within?.page === "page"
         ? {
+            admission: projectPaimonParquetPageIntrospect(
+              admittedFormatFunctions,
+              page,
+            ),
             busy: Boolean(nested && subjectKey && pageDetailIsLoading(
               nested.pageDetail,
               subjectKey,
@@ -1632,6 +1709,7 @@ function decodedFileEvidence({
 }
 
 function dataFileRouteContent({
+  admittedFormatFunctions,
   identity,
   formats,
   dataFilePage,
@@ -1652,6 +1730,7 @@ function dataFileRouteContent({
   route,
   onNavigate,
 }: {
+  admittedFormatFunctions: AdmittedFormatFunctions;
   identity: PaimonDataFileIdentityItem;
   /**
    * The data file level this content is for. It arrives narrowed rather than
@@ -1677,6 +1756,21 @@ function dataFileRouteContent({
   route: InspectionRoute;
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
+  const parquetPageIntrospect = projectPaimonParquetPageIntrospect(
+    admittedFormatFunctions,
+    dataFilePage,
+  );
+  const orcStreamIntrospect = projectPaimonOrcStreamIntrospect(
+    admittedFormatFunctions,
+    dataFilePage,
+  );
+  const avroBlockDetail = projectPaimonAvroBlockDetail(
+    admittedFormatFunctions,
+    dataFilePage,
+  );
+  const parquetPageIntrospectAvailable = formatActionIsPresented(parquetPageIntrospect);
+  const orcStreamIntrospectAvailable = formatActionIsPresented(orcStreamIntrospect);
+  const avroBlockDetailAvailable = formatActionIsPresented(avroBlockDetail);
   const standaloneReference = identity.structureAvailability.status === "available"
     ? dataFilePage.fileReference ?? identity.fileReference
     : null;
@@ -1744,7 +1838,8 @@ function dataFileRouteContent({
                 route={physical.page}
                 scrollTop={tableScroll}
                 onScrollTopChange={rememberTableScroll}
-                onOpenStoredPayload={streamPage
+                streamIntrospectAvailable={orcStreamIntrospectAvailable}
+                onOpenStoredPayload={streamPage && orcStreamIntrospectAvailable
                   ? () => onNavigate({
                       root: "file",
                       file: paimonRoute({
@@ -1822,7 +1917,8 @@ function dataFileRouteContent({
                 onScrollTopChange={rememberTableScroll}
                 onOpenSchema={() => navigateAvroPhysical({ page: "schema" })}
                 onOpenBlocks={() => navigateAvroPhysical({ page: "blocks" })}
-                onOpenStoredPayload={blockPage
+                blockDetailAvailable={avroBlockDetailAvailable}
+                onOpenStoredPayload={blockPage && avroBlockDetailAvailable
                   ? () => navigateAvroPhysical({
                       page: "block-stored-payload",
                       block: blockPage.block,
@@ -1884,7 +1980,7 @@ function dataFileRouteContent({
         page: "schema-field",
         fieldId,
       }))}
-      onOpenStoredPayload={within.page === "page"
+      onOpenStoredPayload={within.page === "page" && parquetPageIntrospectAvailable
         ? () => onNavigate(routeToParquetLevel(route, {
             page: "page-stored-payload",
             rowGroup: within.rowGroup,
@@ -2063,30 +2159,39 @@ function StructureRoutePage({
   scope,
   ui,
   actions,
+  previewAdmission,
   introspect,
   children,
 }: {
   scope: InspectionPreviewScope;
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
+  /** Omitted for legacy formats that have not crossed the #248 seam yet. */
+  previewAdmission?: FormatNativeActionProjection<"preview">;
   introspect?: {
+    /** Omitted for legacy table adapters outside the #248 managed pair. */
+    admission?: FormatNativeActionProjection<"pageIntrospect">;
     busy: boolean;
     onInvoke(): void;
   };
   children: ReactNode;
 }) {
   const loading = ui.busy === "preview";
-  return (
-    <RouteActionScope
-      actions={(
+  const previewVisible = formatActionIsPresented(previewAdmission);
+  const introspectVisible = introspect !== undefined
+    && formatActionIsPresented(introspect.admission);
+  const routeActions = previewVisible || introspectVisible
+    ? (
         <>
-          <DataActionButton
-            kind="preview"
-            busy={loading}
-            disabled={ui.busy !== null && !loading}
-            onInvoke={() => void actions.loadPreview(scope, 0)}
-          />
-          {introspect && (
+          {previewVisible && (
+            <DataActionButton
+              kind="preview"
+              busy={loading}
+              disabled={ui.busy !== null && !loading}
+              onInvoke={() => void actions.loadPreview(scope, 0)}
+            />
+          )}
+          {introspectVisible && introspect && (
             <DataActionButton
               kind="introspect"
               busy={introspect.busy}
@@ -2095,11 +2200,26 @@ function StructureRoutePage({
             />
           )}
         </>
-      )}
-    >
+      )
+    : null;
+  return (
+    <RouteActionScope actions={routeActions}>
       <div className="data-route-page">{children}</div>
     </RouteActionScope>
   );
+}
+
+/**
+ * An unresolved Paimon child keeps the existing source-controlled path until
+ * retained identity can name its function. Applicability and build selection
+ * are terminal presentation decisions and therefore remove the control.
+ */
+function formatActionIsPresented(
+  action: FormatNativeActionProjection | undefined,
+): boolean {
+  if (action === undefined) return true;
+  if (action.kind === "function") return action.decision === "available";
+  return action.kind === "unresolved";
 }
 
 /**
