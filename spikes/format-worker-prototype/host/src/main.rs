@@ -1,7 +1,7 @@
 //! Lightweight first-party CLI host: serde/libc only; no format or engine graph.
 use format_worker_protocol::{
     ExperimentLimits, HostMessage, Mode, Reads, Result, Revision, VERSION, WorkerMessage,
-    configure, read_bound, receive, revision, send, send_fd,
+    configure, read_bound, receive, receive_idle, revision, send, send_fd,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -47,7 +47,7 @@ fn broker(
     counters: Arc<Mutex<Reads>>,
 ) -> Result<()> {
     loop {
-        let message = match receive::<WorkerMessage>(&mut stream) {
+        let message = match receive_idle::<WorkerMessage>(&mut stream) {
             Ok(message) => message,
             Err(error)
                 if error
@@ -69,13 +69,30 @@ fn broker(
             .map_err(|_| "broker counters poisoned")?
             .check_with_limits(length, limits)?;
         let bytes = read_bound(&file, &bound, offset, length)?;
+        commit_range_reply(&mut stream, length, |stream| {
+            stream.write_all(&bytes)?;
+            Ok(())
+        })?;
         counters
             .lock()
             .map_err(|_| "broker counters poisoned")?
             .delivered_with_limits(length, limits)?;
-        send(&mut stream, &HostMessage::Range { length })?;
-        stream.write_all(&bytes)?;
     }
+}
+
+fn commit_range_reply(
+    stream: &mut UnixStream,
+    length: u64,
+    body: impl FnOnce(&mut UnixStream) -> Result<()>,
+) -> Result<()> {
+    let result = (|| {
+        send(stream, &HostMessage::Range { length })?;
+        body(stream)
+    })();
+    if result.is_err() {
+        let _ = stream.shutdown(Shutdown::Both);
+    }
+    result
 }
 
 fn query_response(
@@ -86,21 +103,32 @@ fn query_response(
     limits: ExperimentLimits,
 ) -> Result<CancellationReport> {
     let started = Instant::now();
+    let mut query_started = false;
     let mut issued = None;
     let mut accepted = None;
     let mut last_progress = None;
+    let mut last_reads = baseline;
     loop {
         if started.elapsed() > Duration::from_secs(limits.operation_timeout_secs + 10) {
             return Err("host Query/deadline drain exceeded".into());
         }
         let response = receive::<WorkerMessage>(control)?;
         match &response {
-            WorkerMessage::QueryStarted { request_id: id } if *id == request_id => {}
+            WorkerMessage::QueryStarted { request_id: id } if *id == request_id => {
+                if query_started {
+                    return Err("duplicate QueryStarted".into());
+                }
+                query_started = true;
+            }
             WorkerMessage::QueryProgress {
                 request_id: id,
                 reads,
                 ownership,
             } if *id == request_id => {
+                if !query_started || !reads_are_monotonic(last_reads, *reads) {
+                    return Err("QueryProgress reads are stale or uncorrelated".into());
+                }
+                last_reads = *reads;
                 let delivered = reads.bytes.saturating_sub(baseline.bytes);
                 last_progress = Some(json!({"reads":reads,"ownership":ownership}));
                 if let Some((mode, threshold)) = cancel {
@@ -122,6 +150,10 @@ fn query_response(
                 reads,
                 ownership,
             } if *id == request_id => {
+                if !query_started || !reads_are_monotonic(last_reads, *reads) {
+                    return Err("CancelAccepted reads are stale or uncorrelated".into());
+                }
+                last_reads = *reads;
                 accepted = Some(json!({"reads":reads,"ownership":ownership}));
             }
             WorkerMessage::CancelRejected {
@@ -138,13 +170,15 @@ fn query_response(
                 joined,
                 ..
             } if *id == request_id => {
-                if issued.is_none()
+                if !query_started
+                    || issued.is_none()
                     || accepted.is_none()
                     || !runtime_dropped
                     || !joined
                     || ownership["work"]["active"] != 0
                     || ownership["reads"]["active"] != 0
                     || ownership["heldReads"] != 0
+                    || !reads_are_monotonic(last_reads, *reads)
                     || reads.bytes <= baseline.bytes
                 {
                     return Err("cancellation lacks real work and joined drain evidence".into());
@@ -163,23 +197,67 @@ fn query_response(
                     evidence,
                 });
             }
-            WorkerMessage::Query { request_id: id, .. } if *id == request_id => {
-                if cancel.is_some() {
-                    return Err("Query completed before requested midway cancellation".into());
+            WorkerMessage::Query {
+                request_id: id,
+                reads,
+                ..
+            } if *id == request_id => {
+                if !query_started || cancel.is_some() || !reads_are_monotonic(last_reads, *reads) {
+                    return Err("Query success lacks a correlated monotonic terminal".into());
                 }
                 return Ok(CancellationReport {
                     terminal: response,
                     evidence: Value::Null,
                 });
             }
-            WorkerMessage::Error { .. } => {
+            WorkerMessage::QueryFailed {
+                request_id: id,
+                reads,
+                ownership,
+                runtime_dropped,
+                joined,
+                ..
+            } if *id == request_id => {
+                if !query_started
+                    || cancel.is_some()
+                    || !runtime_dropped
+                    || !joined
+                    || ownership["reads"]["active"] != 0
+                    || ownership["work"]["active"] != 0
+                    || ownership["heldReads"] != 0
+                    || !reads_are_monotonic(last_reads, *reads)
+                {
+                    return Err("failed Query lacks complete drained terminal".into());
+                }
                 return Ok(CancellationReport {
                     terminal: response,
                     evidence: Value::Null,
                 });
             }
+            WorkerMessage::Error { .. } if !query_started => {
+                return Ok(CancellationReport {
+                    terminal: response,
+                    evidence: Value::Null,
+                });
+            }
+            WorkerMessage::Error { .. } => {
+                return Err("uncorrelated Error after QueryStarted fences the worker".into());
+            }
             _ => return Err("unexpected or stale control response".into()),
         }
+    }
+}
+
+fn reads_are_monotonic(baseline: Reads, terminal: Reads) -> bool {
+    terminal.calls >= baseline.calls && terminal.bytes >= baseline.bytes
+}
+
+fn validate_hello(message: &WorkerMessage, format: &str) -> Result<()> {
+    match message {
+        WorkerMessage::Hello {
+            version, formats, ..
+        } if *version == VERSION && formats.iter().any(|candidate| candidate == format) => Ok(()),
+        _ => Err("invalid worker handshake".into()),
     }
 }
 
@@ -276,10 +354,7 @@ fn main() -> Result<()> {
     drop(worker_control);
     drop(worker_ranges);
     let hello = receive::<WorkerMessage>(&mut control)?;
-    if !matches!(&hello,WorkerMessage::Hello{version,formats,..} if *version==VERSION && formats.iter().any(|f|f==format))
-    {
-        return Err("invalid worker handshake".into());
-    }
+    validate_hello(&hello, format)?;
     let startup_micros = process_started.elapsed().as_micros() as u64;
     let started = Instant::now();
     send(
@@ -421,7 +496,8 @@ fn main() -> Result<()> {
                 },
             )?;
             match query_response(&mut control, request_id, previous_reads, None, limits)?.terminal {
-                WorkerMessage::Error { message } => {
+                WorkerMessage::QueryFailed { message, reads, .. } => {
+                    previous_reads = reads;
                     rejected_writes.push(json!({"sql":sql,"error":message}))
                 }
                 other => return Err(format!("write not rejected: {other:?}").into()),
@@ -504,5 +580,141 @@ fn projection_reads(projection: &WorkerMessage) -> Option<Reads> {
             Some(*reads)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn committed_frames_and_query_terminals_preserve_protocol_boundaries() {
+        let hello = |version| WorkerMessage::Hello {
+            version,
+            formats: vec!["parquet".into(), "csv".into()],
+            build: "test".into(),
+        };
+        assert!(validate_hello(&hello(VERSION), "parquet").is_ok());
+        assert!(validate_hello(&hello(VERSION - 1), "parquet").is_err());
+        assert!(validate_hello(&hello(VERSION + 1), "parquet").is_err());
+
+        let (mut broker, mut worker) = UnixStream::pair().unwrap();
+        let _retained_host_clone = broker.try_clone().unwrap();
+        worker
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        assert!(
+            commit_range_reply(&mut broker, 4, |_| {
+                Err("injected failure after frame commit".into())
+            })
+            .is_err()
+        );
+        assert!(matches!(
+            receive::<HostMessage>(&mut worker).unwrap(),
+            HostMessage::Range { length: 4 }
+        ));
+        let mut next = [0; 1];
+        let started = Instant::now();
+        assert_eq!(worker.read(&mut next).unwrap(), 0);
+        assert!(started.elapsed() < Duration::from_millis(250));
+
+        let baseline = Reads {
+            calls: 2,
+            bytes: 20,
+        };
+        let (mut host, mut worker) = UnixStream::pair().unwrap();
+        send(&mut worker, &WorkerMessage::QueryStarted { request_id: 7 }).unwrap();
+        send(
+            &mut worker,
+            &WorkerMessage::QueryFailed {
+                request_id: 7,
+                message: "settled failure".into(),
+                reads: Reads {
+                    calls: 3,
+                    bytes: 40,
+                },
+                ownership: json!({"reads":{"active":0},"work":{"active":0},"heldReads":0}),
+                runtime_dropped: true,
+                joined: true,
+                elapsed_micros: 10,
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            query_response(&mut host, 7, baseline, None, ExperimentLimits::SMALL)
+                .unwrap()
+                .terminal,
+            WorkerMessage::QueryFailed {
+                reads: Reads {
+                    calls: 3,
+                    bytes: 40
+                },
+                ..
+            }
+        ));
+
+        let (mut host, mut worker) = UnixStream::pair().unwrap();
+        send(&mut worker, &WorkerMessage::QueryStarted { request_id: 8 }).unwrap();
+        send(
+            &mut worker,
+            &WorkerMessage::Error {
+                message: "missing final evidence".into(),
+            },
+        )
+        .unwrap();
+        assert!(query_response(&mut host, 8, baseline, None, ExperimentLimits::SMALL).is_err());
+
+        let (mut host, mut worker) = UnixStream::pair().unwrap();
+        send(&mut worker, &WorkerMessage::QueryStarted { request_id: 9 }).unwrap();
+        send(
+            &mut worker,
+            &WorkerMessage::QueryFailed {
+                request_id: 9,
+                message: "counter rollback".into(),
+                reads: Reads {
+                    calls: 1,
+                    bytes: 40,
+                },
+                ownership: json!({"reads":{"active":0},"work":{"active":0},"heldReads":0}),
+                runtime_dropped: true,
+                joined: true,
+                elapsed_micros: 10,
+            },
+        )
+        .unwrap();
+        assert!(query_response(&mut host, 9, baseline, None, ExperimentLimits::SMALL).is_err());
+
+        let (mut host, mut worker) = UnixStream::pair().unwrap();
+        send(&mut worker, &WorkerMessage::QueryStarted { request_id: 10 }).unwrap();
+        send(
+            &mut worker,
+            &WorkerMessage::QueryProgress {
+                request_id: 10,
+                reads: Reads {
+                    calls: 3,
+                    bytes: 40,
+                },
+                ownership: json!({"reads":{"active":1},"work":{"active":1},"heldReads":0}),
+            },
+        )
+        .unwrap();
+        send(
+            &mut worker,
+            &WorkerMessage::QueryFailed {
+                request_id: 10,
+                message: "terminal rollback".into(),
+                reads: Reads {
+                    calls: 3,
+                    bytes: 39,
+                },
+                ownership: json!({"reads":{"active":0},"work":{"active":0},"heldReads":0}),
+                runtime_dropped: true,
+                joined: true,
+                elapsed_micros: 10,
+            },
+        )
+        .unwrap();
+        assert!(query_response(&mut host, 10, baseline, None, ExperimentLimits::SMALL).is_err());
     }
 }

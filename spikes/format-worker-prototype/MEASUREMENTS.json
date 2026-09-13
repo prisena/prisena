@@ -1,12 +1,62 @@
 {
-  "recordedAtUtc": "2026-09-13T17:29:32.084Z",
-  "protocolVersion": 2,
-  "status": "review fixes and current-source native gates passed; draft prototype",
+  "recordedAtUtc": "2026-09-13T19:12:59Z",
+  "protocolVersion": 3,
+  "status": "protocol-v3 backfill native gates passed; draft prototype",
   "historicalEvidence": [
     "historical/v1/MEASUREMENTS.json",
     "historical/v2-before-review/MEASUREMENTS.json"
   ],
-  "source": {
+  "currentBackfillCohort": {
+    "headCommit": "1e1b082cd5af158befeb2b740f57ff9b746fe818",
+    "workingTree": true,
+    "scope": "Protocol v3 idle-safe framing, permanent proxy poison and correlated drained Query failure backfill",
+    "coldPerformanceRun": false,
+    "validation": {
+      "spikeTestsPassed": 26,
+      "hostTestsPassed": 1,
+      "protocolTestsPassed": 7,
+      "workerTestsPassed": 18,
+      "parquetNativeSmoke": "passed",
+      "csvNativeSmoke": "passed",
+      "descriptorAndProxyModes": "passed",
+      "heldCancellationAndRecovery": "passed",
+      "rustfmt": "passed",
+      "spikeAllTargetClippyDenyWarnings": "passed"
+    },
+    "artifacts": {
+      "hostSha256": "c12793a4af22ae41b28b2f6b93a396cf060384b0ac177f27e92eaacc17a740b6",
+      "parquetBaselineWorkerSha256": "91aebe657b4a41f6fe46b4b464c7c1e2075e119e287ce8795e0637b65c0c3041",
+      "parquetRebuiltWorkerSha256": "1d85519810231c0638eb086348ed12f8ca0bef328e341d2ac6001fc8b5b8601a",
+      "csvBaselineWorkerSha256": "00182de8c1679d7300bb69f46c2ad4d077bb5e1f7a6091c0872295ddfd19d18d",
+      "hostBytes": 1929792,
+      "csvBaselineWorkerBytes": 241568696,
+      "rawReportsRetainedInIgnoredResults": true,
+      "rawReportSha256": {
+        "parquet-descriptor": "bb8cee58c0220fe6fc3ea58cca8ea1b2f4f921e44d2de9027573b9d0bcd65c0f",
+        "parquet-proxy": "5eab50ce06dba44a6bf1ccf9636f2372246d1ad7f8832c6a1f28617d434866ed",
+        "parquet-rebuilt-descriptor": "db4e85c4105f30670cbf4240b9850c42a9e1d126268af46ae952c56756b11ed2",
+        "parquet-rebuilt-proxy": "ff5ca49c36e7ceeb40d36fdf8806117ffc7f784d1de53f1fa7ee2026b48f4071",
+        "csv-summary": "8c32b3c6f95a3b0512318683791e72ba31210b40854a5dbf14a54d64bf4ee6a4",
+        "csv-descriptor": "16bd31cdebcc25bf3fbce1e84ff0d5d260d84ad9694e7f6e7851ea6eee57d6e7",
+        "csv-proxy": "d865777a055c65bef73537d196e0e5d4b1568a5b0c1ec3023c4684c0ba7b5563",
+        "csv-cancel-descriptor": "4855832d0153579dd3aa97ca4589f1d971a6ec8a5acbec8bd329f6fafc12a525",
+        "csv-cancel-proxy": "05c142ce497976508dc184fb244fba833e0903310e2f25acfbdefb1b1345c751"
+      }
+    },
+    "sourceFileSha256": {
+      "Cargo.lock": "a108dbf350050b10e92938dd455139ed68015bc6caf56323af907f1327d95cd4",
+      "Cargo.toml": "9f05e8648bff8abf59349d474cdce64104f593a3b8df0bd055eadb09d33cea9a",
+      "README.md": "e03cc6fe52fe53d86c230d055b51291c4dbb7d1658eee63a65910acb33b80479",
+      "MEASUREMENTS.md": "5d2a1b1fbcb68986079da475f5bfc24405a589ed2b20c5d38060b15486229d44",
+      "host/src/main.rs": "ecbbc271717919517c950e995d4eafd588f3b98ba5fd87960e442314450360cd",
+      "protocol/src/lib.rs": "414356882856c648acf268b27ca1bebaee32c76ea64f26b92bdf60b799fa260d",
+      "worker/src/main.rs": "efb01aef2ad54a7571ea2497259527e6891822a6f826c5efa0eb6d655cd58499",
+      "worker/src/query_runner.rs": "8d2c2da5486e5c68ace6897548e46ff13f53bea6c295107e542e7bf014999827",
+      "worker/src/source.rs": "076e9c423e0bf9c927aabcc737ff91c5ddebcce3bd207ea716026a7f7706f7e7"
+    }
+  },
+  "preBackfillSource": {
+    "protocolVersion": 2,
     "baseCommit": "a59ab51a85c9e6e41a9b00691bf656f23dd2539d",
     "workingTree": true,
     "spikeLockSha256": "a108dbf350050b10e92938dd455139ed68015bc6caf56323af907f1327d95cd4",
@@ -27,7 +77,7 @@
     "debug": 1,
     "optLevel": 0
   },
-  "currentColdBuild": {
+  "preBackfillColdBuild": {
     "label": "reviewed-v2-current-cold",
     "status": "succeeded",
     "wallSeconds": 114.557429208,
@@ -76,7 +126,7 @@
       }
     ]
   },
-  "workerOnlyRebuild": {
+  "preBackfillWorkerOnlyRebuild": {
     "label": "reviewed-v2-worker-rebuild",
     "wallSeconds": 1.1597972499999998,
     "resourceUsage": {
@@ -88,7 +138,7 @@
     "rawTimingSha256": "98838ebb80b769d79406189c4fb70d4454df53daff0efc5b85e7ee03dda823d2",
     "hostUnchanged": true
   },
-  "dependencyTrees": {
+  "preBackfillDependencyTrees": {
     "host": {
       "path": "evidence/reviewed-v2/host-normal-tree.txt",
       "sha256": "8e0d1cc2ec0b9d1c37b4387a1a2b37cc894d294c40f906755fae9b8a263bfa3e",
@@ -100,14 +150,14 @@
       "normalPackageCountIncludingRoot": 249
     }
   },
-  "executables": {
+  "preBackfillExecutables": {
     "hostSha256": "f150bd0c9b16bcf6e4872dccfe8fd9c6cdd41cc7927fc2932f9d2d14cc749cae",
     "coldWorkerSha256": "d0fe693f0b5f768a1bb0a25e7f33bdfaeff9ec2f0798f26c1cb196dee633da41",
     "rebuiltWorkerSha256": "12d4f8a9411f5bccb02a1bc98d4781e5118e2a352e2df074fd4469934fb22fd2",
     "hostBytes": 1891488,
     "rebuiltWorkerBytes": 241605496
   },
-  "validation": {
+  "preBackfillValidation": {
     "spikeTestsPassed": 18,
     "parquetLeafTestsPassed": 65,
     "coreQueryTests": "passed",
@@ -120,7 +170,7 @@
     "currentTimedCsvCancellationAndRecovery": "passed",
     "currentWorkerOnlyRebuildBothFormats": "passed"
   },
-  "openDeadlineRegression": {
+  "preBackfillOpenDeadlineRegression": {
     "socketTimeoutMillis": 1000,
     "perSuccessfulProxyDelayMillis": 20,
     "wholeOpenDeadlineMillis": 200,
@@ -130,7 +180,7 @@
     "lateSuccessfulCandidateRejectedAfterDrain": true,
     "expiredOpenScopeNotRetainedByLiveSource": true
   },
-  "typedSourceAuthority": {
+  "preBackfillTypedSourceAuthority": {
     "canonicalLocal": "path and object witness; local_path/source_witness access is fallible",
     "adapterOwned": "display label only; frozen format stamp is evidence, no local path authority",
     "existingDifferentLabelFileGuard": "passed",
@@ -146,13 +196,13 @@
     "crates/prisena-core/src/workspace_root.rs",
     "crates/prisena-core/src/query_run/parquet.rs"
   ],
-  "reviewCorrections": [
+  "preBackfillReviewCorrections": [
     "The first core test compilation found one multiline stale path() test call; corrected to local_path().expect and reran gates. First log preserved.",
     "The first Clippy pass found large OpenFailure; its evidence payload is boxed. Retry and core Clippy pass.",
     "The production seek observer was removed. Historical seek counts remain attached only to historical sources.",
     "ARCHITECTURE and PRODUCT_MAP now follow ADR0135 multi-format workers and descriptor-or-proxy local authority."
   ],
-  "interpretation": [
+  "preBackfillInterpretation": [
     "Compiler jobs include linking where applicable; no linker-only duration is claimed.",
     "Current cold means a fresh Cargo target with registry/filesystem caches retained; no comparison against a differently scoped full application follows.",
     "The worker-only rebuild changes the advertised compile-time marker and keeps the exact current host binary.",
@@ -161,7 +211,7 @@
     "The current source does not report seek counts; earlier seek measurements are preserved separately.",
     "This remains a trusted unsandboxed experiment; production File/source-authority work is an intentional owner-approved migration seam."
   ],
-  "rawNativeReportSha256": {
+  "preBackfillRawNativeReportSha256": {
     "current-csv-cancel-proxy.json": "5e3852a22813524cc47e97d24848685227afb0e1673519e00b4c573d1e689a6e",
     "current-csv-descriptor.json": "60836ca5aad950a9a78d929b7a212d7a6b394ae06b59518cb09519f813e02f46",
     "current-parquet-descriptor.json": "71be90c6e05984bb32e88b3592a42110e02b8ac26e55942a7514292cb2c66201",
@@ -169,7 +219,7 @@
     "rebuilt-csv.json": "a6ac822bdd3e937dcff58069771c72e82b09a49cd55c9cf660a5efb63251b486",
     "rebuilt-parquet.json": "72413c06fe9d99877d57b12116aa4107c08e37ebf5fdc8c29782518820661e1e"
   },
-  "sourceFileSha256": {
+  "preBackfillSourceFileSha256": {
     "../../crates/prisena-core/src/lib.rs": "e7def3f56b756d21ba640a0862ed8da07b485f7ca49840ac93c3d436700a9b36",
     "../../crates/prisena-core/src/member_open.rs": "7cb043b1dbc75f31c0ee04829bba3d1824367b222589ddadeef17bf553510dab",
     "../../crates/prisena-core/src/query_run/parquet.rs": "4a5326959a4ffbc94356816dedf5f9bfe45d7a08128d8ddb495854cbd4b3a3b7",

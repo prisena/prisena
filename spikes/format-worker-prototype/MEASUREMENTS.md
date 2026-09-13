@@ -1,11 +1,15 @@
-# Reviewed native worker v2 evidence — 2026-09-14
+# Reviewed native worker v3 backfill evidence — 2026-09-14
 
 The reviewed current source passes native Parquet/CSV Open and Query, retained
-projection, cancellation/drain, and unchanged-host rebuild checks. Its exact
-source hashes and raw-report hashes are in [MEASUREMENTS.json](MEASUREMENTS.json).
-Earlier [v1](historical/v1/MEASUREMENTS.md) and
+projection, cancellation/drain, idle-safe framed reads, permanent proxy poison,
+and correlated failed-Query checks. Its exact source and rebuilt artifact hashes
+are in [MEASUREMENTS.json](MEASUREMENTS.json). Earlier
+[v1](historical/v1/MEASUREMENTS.md) and
 [pre-review v2](historical/v2-before-review/MEASUREMENTS.md) observations remain
 separate; their seek counts and multi-GB timings are not assigned to this source.
+The 114.557-second cold build and 1.160-second worker rebuild below are a separate
+pre-backfill v2 performance cohort. They are preserved without being attributed
+to the current v3 source; no replacement cold-performance comparison was run.
 
 Parquet now retains explicit source authority. A canonical local source owns its
 path/witness; an adapter-owned source carries display provenance only.
@@ -33,7 +37,7 @@ deliveries through the existing admission/completion interface.
 Recorded on Apple M2 Max, arm64 macOS, 12 logical CPUs and 96 GiB RAM, with
 DataFusion 54.1.0, Arrow/Parquet 58.4.0 and unoptimized `dev.debug=1`:
 
-| Current-source build evidence | Result |
+| Pre-backfill v2 performance evidence | Result |
 | --- | ---: |
 | Fresh target, `reviewed-v2-current-cold` | 114.557 s |
 | Worker-only rebuild, `reviewed-v2-worker-rebuild` | 1.160 s |
@@ -52,18 +56,17 @@ include link where applicable and are not linker-only measurements. The fresh
 target retained registry/filesystem caches; this smaller dependency graph is not
 a full-application build comparison.
 
-The timed binaries passed both native formats, including CSV cancellation and
-recovery. Rebuilding only the worker changed its advertised marker and executable
-hash while the host stayed
-`f150bd0c9b16bcf6e4872dccfe8fd9c6cdd41cc7927fc2932f9d2d14cc749cae`.
-The rebuilt worker again passed both formats. Cold and rebuilt worker hashes are
-recorded separately in the JSON report.
+Those pre-backfill timed binaries passed both native formats, including CSV
+cancellation and recovery. Their executable hashes remain attached only to that
+v2 cohort. The v3 backfill rebuilt both current artifacts and reran the native
+smokes without recording a new cold-build comparison.
 
-Final gates pass: 18 spike tests, 65 Parquet leaf tests, core Query,
-prepared-member-after-parent-close and Open-Latest tests, rustfmt, spike/Parquet
-all-target Clippy and core library Clippy with warnings denied. The first core
-compile exposed one stale test accessor; the first Clippy pass requested boxing
-the Open failure proof. Both first logs and successful retries are preserved.
+Current backfill gates pass: 26 spike tests, both native-format smokes, rustfmt,
+and spike all-target Clippy with warnings denied. The preserved v2 cohort
+separately records 65 Parquet leaf tests, core Query,
+prepared-member-after-parent-close and Open-Latest tests, Parquet all-target
+Clippy and core library Clippy. Those production-seam counts are not reassigned
+to this backfill.
 
 The native worker is trusted and unsandboxed. Production plugin loading,
 multi-Session scheduling and Paimon remain outside this reviewed experiment.

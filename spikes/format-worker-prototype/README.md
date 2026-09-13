@@ -1,11 +1,13 @@
 # Throwaway native format worker prototype
 
 This excluded workspace exercises a trusted, unsandboxed worker process before
-production extraction. Protocol v2 adds real local File capture, a separate
+production extraction. Protocol v2 added real local File capture, a separate
 Query control channel, finite multi-GB experiments, joined cancellation, and CSV
-selection in the same executable. [MEASUREMENTS.md](MEASUREMENTS.md) records the
-current gates; [historical/v1](historical/v1/MEASUREMENTS.md) preserves the original
-whole-column Open experiment and its source hashes.
+selection in the same executable. Protocol v3 makes idle waits independent of
+in-progress frame deadlines, permanently fences a corrupted proxy stream, and
+adds a correlated drained failure terminal. [MEASUREMENTS.md](MEASUREMENTS.md)
+records the current gates; [historical/v1](historical/v1/MEASUREMENTS.md)
+preserves the original whole-column Open experiment and its source hashes.
 
 The CLI host depends only on the serde/JSON/libc protocol graph. The worker links
 Prisena's Parquet, CSV, Query, Model and Capture modules with published DataFusion
@@ -17,7 +19,7 @@ this experiment bounded. Multi-Session scheduling and Paimon remain deferred.
 Run from this directory:
 
 ```bash
-./smoke.sh        # Parquet, v2 protocol tests, unchanged-host rebuild proof
+./smoke.sh        # Parquet, v3 protocol tests, unchanged-host rebuild proof
 ./csv-smoke.sh    # same executable selects both formats; CSV streaming/drain
 ./large-scan.sh   # explicit >2 GiB fixture, full Queries and midway cancellation
 ```
@@ -59,23 +61,30 @@ retains native Header/column evidence, and streams all-Utf8 rows through a bound
 DataFusion `StreamingTable`. Numeric Query expressions cast explicitly. CSV keeps
 its existing 24 MiB Open admission even with the Parquet multi-GB preset.
 
-Each Query runs in a joinable OS thread owning its complete Tokio Runtime.
+Each admitted Query owns a prebuilt Tokio Runtime before QueryStarted; runtime
+or thread construction failure is a pre-start rejection. Each started Query runs
+in a joinable OS thread owning that complete Runtime.
 Accepted Cancel closes read admission. Internal failure stops reads without
 inventing a host cancellation. The owner drops the Runtime, waits for blocking
-and asynchronous work to retire, then joins the thread before emitting `Cancelled`.
-The terminal evidence includes zero active read/runner guards and the actual
-join/drop boundary; it carries no successful Run. A subsequent native Query uses
-the same retained source. The natural probe adds no delay. A separate deterministic
-probe holds one completion after real source I/O; it does not pretend that a disk
-syscall is blocked. The host also checks an idle retained projection after drain.
+and asynchronous work to retire, then joins the thread before emitting
+`Cancelled`, `Query`, or `QueryFailed`. A settled failure carries its correlated
+request, final monotonic reads and zero-active join/drop evidence. If any of that
+evidence cannot be obtained, the worker closes instead of emitting an
+uncorrelated terminal. A subsequent native Query uses the same retained source.
+The natural probe adds no delay. A separate deterministic probe holds one
+completion after real source I/O; it does not pretend that a disk syscall is
+blocked. The host also checks an idle retained projection after drain.
 
 Open uses one absolute operation deadline beginning when its command is received.
 Descriptor, proxy and CSV capture share the same read-admission stop scope. A
 timeout stops additional reads, waits for admitted work and nested format runtimes,
 drops the owning Runtime and joins its thread before terminal failure. A delayed
 success cannot publish after the deadline. Per-socket timeouts remain independent
-transport limits; they are not the Open deadline. Successful sources shed the Open
-scope so later Queries do not inherit its expired deadline.
+transport limits on an in-progress frame; waiting for a new command or range
+request has no idle deadline. A partial or mismatched proxy response closes and
+permanently poisons that source, so later Queries cannot reinterpret residual
+bytes. Successful sources shed the Open scope so later Queries do not inherit its
+expired deadline.
 
 | Bound | Default | Explicit `--multi-gb` |
 | --- | ---: | ---: |

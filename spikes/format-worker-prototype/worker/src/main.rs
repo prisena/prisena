@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use format_worker_protocol::{
     ExperimentLimits, HostMessage, Mode, Result, VERSION, WorkerMessage, configure, receive,
-    receive_fd, revision, send,
+    receive_fd, receive_idle, revision, send,
 };
 use prisena_model::OpenBudgetPolicy;
 use prisena_parquet::{
@@ -75,7 +75,7 @@ fn main() -> Result<()> {
     let (tx, rx) = mpsc::sync_channel(8);
     let command_reader = std::thread::spawn(move || {
         loop {
-            match receive::<HostMessage>(&mut reader) {
+            match receive_idle::<HostMessage>(&mut reader) {
                 Ok(command) => {
                     if tx.send(Ok(command)).is_err() {
                         return;
@@ -233,29 +233,22 @@ fn main() -> Result<()> {
             .is_some_and(|(_, query)| query.is_finished())
         {
             let (request_id, query) = running.take().ok_or("missing finished Query")?;
-            match query.join() {
-                Ok(outcome) if outcome.cancelled => send(
-                    &mut control,
-                    &WorkerMessage::Cancelled {
-                        request_id,
-                        reads: outcome.reads,
-                        ownership: ownership(outcome.snapshot),
-                        runtime_dropped: outcome.runtime_dropped,
-                        joined: outcome.joined,
-                        elapsed_micros: outcome.elapsed_micros,
-                    },
-                )?,
-                Ok(outcome) => send(
-                    &mut control,
-                    &WorkerMessage::Query {
-                        request_id,
-                        result: outcome.result.ok_or("completed Query lacks result")?,
-                        reads: outcome.reads,
-                        elapsed_micros: outcome.elapsed_micros,
-                    },
-                )?,
-                Err(error) => send_error(&mut control, error)?,
-            }
+            let terminal = match query
+                .join()
+                .and_then(|outcome| query_terminal(request_id, outcome))
+            {
+                Ok(terminal) => terminal,
+                Err(error) => {
+                    // QueryStarted has already been published. Without final
+                    // reads and joined zero-drain evidence there is no valid
+                    // terminal message, so fence this worker instead.
+                    let _ = control.shutdown(Shutdown::Both);
+                    drop(rx);
+                    let _ = command_reader.join();
+                    return Err(error);
+                }
+            };
+            send(&mut control, &terminal)?;
         } else if progress.elapsed() >= Duration::from_millis(50) {
             if let Some((request_id, query)) = &running {
                 send(
@@ -270,6 +263,44 @@ fn main() -> Result<()> {
             progress = Instant::now();
         }
     }
+}
+
+fn query_terminal(request_id: u64, outcome: query_runner::QueryOutcome) -> Result<WorkerMessage> {
+    if !outcome.joined
+        || !outcome.runtime_dropped
+        || outcome.snapshot.reads.active != 0
+        || outcome.snapshot.work.active != 0
+        || outcome.snapshot.held_reads != 0
+    {
+        return Err("Query terminal lacks joined drain evidence".into());
+    }
+    if outcome.cancelled {
+        return Ok(WorkerMessage::Cancelled {
+            request_id,
+            reads: outcome.reads,
+            ownership: ownership(outcome.snapshot),
+            runtime_dropped: true,
+            joined: true,
+            elapsed_micros: outcome.elapsed_micros,
+        });
+    }
+    if let Some(message) = outcome.failure {
+        return Ok(WorkerMessage::QueryFailed {
+            request_id,
+            message,
+            reads: outcome.reads,
+            ownership: ownership(outcome.snapshot),
+            runtime_dropped: true,
+            joined: true,
+            elapsed_micros: outcome.elapsed_micros,
+        });
+    }
+    Ok(WorkerMessage::Query {
+        request_id,
+        result: outcome.result.ok_or("completed Query lacks result")?,
+        reads: outcome.reads,
+        elapsed_micros: outcome.elapsed_micros,
+    })
 }
 
 fn send_error(
@@ -473,4 +504,48 @@ fn ownership(snapshot: cancellation::Snapshot) -> Value {
         json!({"admitted":c.admitted,"active":c.active,"finished":c.finished,"canceled":c.canceled,"rejected":c.rejected})
     }
     json!({"cancellationRequested":snapshot.cancellation_requested,"work":counts(snapshot.work),"reads":counts(snapshot.reads),"heldReads":snapshot.held_reads})
+}
+
+#[cfg(test)]
+mod terminal_tests {
+    use super::*;
+
+    fn failed() -> query_runner::QueryOutcome {
+        query_runner::QueryOutcome {
+            cancelled: false,
+            result: None,
+            failure: Some("SQL rejected".into()),
+            reads: format_worker_protocol::Reads {
+                calls: 2,
+                bytes: 37,
+            },
+            elapsed_micros: 10,
+            snapshot: cancellation::Snapshot::default(),
+            runtime_dropped: true,
+            joined: true,
+        }
+    }
+
+    #[test]
+    fn failed_query_exports_final_counts_only_after_joined_drain() {
+        assert!(matches!(
+            query_terminal(7, failed()).unwrap(),
+            WorkerMessage::QueryFailed {
+                request_id: 7,
+                reads: format_worker_protocol::Reads {
+                    calls: 2,
+                    bytes: 37
+                },
+                joined: true,
+                runtime_dropped: true,
+                ..
+            }
+        ));
+        let mut active = failed();
+        active.snapshot.reads.active = 1;
+        assert!(query_terminal(7, active).is_err());
+        let mut unjoined = failed();
+        unjoined.joined = false;
+        assert!(query_terminal(7, unjoined).is_err());
+    }
 }

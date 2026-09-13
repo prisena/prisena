@@ -21,6 +21,7 @@ use crate::table::Target;
 pub struct QueryOutcome {
     pub cancelled: bool,
     pub result: Option<Value>,
+    pub failure: Option<String>,
     pub reads: Reads,
     pub elapsed_micros: u64,
     pub snapshot: Snapshot,
@@ -80,6 +81,13 @@ pub fn start(
     if limits.operation_timeout_secs == 0 || limits.memory_bytes == 0 {
         return Err("query timeout and memory limits must be positive".into());
     }
+    // Runtime construction belongs to request admission. The caller publishes
+    // QueryStarted only after start returns, so a build failure needs no
+    // synthetic runtime-dropped evidence.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
     let started = Instant::now();
     let cancellation = Cancellation::new(hold_after_bytes.is_some());
     let source = source.for_query(cancellation.clone(), hold_after_bytes);
@@ -95,7 +103,7 @@ pub fn start(
     };
     let thread = thread::Builder::new()
         .name(format!("parquet-query-{request_id}"))
-        .spawn(move || run(request, started, token, runner))?;
+        .spawn(move || run(request, started, token, runner, runtime))?;
     Ok(RunningQuery {
         cancellation,
         thread: Some(thread),
@@ -121,6 +129,7 @@ fn run(
     started: Instant,
     cancellation: Cancellation,
     runner: Guard,
+    runtime: tokio::runtime::Runtime,
 ) -> Result<QueryOutcome> {
     let Request {
         subject,
@@ -129,10 +138,6 @@ fn run(
         request_id,
         limits,
     } = request;
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()?;
     let execution = runtime.block_on(async {
         tokio::select! {
             biased;
@@ -148,27 +153,34 @@ fn run(
     });
     if matches!(execution, Execution::Deadline | Execution::Complete(Err(_))) {
         // A failed execution must also release any probe hold, close future
-        // read admission, and let already-running blocking closures retire.
-        // This internal stop must not impersonate an accepted host Cancel.
+        // read admission, and let blocking closures retire.
         cancellation.stop_reads();
     }
     // The select's losing future is gone. Runtime drop now waits for all its
-    // async and blocking work, while the runner guard remains visibly active.
+    // async and blocking work while the runner stays active.
     drop(runtime);
     // This one locked retirement orders normal completion against Cancel;
     // a Cancel accepted while Runtime drop waited still suppresses output.
     let canceled = runner.finish_unless_canceled();
     let snapshot = cancellation.wait_drained(Duration::ZERO)?;
-    let result = result_after_drain(execution, canceled)?;
+    let (result, failure) = completed_or_failed(result_after_drain(execution, canceled));
     Ok(QueryOutcome {
         cancelled: canceled,
         result,
+        failure,
         reads: source.reads()?,
         elapsed_micros: started.elapsed().as_micros() as u64,
         snapshot,
         runtime_dropped: true,
         joined: false,
     })
+}
+
+fn completed_or_failed(result: Result<Option<Value>>) -> (Option<Value>, Option<String>) {
+    match result {
+        Ok(value) => (value, None),
+        Err(error) => (None, Some(error.to_string().chars().take(4096).collect())),
+    }
 }
 
 fn result_after_drain(execution: Execution, canceled: bool) -> Result<Option<Value>> {
@@ -230,6 +242,21 @@ async fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_execution_retains_a_safe_terminal_without_a_result() {
+        let (result, error) = completed_or_failed(result_after_drain(
+            Execution::Complete(Err("read-only SQL rejected".into())),
+            false,
+        ));
+        assert!(result.is_none());
+        assert_eq!(error.as_deref(), Some("read-only SQL rejected"));
+        let (result, error) = completed_or_failed(result_after_drain(
+            Execution::Complete(Err("ignored after accepted cancel".into())),
+            true,
+        ));
+        assert!(result.is_none() && error.is_none());
+    }
 
     #[test]
     fn ordinary_sql_rejection_stays_an_error() {

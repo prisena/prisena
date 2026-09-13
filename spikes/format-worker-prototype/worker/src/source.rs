@@ -1,5 +1,6 @@
 use std::fs::File;
 use std::io::Read;
+use std::net::Shutdown;
 use std::ops::Range;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
@@ -18,7 +19,40 @@ use crate::open_runner::OpenContext;
 
 enum Transport {
     Descriptor(File),
-    Proxy(UnixStream),
+    Proxy(ProxyTransport),
+}
+struct ProxyTransport {
+    stream: UnixStream,
+    poisoned: bool,
+}
+impl ProxyTransport {
+    fn new(stream: UnixStream) -> Self {
+        Self {
+            stream,
+            poisoned: false,
+        }
+    }
+    fn read_range(&mut self, offset: u64, length: u64) -> Result<Vec<u8>> {
+        if self.poisoned {
+            return Err("proxy source is permanently unavailable after a protocol failure".into());
+        }
+        let result = (|| {
+            send(&mut self.stream, &WorkerMessage::Read { offset, length })?;
+            match receive::<HostMessage>(&mut self.stream)? {
+                HostMessage::Range { length: returned } if returned == length => {
+                    let mut bytes = vec![0; length as usize];
+                    self.stream.read_exact(&mut bytes)?;
+                    Ok(bytes)
+                }
+                _ => Err("unexpected range reply".into()),
+            }
+        })();
+        if result.is_err() {
+            self.poisoned = true;
+            let _ = self.stream.shutdown(Shutdown::Both);
+        }
+        result
+    }
 }
 #[derive(Default)]
 struct Accounting {
@@ -53,7 +87,7 @@ impl Source {
         Self::new(bound, Transport::Descriptor(file), limits)
     }
     pub fn proxy(bound: Revision, stream: UnixStream, limits: ExperimentLimits) -> Self {
-        Self::new(bound, Transport::Proxy(stream), limits)
+        Self::new(bound, Transport::Proxy(ProxyTransport::new(stream)), limits)
     }
     fn new(bound: Revision, transport: Transport, limits: ExperimentLimits) -> Self {
         Self {
@@ -209,17 +243,7 @@ impl Source {
                     .check_with_limits(length, self.limits)?;
                 let bytes = match &mut *transport {
                     Transport::Descriptor(file) => read_bound(file, &self.bound, offset, length)?,
-                    Transport::Proxy(stream) => {
-                        send(stream, &WorkerMessage::Read { offset, length })?;
-                        match receive::<HostMessage>(stream)? {
-                            HostMessage::Range { length: returned } if returned == length => {
-                                let mut bytes = vec![0; length as usize];
-                                stream.read_exact(&mut bytes)?;
-                                bytes
-                            }
-                            _ => return Err("unexpected range reply".into()),
-                        }
-                    }
+                    Transport::Proxy(proxy) => proxy.read_range(offset, length)?,
                 };
                 self.accounting
                     .lock()
@@ -368,5 +392,90 @@ impl ParquetCaptureControl for LocalControl {
             guard.finish();
         }
         self.check_live()
+    }
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn bound(bytes: u64) -> Revision {
+        Revision {
+            device: 1,
+            inode: 1,
+            bytes,
+            modified_seconds: 0,
+            modified_nanos: 0,
+            changed_seconds: 0,
+            changed_nanos: 0,
+        }
+    }
+
+    fn expect_request(stream: &mut UnixStream, length: u64) {
+        assert!(matches!(
+            receive::<WorkerMessage>(stream).unwrap(),
+            WorkerMessage::Read {
+                offset: 0,
+                length: returned
+            } if returned == length
+        ));
+    }
+
+    fn frame(message: &HostMessage) -> Vec<u8> {
+        let body = serde_json::to_vec(message).unwrap();
+        let mut frame = Vec::with_capacity(4 + body.len());
+        frame.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        frame.extend_from_slice(&body);
+        frame
+    }
+
+    fn assert_permanently_poisoned(source: &Source) {
+        let error = source.read(0..8).unwrap_err().to_string();
+        assert!(error.contains("permanently unavailable"));
+    }
+
+    #[test]
+    fn mismatched_header_poisons_before_a_queued_valid_frame_can_be_reused() {
+        let (worker, mut broker) = UnixStream::pair().unwrap();
+        broker
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let source = Source::proxy(bound(8), worker, ExperimentLimits::SMALL);
+        let mut attack = frame(&HostMessage::Range { length: 7 });
+        // These bytes are a complete, apparently valid response for a future
+        // request. One precommitted write removes a sender/shutdown race.
+        attack.extend(frame(&HostMessage::Range { length: 8 }));
+        attack.extend_from_slice(&[9; 8]);
+        broker.write_all(&attack).unwrap();
+        assert!(source.read(0..8).is_err());
+        assert_permanently_poisoned(&source);
+        expect_request(&mut broker, 8);
+        assert!(receive::<WorkerMessage>(&mut broker).is_err());
+    }
+
+    #[test]
+    fn malformed_response_frame_permanently_poisons_the_proxy() {
+        let (worker, mut broker) = UnixStream::pair().unwrap();
+        let source = Source::proxy(bound(8), worker, ExperimentLimits::SMALL);
+        broker.write_all(&0u32.to_be_bytes()).unwrap();
+        assert!(source.read(0..8).is_err());
+        assert_permanently_poisoned(&source);
+        expect_request(&mut broker, 8);
+    }
+
+    #[test]
+    fn partial_range_body_timeout_permanently_poisons_the_proxy() {
+        let (worker, mut broker) = UnixStream::pair().unwrap();
+        worker
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        let source = Source::proxy(bound(8), worker, ExperimentLimits::SMALL);
+        let mut partial = frame(&HostMessage::Range { length: 8 });
+        partial.extend_from_slice(&[1, 2, 3, 4]);
+        broker.write_all(&partial).unwrap();
+        assert!(source.read(0..8).is_err());
+        assert_permanently_poisoned(&source);
+        expect_request(&mut broker, 8);
     }
 }

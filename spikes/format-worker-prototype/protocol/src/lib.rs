@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_RANGE: u64 = 1024 * 1024;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024;
@@ -196,6 +196,15 @@ pub enum WorkerMessage {
     QueryStarted {
         request_id: u64,
     },
+    QueryFailed {
+        request_id: u64,
+        message: String,
+        reads: Reads,
+        ownership: Value,
+        runtime_dropped: bool,
+        joined: bool,
+        elapsed_micros: u64,
+    },
     QueryProgress {
         request_id: u64,
         reads: Reads,
@@ -233,6 +242,29 @@ pub fn configure(stream: &UnixStream, limits: ExperimentLimits) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(limits.socket_timeout_secs)))?;
     stream.set_write_timeout(Some(Duration::from_secs(limits.socket_timeout_secs)))?;
     Ok(())
+}
+
+/// Idle is not an operation: poll without a deadline, then receive the full
+/// frame under the configured socket timeout. There is only one framed reader
+/// on this endpoint. Socket shutdown wakes poll for the owning thread's join.
+pub fn receive_idle<T: DeserializeOwned>(stream: &mut UnixStream) -> Result<T> {
+    let mut descriptor = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        let ready = unsafe { libc::poll(&mut descriptor, 1, -1) };
+        if ready > 0 {
+            return receive(stream);
+        }
+        if ready < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error.into());
+            }
+        }
+    }
 }
 
 struct BoundedBuffer(Vec<u8>);
@@ -426,6 +458,59 @@ mod tests {
         a.write_all(&((MAX_FRAME + 1) as u32).to_be_bytes())
             .unwrap();
         assert!(receive::<HostMessage>(&mut b).is_err());
+    }
+    #[test]
+    fn failed_query_terminal_roundtrips_and_requires_complete_fields() {
+        let value = serde_json::json!({"type":"query_failed","request_id":7,"message":"SQL rejected","reads":{"calls":3,"bytes":48},"ownership":{"reads":{"active":0},"work":{"active":0},"heldReads":0},"runtime_dropped":true,"joined":true,"elapsed_micros":100});
+        let decoded: WorkerMessage = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+        for field in [
+            "request_id",
+            "reads",
+            "ownership",
+            "joined",
+            "runtime_dropped",
+            "message",
+        ] {
+            let mut missing = value.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(
+                serde_json::from_value::<WorkerMessage>(missing).is_err(),
+                "{field}"
+            );
+        }
+        let mut unknown = value;
+        unknown["path"] = "/host/source".into();
+        assert!(serde_json::from_value::<WorkerMessage>(unknown).is_err());
+    }
+    #[test]
+    fn idle_wait_survives_socket_timeout_but_partial_frame_remains_bounded() {
+        let (mut writer, mut reader) = UnixStream::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        let owner = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            send(&mut writer, &HostMessage::Shutdown {}).unwrap();
+        });
+        assert!(matches!(
+            receive_idle::<HostMessage>(&mut reader).unwrap(),
+            HostMessage::Shutdown {}
+        ));
+        owner.join().unwrap();
+
+        let (mut writer, mut reader) = UnixStream::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        writer.write_all(&[0]).unwrap();
+        assert!(receive_idle::<HostMessage>(&mut reader).is_err());
+
+        let (_writer, mut reader) = UnixStream::pair().unwrap();
+        let stop = reader.try_clone().unwrap();
+        let owner = std::thread::spawn(move || receive_idle::<HostMessage>(&mut reader));
+        stop.shutdown(std::net::Shutdown::Read).unwrap();
+        assert!(owner.join().unwrap().is_err());
     }
     #[test]
     fn caps_ranges_and_cumulative_reads() {
