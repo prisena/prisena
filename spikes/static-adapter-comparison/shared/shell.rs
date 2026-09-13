@@ -1,4 +1,4 @@
-use comparison_contract::Request;
+use comparison_contract::{AdapterFailure, Request};
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
@@ -7,7 +7,10 @@ use tauri::{State, WebviewUrl, WebviewWindowBuilder};
 
 #[tauri::command]
 async fn format_command(state: State<'_, kernel::Host>, request: Request) -> Result<Value, String> {
-    state.dispatch(request).await
+    state
+        .dispatch(request)
+        .await
+        .map_err(AdapterFailure::into_safe_message)
 }
 
 /// Exercise the real generated command registration/argument decoding/response

@@ -1,9 +1,64 @@
 {
-  "schemaVersion": 1,
-  "sourceCommit": "67b30359706d10e01f0ca921468cf2de9b91667c",
-  "sourceBeforeSha256": "a7094d4b479b7b96e12b30ca18ed0d9b14516e4a93157ab1f59113166363b37c",
-  "sourceChangedSha256": "bfda73ee83c61fee18f5e6dc48b7d70ad54adb3952d401442e626e054c530bcf",
-  "sourceRestored": true,
+  "schemaVersion": 2,
+  "recordedDate": "2026-09-14",
+  "status": "current hardened run-4 passed",
+  "source": {
+    "commitAtPreparation": "8621c5ae0497113e70e404320aa28a1e1af979df",
+    "manifestSha256": "e941ec9a95223aff7cee2361036ad69210b71e20c9b1c0ae1d93813e71b4dfc5",
+    "enumeratedFiles": 139,
+    "implementationAndTestSourceValidated": true,
+    "keyFilesSha256": {
+      "spikes/static-adapter-comparison/contract/src/lib.rs": "a3749032c8311ef7cb04dee7eae1cc5943dfdce3ada35a2c93d77f1851e366f8",
+      "spikes/static-adapter-comparison/shared/core.rs": "069ec9c5d6dc6267ebad8df5796b9337de333171fd993320a20e48f298ab0f46",
+      "spikes/static-adapter-comparison/shared/shell.rs": "00bf5306348196dbe9d42eed6dbf56c289329375f69b4128a14644a81a9d22f4",
+      "spikes/static-adapter-comparison/shell-injected/src/lib.rs": "397037282d227e21cd7f7f0e8695e947236b04e8642e0f598edceed395972b6d",
+      "spikes/static-adapter-comparison/adapter/src/lib.rs": "261d20f49ad502e055fbcbaed4327d247fcfd637f0ce5493eaf1b906f293d6a3",
+      "spikes/static-adapter-comparison/prepare.py": "4703667c5dd76b6b588e9b0a5fc2b4a4f4a4bac32c68144fcb6dc861bd859b0a",
+      "spikes/static-adapter-comparison/benchmark.py": "f2745cb08d7eed4edca344a13f6c79acd7751ce4a186eef11beb25820907ca3d"
+    },
+    "paimonQuickLookBeforeSha256": "a7094d4b479b7b96e12b30ca18ed0d9b14516e4a93157ab1f59113166363b37c",
+    "paimonQuickLookChangedSha256": "bfda73ee83c61fee18f5e6dc48b7d70ad54adb3952d401442e626e054c530bcf",
+    "restored": true,
+    "verificationCheckpoints": [
+      {
+        "label": "before-first-build",
+        "files": 139,
+        "manifestSha256": "e941ec9a95223aff7cee2361036ad69210b71e20c9b1c0ae1d93813e71b4dfc5",
+        "overrides": []
+      },
+      {
+        "label": "after-before-smoke",
+        "files": 139,
+        "manifestSha256": "e941ec9a95223aff7cee2361036ad69210b71e20c9b1c0ae1d93813e71b4dfc5",
+        "overrides": []
+      },
+      {
+        "label": "before-mutation",
+        "files": 139,
+        "manifestSha256": "e941ec9a95223aff7cee2361036ad69210b71e20c9b1c0ae1d93813e71b4dfc5",
+        "overrides": []
+      },
+      {
+        "label": "after-after-smoke",
+        "files": 139,
+        "manifestSha256": "e941ec9a95223aff7cee2361036ad69210b71e20c9b1c0ae1d93813e71b4dfc5",
+        "overrides": [
+          "crates/prisena-paimon/src/quick_look.rs"
+        ]
+      },
+      {
+        "label": "after-restore",
+        "files": 139,
+        "manifestSha256": "e941ec9a95223aff7cee2361036ad69210b71e20c9b1c0ae1d93813e71b4dfc5",
+        "overrides": []
+      }
+    ],
+    "postRunEvidenceProjection": [
+      "spikes/static-adapter-comparison/measurement.json",
+      "spikes/static-adapter-comparison/MEASURED.md",
+      "spikes/static-adapter-comparison/README.md"
+    ]
+  },
   "host": {
     "platform": "darwin",
     "architecture": "arm64",
@@ -12,22 +67,47 @@
     "memoryGiB": 96,
     "node": "v25.6.0"
   },
-  "buildOverrides": {
-    "MACOSX_DEPLOYMENT_TARGET": "26.0",
-    "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/issue-260-static-adapter-comparison/spikes/static-adapter-comparison/disposable/run-2/spikes/static-adapter-comparison/target/direct"
-  },
-  "profile": {
-    "dev.debug": 1
+  "buildContext": {
+    "profile": "dev.debug=1",
+    "dependencySources": "cached",
+    "executionOrder": "direct cold/warm, injected cold/warm, before smoke, direct/injected implementation change, after smoke",
+    "targetDirectories": {
+      "direct": "<disposable-root>/spikes/static-adapter-comparison/target/direct",
+      "injected": "<disposable-root>/spikes/static-adapter-comparison/target/injected"
+    },
+    "commands": {
+      "direct": [
+        "cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "-p",
+        "comparison-direct",
+        "--timings",
+        "--message-format=json"
+      ],
+      "injected": [
+        "cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "-p",
+        "comparison-injected",
+        "--timings",
+        "--message-format=json"
+      ]
+    }
   },
   "samples": {
     "direct-cold": {
-      "wallSeconds": 171.73515862499997,
+      "wallSeconds": 149.87067712500001,
       "resourceUsage": {
-        "realSeconds": 171.72,
-        "userSeconds": 548.59,
-        "systemSeconds": 56.31,
-        "maximumResidentSetSizeBytes": 1979219968
+        "realSeconds": 149.86,
+        "userSeconds": 482.12,
+        "systemSeconds": 42.19,
+        "maximumResidentSetSizeBytes": 2000617472
       },
+      "binaryBytes": 307693696,
       "localArtifactsFresh": {
         "prisena-model": false,
         "prisena-capture": false,
@@ -40,146 +120,59 @@
         "comparison-shell-direct": false,
         "comparison-direct": false
       },
-      "units": [
+      "compilerUnits": [
         {
           "name": "prisena-paimon",
           "target": "",
-          "startSeconds": 165.45,
-          "durationSeconds": 2.92,
-          "codegenStartSeconds": 2.03,
-          "codegenSeconds": 0.8900000000000001,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 2.03,
-              "durationSeconds": 2.03
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 2.03,
-              "endSeconds": 2.92,
-              "durationSeconds": 0.8900000000000001
-            }
-          ]
+          "durationSeconds": 2.47,
+          "codegenSeconds": 0.8000000000000003
         },
         {
           "name": "comparison-direct",
           "target": " bin \"comparison-direct\"",
-          "startSeconds": 169.19,
-          "durationSeconds": 2.48,
-          "codegenStartSeconds": null,
-          "codegenSeconds": null,
-          "codegenSource": null,
-          "sections": []
+          "durationSeconds": 1.31,
+          "codegenSeconds": null
         },
         {
           "name": "comparison-paimon-adapter",
           "target": "",
-          "startSeconds": 167.48,
-          "durationSeconds": 0.81,
-          "codegenStartSeconds": 0.66,
-          "codegenSeconds": 0.15000000000000002,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.66,
-              "durationSeconds": 0.66
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.66,
-              "endSeconds": 0.81,
-              "durationSeconds": 0.15000000000000002
-            }
-          ]
+          "durationSeconds": 0.72,
+          "codegenSeconds": 0.14
         },
         {
           "name": "comparison-shell-direct",
           "target": "",
-          "startSeconds": 168.52,
-          "durationSeconds": 0.67,
-          "codegenStartSeconds": 0.56,
-          "codegenSeconds": 0.10999999999999999,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.56,
-              "durationSeconds": 0.56
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.56,
-              "endSeconds": 0.67,
-              "durationSeconds": 0.10999999999999999
-            }
-          ]
+          "durationSeconds": 0.6,
+          "codegenSeconds": 0.09999999999999998
         },
         {
           "name": "comparison-core-direct",
           "target": "",
-          "startSeconds": 168.14,
-          "durationSeconds": 0.4,
-          "codegenStartSeconds": 0.38,
-          "codegenSeconds": 0.020000000000000018,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.38,
-              "durationSeconds": 0.38
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.38,
-              "endSeconds": 0.4,
-              "durationSeconds": 0.020000000000000018
-            }
-          ]
+          "durationSeconds": 0.36,
+          "codegenSeconds": 0.019999999999999962
         },
         {
           "name": "comparison-contract",
           "target": "",
-          "startSeconds": 63.83,
-          "durationSeconds": 0.08,
-          "codegenStartSeconds": 0.07,
-          "codegenSeconds": 0.009999999999999995,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.07,
-              "durationSeconds": 0.07
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.07,
-              "endSeconds": 0.08,
-              "durationSeconds": 0.009999999999999995
-            }
-          ]
+          "durationSeconds": 0.1,
+          "codegenSeconds": 0.03
         }
-      ]
+      ],
+      "cargoTimingSha256": "060d0143454a1286fc34289a410e34efd0d1271cf36a9bb5cabfe75b26703c5f"
     },
     "direct-warm": {
-      "wallSeconds": 0.7024779170000001,
+      "wallSeconds": 0.397191584,
       "resourceUsage": {
-        "realSeconds": 0.7,
-        "userSeconds": 0.24,
-        "systemSeconds": 0.2,
-        "maximumResidentSetSizeBytes": 182550528
+        "realSeconds": 0.39,
+        "userSeconds": 0.22,
+        "systemSeconds": 0.16,
+        "maximumResidentSetSizeBytes": 181600256
       },
+      "binaryBytes": 307693696,
       "localArtifactsFresh": {
         "prisena-model": true,
-        "prisena-capture": true,
         "prisena-parquet": true,
+        "prisena-capture": true,
         "prisena-query": true,
         "prisena-paimon": true,
         "comparison-contract": true,
@@ -188,16 +181,18 @@
         "comparison-shell-direct": true,
         "comparison-direct": true
       },
-      "units": []
+      "compilerUnits": [],
+      "cargoTimingSha256": "9cc4ac3feacd2784801371b5172846a15b2c302de0fe5ed8c2be271d94709689"
     },
     "injected-cold": {
-      "wallSeconds": 163.37155275,
+      "wallSeconds": 143.602371291,
       "resourceUsage": {
-        "realSeconds": 163.36,
-        "userSeconds": 564.37,
-        "systemSeconds": 58.48,
-        "maximumResidentSetSizeBytes": 1981382656
+        "realSeconds": 143.6,
+        "userSeconds": 483.36,
+        "systemSeconds": 43.18,
+        "maximumResidentSetSizeBytes": 2002239488
       },
+      "binaryBytes": 307751112,
       "localArtifactsFresh": {
         "prisena-model": false,
         "comparison-contract": false,
@@ -210,142 +205,55 @@
         "prisena-paimon": false,
         "comparison-injected": false
       },
-      "units": [
+      "compilerUnits": [
         {
           "name": "prisena-paimon",
           "target": "",
-          "startSeconds": 157.93,
-          "durationSeconds": 2.86,
-          "codegenStartSeconds": 1.93,
-          "codegenSeconds": 0.9299999999999999,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 1.93,
-              "durationSeconds": 1.93
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 1.93,
-              "endSeconds": 2.86,
-              "durationSeconds": 0.9299999999999999
-            }
-          ]
+          "durationSeconds": 2.5,
+          "codegenSeconds": 0.81
         },
         {
           "name": "comparison-injected",
           "target": " bin \"comparison-injected\"",
-          "startSeconds": 160.79,
-          "durationSeconds": 2.52,
-          "codegenStartSeconds": null,
-          "codegenSeconds": null,
-          "codegenSource": null,
-          "sections": []
-        },
-        {
-          "name": "comparison-shell-injected",
-          "target": "",
-          "startSeconds": 62.46,
-          "durationSeconds": 0.84,
-          "codegenStartSeconds": 0.31,
-          "codegenSeconds": 0.53,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.31,
-              "durationSeconds": 0.31
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.31,
-              "endSeconds": 0.84,
-              "durationSeconds": 0.53
-            }
-          ]
+          "durationSeconds": 1.52,
+          "codegenSeconds": null
         },
         {
           "name": "comparison-paimon-adapter",
           "target": "",
-          "startSeconds": 159.86,
-          "durationSeconds": 0.83,
-          "codegenStartSeconds": 0.67,
-          "codegenSeconds": 0.15999999999999992,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.67,
-              "durationSeconds": 0.67
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.67,
-              "endSeconds": 0.83,
-              "durationSeconds": 0.15999999999999992
-            }
-          ]
+          "durationSeconds": 0.7,
+          "codegenSeconds": 0.1399999999999999
+        },
+        {
+          "name": "comparison-shell-injected",
+          "target": "",
+          "durationSeconds": 0.68,
+          "codegenSeconds": 0.39000000000000007
         },
         {
           "name": "comparison-core-injected",
           "target": "",
-          "startSeconds": 55.45,
-          "durationSeconds": 0.23,
-          "codegenStartSeconds": 0.13,
-          "codegenSeconds": 0.1,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.13,
-              "durationSeconds": 0.13
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.13,
-              "endSeconds": 0.23,
-              "durationSeconds": 0.1
-            }
-          ]
+          "durationSeconds": 0.16,
+          "codegenSeconds": 0.06
         },
         {
           "name": "comparison-contract",
           "target": "",
-          "startSeconds": 54.18,
-          "durationSeconds": 0.12,
-          "codegenStartSeconds": 0.09,
-          "codegenSeconds": 0.03,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.09,
-              "durationSeconds": 0.09
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.09,
-              "endSeconds": 0.12,
-              "durationSeconds": 0.03
-            }
-          ]
+          "durationSeconds": 0.08,
+          "codegenSeconds": 0.020000000000000004
         }
-      ]
+      ],
+      "cargoTimingSha256": "7d32a9edf06fa66e46875bc0ca386249a974f6b1a082234611ee2ff8815808ce"
     },
     "injected-warm": {
-      "wallSeconds": 0.58377425,
+      "wallSeconds": 0.39977425,
       "resourceUsage": {
-        "realSeconds": 0.58,
-        "userSeconds": 0.24,
-        "systemSeconds": 0.19,
-        "maximumResidentSetSizeBytes": 181600256
+        "realSeconds": 0.39,
+        "userSeconds": 0.21,
+        "systemSeconds": 0.17,
+        "maximumResidentSetSizeBytes": 182026240
       },
+      "binaryBytes": 307751112,
       "localArtifactsFresh": {
         "prisena-model": true,
         "comparison-contract": true,
@@ -354,24 +262,26 @@
         "comparison-core-injected": true,
         "prisena-query": true,
         "prisena-paimon": true,
-        "comparison-paimon-adapter": true,
         "comparison-shell-injected": true,
+        "comparison-paimon-adapter": true,
         "comparison-injected": true
       },
-      "units": []
+      "compilerUnits": [],
+      "cargoTimingSha256": "2e739642b23ee8cd1419d3b3bc0495a21c28dae18ff150e5c94f76ffea80a4dc"
     },
     "direct-implementation-change": {
-      "wallSeconds": 4.321219834000001,
+      "wallSeconds": 3.720088333,
       "resourceUsage": {
-        "realSeconds": 4.31,
-        "userSeconds": 6.62,
-        "systemSeconds": 1.94,
-        "maximumResidentSetSizeBytes": 2000748544
+        "realSeconds": 3.71,
+        "userSeconds": 6.19,
+        "systemSeconds": 1.75,
+        "maximumResidentSetSizeBytes": 2001829888
       },
+      "binaryBytes": 307669568,
       "localArtifactsFresh": {
         "prisena-model": true,
-        "prisena-capture": true,
         "prisena-parquet": true,
+        "prisena-capture": true,
         "prisena-query": true,
         "comparison-contract": true,
         "comparison-paimon-adapter": false,
@@ -380,124 +290,54 @@
         "comparison-shell-direct": false,
         "comparison-direct": false
       },
-      "units": [
+      "compilerUnits": [
         {
           "name": "comparison-direct",
           "target": " bin \"comparison-direct\"",
-          "startSeconds": 2.6,
-          "durationSeconds": 1.65,
-          "codegenStartSeconds": null,
-          "codegenSeconds": null,
-          "codegenSource": null,
-          "sections": []
+          "durationSeconds": 1.55,
+          "codegenSeconds": null
         },
         {
           "name": "prisena-paimon",
           "target": "",
-          "startSeconds": 0.5,
-          "durationSeconds": 1.4,
-          "codegenStartSeconds": 0.73,
-          "codegenSeconds": 0.6699999999999999,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.73,
-              "durationSeconds": 0.73
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.73,
-              "endSeconds": 1.4,
-              "durationSeconds": 0.6699999999999999
-            }
-          ]
+          "durationSeconds": 1.23,
+          "codegenSeconds": 0.63
         },
         {
           "name": "comparison-shell-direct",
           "target": "",
-          "startSeconds": 2.03,
-          "durationSeconds": 0.58,
-          "codegenStartSeconds": 0.52,
-          "codegenSeconds": 0.05999999999999994,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.52,
-              "durationSeconds": 0.52
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.52,
-              "endSeconds": 0.58,
-              "durationSeconds": 0.05999999999999994
-            }
-          ]
+          "durationSeconds": 0.5,
+          "codegenSeconds": 0.04999999999999999
         },
         {
           "name": "comparison-paimon-adapter",
           "target": "",
-          "startSeconds": 1.23,
-          "durationSeconds": 0.51,
-          "codegenStartSeconds": 0.45,
-          "codegenSeconds": 0.06,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.45,
-              "durationSeconds": 0.45
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.45,
-              "endSeconds": 0.51,
-              "durationSeconds": 0.06
-            }
-          ]
+          "durationSeconds": 0.44,
+          "codegenSeconds": 0.06
         },
         {
           "name": "comparison-core-direct",
           "target": "",
-          "startSeconds": 1.68,
-          "durationSeconds": 0.37,
-          "codegenStartSeconds": 0.35,
-          "codegenSeconds": 0.020000000000000018,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.35,
-              "durationSeconds": 0.35
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.35,
-              "endSeconds": 0.37,
-              "durationSeconds": 0.020000000000000018
-            }
-          ]
+          "durationSeconds": 0.32,
+          "codegenSeconds": 0.020000000000000018
         }
-      ]
+      ],
+      "cargoTimingSha256": "84256fe304449ba1ff7e17a6bf14251b1cdebe5fb46408f1fd327f8a2f22adab"
     },
     "injected-implementation-change": {
-      "wallSeconds": 3.601958708,
+      "wallSeconds": 3.105725791,
       "resourceUsage": {
-        "realSeconds": 3.59,
-        "userSeconds": 5.99,
-        "systemSeconds": 1.48,
-        "maximumResidentSetSizeBytes": 2001043456
+        "realSeconds": 3.1,
+        "userSeconds": 5.6,
+        "systemSeconds": 1.37,
+        "maximumResidentSetSizeBytes": 2004582400
       },
+      "binaryBytes": 307726984,
       "localArtifactsFresh": {
         "prisena-model": true,
         "comparison-contract": true,
-        "prisena-capture": true,
         "prisena-parquet": true,
+        "prisena-capture": true,
         "comparison-core-injected": true,
         "prisena-query": true,
         "comparison-shell-injected": true,
@@ -505,64 +345,27 @@
         "prisena-paimon": false,
         "comparison-injected": false
       },
-      "units": [
+      "compilerUnits": [
         {
           "name": "comparison-injected",
           "target": " bin \"comparison-injected\"",
-          "startSeconds": 1.89,
-          "durationSeconds": 1.65,
-          "codegenStartSeconds": null,
-          "codegenSeconds": null,
-          "codegenSource": null,
-          "sections": []
+          "durationSeconds": 1.5,
+          "codegenSeconds": null
         },
         {
           "name": "prisena-paimon",
           "target": "",
-          "startSeconds": 0.51,
-          "durationSeconds": 1.38,
-          "codegenStartSeconds": 0.73,
-          "codegenSeconds": 0.6499999999999999,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.73,
-              "durationSeconds": 0.73
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.73,
-              "endSeconds": 1.38,
-              "durationSeconds": 0.6499999999999999
-            }
-          ]
+          "durationSeconds": 1.2,
+          "codegenSeconds": 0.61
         },
         {
           "name": "comparison-paimon-adapter",
           "target": "",
-          "startSeconds": 1.24,
-          "durationSeconds": 0.5,
-          "codegenStartSeconds": 0.45,
-          "codegenSeconds": 0.04999999999999999,
-          "codegenSource": "sections.codegen",
-          "sections": [
-            {
-              "name": "frontend",
-              "startSeconds": 0,
-              "endSeconds": 0.45,
-              "durationSeconds": 0.45
-            },
-            {
-              "name": "codegen",
-              "startSeconds": 0.45,
-              "endSeconds": 0.5,
-              "durationSeconds": 0.04999999999999999
-            }
-          ]
+          "durationSeconds": 0.45,
+          "codegenSeconds": 0.06
         }
-      ]
+      ],
+      "cargoTimingSha256": "52e2bb8232bb3a5e527239e5430edeb2a2bb19d6e895368bee971eb5f212ebca"
     }
   },
   "runtimeBefore": {
@@ -589,12 +392,42 @@
     ],
     "tauri": "generated command over MockRuntime; no native Window acceptance"
   },
+  "validation": {
+    "typedLifecycle": {
+      "status": "passed",
+      "tests": 1,
+      "command": "cargo test --manifest-path spikes/static-adapter-comparison/Cargo.toml -p comparison-shell-injected --locked --offline typed_failure_controls_session_lifetime_and_only_safe_messages_cross_tauri",
+      "coverage": "generated Tauri IPC preserves a Session after reusable failure, discards it after typed discard failure, and returns only exact safe messages"
+    },
+    "lockedWorkspaceTests": {
+      "status": "passed",
+      "command": "cargo test --manifest-path spikes/static-adapter-comparison/Cargo.toml --workspace --locked --offline",
+      "typedLifecycleTests": 1
+    },
+    "rustfmt": "passed",
+    "allTargetClippyWarningsDenied": "passed",
+    "pythonSyntax": "passed",
+    "jsonAndPathAudit": "passed"
+  },
   "changedBinaryBytes": {
-    "direct": 307663712,
-    "injected": 307720584
+    "direct": 307669568,
+    "injected": 307726984
   },
   "mutation": "Real first-seen distinct helper: BTreeSet to HashSet membership; output Vec and iteration order preserved.",
   "contractChange": "Unmeasured. Historical transition changes shared model and later interfaces; no implementation-only whole-file rollback is claimed.",
-  "limits": "Small selected-format hosts and real Tauri MockRuntime commands. Not production core/shell timings, GUI acceptance, or plugin migration.",
-  "rawEvidence": "disposable/run-2/spikes/static-adapter-comparison/results"
+  "rawEvidence": "<disposable-root>/spikes/static-adapter-comparison/results",
+  "rawEvidenceSha256": {
+    "comparison": "b9863e7d15f1ee65a57dc913e6cefdc4a5b168f0c3b564fafc872c408119cb73",
+    "runtimeBeforeSummary": "0e9734404bef3b87a220d546ebe1ef46dec15c8fd8025527729650dffb7fad1d",
+    "runtimeAfterSummary": "0e9734404bef3b87a220d546ebe1ef46dec15c8fd8025527729650dffb7fad1d",
+    "mutationPatch": "4f4d85365667646d579a2819393ef1ebc63e703556908f57d015d4445d8375c5"
+  },
+  "limitations": [
+    "Small selected-format hosts and real Tauri MockRuntime commands. Not production core/shell timings, GUI acceptance, or plugin migration.",
+    "One serial sample per scenario; cold targets had cached dependency sources but no compiler artifacts.",
+    "Cold direct ran before cold injected; the difference is not a repeatable architecture-selection result.",
+    "Compiler-unit durations overlap and include linking where applicable; they are not additive wall time.",
+    "Primary evidence documents are post-run projections; their paths are listed separately from the implementation/test source hashes.",
+    "The static comparison does not measure production core/Tauri extraction, contract changes, native Window/WKWebView behavior, cancellation, remote sources, or distribution."
+  ]
 }

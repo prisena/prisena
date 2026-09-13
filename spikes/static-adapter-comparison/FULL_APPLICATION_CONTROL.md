@@ -45,7 +45,9 @@ no production leaf change is included in this PR.
 
 [full-application-control.json](full-application-control.json) preserves the
 exact commands, source hashes, Cargo Fresh flags, compiler units and timing
-HTML hashes. [The exact patch](full-application-control.patch) changes only
+HTML hashes. Its machine-local target is represented by the
+`<provided-target-directory>` role used by the reproduction command rather than
+by the recorder's absolute path. [The exact patch](full-application-control.patch) changes only
 membership lookup; the Vec and first-seen order remain unchanged. The static
 native runtime comparison checks the same patch's value/reference equivalence.
 These are single samples; no full-application runtime or GUI acceptance is

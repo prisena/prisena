@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use comparison_contract::{Factory, Reply, Session};
+use comparison_contract::{AdapterFailure, Factory, Reply, Session};
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
 use datafusion::prelude::{SQLOptions, SessionConfig, SessionContext};
@@ -26,7 +26,7 @@ impl Factory for PaimonFactory {
                 open_paimon_table_with_policy(source, 1, &policy),
             )
             .await
-            .map_err(|_| "prototype Open timed out".to_string())??;
+            .map_err(|_| AdapterFailure::discard_session("prototype Open timed out"))??;
             if !session.external_data_files().is_empty() {
                 return Err("comparison supports only local Parquet-backed Paimon fixtures; external ORC/Avro child composition remains in production core".into());
             }
@@ -89,7 +89,7 @@ impl Session for PaimonAdapter {
 }
 
 impl PaimonAdapter {
-    async fn query(&self, sql: String) -> Result<Value, String> {
+    async fn query(&self, sql: String) -> comparison_contract::Result<Value> {
         // Match production's local pinned-provider guards on both sides of
         // execution. Never return a completed Run after its source changed.
         self.session.ensure_snapshot_present()?;
@@ -133,7 +133,7 @@ impl PaimonAdapter {
             prisena_query::execute_datafusion_run(&context, dataframe, &run_id, 32),
         )
         .await
-        .map_err(|_| "prototype Query timed out".to_string())??;
+        .map_err(|_| AdapterFailure::discard_session("prototype Query timed out"))??;
         self.session.ensure_snapshot_present()?;
         self.session.ensure_live_sources_unchanged()?;
         Ok(json!({

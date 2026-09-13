@@ -29,7 +29,7 @@
       ],
       "overrides": {
         "MACOSX_DEPLOYMENT_TARGET": "26.0",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<provided-target-directory>"
       },
       "timingSha256": "34511e500d9e1c378acc2093a08ef2d9f56bec83fdf4e22f44d689dc21301c52",
       "localUnits": [
@@ -160,7 +160,7 @@
       ],
       "overrides": {
         "MACOSX_DEPLOYMENT_TARGET": "26.0",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<provided-target-directory>"
       },
       "timingSha256": "be22e6b1671b81f29ad47d22bb0fa4c6db8aec74acf9c3f88f4ac393237a20ce",
       "localUnits": [],
@@ -206,7 +206,7 @@
       ],
       "overrides": {
         "MACOSX_DEPLOYMENT_TARGET": "26.0",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<provided-target-directory>"
       },
       "timingSha256": "33a86cad8a87da9a9622b9c91afd7e4ed6d006a414445f2f2519c2a2fb54a6e5",
       "localUnits": [

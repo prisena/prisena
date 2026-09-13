@@ -6,6 +6,12 @@ production extraction. Both link one DataFusion engine and execute the same
 generated Tauri command through Tauri's MockRuntime IPC harness. This is not
 native Window or WKWebView acceptance.
 
+The checked-in [static timings](MEASURED.md) are the current hardened run-4
+cohort. Its complete source manifest includes the typed failure contract,
+generated-command lifecycle test and restoration guard used by the passing build,
+runtime and validation gates. The separate full-application control compiled no
+comparison-spike Rust code.
+
 The direct host constructs its Paimon adapter. The injected host accepts a
 neutral Factory; only its final executable constructs the adapter:
 
@@ -30,7 +36,10 @@ not a whole-process memory bound.
 
 The native harness grants one fixture directory at construction. Renderer
 arguments cannot choose a path. The serialized registry owns Session lifetime
-and permits one operation at a time. SQL uses production read-only SQLOptions.
+and permits one operation at a time. Adapter failures carry a minimal typed
+Session-usability outcome; the registry discards a Session only from that outcome,
+while the Tauri boundary exposes only its safe message. SQL uses production
+read-only SQLOptions.
 Fixtures containing external ORC/Avro children are explicitly rejected because
 their composition and whole-Workbench publication remain in production core.
 Remote sources, multi-Window ownership, process-wide admission, cancellation,
@@ -55,7 +64,9 @@ Create a disposable source copy for build measurements:
     python3 disposable/run-1/spikes/static-adapter-comparison/benchmark.py
 
 Preparation copies the actual five leaf/model/capture crates and three fixtures,
-records source SHA-256 values, and narrows only workspace membership. Each
+records the exact file set and each source SHA-256, and narrows only workspace
+membership. The benchmark verifies that closed inventory before the first build,
+before mutation, after each smoke, and after restoration. Each
 composition has an independent cold target. The existing measure-dev-build
 harness records cold/warm and implementation-change Cargo timings, logs and
 artifact freshness. Builds run sequentially with dev.debug=1, direct first, with
@@ -67,8 +78,10 @@ the generic harness refers to the enclosing repository, not the copied files.
 The implementation change is a real, output-preserving Paimon Quick Look
 refactor: its first-seen distinct helper uses HashSet membership instead of
 BTreeSet membership, retaining the output Vec's order. The exact patch is saved,
-outputs are compared before/after, and copied source is restored in a finally
-block. Production sources are never mutated.
+outputs are compared before/after, and copied source is restored in a `finally`
+block only while it still equals the exact benchmark mutation. Any concurrent
+source change is reported and preserved. This disposable benchmark never mutates
+the source repository from which `prepare.py` copied its cohort.
 
 Success requires injected host/shell crates to remain Fresh while direct
 host/shell crates rebuild. The final executable still relinks. This miniature

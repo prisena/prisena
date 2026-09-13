@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use comparison_contract::{Factory, Request, Result, Session};
+use comparison_contract::{AdapterFailure, Factory, Request, Result, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -85,7 +85,7 @@ impl Host {
         if result
             .as_ref()
             .err()
-            .is_some_and(|e| e.contains("timed out"))
+            .is_some_and(AdapterFailure::discards_session)
         {
             state.session.take();
         }

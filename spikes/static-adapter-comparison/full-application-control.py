@@ -35,10 +35,15 @@ def build(label):
         except json.JSONDecodeError: continue
         if event.get('reason')=='compiler-artifact' and event['target']['name'].startswith('prisena'):
             fresh[event['target']['name']]=event['fresh']
-    records.append({'label':label,'seconds':s['run']['durationSeconds'],'source':s['source'],'command':s['command'],'overrides':s['suppliedBuildOverrides'],'timingSha256':hashlib.sha256(Path(s['cargoTiming']['report']).read_bytes()).hexdigest(),'localUnits':units['localUnits'],'fresh':fresh})
+    source_identity = {key: s['source'][key] for key in ['sha', 'dirty', 'status']}
+    overrides = dict(s['suppliedBuildOverrides'])
+    if 'CARGO_TARGET_DIR' in overrides:
+        overrides['CARGO_TARGET_DIR'] = '<provided-target-directory>'
+    records.append({'label':label,'seconds':s['run']['durationSeconds'],'source':source_identity,'command':s['command'],'overrides':overrides,'timingSha256':hashlib.sha256(Path(s['cargoTiming']['report']).read_bytes()).hexdigest(),'localUnits':units['localUnits'],'fresh':fresh})
 build('fullapp-implementation-conditioning')
 build('fullapp-implementation-warm')
-assert source.read_text()==original
+if source.read_text() != original:
+    raise RuntimeError('source changed during conditioning; refusing benchmark mutation')
 (out/'fullapp-implementation.patch').write_text(''.join(difflib.unified_diff(original.splitlines(keepends=True),changed.splitlines(keepends=True),fromfile='a/crates/prisena-paimon/src/quick_look.rs',tofile='b/crates/prisena-paimon/src/quick_look.rs')))
 try:
     source.write_text(changed)
