@@ -7,8 +7,11 @@ targets independently built format code and frontend assets loaded at startup,
 with first-build and branch-switch cost as the primary motivation.
 [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
 accepts a supervised worker per format and exact shared contract identity.
-This is not implemented support: capability selection, frontend/startup
-contracts, native proof, performance gates and migration remain on the map.
+[ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
+accepts fine-grained native functions with complete Open capture and independent
+Generator, recorded in the [capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
+These are design decisions, not implemented support. Frontend/startup contracts,
+native proof, performance gates and migration remain on the map.
 
 ## Source loading in its own Tab
 
