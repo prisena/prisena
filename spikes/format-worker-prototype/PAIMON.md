@@ -97,3 +97,7 @@ crates.io and pinned-git `orc-rust 0.8.0`: this is the real upstream dependency
 duplication, not an alternative format selected at runtime. Build/runtime
 comparison to static #262 belongs to the later measured cohort, separately from
 these shared contract changes and functional correctness gates.
+
+The tracked [Paimon v4 measurement report](PAIMON_MEASUREMENTS.md) keeps the
+single-sample build comparison, functional summary, source manifest, and raw
+evidence hashes separate from this design description.

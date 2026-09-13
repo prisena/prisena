@@ -1,0 +1,873 @@
+{
+  "schemaVersion": 1,
+  "recordedDate": "2026-09-14",
+  "status": "passed single-sample build and functional evidence",
+  "source": {
+    "controlCommit": "ad344bc34f00db92c182cf268f8d05d6717c944f",
+    "implementationCommit": "5bebd80550aea063ea45f486473074e13584e259",
+    "implementationFileCount": 27,
+    "implementationManifestSha256": "95773f69e0aa8d932bff49df255117e2ae13e283f18c05cc778f0238acb4e792",
+    "implementationManifestEncoding": "repository-relative path, tab, git-blob SHA-256, newline; sorted by path; blobs read from implementationCommit",
+    "implementationFileSha256": {
+      "crates/prisena-paimon/src/current_revision.rs": "a36dc34b43d2826840aa2dcde30380ec107ca67df7a26b362266f4a4f4fa7a2d",
+      "crates/prisena-paimon/src/lib.rs": "fe276ac0966ae8c1e1bbd19c7ce9d103adb3df4ec75355b79ec07a01a32fdb6a",
+      "crates/prisena-paimon/src/preview.rs": "47174f60c3aeae5b24aab3053f419de9401a63038d84b2f075d5192a5d49327b",
+      "crates/prisena-paimon/src/remote.rs": "5ce1c2d607cfab5237d0b693924c7fbb426424310f55f480dec8fd886c4d0959",
+      "crates/prisena-parquet/src/lib.rs": "cd6fcfbe3677c2465d226b97b50a7657c630583083ccf57b63beb73932294dbd",
+      "spikes/format-worker-prototype/.gitignore": "118c73f0333202ad6235ea583e4320038338c1fd218ab17230e375265bd17118",
+      "spikes/format-worker-prototype/Cargo.lock": "12032f543d3402b6100c51bd9f65175f3fc4848f7a3787db3e31847a63c08299",
+      "spikes/format-worker-prototype/Cargo.toml": "ccefd8e9549521b9df7076f2264cded34fe2461bd74d93f6597b7cacab613bd0",
+      "spikes/format-worker-prototype/PAIMON.md": "ea081f159658f4c5709e074dfe94da963892b8283f0bbe73eb57129fdf03ef8d",
+      "spikes/format-worker-prototype/README.md": "11d5313b12c85bfd79d587ddf5fc57031d8f775a55a472a1b2ca57b72638f4c1",
+      "spikes/format-worker-prototype/csv-smoke.sh": "102aafea730291f3fcd595e398234e392f1d87d28da41ccf9c9a434f6573a422",
+      "spikes/format-worker-prototype/host/Cargo.toml": "39e72a6f78c5ede9e6dbc22e0ddaa1ad94bdb7c5e9ae4cadb2175a35250805da",
+      "spikes/format-worker-prototype/host/src/main.rs": "949cb5ff85523b910cd6461a7d014f7051b82b90d78cfc29c207053e2604fc18",
+      "spikes/format-worker-prototype/host/src/paimon_driver.rs": "06544ec92d2a4dbedd6e711d839423c146bda947f77836094073d1ede5b46dff",
+      "spikes/format-worker-prototype/host/src/table_authority.rs": "99fd4c8faee51f795903895ef6e45926bc2104750748f64737851fbf58178dda",
+      "spikes/format-worker-prototype/paimon-smoke.sh": "d2294166daf642b0e005a1bda74a8d62d727913f13cee5e6af0820523bfad395",
+      "spikes/format-worker-prototype/protocol/src/lib.rs": "9463b8d9f3ae854baa1d8acf02532540028faeeff91010df77877b6a0a43712f",
+      "spikes/format-worker-prototype/verify.py": "91ad8daeac5d10be2185bc454f829d231185f2562991d1b2aecb29d53f208bd2",
+      "spikes/format-worker-prototype/verify_paimon.py": "8fce05c74e4a66beb72c49d2d14900336151484727ce1861e2f3d7f8d0b1517f",
+      "spikes/format-worker-prototype/worker/Cargo.toml": "8fe8dd67dcab0efa79f3a707a70cd4a3b1180aef40f9d79b744db24b228f322d",
+      "spikes/format-worker-prototype/worker/src/broker.rs": "d5628c9eb2b1bdb19df2c5bb53dd10c4baaed8384ba662579eb0d972bbc0e1d6",
+      "spikes/format-worker-prototype/worker/src/main.rs": "0dff2e5f137ff107b49635150785bea0e40c7edea893b4050ff045f0140d596e",
+      "spikes/format-worker-prototype/worker/src/paimon_target.rs": "26739afbe57e2cd249000fdb77eba78a4faf66344c7e91133f09e67ed4adc1f6",
+      "spikes/format-worker-prototype/worker/src/query_runner.rs": "59bffa96eb926d9845eb6a09fcf9bc2767f25f03f3527aed2178b6555bff7dc6",
+      "spikes/format-worker-prototype/worker/src/source.rs": "989d6404c3988959ba099fa4e6d8e611ff68e1bc8272225e36c83e8b5661a3f3",
+      "spikes/format-worker-prototype/worker/src/table.rs": "2caa429a7549e1b8b9461041b28dddb176abe428aa52e69b86a52005ec868e68",
+      "spikes/format-worker-prototype/worker/src/table_operator.rs": "19ea3965e506c34bcc71d9f776d2f3bf6a2eabc1ed249f6b5b7562421978674d"
+    }
+  },
+  "host": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M2 Max",
+    "logicalCpus": 12,
+    "memoryGiB": 96,
+    "rustc": "1.94.0 (4a4ef493e 2026-03-02)",
+    "cargo": "1.94.0 (85eff7c80 2026-01-15)",
+    "profile": "dev.debug=1",
+    "dependencySources": "cached"
+  },
+  "build": {
+    "recorder": {
+      "repositoryRelativePath": "scripts/measure-dev-build.mjs",
+      "sourceCommit": "67b30359706d10e01f0ca921468cf2de9b91667c",
+      "sourceSha256": "1e04f8f3ed95d997ac913a851109849c61c21290c43e40d65eda79a3ea7da8f3",
+      "provenance": "merged PR #257"
+    },
+    "executionOrder": [
+      "controlCold",
+      "controlWarm",
+      "v4Cold",
+      "v4Warm",
+      "workerBuildMarker",
+      "paimonTimestampInvalidation",
+      "realPaimonMutation"
+    ],
+    "samples": {
+      "controlCold": {
+        "sourceCommit": "ad344bc34f00db92c182cf268f8d05d6717c944f",
+        "targetRole": "<control-target>",
+        "compilerArtifactsBefore": false,
+        "recorderDurationSeconds": 113.310289417,
+        "realSeconds": 113.3,
+        "userSeconds": 271.46,
+        "systemSeconds": 16.25,
+        "maximumResidentSetSizeBytes": 1349599232,
+        "cargoUnits": 328
+      },
+      "controlWarm": {
+        "sourceCommit": "ad344bc34f00db92c182cf268f8d05d6717c944f",
+        "targetRole": "<control-target>",
+        "recorderDurationSeconds": 0.178906583,
+        "realSeconds": 0.17,
+        "userSeconds": 0.09,
+        "systemSeconds": 0.07,
+        "maximumResidentSetSizeBytes": 91815936,
+        "cargoUnits": 0
+      },
+      "v4Cold": {
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "targetRole": "<v4-target>",
+        "compilerArtifactsBefore": false,
+        "recorderDurationSeconds": 139.64636566600004,
+        "realSeconds": 139.64,
+        "userSeconds": 424.69,
+        "systemSeconds": 37.19,
+        "maximumResidentSetSizeBytes": 1850785792,
+        "cargoUnits": 514
+      },
+      "v4Warm": {
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "targetRole": "<v4-target>",
+        "recorderDurationSeconds": 0.39300208299999995,
+        "realSeconds": 0.39,
+        "userSeconds": 0.16,
+        "systemSeconds": 0.12,
+        "maximumResidentSetSizeBytes": 140115968,
+        "cargoUnits": 0
+      },
+      "workerBuildMarker": {
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "targetRole": "<v4-target>",
+        "trigger": "PROTOTYPE_WORKER_BUILD changed to issue263-worker-only",
+        "recorderDurationSeconds": 1.9471412909999999,
+        "realSeconds": 1.94,
+        "userSeconds": 3.7,
+        "systemSeconds": 1.16,
+        "maximumResidentSetSizeBytes": 1848786944,
+        "cargoUnits": 1,
+        "compilerUnits": [
+          {
+            "name": "parquet-format-worker",
+            "durationSeconds": 1.68
+          }
+        ]
+      },
+      "paimonTimestampInvalidation": {
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "targetRole": "<v4-target>",
+        "trigger": "mtime-only touch of crates/prisena-paimon/src/remote.rs; source bytes unchanged",
+        "recorderDurationSeconds": 2.260537708,
+        "realSeconds": 2.25,
+        "userSeconds": 3.83,
+        "systemSeconds": 1.83,
+        "maximumResidentSetSizeBytes": 1847918592,
+        "cargoUnits": 2,
+        "compilerUnits": [
+          {
+            "name": "prisena-paimon",
+            "durationSeconds": 0.52,
+            "codegenSeconds": 0.14
+          },
+          {
+            "name": "parquet-format-worker",
+            "durationSeconds": 1.44
+          }
+        ]
+      },
+      "realPaimonMutation": {
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "targetRole": "<v4-target>",
+        "trigger": "exact #262 BTreeSet-to-HashSet membership implementation change in crates/prisena-paimon/src/quick_look.rs; ordered output preserved",
+        "sourceSha256": {
+          "baseline": "a7094d4b479b7b96e12b30ca18ed0d9b14516e4a93157ab1f59113166363b37c",
+          "mutated": "bfda73ee83c61fee18f5e6dc48b7d70ad54adb3952d401442e626e054c530bcf",
+          "restored": "a7094d4b479b7b96e12b30ca18ed0d9b14516e4a93157ab1f59113166363b37c"
+        },
+        "recorderDurationSeconds": 4.303052291,
+        "realSeconds": 4.3,
+        "userSeconds": 5.24,
+        "systemSeconds": 1.73,
+        "maximumResidentSetSizeBytes": 1838071808,
+        "cargoUnits": 2,
+        "compilerUnits": [
+          {
+            "name": "prisena-paimon",
+            "durationSeconds": 1.65,
+            "codegenSeconds": 0.61
+          },
+          {
+            "name": "parquet-format-worker",
+            "durationSeconds": 2.28
+          }
+        ],
+        "sourceRestored": true
+      }
+    },
+    "coldComparison": {
+      "wallDeltaSeconds": 26.34,
+      "wallIncreasePercent": 23.2,
+      "cargoUnitDelta": 186,
+      "cargoUnitIncreasePercent": 56.7,
+      "interpretation": "single serial samples of the complete v3-control and v4 source graphs; not an isolated or repeatable Paimon cost"
+    },
+    "dependencyGraphs": {
+      "countSemantics": "package identities in Cargo normal and normal-plus-build graphs, including each selected executable",
+      "control": {
+        "host": {
+          "normal": 14,
+          "normalPlusBuild": 14
+        },
+        "worker": {
+          "normal": 249,
+          "normalPlusBuild": 260
+        }
+      },
+      "v4": {
+        "host": {
+          "normal": 22,
+          "normalPlusBuild": 23
+        },
+        "worker": {
+          "normal": 398,
+          "normalPlusBuild": 412
+        }
+      },
+      "dualOrcRust": [
+        {
+          "name": "orc-rust",
+          "version": "0.8.0",
+          "owner": "Paimon upstream dependency",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "32b9867c4e7343218682ba11aceae1310c80735ec2beaf6124a0f8f848dad197"
+        },
+        {
+          "name": "orc-rust",
+          "version": "0.8.0",
+          "owner": "Prisena ORC leaf dependency",
+          "source": "git+https://github.com/hhhizzz/orc-rust.git?rev=72e0363b74e1cba85d0368163ff72827d0c0cf7b#72e0363b74e1cba85d0368163ff72827d0c0cf7b"
+        }
+      ]
+    },
+    "coldKeyJobs": {
+      "semantics": "selected Cargo compiler or build-script jobs; jobs overlap, include linking where applicable, and are not additive wall time",
+      "control": [
+        {
+          "name": "datafusion",
+          "durationSeconds": 35.09
+        },
+        {
+          "name": "parquet-format-worker",
+          "durationSeconds": 4.23
+        },
+        {
+          "name": "format-worker-host",
+          "durationSeconds": 0.37
+        },
+        {
+          "name": "format-worker-protocol",
+          "durationSeconds": 0.34
+        }
+      ],
+      "v4": [
+        {
+          "name": "datafusion",
+          "durationSeconds": 35.43
+        },
+        {
+          "name": "aws-lc-sys",
+          "target": "build script (run)",
+          "durationSeconds": 23.41
+        },
+        {
+          "name": "paimon-datafusion",
+          "durationSeconds": 22.55
+        },
+        {
+          "name": "paimon",
+          "durationSeconds": 13.31
+        },
+        {
+          "name": "parquet-format-worker",
+          "durationSeconds": 5.66
+        },
+        {
+          "name": "prisena-paimon",
+          "durationSeconds": 2.45
+        },
+        {
+          "name": "format-worker-host",
+          "durationSeconds": 1.73
+        },
+        {
+          "name": "format-worker-protocol",
+          "durationSeconds": 0.76
+        }
+      ]
+    },
+    "artifacts": {
+      "controlHost": {
+        "bytes": 1932624,
+        "sha256": "40ffa27de7754bcb67f8d3bce91febb339f82713e81558d7fde28fea7f317083"
+      },
+      "controlWorker": {
+        "bytes": 241594344,
+        "sha256": "834ff746091d7fd20971eb075ee1581841282399b1b668f6b9e59915106d0c8c"
+      },
+      "v4Host": {
+        "bytes": 2626448,
+        "sha256": "9464fab7ad7b8d540c6f1ae6624bd6ca13915eefa860b6c16d569928ebbb64ed",
+        "unchangedAcrossIncrementalSamples": true
+      },
+      "v4ColdWorker": {
+        "bytes": 301638440,
+        "sha256": null,
+        "omissionReason": "the cold binary was overwritten before its hash was recorded"
+      },
+      "v4WorkerAfterBuildMarker": {
+        "bytes": 301638440,
+        "sha256": "6762b74275ff3679054e1f675e80f94eeab26640cd7a6dfdd7b4335fad7fcb34"
+      },
+      "v4WorkerAfterPaimonTouch": {
+        "bytes": 301638440,
+        "sha256": "212361c1e94b52dc3a53c6b7ccdfb0e700358398755a90fdc59efff11a7ba295"
+      },
+      "v4WorkerWithRealMutation": {
+        "bytes": 301614296,
+        "sha256": "45eabe2822ce2b6d98f5b531dbbe4d5fbd285439688fa41dfec5e43baa1c0cb7"
+      },
+      "v4WorkerAfterUntimedRestoration": {
+        "bytes": 301638440,
+        "sha256": "99ff1f068c276b974af8a587644ccea6104c7ffcae06a804537c48c405b6fc5e",
+        "note": "the original size returned, but separate incremental links are not claimed to be byte-for-byte reproducible"
+      }
+    },
+    "unitSemantics": "Cargo compiler jobs may overlap and include linking where applicable; unit durations are not additive wall time or linker-only measurements"
+  },
+  "staticComparison": {
+    "sourcePullRequest": 262,
+    "sourceCommit": "501f182b655dfa548915b2eff9d938f842896286",
+    "sourceDocumentLocation": "the listed repository-relative documents are blobs at sourceCommit and are not asserted to exist in the v4 implementation ancestry",
+    "sourceDocuments": [
+      "spikes/static-adapter-comparison/MEASURED.md",
+      "spikes/static-adapter-comparison/measurement.json",
+      "spikes/static-adapter-comparison/FULL_APPLICATION_CONTROL.md",
+      "spikes/static-adapter-comparison/full-application-control.json"
+    ],
+    "mutation": "real Paimon first-seen membership implementation change from BTreeSet to HashSet; ordered output preserved",
+    "smallDirectWallSeconds": 3.72,
+    "smallInjectedWallSeconds": 3.11,
+    "pairedObservedDeltaSeconds": 0.61,
+    "fullApplicationWallSeconds": 9.25,
+    "fullApplicationIncludesFrontendHook": false,
+    "workerRealMutationWallSeconds": 4.3,
+    "sameMutationAcrossAllFourSamples": true,
+    "comparability": "all four samples use the same source mutation, but the worker, small static, and full-application build graphs differ and every route has one serial sample; no stable winner is established",
+    "fixtureContentManifests": {
+      "partitioned_buckets": {
+        "fileCount": 22,
+        "sha256": "5593f7028e64ffe579e6efafa12ccbe84589ccead05547238608baab8a17e95e",
+        "issue262EqualsIssue263": true,
+        "usedForPairedRuntime": true
+      },
+      "showcase_pk_dv": {
+        "fileCount": 41,
+        "sha256": "adf87c959a34afcf1c4f57533ec07989553c7313263f32abfd07c56e1413ce66",
+        "issue262EqualsIssue263": true,
+        "usedForPairedRuntime": false,
+        "reason": "outside the four-fixture #263 oracle; diagnostic retained-child projection failed"
+      }
+    },
+    "sourceBehavior": {
+      "issue262": {
+        "sourceAuthority": "host constructor owns a canonical PathBuf passed to an in-process Paimon adapter",
+        "execution": "Open, Quick Look, and Query execute in the application process",
+        "transportEvidence": "no worker protocol, descriptor transfer, or broker read counters"
+      },
+      "issue263": {
+        "sourceAuthority": "host owns a canonical table directory descriptor and opens relative components with descriptor-relative no-follow rules",
+        "execution": "Open, Quick Look, and Query execute in a supervised first-party worker",
+        "transportEvidence": "Parquet child capture receives read-only descriptors; metadata and the source-neutral Operator use typed broker operations and counters"
+      },
+      "counterComparability": "the source-read boundaries differ, so numeric transport counters are not equivalent architecture-efficiency measures"
+    }
+  },
+  "runtime": {
+    "passed": true,
+    "protocolVersion": 4,
+    "artifactTargetRelation": "separate compatible functional-smoke target, not the timing target",
+    "artifactSha256": {
+      "host": "0c2547cc49737729c7b99d988d0ab109eb9663f3562d7cbecd3b15274cc29fe1",
+      "worker": "6c38390bbc0d05ca14354b00c3eebb9aede8ad57edb38af8651baf68c1e487b2"
+    },
+    "pairedRealMutation": {
+      "passed": true,
+      "fixture": "partitioned_buckets",
+      "admittedByIssue263": true,
+      "stableFieldCount": 12,
+      "stableFields": [
+        "countRowsExact",
+        "selectRowsExactOrder",
+        "selectRowsMatchOracleIgnoringUnspecifiedOrder",
+        "quickLookNormalizedEvidence",
+        "openSourceReads",
+        "querySourceReads",
+        "workerReads",
+        "brokerReads",
+        "closure",
+        "authority",
+        "openedCounts",
+        "projectionViewSequence"
+      ],
+      "quickLookNormalizedSha256": "393d287a671af393c6f660b63b90c334c8cbacdca74d4d2ada5aa5e46aabe89e",
+      "openSourceReads": {
+        "bytes": 34569,
+        "calls": 109
+      },
+      "querySourceReads": [
+        {
+          "bytes": 19917,
+          "calls": 18
+        },
+        {
+          "bytes": 20544,
+          "calls": 20
+        }
+      ],
+      "workerReads": {
+        "bytes": 76806,
+        "calls": 150
+      },
+      "brokerReads": {
+        "bytes": 62284,
+        "calls": 58
+      },
+      "closureDigest": "sha256:a58f53626606e8f0cc75bf706d6b1db72bbaf68da1bf6d984fe1a76e8b16d5f9",
+      "authority": {
+        "bindAttempts": 16,
+        "descriptorAcquisitions": 7,
+        "filesystemProbes": 237,
+        "freezeValidations": 1,
+        "queryValidations": 10,
+        "rangeIo": {
+          "attemptedCalls": 58,
+          "callsWithShortSyscall": 0,
+          "failedCalls": 0,
+          "requestedBytes": 62284,
+          "sourceDeliveredBytes": 62284
+        }
+      },
+      "functionalWallMicros": {
+        "baseline": 2852688,
+        "mutated": 4607152,
+        "semantics": "single functional invocations; not a performance benchmark"
+      },
+      "rawComparisonSha256": "ec7c8011c6036afc66469127b1e8d3dfada9af72390e283eef07fbc62105239f"
+    },
+    "queryOracle": {
+      "queriesPerFixture": [
+        "SELECT COUNT(*)",
+        "bounded complete SELECT *"
+      ],
+      "writesRejectedPerFixture": 3,
+      "retainedProjectionReadsUnchanged": true,
+      "workerReaped": true
+    },
+    "fixtures": {
+      "append_only": {
+        "rows": 5,
+        "childViews": 4,
+        "openReads": {
+          "bytes": 18225,
+          "calls": 47
+        },
+        "workerReads": {
+          "bytes": 36003,
+          "calls": 68
+        },
+        "brokerReads": {
+          "bytes": 32944,
+          "calls": 36
+        },
+        "wallMicros": 224695,
+        "closure": {
+          "boundBytes": 9132,
+          "presentObjects": 11,
+          "queryObjects": 10,
+          "selectionObjects": 1,
+          "missingObservations": 1,
+          "digest": "sha256:354d855d2eee21126ed800a1707203fa1943b400877e309769c734038eb25460"
+        }
+      },
+      "partitioned_buckets": {
+        "rows": 12,
+        "childViews": 7,
+        "openReads": {
+          "bytes": 34569,
+          "calls": 109
+        },
+        "workerReads": {
+          "bytes": 76806,
+          "calls": 150
+        },
+        "brokerReads": {
+          "bytes": 62284,
+          "calls": 58
+        },
+        "wallMicros": 213756,
+        "closure": {
+          "boundBytes": 19433,
+          "presentObjects": 15,
+          "queryObjects": 14,
+          "selectionObjects": 1,
+          "missingObservations": 1,
+          "digest": "sha256:a58f53626606e8f0cc75bf706d6b1db72bbaf68da1bf6d984fe1a76e8b16d5f9"
+        }
+      },
+      "orc_append": {
+        "rows": 3,
+        "childViews": 2,
+        "openReads": {
+          "bytes": 11244,
+          "calls": 25
+        },
+        "workerReads": {
+          "bytes": 23169,
+          "calls": 52
+        },
+        "brokerReads": {
+          "bytes": 23169,
+          "calls": 52
+        },
+        "wallMicros": 226584,
+        "closure": {
+          "boundBytes": 5630,
+          "presentObjects": 8,
+          "queryObjects": 7,
+          "selectionObjects": 1,
+          "missingObservations": 1,
+          "digest": "sha256:8fdc904722dda110b00c49dd5a051e116405a197e9c02effa5f790d260ac3c3f"
+        }
+      },
+      "avro_append": {
+        "rows": 4,
+        "childViews": 4,
+        "openReads": {
+          "bytes": 16212,
+          "calls": 79
+        },
+        "workerReads": {
+          "bytes": 32722,
+          "calls": 96
+        },
+        "brokerReads": {
+          "bytes": 32722,
+          "calls": 96
+        },
+        "wallMicros": 230689,
+        "closure": {
+          "boundBytes": 8291,
+          "presentObjects": 11,
+          "queryObjects": 10,
+          "selectionObjects": 1,
+          "missingObservations": 1,
+          "digest": "sha256:2ac6d4ff9cdb7577bce1a4d396290db57b7dbb69ffcc8d87e3573957e13d83f4"
+        }
+      }
+    },
+    "closureLimits": {
+      "maxObjects": 2048,
+      "maxRangeBytes": 1048576,
+      "maxReadBytes": 1073741824,
+      "maxReadCalls": 100000
+    },
+    "failClosed": {
+      "missingLatest": {
+        "exitCode": 1,
+        "publishedSession": false,
+        "drained": true
+      },
+      "invalidLatest": {
+        "exitCode": 1,
+        "publishedSession": false,
+        "drained": true
+      },
+      "maximumLatest": {
+        "exitCode": 1,
+        "publishedSession": false,
+        "drained": true
+      },
+      "staleLatestWithNPlusOne": {
+        "exitCode": 1,
+        "publishedSession": false,
+        "drained": true
+      }
+    },
+    "cancellation": {
+      "issuedReads": {
+        "bytes": 18815,
+        "calls": 48
+      },
+      "acceptedWithActiveReads": 1,
+      "acceptedWithActiveWork": 1,
+      "acceptedWithHeldReads": 1,
+      "terminalReads": {
+        "bytes": 18815,
+        "calls": 48
+      },
+      "terminalActiveReads": 0,
+      "terminalActiveWork": 0,
+      "terminalHeldReads": 0,
+      "runtimeDropped": true,
+      "threadJoined": true,
+      "elapsedMicros": 59481,
+      "recoveryCountRows": 5
+    },
+    "readCounterSemantics": "Open is an earlier worker-ledger checkpoint; worker and broker deliveries overlap and are not additive; descriptor-backed Parquet child reads occur in the worker while ORC and Avro use broker ranges",
+    "lockIdentitySubset": {
+      "externalPackages": 494,
+      "missingFromRoot": 0,
+      "comparedFields": [
+        "name",
+        "version",
+        "source/revision",
+        "checksum"
+      ]
+    }
+  },
+  "reproduction": {
+    "workingDirectory": "spikes/format-worker-prototype",
+    "commands": [
+      {
+        "label": "control-cold",
+        "sourceCommit": "ad344bc34f00db92c182cf268f8d05d6717c944f",
+        "environment": {
+          "CARGO_TARGET_DIR": "<control-target>"
+        },
+        "argv": [
+          "cargo",
+          "build",
+          "--workspace",
+          "--locked",
+          "--offline",
+          "--timings"
+        ]
+      },
+      {
+        "label": "control-warm",
+        "sourceCommit": "ad344bc34f00db92c182cf268f8d05d6717c944f",
+        "environment": {
+          "CARGO_TARGET_DIR": "<control-target>"
+        },
+        "argv": [
+          "cargo",
+          "build",
+          "--workspace",
+          "--locked",
+          "--offline",
+          "--timings"
+        ]
+      },
+      {
+        "label": "v4-cold",
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "environment": {
+          "CARGO_TARGET_DIR": "<v4-target>"
+        },
+        "argv": [
+          "cargo",
+          "build",
+          "--workspace",
+          "--locked",
+          "--offline",
+          "--timings"
+        ]
+      },
+      {
+        "label": "v4-warm",
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "environment": {
+          "CARGO_TARGET_DIR": "<v4-target>"
+        },
+        "argv": [
+          "cargo",
+          "build",
+          "--workspace",
+          "--locked",
+          "--offline",
+          "--timings"
+        ]
+      },
+      {
+        "label": "worker-build-marker",
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "environment": {
+          "CARGO_TARGET_DIR": "<v4-target>",
+          "PROTOTYPE_WORKER_BUILD": "issue263-worker-only"
+        },
+        "argv": [
+          "cargo",
+          "build",
+          "-p",
+          "parquet-format-worker",
+          "--locked",
+          "--offline",
+          "--timings"
+        ]
+      },
+      {
+        "label": "paimon-timestamp-invalidation",
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "preparation": {
+          "operation": "update modification time without changing content",
+          "repositoryRelativePath": "crates/prisena-paimon/src/remote.rs"
+        },
+        "environment": {
+          "CARGO_TARGET_DIR": "<v4-target>",
+          "PROTOTYPE_WORKER_BUILD": "issue263-worker-only"
+        },
+        "argv": [
+          "cargo",
+          "build",
+          "-p",
+          "parquet-format-worker",
+          "--locked",
+          "--offline",
+          "--timings"
+        ]
+      },
+      {
+        "label": "real-paimon-mutation",
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "preparation": {
+          "operation": "replace BTreeSet membership constructor with HashSet constructor while preserving the ordered output Vec",
+          "repositoryRelativePath": "crates/prisena-paimon/src/quick_look.rs",
+          "baselineSha256": "a7094d4b479b7b96e12b30ca18ed0d9b14516e4a93157ab1f59113166363b37c",
+          "mutatedSha256": "bfda73ee83c61fee18f5e6dc48b7d70ad54adb3952d401442e626e054c530bcf",
+          "restoreAfterMeasurement": true
+        },
+        "environment": {
+          "CARGO_TARGET_DIR": "<v4-target>",
+          "PROTOTYPE_WORKER_BUILD": "issue263-worker-only"
+        },
+        "argv": [
+          "cargo",
+          "build",
+          "-p",
+          "parquet-format-worker",
+          "--locked",
+          "--offline",
+          "--timings"
+        ]
+      },
+      {
+        "label": "functional-smoke",
+        "sourceCommit": "5bebd80550aea063ea45f486473074e13584e259",
+        "environment": {
+          "CARGO_TARGET_DIR": "<runtime-target>"
+        },
+        "argv": [
+          "bash",
+          "paimon-smoke.sh"
+        ]
+      }
+    ]
+  },
+  "rawEvidenceSha256": {
+    "results/paimon-v4/append_only.json": "7fa07912bd3ff1ea5f822a795b5237b7185abab2cb26a459e202898e19ca3b26",
+    "results/paimon-v4/append_only.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/avro_append.json": "8094f7affb3591930786c474f895760f600f330f3a7b7ccf3db78bf3fec45ed7",
+    "results/paimon-v4/avro_append.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-control-cold/cargo-units.json": "cf44c0b3fc933bbf5e2ee8bad730c6c10478975ca3b34f353f4eb4b8de67d5df",
+    "results/paimon-v4/build-control-cold/control-v3-cold.cargo-timing.html": "13cc68a425f44f795e95f4474f8e93dec17bd980e6c32ba96b3d062d50b685b4",
+    "results/paimon-v4/build-control-cold/stderr.log": "6975b130074f30ecbf1c1c6427fe7c957a472def51608ef9985c14d0e1df67ee",
+    "results/paimon-v4/build-control-cold/stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-control-cold/summary.json": "bfe17efb6679ba155a94a55f29196859396ff5159e00bf0e9125573d9df949b9",
+    "results/paimon-v4/build-control-warm/cargo-units.json": "91b47184dcf5c5a7cf85acb2c9ebe5d14ee461423d867dec9d4cf17b5c06bd52",
+    "results/paimon-v4/build-control-warm/control-v3-warm.cargo-timing.html": "59aed17f4b11fc768cac506f3c81f4f921a5a4084dbd9162355259977c531f6f",
+    "results/paimon-v4/build-control-warm/stderr.log": "f4f9d1d68721e48ba88f8cfea361f70984877b3ce773880415aa9b6ad727baa5",
+    "results/paimon-v4/build-control-warm/stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-control-warm/summary.json": "d1dcf513c4b94aa69212353bb96e41dad25fec87b91095a7a6658aa51b189618",
+    "results/paimon-v4/build-v4-cold/cargo-units.json": "5bf8d3fdb7ba4214ef1fe371e5f5c6729e978c8fc6bfca9999b1b1e41b2ab64e",
+    "results/paimon-v4/build-v4-cold/paimon-v4-cold.cargo-timing.html": "9c0e9c35ce7e2a39f73153827b7ad511fdcdb146eb5dfdcd24cde267804b9a77",
+    "results/paimon-v4/build-v4-cold/stderr.log": "42a2dccaa5671ab2865a78595be79a3efe05fd484b4bc5315e17a34235a0677f",
+    "results/paimon-v4/build-v4-cold/stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-v4-cold/summary.json": "b77e0fa63805a3bced4773053438a8aeeeaea8412db288bb25b2d84329017fef",
+    "results/paimon-v4/build-v4-paimon-touch/cargo-units.json": "aceb6ba0724171d1194febd9ebb356c693a6aaa27ec6df889b5da247e5557439",
+    "results/paimon-v4/build-v4-paimon-touch/paimon-v4-paimon-touch.cargo-timing.html": "53253bfbfa064efc1b0580058fdec0bcddafb4106d202b1c8ee743628d757980",
+    "results/paimon-v4/build-v4-paimon-touch/stderr.log": "0367d3cc94558675ebdc23365edd608ce03d51e61fa677fb3c7e4ad6b6c772b3",
+    "results/paimon-v4/build-v4-paimon-touch/stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-v4-paimon-touch/summary.json": "39e5c3d0df5f5d1b467824e47cfdfd8b00512645d1236ae1c0efc6f0b5abfa91",
+    "results/paimon-v4/build-v4-real-mutation-sandbox-failure/summary.json": "aef44d68ff4a84c2767c772580921df2727c6f5cacdaacff16fb093064bf6cd9",
+    "results/paimon-v4/build-v4-real-mutation/cargo-units.json": "30ee3d970802fa520dbef871ddbe32614ee997e6e409d5ce62c40c5395ebb3e1",
+    "results/paimon-v4/build-v4-real-mutation/paimon-v4-real-mutation-worker.cargo-timing.html": "45f748be4d0a582376830c4317f33e4683a38266a3f78faffbe94df054993df2",
+    "results/paimon-v4/build-v4-real-mutation/stderr.log": "33b44f56e4a6fb493e3055123f27fd769f95e5e30f031a5a7e32547ffd65fff7",
+    "results/paimon-v4/build-v4-real-mutation/stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-v4-real-mutation/summary.json": "dac09461463bc0ffad3e1c50e6f9e934b0ae0ca104a33658678d938335735bd2",
+    "results/paimon-v4/build-v4-warm/cargo-units.json": "91b47184dcf5c5a7cf85acb2c9ebe5d14ee461423d867dec9d4cf17b5c06bd52",
+    "results/paimon-v4/build-v4-warm/paimon-v4-warm.cargo-timing.html": "3c13b58bde2a349849eded5f6e72e868d1395b87efc35fb780d78f55140a9657",
+    "results/paimon-v4/build-v4-warm/stderr.log": "df9d771ec52b5078383ef95ba0b3219ec8c76e47fd9ed50cae44caddd4fcdc36",
+    "results/paimon-v4/build-v4-warm/stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-v4-warm/summary.json": "7e21a0e0a5ff96a03e64829d0077f8765c8af5fc2736633873441f1a1562b227",
+    "results/paimon-v4/build-v4-worker-env/cargo-units.json": "29804ae218dab93487998e567afb23e001ecc20ff7faa54aafe725aa7852f8fe",
+    "results/paimon-v4/build-v4-worker-env/paimon-v4-worker-env.cargo-timing.html": "912f0e45facae7c8e83085236e950c429db3f3234996977071ad8ec29b60fca7",
+    "results/paimon-v4/build-v4-worker-env/stderr.log": "82b349f7a0bf78a60ec18862e85da0a2f554470eafa02bf4efe1f6c133803cb8",
+    "results/paimon-v4/build-v4-worker-env/stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/build-v4-worker-env/summary.json": "5c336fa303c9cc296708c4630fb8b460f77c21763c7f04f6cbe54549ae54738d",
+    "results/paimon-v4/cancellation.json": "604d5bee3e8b6bf33b92fe1052d25cb0c95db456da65de49a40c63e127156b8a",
+    "results/paimon-v4/orc_append.json": "4ef2dc8d6781c9dd1ee2c2bfc6acc964bfa4edffec2f85d83abacf5ee1c6fe31",
+    "results/paimon-v4/orc_append.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/partitioned_buckets.json": "01cd625054d86eb7c1b27cf5bc5a74971f6a3cc592c6294dadb3d649b13cd680",
+    "results/paimon-v4/partitioned_buckets.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/real-mutation/baseline-partitioned_buckets.json": "3ce84335c8096f88100059d53f855120b4ba212d0c91f6d2199c94f85cfcb53a",
+    "results/paimon-v4/real-mutation/baseline-partitioned_buckets.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/real-mutation/baseline-showcase_pk_dv.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/real-mutation/baseline-showcase_pk_dv.stderr": "43555fd9b0a85d44924d283cf1506adaf0f83a6ee633be2c7baf7cb272e3b29b",
+    "results/paimon-v4/real-mutation/comparison.json": "ec7c8011c6036afc66469127b1e8d3dfada9af72390e283eef07fbc62105239f",
+    "results/paimon-v4/real-mutation/diagnostic-final-target-showcase.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/real-mutation/diagnostic-final-target-showcase.stderr": "43555fd9b0a85d44924d283cf1506adaf0f83a6ee633be2c7baf7cb272e3b29b",
+    "results/paimon-v4/real-mutation/fixture-manifests.json": "3174868cdd9ddb6c1924f69e57bca8315bed08e69a862df2e0a7a7bcf5201a5c",
+    "results/paimon-v4/real-mutation/mutated-partitioned_buckets.json": "0f8a7d25be1568672dc233029eaee5ce8fbbee224fb6e88b6ff69b10325d8968",
+    "results/paimon-v4/real-mutation/mutated-partitioned_buckets.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "results/paimon-v4/real-mutation/prestate.txt": "010fee3833e0ddf7e348d6b784d94833cb3462d0a0fc152c3e1e9b88c643e29d",
+    "results/paimon-v4/summary.json": "a532a0fd8bf7a0cd3fd5d407e51a28c1207351a7de293b6629f3ab623f0699a3"
+  },
+  "validation": {
+    "spikeWorkspaceTests": {
+      "total": 59,
+      "host": 21,
+      "protocol": 9,
+      "worker": 29,
+      "status": "passed"
+    },
+    "prisenaPaimonTests": {
+      "total": 63,
+      "status": "passed"
+    },
+    "focusedParquetOptionalPoolTests": {
+      "total": 1,
+      "status": "passed"
+    },
+    "nativeSmokes": {
+      "parquetV4": "passed",
+      "csvV4": "passed",
+      "paimonV4": "passed"
+    },
+    "mixedV3V4Rejection": "passed",
+    "spikeAllTargetClippyWarningsDenied": "passed",
+    "changedRootCratesAllTargetClippyWarningsDenied": "passed",
+    "rootRustfmt": "passed",
+    "spikeRustfmt": "passed",
+    "jsonParse": "passed",
+    "implementationAndRawHashRecomputation": "passed",
+    "machinePathAudit": "passed",
+    "diffCheck": "passed",
+    "exactRealMutationPaired": "passed",
+    "pairedPartitionedRuntime12Fields": "passed",
+    "sourceRestored": true,
+    "realMutationPaired": {
+      "status": "passed",
+      "fixture": "partitioned_buckets",
+      "stableFields": 12,
+      "comparisonSha256": "ec7c8011c6036afc66469127b1e8d3dfada9af72390e283eef07fbc62105239f"
+    },
+    "finalCodeReview": "not yet run; no clean-review claim is made"
+  },
+  "limitations": [
+    "Every build and runtime wall value is one serial sample; cold control ran before cold v4.",
+    "Cold targets had no compiler artifacts but dependency sources and machine filesystem caches were available.",
+    "The cold commits differ in more than the Paimon dependency graph; the 26.34-second delta is not an isolated Paimon cost.",
+    "The worker build-marker sample changes compile-time environment only; the Paimon sample updates mtime without changing source bytes.",
+    "The 4.30/3.11/3.72/9.25-second samples use the same source mutation but different worker, small-static, and full-application build graphs.",
+    "Cargo unit durations overlap and include linking where applicable; they cannot be summed as wall time or labeled linker-only.",
+    "The v4 cold worker hash was not captured; later checkpoint hashes are not reassigned to it.",
+    "Functional-smoke artifacts come from a separate compatible target from the timing artifacts.",
+    "Fixture wallMicros are functional invocation observations, not a repeated performance benchmark or build measurement.",
+    "Open, worker, and broker reads are overlapping logical delivery counters, not additive physical disk bytes or syscall counts.",
+    "Descriptor-backed Parquet and broker-backed ORC/Avro have different read-accounting paths, so cross-format counter comparisons do not measure efficiency.",
+    "The held-read cancellation gate proves admission closure and drain, not arbitrary syscall interruption or general cancellation latency.",
+    "Only partitioned_buckets supports the paired runtime claim; showcase_pk_dv has identical fixture bytes across issues but is outside #263's admitted oracle and failed its diagnostic retained-child projection.",
+    "The #262 in-process Path source and #263 dirfd/descriptor/broker source expose different read boundaries; their numeric counters are not comparable efficiency measures.",
+    "The real-mutation sandbox preflight failed before measurement because /usr/bin/time was unavailable; its raw summary is retained separately from the successful privileged sample.",
+    "Restoring the baseline source restored the worker size but not its pre-mutation hash; no byte-for-byte reproducible incremental-link claim is made.",
+    "The worker is trusted and unsandboxed, opens one source or table per invocation, and statically links Parquet, CSV, Paimon, and Paimon's native children.",
+    "There is no production loader, multi-Session scheduler, remote credential path, stable SDK, native GUI acceptance, packaging, signing, notarization, or distribution evidence.",
+    "Valid LATEST is required; the missing, invalid, maximum, and stale-with-N+1 cases fail closed because listing fallback is not implemented.",
+    "The 256 MiB DataFusion accounted pool is not a whole-process RSS or build-memory bound.",
+    "The 494-package lock identity subset proves source identity consistency with the root lock, not a small dependency graph.",
+    "Raw reports are ignored local evidence; only their repository-relative roles and SHA-256 values are tracked here.",
+    "The 27 implementation hashes describe the implementation commit before this post-run measurement report and its PAIMON.md link were added."
+  ]
+}
