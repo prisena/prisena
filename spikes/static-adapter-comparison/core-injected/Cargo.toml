@@ -1,0 +1,11 @@
+[package]
+name = "comparison-core-injected"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+comparison-contract = { path = "../contract" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

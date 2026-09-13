@@ -1,0 +1,11 @@
+[package]
+name = "comparison-shell-injected"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+comparison-core-injected = { path = "../core-injected" }
+comparison-contract = { path = "../contract" }
+serde_json.workspace = true
+tauri.workspace = true

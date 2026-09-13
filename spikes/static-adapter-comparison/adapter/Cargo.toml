@@ -1,0 +1,16 @@
+[package]
+name = "comparison-paimon-adapter"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+comparison-contract = { path = "../contract" }
+prisena-paimon = { path = "../../../crates/prisena-paimon" }
+prisena-model = { path = "../../../crates/prisena-model" }
+prisena-query = { path = "../../../crates/prisena-query" }
+datafusion = "=54.1.0"
+paimon-datafusion = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

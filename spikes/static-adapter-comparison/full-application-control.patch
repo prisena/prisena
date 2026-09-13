@@ -1,0 +1,5 @@
+--- a/crates/prisena-paimon/src/quick_look.rs
++++ b/crates/prisena-paimon/src/quick_look.rs
+@@ -856 +856 @@
+-    let mut seen = BTreeSet::new();
++    let mut seen = std::collections::HashSet::new();

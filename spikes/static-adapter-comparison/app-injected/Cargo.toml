@@ -1,0 +1,10 @@
+[package]
+name = "comparison-injected"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+comparison-shell-injected = { path = "../shell-injected" }
+comparison-paimon-adapter = { path = "../adapter" }
+serde_json.workspace = true

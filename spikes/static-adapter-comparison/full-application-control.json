@@ -1,0 +1,269 @@
+{
+  "base": "6a5a9caf51fcd9f3e184251e7e5cbe923863d3d3",
+  "scope": "Actual full macOS application, rlib only, dev.debug=1, direct Cargo with native feature/deployment context; no frontend hook. Not an extracted core.",
+  "mutation": "Same first-seen distinct membership-only change as static comparison; ordered Vec preserved.",
+  "sourceBeforeSha256": "a7094d4b479b7b96e12b30ca18ed0d9b14516e4a93157ab1f59113166363b37c",
+  "sourceChangedSha256": "bfda73ee83c61fee18f5e6dc48b7d70ad54adb3952d401442e626e054c530bcf",
+  "sourceRestored": true,
+  "runs": [
+    {
+      "label": "fullapp-implementation-conditioning",
+      "seconds": 154.30318324999996,
+      "source": {
+        "sha": "6a5a9caf51fcd9f3e184251e7e5cbe923863d3d3",
+        "dirty": false,
+        "status": ""
+      },
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "prisena",
+        "--bins",
+        "--features",
+        "tauri/custom-protocol",
+        "--locked",
+        "--offline",
+        "--timings",
+        "--message-format=json"
+      ],
+      "overrides": {
+        "MACOSX_DEPLOYMENT_TARGET": "26.0",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "timingSha256": "34511e500d9e1c378acc2093a08ef2d9f56bec83fdf4e22f44d689dc21301c52",
+      "localUnits": [
+        {
+          "name": "prisena-avro",
+          "target": "",
+          "startSeconds": 8.23,
+          "durationSeconds": 0.48,
+          "codegenSeconds": 0.16999999999999998
+        },
+        {
+          "name": "prisena-orc",
+          "target": "",
+          "startSeconds": 8.26,
+          "durationSeconds": 0.57,
+          "codegenSeconds": 0.24999999999999994
+        },
+        {
+          "name": "prisena-parquet",
+          "target": "",
+          "startSeconds": 120.74,
+          "durationSeconds": 0.69,
+          "codegenSeconds": 0.19999999999999996
+        },
+        {
+          "name": "prisena-query",
+          "target": "",
+          "startSeconds": 120.74,
+          "durationSeconds": 0.41,
+          "codegenSeconds": 0.09999999999999998
+        },
+        {
+          "name": "prisena-hudi",
+          "target": "",
+          "startSeconds": 122.26,
+          "durationSeconds": 0.54,
+          "codegenSeconds": 0.14
+        },
+        {
+          "name": "prisena-iceberg",
+          "target": "",
+          "startSeconds": 127.96,
+          "durationSeconds": 0.73,
+          "codegenSeconds": 0.18999999999999995
+        },
+        {
+          "name": "prisena-paimon",
+          "target": "",
+          "startSeconds": 142.24,
+          "durationSeconds": 0.74,
+          "codegenSeconds": 0.26
+        },
+        {
+          "name": "prisena-delta",
+          "target": "",
+          "startSeconds": 147.52,
+          "durationSeconds": 0.66,
+          "codegenSeconds": 0.27
+        },
+        {
+          "name": "prisena-generator",
+          "target": "",
+          "startSeconds": 147.52,
+          "durationSeconds": 0.74,
+          "codegenSeconds": 0.27
+        },
+        {
+          "name": "prisena-core",
+          "target": "",
+          "startSeconds": 148,
+          "durationSeconds": 2.17,
+          "codegenSeconds": 0.6799999999999999
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "startSeconds": 149.49,
+          "durationSeconds": 2.18,
+          "codegenSeconds": 0.4900000000000002
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "startSeconds": 151.67,
+          "durationSeconds": 2.56,
+          "codegenSeconds": null
+        }
+      ],
+      "fresh": {
+        "prisena_model": true,
+        "prisena_capture": true,
+        "prisena_csv": true,
+        "prisena_avro": false,
+        "prisena_orc": false,
+        "prisena_query": false,
+        "prisena_parquet": false,
+        "prisena_hudi": false,
+        "prisena_iceberg": false,
+        "prisena_paimon": false,
+        "prisena_delta": false,
+        "prisena_generator": false,
+        "prisena_core": false,
+        "prisena_lib": false,
+        "prisena": false
+      },
+      "rawDirectory": ".scratch/format-plugins-wayfinder/build-runs/fullapp-implementation-conditioning"
+    },
+    {
+      "label": "fullapp-implementation-warm",
+      "seconds": 0.683347833,
+      "source": {
+        "sha": "6a5a9caf51fcd9f3e184251e7e5cbe923863d3d3",
+        "dirty": false,
+        "status": ""
+      },
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "prisena",
+        "--bins",
+        "--features",
+        "tauri/custom-protocol",
+        "--locked",
+        "--offline",
+        "--timings",
+        "--message-format=json"
+      ],
+      "overrides": {
+        "MACOSX_DEPLOYMENT_TARGET": "26.0",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "timingSha256": "be22e6b1671b81f29ad47d22bb0fa4c6db8aec74acf9c3f88f4ac393237a20ce",
+      "localUnits": [],
+      "fresh": {
+        "prisena_model": true,
+        "prisena_capture": true,
+        "prisena_parquet": true,
+        "prisena_delta": true,
+        "prisena_iceberg": true,
+        "prisena_csv": true,
+        "prisena_avro": true,
+        "prisena_generator": true,
+        "prisena_hudi": true,
+        "prisena_orc": true,
+        "prisena_paimon": true,
+        "prisena_query": true,
+        "prisena_core": true,
+        "prisena_lib": true,
+        "prisena": true
+      },
+      "rawDirectory": ".scratch/format-plugins-wayfinder/build-runs/fullapp-implementation-warm"
+    },
+    {
+      "label": "fullapp-implementation-change",
+      "seconds": 9.2492855,
+      "source": {
+        "sha": "6a5a9caf51fcd9f3e184251e7e5cbe923863d3d3",
+        "dirty": true,
+        "status": " M crates/prisena-paimon/src/quick_look.rs"
+      },
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "prisena",
+        "--bins",
+        "--features",
+        "tauri/custom-protocol",
+        "--locked",
+        "--offline",
+        "--timings",
+        "--message-format=json"
+      ],
+      "overrides": {
+        "MACOSX_DEPLOYMENT_TARGET": "26.0",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "timingSha256": "33a86cad8a87da9a9622b9c91afd7e4ed6d006a414445f2f2519c2a2fb54a6e5",
+      "localUnits": [
+        {
+          "name": "prisena-paimon",
+          "target": "",
+          "startSeconds": 0.4,
+          "durationSeconds": 1.32,
+          "codegenSeconds": 0.64
+        },
+        {
+          "name": "prisena-core",
+          "target": "",
+          "startSeconds": 1.08,
+          "durationSeconds": 2.78,
+          "codegenSeconds": 0.8899999999999999
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "startSeconds": 2.96,
+          "durationSeconds": 4.44,
+          "codegenSeconds": 0.9300000000000006
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "startSeconds": 7.41,
+          "durationSeconds": 1.77,
+          "codegenSeconds": null
+        }
+      ],
+      "fresh": {
+        "prisena_model": true,
+        "prisena_capture": true,
+        "prisena_parquet": true,
+        "prisena_delta": true,
+        "prisena_csv": true,
+        "prisena_avro": true,
+        "prisena_hudi": true,
+        "prisena_orc": true,
+        "prisena_generator": true,
+        "prisena_iceberg": true,
+        "prisena_query": true,
+        "prisena_paimon": false,
+        "prisena_core": false,
+        "prisena_lib": false,
+        "prisena": false
+      },
+      "rawDirectory": ".scratch/format-plugins-wayfinder/build-runs/fullapp-implementation-change"
+    }
+  ],
+  "limitations": [
+    "Actual current application uses rlib-only PR261 and dev.debug=1; no frontend hook is included.",
+    "Conditioning re-established normal dependency features after library tests and is not a cold or incremental comparison sample.",
+    "One sample; this is an implementation-only helper refactor, not the historical shared-model branch transition.",
+    "No full application adapter extraction was applied; the candidate Fresh result is from the smaller static experiment.",
+    "The temporary Paimon leaf change was restored; source and output counts are independently checked by the static comparison."
+  ]
+}
