@@ -12,6 +12,8 @@ All samples use the merged timing harness, Apple M2 Max / 12 logical CPUs /
 The same dedicated source path and target directory are used throughout.
 Dependencies and Generator resources were already present; this experiment
 does **not** measure fresh-target cold compilation.
+The JSON uses `<measurement-checkout>` and `<measurement-target>` as stable
+roles in place of the machine's absolute paths.
 
 | Scenario | staticlib + cdylib + rlib | rlib only |
 | --- | ---: | ---: |

@@ -15,6 +15,7 @@
     "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2"
   ],
   "semantics": [
+    "Stable roles replace machine paths: <measurement-checkout> is the one dedicated source checkout and <measurement-target> is its shared Cargo target for this sequence.",
     "Single samples, no statistical speedup claim. Existing target and downloaded/prepared dependencies; no fresh-target cold comparison.",
     "Same checkout, source transition, profile and native command context. Only the Tauri library crate types change. Candidate frontend hook already applied throughout.",
     "Historical transition includes shared model changes, not just Paimon implementation.",
@@ -26,7 +27,7 @@
       "label": "rlib-baseline-warm",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
         "dirty": true,
         "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -43,7 +44,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T14:48:19.775Z",
       "wallSeconds": 19.006364625000003,
@@ -80,7 +81,7 @@
       "label": "rlib-baseline-warm-repeat",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
         "dirty": true,
         "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -97,7 +98,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T14:51:24.438Z",
       "wallSeconds": 12.144141249999999,
@@ -134,7 +135,7 @@
       "label": "rlib-first",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
         "dirty": true,
         "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -151,7 +152,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T14:54:01.927Z",
       "wallSeconds": 21.243102625,
@@ -188,7 +189,7 @@
       "label": "rlib-warm",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
         "dirty": true,
         "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -205,7 +206,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T14:55:12.889Z",
       "wallSeconds": 9.86635175,
@@ -242,7 +243,7 @@
       "label": "rlib-parent-conditioning",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
         "dirty": true,
         "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -259,7 +260,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T14:58:06.920Z",
       "wallSeconds": 31.120564082999998,
@@ -368,7 +369,7 @@
       "label": "rlib-paimon-switch",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
         "dirty": true,
         "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -385,7 +386,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T15:00:48.884Z",
       "wallSeconds": 30.415729875,
@@ -494,7 +495,7 @@
       "label": "alltypes-parent-conditioning",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
         "dirty": true,
         "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -511,7 +512,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T15:02:09.812Z",
       "wallSeconds": 33.576165458000006,
@@ -620,7 +621,7 @@
       "label": "alltypes-paimon-switch",
       "status": "succeeded",
       "source": {
-        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "root": "<measurement-checkout>",
         "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
         "dirty": true,
         "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
@@ -637,7 +638,7 @@
       ],
       "overrides": {
         "CARGO_PROFILE_DEV_DEBUG": "1",
-        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+        "CARGO_TARGET_DIR": "<measurement-target>"
       },
       "startedAt": "2026-09-13T15:04:22.262Z",
       "wallSeconds": 33.884768333,
