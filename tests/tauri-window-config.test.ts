@@ -114,7 +114,7 @@ describe("macOS window chrome", () => {
 
   test("prepares the offline generator and tracked icon before every native launch/build", () => {
     expect(config.build?.beforeDevCommand).toBe("python3 scripts/prepare-orc-generator.py && python3 scripts/prepare-generator-runtime.py && bun run icon && bun run dev");
-    expect(config.build?.beforeBuildCommand).toBe("python3 scripts/prepare-orc-generator.py && python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build");
+    expect(config.build?.beforeBuildCommand).toBe("python3 scripts/prepare-orc-generator.py && python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build:native");
     expect(config.build?.beforeBundleCommand).toBe("python3 scripts/prepare-orc-generator.py --verify && python3 scripts/prepare-generator-runtime.py --verify");
   });
 });

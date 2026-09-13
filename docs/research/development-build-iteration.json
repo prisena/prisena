@@ -1,0 +1,927 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": "2026-09-13",
+  "host": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M2 Max",
+    "logicalCpus": 12,
+    "memoryGiB": 96,
+    "node": "v25.6.0"
+  },
+  "sourcePair": {
+    "parent": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+    "child": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2"
+  },
+  "semantics": {
+    "source": "One dedicated checkout path for both revisions; dirty candidate samples contain only the new hook/package scripts.",
+    "cold": "Fresh Cargo target, downloaded dependencies, frontend dist and verified native helper resources already present; no download/helper preparation cost.",
+    "samples": "Single samples, not confidence intervals. Baseline-switch is Rust-only; tauri-profile-switch includes frontend and native work. Do not subtract their wall times as a paired end-to-end gain.",
+    "units": "Compiler-unit durations include link where applicable; Cargo provides no separate linker stopwatch here. Units overlap; their sum is not wall time.",
+    "nativeWarm": "Tauri reruns frontend/icon hooks; native library and binary jobs may rebuild even without source changes.",
+    "exclusions": [
+      "profile-cold: concurrent frontend validation 13:35:09–13:35:26 UTC",
+      "profile-warm: waited on preceding Cargo artifact lock"
+    ],
+    "rawDirectory": ".scratch/format-plugins-wayfinder/build-runs/<label>"
+  },
+  "runs": [
+    {
+      "label": "baseline-cold",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": false,
+        "status": ""
+      },
+      "startedAt": "2026-09-13T13:20:24.603Z",
+      "finishedAt": "2026-09-13T13:24:31.195Z",
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "prisena",
+        "--bins",
+        "--features",
+        "tauri/custom-protocol",
+        "--locked",
+        "--offline",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "MACOSX_DEPLOYMENT_TARGET": "26.0",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-baseline"
+      },
+      "durationSeconds": 246.32416175,
+      "resourceUsage": {
+        "realSeconds": 246.32,
+        "userSeconds": 804.42,
+        "systemSeconds": 63.03,
+        "maximumResidentSetSizeBytes": 3944071168
+      },
+      "cargoTiming": {
+        "artifact": "baseline-cold.cargo-timing.html",
+        "sha256": "413587b636e1d396912a15ab7600d943907df82a56381bcb8d28f0b20b6ddd4f",
+        "unitCount": 833,
+        "localUnits": [
+          {
+            "name": "prisena-model",
+            "target": "",
+            "startSeconds": 44.4,
+            "durationSeconds": 2.32,
+            "codegenSeconds": 0.7699999999999998
+          },
+          {
+            "name": "prisena-capture",
+            "target": "",
+            "startSeconds": 57.81,
+            "durationSeconds": 0.67,
+            "codegenSeconds": 0.20000000000000007
+          },
+          {
+            "name": "prisena-csv",
+            "target": "",
+            "startSeconds": 63.07,
+            "durationSeconds": 0.76,
+            "codegenSeconds": 0.6
+          },
+          {
+            "name": "prisena",
+            "target": " build script",
+            "startSeconds": 63.11,
+            "durationSeconds": 0.24,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena-orc",
+            "target": "",
+            "startSeconds": 63.35,
+            "durationSeconds": 4.4,
+            "codegenSeconds": 0.2600000000000007
+          },
+          {
+            "name": "prisena-avro",
+            "target": "",
+            "startSeconds": 65.48,
+            "durationSeconds": 2.02,
+            "codegenSeconds": 0.15999999999999992
+          },
+          {
+            "name": "prisena",
+            "target": " build script (run)",
+            "startSeconds": 66.53,
+            "durationSeconds": 2.46,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena-parquet",
+            "target": "",
+            "startSeconds": 178.89,
+            "durationSeconds": 1.93,
+            "codegenSeconds": 0.72
+          },
+          {
+            "name": "prisena-query",
+            "target": "",
+            "startSeconds": 178.89,
+            "durationSeconds": 0.95,
+            "codegenSeconds": 0.45999999999999996
+          },
+          {
+            "name": "prisena-iceberg",
+            "target": "",
+            "startSeconds": 187.03,
+            "durationSeconds": 2.15,
+            "codegenSeconds": 0.73
+          },
+          {
+            "name": "prisena-hudi",
+            "target": "",
+            "startSeconds": 190.07,
+            "durationSeconds": 1.89,
+            "codegenSeconds": 0.41999999999999993
+          },
+          {
+            "name": "prisena-paimon",
+            "target": "",
+            "startSeconds": 202.28,
+            "durationSeconds": 3.61,
+            "codegenSeconds": 1.64
+          },
+          {
+            "name": "prisena-delta",
+            "target": "",
+            "startSeconds": 209.41,
+            "durationSeconds": 2.85,
+            "codegenSeconds": 1.4500000000000002
+          },
+          {
+            "name": "prisena-generator",
+            "target": "",
+            "startSeconds": 209.41,
+            "durationSeconds": 3.59,
+            "codegenSeconds": 2.13
+          },
+          {
+            "name": "prisena-core",
+            "target": "",
+            "startSeconds": 210.87,
+            "durationSeconds": 14.7,
+            "codegenSeconds": 4.809999999999999
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 225.57,
+            "durationSeconds": 18.67,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 244.24,
+            "durationSeconds": 1.99,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    },
+    {
+      "label": "baseline-switch",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": false,
+        "status": ""
+      },
+      "startedAt": "2026-09-13T13:28:47.242Z",
+      "finishedAt": "2026-09-13T13:29:20.986Z",
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "prisena",
+        "--bins",
+        "--features",
+        "tauri/custom-protocol",
+        "--locked",
+        "--offline",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "MACOSX_DEPLOYMENT_TARGET": "26.0",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-baseline"
+      },
+      "durationSeconds": 33.809634667000005,
+      "resourceUsage": {
+        "realSeconds": 33.8,
+        "userSeconds": 62.95,
+        "systemSeconds": 7.58,
+        "maximumResidentSetSizeBytes": 3948216320
+      },
+      "cargoTiming": {
+        "artifact": "baseline-switch.cargo-timing.html",
+        "sha256": "65b2a8550b375d126ace4808bf48b34e120a37e9e144125e9bb055bfc755bb79",
+        "unitCount": 14,
+        "localUnits": [
+          {
+            "name": "prisena-model",
+            "target": "",
+            "startSeconds": 0.67,
+            "durationSeconds": 1.02,
+            "codegenSeconds": 0.17000000000000004
+          },
+          {
+            "name": "prisena-capture",
+            "target": "",
+            "startSeconds": 1.52,
+            "durationSeconds": 0.6,
+            "codegenSeconds": 0.09999999999999998
+          },
+          {
+            "name": "prisena-parquet",
+            "target": "",
+            "startSeconds": 1.52,
+            "durationSeconds": 1.58,
+            "codegenSeconds": 0.32000000000000006
+          },
+          {
+            "name": "prisena-iceberg",
+            "target": "",
+            "startSeconds": 1.52,
+            "durationSeconds": 2.01,
+            "codegenSeconds": 0.4399999999999997
+          },
+          {
+            "name": "prisena-delta",
+            "target": "",
+            "startSeconds": 1.52,
+            "durationSeconds": 2.22,
+            "codegenSeconds": 0.6100000000000001
+          },
+          {
+            "name": "prisena-query",
+            "target": "",
+            "startSeconds": 1.52,
+            "durationSeconds": 0.78,
+            "codegenSeconds": 0.20000000000000007
+          },
+          {
+            "name": "prisena-hudi",
+            "target": "",
+            "startSeconds": 1.52,
+            "durationSeconds": 1.8,
+            "codegenSeconds": 0.29000000000000004
+          },
+          {
+            "name": "prisena-csv",
+            "target": "",
+            "startSeconds": 2.02,
+            "durationSeconds": 0.43,
+            "codegenSeconds": 0.14
+          },
+          {
+            "name": "prisena-avro",
+            "target": "",
+            "startSeconds": 2.02,
+            "durationSeconds": 0.49,
+            "codegenSeconds": 0.13
+          },
+          {
+            "name": "prisena-orc",
+            "target": "",
+            "startSeconds": 2.02,
+            "durationSeconds": 0.68,
+            "codegenSeconds": 0.16000000000000003
+          },
+          {
+            "name": "prisena-paimon",
+            "target": "",
+            "startSeconds": 2.78,
+            "durationSeconds": 2.94,
+            "codegenSeconds": 1.21
+          },
+          {
+            "name": "prisena-core",
+            "target": "",
+            "startSeconds": 4.51,
+            "durationSeconds": 12.46,
+            "codegenSeconds": 4.390000000000001
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 16.97,
+            "durationSeconds": 15.02,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 31.99,
+            "durationSeconds": 1.73,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    },
+    {
+      "label": "tauri-baseline-warm",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": false,
+        "status": ""
+      },
+      "startedAt": "2026-09-13T13:26:05.052Z",
+      "finishedAt": "2026-09-13T13:26:31.043Z",
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-baseline"
+      },
+      "durationSeconds": 25.942429625,
+      "resourceUsage": {
+        "realSeconds": 25.94,
+        "userSeconds": 16.15,
+        "systemSeconds": 3.95,
+        "maximumResidentSetSizeBytes": 3348578304
+      },
+      "cargoTiming": {
+        "artifact": "tauri-baseline-warm.cargo-timing.html",
+        "sha256": "4ca13e8a5a5824fb09fe6bec872253f6680af4ad62eaec59340176ce339111ce",
+        "unitCount": 3,
+        "localUnits": [
+          {
+            "name": "prisena",
+            "target": " build script (run)",
+            "startSeconds": 0.65,
+            "durationSeconds": 1.3,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 1.95,
+            "durationSeconds": 3.66,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 5.62,
+            "durationSeconds": 1.83,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    },
+    {
+      "label": "profile-cold-isolated",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": false,
+        "status": ""
+      },
+      "startedAt": "2026-09-13T13:37:26.087Z",
+      "finishedAt": "2026-09-13T13:41:05.777Z",
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "prisena",
+        "--bins",
+        "--features",
+        "tauri/custom-protocol",
+        "--locked",
+        "--offline",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "MACOSX_DEPLOYMENT_TARGET": "26.0",
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "durationSeconds": 219.635937333,
+      "resourceUsage": {
+        "realSeconds": 219.63,
+        "userSeconds": 644.38,
+        "systemSeconds": 52.73,
+        "maximumResidentSetSizeBytes": 2751840256
+      },
+      "cargoTiming": {
+        "artifact": "profile-cold-isolated.cargo-timing.html",
+        "sha256": "c6476450022df1df1deaee00b4a6b8794cbc52954c927841979d1f157bcc37ab",
+        "unitCount": 833,
+        "localUnits": [
+          {
+            "name": "prisena-model",
+            "target": "",
+            "startSeconds": 37.2,
+            "durationSeconds": 1.55,
+            "codegenSeconds": 0.3600000000000001
+          },
+          {
+            "name": "prisena-capture",
+            "target": "",
+            "startSeconds": 55.57,
+            "durationSeconds": 0.62,
+            "codegenSeconds": 0.15999999999999998
+          },
+          {
+            "name": "prisena-csv",
+            "target": "",
+            "startSeconds": 59.71,
+            "durationSeconds": 0.55,
+            "codegenSeconds": 0.38
+          },
+          {
+            "name": "prisena",
+            "target": " build script",
+            "startSeconds": 60.26,
+            "durationSeconds": 0.24,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena-orc",
+            "target": "",
+            "startSeconds": 60.49,
+            "durationSeconds": 4.21,
+            "codegenSeconds": 0.17999999999999972
+          },
+          {
+            "name": "prisena-avro",
+            "target": "",
+            "startSeconds": 61.81,
+            "durationSeconds": 2.68,
+            "codegenSeconds": 0.11000000000000032
+          },
+          {
+            "name": "prisena",
+            "target": " build script (run)",
+            "startSeconds": 63.6,
+            "durationSeconds": 2.37,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena-parquet",
+            "target": "",
+            "startSeconds": 162.42,
+            "durationSeconds": 1.22,
+            "codegenSeconds": 0.26
+          },
+          {
+            "name": "prisena-query",
+            "target": "",
+            "startSeconds": 162.42,
+            "durationSeconds": 0.54,
+            "codegenSeconds": 0.12000000000000005
+          },
+          {
+            "name": "prisena-iceberg",
+            "target": "",
+            "startSeconds": 169.58,
+            "durationSeconds": 1.65,
+            "codegenSeconds": 0.41999999999999993
+          },
+          {
+            "name": "prisena-hudi",
+            "target": "",
+            "startSeconds": 174.85,
+            "durationSeconds": 1.54,
+            "codegenSeconds": 0.26
+          },
+          {
+            "name": "prisena-paimon",
+            "target": "",
+            "startSeconds": 183.91,
+            "durationSeconds": 2.42,
+            "codegenSeconds": 0.7
+          },
+          {
+            "name": "prisena-delta",
+            "target": "",
+            "startSeconds": 191.96,
+            "durationSeconds": 2.01,
+            "codegenSeconds": 0.7899999999999998
+          },
+          {
+            "name": "prisena-generator",
+            "target": "",
+            "startSeconds": 191.96,
+            "durationSeconds": 2.15,
+            "codegenSeconds": 0.8899999999999999
+          },
+          {
+            "name": "prisena-core",
+            "target": "",
+            "startSeconds": 193.21,
+            "durationSeconds": 10.07,
+            "codegenSeconds": 1.4800000000000004
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 203.28,
+            "durationSeconds": 14.48,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 217.76,
+            "durationSeconds": 1.81,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    },
+    {
+      "label": "profile-warm-isolated",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": false,
+        "status": ""
+      },
+      "startedAt": "2026-09-13T13:41:42.757Z",
+      "finishedAt": "2026-09-13T13:41:43.343Z",
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "prisena",
+        "--bins",
+        "--features",
+        "tauri/custom-protocol",
+        "--locked",
+        "--offline",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "MACOSX_DEPLOYMENT_TARGET": "26.0",
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "durationSeconds": 0.5429197920000001,
+      "resourceUsage": {
+        "realSeconds": 0.54,
+        "userSeconds": 0.26,
+        "systemSeconds": 0.18,
+        "maximumResidentSetSizeBytes": 204914688
+      },
+      "cargoTiming": {
+        "artifact": "profile-warm-isolated.cargo-timing.html",
+        "sha256": "0bc8da451640eaca18bf835890f1df113563e9ce6fccc702be15979db840dc2f",
+        "unitCount": 0,
+        "localUnits": []
+      }
+    },
+    {
+      "label": "tauri-profile-original-hook",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": false,
+        "status": ""
+      },
+      "startedAt": "2026-09-13T13:42:12.681Z",
+      "finishedAt": "2026-09-13T13:42:36.869Z",
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "durationSeconds": 24.145625083000002,
+      "resourceUsage": {
+        "realSeconds": 24.14,
+        "userSeconds": 14.98,
+        "systemSeconds": 3.29,
+        "maximumResidentSetSizeBytes": 2748956672
+      },
+      "cargoTiming": {
+        "artifact": "tauri-profile-original-hook.cargo-timing.html",
+        "sha256": "f1862d2eef057e1b3536cc647b42225a1863a3ef006eaa36f54989a5e3274e95",
+        "unitCount": 3,
+        "localUnits": [
+          {
+            "name": "prisena",
+            "target": " build script (run)",
+            "startSeconds": 0.36,
+            "durationSeconds": 3.69,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 4.05,
+            "durationSeconds": 2.79,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 6.84,
+            "durationSeconds": 1.55,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    },
+    {
+      "label": "tauri-profile-new-hook-first",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "startedAt": "2026-09-13T13:43:13.243Z",
+      "finishedAt": "2026-09-13T13:43:23.269Z",
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "durationSeconds": 9.982850667,
+      "resourceUsage": {
+        "realSeconds": 9.98,
+        "userSeconds": 14.95,
+        "systemSeconds": 3.27,
+        "maximumResidentSetSizeBytes": 2747318272
+      },
+      "cargoTiming": {
+        "artifact": "tauri-profile-new-hook-first.cargo-timing.html",
+        "sha256": "82f334c9c67d6ada350e5eb89541fa26aacae7c0ab3a85887f185b0d6d6f445d",
+        "unitCount": 3,
+        "localUnits": [
+          {
+            "name": "prisena",
+            "target": " build script (run)",
+            "startSeconds": 0.39,
+            "durationSeconds": 0.63,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 1.03,
+            "durationSeconds": 2.79,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 3.82,
+            "durationSeconds": 1.53,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    },
+    {
+      "label": "tauri-profile-new-hook-warm",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "startedAt": "2026-09-13T13:43:49.462Z",
+      "finishedAt": "2026-09-13T13:44:00.546Z",
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "durationSeconds": 11.040278959000002,
+      "resourceUsage": {
+        "realSeconds": 11.03,
+        "userSeconds": 15.35,
+        "systemSeconds": 3.31,
+        "maximumResidentSetSizeBytes": 2746269696
+      },
+      "cargoTiming": {
+        "artifact": "tauri-profile-new-hook-warm.cargo-timing.html",
+        "sha256": "56b00931e503d209c5c071549a8d3fc9e67c5fe50dd40baa94205b57bab2b043",
+        "unitCount": 3,
+        "localUnits": [
+          {
+            "name": "prisena",
+            "target": " build script (run)",
+            "startSeconds": 0.38,
+            "durationSeconds": 1.68,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 2.06,
+            "durationSeconds": 2.74,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 4.8,
+            "durationSeconds": 1.55,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    },
+    {
+      "label": "tauri-profile-switch",
+      "status": "succeeded",
+      "source": {
+        "root": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "startedAt": "2026-09-13T13:44:52.694Z",
+      "finishedAt": "2026-09-13T13:45:22.119Z",
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "suppliedBuildOverrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "/Users/xunixhuang/Source/mine_project/prisena/.scratch/format-plugins-wayfinder/measure-paimon-iteration/.scratch/target-profile-isolated"
+      },
+      "durationSeconds": 29.509162041,
+      "resourceUsage": {
+        "realSeconds": 29.5,
+        "userSeconds": 50.49,
+        "systemSeconds": 7.43,
+        "maximumResidentSetSizeBytes": 2750775296
+      },
+      "cargoTiming": {
+        "artifact": "tauri-profile-switch.cargo-timing.html",
+        "sha256": "e5688914ce694804a4c4823e702aa8df6f7a94b2d5dae0f5ce35cd7ccaa5e181",
+        "unitCount": 15,
+        "localUnits": [
+          {
+            "name": "prisena-model",
+            "target": "",
+            "startSeconds": 0.38,
+            "durationSeconds": 0.93,
+            "codegenSeconds": 0.14
+          },
+          {
+            "name": "prisena",
+            "target": " build script (run)",
+            "startSeconds": 0.39,
+            "durationSeconds": 1.39,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena-capture",
+            "target": "",
+            "startSeconds": 1.17,
+            "durationSeconds": 0.53,
+            "codegenSeconds": 0.09000000000000002
+          },
+          {
+            "name": "prisena-delta",
+            "target": "",
+            "startSeconds": 1.17,
+            "durationSeconds": 1.84,
+            "codegenSeconds": 0.3600000000000001
+          },
+          {
+            "name": "prisena-parquet",
+            "target": "",
+            "startSeconds": 1.18,
+            "durationSeconds": 1.4,
+            "codegenSeconds": 0.22999999999999998
+          },
+          {
+            "name": "prisena-iceberg",
+            "target": "",
+            "startSeconds": 1.18,
+            "durationSeconds": 1.79,
+            "codegenSeconds": 0.3400000000000001
+          },
+          {
+            "name": "prisena-hudi",
+            "target": "",
+            "startSeconds": 1.18,
+            "durationSeconds": 1.64,
+            "codegenSeconds": 0.22999999999999998
+          },
+          {
+            "name": "prisena-query",
+            "target": "",
+            "startSeconds": 1.18,
+            "durationSeconds": 0.63,
+            "codegenSeconds": 0.09999999999999998
+          },
+          {
+            "name": "prisena-orc",
+            "target": "",
+            "startSeconds": 1.62,
+            "durationSeconds": 0.72,
+            "codegenSeconds": 0.12
+          },
+          {
+            "name": "prisena-csv",
+            "target": "",
+            "startSeconds": 1.62,
+            "durationSeconds": 0.45,
+            "codegenSeconds": 0.10000000000000003
+          },
+          {
+            "name": "prisena-avro",
+            "target": "",
+            "startSeconds": 1.62,
+            "durationSeconds": 0.51,
+            "codegenSeconds": 0.09000000000000002
+          },
+          {
+            "name": "prisena-paimon",
+            "target": "",
+            "startSeconds": 2.35,
+            "durationSeconds": 2.25,
+            "codegenSeconds": 0.6699999999999999
+          },
+          {
+            "name": "prisena-core",
+            "target": "",
+            "startSeconds": 3.93,
+            "durationSeconds": 9.13,
+            "codegenSeconds": 1.4400000000000004
+          },
+          {
+            "name": "prisena",
+            "target": "",
+            "startSeconds": 13.05,
+            "durationSeconds": 10.2,
+            "codegenSeconds": null
+          },
+          {
+            "name": "prisena",
+            "target": " bin \"prisena\"",
+            "startSeconds": 23.26,
+            "durationSeconds": 1.57,
+            "codegenSeconds": null
+          }
+        ]
+      }
+    }
+  ],
+  "binaryBytes": {
+    "baselineChild": 455354056,
+    "profileChild": 432408328
+  }
+}

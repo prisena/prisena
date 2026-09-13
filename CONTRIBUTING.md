@@ -41,6 +41,13 @@ See [the Hudi runtime build contract](tools/generator-runtime/README.md),
 [the 64-output integration gate](docs/DATA_GENERATOR.md). Build caches stay
 in project scratch and generated bundle resources stay untracked.
 
+The development profile uses limited debug information (`debug = 1`) to reduce
+local compilation work. Source locations remain available, but full local
+variable/type inspection requires `CARGO_PROFILE_DEV_DEBUG=2`. For example,
+`CARGO_PROFILE_DEV_DEBUG=2 bun run tauri dev` restores the full-info development
+build. Optimization, assertions, overflow checks and release profiles retain
+Cargo's defaults; changing debug information once invalidates the build cache.
+
 Install the locked frontend dependencies:
 
 ```bash
@@ -59,12 +66,43 @@ DataFusion checkout.
 | `bun run tauri dev` | Native Tauri development app | Real local Parquet and DataFusion execution |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
+| `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |
+| `bun run tauri build --debug --no-bundle` | Native debug executable | Bundles the frontend without repeating TypeScript checking; still prepares verified helpers and icons |
 | `bun run icon` | Compile the tracked Icon Composer document | Regenerates ignored macOS `Assets.car` and `AppIcon.icns` output under `src-tauri/icons/`; `tauri build` runs it for you and requires Xcode 26.4+ |
 | `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
 | `bun run test:silo` | Explicit external integration lane | Verifies and runs the exact digest-pinned Silo service; never part of ordinary tests or application resources |
 
 Never use the browser-only preview as proof that file selection, native IPC,
 Parquet parsing, or DataFusion execution works.
+
+Tauri's debug build hook uses its explicit `TAURI_ENV_DEBUG=true` signal to
+skip the TypeScript check. Release builds and calls without that exact signal
+still check types before bundling; a failed check stops the build. `bun run build`
+remains the checked frontend gate. Run `bun run typecheck` while developing and
+the ordinary verification matrix before a PR. The Vite dev-server path already
+omits typechecking and is unchanged.
+
+For build attribution, `scripts/measure-dev-build.mjs` captures one explicit
+command, wall time, macOS resource counters, source revision, build overrides,
+and Cargo `--timings` units in an ignored directory. It never changes the
+checkout, clears a cache, or retries a failed command. For example:
+
+```bash
+node scripts/measure-dev-build.mjs --label native-debug \
+  --cwd . --output-dir .scratch/build-runs/native-debug \
+  --cargo-target-dir .scratch/build-target \
+  -- bun run tauri build --debug --no-bundle -- --timings
+```
+
+Use a new output directory per run and serialize benchmark commands. Distinguish
+an empty target from warm dependencies/resources. Cargo reports compiler-unit
+duration including linking where applicable, not a separate linker stopwatch;
+overlapping unit durations cannot be summed as wall time. The harness records
+only allowlisted build environment variables, but command arguments and raw
+logs can contain arbitrary output: use non-secret commands. On macOS a
+restricted runner may need permission for `/usr/bin/time -lp` resource counters.
+See the [measured build attribution](docs/research/development-build-iteration.md)
+for the profile/hook comparison and its limitations.
 
 ## Change workflow
 
