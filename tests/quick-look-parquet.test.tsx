@@ -456,15 +456,17 @@ describe("Parquet pages under the Quick Look picture", () => {
       fieldId: "pickup_at",
     });
     expect(target.columns.every((column) => column.identity !== null)).toBe(true);
-    // The head is a div carrying the node key, holding a compact toggle: the
+    // The head is the grid's own `columnheader` and its own control: the
     // trailing segment on one line, the whole name in the tooltip, and the
-    // collapsed state stated for a reader who cannot see the width change.
+    // collapsed state stated for a reader who cannot see the width change. It
+    // held a nested toggle button until the picture grew one roving tab stop,
+    // which a focusable control inside a cell is what breaks (Phase 13).
     expect(overview).toContain(
-      `<div class="quick-look-head" data-node="${columnNodeKey(pickup)}">`
-        + '<button type="button" class="quick-look-head__toggle"'
-        + ' data-action="toggle-column" aria-expanded="false"'
+      `<div class="quick-look-head" role="columnheader" data-node="${columnNodeKey(pickup)}"`
+        + ' data-matrix-row="-1" data-matrix-column="1" data-action="toggle-column"'
+        + ' tabindex="-1" aria-expanded="false"'
         + ' aria-label="Expand pickup_at" title="pickup_at">'
-        + '<span class="quick-look-head__label">pickup_at</span></button></div>',
+        + '<span class="quick-look-head__label">pickup_at</span></div>',
     );
     // Nothing is expanded until a reader asks, so no head carries the open
     // button and no head carries a mark of any kind.
@@ -536,6 +538,7 @@ function outlineSession(
       errorCategory: null,
       quickLookExpanded: [] as string[],
       quickLookHover: hover,
+      quickLookRowFilter: {},
     },
     actions,
   } as unknown as InspectionSessionBinding;

@@ -31,6 +31,27 @@
   min-width: 0;
 }
 
+/*
+ * A picture whose host arranges its own places (ADR-0087, Phase 13): the inset
+ * and the rhythm belong to that host, because its own bands — Paimon's bound
+ * Snapshot scope is a full-bleed strip with a rule under it — cannot be inset
+ * by the picture and full-bleed in the card at the same time.
+ */
+.quick-look.is-hosted {
+  gap: 0;
+  padding: 0;
+}
+
+/*
+ * A card with no picture that still says what it holds (ADR-0087, Phase 13):
+ * the target's own metadata lineage above the reason there is no crossing. It
+ * keeps the picture's inset and needs nothing else — the ribbon is one band,
+ * and the reason is the coverage chip in the card's header.
+ */
+.quick-look.is-lineage-only {
+  gap: var(--space-1);
+}
+
 /* ---- the control row ----------------------------------------------------- */
 
 .quick-look-controls {
@@ -335,17 +356,33 @@
 /* ---- the matrix ---------------------------------------------------------- */
 
 /*
- * An un-elided picture may be 256 columns wide, so the matrix scrolls sideways
- * inside the card and a tall one grows the page (ADR-0087, Phase 7).
- * Scrolling is not elision: every column the reader asked for is here, compact
- * at the cell's 32px floor, and the one column the reader opened out widens
- * inside the same scroller rather than squeezing the rest of them.
+ * One bounded scroll box, on both axes (ADR-0087, Phases 7 and 13).
+ *
+ * An un-elided picture may be 256 columns wide and 2,048 rows tall. Sideways it
+ * has always scrolled inside the card, because scrolling is not elision: every
+ * column the reader asked for is here, compact at the cell's 32px floor, and
+ * the one column they opened out widens inside the same scroller rather than
+ * squeezing the rest of them. Down the page it used to grow the card instead —
+ * and 2,048 rows of 256 cells is 524,288 elements below a card the reader has
+ * to scroll the whole page to get past, so the un-elided box is bounded and
+ * the grid draws one window of rows inside it (Phase 13). The folded overview
+ * is not: its twenty-four rows are the whole of the elided picture, and an
+ * overview the reader has to scroll to see the end of is not an overview. Two
+ * states, two geometries.
+ *
+ * Scroll chaining is left on: the box sits in a page the reader scrolls, and a
+ * wheel that reaches the end of the picture carries on down the page, as it
+ * does past any other scrolling region of an ordinary page.
  */
 .quick-look-scroll {
   position: relative;
-  overflow-x: auto;
-  overflow-y: visible;
+  overflow: auto;
   max-width: 100%;
+  min-width: 0;
+}
+
+.quick-look-scroll[data-detail="all"] {
+  max-height: min(560px, 68vh);
 }
 
 /*
@@ -383,13 +420,22 @@
  */
 .quick-look-grid {
   display: grid;
-  gap: 2px;
+  gap: var(--quick-look-row-gap, 2px);
+  /* One pitch per row, published by the component out of the same constant the
+   * virtualizer counts in: the two spacers above and below the window are
+   * measured in it, so a sheet with a row height of its own would put the
+   * scroll position and the drawn rows out of step. */
+  grid-auto-rows: minmax(
+    calc(var(--quick-look-row, 28px) - var(--quick-look-row-gap, 2px)),
+    auto
+  );
   align-items: stretch;
   /* At least the card's width, and wider only when the cell floors add up to
    * more than it: a cell keeps a readable width and the wrapper above scrolls
    * the picture sideways rather than squeezing the cells narrower. */
   width: fit-content;
   min-width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Intrinsic sizing gives every 1fr column the widest head's width. The
@@ -398,12 +444,87 @@
   width: max-content;
 }
 
+/*
+ * A row carries `role="row"` for the reader and no box at all for the layout,
+ * so every cell of every row sits on the one template and two rows can never
+ * disagree about where a column starts.
+ */
+.quick-look-line {
+  display: contents;
+}
+
+/*
+ * A narrowed picture that matched nothing, said where the rows would be: one
+ * status line spanning every track inside the scroll box. The head row, the
+ * controls above it and the column totals below it are all still drawn, which
+ * is what keeps the filter input from remounting as the list empties.
+ */
+.quick-look-no-rows {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: var(--space-4) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+/* What stands for the rows the window did not draw: their exact height, so the
+ * scroll box measures the account rather than the part of it on screen. */
+.quick-look-spacer {
+  grid-column: 1 / -1;
+}
+
+/* The picture has exactly one tab stop and it moves: the roving node is the
+ * only focusable thing in the grid, so the focus ring belongs to whatever
+ * currently holds it rather than to a control. */
+.quick-look-grid [tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/*
+ * The frozen edges. The head row stays put while the reader moves down 2,048
+ * rows and the row-head column stays put while they move sideways across 256
+ * of them, and each announces itself with one inset hairline so a picture
+ * scrolled on either axis still shows where its heads end and its cells begin.
+ */
+.quick-look-corner,
+.quick-look-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--surface-panel);
+  box-shadow: inset 0 -1px 0 var(--border-subtle);
+}
+
 .quick-look-corner {
   display: grid;
-  align-content: end;
-  padding: 0 6px 2px;
+  align-content: center;
+  inset-inline-start: 0;
+  z-index: 3;
+  padding: 0 6px;
   color: var(--text-faint);
   font-size: var(--font-size-2xs);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/*
+ * The corner is the row heads' own gesture: it opens their track out to the
+ * width one expanded name may spend (Phase 13). The hover tint is a layer over
+ * the panel surface rather than a replacement for it, because this cell is
+ * sticky on both axes and a translucent background would show the cells
+ * scrolling underneath it. Opened out, the frozen edge it owns thickens.
+ */
+.quick-look-corner:hover {
+  background-image: linear-gradient(var(--list-hover-bg), var(--list-hover-bg));
+}
+
+.quick-look-corner.is-expanded {
+  color: var(--text-secondary);
+  box-shadow:
+    inset 0 -1px 0 var(--border-subtle),
+    inset -2px 0 0 var(--border-strong);
 }
 
 /*
@@ -413,39 +534,39 @@
  * By default the head prints the name's trailing segment on one ellipsized line
  * over a 32px track, because a picture is read across its cells and not across
  * its headings, and 256 names at their full width would leave no picture. The
- * whole name is a tooltip away and one click away: the head's toggle spells it
- * out segment by segment and widens that track alone.
+ * whole name is a tooltip away and one gesture away: the head opens out segment
+ * by segment and widens that track alone.
  *
- * The head is a `div` around its own controls — a folded head is still the
- * button it always was, which is why the reset of a button's border and
- * background stays here rather than moving into the toggle.
+ * The head is the grid's own `columnheader` and its own control — it carries
+ * the node key the ring, the tip and the delegation read, the roving tab stop
+ * while the stop is on the head row, and the action its gesture performs. It
+ * held a nested toggle button until the grid grew one roving tab stop, which a
+ * focusable control inside a cell is exactly what breaks (Phase 13).
+ *
+ * Heads are evidence strings and numerals, so they set in the mono face at
+ * tabular widths, and they take the step up to 13px only where a track is wide
+ * enough to print a name at it (the owner's review of 2026-09-12).
  */
 .quick-look-head {
   display: grid;
-  place-items: end center;
+  place-items: center;
   min-width: 0;
-  padding: 0 2px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--font-size-2xs);
+  padding: 0 2px;
+  color: var(--text-secondary);
+  font: 500 var(--font-size-2xs) var(--font-mono);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
 }
 
-/* The whole head is the toggle's hit area, and the toggle is the head's own
- * text: no border, no fill and no font of its own, so a head reads exactly as
- * it did when it was one button. */
-.quick-look-head__toggle {
-  min-width: 0;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: center;
+/* A head that declares a gesture says so with the cursor, and the row-total
+ * head — which declares none — keeps the arrow. */
+.quick-look-head[data-action],
+.quick-look-head.is-drill {
   cursor: pointer;
+}
+
+.quick-look-grid[data-density="wide"] .quick-look-head {
+  font-size: var(--font-size-sm);
 }
 
 .quick-look-head__label {
@@ -479,7 +600,7 @@
 .quick-look-head.is-expanded {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  align-items: center;
   gap: 2px;
   min-width: max-content;
   max-width: 320px;
@@ -502,9 +623,12 @@
 /*
  * Where the head's drill went. A head that is spelling its name out has room
  * for the arrow the compact head never had, so the column's page is one button
- * inside the expanded head instead of the head's own click — which now belongs
- * to the toggle. One button may take a `:hover`: Phase 7's rule is about the
- * thousands of cells in the grid, not about a control the pointer is on.
+ * inside the expanded head instead of the head's own gesture — which opens the
+ * name out. It is reachable by pointer alone (`tabindex="-1"`), because the
+ * grid has one roving tab stop and the same column's page is a keyboard gesture
+ * away on its own line in the column margin below. One button may take a
+ * `:hover`: Phase 7's rule is about the thousands of cells in the grid, not
+ * about a control the pointer is on.
  */
 .quick-look-head__open {
   width: 16px;
@@ -529,8 +653,9 @@
 }
 
 .quick-look-head.is-margin {
-  place-items: end start;
+  place-items: center start;
   padding-inline-start: 6px;
+  color: var(--text-faint);
   white-space: nowrap;
 }
 
@@ -570,15 +695,35 @@
   border-radius: var(--radius-control);
 }
 
+/* A pinned column, whose reading the strip below is stating. Declared after the
+ * hover, because a selected row keeps its own fill under the pointer rather
+ * than trading it for the weaker hover one. */
+.quick-look-head.is-pinned {
+  color: var(--list-selection-fg);
+  background: var(--list-inactive-selection-bg);
+  border-radius: var(--radius-control);
+}
+
+/*
+ * The row head, frozen at the inline start of the scroll box.
+ *
+ * It keeps a partition two hundred rows down addressable while the reader moves
+ * sideways across the buckets, which is the one geometry ADR-0128 asked for and
+ * the whole picture now has. Its track is one of two fixed widths — the rows
+ * are virtualized, so a content-sized track would resize as different rows are
+ * drawn — and the corner cell above it is the control that moves between them.
+ */
 .quick-look-rowhead {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
   padding: 0 6px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
+  background: var(--surface-panel);
+  box-shadow: inset -1px 0 0 var(--border-subtle);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--font-size-2xs);
@@ -596,7 +741,7 @@
 .quick-look-rowhead.is-hover {
   color: var(--text-primary);
   background: var(--list-hover-bg);
-  box-shadow: none;
+  box-shadow: inset -1px 0 0 var(--border-subtle);
 }
 
 /* A pin is a selection, so it takes the Shell's selection fill — and it is
@@ -616,18 +761,59 @@
   color: var(--accent);
 }
 
+/*
+ * A cell is one pitch tall and carries up to two registers of text.
+ *
+ * The chosen metric's value leads, in the mono face; the host's own second
+ * register follows, a step quieter, where a track is wide enough for two. The
+ * colour is the reading at every width — the text is what a reader who has
+ * stopped at one coordinate wants — so both registers are printed only where
+ * they would be whole rather than two ellipses, and the tip, the pinned strip
+ * and the cell's own accessible name state them at every width.
+ */
 .quick-look-cell {
   position: relative;
+  display: grid;
+  align-content: center;
   /* The floor, and the only thing a cell says about its column's width: the
-   * width below which a fill stops being a mark a reader can aim at. The dots
-   * and the flag inside are absolutely positioned and never widen a track, so a
-   * column narrower than its own name is one whose head asked for less. */
+   * width below which a fill stops being a mark a reader can aim at. The flag
+   * inside is absolutely positioned and never widens a track, so a column
+   * narrower than its own name is one whose head asked for less. */
   min-width: 32px;
   min-height: 26px;
-  padding: 0;
+  padding: 0 4px;
   border: 0;
   border-radius: 3px;
+  color: var(--quick-look-ink, var(--text-primary));
   overflow: hidden;
+}
+
+.quick-look-cell__lead,
+.quick-look-cell__rest {
+  display: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A compact track carries the leading reading whole — `80.3 KiB` fits a 66px
+ * cell — and a wide one earns the step up and the second register with it. */
+.quick-look-grid[data-density="compact"] .quick-look-cell__lead,
+.quick-look-grid[data-density="wide"] .quick-look-cell__lead {
+  display: block;
+  font: 500 var(--font-size-2xs) / 14px var(--font-mono);
+  letter-spacing: -0.01em;
+}
+
+.quick-look-grid[data-density="wide"] .quick-look-cell__lead {
+  font-size: var(--font-size-sm);
+}
+
+.quick-look-grid[data-density="wide"] .quick-look-cell__rest {
+  display: block;
+  font-size: var(--font-size-2xs);
+  line-height: 12px;
+  opacity: .8;
 }
 
 /*
@@ -658,7 +844,16 @@
 /* Zero load, which is not the ramp's low end. */
 .quick-look-cell.is-empty {
   background: var(--quick-look-empty);
+  color: var(--text-muted);
   box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+/* A crossing the account never retained: a dash, never a colour, and never the
+ * empty surface either — an absence of evidence is not a zero reading. */
+.quick-look-cell.is-absent {
+  place-items: center;
+  border: 1px dashed var(--border-editor);
+  color: var(--text-faint);
 }
 
 /* A flag is a mark on the fill, drawn in the fill's own ink so it survives
@@ -689,6 +884,7 @@
 }
 
 .quick-look-margin small {
+  font-family: var(--font-mono);
   white-space: nowrap;
 }
 

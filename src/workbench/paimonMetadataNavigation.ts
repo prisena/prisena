@@ -1,14 +1,21 @@
 import type {
   FileTabRoute,
+  PaimonAccountItemLocationRequest,
   PaimonAccountPage,
   PaimonAccountPageRequest,
+  PaimonIndexEntryItem,
+  PaimonManifestOccurrenceItem,
   PaimonMetadataNavigationTarget,
 } from "../types";
 import {
   routeForPaimonIndexEntry,
   routeForPaimonManifestOccurrence,
 } from "./inspectionRoute";
-import { PAIMON_ACCOUNT_PAGE_MAX_LIMIT } from "./paimonCurrentRevisionState";
+import {
+  PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
+  paimonIndexManifestHeadKey,
+  paimonManifestListHeadKey,
+} from "./paimonCurrentRevisionState";
 
 export interface PaimonMetadataDestination {
   route: FileTabRoute;
@@ -16,27 +23,54 @@ export interface PaimonMetadataDestination {
   request: PaimonAccountPageRequest;
 }
 
+type RetainedMember =
+  | { kind: "manifestOccurrence"; item: PaimonManifestOccurrenceItem }
+  | { kind: "indexEntry"; item: PaimonIndexEntryItem };
+
+/**
+ * The retained typed item one target names in this window, whatever head
+ * declares it.
+ *
+ * Held apart from the route below because "this window holds the member" and
+ * "this head declares it" are two different answers: the first one ends the
+ * search, and only the second one opens a destination.
+ */
+function memberInPage(
+  page: PaimonAccountPage,
+  target: PaimonMetadataNavigationTarget,
+): RetainedMember | null {
+  if (page.parent !== null || page.status !== "available") return null;
+  if (page.kind === "manifestOccurrences" && target.kind === "manifestOccurrence") {
+    const item = page.items.find(
+      (item) => item.manifestOccurrenceReference === target.reference,
+    );
+    return item ? { kind: "manifestOccurrence", item } : null;
+  }
+  if (page.kind === "indexEntries" && target.kind === "indexEntry") {
+    const item = page.items.find((item) => item.indexEntryReference === target.reference);
+    return item ? { kind: "indexEntry", item } : null;
+  }
+  return null;
+}
+
 function destinationInPage(
   page: PaimonAccountPage,
   target: PaimonMetadataNavigationTarget,
 ): PaimonMetadataDestination | null {
-  if (page.parent !== null || page.status !== "available") return null;
+  const member = memberInPage(page, target);
+  if (member === null) return null;
   let route: FileTabRoute;
-  if (page.kind === "manifestOccurrences" && target.kind === "manifestOccurrence") {
-    const item = page.items.find((item) => (
-      item.manifestOccurrenceReference === target.reference
-      && target.headKey === `manifestList:${item.declaringManifestList}`
-    ));
-    if (!item) return null;
-    route = routeForPaimonManifestOccurrence(item);
-  } else if (page.kind === "indexEntries" && target.kind === "indexEntry") {
-    const item = page.items.find((item) => (
-      item.indexEntryReference === target.reference
-      && target.headKey === `indexManifest:${item.indexManifestFileName}`
-    ));
-    if (!item) return null;
-    route = routeForPaimonIndexEntry(item);
-  } else return null;
+  if (member.kind === "manifestOccurrence") {
+    if (target.headKey !== paimonManifestListHeadKey(member.item.declaringManifestList)) {
+      return null;
+    }
+    route = routeForPaimonManifestOccurrence(member.item);
+  } else {
+    if (target.headKey !== paimonIndexManifestHeadKey(member.item.indexManifestFileName)) {
+      return null;
+    }
+    route = routeForPaimonIndexEntry(member.item);
+  }
   return {
     route,
     page,
@@ -45,22 +79,31 @@ function destinationInPage(
 }
 
 /**
- * An explicit lineage activation resolves through bounded retained-arena pages.
- * Display names and reference encodings never supply a route or an ordinal.
- * Only the matching window is returned for retention, keeping the search's
- * memory bounded independently of the collection's size.
+ * An explicit lineage activation resolves through the one retained window that
+ * holds its reference. Display names and reference encodings never supply a
+ * route or an ordinal.
+ *
+ * A cached window is read first, because a collection the reader has already
+ * paged through needs no request at all. Otherwise the arena is asked which of
+ * its windows holds the reference (ADR-0130, Phase 13): it already keys every
+ * item, so one request replaces the window-by-window walk that cost one
+ * request per 500 items. The returned window is validated the way a paged one
+ * is — its collection, its window length, its total against the known one, and
+ * that it holds the target under the head that declares it — and only the
+ * matching window is returned for retention, so this stays bounded
+ * independently of the collection's size.
  */
 export async function resolvePaimonMetadataDestination({
   target,
   cachedPages,
   knownTotal,
-  readPage,
+  locateItem,
   canContinue,
 }: {
   target: PaimonMetadataNavigationTarget;
   cachedPages: readonly (PaimonAccountPage | null)[];
   knownTotal?: number;
-  readPage(request: PaimonAccountPageRequest): Promise<PaimonAccountPage>;
+  locateItem(request: PaimonAccountItemLocationRequest): Promise<PaimonAccountPage>;
   canContinue(): boolean;
 }): Promise<PaimonMetadataDestination | null> {
   if (!canContinue()) return null;
@@ -71,42 +114,42 @@ export async function resolvePaimonMetadataDestination({
   for (const page of cached) {
     const found = destinationInPage(page, target);
     if (found) return found;
+    // A cached window that already holds this exact reference has answered:
+    // the head the reader activated is not the head the retained item names,
+    // and an immutable Revision cannot answer that twice differently.
+    if (memberInPage(page, target)) return null;
   }
 
-  let total = knownTotal ?? cached.find((page) => page.status === "available")?.total;
-  let offset = 0;
-  while ((total === undefined || offset < total) && canContinue()) {
-    const request: PaimonAccountPageRequest = {
-      kind,
-      parent: null,
-      offset,
-      limit: PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
-    };
-    let page: PaimonAccountPage;
-    try {
-      page = cached.find((page) => (
-        page.offset === offset && page.limit === request.limit
-      )) ?? await readPage(request);
-    } catch {
-      if (!canContinue()) return null;
-      throw new Error("Current Revision metadata page could not be loaded.");
-    }
+  const total = knownTotal ?? cached.find((page) => page.status === "available")?.total;
+  const request: PaimonAccountItemLocationRequest = {
+    kind,
+    parent: null,
+    reference: target.reference,
+    limit: PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
+  };
+  let page: PaimonAccountPage;
+  try {
+    page = await locateItem(request);
+  } catch {
     if (!canContinue()) return null;
-    if (
-      page.kind !== kind || page.parent !== null || page.offset !== offset
-      || !Number.isSafeInteger(page.limit) || page.limit <= 0 || page.limit > request.limit
-      || !Number.isSafeInteger(page.total) || page.total < 0
-      || (total !== undefined && page.total !== total)
-      || page.items.length > page.limit
-    ) throw new Error("Current Revision metadata page does not match the retained collection.");
-    if (page.status !== "available") return null;
-    const found = destinationInPage(page, target);
-    if (found) return found;
-    total = page.total;
-    // A short final window is ordinary; an empty non-final window cannot
-    // justify another read in this immutable collection.
-    if (page.items.length === 0) return null;
-    offset += page.limit;
+    throw new Error("Current Revision metadata page could not be loaded.");
   }
-  return null;
+  if (!canContinue()) return null;
+  if (
+    page.kind !== kind || page.parent !== null
+    || !Number.isSafeInteger(page.limit) || page.limit <= 0 || page.limit > request.limit
+    || !Number.isSafeInteger(page.total) || page.total < 0
+    || (total !== undefined && page.total !== total)
+    || page.items.length > page.limit
+    // The offset is the one thing the caller did not choose, so it is checked
+    // rather than echoed: a located window starts on a multiple of its own
+    // length and ends inside its collection, or it is no window of it. The
+    // Outline keys its retained window by this offset.
+    || !Number.isSafeInteger(page.offset) || page.offset % page.limit !== 0
+    || page.offset + page.items.length > page.total
+  ) throw new Error("Current Revision metadata page does not match the retained collection.");
+  if (page.status !== "available") return null;
+  // A window that answered for this reference and does not hold it under its
+  // declaring head is not this collection's window, whatever it says it is.
+  return destinationInPage(page, target);
 }

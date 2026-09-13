@@ -1,20 +1,43 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type FocusEvent } from "react";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import type { PaimonAccountPage, QuickLookAccount, QuickLookIdentity } from "../../types";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { Pager } from "../table/Pager";
-import { columnNodeKey, leafTitleKey } from "../quicklook/quickLookModel";
+import { PictureColumnTotals, Segmented } from "../quicklook/QuickLookCard";
+import { QuickLookLegend } from "../quicklook/QuickLookLegend";
+import {
+  axisMembers,
+  axisPluralKey,
+  buildQuickLookLut,
+  columnNodeKey,
+  evenShare,
+  leafTitleKey,
+  loadValue,
+  metricLabel,
+  metricWord,
+  QUICK_LOOK_METRICS,
+  QUICK_LOOK_SPANS,
+  quickLookMaxima,
+  quickLookTotals,
+  rampSignature,
+  readQuickLookRamp,
+  spanFactor,
+  subjectLabel,
+  type QuickLookMetric,
+  type QuickLookSpan,
+} from "../quicklook/quickLookModel";
+import { escapeAttribute } from "../quicklook/quickLookPointer";
 import { useRestedQuickLookHover } from "../quicklook/useRestedQuickLookHover";
 import {
   paimonBucketFileWindow,
   paimonFileBytes,
+  paimonLevelWindowDirection,
   paimonLsmFileIdentity,
   paimonLsmFileNodeKey,
   paimonLsmLevels,
 } from "./paimonLsmModel";
-import { paimonLevelWindowDirection } from "./paimonMatrixModel";
 
 /**
  * One bucket's LSM, as the levels it has and the window of files on screen
@@ -27,6 +50,14 @@ import { paimonLevelWindowDirection } from "./paimonMatrixModel";
  * Against the window's maximum a bar changed length as the reader paged — the
  * same file drew full-width in one window and a third of it in the next — which
  * made the one geometry on the picture a reading of the pagination.
+ *
+ * That left the picture with no geometry at all for the question it exists to
+ * answer: a bucket of 900 small L0 files and three large L4 files read as a
+ * paged list of cards, because nothing on it measured one level against
+ * another (Phase 13). The shared column margin does measure them — label, bar,
+ * value and ratio against the even share, on the same ramp every other picture
+ * is drawn on — so the levels are drawn as the columns they are, above the file
+ * window and outside its scroll box.
  */
 export function PaimonBucketLsm({
   account,
@@ -34,6 +65,10 @@ export function PaimonBucketLsm({
   filesPending,
   filesError,
   hoverKey,
+  metric,
+  onMetric,
+  span,
+  onSpan,
   onFilePage,
   onDrill,
   onHover,
@@ -43,6 +78,12 @@ export function PaimonBucketLsm({
   filesPending: boolean;
   filesError: string | null;
   hoverKey: string | null;
+  /** Which load the margin is drawn by; the card owns it, the ⓘ states it. */
+  metric: QuickLookMetric;
+  onMetric(metric: QuickLookMetric): void;
+  /** Where the ramp's ends are, on the same terms. */
+  span: QuickLookSpan;
+  onSpan(span: QuickLookSpan): void;
   onFilePage(offset: number): void;
   onDrill(identity: QuickLookIdentity): void;
   onHover(key: string | null): void;
@@ -54,6 +95,56 @@ export function PaimonBucketLsm({
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   useEffect(() => setCollapsed(new Set()), [account.subject]);
   const total = account.rows[0]?.load;
+
+  // The margin's arithmetic, which is the shared picture's own: the even share
+  // over the whole bucket account, so 1× is this bucket's load per level.
+  const ramp = readQuickLookRamp();
+  const lut = useMemo(() => buildQuickLookLut(ramp), [rampSignature(ramp)]);
+  const totals = useMemo(() => quickLookTotals(account), [account]);
+  const maxima = useMemo(() => quickLookMaxima(account, totals, metric), [account, totals, metric]);
+  const even = useMemo(() => evenShare(account, metric), [account, metric]);
+  const rowMembers = useMemo(() => axisMembers(account.rows), [account]);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Which level a margin click asked to see, until the section it names has
+  // been drawn open. A scroll in the click itself would move to the collapsed
+  // heading's position rather than to the section the reader asked for.
+  const revealRef = useRef<string | null>(null);
+  useEffect(() => {
+    const node = revealRef.current;
+    if (node === null) return;
+    revealRef.current = null;
+    const heading = scrollRef.current?.querySelector<HTMLElement>(
+      `[data-node="${escapeAttribute(node)}"]`,
+    ) ?? null;
+    if (heading !== null && typeof heading.scrollIntoView === "function") {
+      heading.scrollIntoView({ block: "nearest" });
+    }
+  }, [collapsed]);
+
+  /** The margin line under the pointer, focus or click, by its own node key. */
+  const nodeAt = (target: EventTarget | null): string | null => (
+    target instanceof Element
+      ? target.closest<HTMLElement>("[data-node]")?.dataset.node ?? null
+      : null
+  );
+
+  // A margin line and its level heading are one node, so a click on the line is
+  // the way to that level's files: it opens the section if the reader had
+  // collapsed it and brings it into view either way.
+  const revealLevel = (key: string | null) => {
+    const head = key === null
+      ? undefined
+      : account.columns.find((column) => columnNodeKey(column) === key);
+    if (head === undefined) return;
+    revealRef.current = key;
+    setCollapsed((current) => {
+      const next = new Set(current);
+      next.delete(head.key);
+      return next;
+    });
+  };
+
   return (
     <>
       <div className="paimon-lsm-totals">
@@ -72,6 +163,72 @@ export function PaimonBucketLsm({
           </strong>
         </span>
       </div>
+      {/* The same two choices the matrix offers, through the same control and
+        * owned by the same card: the ⓘ can only state what 1× is for the
+        * choice on screen if the choice sits above both pictures (Phase 11). */}
+      <div className="paimon-picture-controls">
+        <Segmented<QuickLookMetric>
+          label={t("quickLook.colourBy")}
+          value={metric}
+          options={QUICK_LOOK_METRICS}
+          render={(option) => metricLabel(option, account, t)}
+          onChange={onMetric}
+        />
+        <Segmented<QuickLookSpan>
+          label={t("quickLook.spanBy")}
+          value={span}
+          options={QUICK_LOOK_SPANS}
+          render={(option) => t("quickLook.spanMark", { factor: formats.number(spanFactor(option)) })}
+          describe={(option) => t("quickLook.spanDescribe", {
+            factor: formats.number(spanFactor(option)),
+          })}
+          onChange={onSpan}
+        />
+        {/* The same ramp the margin's bars are filled from, so what a colour
+          * means is stated where the choice that sets it is (Phase 13). */}
+        <QuickLookLegend account={account} metric={metric} span={span} lut={lut} even={even} />
+      </div>
+      {/* The levels as the columns they are: one line each, in level order,
+        * measured against the bucket's own even share. Outside the file scroll
+        * box, because it is a reading of the complete level account and not of
+        * the window — and a margin that scrolled away with the files could not
+        * be read against the section a reader had just scrolled to. */}
+      <div
+        className="paimon-lsm-margin"
+        role="group"
+        aria-label={t("paimon.picture.levelMargin")}
+        // The line carries the level's own node key, which is the key its
+        // heading below lights on, so the Tab's one rested hover rings both.
+        onMouseOver={(event: MouseEvent<HTMLDivElement>) => reportRestedHover(nodeAt(event.target))}
+        onMouseOut={() => reportRestedHover(null)}
+        onFocus={(event: FocusEvent<HTMLDivElement>) => reportRestedHover(nodeAt(event.target))}
+        onBlur={() => reportRestedHover(null)}
+        onClick={(event: MouseEvent<HTMLDivElement>) => revealLevel(nodeAt(event.target))}
+      >
+        <PictureColumnTotals
+          columns={account.columns}
+          metric={metric}
+          span={span}
+          lut={lut}
+          even={even}
+          columnMax={maxima.column}
+          rowMembers={rowMembers}
+          // A level has no page of its own: the files ARE this picture, and the
+          // line's click opens the section rather than leaving for a route.
+          drills={false}
+          columnsWord={t(axisPluralKey(account.columnKind))}
+          measured={metricWord(metric, account, t)}
+          // The columns of this margin are the bucket's levels, and a list of
+          // levels under "Column total" names the wrong axis (Phase 13).
+          heading={t("paimon.picture.levelMargin")}
+          subject={subjectLabel(account.subject, t, formats)}
+          total={loadValue(totals.all, metric)}
+          hoverKey={hoverKey}
+          pinnedKey={null}
+          t={t}
+          formats={formats}
+        />
+      </div>
       {filesPending && (
         <p className="paimon-picture-caption" role="status">
           <Spinner />
@@ -84,7 +241,7 @@ export function PaimonBucketLsm({
           {t("paimon.picture.fileFailure", { reason: filesError })}
         </p>
       )}
-      <div className="paimon-lsm-scroll">
+      <div className="paimon-lsm-scroll" ref={scrollRef}>
         {levels.map(({ head, level, cell, files }) => {
           const isCollapsed = collapsed.has(head.key);
           // A level is a classification of every file beneath it. Keep its

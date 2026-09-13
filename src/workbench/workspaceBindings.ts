@@ -585,6 +585,7 @@ function sameInspectorUiState(
     errorCategory: leftErrorCategory,
     quickLookExpanded: leftQuickLookExpanded,
     quickLookHover: leftQuickLookHover,
+    quickLookRowFilter: leftQuickLookRowFilter,
     ...leftRemaining
   } = left;
   const {
@@ -597,6 +598,7 @@ function sameInspectorUiState(
     errorCategory: rightErrorCategory,
     quickLookExpanded: rightQuickLookExpanded,
     quickLookHover: rightQuickLookHover,
+    quickLookRowFilter: rightQuickLookRowFilter,
     ...rightRemaining
   } = right;
   assertNoRemainingFields(leftRemaining);
@@ -609,7 +611,8 @@ function sameInspectorUiState(
     && leftError === rightError
     && leftErrorCategory === rightErrorCategory
     && leftQuickLookExpanded === rightQuickLookExpanded
-    && leftQuickLookHover === rightQuickLookHover;
+    && leftQuickLookHover === rightQuickLookHover
+    && leftQuickLookRowFilter === rightQuickLookRowFilter;
 }
 
 function assertNoRemainingFields(value: Record<PropertyKey, never>): void {

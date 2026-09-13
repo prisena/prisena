@@ -53,6 +53,10 @@ import {
   routeForPaimonPartitionReference,
 } from "../../workbench/inspectionRoute";
 import {
+  paimonIndexManifestHeadKey,
+  paimonManifestListHeadKey,
+} from "../../workbench/paimonCurrentRevisionState";
+import {
   paimonDataFileRevealItemId,
   paimonDataFileRevealPathForRoute,
 } from "./paimonInformationArchitecture";
@@ -303,7 +307,7 @@ export function paimonQuickLookMetadataLinks(
       });
     } else if (head.kind === "manifestList") {
       const groups = new Set([...occurrences.values()]
-        .filter((item) => head.key === `manifestList:${item.declaringManifestList}`)
+        .filter((item) => head.key === paimonManifestListHeadKey(item.declaringManifestList))
         .map((item) => `manifest-list:${item.role}:${item.declaringManifestList}`));
       links.set(key, {
         outlineId: groups.size === 1 ? [...groups][0] : null,
@@ -313,7 +317,7 @@ export function paimonQuickLookMetadataLinks(
       for (const member of head.members) {
         if (member.folded !== null) continue;
         const item = occurrences.get(member.key);
-        const route = item && head.key === `manifestList:${item.declaringManifestList}`
+        const route = item && head.key === paimonManifestListHeadKey(item.declaringManifestList)
           ? routeForPaimonManifestOccurrence(item)
           : null;
         links.set(ribbonMemberNodeKey(head, member), {
@@ -337,7 +341,7 @@ export function paimonQuickLookMetadataLinks(
       for (const member of head.members) {
         if (member.folded !== null) continue;
         const item = indexes.get(member.key);
-        const route = item && head.key === `indexManifest:${item.indexManifestFileName}`
+        const route = item && head.key === paimonIndexManifestHeadKey(item.indexManifestFileName)
           ? routeForPaimonIndexEntry(item)
           : null;
         links.set(ribbonMemberNodeKey(head, member), {

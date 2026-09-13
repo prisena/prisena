@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
@@ -6,6 +6,7 @@ import {
   ribbonMemberNodeKey,
   ribbonNodeKey,
   share,
+  withinHead,
 } from "./quickLookModel";
 import type { QuickLookRibbonHead, QuickLookRibbonMember } from "../../types";
 
@@ -62,14 +63,18 @@ export function QuickLookRibbon({
             // it pointed at alone on the next. Joined to the following chip it
             // wraps with it: a wrapped row starts with "→" and no row ends
             // with one.
+            //
+            // Each chip is handed the active key only where it names that head
+            // or one of its members, so a memoised chip re-renders on its own
+            // crossing rather than on every crossing in the picture.
             index === 0
-              ? <RibbonHeadChip key={head.key} head={head} hoverKey={hoverKey} />
+              ? <RibbonHeadChip key={head.key} head={head} hoverKey={withinHead(hoverKey, head)} />
               : (
                 <span className="quick-look-ribbon__link" key={head.key}>
                   <span className="quick-look-ribbon__arrow" aria-hidden="true">
                     {t("quickLook.chainArrow")}
                   </span>
-                  <RibbonHeadChip head={head} hoverKey={hoverKey} />
+                  <RibbonHeadChip head={head} hoverKey={withinHead(hoverKey, head)} />
                 </span>
               )
           ))}
@@ -84,8 +89,14 @@ export function QuickLookRibbon({
  * lays the same heads out as a tree (Paimon's lineage, ADR-0128) draws the very
  * same chips, keys and bars; `between` is what such a layout puts between the
  * head and its members, and the ribbon itself puts nothing there.
+ *
+ * Memoised, because the lineage sits beside a matrix and subscribes to the
+ * IMMEDIATE pointer (ADR-0129): without this, every cell the pointer crossed
+ * re-rendered every chip of every branch. The props that make that work are the
+ * caller's to keep stable — a narrowed `hoverKey` (`withinHead`) and one
+ * `between` element rather than a fresh one per render.
  */
-export function RibbonHeadChip({
+export const RibbonHeadChip = memo(function RibbonHeadChip({
   head,
   hoverKey,
   between,
@@ -139,7 +150,10 @@ export function RibbonHeadChip({
               head={head}
               member={member}
               widest={widest}
-              hoverKey={hoverKey}
+              // A boolean rather than the key: a member chip reads nothing else
+              // out of it, and a boolean is what lets the memo hold when the
+              // crossing was one of its siblings.
+              hovered={hoverKey === ribbonMemberNodeKey(head, member)}
               opens={destinations?.has(ribbonMemberNodeKey(head, member))}
             />
           ))}
@@ -147,19 +161,19 @@ export function RibbonHeadChip({
       )}
     </>
   );
-}
+});
 
-function RibbonMemberChip({
+const RibbonMemberChip = memo(function RibbonMemberChip({
   head,
   member,
   widest,
-  hoverKey,
+  hovered,
   opens,
 }: {
   head: QuickLookRibbonHead;
   member: QuickLookRibbonMember;
   widest: number;
-  hoverKey: string | null;
+  hovered: boolean;
   opens?: boolean;
 }) {
   const { t, formats } = useI18n();
@@ -172,7 +186,7 @@ function RibbonMemberChip({
         "quick-look-chip",
         "is-compact",
         folded !== null && "is-range",
-        hoverKey === key && "is-hover",
+        hovered && "is-hover",
         opens && "is-drill",
       )}
       data-node={key}
@@ -200,7 +214,7 @@ function RibbonMemberChip({
       </span>
     </button>
   );
-}
+});
 
 /**
  * A head's kind as a mark. The icon is the format's own vocabulary rendered

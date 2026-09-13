@@ -82,6 +82,7 @@ function session(loads: Array<{ request: IcebergPageRequest; owner?: "route" | "
     ui: {
       quickLookExpanded: [],
       quickLookHover: null,
+      quickLookRowFilter: {},
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

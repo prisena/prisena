@@ -607,6 +607,7 @@ export function projectSessionState(
       errorCategory: session.errorCategory,
       quickLookExpanded: tab.quickLookExpanded,
       quickLookHover: tab.quickLookHover,
+      quickLookRowFilter: tab.quickLookRowFilter,
     },
   };
 }

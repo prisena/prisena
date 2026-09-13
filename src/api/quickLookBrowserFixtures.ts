@@ -216,7 +216,14 @@ function spanOf(words: FoldWords, first: QuickLookHead, last: QuickLookHead): st
 }
 
 /**
- * One inventory account in the state of detail the request asked for.
+ * One inventory account for the subject the request names, in the state of
+ * detail it asked for.
+ *
+ * The request rather than its state of detail, for the reason the native
+ * `Projection::finish` takes it (Phase 13, V2): a subject's row filter is
+ * applied here, once, before the fold and before the bounds — so the mock
+ * mirrors the native rule through one transform rather than eight, for every
+ * format's target, even though only Paimon's card offers the control today.
  *
  * `all` publishes the inventory as it stands, or refuses it: past 2,048 rows,
  * 256 columns or 32,768 cells there is no un-elided picture to draw, and a
@@ -232,10 +239,12 @@ function spanOf(words: FoldWords, first: QuickLookHead, last: QuickLookHead): st
  * because one leaf is one node and two are a reading of two.
  */
 function withDetail(
-  inventory: QuickLookAccount,
-  detail: QuickLookDetail,
+  whole: QuickLookAccount,
+  request: QuickLookRequest,
   words: DetailWords,
 ): QuickLookAccount {
+  const { detail } = request;
+  const inventory = withRowFilter(whole, request.subject);
   if (detail === "all") return bounded(inventory, words);
 
   const rowFolds = foldAxis(inventory.rows.length, QUICK_LOOK_LIMITS.foldedRows);
@@ -282,6 +291,69 @@ function withDetail(
       ...foldNote(inventory.columns.length, columns.length, words.columns),
       ...inventory.notes,
     ],
+  };
+}
+
+/**
+ * The whole inventory narrowed to the rows whose label holds the subject's
+ * filter, on the whole inventory's own scale.
+ *
+ * The native rule, spelled the same way (`prisena-model`'s
+ * `Projection::apply_row_filter`): case-insensitive on both sides, every column
+ * head kept whether a cell of it survived or not, the cells following their
+ * rows, and the row filter and the scale published only when the subject
+ * carries a filter — so an unfiltered account is the one this mock has always
+ * built. The scale is read BEFORE the rows are dropped, because after that
+ * nothing in the account could see the table any more.
+ */
+function withRowFilter(
+  inventory: QuickLookAccount,
+  subject: QuickLookSubject,
+): QuickLookAccount {
+  const asked = subject.kind === "target" ? subject.rowFilter?.trim() ?? "" : "";
+  // An empty filter is not a narrower subject; the native contract refuses one
+  // outright, and the mock answers the whole subject rather than inventing a
+  // second way for a request to mean nothing.
+  if (asked === "") return { ...inventory, subject };
+  const needle = asked.toLocaleLowerCase();
+  const moved = new Map<number, number>();
+  const kept = inventory.rows.filter((row, at) => {
+    if (!row.label.toLocaleLowerCase().includes(needle)) return false;
+    moved.set(at, moved.size);
+    return true;
+  });
+  const cells = inventory.cells.flatMap((cell) => {
+    const row = moved.get(cell.row);
+    return row === undefined ? [] : [{ ...cell, row }];
+  });
+  // Every head weighs the cells that SURVIVED, on both axes (the margins rule,
+  // as the native `Projection::finish` measures every head from the cells it
+  // stands for). The column heads are all kept, so a head that kept the whole
+  // target's load too would print a column total of the table beside a grid
+  // showing three rows of it. A column no surviving row crossed weighs the
+  // empty sum — zero — exactly as an unfiltered column of zero cells does.
+  const measured = (
+    heads: readonly QuickLookHead[],
+    axis: (cell: QuickLookCell) => number,
+  ): QuickLookHead[] => heads.map((head, at) => ({
+    ...head,
+    load: sumLoads(cells.filter((cell) => axis(cell) === at).map((cell) => cell.load)),
+  }));
+  const occupied = new Set(inventory.cells.map((cell) => `${cell.row}|${cell.column}`));
+  return {
+    ...inventory,
+    subject,
+    rows: measured(kept, (cell) => cell.row),
+    columns: measured(inventory.columns, (cell) => cell.column),
+    cells,
+    rowFilter: { text: asked, matched: kept.length, of: inventory.rows.length },
+    // The scale is the WHOLE target's and is therefore NOT re-summed: it is the
+    // one reading a narrowed picture keeps from the table (V3).
+    scale: {
+      load: sumLoads(inventory.cells.map((cell) => cell.load)),
+      crossings: occupied.size,
+    },
+    coverage: { kind: "complete", leaves: leafTotal(cells) },
   };
 }
 
@@ -450,7 +522,7 @@ function withLoad(head: QuickLookHead, load: QuickLookLoad): QuickLookHead {
  */
 function parquetTargetAccount(
   fixture: MockParquetStructureFixture,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const columns = columnHeads(fixture);
   const cells: QuickLookCell[] = [];
@@ -504,7 +576,7 @@ function parquetTargetAccount(
       provenance: "accountDerived",
       notes: [],
     },
-    detail,
+    request,
     {
       rows: { word: "Row Groups", span: ordinalSpan },
       columns: { word: "columns", span: valueSpan },
@@ -594,7 +666,7 @@ function parquetPagesAccount(
     QuickLookSubject,
     { kind: "parquetRowGroup" } | { kind: "parquetColumnChunk" }
   >,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const rowGroup = subject.rowGroup;
   if (rowGroup >= fixture.rowGroups.length) {
@@ -660,7 +732,7 @@ function parquetPagesAccount(
       provenance: "accountDerived",
       notes: [],
     },
-    detail,
+    request,
     {
       rows: { word: "columns", span: valueSpan },
       columns: { word: "page positions", span: valueSpan },
@@ -675,10 +747,10 @@ export function browserParquetQuickLookAccount(
   const { subject, detail } = request;
   switch (subject.kind) {
     case "target":
-      return parquetTargetAccount(fixture, detail);
+      return parquetTargetAccount(fixture, request);
     case "parquetRowGroup":
     case "parquetColumnChunk":
-      return parquetPagesAccount(fixture, subject, detail);
+      return parquetPagesAccount(fixture, subject, request);
     default:
       return foreignSubject();
   }
@@ -732,7 +804,7 @@ function decimal(value: string): number {
 /** Partitions × bucket ids; one cell is one Bucket Coordinate. */
 function paimonTargetAccount(
   overview: PaimonTableOverview,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const partitions = paimonPage(overview, "partitions").items;
   const buckets = paimonPage(overview, "bucketCoordinates").items;
@@ -795,7 +867,11 @@ function paimonTargetAccount(
 
   const columns: QuickLookHead[] = bucketIds.map((bucketId, column) => ({
     key: `bucket:${bucketId}`,
-    label: String(bucketId),
+    // The head's own words, exactly as the native projection composes them
+    // (Phase 13, V8): a bare `0` is a reading nobody can place once it leaves
+    // the grid, and the picture that draws it knows no format. `short` is the
+    // bare id, which is what a two-character column head prints.
+    label: `Bucket ${bucketId}`,
     short: String(bucketId),
     load: sumLoads(cells.filter((cell) => cell.column === column).map((cell) => cell.load)),
     // A bucket id crossed with every partition is not one node, so it opens
@@ -824,7 +900,7 @@ function paimonTargetAccount(
         .filter((partition) => partition.typedValues.status !== "available")
         .map((partition) => partition.rawBinaryRowHex),
     },
-    detail,
+    request,
     {
       rows: { word: "partitions", span: valueSpan },
       columns: { word: "buckets", span: ordinalSpan },
@@ -938,7 +1014,7 @@ function paimonLayoutAccount(
     QuickLookSubject,
     { kind: "paimonPartition" } | { kind: "paimonBucket" }
   >,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const coordinates = paimonPage(overview, "bucketCoordinates").items;
   const identities = paimonPage(overview, "dataFileIdentities").items;
@@ -1063,7 +1139,7 @@ function paimonLayoutAccount(
       provenance: "accountDerived",
       notes: omitted.map((item) => `${item.fileName} is no longer active`),
     },
-    detail,
+    request,
     {
       rows: { word: "bucket coordinates", span: ordinalSpan },
       columns: { word: "levels", span: ordinalSpan },
@@ -1078,10 +1154,10 @@ export function browserPaimonQuickLookAccount(
   const { subject, detail } = request;
   switch (subject.kind) {
     case "target":
-      return paimonTargetAccount(overview, detail);
+      return paimonTargetAccount(overview, request);
     case "paimonPartition":
     case "paimonBucket":
-      return paimonLayoutAccount(overview, subject, detail);
+      return paimonLayoutAccount(overview, subject, request);
     default:
       return foreignSubject();
   }
@@ -1138,7 +1214,7 @@ function orcColumnLabel(
  */
 function orcTargetAccount(
   fixture: MockOrcStructureFixture,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   // Every column the schema declares, in id order: the file's own column axis
   // is the type tree's, not whichever ids one stripe happened to write.
@@ -1211,7 +1287,7 @@ function orcTargetAccount(
       provenance: "accountDerived",
       notes: ["a column of a stripe declares no row count, so this picture omits rows"],
     },
-    detail,
+    request,
     {
       rows: { word: "stripes", span: ordinalSpan },
       columns: { word: "columns", span: valueSpan },
@@ -1283,7 +1359,7 @@ function orcRibbon(fixture: MockOrcStructureFixture): QuickLookRibbonHead[] {
 function orcStripeAccount(
   fixture: MockOrcStructureFixture,
   subject: Extract<QuickLookSubject, { kind: "orcStripe" } | { kind: "orcColumn" }>,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const stripe = fixture.stripes.find((item) => item.ordinal === subject.stripe);
   if (!stripe) throw new Error("Browser Mock Quick Look subject names no retained Stripe");
@@ -1379,7 +1455,7 @@ function orcStripeAccount(
         "a stream declares no row count, so this picture omits rows",
       ],
     },
-    detail,
+    request,
     {
       rows: { word: "columns", span: valueSpan },
       columns: { word: "stream kinds", span: valueSpan },
@@ -1394,10 +1470,10 @@ export function browserOrcQuickLookAccount(
   const { subject, detail } = request;
   switch (subject.kind) {
     case "target":
-      return orcTargetAccount(fixture, detail);
+      return orcTargetAccount(fixture, request);
     case "orcStripe":
     case "orcColumn":
-      return orcStripeAccount(fixture, subject, detail);
+      return orcStripeAccount(fixture, subject, request);
     default:
       return foreignSubject();
   }
@@ -1566,7 +1642,7 @@ const BANDED_AVRO_LEAVES = "This file's Data Blocks";
  */
 function avroTargetAccount(
   fixture: MockAvroStructureFixture,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const bands = sizeBands(
     fixture.blocks.map((block) => block.storedBytes),
@@ -1627,7 +1703,7 @@ function avroTargetAccount(
       provenance: "accountDerived",
       notes: bands.notes,
     },
-    detail,
+    request,
     {
       rows: { word: "data blocks", span: ordinalSpan },
       columns: { word: "size bands", span: valueSpan },
@@ -1665,7 +1741,7 @@ export function browserAvroQuickLookAccount(
   request: QuickLookRequest,
 ): QuickLookAccount {
   return request.subject.kind === "target"
-    ? avroTargetAccount(fixture, request.detail)
+    ? avroTargetAccount(fixture, request)
     : foreignSubject();
 }
 
@@ -1803,7 +1879,7 @@ const BANDED_ICEBERG_LEAVES = "This Snapshot's live data files";
  */
 function icebergTargetAccount(
   fixture: MockIcebergStructureFixture,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const live = fixture.entries.filter((entry) => entry.status !== "deleted");
   const isDelete = (entry: IcebergManifestEntryItem) => entry.content !== "data";
@@ -1906,7 +1982,7 @@ function icebergTargetAccount(
           : []),
       ],
     },
-    detail,
+    request,
     {
       rows: { word: "partitions", span: valueSpan },
       columns: { word: "file classes", span: valueSpan },
@@ -1965,7 +2041,7 @@ export function browserIcebergQuickLookAccount(
   request: QuickLookRequest,
 ): QuickLookAccount {
   return request.subject.kind === "target"
-    ? icebergTargetAccount(fixture, request.detail)
+    ? icebergTargetAccount(fixture, request)
     : foreignSubject();
 }
 
@@ -2043,7 +2119,7 @@ const BANDED_DELTA_LEAVES = "This Version's active files";
  */
 function deltaTargetAccount(
   fixture: MockDeltaStructureFixture,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const bands = sizeBands(
     fixture.activeFiles.map((file) => decimal(file.declaredBytes)),
@@ -2118,7 +2194,7 @@ function deltaTargetAccount(
       provenance: "accountDerived",
       notes: bands.notes,
     },
-    detail,
+    request,
     {
       rows: { word: "partitions", span: valueSpan },
       columns: { word: "size bands", span: valueSpan },
@@ -2194,7 +2270,7 @@ export function browserDeltaQuickLookAccount(
   request: QuickLookRequest,
 ): QuickLookAccount {
   return request.subject.kind === "target"
-    ? deltaTargetAccount(fixture, request.detail)
+    ? deltaTargetAccount(fixture, request)
     : foreignSubject();
 }
 
@@ -2255,7 +2331,7 @@ type HudiFileRole = typeof HUDI_FILE_ROLES[number];
  */
 function hudiTargetAccount(
   fixture: MockHudiStructureFixture,
-  detail: QuickLookDetail,
+  request: QuickLookRequest,
 ): QuickLookAccount {
   const artifactOf = (nodeRef: string | null) => (
     nodeRef === null
@@ -2383,7 +2459,7 @@ function hudiTargetAccount(
           : []),
       ],
     },
-    detail,
+    request,
     {
       rows: { word: "partitions", span: valueSpan },
       columns: { word: "file roles", span: valueSpan },
@@ -2455,7 +2531,7 @@ export function browserHudiQuickLookAccount(
   request: QuickLookRequest,
 ): QuickLookAccount {
   return request.subject.kind === "target"
-    ? hudiTargetAccount(fixture, request.detail)
+    ? hudiTargetAccount(fixture, request)
     : foreignSubject();
 }
 

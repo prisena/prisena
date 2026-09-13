@@ -6,10 +6,15 @@ import type {
   InspectorUiState,
   PaimonInspectorActions,
   PaimonInspectorData,
+  QuickLookSubject,
 } from "../../types";
 import { drawnQuickLookState, QuickLookCard } from "../quicklook/QuickLookCard";
 import { PaimonQuickLookCard } from "./PaimonQuickLookCard";
-import { quickLookMountRequest } from "../quicklook/quickLookModel";
+import {
+  drawnQuickLookSubject,
+  quickLookFilteredSubject,
+  quickLookMountRequest,
+} from "../quicklook/quickLookModel";
 import {
   paimonIdentityLabel,
   paimonQuickLookDestination,
@@ -19,6 +24,17 @@ import {
 } from "./quickLookPaimon";
 import { paimonAccountPageFailureForCollection } from "../../workbench/paimonCurrentRevisionState";
 import { inspectionRouteKey, paimonAccountRequestForRoute } from "../../workbench/inspectionRoute";
+
+/**
+ * How long the reader has to stop typing before the Session is asked for the
+ * narrowed subject (Phase 13, V4).
+ *
+ * Long enough that a word typed at speed mints one projection rather than one
+ * per letter, short enough that it reads as the picture answering rather than
+ * as a page loading. A projection is zero-I/O, so the cost being spent here is
+ * one IPC round trip and one account in the Session's capped map.
+ */
+const QUICK_LOOK_ROW_FILTER_DEBOUNCE_MS = 150;
 
 /**
  * The Paimon page host for one Quick Look picture (ADR-0087).
@@ -48,6 +64,7 @@ export function usePaimonQuickLookPicture({
     | "loadQuickLook"
     | "expandQuickLook"
     | "setQuickLookHover"
+    | "setQuickLookRowFilter"
     | "loadCurrentRevisionPage"
     // Where a data file cell goes. A reveal rather than a Route because only
     // the Session's bounded pages hold the File Reference that authorizes
@@ -67,32 +84,87 @@ export function usePaimonQuickLookPicture({
     return () => { metadataRequestId.current += 1; };
   }, [routeKey]);
 
-  const asked = route.root === "file" && route.file.kind === "paimonTable"
+  const routeSubject = route.root === "file" && route.file.kind === "paimonTable"
     ? paimonQuickLookSubject(route.file.page)
     : null;
   // A member data file's picture is Parquet's, and the Parquet host that draws
   // the member's levels already composes it under the member's own key.
-  const subject = asked === null || asked.fileReference !== undefined
+  const subject = routeSubject === null || routeSubject.fileReference !== undefined
     ? null
-    : asked.subject;
-  // The folded account's key is the subject's key: it is what the Route asks
-  // for, what the Tab remembers a choice against, and what every page looks up.
-  const foldedKey = subject === null ? null : quickLookKey({ subject, detail: "folded" });
-  const allKey = subject === null ? null : quickLookKey({ subject, detail: "all" });
+    : routeSubject.subject;
+  // The Route's own folded key: what the Route asks for, what a filter is
+  // remembered against, and what every page looks up.
+  const routeKeyOfSubject = subject === null
+    ? null
+    : quickLookKey({ subject, detail: "folded" });
+  // What the reader typed, straight from the Tab, so the input never lags a
+  // keystroke — and what the Session is asked for, which is the same text once
+  // the reader has stopped typing. A projection per keystroke would spend one
+  // IPC call per character on an account nobody will look at.
+  const filterText = routeKeyOfSubject === null
+    ? ""
+    : ui.quickLookRowFilter[routeKeyOfSubject] ?? "";
+  const [asked, setAsked] = useState<{ key: string | null; text: string }>(
+    { key: routeKeyOfSubject, text: filterText },
+  );
+  // A Route change is not typing: the filter a Tab already remembers for the
+  // page being opened is asked for at once, and only a change to the text of
+  // the page on screen waits.
+  const askedFilter = asked.key === routeKeyOfSubject ? asked.text : filterText;
+  useEffect(() => {
+    if (askedFilter === filterText) return;
+    const timer = setTimeout(
+      () => setAsked({ key: routeKeyOfSubject, text: filterText }),
+      QUICK_LOOK_ROW_FILTER_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [askedFilter, filterText, routeKeyOfSubject]);
+
+  // Which of the target's subjects is asked for, and which one is DRAWN: they
+  // differ for the frame or two a narrowed projection is in flight, and the
+  // rule is pure so it can be read without a DOM (Phase 13, V4).
+  const wanted = subject === null
+    ? null
+    : quickLookFilteredSubject(subject, askedFilter);
+  const drawnBefore = useRef<QuickLookSubject | null>(null);
+  const drawn = subject === null
+    ? null
+    : drawnQuickLookSubject({
+        route: subject,
+        filter: askedFilter,
+        accounts: data.quickLook,
+        previous: drawnBefore.current,
+      });
+  drawnBefore.current = drawn?.subject ?? null;
+  const foldedKey = drawn?.foldedKey ?? null;
+  const allKey = drawn?.allKey ?? null;
   const expanded = foldedKey !== null && ui.quickLookExpanded.includes(foldedKey);
   // The one Route the Session IO never saw is the Route a Session was already
   // open on when this workbench mounted, so an entry that is still absent once
-  // the page is on screen is asked for here. The `all` account is asked for on
-  // the same terms and for a second reason: the Route never asks for it at all,
-  // so a page returned to with the Tab's choice still remembered has to. Asking
-  // is idempotent for the Session's life, which is what lets a page ask on
-  // mount without ever asking twice.
-  const owedFolded = foldedKey === null
+  // the page is on screen is asked for here. A narrowed subject is asked for
+  // here too and only here: the Route knows nothing about it. The `all` account
+  // is asked for on the same terms and for a second reason: the Route never
+  // asks for it at all, so a page returned to with the Tab's choice still
+  // remembered has to. Asking is idempotent for the Session's life, which is
+  // what lets a page ask on mount without ever asking twice.
+  const askedFoldedKey = wanted === null
     ? null
-    : quickLookMountRequest(subject, "folded", data.quickLook[foldedKey]);
-  const owedAll = allKey === null || !expanded
+    : quickLookKey({ subject: wanted, detail: "folded" });
+  const askedAllKey = wanted === null
     ? null
-    : quickLookMountRequest(subject, "all", data.quickLook[allKey]);
+    : quickLookKey({ subject: wanted, detail: "all" });
+  const owedFolded = wanted === null || askedFoldedKey === null
+    ? null
+    : quickLookMountRequest(wanted, "folded", data.quickLook[askedFoldedKey]);
+  // The `all` state of whichever subject the reader asked for in full. A
+  // narrowed subject has its own remembered ask, so the two never borrow each
+  // other's (ADR-0087's two-state rule, per subject).
+  const owedAll = wanted === null
+    || askedAllKey === null
+    || askedFoldedKey === null
+    || !ui.quickLookExpanded.includes(askedFoldedKey)
+    ? null
+    : quickLookMountRequest(wanted, "all", data.quickLook[askedAllKey]);
   useEffect(() => {
     if (owedFolded !== null) void actions.loadQuickLook(owedFolded);
     if (owedAll !== null) void actions.loadQuickLook(owedAll);
@@ -120,14 +192,24 @@ export function usePaimonQuickLookPicture({
       ]),
   ), [metadataLinks, t]);
 
-  if (subject === null || foldedKey === null || allKey === null) return null;
+  if (
+    subject === null
+    || drawn === null
+    || foldedKey === null
+    || allKey === null
+    || routeKeyOfSubject === null
+  ) return null;
+  // Every gesture acts on the subject DRAWN, not on the Route's: a reader who
+  // asks a narrowed picture for the whole of it gets all the rows that matched,
+  // and the Tab remembers that ask under that subject's own key.
+  const drawnSubject = drawn.subject;
   const props = {
     folded,
     all,
     expanded,
     onExpand: () => {
       actions.expandQuickLook(foldedKey);
-      void actions.loadQuickLook({ subject, detail: "all" });
+      void actions.loadQuickLook({ subject: drawnSubject, detail: "all" });
     },
     hoverKey: ui.quickLookHover,
     onHover: actions.setQuickLookHover,
@@ -146,7 +228,14 @@ export function usePaimonQuickLookPicture({
           paimonAccountRequestForRoute(route),
         )
       : null;
-    return <PaimonQuickLookCard {...props} subject={subject}
+    return <PaimonQuickLookCard {...props} subject={drawnSubject}
+      // The input draws from the Tab at once and the Session is asked for the
+      // subject it names once the reader stops typing (Phase 13, V4). Only a
+      // target has rows to narrow; a bucket's card is handed neither.
+      rowFilter={subject.kind === "target" ? filterText : undefined}
+      onRowFilter={subject.kind === "target"
+        ? (text) => actions.setQuickLookRowFilter(routeKeyOfSubject, text)
+        : undefined}
       metadataDestinations={metadataDestinations}
       metadataPending={openingMetadata !== null}
       onOpenMetadata={(key) => {

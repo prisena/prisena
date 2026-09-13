@@ -742,7 +742,7 @@ function createInspectionSessionIOCallbacks({
         ...Object.values(initial.paimonCurrentRevision.outlinePages),
       ],
       knownTotal: section?.status === "available" ? section.total : undefined,
-      readPage: (request) => inspectorApi.getPaimonAccountPage(sessionId, request),
+      locateItem: (request) => inspectorApi.locatePaimonAccountItem(sessionId, request),
       canContinue: isCurrent,
     });
     if (!found || !isCurrent()) return null;

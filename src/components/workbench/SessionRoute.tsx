@@ -106,7 +106,7 @@ import {
   orcQuickLookRoute,
   orcQuickLookSubject,
 } from "../orc/quickLookOrc";
-import { useQuickLookPicture } from "../quicklook/QuickLookPicture";
+import { useQuickLookPicture } from "../quicklook/useQuickLookPicture";
 import {
   readCoverage,
   type AccountClaim,

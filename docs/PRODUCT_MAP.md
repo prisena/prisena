@@ -1049,7 +1049,7 @@ the test runner rather than this product contract:
   of duplicating them;
 - new commands `pick_paimon_table`, `get_paimon_manifests`,
   `get_paimon_manifest_entries`, `get_paimon_current_revision_account`,
-  `get_paimon_account_page`, `get_paimon_retained_value`,
+  `get_paimon_account_page`, `locate_paimon_account_item`, `get_paimon_retained_value`,
   `preview_paimon_file_rows`, `preview_paimon_rows`, and `open_paimon_data_file_as_target`;
 - local Paimon Logical Preview for the bound table and exact retained
   partition/bucket scopes (ADR-0110), with bounded paging, no Query Run and

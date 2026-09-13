@@ -29,10 +29,10 @@ use std::collections::BTreeMap;
 use prisena_model::CommandResult;
 use prisena_model::quick_look::{
     AxisHead, NoteBook, Projection, QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LEAD_BYTES,
-    QuickLookAccount, QuickLookAxisKind, QuickLookDetail, QuickLookFlag, QuickLookLeafKind,
-    QuickLookLoad, QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead,
-    QuickLookRibbonHeadKind, QuickLookSubject, SourceCell, SourceRibbonMember, bounded_utf8,
-    ribbon_members, size_band_of, size_bands,
+    QuickLookAccount, QuickLookAxisKind, QuickLookFlag, QuickLookLeafKind, QuickLookLoad,
+    QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind,
+    QuickLookSubject, SourceCell, SourceRibbonMember, bounded_utf8, ribbon_members, size_band_of,
+    size_bands,
 };
 
 use crate::{DeltaLogArtifact, DeltaLogArtifactKind, DeltaLogicalFile};
@@ -73,7 +73,7 @@ pub fn quick_look_account(
     request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     match &request.subject {
-        QuickLookSubject::Target => target_account(inventory, request.detail),
+        QuickLookSubject::Target { .. } => target_account(inventory, request),
         QuickLookSubject::ParquetRowGroup { .. } | QuickLookSubject::ParquetColumnChunk { .. } => {
             Err(
                 "This subject is a Delta table, so a Parquet node needs the member file it belongs to before it has a Quick Look Account"
@@ -94,7 +94,7 @@ pub fn quick_look_account(
 /// Partition tuples × size bands, one cell per band of one partition.
 fn target_account(
     inventory: DeltaRetainedInventory<'_>,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let mut notes = NoteBook::default();
     let files = active_files(inventory.active_files)?;
@@ -183,7 +183,6 @@ fn target_account(
         .collect::<Vec<_>>();
 
     Projection {
-        subject: QuickLookSubject::Target,
         row_kind: QuickLookAxisKind::Partition,
         column_kind: QuickLookAxisKind::SizeBand,
         rows_native: true,
@@ -199,7 +198,7 @@ fn target_account(
         // target's own lineage.
         ribbon: Some(delta_ribbon(inventory.log_artifacts, &mut notes)?),
     }
-    .finish(detail, notes)
+    .finish(request, notes)
 }
 
 // ---------------------------------------------------------------------------
@@ -422,6 +421,8 @@ fn reading(value: &str, what: &str) -> CommandResult<u64> {
 
 #[cfg(test)]
 mod tests {
+    use prisena_model::quick_look::QuickLookDetail;
+
     use super::*;
     use crate::{DeltaExactLocalOpen, DeltaOpenError, DeltaOpenLimits, open_exact_local};
     use prisena_model::quick_look::{
@@ -461,7 +462,7 @@ mod tests {
         ask(
             table,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -761,7 +762,7 @@ mod tests {
                 active_files: &[],
             },
             &QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -828,7 +829,7 @@ mod tests {
         let all = ask(
             &table,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::All,
             },
         );

@@ -175,8 +175,11 @@ export type InspectionMetadataRequest =
  */
 export const EMPTY_QUICK_LOOK: Record<string, QuickLookState> = {};
 export const EMPTY_QUICK_LOOK_EXPANDED: string[] = [];
+/** What a Tab that has narrowed no picture is looking for (Phase 13). */
+export const EMPTY_QUICK_LOOK_ROW_FILTER: Record<string, string> = {};
 Object.freeze(EMPTY_QUICK_LOOK);
 Object.freeze(EMPTY_QUICK_LOOK_EXPANDED);
+Object.freeze(EMPTY_QUICK_LOOK_ROW_FILTER);
 
 export interface InspectionSessionState {
   id: string;
@@ -225,6 +228,19 @@ interface InspectionTabIdentity {
   quickLookExpanded: string[];
   /** The one node this Tab is pointing at, shared by the picture and Outline. */
   quickLookHover: string | null;
+  /**
+   * The text a target's picture is narrowed by, per unfiltered folded key
+   * (Phase 13, V4).
+   *
+   * Tab state for the same reason the expansion is: which rows a reader is
+   * looking for is a reading posture, so it survives every move within the Tab
+   * and dies with it. The KEY is the route's own unfiltered subject, and the
+   * VALUE is what the input holds — the filtered subject it names is what the
+   * host then asks the Session for, so the account stays Session state and only
+   * the ask is the Tab's. An entry is removed rather than emptied, because an
+   * empty filter is not a narrower subject.
+   */
+  quickLookRowFilter: Record<string, string>;
 }
 
 /** The two Tab kinds that reference an Inspection Session. */

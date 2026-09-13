@@ -403,6 +403,15 @@ export type InspectorWorkspaceAction =
   | { type: "quick-look/expand"; tabId: string; key: string }
   /** Tab state: the one node the picture, the Outline and the page all ring. */
   | { type: "quick-look/hover"; tabId: string; key: string | null }
+  /**
+   * Tab state: which rows of one target's picture the reader is looking for.
+   *
+   * The key is the route's own unfiltered folded key, so one Tab can hold a
+   * filter per subject it has visited; the text is what the input holds, and an
+   * empty one removes the entry rather than storing a filter that narrows
+   * nothing.
+   */
+  | { type: "quick-look/row-filter"; tabId: string; key: string; text: string }
   | {
       type: "paimon-current/root-started";
       sessionId: string;

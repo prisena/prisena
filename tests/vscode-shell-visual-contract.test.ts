@@ -819,6 +819,18 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
     expect(styles).toMatch(/\.quick-look-head__segment \{\s*display: block;/);
     expect(styles).toMatch(/\.quick-look-cell \{[^}]*min-width: 32px;/);
+    // Two states, two geometries: the folded overview is never height-bounded,
+    // only the un-elided box is, and neither box stops a wheel from carrying on
+    // down the page it sits in (Phase 13).
+    expect(styles).not.toMatch(/\.quick-look-scroll \{[^}]*max-height/);
+    expect(styles).toMatch(
+      /\.quick-look-scroll\[data-detail="all"\] \{[^}]*max-height: min\(560px, 68vh\);/,
+    );
+    expect(styles).not.toMatch(/\.quick-look-scroll[^{]*\{[^}]*overscroll-behavior/);
+    // A narrowed picture that matched nothing says so where the rows would be,
+    // spanning every track of the grid it is inside, so the controls row and
+    // the column heads above it stay exactly where they were (Phase 13, F2).
+    expect(styles).toMatch(/\.quick-look-no-rows \{[^}]*grid-column: 1 \/ -1;/);
 
     // The three transform-moved overlays are the live pointer hover, and they
     // paint the Shell's row fill rather than an accent ring: a veil at the

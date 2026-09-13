@@ -65,8 +65,9 @@ use prisena_core::orc_inspection::{
     OrcStripeEvidence,
 };
 use prisena_core::paimon_table::{
-    PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
-    PaimonManifestEntryPage, PaimonManifestPage, PaimonRetainedValueWindow,
+    PaimonAccountItemLocationRequest, PaimonAccountPage, PaimonAccountPageRequest,
+    PaimonCurrentRevisionRoot, PaimonManifestEntryPage, PaimonManifestPage,
+    PaimonRetainedValueWindow,
 };
 use prisena_core::parquet_inspection::{
     ColumnChunkPage, ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope,
@@ -1622,6 +1623,16 @@ async fn get_paimon_account_page(
 }
 
 #[tauri::command]
+async fn locate_paimon_account_item(
+    caller: CallerWorkbench,
+    session_id: String,
+    request: PaimonAccountItemLocationRequest,
+) -> CommandResult<PaimonAccountPage> {
+    let workbench = caller.inner();
+    prisena_core::locate_paimon_account_item(workbench, session_id, request).await
+}
+
+#[tauri::command]
 async fn get_paimon_manifest_entries(
     caller: CallerWorkbench,
     session_id: String,
@@ -2128,6 +2139,7 @@ pub fn run() {
             preview_parquet_data,
             get_paimon_current_revision_account,
             get_paimon_account_page,
+            locate_paimon_account_item,
             get_paimon_manifests,
             get_paimon_manifest_entries,
             get_paimon_retained_value,
@@ -3605,6 +3617,7 @@ mod tests {
                 get_paimon_manifests,
                 get_paimon_current_revision_account,
                 get_paimon_account_page,
+                locate_paimon_account_item,
                 get_paimon_manifest_entries,
                 get_paimon_retained_value,
                 preview_paimon_file_rows,
@@ -3669,6 +3682,42 @@ mod tests {
                 "forbidden locator field {forbidden}: {safe}"
             );
         }
+
+        // Locating an identity by its own reference answers with the very page
+        // the page command answers with, across the same IPC facade (Phase 13).
+        let located = call(
+            "locate_paimon_account_item",
+            json!({
+                "sessionId": session_id,
+                "request": {
+                    "kind": "dataFileIdentities",
+                    "reference": identities["items"][0]["dataFileIdentityReference"],
+                    "limit": 100
+                }
+            }),
+        );
+        assert_eq!(located, identities);
+        let foreign = get_ipc_response(
+            &webview,
+            request(
+                "locate_paimon_account_item",
+                json!({
+                    "sessionId": session_id,
+                    "request": {
+                        "kind": "dataFileIdentities",
+                        "reference": "paimon-data-file-identity-forged-0",
+                        "limit": 100
+                    }
+                }),
+            ),
+        )
+        .expect_err("a reference this collection never minted should be refused");
+        assert!(
+            foreign
+                .to_string()
+                .contains("not part of this Paimon Session's retained"),
+            "{foreign}"
+        );
 
         let manifests = call(
             "get_paimon_manifests",

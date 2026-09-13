@@ -47,12 +47,12 @@ pub fn quick_look_account(
     request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     match &request.subject {
-        QuickLookSubject::Target => target_account(subject, request.detail),
+        QuickLookSubject::Target { .. } => target_account(subject, request),
         QuickLookSubject::ParquetRowGroup { row_group } => {
-            pages_account(subject, *row_group, None, request.detail)
+            pages_account(subject, *row_group, None, request)
         }
         QuickLookSubject::ParquetColumnChunk { row_group, column } => {
-            pages_account(subject, *row_group, Some(*column), request.detail)
+            pages_account(subject, *row_group, Some(*column), request)
         }
         QuickLookSubject::OrcStripe { .. } | QuickLookSubject::OrcColumn { .. } => Err(
             "This subject is a Parquet file, so it has no ORC node to draw a Quick Look Account for"
@@ -73,7 +73,7 @@ pub fn quick_look_account(
 /// which is that node.
 fn target_account(
     subject: &ParquetSubject,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let arena = subject.structure.as_ref();
     let mut notes = NoteBook::default();
@@ -157,7 +157,6 @@ fn target_account(
     }
 
     Projection {
-        subject: QuickLookSubject::Target,
         row_kind: QuickLookAxisKind::RowGroup,
         column_kind: QuickLookAxisKind::Column,
         rows_native: true,
@@ -173,7 +172,7 @@ fn target_account(
         // target's own lineage.
         ribbon: Some(parquet_ribbon(subject)),
     }
-    .finish(detail, notes)
+    .finish(request, notes)
 }
 
 /// Column Chunks × page positions, one cell per physical Page.
@@ -184,7 +183,7 @@ fn pages_account(
     subject: &ParquetSubject,
     row_group: usize,
     column: Option<usize>,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let arena = subject.structure.as_ref();
     let chunks = arena.column_chunks.get(row_group).ok_or_else(|| {
@@ -282,10 +281,6 @@ fn pages_account(
         .collect::<Vec<_>>();
 
     Projection {
-        subject: match column {
-            None => QuickLookSubject::ParquetRowGroup { row_group },
-            Some(column) => QuickLookSubject::ParquetColumnChunk { row_group, column },
-        },
         row_kind: QuickLookAxisKind::Column,
         column_kind: QuickLookAxisKind::PagePosition,
         rows_native: true,
@@ -299,7 +294,7 @@ fn pages_account(
         cells,
         ribbon: None,
     }
-    .finish(detail, notes)
+    .finish(request, notes)
 }
 
 /// The target's own metadata lineage: footer → column index → offset index →
@@ -718,7 +713,7 @@ mod tests {
     }
 
     fn target(subject: &ParquetSubject) -> QuickLookAccount {
-        ask(subject, QuickLookSubject::Target)
+        ask(subject, QuickLookSubject::target())
     }
 
     fn ask(subject: &ParquetSubject, request: QuickLookSubject) -> QuickLookAccount {
@@ -1122,7 +1117,7 @@ mod tests {
     fn the_all_state_draws_every_row_group_of_a_tall_subject() {
         let (_scratch, subject) = tall_subject(200);
         let folded = target(&subject);
-        let all = asked(&subject, QuickLookSubject::Target, QuickLookDetail::All);
+        let all = asked(&subject, QuickLookSubject::target(), QuickLookDetail::All);
 
         assert_eq!(all.detail, QuickLookDetail::All);
         assert_eq!(all.rows.len(), subject.structure_counts().row_groups);
@@ -1322,7 +1317,7 @@ mod tests {
         // different, which is the whole of what the strip asks for.
         let all = serde_json::to_value(asked(
             &subject,
-            QuickLookSubject::Target,
+            QuickLookSubject::target(),
             QuickLookDetail::All,
         ))
         .expect("an all account should serialize");

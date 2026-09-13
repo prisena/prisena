@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
+import type { Formatters } from "../../format";
 import { useI18n } from "../../i18n";
 import type {
   PaimonAccountPage,
   PaimonAccountPageRequest,
   PaimonBucketCoordinateReference,
+  QuickLookAccount,
   QuickLookIdentity,
   QuickLookSubject,
 } from "../../types";
@@ -21,14 +23,37 @@ import {
   quickLookInfoParagraphs,
   type QuickLookMetric,
   type QuickLookSpan,
+  type QuickLookTranslate,
 } from "../quicklook/quickLookModel";
+import { createTipStore } from "../quicklook/quickLookPointer";
 import { PaimonBucketLsm } from "./PaimonBucketLsm";
-import { PaimonBucketMatrix } from "./PaimonBucketMatrix";
+import { PaimonBucketMatrix, PaimonPartitionFilter } from "./PaimonBucketMatrix";
 import { paimonBucketFileWindow } from "./paimonLsmModel";
+import { PaimonRevisionMap } from "./PaimonRevisionMap";
+
+/**
+ * The pointer store a lineage drawn WITHOUT a picture subscribes to.
+ *
+ * One shared store that nothing ever writes: the revision map takes a pointer
+ * because it follows the matrix's own, and a card with no matrix has no pointer
+ * to follow — so the map reads a store that is permanently idle rather than the
+ * component taking a second, optional shape for the one case that has none.
+ */
+const IDLE_POINTER = createTipStore();
 
 export interface PaimonQuickLookCardProps extends Omit<QuickLookCardProps, "onDrill"> {
   subject: QuickLookSubject;
   onDrill(identity: QuickLookIdentity, partitionLabel?: string): void;
+  /**
+   * What the reader typed into the partition filter, and where a keystroke
+   * goes (ADR-0087, Phase 13).
+   *
+   * The text is the Tab's and the account is the Session's: the input draws
+   * from this at once, and the narrowed SUBJECT it names is what the host asks
+   * for. Absent on a bucket's card, which has no rows to narrow.
+   */
+  rowFilter?: string;
+  onRowFilter?(text: string): void;
   /** Clickable nodes and optional collection-navigation labels. */
   metadataDestinations?: ReadonlyMap<string, string | null>;
   metadataPending?: boolean;
@@ -59,10 +84,22 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
   const [span, setSpan] = useState<QuickLookSpan>("4x");
   const baseCoverage = cardCoverage(state, t, formats);
   const drawable = account?.coverage.kind === "complete";
+  // A narrowed account with NO rows still crosses: the columns the filter keeps
+  // are an axis, and the picture draws the controls row, the head row, the
+  // no-match line where the rows would be and the column totals — so the filter
+  // input is one element across the match / no-match / cleared transitions
+  // rather than a control that remounts under the reader's caret (Phase 13,
+  // F2). An unfiltered subject with no rows has nothing to cross at all and
+  // keeps its own sentence.
   const crossable = drawable
     && account !== null
-    && account.rows.length > 0
-    && account.columns.length > 0;
+    && account.columns.length > 0
+    && (account.rows.length > 0 || account.rowFilter !== undefined);
+  // The target's own lineage, which is a reading even when the matrix is not:
+  // an account the Open budget cut retains its ribbon natively, and a card that
+  // gated the whole body on a complete crossing never drew it (Phase 13, V7).
+  const lineage = bucket ? null : account?.ribbon ?? null;
+  const body = account !== null && (drawable || (lineage !== null && lineage.length > 0));
   const window = account && bucket ? paimonBucketFileWindow(account, props.filePage) : null;
   // The more detailed reading owns coverage: complete level totals must not
   // make a partial, absent or still-loading file window claim complete detail.
@@ -78,12 +115,6 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
     : baseCoverage;
   const folded = account !== null
     && [...account.rows, ...account.columns].some((head) => head.folded !== null);
-  // A folded node's click asks for the whole layer — but never after the whole
-  // layer was refused by its own bounds: the strip says so, and a click could
-  // not do better.
-  const revealsAll = folded
-    && account?.detail === "folded"
-    && props.all?.data?.coverage.kind !== "notRetained";
   const expansionFailure = props.all?.error
     ?? (props.all?.data?.coverage.kind === "notRetained"
       ? t("quickLook.reasonNotRetained", {
@@ -92,21 +123,18 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
           limit: formats.number(props.all.data.coverage.limit),
         })
       : null);
-  // How to read the picture, one gesture away from it (Phase 11). The matrix
-  // appends the two Paimon-specific readings to the shared guide; a Bucket has
-  // its own short guide to the Level-relative bars. Neither spends scarce
-  // vertical space ahead of the first cell or file card.
+  // How to read the picture, one gesture away from it (Phase 11). Both pictures
+  // now lead with the shared guide — a bucket's level margin is drawn on the
+  // same even share and the same ramp, so what 1× is has to be stated there
+  // too (Phase 13) — and each appends what only it states: the matrix its
+  // account-wide scale and its uncoloured level count, a bucket the basis of
+  // its file bars. Neither spends scarce vertical space ahead of the first cell
+  // or file card.
   const info = useMemo(
     () => (crossable && account !== null
-      ? bucket
-        ? [t("paimon.picture.lsmBasis")]
-        : [
-          ...quickLookInfoParagraphs(account, metric, span, t, formats),
-          t("paimon.picture.scale"),
-          t("paimon.picture.levelsNotColoured"),
-        ]
+      ? paimonPictureInfo(account, metric, span, t, formats)
       : null),
-    [crossable, account, bucket, metric, span, t, formats],
+    [crossable, account, metric, span, t, formats],
   );
 
   return (
@@ -117,7 +145,14 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
       wide
       bodyKind="picture"
       title={t(bucket ? "paimon.picture.lsm" : "paimon.picture.revisionStructure")}
-      question={t(bucket ? "paimon.picture.lsmQuestion" : "paimon.picture.question")}
+      // A card with no picture answers a different question, exactly as the
+      // shared card does (Phase 13, V7): "why is there no picture" is what a
+      // reader in front of a stated reason is actually asking. A read still in
+      // flight keeps the picture's own question, so the footer does not flicker
+      // between the two while the account lands.
+      question={t(crossable || coverage.kind === "pending"
+        ? (bucket ? "paimon.picture.lsmQuestion" : "paimon.picture.question")
+        : "quickLook.questionAbsent")}
       coverage={coverage}
       provenance="accountDerived"
       actions={info === null && !props.metadataPending ? undefined : <>
@@ -127,10 +162,44 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
         {info !== null && <QuickLookInfo paragraphs={info} />}
       </>}
     >
-      {drawable && account && (
+      {body && account && (
         <div className="paimon-picture">
           {!crossable
-            ? <p className="paimon-picture-empty">{t("paimon.picture.empty")}</p>
+            ? (
+              // The lineage above the stated reason, and the filter beside it:
+              // a card that holds a revision's metadata but no crossing still
+              // says what it holds, and a reader who narrowed a picture the
+              // arena could not draw can still widen it again (Phase 13, V5 and
+              // V7). The reason itself is the coverage chip in the header for a
+              // refused or unavailable account, and this line for a complete
+              // one with nothing to cross at all — a revision with no active
+              // data file. A narrowed account that matched nothing is NOT here:
+              // it draws the picture, and its own sentence sits where the rows
+              // would be.
+              <PaimonRevisionMap
+                ribbon={lineage}
+                hoverKey={props.hoverKey}
+                pinnedKey={null}
+                pointer={IDLE_POINTER}
+                total={null}
+                metadataDestinations={props.metadataDestinations}
+                onOpenMetadata={props.onOpenMetadata}
+              >
+                {props.onRowFilter !== undefined && (
+                  <div className="quick-look-controls">
+                    <PaimonPartitionFilter
+                      value={props.rowFilter ?? ""}
+                      onChange={props.onRowFilter}
+                    />
+                  </div>
+                )}
+                {drawable && (
+                  <p className="paimon-picture-empty" role="status">
+                    {t("paimon.picture.empty")}
+                  </p>
+                )}
+              </PaimonRevisionMap>
+            )
             : bucket
               ? (
                 <PaimonBucketLsm
@@ -143,6 +212,10 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
                     )}
                   filesError={props.filesError}
                   hoverKey={props.hoverKey}
+                  metric={metric}
+                  onMetric={setMetric}
+                  span={span}
+                  onSpan={setSpan}
                   onFilePage={props.onFilePage}
                   onDrill={props.onDrill}
                   onHover={props.onHover}
@@ -151,6 +224,15 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
               : (
                 <PaimonBucketMatrix
                   account={account}
+                  rowFilter={props.rowFilter}
+                  onRowFilter={props.onRowFilter}
+                  // The two accounts themselves rather than a `revealsAll`
+                  // boolean: the shared picture reads the fold off them, and a
+                  // second answer computed here is a second answer to drift
+                  // from (Phase 13).
+                  folded={props.folded?.data ?? null}
+                  all={props.all}
+                  expanded={props.expanded}
                   ribbon={account.ribbon}
                   metric={metric}
                   onMetric={setMetric}
@@ -162,7 +244,6 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
                   metadataDestinations={props.metadataDestinations}
                   onOpenMetadata={props.onOpenMetadata}
                   identityLabel={props.identityLabel}
-                  revealsAll={Boolean(revealsAll)}
                   onExpand={props.onExpand}
                 />
               )}
@@ -187,6 +268,39 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
   );
 }
 PaimonQuickLookCard.accountBody = QuickLookCard.accountBody;
+
+/**
+ * How to read the picture on screen, as the card's ⓘ states it.
+ *
+ * Pure and exported for the same reason `quickLookInfoParagraphs` is: the
+ * popover renders nothing until it is opened, so the only way to check what a
+ * card says about itself is to compose the sentences the same way it does.
+ *
+ * Both pictures lead with the shared guide. A bucket's level margin is drawn on
+ * the same even share, the same ramp and the same two controls as the matrix,
+ * so what 1× is has to be stated for it too (Phase 13); each then appends what
+ * only it states — the matrix that its scale spans the whole account and that
+ * its level count is never coloured, a bucket what its file bars are shares of.
+ */
+export function paimonPictureInfo(
+  account: QuickLookAccount,
+  metric: QuickLookMetric,
+  span: QuickLookSpan,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): string[] {
+  const shared = quickLookInfoParagraphs(account, metric, span, t, formats);
+  if (account.subject.kind === "paimonBucket") return [...shared, t("paimon.picture.lsmBasis")];
+  return [
+    ...shared,
+    // Paimon's own sentence for the one scale, EXCEPT on a narrowed subject:
+    // the shared guide states it there against the target the scale is of, and
+    // two sentences saying one thing is how a reader learns to skip both
+    // (Phase 13, V3).
+    ...(account.scale === undefined ? [t("paimon.picture.scale")] : []),
+    t("paimon.picture.levelsNotColoured"),
+  ];
+}
 
 /** Whether a page request in flight is THIS bucket's own file window. */
 function windowIsThisBucket(

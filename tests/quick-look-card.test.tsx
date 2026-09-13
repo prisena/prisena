@@ -10,6 +10,11 @@ import {
   type QuickLookCardProps,
 } from "../src/components/quicklook/QuickLookCard";
 import {
+  QUICK_LOOK_ROW,
+  QUICK_LOOK_ROW_OVERSCAN,
+  QUICK_LOOK_VISIBLE_ROWS,
+} from "../src/components/quicklook/quickLookGrid";
+import {
   axisMembers,
   axisPluralKey,
   buildQuickLookLut,
@@ -26,9 +31,12 @@ import {
   loadValue,
   metricWord,
   quickLookInfoParagraphs,
+  quickLookColumnTracks,
   quickLookMaxima,
   quickLookTotals,
+  QUICK_LOOK_COLUMN_EXPANDED_CAP,
   QUICK_LOOK_FALLBACK_RAMP,
+  QUICK_LOOK_ROW_HEAD_TRACK,
   rowNodeKey,
   sharePosition,
   subjectLabel,
@@ -192,6 +200,31 @@ const skewed = absent({
   coverage: { kind: "complete", leaves: 5 },
 });
 
+/**
+ * A retained account of `count` rows, one column wide.
+ *
+ * The `all` bounds are 2,048 rows and 32,768 cells, which is what "large" means
+ * for a picture the retained arena could actually hand over — and Parquet's
+ * 2,048 Row Groups reach it more often than any other format's axis does, which
+ * is why the virtual window is the shared picture's and no longer Paimon's
+ * (Phase 13).
+ */
+function tall(count: number): QuickLookAccount {
+  return absent({
+    detail: "all",
+    rows: Array.from(
+      { length: count },
+      (_unused, index) => pictureHead(`row:${index}`, `#${index}`, load(100, 10, 1)),
+    ),
+    columns: [pictureHead("column:0", "vendor_id", load(100 * count, 10 * count, count))],
+    cells: Array.from(
+      { length: count },
+      (_unused, index) => pictureCell(index, 0, load(100, 10, 1)),
+    ),
+    coverage: { kind: "complete", leaves: count },
+  });
+}
+
 /** The same two-by-two layer with its second column folded into a range. */
 const foldedColumn = absent({
   ...skewed,
@@ -316,7 +349,9 @@ describe("the Quick Look card", () => {
     // The fold is a height rule and not a coverage one: the margins and the
     // grand total below it already count every member. The row margin is beside
     // the rows; the column margin is the list under the grid.
-    expect(markup).toContain('class="quick-look-head is-margin">Row total</div>');
+    expect(markup).toContain(
+      'class="quick-look-head is-margin" role="columnheader">Row total</div>',
+    );
     expect(totals(markup)).toContain("<span>Column total</span>");
 
     // Head labels are the account's own verbatim evidence, never translated.
@@ -542,12 +577,16 @@ describe("the Quick Look card", () => {
       column: 0,
       fieldId: first.label,
     });
+    // The head is the grid's own `columnheader` and its own control since the
+    // picture grew one roving tab stop (Phase 13): a focusable toggle button
+    // inside a cell is exactly what a one-tab-stop grid cannot have, so the
+    // action, the disclosure state and the name moved onto the head itself.
     expect(markup).toContain(
-      `<div class="quick-look-head" data-node="${columnNodeKey(first)}">`
-        + '<button type="button" class="quick-look-head__toggle"'
-        + ' data-action="toggle-column" aria-expanded="false"'
+      `<div class="quick-look-head" role="columnheader" data-node="${columnNodeKey(first)}"`
+        + ' data-matrix-row="-1" data-matrix-column="0" data-action="toggle-column"'
+        + ' tabindex="-1" aria-expanded="false"'
         + ` aria-label="Expand ${first.label}" title="${first.label}">`
-        + `<span class="quick-look-head__label">${first.short}</span></button></div>`,
+        + `<span class="quick-look-head__label">${first.short}</span></div>`,
     );
     // The head still carries the node key the ring, the tip and the pointer
     // delegation read, and nothing but the row heads carries a mark: the open
@@ -567,7 +606,8 @@ describe("the Quick Look card", () => {
     const positions = render({ folded: state(skewed), onDrill: noop });
     expect(skewed.columns.every((column) => column.identity === null)).toBe(true);
     expect(positions).not.toContain("quick-look-head is-drill");
-    expect(positions).toContain('class="quick-look-head__toggle"');
+    // The head itself carries the disclosure it controls (Phase 13).
+    expect(positions).toContain('data-action="toggle-column"');
     expect(render({ folded: state(target) })).not.toContain("quick-look-head is-drill");
   });
 
@@ -666,7 +706,11 @@ describe("the Quick Look card", () => {
       onDrill: noop,
     });
 
-    expect(rowHeads(markup)).toBe(mockOverview.rowGroupCount);
+    // One window of rows, not all 320 of them: the grid is virtualized on one
+    // published pitch since Phase 13, and every row the window does not draw is
+    // counted by the two spacers and printed whole in the table twin.
+    expect(rowHeads(markup)).toBe(QUICK_LOOK_VISIBLE_ROWS + QUICK_LOOK_ROW_OVERSCAN * 2);
+    expect(markup).toContain(`aria-rowcount="${mockOverview.rowGroupCount + 1}"`);
     expect(markup).not.toContain("is-range");
     // Every head is a node now, so every one of them is a way down.
     expect(markup).toContain("quick-look-rowhead is-drill");
@@ -678,8 +722,77 @@ describe("the Quick Look card", () => {
     expect(strip(markup)).not.toContain("Load all");
     // The lineage is not the picture; it belongs to the target in both states.
     expect(markup).toContain('data-node="ribbon:footer"');
-    // A wide picture scrolls sideways inside the card rather than eliding.
-    expect(markup).toContain('class="quick-look-scroll"');
+    // A wide picture scrolls sideways inside the card rather than eliding, and
+    // the un-elided one is the bounded box: two states, two geometries.
+    expect(markup).toContain('class="quick-look-scroll" data-detail="all"');
+  });
+
+  test("the folded overview is whole and only the un-elided picture is a bounded box", () => {
+    // The elided picture is an overview, and an overview the reader has to
+    // scroll to see the end of is not one: its box declares the folded state
+    // and the sheet bounds only the `all` box (Phase 13).
+    const folded = render({ folded: state(target), onDrill: noop });
+    expect(folded).toContain('class="quick-look-scroll" data-detail="folded"');
+    expect(folded).not.toContain('data-detail="all"');
+  });
+
+  test("draws one window of a 2,048-row account and states the rest as spacers", () => {
+    const markup = render({ folded: state(tall(2048)) });
+    const drawn = QUICK_LOOK_VISIBLE_ROWS + QUICK_LOOK_ROW_OVERSCAN * 2;
+
+    // The window plus its overscan, and never the account: 2,048 rows of even
+    // one cell each is 4,096 elements the reader is not looking at.
+    expect((markup.match(/class="quick-look-line"/g) ?? []).length).toBe(drawn);
+    expect(rowHeads(markup)).toBe(drawn);
+    // Every row the window does not draw is still counted, so the scroll box
+    // measures the account rather than the part of it on screen.
+    const spacers = [...markup.matchAll(/class="quick-look-spacer"[^>]*height:(\d+)px/g)];
+    expect(spacers.length).toBeLessThanOrEqual(2);
+    expect(Number(spacers.at(-1)![1])).toBe((2048 - drawn) * QUICK_LOOK_ROW);
+    // ...and the reader is told how many there are, not how many are drawn.
+    expect(markup).toContain('aria-rowcount="2049"');
+    // One row pitch, published to the sheet out of the constant the window
+    // above was measured with — never a second literal in the CSS.
+    expect(markup).toContain(`--quick-look-row:${QUICK_LOOK_ROW}px`);
+
+    // One tab stop into the whole grid, and it roves.
+    expect([...markup.matchAll(/tabindex="0"/g)]).toHaveLength(1);
+    expect(markup).toContain('data-roving="true" tabindex="0"');
+
+    // The twin is never virtualized: it is the accessible whole table, and a
+    // windowed twin would leave the reader the palette fails with a window
+    // rather than with the account (Phase 13).
+    const twin = markup.slice(markup.indexOf('class="quick-look-twin"'));
+    expect((twin.match(/<tr>/g) ?? []).length).toBe(2049);
+  });
+
+  test("gives the row heads a fixed track, and the corner the gesture that widens it", () => {
+    const markup = render({ folded: state(tall(2048)) });
+
+    // Never content-sized: only the drawn rows have a content width, so a
+    // `minmax` first track would resize the whole template as the reader
+    // scrolls (Phase 13). The other two tracks keep their bounds.
+    expect(markup).toContain(
+      `grid-template-columns:${QUICK_LOOK_ROW_HEAD_TRACK.max}px repeat(`,
+    );
+    expect(markup).not.toContain("grid-template-columns:minmax");
+    // The corner is that track's control, built as a column head is built: the
+    // cell itself, at the roving model's (−1, −1), naming the two axes and
+    // stating the action it performs.
+    expect(markup).toContain(
+      '<div class="quick-look-corner" role="columnheader"'
+        + ' data-action="toggle-row-heads" data-matrix-row="-1" data-matrix-column="-1"'
+        + ' tabindex="-1" aria-expanded="false" aria-label="Row Groups by Columns"'
+        + ' title="Widen the Row Groups column"',
+    );
+    // The two widths the toggle moves between, as the template spells them.
+    const opened = quickLookColumnTracks(
+      tall(2).columns,
+      new Set(),
+      `${QUICK_LOOK_COLUMN_EXPANDED_CAP}px`,
+    );
+    expect(opened.startsWith(`${QUICK_LOOK_COLUMN_EXPANDED_CAP}px `)).toBe(true);
+    expect(opened).not.toContain("minmax(96px");
   });
 
   test("keeps the folded picture up while the whole layer is being read", () => {
@@ -770,6 +883,32 @@ describe("the Quick Look card", () => {
     // when it is named beside what was attempted.
     expect(markup).toContain("not retained · partitions stopped at 24 of 5,120");
     expect(markup).not.toContain("account-card__body");
+  });
+
+  test("draws the lineage above a stated reason, where the account kept one", () => {
+    // A `notRetained` target keeps its ribbon natively: the lineage is a
+    // reading even where the crossing is not, and a card that gated its whole
+    // body on a complete crossing drew neither (Phase 13, V7). The reason
+    // itself is the coverage chip in the header.
+    const markup = render({
+      folded: state(absent({
+        ribbon: target.ribbon,
+        coverage: { kind: "notRetained", axis: "partitions", attempted: 5120, limit: 24 },
+      })),
+    });
+
+    expect(markup).toContain("not retained · partitions stopped at 24 of 5,120");
+    expect(markup).toContain("account-card__body");
+    expect(markup).toContain('class="quick-look is-lineage-only"');
+    expect(markup).toContain('class="quick-look-ribbon"');
+    // Still no grid, no totals and no ⓘ: there is no picture to read.
+    expect(markup).not.toContain("quick-look-grid");
+    expect(markup).not.toContain("quick-look-columns");
+    expect(markup).not.toContain("quick-look-info__trigger");
+    expect(markup).toContain("Why does this subject have no picture?");
+    // An account that kept no lineage still renders no body at all, which is
+    // what keeps the body kind and the provenance chip honest.
+    expect(render({ folded: state(absent({})) })).not.toContain("account-card__body");
   });
 
   test("reads a request in flight and a failed one as the card's own states", () => {

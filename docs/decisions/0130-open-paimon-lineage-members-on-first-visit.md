@@ -32,3 +32,25 @@ collection-head destinations and existing Snapshot/Schema routes. Native
 WKWebView acceptance remains separate.
 
 The production build, all 1,682 frontend tests, and `git diff --check` pass.
+
+## Amendment 2026-09-12 — one located window replaces the page scan (Phase 13)
+
+The bounded page scan this record described is replaced by
+`locate_paimon_account_item`, which answers which window of the retained
+collection holds an exact reference with the very page `get_paimon_account_page`
+would return at the aligned offset (`index − index mod limit`, the same ordered
+window and the same `page_bounds` clamping). One request replaces one request
+per window: for a collection of 8,192 Index entries that was up to seventeen
+IPC calls on one click. The declaring-head check, the cached-pages-first path,
+the retained-window-only Outline cache, the masked transport failure and the
+zero-source-I/O guarantee are unchanged, and the located window is validated
+as strictly as a paged one plus its alignment. A reference the retained
+collection does not hold is now a contextual native error that names the
+collection and never echoes the caller's string, so the picture surfaces the
+generic load message rather than the "not retained in this lineage" banner;
+that banner remains reachable for a terminalized section, a non-available
+window and a cached window that holds the reference under a different head.
+The head-key grammar the ribbon and this navigation compare is minted by one
+pair of constructors (`paimonManifestListHeadKey`, `paimonIndexManifestHeadKey`)
+pinned against the native projection. Recorded in
+`docs/QUICK_LOOK_LANDING_PLAN.md` Phase 13, Package B.

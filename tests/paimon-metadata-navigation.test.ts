@@ -1,10 +1,19 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { browserPaimonAccountPage } from "../src/api/paimonBrowserFixtures";
+import { browserPaimonQuickLookAccount } from "../src/api/quickLookBrowserFixtures";
 import { mockPaimonOverview } from "../src/mockData";
-import type { PaimonAccountPage, PaimonMetadataNavigationTarget } from "../src/types";
+import type {
+  PaimonAccountItemLocationRequest,
+  PaimonAccountPage,
+  PaimonMetadataNavigationTarget,
+} from "../src/types";
 import { resolvePaimonMetadataDestination } from "../src/workbench/paimonMetadataNavigation";
 import { paimonRoute } from "../src/workbench/inspectionRoute";
+import {
+  paimonIndexManifestHeadKey,
+  paimonManifestListHeadKey,
+} from "../src/workbench/paimonCurrentRevisionState";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import {
   createInspectorWorkspaceState,
@@ -26,18 +35,44 @@ const occurrence = manifests.items[0]!;
 const index = indexes.items[0]!;
 const manifestTarget: PaimonMetadataNavigationTarget = {
   kind: "manifestOccurrence", reference: occurrence.manifestOccurrenceReference,
-  headKey: `manifestList:${occurrence.declaringManifestList}`,
+  headKey: paimonManifestListHeadKey(occurrence.declaringManifestList),
 };
 const indexTarget: PaimonMetadataNavigationTarget = {
   kind: "indexEntry", reference: index.indexEntryReference,
-  headKey: `indexManifest:${index.indexManifestFileName}`,
+  headKey: paimonIndexManifestHeadKey(index.indexManifestFileName),
 };
+
+describe("Paimon lineage head keys", () => {
+  /**
+   * The two constructors mint the grammar the native ribbon mints. The Browser
+   * fixture writes that wire by hand, exactly as the native projection does, so
+   * comparing the two here is what makes a native rename fail loudly on this
+   * side instead of silently unlinking every lineage member.
+   */
+  test("mint the grammar the retained ribbon publishes", () => {
+    const ribbon = browserPaimonQuickLookAccount(mockPaimonOverview, {
+      subject: { kind: "target" }, detail: "all",
+    }).ribbon ?? [];
+    const keysOfKind = (kind: "manifestList" | "indexManifest") =>
+      ribbon.filter((head) => head.kind === kind).map((head) => head.key);
+
+    expect(keysOfKind("manifestList")).toContain(
+      paimonManifestListHeadKey(occurrence.declaringManifestList),
+    );
+    expect(keysOfKind("indexManifest")).toContain(
+      paimonIndexManifestHeadKey(index.indexManifestFileName),
+    );
+    // The exact strings, so a rename on either side has to be deliberate.
+    expect(paimonManifestListHeadKey("a-list")).toBe("manifestList:a-list");
+    expect(paimonIndexManifestHeadKey("a-manifest")).toBe("indexManifest:a-manifest");
+  });
+});
 
 describe("Paimon lineage metadata destinations", () => {
   test("uses cached exact references without reading or treating filenames as identity", async () => {
     const found = await resolvePaimonMetadataDestination({
       target: manifestTarget, cachedPages: [manifests], canContinue: () => true,
-      readPage: async () => { throw new Error("cache miss"); },
+      locateItem: async () => { throw new Error("cache miss"); },
     });
     if (found?.route.root !== "file") throw new Error("Expected a file route");
     expect(found.route.file).toMatchObject({
@@ -53,7 +88,7 @@ describe("Paimon lineage metadata destinations", () => {
   test("resolves an index to its exact Index Entry and bounded child collection", async () => {
     const found = await resolvePaimonMetadataDestination({
       target: indexTarget, cachedPages: [], canContinue: () => true,
-      readPage: async (request) => { expect(request.kind).toBe("indexEntries"); return indexes; },
+      locateItem: async (request) => { expect(request.kind).toBe("indexEntries"); return indexes; },
     });
     if (found?.route.root !== "file") throw new Error("Expected a file route");
     expect(found.route.file).toMatchObject({
@@ -66,21 +101,24 @@ describe("Paimon lineage metadata destinations", () => {
     });
   });
 
-  test("walks bounded retained pages to an opaque reference on a later page", async () => {
+  test("locates through one native window", async () => {
     const target = { ...occurrence, manifestOccurrenceReference:
       fixtureReference<"manifest-occurrence">("paimon-manifest-occurrence-unrelated-opaque-id") };
-    const requested: number[] = [];
+    const requested: PaimonAccountItemLocationRequest[] = [];
     const found = await resolvePaimonMetadataDestination({
       target: { ...manifestTarget, kind: "manifestOccurrence", reference: target.manifestOccurrenceReference },
       cachedPages: [], knownTotal: 650, canContinue: () => true,
-      readPage: async (request) => {
-        requested.push(request.offset);
-        expect(request.limit).toBe(500);
-        return { ...manifests, offset: request.offset, total: 650,
-          items: request.offset === 500 ? [target] : [occurrence] };
+      // The arena already keys its items, so a member on the second window of
+      // a 650-item collection costs one request rather than two.
+      locateItem: async (request) => {
+        requested.push(request);
+        return { ...manifests, offset: 500, total: 650, items: [target] };
       },
     });
-    expect(requested).toEqual([0, 500]);
+    expect(requested).toEqual([{
+      kind: "manifestOccurrences", parent: null, limit: 500,
+      reference: target.manifestOccurrenceReference,
+    }]);
     expect(found?.request.offset).toBe(500);
   });
 
@@ -89,37 +127,56 @@ describe("Paimon lineage metadata destinations", () => {
     const found = await resolvePaimonMetadataDestination({
       target: { ...manifestTarget, headKey: "manifestList:different-source" },
       cachedPages: [manifests], canContinue: () => true,
-      readPage: async () => { calls += 1; return manifests; },
+      locateItem: async () => { calls += 1; return manifests; },
     });
     expect(found).toBeNull();
     expect(calls).toBe(0);
   });
 
-  test("stops at the known total when the exact reference is absent", async () => {
-    let calls = 0;
+  test("refuses a located window that is not the known collection", async () => {
+    for (const page of [
+      { ...manifests, total: 30 },
+      { ...manifests, limit: 0 },
+      // An offset off its own window length, and one past the collection's end,
+      // are both windows this collection could not have been paged in.
+      { ...manifests, offset: 7 },
+      { ...manifests, offset: 500, total: 2 },
+    ]) {
+      await expect(resolvePaimonMetadataDestination({
+        target: manifestTarget, cachedPages: [], knownTotal: manifests.total,
+        canContinue: () => true, locateItem: async () => page,
+      })).rejects.toThrow("does not match the retained collection");
+    }
+    // A window of the right shape that does not hold the asked-for member is
+    // no destination, whatever it says its collection is.
     const found = await resolvePaimonMetadataDestination({
       target: { ...manifestTarget, kind: "manifestOccurrence", reference:
         fixtureReference<"manifest-occurrence">("paimon-manifest-occurrence-absent") },
       cachedPages: [], knownTotal: manifests.total, canContinue: () => true,
-      readPage: async () => { calls += 1; return manifests; },
+      locateItem: async () => manifests,
     });
     expect(found).toBeNull();
-    expect(calls).toBe(1);
   });
 
-  test("refuses changed totals or non-advancing pages", async () => {
-    for (const page of [{ ...manifests, total: 30 }, { ...manifests, limit: 0 }]) {
-      await expect(resolvePaimonMetadataDestination({
-        target: manifestTarget, cachedPages: [], knownTotal: manifests.total,
-        canContinue: () => true, readPage: async () => page,
-      })).rejects.toThrow("does not match the retained collection");
-    }
+  test("returns no destination for a collection this Session did not retain", async () => {
+    const found = await resolvePaimonMetadataDestination({
+      target: manifestTarget, cachedPages: [], canContinue: () => true,
+      locateItem: async () => ({
+        ...manifests, status: "notRetained" as const, total: 0, items: [],
+        coverage: {
+          status: "notRetained" as const, policyVersion: null, phase: null,
+          axis: "manifestOccurrences", attempted: 30_000, limit: 20_000, unit: "items",
+        },
+        reason: null,
+      }),
+    });
+    expect(found).toBeNull();
   });
 
   test("does not expose transport failure details", async () => {
     await expect(resolvePaimonMetadataDestination({
       target: indexTarget, cachedPages: [], canContinue: () => true,
-      readPage: async () => { throw new Error("secret/provider/path"); },
+      locateItem: async () => { throw new Error("secret/provider/path"); },
     })).rejects.toThrow("Current Revision metadata page could not be loaded.");
   });
 
@@ -129,7 +186,7 @@ describe("Paimon lineage metadata destinations", () => {
     let reads = 0;
     const pending = resolvePaimonMetadataDestination({
       target: manifestTarget, cachedPages: [], canContinue: () => current,
-      readPage: () => { reads += 1; return new Promise((resolve) => { resolvePage = resolve; }); },
+      locateItem: () => { reads += 1; return new Promise((resolve) => { resolvePage = resolve; }); },
     });
     current = false;
     resolvePage(manifests);
@@ -158,7 +215,7 @@ function workspaceIO() {
 describe("Paimon lineage Session I/O", () => {
   test("retains only the exact matching page for Outline without replacing the route collection", async () => {
     const { io, workspaceRef } = workspaceIO();
-    const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage").mockResolvedValue(manifests);
+    const pageSpy = spyOn(inspectorApi, "locatePaimonAccountItem").mockResolvedValue(manifests);
     try {
       const route = await io.findPaimonMetadataDestination(mockPaimonOverview.sessionId, manifestTarget, () => true);
       if (route?.root !== "file") throw new Error("Expected a file route");
@@ -174,7 +231,7 @@ describe("Paimon lineage Session I/O", () => {
   test("does not publish metadata or return a route after Session close starts", async () => {
     const { io, workspaceRef, dispatch } = workspaceIO();
     let resolvePage!: (page: PaimonAccountPage) => void;
-    const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+    const pageSpy = spyOn(inspectorApi, "locatePaimonAccountItem")
       .mockImplementation(() => new Promise((resolve) => { resolvePage = resolve; }));
     try {
       const pending = io.findPaimonMetadataDestination(mockPaimonOverview.sessionId, manifestTarget, () => true);

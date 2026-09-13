@@ -39,6 +39,7 @@ const inspectorActions: InspectorActions = {
   async loadQuickLook() {},
   expandQuickLook() {},
   setQuickLookHover() {},
+  setQuickLookRowFilter() {},
 };
 
 const workspaceActions: InspectorWorkspaceActions = {
@@ -213,6 +214,7 @@ function renderPhysicalEntries(
     ui: {
       quickLookExpanded: [],
       quickLookHover: null,
+      quickLookRowFilter: {},
       activeSection: "row-groups",
       selectedRowGroup: 0,
       selectedColumn: null,

@@ -119,3 +119,38 @@ export function paimonFileBytes(file: PaimonDataFileIdentityItem): number | null
   const bytes = Number(file.fileBytes);
   return Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
 }
+
+/**
+ * Where a level's files are, when the window on screen holds none of them.
+ *
+ * Only answerable when the window's items are level-monotonic: a page whose
+ * levels rise as its items do puts every file of a lower level before it and
+ * every file of a higher level after it, so "earlier" and "later" are facts
+ * about the sequence rather than guesses about it. A window in any other order
+ * says nothing, and the caller states the generic sentence instead — as does a
+ * window at the sequence's own end, where there is no earlier or later page to
+ * send a reader to.
+ *
+ * It lived beside the matrix's arithmetic until that arithmetic became the
+ * shared picture's (Phase 13). This reading never was shared: it is about a
+ * bucket's own file window, which is the one collection a picture pages.
+ */
+export type PaimonLevelDirection = "earlier" | "later" | null;
+
+export function paimonLevelWindowDirection(
+  items: readonly { level: number }[],
+  level: number,
+  window: { offset: number; total: number },
+): PaimonLevelDirection {
+  if (items.length === 0) return null;
+  for (let index = 1; index < items.length; index += 1) {
+    if (items[index].level < items[index - 1].level) return null;
+  }
+  const first = items[0].level;
+  const last = items[items.length - 1].level;
+  if (level < first) return window.offset > 0 ? "earlier" : null;
+  if (level > last) {
+    return window.offset + items.length < window.total ? "later" : null;
+  }
+  return null;
+}

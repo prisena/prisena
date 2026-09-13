@@ -620,6 +620,7 @@ const actions = new Proxy({}, {
 const tabState = (quickLookHover: string | null) => ({
   quickLookExpanded: [],
   quickLookHover,
+  quickLookRowFilter: {},
 } as unknown as InspectorUiState);
 
 /**
@@ -909,6 +910,7 @@ describe("the picture a page still owes on mount", () => {
       },
       expandQuickLook: () => undefined,
       setQuickLookHover: () => undefined,
+      setQuickLookRowFilter: () => undefined,
       revealDataFileIdentity: () => Promise.resolve(),
     } as unknown as PaimonInspectorActions;
 
@@ -920,6 +922,7 @@ describe("the picture a page still owes on mount", () => {
         ui: {
           quickLookExpanded: [quickLookKey(targetRequest)],
           quickLookHover: null,
+          quickLookRowFilter: {},
         } as unknown as InspectorUiState,
         onNavigate: () => undefined,
       })}</>;
@@ -956,7 +959,7 @@ describe("the Outline's end of the Tab's hover", () => {
         quickLook,
         sessionProjection: { currentRevisionPage: filePage, outlineAccountPages: retainedPages },
       },
-      ui: { quickLookExpanded: [], quickLookHover: null },
+      ui: { quickLookExpanded: [], quickLookHover: null, quickLookRowFilter: {} },
     } as unknown as InspectionSessionBinding;
   }
 
@@ -1027,6 +1030,48 @@ describe("the Outline's end of the Tab's hover", () => {
     })).nodeByOutlineId.size).toBe(0);
   });
 
+  test("rings the narrowed picture's own rows when the Tab holds a filter", () => {
+    // A narrowed picture is a picture of a different SUBJECT (Phase 13, V4),
+    // and the ring maps the nodes of the account the page is actually drawing:
+    // an Outline that read the whole target's account while the reader is
+    // looking at one partition of it would ring rows that are not on screen.
+    const narrowedRequest: QuickLookRequest = {
+      subject: { kind: "target", rowFilter: "west" },
+      detail: "folded",
+    };
+    const narrowed = structuredClone(target) as QuickLookAccount;
+    narrowed.subject = narrowedRequest.subject;
+    narrowed.rows = narrowed.rows.slice(1, 2);
+    narrowed.cells = [];
+    narrowed.rowFilter = { text: "west", matched: 1, of: target.rows.length };
+    narrowed.scale = { load: target.rows[0].load, crossings: target.cells.length };
+    const session = {
+      route: { root: "file", file: paimonRoute({ page: "overview" }) },
+      data: {
+        targetKind: "paimonTable",
+        quickLook: {
+          ...quickLook,
+          [quickLookKey(narrowedRequest)]: settled(narrowed, narrowedRequest),
+        },
+        sessionProjection: { currentRevisionPage: null, outlineAccountPages: {} },
+      },
+      ui: {
+        quickLookExpanded: [],
+        quickLookHover: null,
+        quickLookRowFilter: { [quickLookKey(targetRequest)]: " west " },
+      },
+    } as unknown as InspectionSessionBinding;
+
+    const ring = projectQuickLookOutlineRing(session);
+    // The narrowed account's own row rings its Outline row …
+    expect(ring.outlineIdByNode.get(rowNodeKey(narrowed.rows[0]))).toBeDefined();
+    // … and the row the filter dropped rings nothing, because it is not drawn.
+    expect(ring.outlineIdByNode.get(rowNodeKey(target.rows[0]))).toBeUndefined();
+    // With no filter on the Tab, the whole target's rows ring as they always did.
+    expect(projectQuickLookOutlineRing(outlineSession({ page: "overview" }))
+      .outlineIdByNode.get(rowNodeKey(target.rows[0]))).toBeDefined();
+  });
+
   test("rings the un-elided picture's own nodes once the Tab asked for it", () => {
     // A folded head and the members it stands for do not share a key, so an
     // Outline that read the folded account while the un-elided one is on screen
@@ -1044,6 +1089,7 @@ describe("the Outline's end of the Tab's hover", () => {
       ui: {
         quickLookExpanded: [quickLookKey(partitionRequest)],
         quickLookHover: null,
+        quickLookRowFilter: {},
       },
     } as unknown as InspectionSessionBinding;
 

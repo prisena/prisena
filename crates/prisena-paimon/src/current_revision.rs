@@ -63,6 +63,24 @@ pub struct PaimonAccountPageRequest {
     pub limit: usize,
 }
 
+/// Which window of one retained collection holds one exact reference.
+///
+/// A caller that holds a reference but not an ordinal cannot ask for its page,
+/// and walking the collection window by window to find it costs one request
+/// per window while the arena already knows the answer. This request names the
+/// collection, its parent and the window length the caller reads in, and is
+/// answered with the very page [`PaimonAccountPageRequest`] would have been
+/// answered with at the aligned offset — no other reading, and no ordinal the
+/// caller could have invented.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonAccountItemLocationRequest {
+    pub kind: PaimonAccountPageKind,
+    pub parent: Option<PaimonAccountPageParent>,
+    pub reference: String,
+    pub limit: usize,
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PaimonCollectionCoverageStatus {
@@ -644,6 +662,29 @@ pub enum PaimonAccountItem {
     ChangelogEntry(Box<PaimonChangelogEntryAccountItem>),
     IndexEntry(Box<PaimonIndexEntryAccountItem>),
     DeletionVector(Box<PaimonDeletionVectorAccountItem>),
+}
+
+impl PaimonAccountItem {
+    /// The one opaque reference this item is addressed by.
+    ///
+    /// Every variant carries several references — the parent it hangs from, the
+    /// identity it names, the retained value it was read out of — and only one
+    /// of them is the item itself. That one is what a caller holding a lineage
+    /// member or an Outline id has, so it is the only reference a location
+    /// request may be resolved against.
+    pub(crate) fn reference(&self) -> &str {
+        match self {
+            Self::ManifestOccurrence(item) => &item.manifest_occurrence_reference,
+            Self::ManifestArtifact(item) => &item.manifest_artifact_reference,
+            Self::ManifestEntry(item) => &item.manifest_entry_reference,
+            Self::DataFileIdentity(item) => &item.data_file_identity_reference,
+            Self::Partition(item) => &item.partition_reference,
+            Self::BucketCoordinate(item) => &item.bucket_coordinate_reference,
+            Self::ChangelogEntry(item) => &item.manifest_entry_reference,
+            Self::IndexEntry(item) => &item.index_entry_reference,
+            Self::DeletionVector(item) => &item.deletion_vector_declaration_reference,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2180,42 +2221,38 @@ impl CurrentRevisionArena {
         })
     }
 
-    pub(crate) fn page(
+    /// The ordered window one request reads, or the terminal reading that
+    /// stands in for the whole collection.
+    ///
+    /// Held apart from [`Self::page`] because a location request has to read
+    /// the very same window to find a reference's ordinal in it: two callers
+    /// resolving one collection differently is how a located page could stop
+    /// being the page the caller would have asked for.
+    fn window(
         &self,
-        request: PaimonAccountPageRequest,
-    ) -> Result<PaimonAccountPage, String> {
-        if !valid_parent(request.kind, request.parent.as_ref()) {
+        kind: PaimonAccountPageKind,
+        parent: Option<&PaimonAccountPageParent>,
+    ) -> Result<RetainedWindow<'_>, String> {
+        if !valid_parent(kind, parent) {
             return Err(
                 "The Current Revision page parent does not match its collection kind".to_owned(),
             );
         }
-        let parent_key = request.parent.as_ref().map(parent_reference);
         let key = PageKey {
-            kind: request.kind,
-            parent: parent_key,
+            kind,
+            parent: parent.map(parent_reference),
         };
         let terminal = self.page_terminal.get(&key).or_else(|| {
-            request.parent.as_ref().and_then(|_| {
+            parent.and_then(|_| {
                 self.page_terminal
-                    .get(&PageKey::root(request.kind))
+                    .get(&PageKey::root(kind))
                     .filter(|terminal| terminal.status == PaimonAccountPageStatus::NotRetained)
             })
         });
         if let Some(terminal) = terminal {
-            let (_, _, effective_limit) = page_bounds(0, request.offset, request.limit);
-            return Ok(PaimonAccountPage {
-                kind: request.kind,
-                parent: request.parent,
-                status: terminal.status,
-                offset: 0,
-                limit: effective_limit,
-                total: 0,
-                items: Vec::new(),
-                coverage: terminal.coverage.clone(),
-                reason: terminal.reason.clone(),
-            });
+            return Ok(RetainedWindow::Terminal(terminal));
         }
-        if let Some(parent) = request.parent.as_ref()
+        if let Some(parent) = parent
             && !self.parent_reference_exists(parent)
         {
             return Err(
@@ -2225,9 +2262,32 @@ impl CurrentRevisionArena {
         }
         let items = self
             .pages
-            .get(&PageKey::root(request.kind))
+            .get(&PageKey::root(kind))
             .ok_or_else(|| "That Current Revision collection is not retained".to_owned())?;
-        let belonging = window_items(items, request.kind, request.parent.as_ref());
+        Ok(RetainedWindow::Items(window_items(items, kind, parent)))
+    }
+
+    pub(crate) fn page(
+        &self,
+        request: PaimonAccountPageRequest,
+    ) -> Result<PaimonAccountPage, String> {
+        let belonging = match self.window(request.kind, request.parent.as_ref())? {
+            RetainedWindow::Terminal(terminal) => {
+                let (_, _, effective_limit) = page_bounds(0, request.offset, request.limit);
+                return Ok(PaimonAccountPage {
+                    kind: request.kind,
+                    parent: request.parent,
+                    status: terminal.status,
+                    offset: 0,
+                    limit: effective_limit,
+                    total: 0,
+                    items: Vec::new(),
+                    coverage: terminal.coverage.clone(),
+                    reason: terminal.reason.clone(),
+                });
+            }
+            RetainedWindow::Items(belonging) => belonging,
+        };
         let total = belonging.len();
         let (start, end, effective_limit) = page_bounds(total, request.offset, request.limit);
         let selected = belonging[start..end]
@@ -2244,6 +2304,49 @@ impl CurrentRevisionArena {
             items: selected,
             coverage: PaimonCollectionCoverage::complete(total),
             reason: None,
+        })
+    }
+
+    /// The window of one retained collection that holds one exact reference.
+    ///
+    /// The answer is literally [`Self::page`]'s own answer at the aligned
+    /// offset — the same order, the same bounds, the same shape — because that
+    /// is what the caller would have asked for had it known the ordinal, and
+    /// because a second projection here could publish a window no page command
+    /// agrees with. It reads only the retained arena and retains nothing new.
+    ///
+    /// A collection this Session could not retain has no reference to find and
+    /// answers with its own terminal page, exactly as every offset of it does.
+    /// A reference this collection does not hold under this parent is a
+    /// contextual error rather than an empty window, because an empty window
+    /// would read as "the collection ends here".
+    pub(crate) fn locate_item(
+        &self,
+        request: PaimonAccountItemLocationRequest,
+    ) -> Result<PaimonAccountPage, String> {
+        let offset = match self.window(request.kind, request.parent.as_ref())? {
+            RetainedWindow::Terminal(_) => 0,
+            RetainedWindow::Items(belonging) => {
+                let ordinal = belonging
+                    .iter()
+                    .position(|item| item.reference() == request.reference)
+                    .ok_or_else(|| {
+                        format!(
+                            "That reference is not part of this Paimon Session's retained {} collection",
+                            collection_word(request.kind)
+                        )
+                    })?;
+                // The caller reads in windows of one length, so the window
+                // holding an ordinal is the one that starts on its multiple.
+                let (_, _, effective_limit) = page_bounds(belonging.len(), 0, request.limit);
+                ordinal - ordinal % effective_limit
+            }
+        };
+        self.page(PaimonAccountPageRequest {
+            kind: request.kind,
+            parent: request.parent,
+            offset,
+            limit: request.limit,
         })
     }
 
@@ -4265,6 +4368,34 @@ impl ParentReferenceMatch<'_> {
     }
 }
 
+/// What one retained collection answers a windowed request with: either the
+/// ordered items the window is cut from, or the one terminal reading that
+/// stands for the whole collection at every offset.
+enum RetainedWindow<'a> {
+    Terminal(&'a PaimonPageTerminal),
+    Items(Vec<&'a PaimonAccountItem>),
+}
+
+/// The collection word an error names, so a rejected reference says which
+/// collection refused it.
+///
+/// Deliberately not the caller's reference: an error that crosses the command
+/// boundary and can reach a reader should not echo an unbounded string the
+/// caller chose, and the caller already knows what it asked for.
+const fn collection_word(kind: PaimonAccountPageKind) -> &'static str {
+    match kind {
+        PaimonAccountPageKind::ManifestOccurrences => "Manifest occurrence",
+        PaimonAccountPageKind::ManifestArtifacts => "Manifest artifact",
+        PaimonAccountPageKind::ManifestEntries => "Manifest entry",
+        PaimonAccountPageKind::DataFileIdentities => "data file identity",
+        PaimonAccountPageKind::Partitions => "partition",
+        PaimonAccountPageKind::BucketCoordinates => "bucket coordinate",
+        PaimonAccountPageKind::ChangelogEntries => "changelog entry",
+        PaimonAccountPageKind::IndexEntries => "index entry",
+        PaimonAccountPageKind::DeletionVectors => "deletion vector",
+    }
+}
+
 /// One collection's items that belong to this parent, in the order the page
 /// publishes them, before any offset or limit is applied.
 ///
@@ -4870,6 +5001,149 @@ mod tests {
                 .expect("the whole inventory slices again");
             assert_eq!(names(&again), names(&whole));
             assert_eq!(levels(&again), levels(&whole));
+        }
+    }
+
+    /// Locating a reference answers with the page the page command answers
+    /// with (Phase 13).
+    ///
+    /// The ordinal is walked here rather than asked for, so the test proves the
+    /// alignment arithmetic and the per-variant reference accessor rather than
+    /// restating the implementation: for every item of every collection, at
+    /// three window lengths, the located page equals `current_account_page` at
+    /// `offset − offset mod limit` by serde value, and the aligned offset is
+    /// where the located page says it is. A bucket-parented file window is
+    /// included, because it is the one window whose order is not the retained
+    /// order, and a foreign reference is refused rather than answered with an
+    /// empty window.
+    #[tokio::test]
+    async fn locating_a_reference_answers_with_the_page_command_s_own_window() {
+        for table in ["partitioned_buckets", "showcase_pk_dv", "pk_dv"] {
+            let session = crate::open_paimon_table(
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../test-data/paimon")
+                    .join(table),
+                1,
+            )
+            .await
+            .expect("the tracked fixture should open");
+
+            let page = |kind, parent: Option<&PaimonAccountPageParent>, offset, limit| {
+                session
+                    .current_account_page(PaimonAccountPageRequest {
+                        kind,
+                        parent: parent.cloned(),
+                        offset,
+                        limit,
+                    })
+                    .expect("a retained collection slices")
+            };
+            let locate =
+                |kind, parent: Option<&PaimonAccountPageParent>, reference: &str, limit| {
+                    session.locate_current_account_item(PaimonAccountItemLocationRequest {
+                        kind,
+                        parent: parent.cloned(),
+                        reference: reference.to_owned(),
+                        limit,
+                    })
+                };
+            let value =
+                |page: &PaimonAccountPage| serde_json::to_value(page).expect("a page serializes");
+
+            // Every bucket coordinate the fixture retains becomes a parent, so
+            // the LSM-ordered window is covered wherever one exists.
+            let mut collections: Vec<(PaimonAccountPageKind, Option<PaimonAccountPageParent>)> = vec![
+                (PaimonAccountPageKind::ManifestOccurrences, None),
+                (PaimonAccountPageKind::IndexEntries, None),
+                (PaimonAccountPageKind::DataFileIdentities, None),
+            ];
+            for coordinate in &page(PaimonAccountPageKind::BucketCoordinates, None, 0, 500).items {
+                collections.push((
+                    PaimonAccountPageKind::DataFileIdentities,
+                    Some(PaimonAccountPageParent::BucketCoordinate {
+                        bucket_coordinate_reference: coordinate.reference().to_owned(),
+                    }),
+                ));
+            }
+            assert!(
+                collections.len() > 3,
+                "{table} should retain at least one bucket coordinate"
+            );
+
+            let mut located_any = false;
+            for (kind, parent) in &collections {
+                let parent = parent.as_ref();
+                let complete = page(*kind, parent, 0, 500);
+                for (ordinal, item) in complete.items.iter().enumerate() {
+                    for limit in [1, 2, 500] {
+                        let aligned = ordinal - ordinal % limit;
+                        let expected = page(*kind, parent, aligned, limit);
+                        let found = locate(*kind, parent, item.reference(), limit)
+                            .expect("a retained reference locates");
+                        assert_eq!(
+                            found.offset, aligned,
+                            "{table} {kind:?} located {ordinal} at the wrong window"
+                        );
+                        assert_eq!(
+                            value(&found),
+                            value(&expected),
+                            "{table} {kind:?} located page differs from the page command's"
+                        );
+                        assert!(
+                            found
+                                .items
+                                .iter()
+                                .any(|held| held.reference() == item.reference()),
+                            "{table} {kind:?} located a window without its own target"
+                        );
+                        located_any = true;
+                    }
+                }
+
+                // A reference of the right shape that this collection does not
+                // hold is a contextual refusal, not an empty window.
+                let foreign = locate(*kind, parent, "paimon-forged-reference-0", 100)
+                    .expect_err("a foreign reference is refused");
+                assert!(
+                    foreign.contains("not part of this Paimon Session's retained"),
+                    "{table} {kind:?} refused a foreign reference with: {foreign}"
+                );
+
+                // The page rule's own clamping, not a second one: a zero limit
+                // reads the default window and an unbounded one the maximum.
+                if let Some(item) = complete.items.first() {
+                    for (requested, effective) in [(0_usize, 100_usize), (usize::MAX, 500)] {
+                        let clamped = locate(*kind, parent, item.reference(), requested)
+                            .expect("the first item locates at any limit");
+                        assert_eq!(clamped.limit, effective);
+                        assert_eq!(
+                            value(&clamped),
+                            value(&page(*kind, parent, 0, requested)),
+                            "{table} {kind:?} clamped a limit differently from the page command"
+                        );
+                    }
+                }
+            }
+            assert!(located_any, "{table} retains nothing to locate");
+
+            // Only the item's own reference addresses it: a parent reference or
+            // a retained-value reference carried by the same item is not it.
+            let occurrences = page(PaimonAccountPageKind::ManifestOccurrences, None, 0, 500);
+            let PaimonAccountItem::ManifestOccurrence(occurrence) =
+                occurrences.items.first().expect("a retained occurrence")
+            else {
+                panic!("the occurrence page holds only occurrences");
+            };
+            assert!(
+                locate(
+                    PaimonAccountPageKind::ManifestOccurrences,
+                    None,
+                    &occurrence.manifest_artifact_reference,
+                    100,
+                )
+                .is_err(),
+                "{table} located an occurrence by the artifact it hangs from"
+            );
         }
     }
 

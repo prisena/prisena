@@ -9,6 +9,8 @@ import type {
   OpeningPhaseUnits,
   PaneId,
   QueryResult,
+  QuickLookRequest,
+  QuickLookState,
   RunTabRoute,
   SchemaField,
   WorkspaceSplitDirection,
@@ -54,6 +56,7 @@ import {
   EMPTY_OPENING_TARGET,
   EMPTY_QUICK_LOOK,
   EMPTY_QUICK_LOOK_EXPANDED,
+  EMPTY_QUICK_LOOK_ROW_FILTER,
   isSessionTab,
   phaseUnitsAreMeaningful,
   tabSessionId,
@@ -748,7 +751,7 @@ function reduceInspectorWorkspace(
         return {
           ...session,
           quickLook: {
-            ...session.quickLook,
+            ...quickLookWithinCap(session.quickLook, action.key),
             [action.key]: {
               requestId: action.requestId,
               request: action.request,
@@ -838,6 +841,27 @@ function reduceInspectorWorkspace(
         tabs: {
           ...state.tabs,
           [action.tabId]: { ...hoveringTab, quickLookHover: action.key },
+        },
+      };
+    }
+    // Which rows of one subject the reader is looking for (Phase 13, V4). The
+    // Tab holds the text and nothing else: the filtered subject it names is
+    // asked for by the host, so an account is still written once per key and
+    // this is still a reading posture.
+    case "quick-look/row-filter": {
+      const filteringTab = state.tabs[action.tabId];
+      if (!filteringTab || !isSessionTab(filteringTab)) return state;
+      const filters = quickLookRowFilters(
+        filteringTab.quickLookRowFilter,
+        action.key,
+        action.text,
+      );
+      if (filters === filteringTab.quickLookRowFilter) return state;
+      return {
+        ...state,
+        tabs: {
+          ...state.tabs,
+          [action.tabId]: { ...filteringTab, quickLookRowFilter: filters },
         },
       };
     }
@@ -2277,6 +2301,7 @@ function openSession(
     sessionId,
     quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
     quickLookHover: null,
+    quickLookRowFilter: EMPTY_QUICK_LOOK_ROW_FILTER,
     kind: "file",
     route: normalizeFileTabRoute(
       candidateRoute,
@@ -2588,6 +2613,7 @@ function createRunTab(
     sessionId,
     quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
     quickLookHover: null,
+    quickLookRowFilter: EMPTY_QUICK_LOOK_ROW_FILTER,
     kind: "run",
     route,
     run,
@@ -2944,6 +2970,72 @@ function contractEmptyPanes(
   state: InspectorWorkspaceState,
 ): InspectorWorkspaceState {
   return contractEditorPanes(state);
+}
+
+/**
+ * How many narrowed target accounts one Session keeps (Phase 13, V4).
+ *
+ * A filter is typed, so a reader who is looking for something mints subjects
+ * the way they mint keystrokes; the unfiltered subjects a Route asked for are
+ * finite and are what every page draws, so only the narrowed ones are capped.
+ * Eight is enough to hold the filters of a reading session — each of them both
+ * states of detail — and few enough that a Session's map cannot grow with the
+ * reader's typing.
+ */
+export const QUICK_LOOK_FILTERED_ACCOUNT_CAP = 8;
+
+/**
+ * The accounts a Session keeps when one more arrives under `arriving`.
+ *
+ * Narrowed target accounts only, oldest first: a record's string keys are held
+ * in insertion order, so the oldest narrowed subject is the first one the walk
+ * meets. An unfiltered subject is never evicted — it is what a Route asked for
+ * and what a page draws — and the map is returned unchanged when nothing has to
+ * go, so a Session that asks twice re-renders nothing.
+ */
+export function quickLookWithinCap(
+  accounts: Readonly<Record<string, QuickLookState>>,
+  arriving: string,
+): Readonly<Record<string, QuickLookState>> {
+  const narrowed = Object.keys(accounts).filter((key) => (
+    key !== arriving && isFilteredQuickLookSubject(accounts[key].request)
+  ));
+  const held = narrowed.length + (arriving in accounts ? 0 : 1);
+  const evict = held - QUICK_LOOK_FILTERED_ACCOUNT_CAP;
+  if (evict <= 0) return accounts;
+  const dropped = new Set(narrowed.slice(0, evict));
+  return Object.fromEntries(
+    Object.entries(accounts).filter(([key]) => !dropped.has(key)),
+  );
+}
+
+/** Whether a request asked for a target narrowed by the reader's own text. */
+function isFilteredQuickLookSubject(request: QuickLookRequest): boolean {
+  return request.subject.kind === "target" && request.subject.rowFilter !== undefined;
+}
+
+/**
+ * One Tab's row filters with `key` set to `text`.
+ *
+ * An empty filter removes the entry rather than storing one: an empty filter is
+ * not a narrower subject — the contract refuses it — and a Tab holding `""`
+ * would key an ask nothing could answer. Unchanged text returns the same
+ * object, because a filter is typed and a fresh Tab per keystroke re-renders
+ * the whole Workbench.
+ */
+export function quickLookRowFilters(
+  filters: Readonly<Record<string, string>>,
+  key: string,
+  text: string,
+): Readonly<Record<string, string>> {
+  const held = filters[key];
+  if (text.trim() === "") {
+    if (held === undefined) return filters;
+    const { [key]: _removed, ...rest } = filters;
+    return rest;
+  }
+  if (held === text) return filters;
+  return { ...filters, [key]: text };
 }
 
 function updateSession(

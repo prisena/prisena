@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { quickLookKey } from "../../api/quickLookDecode";
+import { quickLookFilteredSubject } from "../quicklook/quickLookModel";
 import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
@@ -440,10 +441,20 @@ const NO_QUICK_LOOK_RING: ReadonlyMap<string, string> = new Map();
  */
 function drawnQuickLookAccount(
   session: InspectionSessionBinding,
-  subject: QuickLookSubject,
+  routeSubject: QuickLookSubject,
   fileReference?: string,
 ): QuickLookAccount | null {
   const accounts = session.data.quickLook;
+  // A narrowed picture is a picture of a different SUBJECT (Phase 13, V4), and
+  // the ring maps the nodes of the account a page is actually drawing: an
+  // Outline that read the whole target's account while the reader is looking at
+  // three partitions of it would ring rows that are not on screen.
+  const subject = quickLookFilteredSubject(
+    routeSubject,
+    session.ui.quickLookRowFilter[
+      quickLookKey({ subject: routeSubject, detail: "folded" }, fileReference)
+    ],
+  );
   const foldedKey = quickLookKey({ subject, detail: "folded" }, fileReference);
   const all = accounts[quickLookKey({ subject, detail: "all" }, fileReference)]?.data ?? null;
   if (

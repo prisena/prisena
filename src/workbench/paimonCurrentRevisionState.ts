@@ -106,6 +106,24 @@ export function retainPaimonRawValueWindow(
   ].slice(-RAW_VALUE_WINDOW_CACHE_LIMIT));
 }
 
+/**
+ * The ribbon head key a Manifest list is published under.
+ *
+ * The grammar is the native projection's own (`prisena-paimon`'s
+ * `quick_look::ribbon`), so it is minted in exactly one place on this side:
+ * a comparison spelled out at each site would keep passing after a native
+ * rename, and a lineage member whose head key no longer matches silently
+ * stops being navigable rather than failing.
+ */
+export function paimonManifestListHeadKey(manifestList: string): string {
+  return `manifestList:${manifestList}`;
+}
+
+/** The ribbon head key an Index manifest is published under. */
+export function paimonIndexManifestHeadKey(indexManifestFileName: string): string {
+  return `indexManifest:${indexManifestFileName}`;
+}
+
 export function paimonAccountPageKey(request: PaimonAccountPageRequest): string {
   return JSON.stringify([
     request.kind,

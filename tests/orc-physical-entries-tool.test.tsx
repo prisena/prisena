@@ -76,6 +76,7 @@ describe("ORC Physical entries Tool", () => {
       ui: {
         quickLookExpanded: [],
         quickLookHover: null,
+        quickLookRowFilter: {},
         activeSection: "overview",
         selectedRowGroup: null,
         selectedColumn: null,

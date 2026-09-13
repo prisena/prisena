@@ -45,6 +45,7 @@ const actions: InspectorActions = {
   async loadQuickLook() {},
   expandQuickLook() {},
   setQuickLookHover() {},
+  setQuickLookRowFilter() {},
 };
 
 const chunks = makeMockColumnChunks(0);
@@ -390,6 +391,7 @@ describe("ParquetDetailInspector", () => {
     const ui: InspectorUiState = {
       quickLookExpanded: [],
       quickLookHover: null,
+      quickLookRowFilter: {},
       activeSection: "columns",
       selectedRowGroup: 0,
       selectedColumn: chunks[6],
@@ -746,6 +748,7 @@ function renderInspector(
   const ui: InspectorUiState = {
     quickLookExpanded: [],
     quickLookHover: null,
+    quickLookRowFilter: {},
     ...overrides,
     queryDraft: "SELECT * FROM data",
     busy: null,

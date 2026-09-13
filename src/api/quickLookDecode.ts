@@ -28,6 +28,8 @@ import type {
   QuickLookRequest,
   QuickLookRibbonHead,
   QuickLookRibbonMember,
+  QuickLookRowFilter,
+  QuickLookScale,
   QuickLookSubject,
 } from "../types";
 import { normalizePaimonReference } from "./paimonDecode";
@@ -58,6 +60,13 @@ export const QUICK_LOOK_LIMITS = {
   /** UTF-8 bytes, because the field carries verbatim evidence. */
   labelBytes: 128,
   leadBytes: 64,
+  /**
+   * UTF-8 bytes of one row filter, which is verbatim evidence travelling the
+   * other way: the reader's own text, matched against labels bounded by
+   * `labelBytes`. The same bound, because a needle longer than any haystack
+   * could only ever match nothing.
+   */
+  rowFilterBytes: 128,
 } as const;
 
 /** The three bounds the account's own state of detail is held to. */
@@ -211,7 +220,13 @@ export function normalizeQuickLookSubject(value: unknown): QuickLookSubject {
   const kind = enumValue(raw.kind, SUBJECT_KINDS, "subject kind");
   switch (kind) {
     case "target":
-      return { kind };
+      // Absent stays absent: a target that carried `rowFilter: undefined`
+      // would key differently from one that carried no field at all, and the
+      // key is what the Session's map and the Tab's remembered ask are held
+      // under.
+      return raw.rowFilter === undefined || raw.rowFilter === null
+        ? { kind }
+        : { kind, rowFilter: rowFilterText(raw.rowFilter) };
     case "parquetRowGroup":
       return { kind, rowGroup: unsignedInteger(raw.rowGroup, "subject Row Group") };
     case "parquetColumnChunk":
@@ -236,6 +251,27 @@ export function normalizeQuickLookSubject(value: unknown): QuickLookSubject {
         bucketCoordinateReference: bucketReference(raw.bucketCoordinateReference),
       };
   }
+}
+
+/**
+ * One row filter as a subject may carry it: non-empty once trimmed, and inside
+ * the bound the native contract publishes.
+ *
+ * The trim decides identity — `east` and `east ` are one subject — so a filter
+ * that is empty after it is not a narrower subject at all, and admitting one
+ * would draw the whole target under a filtered subject's key.
+ */
+function rowFilterText(value: unknown): string {
+  const text = string(value, "subject row filter");
+  if (utf8.encode(text).length > QUICK_LOOK_LIMITS.rowFilterBytes) {
+    throw new Error(
+      `Quick Look subject row filter exceeds ${QUICK_LOOK_LIMITS.rowFilterBytes} UTF-8 bytes`,
+    );
+  }
+  if (text.trim().length === 0) {
+    throw new Error("Quick Look subject row filter is empty, which is not a narrower subject");
+  }
+  return text;
 }
 
 function normalizeLoad(value: unknown, label: string): QuickLookLoad {
@@ -432,6 +468,120 @@ function normalizeRibbonHead(value: unknown): QuickLookRibbonHead {
   };
 }
 
+/**
+ * The null-preserving margin of a set of cells, which is what every head of a
+ * narrowed account has to weigh.
+ *
+ * One member that declares no count makes the total unknowable rather than
+ * smaller, for records and for delete records alike — the native `LoadSum`
+ * rule — and the empty margin is a declared zero, because "nothing crossed
+ * here" is a reading and not an absence of one.
+ */
+function marginOf(cells: readonly QuickLookCell[]): QuickLookLoad {
+  return cells.reduce<QuickLookLoad>((total, cell) => ({
+    bytes: total.bytes + cell.load.bytes,
+    records: total.records === null || cell.load.records === null
+      ? null
+      : total.records + cell.load.records,
+    deleteRecords: total.deleteRecords === null || cell.load.deleteRecords === null
+      ? null
+      : total.deleteRecords + cell.load.deleteRecords,
+    leaves: total.leaves + cell.load.leaves,
+  }), { bytes: 0, records: 0, deleteRecords: 0, leaves: 0 });
+}
+
+function sameLoad(left: QuickLookLoad, right: QuickLookLoad): boolean {
+  return left.bytes === right.bytes
+    && left.leaves === right.leaves
+    && left.records === right.records
+    && left.deleteRecords === right.deleteRecords;
+}
+
+/**
+ * What the filter kept and the scale the picture is coloured on, checked
+ * against the subject that asked and the rows that arrived.
+ *
+ * Both fields are readings of a subject the reader narrowed, so an account that
+ * carried either without a filtered subject is a projection that lost track of
+ * what it was asked: it would colour an unfiltered picture against a scale
+ * nothing on screen is a part of.
+ */
+function normalizeRowFilter(
+  value: Record<string, unknown>,
+  subject: QuickLookSubject,
+  rows: readonly QuickLookHead[],
+  columns: readonly QuickLookHead[],
+  cells: readonly QuickLookCell[],
+  coverage: QuickLookCoverage,
+): { rowFilter?: QuickLookRowFilter; scale?: QuickLookScale } {
+  const asked = subject.kind === "target" ? subject.rowFilter : undefined;
+  const present = value.rowFilter !== undefined && value.rowFilter !== null;
+  const scaled = value.scale !== undefined && value.scale !== null;
+  if (present !== scaled) {
+    throw new Error(
+      "Quick Look row filter and scale are one reading of a narrowed subject and travel together",
+    );
+  }
+  if (!present) return {};
+  if (asked === undefined) {
+    throw new Error("Quick Look row filter arrived on a subject that asked for no filter");
+  }
+  const raw = object(value.rowFilter, "row filter");
+  const text = rowFilterText(raw.text);
+  if (text !== asked.trim()) {
+    throw new Error("Quick Look row filter states text the subject did not ask for");
+  }
+  const of = unsignedInteger(raw.of, "row filter member total");
+  const matched = unsignedInteger(raw.matched, "row filter matched members");
+  if (matched > of) {
+    throw new Error("Quick Look row filter matched more members than the subject has");
+  }
+  // The drawn rows ARE the members that matched, one range at a time, so the
+  // two readings have to agree — a picture that drew fewer than it counted
+  // would be a capped account, which is the state the two-state rule forbids.
+  const drawn = rows.reduce((total, row) => total + (row.folded ?? 1), 0);
+  if (coverage.kind === "complete" && drawn !== matched) {
+    throw new Error("Quick Look row filter counts members the drawn rows do not stand for");
+  }
+  // The margins rule, enforced where a filter is where it is easiest to lose:
+  // a head carries no reading of its own, so every margin is the null-
+  // preserving sum of the cells the account DRAWS for it. The column heads of a
+  // narrowed account are all kept, and a projection that kept their loads too
+  // would print a column total of the whole table beside a grid showing three
+  // rows of it — the footer and the margin disagreeing on one page.
+  for (const [at, head] of rows.entries()) {
+    if (!sameLoad(head.load, marginOf(cells.filter((cell) => cell.row === at)))) {
+      throw new Error("Quick Look row head does not weigh the cells this account draws for it");
+    }
+  }
+  for (const [at, head] of columns.entries()) {
+    if (!sameLoad(head.load, marginOf(cells.filter((cell) => cell.column === at)))) {
+      throw new Error("Quick Look column head does not weigh the cells this account draws for it");
+    }
+  }
+  const scale = object(value.scale, "scale");
+  const load = normalizeLoad(scale.load, "scale");
+  const crossings = unsignedInteger(scale.crossings, "scale crossings");
+  // The whole subject holds the drawn one: fewer crossings or a smaller load
+  // than the picture in front of the reader would make every ratio on screen
+  // larger than the table it claims to be a share of.
+  if (crossings < cells.length) {
+    throw new Error("Quick Look scale crosses fewer crossings than this account draws");
+  }
+  const drawnLoad = marginOf(cells);
+  const holds = (whole: number | null, part: number | null): boolean =>
+    whole === null || part === null || whole >= part;
+  if (
+    load.bytes < drawnLoad.bytes
+    || load.leaves < drawnLoad.leaves
+    || !holds(load.records, drawnLoad.records)
+    || !holds(load.deleteRecords, drawnLoad.deleteRecords)
+  ) {
+    throw new Error("Quick Look scale weighs less than the rows this account draws");
+  }
+  return { rowFilter: { text, matched, of }, scale: { load, crossings } };
+}
+
 function normalizeCoverage(value: unknown): QuickLookCoverage {
   const raw = object(value, "coverage");
   const kind = enumValue(
@@ -506,6 +656,8 @@ export function normalizeQuickLookAccount(raw: unknown): QuickLookAccount {
   if (value.provenance !== "accountDerived") {
     throw new Error("Quick Look account provenance must be accountDerived");
   }
+  const coverage = normalizeCoverage(value.coverage);
+  const narrowed = normalizeRowFilter(value, subject, rows, columns, cells, coverage);
   return {
     subject,
     detail,
@@ -519,7 +671,8 @@ export function normalizeQuickLookAccount(raw: unknown): QuickLookAccount {
     columns,
     cells,
     ribbon,
-    coverage: normalizeCoverage(value.coverage),
+    ...narrowed,
+    coverage,
     provenance: "accountDerived",
     notes: list(value.notes, "notes").map((note) => string(note, "note")),
   };
@@ -554,7 +707,13 @@ function sized(value: string): string {
 function subjectKey(subject: QuickLookSubject): string {
   switch (subject.kind) {
     case "target":
-      return "target";
+      // A filtered target is its own subject, so it is its own key: its folded
+      // and `all` accounts, and the Tab's memory of which of the two the reader
+      // asked for, are all held under it. Length-prefixed like every other
+      // variable-length part, and trimmed because the trim decides identity.
+      return subject.rowFilter === undefined
+        ? "target"
+        : `target:${sized(subject.rowFilter.trim())}`;
     case "parquetRowGroup":
       return `parquetRowGroup:${subject.rowGroup}`;
     case "parquetColumnChunk":

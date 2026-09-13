@@ -26,6 +26,7 @@ const inspectorActions: InspectorActions = {
   async loadQuickLook() {},
   expandQuickLook() {},
   setQuickLookHover() {},
+  setQuickLookRowFilter() {},
 };
 
 describe("Workspace Pane binding projector", () => {

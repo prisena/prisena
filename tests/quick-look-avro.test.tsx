@@ -23,7 +23,7 @@ import {
   avroQuickLookRoute,
   avroQuickLookSubject,
 } from "../src/components/avro/quickLookAvro";
-import { useQuickLookPicture } from "../src/components/quicklook/QuickLookPicture";
+import { useQuickLookPicture } from "../src/components/quicklook/useQuickLookPicture";
 import {
   cellsAreLeaves,
   rowNodeKey,
@@ -434,6 +434,7 @@ describe("the Outline's end of the Tab's hover", () => {
       ui: {
         quickLookExpanded: [],
         quickLookHover: null,
+        quickLookRowFilter: {},
       } as unknown as InspectorUiState,
       actions,
     } as unknown as InspectionSessionBinding;

@@ -431,6 +431,9 @@ export function App() {
     setQuickLookHover(key: string | null) {
       dispatch({ type: "quick-look/hover", tabId, key });
     },
+    setQuickLookRowFilter(key: string, text: string) {
+      dispatch({ type: "quick-look/row-filter", tabId, key, text });
+    },
     };
 
     if (targetKind === "parquetFile") {

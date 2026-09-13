@@ -270,4 +270,135 @@ describe("Paimon Current Revision inspector API", () => {
       expect(walked.every((level, at) => at === 0 || walked[at - 1]! <= level)).toBe(true);
     }
   });
+
+  test("locates a reference in the window the page command would have served", async () => {
+    // The mock mirrors the native command (Phase 13): the located window is the
+    // page command's own window at the aligned offset, over the same order —
+    // including a bucket's LSM-ordered file window, where the retained order is
+    // not the published one.
+    const picked = await inspectorApi.pickPaimonTable("open-current-locate");
+    if (picked.file?.targetKind !== "paimonTable") throw new Error("expected Paimon");
+    const sessionId = picked.file.sessionId;
+    const inventory = await inspectorApi.getPaimonAccountPage(sessionId, request);
+    if (inventory.kind !== "dataFileIdentities") throw new Error("wrong page");
+    const bucketCoordinateReference = inventory.items
+      .find((item) => item.bucketCoordinateReference !== null)!
+      .bucketCoordinateReference!;
+
+    for (
+      const parent of [null, { kind: "bucketCoordinate" as const, bucketCoordinateReference }]
+    ) {
+      for (const limit of [1, 2, 100]) {
+        const whole = await inspectorApi.getPaimonAccountPage(sessionId, {
+          kind: "dataFileIdentities", parent, offset: 0, limit: 100,
+        });
+        if (whole.kind !== "dataFileIdentities") throw new Error("wrong page");
+        for (const [ordinal, item] of whole.items.entries()) {
+          const expected = await inspectorApi.getPaimonAccountPage(sessionId, {
+            kind: "dataFileIdentities", parent, offset: ordinal - ordinal % limit, limit,
+          });
+          const located = await inspectorApi.locatePaimonAccountItem(sessionId, {
+            kind: "dataFileIdentities", parent,
+            reference: item.dataFileIdentityReference, limit,
+          });
+          expect(located).toEqual(expected);
+          expect(located.offset).toBe(ordinal - ordinal % limit);
+          if (located.kind !== "dataFileIdentities") throw new Error("wrong page");
+          expect(located.items.map((held) => held.dataFileIdentityReference))
+            .toContain(item.dataFileIdentityReference);
+        }
+      }
+    }
+
+    // A well-formed reference this collection does not hold is refused rather
+    // than answered with an empty window.
+    await expect(inspectorApi.locatePaimonAccountItem(sessionId, {
+      kind: "indexEntries", parent: null,
+      reference: "paimon-index-entry-absent-0", limit: 100,
+    })).rejects.toThrow("not part of this Paimon Session's retained");
+  });
+
+  test("refuses a location request before it can reach a native command", async () => {
+    // The reference belongs to the collection's own namespace, so a parent
+    // reference or another collection's reference never crosses the boundary.
+    await expect(inspectorApi.locatePaimonAccountItem("session", {
+      kind: "manifestOccurrences", parent: null,
+      reference: "paimon-manifest-artifact-arena-0", limit: 100,
+    })).rejects.toThrow("manifest-occurrence reference has the wrong namespace");
+    await expect(inspectorApi.locatePaimonAccountItem("session", {
+      kind: "manifestOccurrences", parent: null,
+      reference: "paimon-manifest-occurrence-arena-0", limit: 501,
+    })).rejects.toThrow("between 1 and 500");
+    // A collection that takes no parent cannot be asked for one.
+    await expect(inspectorApi.locatePaimonAccountItem("session", {
+      kind: "manifestOccurrences",
+      parent: { kind: "partition", partitionReference: "paimon-partition-arena-0" as never },
+      reference: "paimon-manifest-occurrence-arena-0", limit: 100,
+    })).rejects.toThrow("parent is invalid for its collection kind");
+  });
+
+  test("invokes the native location command with a closed request", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const calls: Array<{ command: string; args: unknown }> = [];
+    const wire = browserPaimonAccountPageWire(mockPaimonOverview, request) as {
+      items: Array<{ dataFileIdentityReference: string }>;
+    };
+    const locationRequest = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      reference: wire.items[0]!.dataFileIdentityReference,
+      limit: 100,
+    };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async (command: string, args: unknown) => {
+            calls.push({ command, args });
+            return browserPaimonAccountPageWire(mockPaimonOverview, request);
+          },
+        },
+      },
+    });
+    try {
+      const located = await inspectorApi.locatePaimonAccountItem(
+        "session-native",
+        locationRequest,
+      );
+      expect(located.origin).toBe("native");
+      expect(calls).toEqual([{
+        command: "locate_paimon_account_item",
+        args: { sessionId: "session-native", request: locationRequest },
+      }]);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  test("refuses a native located window that is not aligned to its own length", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const wire = browserPaimonAccountPageWire(mockPaimonOverview, {
+      ...request, limit: 2,
+    }) as Record<string, unknown> & { items: Array<{ dataFileIdentityReference: string }> };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          // An offset that is not a multiple of the window length is not a
+          // window this collection could have been paged in.
+          invoke: async () => ({ ...wire, offset: 1, total: 3 }),
+        },
+      },
+    });
+    try {
+      await expect(inspectorApi.locatePaimonAccountItem("session-native", {
+        kind: "dataFileIdentities", parent: null,
+        reference: wire.items[0]!.dataFileIdentityReference, limit: 2,
+      })).rejects.toThrow("not an aligned window");
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
 });
