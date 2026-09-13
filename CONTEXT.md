@@ -404,6 +404,26 @@ _Avoid_: Generic file, universal file structure, Table Format Target
 The requirement that distinct Inspection Target kinds support the same Workspace lifecycle and evidence interactions wherever each has an honest format-native counterpart. It preserves native structure and reports a missing counterpart explicitly rather than renaming one format's object as another's.
 _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
 
+**Format Plugin**:
+A planned repository-maintained package that supplies one format's native interpretation and matching presentation through its declared Inspection, Query, and Generator capabilities. Its admitted capability closure applies for one application process lifetime.
+_Avoid_: Tauri plugin, Inspection Target, universal structure adapter
+
+**Format Worker**:
+The planned supervised native process through which one admitted Format Plugin serves every Window and Session that uses it. Its process epoch scopes plugin operations and handles, while source authority and application-owned lifecycle identities remain outside it.
+_Avoid_: Per-Session process, plugin sandbox, Inspection Session owner, source authority
+
+**Format Plugin Contract Identity**:
+The planned exact compatibility identity shared by a host and its admitted Format Plugins for their common operations and semantics. It remains distinct from the identity of any particular plugin artifact or repository revision.
+_Avoid_: Repository commit, application version, plugin artifact hash, compatible version range
+
+**Format Candidate**:
+One unpublished worker-owned inspection subject built and prepared for host admission during an Open Attempt. It is not an Inspection Session, even after the worker acknowledges commitment but before the host publishes it.
+_Avoid_: Partial Session, published snapshot, Open Request
+
+**Source Port**:
+A planned purpose-scoped access capability through which a Format Worker requests source operations authorized by the host. Retained structure alone grants no Source Port, and an output grant for Generator is a separate capability.
+_Avoid_: Raw path, Connection credential, renderer command, arbitrary byte access
+
 **Table Format Target**:
 An Inspection Target whose resolved subject is one table identified by a self-describing root, an exact metadata location, or a catalog-owned reference, and whose format metadata defines committed state and member artifacts. The table is the subject; a member file reached beneath it is not thereby the same Target as that file opened independently.
 _Avoid_: Directory-backed dataset, Workspace Root, folder, table file
@@ -781,8 +801,8 @@ An Adapter-defined navigation projection over an Inspection Target's native stru
 _Avoid_: Universal structure tree, section
 
 **View Module**:
-A compiled presentation module that renders declared evidence and navigation capabilities while leaving their truth and provenance with the Adapter.
-_Avoid_: Runtime plugin, backend-defined UI
+A presentation module that renders declared evidence and navigation capabilities while leaving their truth and provenance with the Adapter. It may be supplied by a Format Plugin without becoming that plugin's native worker or source authority.
+_Avoid_: Native Format Worker, backend-defined UI
 
 **Node Reference**:
 The stable identity of one native structure object within an exact Target Revision. Cross-revision continuity is a separate, optional claim rather than part of this reference.

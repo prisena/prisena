@@ -1,5 +1,15 @@
 # Product Map
 
+## Format Plugin planning
+
+The [Format Plugin decision map](https://github.com/prisena/prisena/issues/242)
+targets independently built format code and frontend assets loaded at startup,
+with first-build and branch-switch cost as the primary motivation.
+[ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
+accepts a supervised worker per format and exact shared contract identity.
+This is not implemented support: capability selection, frontend/startup
+contracts, native proof, performance gates and migration remain on the map.
+
 ## Source loading in its own Tab
 
 ADR-0116's loading page is now composed with ADR-0117's process-wide two-reader

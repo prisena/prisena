@@ -1,5 +1,14 @@
 # Architecture
 
+## Accepted native format worker direction
+
+[ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
+selects one supervised worker per admitted format and a host-controlled source,
+accounting and publication interface. The [native interface contract](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+keeps complete Query execution and static table-child implementations inside
+each worker. This is accepted design only: the static kernel below remains the
+implemented architecture until the native prototype and migration gates pass.
+
 ## Concurrent source Open requests
 
 ADR-0117 implements two active source readers across the process. Each native
