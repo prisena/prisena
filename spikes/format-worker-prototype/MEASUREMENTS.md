@@ -1,74 +1,69 @@
-# Native worker v2 evidence — 2026-09-13
+# Reviewed native worker v2 evidence — 2026-09-14
 
-The corrected descriptor Open uses the existing local File seek/prefix algorithm.
-The original result is preserved in [historical/v1](historical/v1/MEASUREMENTS.md).
-A fresh run of the old executable reproduced the bug: **96,106,558 of 96,108,627
-bytes** read during Open. `open-read-regression.py` rejects that 99.9978% result
-against the controlled fixture's 5% threshold.
+The reviewed current source passes native Parquet/CSV Open and Query, retained
+projection, cancellation/drain, and unchanged-host rebuild checks. Its exact
+source hashes and raw-report hashes are in [MEASUREMENTS.json](MEASUREMENTS.json).
+Earlier [v1](historical/v1/MEASUREMENTS.md) and
+[pre-review v2](historical/v2-before-review/MEASUREMENTS.md) observations remain
+separate; their seek counts and multi-GB timings are not assigned to this source.
 
-The same 96 MB fixture now opens through the descriptor with **166,666 bytes,
-1,472 actual File.read calls and 1,473 successful seeks**. The new File entry point
-and the Path entry point share the same body; the regression compares their
-actual read request/completion sequences and retained projections. The label
-passed with a File is display-only and is never resolved or opened.
+Parquet now retains explicit source authority. A canonical local source owns its
+path/witness; an adapter-owned source carries display provenance only.
+`local_path()` and `source_witness()` reject adapter subjects, and local revision
+matching/validation cannot stat or reopen their labels. Tests use a label pointing
+at a real different file, reject empty and 8,193-byte labels before capture reads,
+and verify fixed-size retention includes the actual typed subject fields.
+Core local callers propagate the fallible accessors. This production File/source
+seam is an intentional owner-requested migration exception to the excluded spike.
 
-A real uncompressed Parquet file with **180,000,000 rows / 2,162,480,828 bytes**
-then passed the independent generator count/sum oracle in both modes. The explicit
-preset permits 4 GiB files, 32 GiB cumulative reads and 600-second operation/socket
-deadlines. The default remains 128 MiB / 30 seconds and rejected this large file.
+Open has one absolute deadline beginning when its command is received. Descriptor,
+proxy and CSV reads share admission shutdown; the owner drops its Runtime, joins
+its thread and checks `wait_drained(0)` before either success or failure.
+Publication rejects a late successful candidate. A scoped source is not retained
+for later Query, so an expired Open deadline cannot disable a healthy live source.
 
-| Large-file sample | Descriptor | Proxy |
-| --- | ---: | ---: |
-| Open algorithm | Local File seek/prefix64 | Random-access column blocks |
-| Open delivered bytes | 3,793,636 | 2,162,442,274 |
-| Open read calls / ranges | 32,966 File reads | 5,500 ranges |
-| Successful local seeks | 32,967 | Not a File-seek counter |
-| Open wall | 0.708 s | 2.536 s |
-| Complete Query bytes | 2,160,758,078 | 2,160,758,078 |
-| Complete Query ranges | 5,494 | 5,494 |
-| Complete Query wall | 28.906 s | 31.546 s |
+The deterministic proxy regression uses successful 20 ms replies under a one-second
+socket timeout. The old unscoped native Open exceeds the 200 ms operation deadline;
+the scoped Open stops further admission and reaches a joined, zero-active-guard
+terminal. Native File and CSV pacing tests exercise the same cutoff. Per-socket
+timeouts remain transport limits; admitted uninterruptible I/O can delay drain.
+The production seek observer was removed. Current source reports actual read
+deliveries through the existing admission/completion interface.
 
-Open comparisons include different algorithms. Query uses the same native scan
-path. One Open-only warmup per mode preceded one full sample; these are feasibility
-observations, not statistical throughput or architecture-selection claims. In
-particular, this proxy sample does not measure a brokered local seek/prefix strategy.
+Recorded on Apple M2 Max, arm64 macOS, 12 logical CPUs and 96 GiB RAM, with
+DataFusion 54.1.0, Arrow/Parquet 58.4.0 and unoptimized `dev.debug=1`:
 
-Natural midway cancellation in both modes observed one active Query runner after
-176 completed ranges. A separate probe held one completion after real source I/O:
+| Current-source build evidence | Result |
+| --- | ---: |
+| Fresh target, `reviewed-v2-current-cold` | 114.557 s |
+| Worker-only rebuild, `reviewed-v2-worker-rebuild` | 1.160 s |
+| Cold host compiler job | 0.36 s |
+| Cold worker compiler job | 3.96 s |
+| Build maximum RSS reported by `time -lp` | 1,346,600,960 bytes |
+| Host executable | 1,891,488 bytes |
+| Rebuilt worker executable | 241,605,496 bytes |
 
-| Cancellation boundary, both transports | Query runners active | Reads active | Reads finished / canceled |
-| --- | ---: | ---: | ---: |
-| Held-completion Cancel accepted | 1 | 1 | 170 / 0 |
-| Cancelled terminal after Runtime drop and thread join | 0 | 0 | 170 / 1 |
+The locked [host tree](evidence/reviewed-v2/host-normal-tree.txt) contains 14 package
+identities including the host; the locked
+[worker tree](evidence/reviewed-v2/worker-normal-tree.txt) contains 249 including the
+worker. Local checkout prefixes are normalized. All decoded Cargo units are
+[retained here](evidence/reviewed-v2/cold-cargo-units.json). Compiler-job durations
+include link where applicable and are not linker-only measurements. The fresh
+target retained registry/filesystem caches; this smaller dependency graph is not
+a full-application build comparison.
 
-All four large-file cases reached zero active ownership, passed an idle retained
-projection without new reads, then completed a native `LIMIT 1` Query in the same
-worker. `Cancelled` carries no successful Run. Internal failure stops read
-admission separately from explicit Cancel; an accepted Cancel wins until atomic
-runner retirement. The proof uses ordinary Runtime drop and an actual thread
-join, not kill or a counter-only assertion. The deterministic hold is after I/O,
-not a simulated blocked disk syscall.
+The timed binaries passed both native formats, including CSV cancellation and
+recovery. Rebuilding only the worker changed its advertised marker and executable
+hash while the host stayed
+`f150bd0c9b16bcf6e4872dccfe8fd9c6cdd41cc7927fc2932f9d2d14cc749cae`.
+The rebuilt worker again passed both formats. Cold and rebuilt worker hashes are
+recorded separately in the JSON report.
 
-After that foundation passed, the same executable gained explicit Parquet/CSV
-selection and advertises `["parquet", "csv"]`. Both CSV transports use the existing
-`csv-standard-v1` all-Utf8 contract, a zero-read retained Columns projection, and
-native streaming Query. They drained 6,000 rows with 32 retained rows and matched
-the count/sum oracle; held cancellation and recovery also passed. The unchanged
-CSV-capable binary then opened and queried Parquet. This proves executable
-cardinality, with one source per invocation; Paimon and multi-Session scheduling
-remain deferred.
+Final gates pass: 18 spike tests, 65 Parquet leaf tests, core Query,
+prepared-member-after-parent-close and Open-Latest tests, rustfmt, spike/Parquet
+all-target Clippy and core library Clippy with warnings denied. The first core
+compile exposed one stale test accessor; the first Clippy pass requested boxing
+the Open failure proof. Both first logs and successful retries are preserved.
 
-Cohorts are separate. The preserved Parquet-only `v2-large` worker hash is
-`73af6b8fd259432f18eb10f3b131667c3a18b6b8d01ba355e2946b36ae002ecc`.
-Its intermediate host hash was not recorded. The final CSV-capable cohort's hashes,
-source hashes, exact counters, raw-report hashes and cancellation snapshots are in
-[MEASUREMENTS.json](MEASUREMENTS.json). Its v2 worker-rebuild proof preserves host
-hash `8213b22db42e56762a04d85964abcca3bac640d59b2e6e762c60ef819e4b36d6`.
-No new cold-build comparison is claimed.
-
-Final gates: rustfmt, 13 spike tests, 62 Parquet leaf tests, one CSV contract test,
-and all-target Clippy with warnings denied for the spike and changed Parquet leaf
-pass. Production edits are confined to the Parquet File-taking entry point,
-its equivalence test, and optional seek observer; core, Tauri and frontend are
-unchanged here. Protocol v2 and the final 64-command bound are explicit. This is
-an unsandboxed first-party experiment and remains draft work.
+The native worker is trusted and unsandboxed. Production plugin loading,
+multi-Session scheduling and Paimon remain outside this reviewed experiment.

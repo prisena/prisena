@@ -1,6 +1,7 @@
 //! Throwaway native worker. First-party process isolation, no OS sandbox.
 mod cancellation;
 mod csv_target;
+mod open_runner;
 mod query_runner;
 mod source;
 mod table;
@@ -61,7 +62,14 @@ fn main() -> Result<()> {
     // Open and its optional descriptor transfer finish before the command
     // reader starts, so no framed reader can consume the ancillary marker.
     let command = receive::<HostMessage>(&mut control)?;
-    let (opened, response) = open(command, &control, ranges)?;
+    let open_started = Instant::now();
+    let (opened, response) = match open(command, &control, ranges, open_started) {
+        Ok(opened) => opened,
+        Err(error) => {
+            send_error(&mut control, error)?;
+            return Ok(());
+        }
+    };
     send(&mut control, &response)?;
     let mut reader = control.try_clone()?;
     let (tx, rx) = mpsc::sync_channel(8);
@@ -280,6 +288,44 @@ fn open(
     command: HostMessage,
     control: &UnixStream,
     ranges: UnixStream,
+    started: Instant,
+) -> Result<(Opened, WorkerMessage)> {
+    let limits = match &command {
+        HostMessage::Open { limits, .. } => *limits,
+        _ => return Err("first command must be Open".into()),
+    };
+    limits.validate()?;
+    let owned_control = control.try_clone()?;
+    let completed = open_runner::run(
+        started,
+        Duration::from_secs(limits.operation_timeout_secs),
+        move |context| open_capture(command, &owned_control, ranges, context),
+    )?;
+    configure(control, limits)?;
+    let (opened, mut response) = completed.value;
+    if let WorkerMessage::Opened {
+        elapsed_micros,
+        local_io,
+        ..
+    } = &mut response
+    {
+        *elapsed_micros = completed.evidence.elapsed_micros;
+        local_io["openLifecycle"] = json!({
+            "runtimeDropped":completed.evidence.runtime_dropped,
+            "joined":completed.evidence.joined,
+            "activeReads":completed.evidence.ownership.reads.active,
+            "activeWork":completed.evidence.ownership.work.active,
+            "deadlineExceeded":completed.evidence.deadline_exceeded,
+        });
+    }
+    Ok((opened, response))
+}
+
+fn open_capture(
+    command: HostMessage,
+    control: &UnixStream,
+    ranges: UnixStream,
+    context: open_runner::OpenContext,
 ) -> Result<(Opened, WorkerMessage)> {
     let HostMessage::Open {
         version,
@@ -300,7 +346,8 @@ fn open(
     }
     configure(control, limits)?;
     configure(&ranges, limits)?;
-    let started = Instant::now();
+    control.set_read_timeout(Some(context.remaining()?))?;
+    let started = Instant::now(); // Temporary projection only; owner replaces elapsed after join.
     let source = match mode {
         Mode::Descriptor => {
             let file = receive_fd(control)?;
@@ -310,7 +357,9 @@ fn open(
             Source::descriptor(bound.clone(), file, limits)
         }
         Mode::Proxy => Source::proxy(bound.clone(), ranges, limits),
-    };
+    }
+    .for_open(context.clone());
+    context.check_live()?;
     if format == "csv" {
         let subject = csv_target::open(&source, limits)?;
         let response = WorkerMessage::Opened {
@@ -324,7 +373,7 @@ fn open(
         };
         return Ok((
             Opened {
-                source,
+                source: source.after_open(),
                 subject: Target::Csv(subject),
                 limits,
             },
@@ -411,7 +460,7 @@ fn open(
     };
     Ok((
         Opened {
-            source,
+            source: source.after_open(),
             subject: Target::Parquet(subject),
             limits,
         },

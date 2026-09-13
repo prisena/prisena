@@ -16,7 +16,7 @@ for mode, report in reports.items():
     assert report["queries"][0]["sourceReads"] == reports["descriptor"]["queries"][0]["sourceReads"]
 assert reports["descriptor"]["opened"]["reads"]["bytes"] < fixture["bytes"] / 20
 assert reports["descriptor"]["opened"]["local_io"]["readCalls"] > 0
-assert reports["descriptor"]["opened"]["local_io"]["successfulSeekCalls"] > 0
+assert reports["descriptor"]["opened"]["local_io"]["openLifecycle"]["joined"]
 
 cancellations = {}
 for kind in ["cancel", "cancel-held"]:

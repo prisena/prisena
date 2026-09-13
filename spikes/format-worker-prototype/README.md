@@ -35,10 +35,13 @@ read operation exists in the protocol.
 Descriptor Parquet Open calls the new leaf-owned
 `inspect_parquet_file_from_file_with_control`. This shares the existing local
 File body, its seeks and 64-byte Page-header prefixes. Its label is display-only.
-`ParquetCaptureControl` observes actual File.read requests/completions and successful
-seeks. The existing Path API retains its path/witness checks and delegates to the
-same body. These are the only production changes: that narrow File entry point,
-its equivalence test, and the optional seek-accounting hook.
+`ParquetCaptureControl` observes actual File.read requests/completions. The existing
+Path API retains its path/witness checks and delegates to the same body. Production
+subjects now distinguish canonical path authority from adapter-owned display labels;
+only canonical subjects expose fallible `local_path()` and `source_witness()`.
+This reusable File/source-authority seam and the corresponding local call-site
+migration are an intentional owner-requested exception to the excluded prototype.
+The measurement-only seek observer was removed; recorded seek counts are historical.
 
 Proxy Parquet Open still calls the random-access column-block implementation.
 Every report names its algorithm and counter unit. Consequently Open samples
@@ -65,6 +68,14 @@ join/drop boundary; it carries no successful Run. A subsequent native Query uses
 the same retained source. The natural probe adds no delay. A separate deterministic
 probe holds one completion after real source I/O; it does not pretend that a disk
 syscall is blocked. The host also checks an idle retained projection after drain.
+
+Open uses one absolute operation deadline beginning when its command is received.
+Descriptor, proxy and CSV capture share the same read-admission stop scope. A
+timeout stops additional reads, waits for admitted work and nested format runtimes,
+drops the owning Runtime and joins its thread before terminal failure. A delayed
+success cannot publish after the deadline. Per-socket timeouts remain independent
+transport limits; they are not the Open deadline. Successful sources shed the Open
+scope so later Queries do not inherit its expired deadline.
 
 | Bound | Default | Explicit `--multi-gb` |
 | --- | ---: | ---: |

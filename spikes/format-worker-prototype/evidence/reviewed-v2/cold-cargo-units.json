@@ -1,0 +1,2964 @@
+{
+  "semantics": {
+    "durationSeconds": "Cargo unit/compiler job elapsed time including link where applicable; not a linker-only measurement. Build-script units measure their own execution.",
+    "codegenSeconds": "Cargo codegen section end minus start, or legacy codegen_time; not a separately measured linker duration. Null means Cargo did not expose it.",
+    "codegenStartSeconds": "Offset from the start of this compiler unit, matching Cargo section coordinates.",
+    "sections": "Cargo-reported section offsets retained separately. Total compiler-job duration is never relabeled as linking.",
+    "summedDurations": "Units can overlap; their sum is not build wall time. Cached units may be absent."
+  },
+  "unitCount": 328,
+  "units": [
+    {
+      "name": "datafusion",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 74.81,
+      "durationSeconds": 35.62,
+      "codegenSeconds": 0.9699999999999989
+    },
+    {
+      "name": "datafusion-catalog",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 37.41,
+      "durationSeconds": 27.95,
+      "codegenSeconds": 0.16999999999999815
+    },
+    {
+      "name": "sqlparser",
+      "target": "",
+      "mode": "todo",
+      "version": "0.62.0",
+      "startSeconds": 15.18,
+      "durationSeconds": 10.24,
+      "codegenSeconds": 1.1899999999999995
+    },
+    {
+      "name": "datafusion-catalog-listing",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 65.19,
+      "durationSeconds": 9.73,
+      "codegenSeconds": 0.11000000000000121
+    },
+    {
+      "name": "zstd-sys",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "2.0.16+zstd.1.5.7",
+      "startSeconds": 4.22,
+      "durationSeconds": 9.07,
+      "codegenSeconds": null
+    },
+    {
+      "name": "parquet",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 19.05,
+      "durationSeconds": 6.55,
+      "codegenSeconds": 1.5899999999999999
+    },
+    {
+      "name": "datafusion-physical-plan",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 32.46,
+      "durationSeconds": 5.8,
+      "codegenSeconds": 1.96
+    },
+    {
+      "name": "futures-util",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 5.39,
+      "durationSeconds": 5.11,
+      "codegenSeconds": 0.08000000000000007
+    },
+    {
+      "name": "arrow-ord",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 12.4,
+      "durationSeconds": 4.82,
+      "codegenSeconds": 4.16
+    },
+    {
+      "name": "zerocopy",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.55",
+      "startSeconds": 5.1,
+      "durationSeconds": 4.66,
+      "codegenSeconds": 0.04999999999999982
+    },
+    {
+      "name": "arrow-cast",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 13.11,
+      "durationSeconds": 4.6,
+      "codegenSeconds": 3.6499999999999995
+    },
+    {
+      "name": "tokio",
+      "target": "",
+      "mode": "todo",
+      "version": "1.53.1",
+      "startSeconds": 4.88,
+      "durationSeconds": 4.43,
+      "codegenSeconds": 0.7099999999999995
+    },
+    {
+      "name": "ahash",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.8.12",
+      "startSeconds": 1.16,
+      "durationSeconds": 4.17,
+      "codegenSeconds": null
+    },
+    {
+      "name": "getrandom",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.3.4",
+      "startSeconds": 0.47,
+      "durationSeconds": 4,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-functions",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 29.7,
+      "durationSeconds": 3.97,
+      "codegenSeconds": 1.2100000000000004
+    },
+    {
+      "name": "parquet-format-worker",
+      "target": " bin \"parquet-format-worker\"",
+      "mode": "todo",
+      "version": "0.0.0",
+      "startSeconds": 110.55,
+      "durationSeconds": 3.96,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-functions-aggregate",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 31.26,
+      "durationSeconds": 3.94,
+      "codegenSeconds": 2.02
+    },
+    {
+      "name": "object",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.37.3",
+      "startSeconds": 1.83,
+      "durationSeconds": 3.9,
+      "codegenSeconds": null
+    },
+    {
+      "name": "chrono-tz",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.10.4",
+      "startSeconds": 0.98,
+      "durationSeconds": 3.89,
+      "codegenSeconds": null
+    },
+    {
+      "name": "liblzma-sys",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.4.7",
+      "startSeconds": 16.86,
+      "durationSeconds": 3.81,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zerotrie",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.4",
+      "startSeconds": 10.77,
+      "durationSeconds": 3.69,
+      "codegenSeconds": 0.029999999999999805
+    },
+    {
+      "name": "zerocopy",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.8.55",
+      "startSeconds": 0.45,
+      "durationSeconds": 3.65,
+      "codegenSeconds": null
+    },
+    {
+      "name": "crc32fast",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.5.0",
+      "startSeconds": 5.41,
+      "durationSeconds": 3.6,
+      "codegenSeconds": null
+    },
+    {
+      "name": "icu_properties_data",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "2.2.0",
+      "startSeconds": 3.02,
+      "durationSeconds": 3.53,
+      "codegenSeconds": null
+    },
+    {
+      "name": "icu_normalizer_data",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "2.2.0",
+      "startSeconds": 2.66,
+      "durationSeconds": 3.48,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zerovec",
+      "target": "",
+      "mode": "todo",
+      "version": "0.11.6",
+      "startSeconds": 10.68,
+      "durationSeconds": 3.47,
+      "codegenSeconds": 0.020000000000000018
+    },
+    {
+      "name": "object_store",
+      "target": "",
+      "mode": "todo",
+      "version": "0.13.2",
+      "startSeconds": 15.96,
+      "durationSeconds": 3.42,
+      "codegenSeconds": 0.33000000000000007
+    },
+    {
+      "name": "thiserror",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.19",
+      "startSeconds": 11.44,
+      "durationSeconds": 3.33,
+      "codegenSeconds": 0.010000000000000231
+    },
+    {
+      "name": "serde_json",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.0.151",
+      "startSeconds": 0.44,
+      "durationSeconds": 3.24,
+      "codegenSeconds": null
+    },
+    {
+      "name": "parking_lot_core",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.9.12",
+      "startSeconds": 5.37,
+      "durationSeconds": 3.23,
+      "codegenSeconds": null
+    },
+    {
+      "name": "arrow-select",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 11.63,
+      "durationSeconds": 3.23,
+      "codegenSeconds": 2.4699999999999998
+    },
+    {
+      "name": "tracing",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.44",
+      "startSeconds": 10.4,
+      "durationSeconds": 3.19,
+      "codegenSeconds": 0.020000000000000018
+    },
+    {
+      "name": "stacker",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.1.24",
+      "startSeconds": 9.17,
+      "durationSeconds": 3.17,
+      "codegenSeconds": null
+    },
+    {
+      "name": "getrandom",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.4.3",
+      "startSeconds": 7.94,
+      "durationSeconds": 3.07,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-optimizer",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 31.26,
+      "durationSeconds": 2.95,
+      "codegenSeconds": 1.5000000000000002
+    },
+    {
+      "name": "datafusion-expr",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 27.53,
+      "durationSeconds": 2.92,
+      "codegenSeconds": 1.0599999999999998
+    },
+    {
+      "name": "num-traits",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.2.19",
+      "startSeconds": 0.43,
+      "durationSeconds": 2.88,
+      "codegenSeconds": null
+    },
+    {
+      "name": "yoke",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.3",
+      "startSeconds": 7.81,
+      "durationSeconds": 2.86,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "datafusion-physical-expr",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 29.39,
+      "durationSeconds": 2.84,
+      "codegenSeconds": 0.9699999999999998
+    },
+    {
+      "name": "zerofrom",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.8",
+      "startSeconds": 4.99,
+      "durationSeconds": 2.82,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "snap",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.1.2",
+      "startSeconds": 10.31,
+      "durationSeconds": 2.8,
+      "codegenSeconds": null
+    },
+    {
+      "name": "blake3",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.8.5",
+      "startSeconds": 16.47,
+      "durationSeconds": 2.78,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-common",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 24.23,
+      "durationSeconds": 2.78,
+      "codegenSeconds": 0.75
+    },
+    {
+      "name": "datafusion-functions-nested",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 33.25,
+      "durationSeconds": 2.78,
+      "codegenSeconds": 1.2599999999999998
+    },
+    {
+      "name": "bigdecimal",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.4.10",
+      "startSeconds": 17.27,
+      "durationSeconds": 2.65,
+      "codegenSeconds": null
+    },
+    {
+      "name": "psm",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.1.31",
+      "startSeconds": 7.75,
+      "durationSeconds": 2.61,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-sql",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 34.78,
+      "durationSeconds": 2.6,
+      "codegenSeconds": 1.02
+    },
+    {
+      "name": "thiserror",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "2.0.19",
+      "startSeconds": 8.89,
+      "durationSeconds": 2.54,
+      "codegenSeconds": null
+    },
+    {
+      "name": "paste",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.0.15",
+      "startSeconds": 10.2,
+      "durationSeconds": 2.53,
+      "codegenSeconds": null
+    },
+    {
+      "name": "flatbuffers",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "25.12.19",
+      "startSeconds": 7.3,
+      "durationSeconds": 2.51,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zmij",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.0.23",
+      "startSeconds": 0.42,
+      "durationSeconds": 2.45,
+      "codegenSeconds": null
+    },
+    {
+      "name": "chrono-tz",
+      "target": "",
+      "mode": "todo",
+      "version": "0.10.4",
+      "startSeconds": 4.87,
+      "durationSeconds": 2.45,
+      "codegenSeconds": 0.1200000000000001
+    },
+    {
+      "name": "zlib-rs",
+      "target": "",
+      "mode": "todo",
+      "version": "0.6.6",
+      "startSeconds": 7.55,
+      "durationSeconds": 2.43,
+      "codegenSeconds": 0.25
+    },
+    {
+      "name": "arrow-arith",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 11.76,
+      "durationSeconds": 2.34,
+      "codegenSeconds": 1.8699999999999999
+    },
+    {
+      "name": "arrow-array",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 10.59,
+      "durationSeconds": 2.31,
+      "codegenSeconds": 1.31
+    },
+    {
+      "name": "pin-project",
+      "target": "",
+      "mode": "todo",
+      "version": "1.1.13",
+      "startSeconds": 15.12,
+      "durationSeconds": 2.28,
+      "codegenSeconds": 0.009999999999999787
+    },
+    {
+      "name": "syn",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.119",
+      "startSeconds": 2.14,
+      "durationSeconds": 2.27,
+      "codegenSeconds": 0.8500000000000001
+    },
+    {
+      "name": "recursive",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.1",
+      "startSeconds": 12.91,
+      "durationSeconds": 2.27,
+      "codegenSeconds": 0.010000000000000231
+    },
+    {
+      "name": "serde",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.0.229",
+      "startSeconds": 17.21,
+      "durationSeconds": 2.25,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zstd-safe",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "7.2.4",
+      "startSeconds": 13.33,
+      "durationSeconds": 2.22,
+      "codegenSeconds": null
+    },
+    {
+      "name": "libc",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.2.189",
+      "startSeconds": 0.38,
+      "durationSeconds": 2.08,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-datasource-parquet",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 37.73,
+      "durationSeconds": 2.02,
+      "codegenSeconds": 0.6100000000000001
+    },
+    {
+      "name": "rustix",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.1.4",
+      "startSeconds": 15.11,
+      "durationSeconds": 1.93,
+      "codegenSeconds": null
+    },
+    {
+      "name": "regex-automata",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.16",
+      "startSeconds": 7.16,
+      "durationSeconds": 1.73,
+      "codegenSeconds": 0.86
+    },
+    {
+      "name": "syn",
+      "target": "",
+      "mode": "todo",
+      "version": "3.0.3",
+      "startSeconds": 2.22,
+      "durationSeconds": 1.72,
+      "codegenSeconds": 0.74
+    },
+    {
+      "name": "quote",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.0.47",
+      "startSeconds": 0.34,
+      "durationSeconds": 1.7,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-datasource",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 36.41,
+      "durationSeconds": 1.68,
+      "codegenSeconds": 0.69
+    },
+    {
+      "name": "arrow-string",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 12.89,
+      "durationSeconds": 1.6,
+      "codegenSeconds": 1.07
+    },
+    {
+      "name": "serde",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.229",
+      "startSeconds": 19.46,
+      "durationSeconds": 1.44,
+      "codegenSeconds": 0.030000000000000027
+    },
+    {
+      "name": "object",
+      "target": "",
+      "mode": "todo",
+      "version": "0.37.3",
+      "startSeconds": 5.73,
+      "durationSeconds": 1.43,
+      "codegenSeconds": 0.11999999999999988
+    },
+    {
+      "name": "brotli",
+      "target": "",
+      "mode": "todo",
+      "version": "8.0.4",
+      "startSeconds": 12.94,
+      "durationSeconds": 1.43,
+      "codegenSeconds": 0.19999999999999996
+    },
+    {
+      "name": "crossbeam-utils",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.8.22",
+      "startSeconds": 14.99,
+      "durationSeconds": 1.35,
+      "codegenSeconds": null
+    },
+    {
+      "name": "serde_core",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.0.229",
+      "startSeconds": 0.34,
+      "durationSeconds": 1.32,
+      "codegenSeconds": null
+    },
+    {
+      "name": "prisena-model",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.0",
+      "startSeconds": 20.87,
+      "durationSeconds": 1.32,
+      "codegenSeconds": 0.16000000000000014
+    },
+    {
+      "name": "regex-syntax",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.11",
+      "startSeconds": 6.17,
+      "durationSeconds": 1.3,
+      "codegenSeconds": 0.55
+    },
+    {
+      "name": "generic-array",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.14.7",
+      "startSeconds": 14.79,
+      "durationSeconds": 1.17,
+      "codegenSeconds": null
+    },
+    {
+      "name": "arrow-json",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 14.38,
+      "durationSeconds": 1.1,
+      "codegenSeconds": 0.7400000000000001
+    },
+    {
+      "name": "prisena-parquet",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.0",
+      "startSeconds": 109.47,
+      "durationSeconds": 1.09,
+      "codegenSeconds": 0.2400000000000001
+    },
+    {
+      "name": "arrow-ipc",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 15.95,
+      "durationSeconds": 1.06,
+      "codegenSeconds": 0.5
+    },
+    {
+      "name": "datafusion-functions-aggregate-common",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 27.09,
+      "durationSeconds": 0.94,
+      "codegenSeconds": 0.49999999999999994
+    },
+    {
+      "name": "serde_core",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.229",
+      "startSeconds": 1.65,
+      "durationSeconds": 0.93,
+      "codegenSeconds": 0.040000000000000036
+    },
+    {
+      "name": "libm",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "0.2.16",
+      "startSeconds": 0.34,
+      "durationSeconds": 0.92,
+      "codegenSeconds": null
+    },
+    {
+      "name": "serde_derive",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.229",
+      "startSeconds": 17.13,
+      "durationSeconds": 0.92,
+      "codegenSeconds": null
+    },
+    {
+      "name": "petgraph",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.3",
+      "startSeconds": 15.48,
+      "durationSeconds": 0.91,
+      "codegenSeconds": 0.09999999999999998
+    },
+    {
+      "name": "datafusion-physical-optimizer",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 37.81,
+      "durationSeconds": 0.91,
+      "codegenSeconds": 0.22000000000000008
+    },
+    {
+      "name": "arrow-row",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 12.05,
+      "durationSeconds": 0.84,
+      "codegenSeconds": 0.53
+    },
+    {
+      "name": "datafusion-datasource-json",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 37.41,
+      "durationSeconds": 0.82,
+      "codegenSeconds": 0.2699999999999999
+    },
+    {
+      "name": "datafusion-datasource-csv",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 37.43,
+      "durationSeconds": 0.81,
+      "codegenSeconds": 0.21000000000000008
+    },
+    {
+      "name": "aho-corasick",
+      "target": "",
+      "mode": "todo",
+      "version": "1.1.4",
+      "startSeconds": 5.73,
+      "durationSeconds": 0.8,
+      "codegenSeconds": 0.43000000000000005
+    },
+    {
+      "name": "arrow-data",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 10.26,
+      "durationSeconds": 0.8,
+      "codegenSeconds": 0.48000000000000004
+    },
+    {
+      "name": "datafusion-datasource-arrow",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 37.41,
+      "durationSeconds": 0.77,
+      "codegenSeconds": 0.21999999999999997
+    },
+    {
+      "name": "arrow-schema",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 4.09,
+      "durationSeconds": 0.75,
+      "codegenSeconds": 0.42
+    },
+    {
+      "name": "chrono",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.45",
+      "startSeconds": 3.89,
+      "durationSeconds": 0.73,
+      "codegenSeconds": 0.29
+    },
+    {
+      "name": "cc",
+      "target": "",
+      "mode": "todo",
+      "version": "1.4.0",
+      "startSeconds": 2.84,
+      "durationSeconds": 0.7,
+      "codegenSeconds": 0.35
+    },
+    {
+      "name": "icu_locale_core",
+      "target": "",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 14.41,
+      "durationSeconds": 0.69,
+      "codegenSeconds": 0.21999999999999997
+    },
+    {
+      "name": "zerocopy-derive",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.55",
+      "startSeconds": 4.42,
+      "durationSeconds": 0.68,
+      "codegenSeconds": null
+    },
+    {
+      "name": "num-bigint",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.8",
+      "startSeconds": 3.82,
+      "durationSeconds": 0.67,
+      "codegenSeconds": 0.21000000000000002
+    },
+    {
+      "name": "datafusion-expr-common",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 26.26,
+      "durationSeconds": 0.65,
+      "codegenSeconds": 0.19
+    },
+    {
+      "name": "arrow-buffer",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 9.93,
+      "durationSeconds": 0.64,
+      "codegenSeconds": 0.32
+    },
+    {
+      "name": "itertools",
+      "target": "",
+      "mode": "todo",
+      "version": "0.14.0",
+      "startSeconds": 10.39,
+      "durationSeconds": 0.63,
+      "codegenSeconds": 0.030000000000000027
+    },
+    {
+      "name": "proc-macro2",
+      "target": " build script (run)",
+      "mode": "run-custom-build",
+      "version": "1.0.107",
+      "startSeconds": 0.32,
+      "durationSeconds": 0.6,
+      "codegenSeconds": null
+    },
+    {
+      "name": "icu_properties",
+      "target": "",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 15.1,
+      "durationSeconds": 0.6,
+      "codegenSeconds": 0.14999999999999997
+    },
+    {
+      "name": "libm",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.16",
+      "startSeconds": 1.25,
+      "durationSeconds": 0.58,
+      "codegenSeconds": 0.22999999999999998
+    },
+    {
+      "name": "arrow-csv",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 14.1,
+      "durationSeconds": 0.58,
+      "codegenSeconds": 0.37
+    },
+    {
+      "name": "bigdecimal",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.10",
+      "startSeconds": 19.92,
+      "durationSeconds": 0.58,
+      "codegenSeconds": 0.16999999999999998
+    },
+    {
+      "name": "zerofrom-derive",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.7",
+      "startSeconds": 4.43,
+      "durationSeconds": 0.57,
+      "codegenSeconds": null
+    },
+    {
+      "name": "tracing-attributes",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.31",
+      "startSeconds": 9.31,
+      "durationSeconds": 0.57,
+      "codegenSeconds": null
+    },
+    {
+      "name": "thiserror-impl",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.19",
+      "startSeconds": 9.34,
+      "durationSeconds": 0.56,
+      "codegenSeconds": null
+    },
+    {
+      "name": "pin-project-internal",
+      "target": "",
+      "mode": "todo",
+      "version": "1.1.13",
+      "startSeconds": 14.57,
+      "durationSeconds": 0.56,
+      "codegenSeconds": null
+    },
+    {
+      "name": "serde_json",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.151",
+      "startSeconds": 3.68,
+      "durationSeconds": 0.54,
+      "codegenSeconds": 0.2
+    },
+    {
+      "name": "rustix",
+      "target": "",
+      "mode": "todo",
+      "version": "1.1.4",
+      "startSeconds": 17.04,
+      "durationSeconds": 0.53,
+      "codegenSeconds": 0.09000000000000002
+    },
+    {
+      "name": "brotli-decompressor",
+      "target": "",
+      "mode": "todo",
+      "version": "5.0.3",
+      "startSeconds": 11.02,
+      "durationSeconds": 0.52,
+      "codegenSeconds": 0.19
+    },
+    {
+      "name": "prisena-capture",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.0",
+      "startSeconds": 22.03,
+      "durationSeconds": 0.52,
+      "codegenSeconds": 0.07
+    },
+    {
+      "name": "zerovec-derive",
+      "target": "",
+      "mode": "todo",
+      "version": "0.11.3",
+      "startSeconds": 4.53,
+      "durationSeconds": 0.5,
+      "codegenSeconds": null
+    },
+    {
+      "name": "crypto-common",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.2",
+      "startSeconds": 15.58,
+      "durationSeconds": 0.49,
+      "codegenSeconds": 0.18
+    },
+    {
+      "name": "datafusion-physical-expr-common",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 26.72,
+      "durationSeconds": 0.49,
+      "codegenSeconds": 0.12
+    },
+    {
+      "name": "yoke-derive",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.2",
+      "startSeconds": 4.49,
+      "durationSeconds": 0.48,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-execution",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 29.39,
+      "durationSeconds": 0.48,
+      "codegenSeconds": 0.16999999999999998
+    },
+    {
+      "name": "http",
+      "target": "",
+      "mode": "todo",
+      "version": "1.4.2",
+      "startSeconds": 11.29,
+      "durationSeconds": 0.47,
+      "codegenSeconds": 0.15999999999999998
+    },
+    {
+      "name": "async-trait",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.91",
+      "startSeconds": 11.07,
+      "durationSeconds": 0.45,
+      "codegenSeconds": null
+    },
+    {
+      "name": "ar_archive_writer",
+      "target": "",
+      "mode": "todo",
+      "version": "0.5.2",
+      "startSeconds": 7.14,
+      "durationSeconds": 0.44,
+      "codegenSeconds": 0.24
+    },
+    {
+      "name": "typenum",
+      "target": "",
+      "mode": "todo",
+      "version": "1.20.1",
+      "startSeconds": 14.49,
+      "durationSeconds": 0.44,
+      "codegenSeconds": 0.020000000000000018
+    },
+    {
+      "name": "datafusion-pruning",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 37.41,
+      "durationSeconds": 0.44,
+      "codegenSeconds": 0.12
+    },
+    {
+      "name": "prisena-query",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.0",
+      "startSeconds": 109.47,
+      "durationSeconds": 0.42,
+      "codegenSeconds": 0.08999999999999997
+    },
+    {
+      "name": "libbz2-rs-sys",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.5",
+      "startSeconds": 16.79,
+      "durationSeconds": 0.4,
+      "codegenSeconds": 0.19000000000000003
+    },
+    {
+      "name": "url",
+      "target": "",
+      "mode": "todo",
+      "version": "2.5.8",
+      "startSeconds": 15.74,
+      "durationSeconds": 0.39,
+      "codegenSeconds": 0.18000000000000002
+    },
+    {
+      "name": "idna",
+      "target": "",
+      "mode": "todo",
+      "version": "1.1.0",
+      "startSeconds": 15.61,
+      "durationSeconds": 0.38,
+      "codegenSeconds": 0.25
+    },
+    {
+      "name": "sha2",
+      "target": "",
+      "mode": "todo",
+      "version": "0.11.0",
+      "startSeconds": 16.57,
+      "durationSeconds": 0.37,
+      "codegenSeconds": 0.09999999999999998
+    },
+    {
+      "name": "format-worker-host",
+      "target": " bin \"format-worker-host\"",
+      "mode": "todo",
+      "version": "0.0.0",
+      "startSeconds": 21.19,
+      "durationSeconds": 0.36,
+      "codegenSeconds": null
+    },
+    {
+      "name": "bytes",
+      "target": "",
+      "mode": "todo",
+      "version": "1.12.1",
+      "startSeconds": 0.19,
+      "durationSeconds": 0.33,
+      "codegenSeconds": 0.07
+    },
+    {
+      "name": "futures-macro",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 4.98,
+      "durationSeconds": 0.33,
+      "codegenSeconds": null
+    },
+    {
+      "name": "miniz_oxide",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.9",
+      "startSeconds": 6.88,
+      "durationSeconds": 0.33,
+      "codegenSeconds": 0.15000000000000002
+    },
+    {
+      "name": "format-worker-protocol",
+      "target": "",
+      "mode": "todo",
+      "version": "0.0.0",
+      "startSeconds": 20.87,
+      "durationSeconds": 0.32,
+      "codegenSeconds": 0.03999999999999998
+    },
+    {
+      "name": "datafusion-functions-window",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 31.26,
+      "durationSeconds": 0.32,
+      "codegenSeconds": 0.09
+    },
+    {
+      "name": "comfy-table",
+      "target": "",
+      "mode": "todo",
+      "version": "7.2.2",
+      "startSeconds": 6.83,
+      "durationSeconds": 0.31,
+      "codegenSeconds": 0.19
+    },
+    {
+      "name": "num-traits",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.19",
+      "startSeconds": 3.32,
+      "durationSeconds": 0.3,
+      "codegenSeconds": 0.02999999999999997
+    },
+    {
+      "name": "displaydoc",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.7",
+      "startSeconds": 4.13,
+      "durationSeconds": 0.3,
+      "codegenSeconds": null
+    },
+    {
+      "name": "indexmap",
+      "target": "",
+      "mode": "todo",
+      "version": "2.14.0",
+      "startSeconds": 9.9,
+      "durationSeconds": 0.3,
+      "codegenSeconds": 0.019999999999999962
+    },
+    {
+      "name": "thrift",
+      "target": "",
+      "mode": "todo",
+      "version": "0.17.0",
+      "startSeconds": 11.76,
+      "durationSeconds": 0.29,
+      "codegenSeconds": 0.13999999999999999
+    },
+    {
+      "name": "sqlparser_derive",
+      "target": "",
+      "mode": "todo",
+      "version": "0.5.0",
+      "startSeconds": 13.74,
+      "durationSeconds": 0.29,
+      "codegenSeconds": null
+    },
+    {
+      "name": "hybrid-array",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.13",
+      "startSeconds": 14.94,
+      "durationSeconds": 0.28,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "icu_normalizer",
+      "target": "",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 15.06,
+      "durationSeconds": 0.28,
+      "codegenSeconds": 0.12000000000000002
+    },
+    {
+      "name": "rand",
+      "target": "",
+      "mode": "todo",
+      "version": "0.9.5",
+      "startSeconds": 16.16,
+      "durationSeconds": 0.28,
+      "codegenSeconds": 0.060000000000000026
+    },
+    {
+      "name": "blake2",
+      "target": "",
+      "mode": "todo",
+      "version": "0.10.6",
+      "startSeconds": 16.56,
+      "durationSeconds": 0.28,
+      "codegenSeconds": 0.18000000000000002
+    },
+    {
+      "name": "prisena-csv",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.0",
+      "startSeconds": 22.48,
+      "durationSeconds": 0.28,
+      "codegenSeconds": 0.13000000000000003
+    },
+    {
+      "name": "memchr",
+      "target": "",
+      "mode": "todo",
+      "version": "2.8.3",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.27,
+      "codegenSeconds": 0.060000000000000026
+    },
+    {
+      "name": "proc-macro2",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.107",
+      "startSeconds": 0.92,
+      "durationSeconds": 0.27,
+      "codegenSeconds": 0.1
+    },
+    {
+      "name": "synstructure",
+      "target": "",
+      "mode": "todo",
+      "version": "0.13.2",
+      "startSeconds": 3.62,
+      "durationSeconds": 0.27,
+      "codegenSeconds": 0.14
+    },
+    {
+      "name": "tokio-macros",
+      "target": "",
+      "mode": "todo",
+      "version": "2.7.1",
+      "startSeconds": 4.61,
+      "durationSeconds": 0.27,
+      "codegenSeconds": null
+    },
+    {
+      "name": "csv",
+      "target": "",
+      "mode": "todo",
+      "version": "1.4.0",
+      "startSeconds": 9.07,
+      "durationSeconds": 0.27,
+      "codegenSeconds": 0.060000000000000026
+    },
+    {
+      "name": "tracing-core",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.36",
+      "startSeconds": 9.98,
+      "durationSeconds": 0.27,
+      "codegenSeconds": 0.12000000000000002
+    },
+    {
+      "name": "icu_collections",
+      "target": "",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 14.3,
+      "durationSeconds": 0.27,
+      "codegenSeconds": 0.1
+    },
+    {
+      "name": "hashbrown",
+      "target": "",
+      "mode": "todo",
+      "version": "0.17.1",
+      "startSeconds": 0.72,
+      "durationSeconds": 0.26,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "tinystr",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.3",
+      "startSeconds": 14.15,
+      "durationSeconds": 0.26,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "hashbrown",
+      "target": "",
+      "mode": "todo",
+      "version": "0.15.5",
+      "startSeconds": 14.86,
+      "durationSeconds": 0.25,
+      "codegenSeconds": 0.01999999999999999
+    },
+    {
+      "name": "hashbrown",
+      "target": "",
+      "mode": "todo",
+      "version": "0.14.5",
+      "startSeconds": 15.7,
+      "durationSeconds": 0.25,
+      "codegenSeconds": 0.01999999999999999
+    },
+    {
+      "name": "generic-array",
+      "target": "",
+      "mode": "todo",
+      "version": "0.14.7",
+      "startSeconds": 15.99,
+      "durationSeconds": 0.25,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "datafusion-functions-table",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 65.19,
+      "durationSeconds": 0.25,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "libc",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.189",
+      "startSeconds": 2.46,
+      "durationSeconds": 0.24,
+      "codegenSeconds": 0.009999999999999981
+    },
+    {
+      "name": "pkg-config",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 0.93,
+      "durationSeconds": 0.23,
+      "codegenSeconds": 0.14
+    },
+    {
+      "name": "libc",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.2.189",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.22,
+      "codegenSeconds": null
+    },
+    {
+      "name": "crossbeam-utils",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.22",
+      "startSeconds": 16.34,
+      "durationSeconds": 0.22,
+      "codegenSeconds": 0.04999999999999999
+    },
+    {
+      "name": "tokio-util",
+      "target": "",
+      "mode": "todo",
+      "version": "0.7.19",
+      "startSeconds": 16.95,
+      "durationSeconds": 0.22,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "lz4_flex",
+      "target": "",
+      "mode": "todo",
+      "version": "0.13.1",
+      "startSeconds": 8.96,
+      "durationSeconds": 0.21,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "paste",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.15",
+      "startSeconds": 12.73,
+      "durationSeconds": 0.21,
+      "codegenSeconds": null
+    },
+    {
+      "name": "memchr",
+      "target": "",
+      "mode": "todo",
+      "version": "2.8.3",
+      "startSeconds": 2.02,
+      "durationSeconds": 0.2,
+      "codegenSeconds": 0.04000000000000001
+    },
+    {
+      "name": "seq-macro",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.6",
+      "startSeconds": 14.04,
+      "durationSeconds": 0.2,
+      "codegenSeconds": null
+    },
+    {
+      "name": "autocfg",
+      "target": "",
+      "mode": "todo",
+      "version": "1.5.1",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.11
+    },
+    {
+      "name": "version_check",
+      "target": "",
+      "mode": "todo",
+      "version": "0.9.5",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.1
+    },
+    {
+      "name": "num-complex",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.6",
+      "startSeconds": 3.94,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.01999999999999999
+    },
+    {
+      "name": "unicode-segmentation",
+      "target": "",
+      "mode": "todo",
+      "version": "1.13.2",
+      "startSeconds": 6.63,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "regex",
+      "target": "",
+      "mode": "todo",
+      "version": "1.13.1",
+      "startSeconds": 8.71,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "flate2",
+      "target": "",
+      "mode": "todo",
+      "version": "1.1.9",
+      "startSeconds": 9.88,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.04000000000000001
+    },
+    {
+      "name": "uuid",
+      "target": "",
+      "mode": "todo",
+      "version": "1.24.0",
+      "startSeconds": 14.46,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "tokio-stream",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.19",
+      "startSeconds": 17.19,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.01999999999999999
+    },
+    {
+      "name": "async-compression",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.42",
+      "startSeconds": 20.89,
+      "durationSeconds": 0.19,
+      "codegenSeconds": 0.01999999999999999
+    },
+    {
+      "name": "quote",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.0.47",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.18,
+      "codegenSeconds": null
+    },
+    {
+      "name": "libm",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.2.16",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.18,
+      "codegenSeconds": null
+    },
+    {
+      "name": "serde_core",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.0.229",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.18,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zerocopy",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.8.55",
+      "startSeconds": 0.27,
+      "durationSeconds": 0.18,
+      "codegenSeconds": null
+    },
+    {
+      "name": "psm",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.1.31",
+      "startSeconds": 7.58,
+      "durationSeconds": 0.18,
+      "codegenSeconds": null
+    },
+    {
+      "name": "half",
+      "target": "",
+      "mode": "todo",
+      "version": "2.7.1",
+      "startSeconds": 9.76,
+      "durationSeconds": 0.18,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "rand_chacha",
+      "target": "",
+      "mode": "todo",
+      "version": "0.9.0",
+      "startSeconds": 15.4,
+      "durationSeconds": 0.18,
+      "codegenSeconds": 0.12
+    },
+    {
+      "name": "datafusion-macros",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 16.29,
+      "durationSeconds": 0.18,
+      "codegenSeconds": null
+    },
+    {
+      "name": "dashmap",
+      "target": "",
+      "mode": "todo",
+      "version": "6.2.1",
+      "startSeconds": 16.54,
+      "durationSeconds": 0.18,
+      "codegenSeconds": 0.04999999999999999
+    },
+    {
+      "name": "glob",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.4",
+      "startSeconds": 16.95,
+      "durationSeconds": 0.18,
+      "codegenSeconds": 0.09999999999999999
+    },
+    {
+      "name": "datafusion-physical-expr-adapter",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 32.46,
+      "durationSeconds": 0.18,
+      "codegenSeconds": 0.03999999999999998
+    },
+    {
+      "name": "proc-macro2",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.0.107",
+      "startSeconds": 0.15,
+      "durationSeconds": 0.17,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zmij",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.0.23",
+      "startSeconds": 0.25,
+      "durationSeconds": 0.17,
+      "codegenSeconds": null
+    },
+    {
+      "name": "lexical-util",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.7",
+      "startSeconds": 1.27,
+      "durationSeconds": 0.17,
+      "codegenSeconds": 0.020000000000000018
+    },
+    {
+      "name": "flatbuffers",
+      "target": "",
+      "mode": "todo",
+      "version": "25.12.19",
+      "startSeconds": 9.87,
+      "durationSeconds": 0.17,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "parking_lot",
+      "target": "",
+      "mode": "todo",
+      "version": "0.12.5",
+      "startSeconds": 10.6,
+      "durationSeconds": 0.17,
+      "codegenSeconds": 0.09000000000000001
+    },
+    {
+      "name": "rustix",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.1.4",
+      "startSeconds": 14.76,
+      "durationSeconds": 0.17,
+      "codegenSeconds": null
+    },
+    {
+      "name": "blake3",
+      "target": "",
+      "mode": "todo",
+      "version": "1.8.5",
+      "startSeconds": 19.25,
+      "durationSeconds": 0.17,
+      "codegenSeconds": 0.06000000000000001
+    },
+    {
+      "name": "lexical-parse-float",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.6",
+      "startSeconds": 5.49,
+      "durationSeconds": 0.16,
+      "codegenSeconds": 0.01999999999999999
+    },
+    {
+      "name": "snap",
+      "target": "",
+      "mode": "todo",
+      "version": "1.1.2",
+      "startSeconds": 13.58,
+      "durationSeconds": 0.16,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "compression-codecs",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.38",
+      "startSeconds": 20.78,
+      "durationSeconds": 0.16,
+      "codegenSeconds": 0.04000000000000001
+    },
+    {
+      "name": "jobserver",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.35",
+      "startSeconds": 2.7,
+      "durationSeconds": 0.14,
+      "codegenSeconds": 0.06000000000000001
+    },
+    {
+      "name": "zmij",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.23",
+      "startSeconds": 2.87,
+      "durationSeconds": 0.14,
+      "codegenSeconds": 0.020000000000000018
+    },
+    {
+      "name": "zstd-sys",
+      "target": " build script",
+      "mode": "todo",
+      "version": "2.0.16+zstd.1.5.7",
+      "startSeconds": 3.54,
+      "durationSeconds": 0.14,
+      "codegenSeconds": null
+    },
+    {
+      "name": "num-integer",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.46",
+      "startSeconds": 3.67,
+      "durationSeconds": 0.14,
+      "codegenSeconds": 0.04000000000000001
+    },
+    {
+      "name": "semver",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.28",
+      "startSeconds": 4.84,
+      "durationSeconds": 0.14,
+      "codegenSeconds": 0.05000000000000002
+    },
+    {
+      "name": "base64",
+      "target": "",
+      "mode": "todo",
+      "version": "0.22.1",
+      "startSeconds": 6.73,
+      "durationSeconds": 0.14,
+      "codegenSeconds": 0.04000000000000001
+    },
+    {
+      "name": "thiserror",
+      "target": " build script",
+      "mode": "todo",
+      "version": "2.0.19",
+      "startSeconds": 7.64,
+      "durationSeconds": 0.14,
+      "codegenSeconds": null
+    },
+    {
+      "name": "walkdir",
+      "target": "",
+      "mode": "todo",
+      "version": "2.5.0",
+      "startSeconds": 10.25,
+      "durationSeconds": 0.14,
+      "codegenSeconds": 0.07
+    },
+    {
+      "name": "blake3",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.8.5",
+      "startSeconds": 16.32,
+      "durationSeconds": 0.14,
+      "codegenSeconds": null
+    },
+    {
+      "name": "liblzma-sys",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.4.7",
+      "startSeconds": 16.72,
+      "durationSeconds": 0.14,
+      "codegenSeconds": null
+    },
+    {
+      "name": "datafusion-session",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 36.3,
+      "durationSeconds": 0.14,
+      "codegenSeconds": 0.030000000000000013
+    },
+    {
+      "name": "getrandom",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.3.4",
+      "startSeconds": 0.34,
+      "durationSeconds": 0.13,
+      "codegenSeconds": null
+    },
+    {
+      "name": "allocator-api2",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.21",
+      "startSeconds": 0.52,
+      "durationSeconds": 0.13,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "rustc_version",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.1",
+      "startSeconds": 4.97,
+      "durationSeconds": 0.13,
+      "codegenSeconds": 0.07
+    },
+    {
+      "name": "crossbeam-utils",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.8.22",
+      "startSeconds": 14.85,
+      "durationSeconds": 0.13,
+      "codegenSeconds": null
+    },
+    {
+      "name": "icu_provider",
+      "target": "",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 14.93,
+      "durationSeconds": 0.13,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "fixedbitset",
+      "target": "",
+      "mode": "todo",
+      "version": "0.5.7",
+      "startSeconds": 15.39,
+      "durationSeconds": 0.13,
+      "codegenSeconds": 0.05
+    },
+    {
+      "name": "tempfile",
+      "target": "",
+      "mode": "todo",
+      "version": "3.27.0",
+      "startSeconds": 17.48,
+      "durationSeconds": 0.13,
+      "codegenSeconds": 0.04000000000000001
+    },
+    {
+      "name": "itoa",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.18",
+      "startSeconds": 0.22,
+      "durationSeconds": 0.12,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "paste",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.0.15",
+      "startSeconds": 10.07,
+      "durationSeconds": 0.12,
+      "codegenSeconds": null
+    },
+    {
+      "name": "snap",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.1.2",
+      "startSeconds": 10.19,
+      "durationSeconds": 0.12,
+      "codegenSeconds": null
+    },
+    {
+      "name": "recursive-proc-macro-impl",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.1",
+      "startSeconds": 11.06,
+      "durationSeconds": 0.12,
+      "codegenSeconds": null
+    },
+    {
+      "name": "serde",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.0.229",
+      "startSeconds": 17.09,
+      "durationSeconds": 0.12,
+      "codegenSeconds": null
+    },
+    {
+      "name": "find-msvc-tools",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.9",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.05
+    },
+    {
+      "name": "lexical-write-integer",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.6",
+      "startSeconds": 5.1,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "csv-core",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.13",
+      "startSeconds": 7.47,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.039999999999999994
+    },
+    {
+      "name": "parking_lot_core",
+      "target": "",
+      "mode": "todo",
+      "version": "0.9.12",
+      "startSeconds": 8.6,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.039999999999999994
+    },
+    {
+      "name": "futures-executor",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 10.5,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "ordered-float",
+      "target": "",
+      "mode": "todo",
+      "version": "2.10.1",
+      "startSeconds": 11.18,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "humantime",
+      "target": "",
+      "mode": "todo",
+      "version": "2.4.0",
+      "startSeconds": 11.51,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.039999999999999994
+    },
+    {
+      "name": "datafusion-doc",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 14.65,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.06
+    },
+    {
+      "name": "generic-array",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.14.7",
+      "startSeconds": 14.68,
+      "durationSeconds": 0.11,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zstd",
+      "target": "",
+      "mode": "todo",
+      "version": "0.13.3",
+      "startSeconds": 15.64,
+      "durationSeconds": 0.11,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "shlex",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.1",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.1,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "serde_json",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.0.151",
+      "startSeconds": 0.34,
+      "durationSeconds": 0.1,
+      "codegenSeconds": null
+    },
+    {
+      "name": "object",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.37.3",
+      "startSeconds": 1.63,
+      "durationSeconds": 0.1,
+      "codegenSeconds": null
+    },
+    {
+      "name": "quote",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.47",
+      "startSeconds": 2.04,
+      "durationSeconds": 0.1,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "crc32fast",
+      "target": " build script",
+      "mode": "todo",
+      "version": "1.5.0",
+      "startSeconds": 5.3,
+      "durationSeconds": 0.1,
+      "codegenSeconds": null
+    },
+    {
+      "name": "lexical-write-float",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.6",
+      "startSeconds": 5.39,
+      "durationSeconds": 0.1,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "unicode-width",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.2",
+      "startSeconds": 6.64,
+      "durationSeconds": 0.1,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "ppv-lite86",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.21",
+      "startSeconds": 15.22,
+      "durationSeconds": 0.1,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "hex",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.3",
+      "startSeconds": 16.69,
+      "durationSeconds": 0.1,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "bigdecimal",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.4.10",
+      "startSeconds": 17.17,
+      "durationSeconds": 0.1,
+      "codegenSeconds": null
+    },
+    {
+      "name": "num-traits",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.2.19",
+      "startSeconds": 0.35,
+      "durationSeconds": 0.09,
+      "codegenSeconds": null
+    },
+    {
+      "name": "futures-channel",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 5.02,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "bitflags",
+      "target": "",
+      "mode": "todo",
+      "version": "2.13.1",
+      "startSeconds": 5.21,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "lock_api",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.14",
+      "startSeconds": 7.21,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "stacker",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.1.24",
+      "startSeconds": 7.41,
+      "durationSeconds": 0.09,
+      "codegenSeconds": null
+    },
+    {
+      "name": "either",
+      "target": "",
+      "mode": "todo",
+      "version": "1.17.0",
+      "startSeconds": 10.17,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "byteorder",
+      "target": "",
+      "mode": "todo",
+      "version": "1.5.0",
+      "startSeconds": 11.54,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "foldhash",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.5",
+      "startSeconds": 14.77,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "fastrand",
+      "target": "",
+      "mode": "todo",
+      "version": "2.5.0",
+      "startSeconds": 16.07,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0.01999999999999999
+    },
+    {
+      "name": "digest",
+      "target": "",
+      "mode": "todo",
+      "version": "0.10.7",
+      "startSeconds": 16.45,
+      "durationSeconds": 0.09,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "core-foundation-sys",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.7",
+      "startSeconds": 0.5,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "ahash",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.8.12",
+      "startSeconds": 0.76,
+      "durationSeconds": 0.08,
+      "codegenSeconds": null
+    },
+    {
+      "name": "zstd-safe",
+      "target": " build script",
+      "mode": "todo",
+      "version": "7.2.4",
+      "startSeconds": 2.59,
+      "durationSeconds": 0.08,
+      "codegenSeconds": null
+    },
+    {
+      "name": "parking_lot_core",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.9.12",
+      "startSeconds": 5.18,
+      "durationSeconds": 0.08,
+      "codegenSeconds": null
+    },
+    {
+      "name": "flatbuffers",
+      "target": " build script",
+      "mode": "todo",
+      "version": "25.12.19",
+      "startSeconds": 5.65,
+      "durationSeconds": 0.08,
+      "codegenSeconds": null
+    },
+    {
+      "name": "getrandom",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.4.3",
+      "startSeconds": 7.78,
+      "durationSeconds": 0.08,
+      "codegenSeconds": null
+    },
+    {
+      "name": "rand_core",
+      "target": "",
+      "mode": "todo",
+      "version": "0.9.5",
+      "startSeconds": 15.32,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "zstd-safe",
+      "target": "",
+      "mode": "todo",
+      "version": "7.2.4",
+      "startSeconds": 15.56,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "const-oid",
+      "target": "",
+      "mode": "todo",
+      "version": "0.10.2",
+      "startSeconds": 16.13,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "arrayvec",
+      "target": "",
+      "mode": "todo",
+      "version": "0.7.8",
+      "startSeconds": 16.47,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "arrow",
+      "target": "",
+      "mode": "todo",
+      "version": "58.4.0",
+      "startSeconds": 16.54,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "bzip2",
+      "target": "",
+      "mode": "todo",
+      "version": "0.6.1",
+      "startSeconds": 17.01,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "datafusion-functions-window-common",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 27.09,
+      "durationSeconds": 0.08,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "once_cell",
+      "target": "",
+      "mode": "todo",
+      "version": "1.21.4",
+      "startSeconds": 0.43,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "chrono-tz",
+      "target": " build script",
+      "mode": "todo",
+      "version": "0.10.4",
+      "startSeconds": 0.84,
+      "durationSeconds": 0.07,
+      "codegenSeconds": null
+    },
+    {
+      "name": "smallvec",
+      "target": "",
+      "mode": "todo",
+      "version": "1.15.2",
+      "startSeconds": 1.55,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "writeable",
+      "target": "",
+      "mode": "todo",
+      "version": "0.6.3",
+      "startSeconds": 1.76,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "icu_properties_data",
+      "target": " build script",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 1.88,
+      "durationSeconds": 0.07,
+      "codegenSeconds": null
+    },
+    {
+      "name": "icu_normalizer_data",
+      "target": " build script",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 1.95,
+      "durationSeconds": 0.07,
+      "codegenSeconds": null
+    },
+    {
+      "name": "lexical-parse-integer",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.6",
+      "startSeconds": 5.11,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.010000000000000009
+    },
+    {
+      "name": "ryu",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.23",
+      "startSeconds": 5.32,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "simd-adler32",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.10",
+      "startSeconds": 6.56,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "percent-encoding",
+      "target": "",
+      "mode": "todo",
+      "version": "2.3.2",
+      "startSeconds": 7.58,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.030000000000000006
+    },
+    {
+      "name": "ahash",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.12",
+      "startSeconds": 9.8,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "simdutf8",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.5",
+      "startSeconds": 10.04,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "integer-encoding",
+      "target": "",
+      "mode": "todo",
+      "version": "3.0.4",
+      "startSeconds": 11.63,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "constant_time_eq",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.2",
+      "startSeconds": 16.5,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.030000000000000006
+    },
+    {
+      "name": "md-5",
+      "target": "",
+      "mode": "todo",
+      "version": "0.11.0",
+      "startSeconds": 16.62,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "datafusion-common-runtime",
+      "target": "",
+      "mode": "todo",
+      "version": "54.1.0",
+      "startSeconds": 16.84,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "liblzma",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.7",
+      "startSeconds": 20.71,
+      "durationSeconds": 0.07,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "unicode-ident",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.24",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.03
+    },
+    {
+      "name": "foldhash",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.0",
+      "startSeconds": 0.64,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "siphasher",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.3",
+      "startSeconds": 0.65,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "phf_shared",
+      "target": "",
+      "mode": "todo",
+      "version": "0.12.1",
+      "startSeconds": 0.71,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.019999999999999997
+    },
+    {
+      "name": "litemap",
+      "target": "",
+      "mode": "todo",
+      "version": "0.8.2",
+      "startSeconds": 1.44,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "getrandom",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.4",
+      "startSeconds": 4.47,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "futures-task",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 5.31,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.019999999999999997
+    },
+    {
+      "name": "slab",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.12",
+      "startSeconds": 5.33,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "form_urlencoded",
+      "target": "",
+      "mode": "todo",
+      "version": "1.2.2",
+      "startSeconds": 8.9,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.019999999999999997
+    },
+    {
+      "name": "crc32fast",
+      "target": "",
+      "mode": "todo",
+      "version": "1.5.0",
+      "startSeconds": 9.01,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.019999999999999997
+    },
+    {
+      "name": "same-file",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.6",
+      "startSeconds": 10.11,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.019999999999999997
+    },
+    {
+      "name": "log",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.33",
+      "startSeconds": 11.7,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "stacker",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.24",
+      "startSeconds": 12.34,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.019999999999999997
+    },
+    {
+      "name": "potential_utf",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.5",
+      "startSeconds": 14.24,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.019999999999999997
+    },
+    {
+      "name": "digest",
+      "target": "",
+      "mode": "todo",
+      "version": "0.11.3",
+      "startSeconds": 16.21,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "subtle",
+      "target": "",
+      "mode": "todo",
+      "version": "2.6.1",
+      "startSeconds": 16.39,
+      "durationSeconds": 0.06,
+      "codegenSeconds": 0.009999999999999995
+    },
+    {
+      "name": "iana-time-zone",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.65",
+      "startSeconds": 0.58,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.020000000000000004
+    },
+    {
+      "name": "phf",
+      "target": "",
+      "mode": "todo",
+      "version": "0.12.1",
+      "startSeconds": 1.2,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "futures-io",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 5.26,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "icu_properties_data",
+      "target": "",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 6.54,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "twox-hash",
+      "target": "",
+      "mode": "todo",
+      "version": "2.1.3",
+      "startSeconds": 7.5,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "getrandom",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.3",
+      "startSeconds": 11.01,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "errno",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.14",
+      "startSeconds": 15.34,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "block-buffer",
+      "target": "",
+      "mode": "todo",
+      "version": "0.12.1",
+      "startSeconds": 15.51,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "block-buffer",
+      "target": "",
+      "mode": "todo",
+      "version": "0.10.4",
+      "startSeconds": 16.28,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "compression-core",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.32",
+      "startSeconds": 16.9,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "liblzma-sys",
+      "target": "",
+      "mode": "todo",
+      "version": "0.4.7",
+      "startSeconds": 20.67,
+      "durationSeconds": 0.05,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "cfg-if",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.4",
+      "startSeconds": 0.16,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.02
+    },
+    {
+      "name": "futures-core",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 1.51,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "utf8_iter",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.4",
+      "startSeconds": 1.83,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "adler2",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.1",
+      "startSeconds": 6.6,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "lexical-core",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.6",
+      "startSeconds": 7.32,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "atoi",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.0",
+      "startSeconds": 7.36,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "alloc-no-stdlib",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.4",
+      "startSeconds": 7.87,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "alloc-stdlib",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.4",
+      "startSeconds": 7.9,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "zstd-sys",
+      "target": "",
+      "mode": "todo",
+      "version": "2.0.16+zstd.1.5.7",
+      "startSeconds": 13.29,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "idna_adapter",
+      "target": "",
+      "mode": "todo",
+      "version": "1.2.2",
+      "startSeconds": 15.57,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "crypto-common",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.7",
+      "startSeconds": 16.24,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "cpufeatures",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.0",
+      "startSeconds": 16.44,
+      "durationSeconds": 0.04,
+      "codegenSeconds": 0.010000000000000002
+    },
+    {
+      "name": "futures-sink",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 1.73,
+      "durationSeconds": 0.03,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "scopeguard",
+      "target": "",
+      "mode": "todo",
+      "version": "1.2.0",
+      "startSeconds": 6.53,
+      "durationSeconds": 0.03,
+      "codegenSeconds": 0.009999999999999998
+    },
+    {
+      "name": "psm",
+      "target": "",
+      "mode": "todo",
+      "version": "0.1.31",
+      "startSeconds": 10.37,
+      "durationSeconds": 0.03,
+      "codegenSeconds": 0.009999999999999998
+    },
+    {
+      "name": "equivalent",
+      "target": "",
+      "mode": "todo",
+      "version": "1.0.2",
+      "startSeconds": 0.62,
+      "durationSeconds": 0.02,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "stable_deref_trait",
+      "target": "",
+      "mode": "todo",
+      "version": "1.2.1",
+      "startSeconds": 0.91,
+      "durationSeconds": 0.02,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "pin-project-lite",
+      "target": "",
+      "mode": "todo",
+      "version": "0.2.17",
+      "startSeconds": 1.24,
+      "durationSeconds": 0.02,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "icu_normalizer_data",
+      "target": "",
+      "mode": "todo",
+      "version": "2.2.0",
+      "startSeconds": 6.14,
+      "durationSeconds": 0.02,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "futures",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.33",
+      "startSeconds": 10.57,
+      "durationSeconds": 0.02,
+      "codegenSeconds": 0
+    },
+    {
+      "name": "arrayref",
+      "target": "",
+      "mode": "todo",
+      "version": "0.3.9",
+      "startSeconds": 16.48,
+      "durationSeconds": 0.02,
+      "codegenSeconds": 0
+    }
+  ]
+}

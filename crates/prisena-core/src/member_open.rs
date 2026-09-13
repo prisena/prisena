@@ -74,7 +74,7 @@ pub async fn prepare_member_open(
             } else {
                 let subject = s.format.parquet_subject(reference)?;
                 match &s.source {
-                    PaimonSessionSource::Local => MemberSource::Parquet(subject.source_witness()),
+                    PaimonSessionSource::Local => MemberSource::Parquet(subject.source_witness()?),
                     PaimonSessionSource::Remote {
                         closure,
                         table_relative_prefix,
@@ -111,7 +111,7 @@ pub async fn prepare_member_open(
                     .ok_or("No admitted Parquet member for this reference")?;
                 match &s.source {
                     IcebergSessionSource::Local { .. } => {
-                        MemberSource::Parquet(child.subject.source_witness())
+                        MemberSource::Parquet(child.subject.source_witness()?)
                     }
                     IcebergSessionSource::Remote { closure, .. } => {
                         let member = s
@@ -133,7 +133,9 @@ pub async fn prepare_member_open(
         InspectionSession::Delta(s) => {
             let subject = s.parquet_subject(reference)?;
             match &s.source {
-                DeltaSessionSource::Local { .. } => MemberSource::Parquet(subject.source_witness()),
+                DeltaSessionSource::Local { .. } => {
+                    MemberSource::Parquet(subject.source_witness()?)
+                }
                 DeltaSessionSource::Remote { closure, .. } => {
                     let relative = s.remote_member_path(reference)?;
                     let object = closure.bound_object(&relative).map_err(|e| e.to_string())?;
@@ -148,7 +150,7 @@ pub async fn prepare_member_open(
         InspectionSession::Hudi(s) => {
             let subject = s.parquet_subject(reference)?;
             match &s.source {
-                HudiSessionSource::Local { .. } => MemberSource::Parquet(subject.source_witness()),
+                HudiSessionSource::Local { .. } => MemberSource::Parquet(subject.source_witness()?),
                 HudiSessionSource::Remote { closure, .. } => {
                     let member = s
                         .format

@@ -2,19 +2,30 @@
 
 ## Accepted native format worker direction
 
-[ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
-selects one supervised worker per admitted format and a host-controlled source,
-accounting and publication interface. The [native interface contract](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
-keeps complete Query execution and static table-child implementations inside
-each worker. This is accepted design only: the static kernel below remains the
-implemented architecture until the native prototype and migration gates pass.
+[ADR-0135](decisions/0135-prove-native-format-workers-before-extracting-plugins.md)
+revises ADR-0133: one worker may advertise multiple formats and share one engine.
+The host owns source authorization and may transfer a read-only local descriptor
+or broker bounded reads; remote credentials remain host-owned. The
+[native interface contract](FORMAT_PLUGIN_NATIVE_INTERFACE.md) keeps complete
+Query execution and static table-child implementations inside the worker.
+The excluded native experiment is implemented; production still uses the static
+kernel below until comparative measurements and migration gates pass.
 
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 adds the [format-native capability selection contract](FORMAT_PLUGIN_CAPABILITIES.md):
 function-level native views and operations, complete required Open capture,
 independent Generator and deterministic reader/writer/frontend/helper closure.
-Its capability availability is separate from source evidence. This too remains
-design-only; no conditional format build or runtime selector is implemented.
+Its capability availability is separate from source evidence. ADR-0135 keeps one
+frontend build for now and groups Rust build units by format × inspect/query/generate.
+Conditional production format loading is not implemented.
+
+The owner-requested File migration adds one intentional production seam:
+`ParquetSubject` distinguishes canonical local path authority from adapter-owned
+display provenance. Only canonical subjects expose `local_path()` and a queued
+`source_witness()`; adapter labels cannot reach path-based validation or reopening.
+Descriptor capture reuses the local seek/prefix implementation. Existing read
+admission/completion hooks account actual reads; experimental seek instrumentation
+was removed from the production interface after its measurement.
 
 ## Concurrent source Open requests
 

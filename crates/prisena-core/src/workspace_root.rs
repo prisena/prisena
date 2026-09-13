@@ -1826,13 +1826,13 @@ async fn activate_prepared_entry(
                 + 1;
             let staged = stage_standalone_parquet_session(path, session_number, &attempt)
                 .await
-                .map(|(current, audit)| {
-                    let opened_path = current.subject.path().to_path_buf();
-                    (
+                .and_then(|(current, audit)| {
+                    let opened_path = current.subject.local_path()?.to_path_buf();
+                    Ok((
                         InspectionSession::Parquet(Box::new(current)),
                         PublicationAudit::parquet(audit),
                         opened_path,
-                    )
+                    ))
                 });
             (attempt.into_attempt(), staged)
         }

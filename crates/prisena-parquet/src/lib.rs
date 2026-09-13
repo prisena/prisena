@@ -108,9 +108,8 @@ where
 /// traversal outside this module.
 #[derive(Clone)]
 pub struct ParquetSubject {
-    path: PathBuf,
+    source: ParquetSourceAuthority,
     stamp: FileStamp,
-    object_witness: Option<OpenedFileWitness>,
     metadata: Arc<ParquetMetaData>,
     structure: Arc<ParquetStructureArena>,
     /// The footer this Open measured. Retained because it is a lineage reading
@@ -120,6 +119,34 @@ pub struct ParquetSubject {
     metadata_source_read_bytes: u64,
     offset_index_retained_bytes: u64,
     live_reads_invalid: Arc<AtomicBool>,
+}
+
+/// A display label is never a capability to resolve or reopen a local path.
+#[derive(Clone)]
+enum ParquetSourceAuthority {
+    CanonicalLocal {
+        path: PathBuf,
+        witness: OpenedFileWitness,
+    },
+    AdapterOwned {
+        display_label: PathBuf,
+    },
+}
+
+impl ParquetSourceAuthority {
+    fn canonical_local(&self) -> CommandResult<(&Path, OpenedFileWitness)> {
+        match self {
+            Self::CanonicalLocal { path, witness } => Ok((path, *witness)),
+            Self::AdapterOwned { .. } => Err("This Parquet source is adapter-owned; its display label does not authorize local path I/O".to_owned()),
+        }
+    }
+
+    fn display_label(&self) -> &Path {
+        match self {
+            Self::CanonicalLocal { path, .. } => path,
+            Self::AdapterOwned { display_label, .. } => display_label,
+        }
+    }
 }
 
 /// Internal identity of the regular-file object held throughout one Open.
@@ -140,7 +167,7 @@ struct OpenedFileWitness {
 pub struct ParquetSourceWitness {
     path: PathBuf,
     stamp: FileStamp,
-    object: Option<OpenedFileWitness>,
+    object: OpenedFileWitness,
     invalid: Arc<AtomicBool>,
 }
 impl ParquetSourceWitness {
@@ -162,42 +189,48 @@ impl ParquetSourceWitness {
         Ok(())
     }
     pub fn matches(&self, other: &ParquetSubject) -> bool {
-        self.path == other.path
-            && self.stamp == other.stamp
-            && self.object.is_some()
-            && self.object == other.object_witness
+        other.source.canonical_local().is_ok_and(|(path, witness)| {
+            self.path == path && self.stamp == other.stamp && self.object == witness
+        })
     }
 }
 
 impl ParquetSubject {
-    pub fn source_witness(&self) -> ParquetSourceWitness {
-        ParquetSourceWitness {
-            path: self.path.clone(),
+    pub fn source_witness(&self) -> CommandResult<ParquetSourceWitness> {
+        let (path, object) = self.source.canonical_local()?;
+        Ok(ParquetSourceWitness {
+            path: path.to_path_buf(),
             stamp: self.stamp,
-            object: self.object_witness,
+            object,
             invalid: self.live_reads_invalid.clone(),
-        }
+        })
     }
 
     /// The canonical path this subject opened.
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn local_path(&self) -> CommandResult<&Path> {
+        self.source.canonical_local().map(|(path, _)| path)
     }
 
     /// Whether a Workspace candidate names this exact opened Revision.
     pub fn matches_revision(&self, path: &Path, stamp: FileStamp) -> bool {
-        self.path == path && self.stamp == stamp
+        self.source
+            .canonical_local()
+            .is_ok_and(|(local, _)| local == path && self.stamp == stamp)
     }
 
     /// Whether two retained subjects qualified the same canonical path witness.
     /// Used when a Paimon child is explicitly reopened as an independent Target
     /// so that operation cannot silently switch to later bytes.
     pub fn same_revision(&self, other: &Self) -> bool {
-        self.path == other.path
-            && matches!(
-                (self.object_witness, other.object_witness),
-                (Some(left), Some(right)) if left == right
-            )
+        match (
+            self.source.canonical_local(),
+            other.source.canonical_local(),
+        ) {
+            (Ok((left_path, left)), Ok((right_path, right))) => {
+                left_path == right_path && left == right
+            }
+            _ => false,
+        }
     }
 
     /// Monotonically close future live reads after another owner confirms that
@@ -498,7 +531,7 @@ fn captured_overview(
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     control.check_live()?;
     let mut overview = build_overview(
-        &subject.path,
+        subject.source.display_label(),
         subject.stamp,
         footer_bytes,
         &subject.metadata,
@@ -640,9 +673,10 @@ where
         modified_nanos: 0,
     };
     let mut subject = ParquetSubject {
-        path,
+        source: ParquetSourceAuthority::AdapterOwned {
+            display_label: path,
+        },
         stamp,
-        object_witness: None,
         metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
         footer_bytes,
@@ -654,7 +688,7 @@ where
     let mut structure =
         capture_structure_arena_from_random_access(&subject, &counted, policy).await?;
     let mut required_bytes =
-        measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+        measure_subject_retained_bytes(footer_bytes, subject.source.display_label(), &structure)?;
     enforce_limit(
         "Parquet subject retained bytes",
         required_bytes,
@@ -673,7 +707,11 @@ where
         );
         subject.metadata = Arc::clone(&retention.metadata);
         structure = capture_structure_arena_from_random_access(&subject, &counted, policy).await?;
-        required_bytes = measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+        required_bytes = measure_subject_retained_bytes(
+            footer_bytes,
+            subject.source.display_label(),
+            &structure,
+        )?;
         enforce_limit(
             "Parquet subject retained bytes",
             required_bytes,
@@ -687,7 +725,7 @@ where
     subject.offset_index_retained_bytes = retention.retained_bytes;
 
     let mut overview = build_overview(
-        &subject.path,
+        subject.source.display_label(),
         subject.stamp,
         footer_bytes,
         &subject.metadata,
@@ -916,7 +954,7 @@ fn validate_remote_provenance(provenance: &RemoteParquetOverviewProvenance) -> C
 /// Reject later reads if the opened Parquet file's path stamp changed.
 pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
     current.ensure_live_reads_available()?;
-    let metadata = match current.path.metadata() {
+    let metadata = match current.local_path()?.metadata() {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             current.invalidate_live_reads();
@@ -1080,9 +1118,17 @@ fn load_parquet_subject_from_opened_file(
     reads.check_live()?;
 
     let mut subject = ParquetSubject {
-        path,
+        source: if validate_path {
+            ParquetSourceAuthority::CanonicalLocal {
+                path,
+                witness: opened_witness,
+            }
+        } else {
+            ParquetSourceAuthority::AdapterOwned {
+                display_label: path,
+            }
+        },
         stamp,
-        object_witness: Some(opened_witness),
         metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
         footer_bytes,
@@ -1093,7 +1139,7 @@ fn load_parquet_subject_from_opened_file(
     };
     let (mut structure, _) = capture_structure_arena(&subject, &file, policy, &reads)?;
     let mut required_bytes =
-        measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+        measure_subject_retained_bytes(footer_bytes, subject.source.display_label(), &structure)?;
     // Required closure is admitted on its own. Only a required arena that does
     // not fit may refuse the Open.
     reads.check_retained_bytes(policy.subject_retained_bytes, required_bytes)?;
@@ -1115,7 +1161,11 @@ fn load_parquet_subject_from_opened_file(
         subject.metadata = Arc::clone(&retention.metadata);
         let (recaptured, _) = capture_structure_arena(&subject, &file, policy, &reads)?;
         structure = recaptured;
-        required_bytes = measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+        required_bytes = measure_subject_retained_bytes(
+            footer_bytes,
+            subject.source.display_label(),
+            &structure,
+        )?;
         reads.check_retained_bytes(policy.subject_retained_bytes, required_bytes)?;
         retained_bytes = required_bytes;
     }
@@ -1447,8 +1497,7 @@ fn measure_subject_retained_bytes(
         .and_then(|bytes| {
             bytes.checked_add(
                 u64::try_from(
-                    std::mem::size_of::<Option<OpenedFileWitness>>()
-                        + std::mem::size_of::<AtomicBool>(),
+                    std::mem::size_of::<ParquetSubject>() + std::mem::size_of::<AtomicBool>(),
                 )
                 .unwrap_or(u64::MAX),
             )
@@ -1474,7 +1523,7 @@ fn ensure_open_witness_unchanged(
     let opened = opened_file_witness(&capture_file.metadata().map_err(|error| {
         format!("The opened Parquet subject became inaccessible during capture: {error}")
     })?)?;
-    let path = opened_file_witness(&subject.path.metadata().map_err(|error| {
+    let path = opened_file_witness(&subject.local_path()?.metadata().map_err(|error| {
         format!("The selected file disappeared while it was opening: {error}")
     })?)?;
     if opened != expected || path != expected || subject.stamp != expected.stamp {
@@ -2056,6 +2105,72 @@ mod tests {
         );
         get_parquet_pages(&file_subject, 0, 0, 0, 500).unwrap();
         assert_eq!(file_control.requests.lock().unwrap().len(), calls);
+    }
+
+    #[test]
+    fn authorized_file_rejects_empty_and_oversized_labels_before_capture_reads() {
+        let policy = OpenBudgetPolicy::default();
+        for label in [String::new(), "x".repeat(8_193)] {
+            let control = Arc::new(TestCaptureControl::default());
+            let result = inspect_parquet_file_from_file_with_control(
+                File::open(parquet_fixture()).unwrap(),
+                Path::new(&label),
+                93,
+                &policy.parquet,
+                control.clone(),
+            );
+            assert!(result.err().unwrap().contains("1..8192"));
+            assert!(control.requests.lock().unwrap().is_empty());
+            assert!(control.completions.lock().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn adapter_display_label_never_becomes_local_path_authority() {
+        let policy = OpenBudgetPolicy::default();
+        let source_path = parquet_fixture().canonicalize().unwrap();
+        let label = unique_scratch_path("adapter-display-label");
+        std::fs::write(&label, b"a different existing file").unwrap();
+        let control = Arc::new(TestCaptureControl::default());
+        let (adapter, _) = inspect_parquet_file_from_file_with_control(
+            File::open(&source_path).unwrap(),
+            &label,
+            94,
+            &policy.parquet,
+            control.clone(),
+        )
+        .unwrap();
+        let (local, _) = inspect_parquet_file(&source_path, 95).unwrap();
+        let witness = local.source_witness().unwrap();
+        let calls = control.requests.lock().unwrap().len();
+        assert!(adapter.local_path().unwrap_err().contains("adapter-owned"));
+        assert!(
+            adapter
+                .source_witness()
+                .err()
+                .unwrap()
+                .contains("adapter-owned")
+        );
+        assert!(
+            ensure_unchanged(&adapter)
+                .unwrap_err()
+                .contains("adapter-owned")
+        );
+        // A stat of the different label file would latch a witness mismatch.
+        assert!(adapter.ensure_live_reads_available().is_ok());
+        assert!(!adapter.matches_revision(&label, adapter.stamp));
+        assert!(!adapter.matches_revision(&source_path, adapter.stamp));
+        assert!(!adapter.same_revision(&local));
+        assert!(!local.same_revision(&adapter));
+        assert!(!witness.matches(&adapter));
+        assert_eq!(local.local_path().unwrap(), source_path);
+        assert!(local.matches_revision(&source_path, local.stamp));
+        assert!(witness.matches(&local));
+        ensure_unchanged(&local).unwrap();
+        get_row_groups(&adapter, 0, 1).unwrap();
+        assert_eq!(control.requests.lock().unwrap().len(), calls);
+        assert_eq!(std::fs::read(&label).unwrap(), b"a different existing file");
+        std::fs::remove_file(label).unwrap();
     }
 
     #[test]
@@ -2713,11 +2828,36 @@ mod tests {
         // genuinely resident beside it, so Session and process admission see it.
         let arena_bytes = measure_subject_retained_bytes(
             overview.footer_bytes,
-            &subject.path,
+            subject.source.display_label(),
             &subject.structure,
         )
         .expect("the retained arena should measure");
         assert_eq!(subject.retained_bytes(), arena_bytes + indexes);
+    }
+
+    #[test]
+    fn retained_audit_covers_typed_source_and_all_fixed_subject_fields() {
+        let path = parquet_fixture();
+        let policy = OpenBudgetPolicy::default();
+        let (local, _) = inspect_parquet_file(&path, 96).unwrap();
+        let (adapter, _) = inspect_parquet_file_from_file_with_control(
+            File::open(path).unwrap(),
+            Path::new("adapter-label"),
+            97,
+            &policy.parquet,
+            Arc::new(TestCaptureControl::default()),
+        )
+        .unwrap();
+        for subject in [local, adapter] {
+            let fixed =
+                (std::mem::size_of::<ParquetSubject>() + std::mem::size_of::<AtomicBool>()) as u64;
+            let minimum = subject.footer_bytes
+                + serialized_len(subject.structure.as_ref()).unwrap()
+                + subject.source.display_label().as_os_str().len() as u64
+                + fixed
+                + subject.offset_index_retained_bytes();
+            assert!(subject.retained_bytes() >= minimum);
+        }
     }
 
     #[test]
@@ -2771,7 +2911,7 @@ mod tests {
             modified_nanos: 1_700_000_000_123_456_789,
         };
         let relabelled = build_overview(
-            &subject.path,
+            subject.source.display_label(),
             elsewhere,
             overview.footer_bytes,
             &subject.metadata,

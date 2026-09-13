@@ -3,15 +3,18 @@
 ## Format Plugin planning
 
 The [Format Plugin decision map](https://github.com/prisena/prisena/issues/242)
-targets independently built format code and frontend assets loaded at startup,
-with first-build and branch-switch cost as the primary motivation.
-[ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
-accepts a supervised worker per format and exact shared contract identity.
+investigates format build selection and first-build/branch-switch costs.
+[ADR-0135](decisions/0135-prove-native-format-workers-before-extracting-plugins.md)
+revises ADR-0133 to allow multiple formats in one worker and keeps one frontend
+build while native measurements determine the route. Local source authority may
+use a read-only descriptor or host range proxy; this does not sandbox the worker.
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 accepts fine-grained native functions with complete Open capture and independent
 Generator, recorded in the [capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
-These are design decisions, not implemented support. Frontend/startup contracts,
-native proof, performance gates and migration remain on the map.
+The excluded Parquet/CSV worker supplies native feasibility evidence. A narrow
+production Parquet File/source-authority seam is an intentional owner-requested
+exception to the prototype-only scope. Production plugin loading, source-closure
+and lifecycle acceptance, frontend/startup contracts and migration remain on the map.
 
 ## Source loading in its own Tab
 

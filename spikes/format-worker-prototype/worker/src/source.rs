@@ -3,7 +3,7 @@ use std::io::Read;
 use std::ops::Range;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
 use format_worker_protocol::{
@@ -13,7 +13,8 @@ use format_worker_protocol::{
 use prisena_parquet::{ParquetCaptureControl, ParquetRandomAccess, ParquetRangeFuture};
 use serde_json::{Value, json};
 
-use crate::cancellation::Cancellation;
+use crate::cancellation::{Cancellation, Guard};
+use crate::open_runner::OpenContext;
 
 enum Transport {
     Descriptor(File),
@@ -26,8 +27,8 @@ struct Accounting {
     local_read_calls: u64,
     local_delivered_bytes: u64,
     local_short_calls: u64,
-    local_seek_calls: u64,
     local_reserved: u64,
+    open_guards: Vec<Guard>,
     canceled_range_bytes: u64,
 }
 #[derive(Clone)]
@@ -43,6 +44,9 @@ pub struct Source {
     accounting: Arc<Mutex<Accounting>>,
     limits: ExperimentLimits,
     query: Option<QueryReads>,
+    open: Option<OpenContext>,
+    #[cfg(test)]
+    read_delay: Duration,
 }
 impl Source {
     pub fn descriptor(bound: Revision, file: File, limits: ExperimentLimits) -> Self {
@@ -58,10 +62,14 @@ impl Source {
             accounting: Arc::new(Mutex::new(Accounting::default())),
             limits,
             query: None,
+            open: None,
+            #[cfg(test)]
+            read_delay: Duration::ZERO,
         }
     }
     pub fn for_query(&self, cancellation: Cancellation, hold_after_bytes: Option<u64>) -> Self {
         let mut source = self.clone();
+        source.open = None;
         let start_bytes = self
             .accounting
             .lock()
@@ -74,6 +82,34 @@ impl Source {
             hold_after_bytes,
         });
         source
+    }
+    pub fn for_open(&self, context: OpenContext) -> Self {
+        let mut source = self.clone();
+        source.open = Some(context);
+        source.query = None;
+        source
+    }
+    pub fn after_open(&self) -> Self {
+        let mut source = self.clone();
+        source.open = None;
+        source
+    }
+    fn check_open(&self) -> Result<()> {
+        if let Some(context) = &self.open {
+            context.check_live()?;
+        }
+        Ok(())
+    }
+    #[cfg(test)]
+    pub fn with_read_delay(mut self, delay: Duration) -> Self {
+        self.read_delay = delay;
+        self
+    }
+    fn delay_completed_io(&self) {
+        #[cfg(test)]
+        if !self.read_delay.is_zero() {
+            std::thread::sleep(self.read_delay);
+        }
     }
     pub fn reads(&self) -> Result<Reads> {
         Ok(self
@@ -88,10 +124,11 @@ impl Source {
             .lock()
             .map_err(|_| "source accounting lock poisoned")?;
         Ok(
-            json!({"readCalls":a.local_read_calls,"requestedBytes":a.local_requested_bytes,"deliveredBytes":a.local_delivered_bytes,"shortOrZeroCalls":a.local_short_calls,"successfulSeekCalls":a.local_seek_calls,"rangeBytesDiscardedAfterCancellation":a.canceled_range_bytes}),
+            json!({"readCalls":a.local_read_calls,"requestedBytes":a.local_requested_bytes,"deliveredBytes":a.local_delivered_bytes,"shortOrZeroCalls":a.local_short_calls,"rangeBytesDiscardedAfterCancellation":a.canceled_range_bytes}),
         )
     }
     pub fn file_for_capture(&self) -> Result<File> {
+        self.check_open()?;
         let transport = self
             .transport
             .lock()
@@ -121,7 +158,6 @@ impl Source {
     pub fn local_control(&self) -> Arc<LocalControl> {
         Arc::new(LocalControl {
             source: self.clone(),
-            started: Instant::now(),
         })
     }
     pub fn blocking_reader(&self, offset: u64) -> SourceReader {
@@ -140,6 +176,11 @@ impl Source {
         let mut output = Vec::with_capacity((range.end - range.start) as usize);
         let mut offset = range.start;
         while offset < range.end {
+            let open_guard = self
+                .open
+                .as_ref()
+                .map(OpenContext::admit_read)
+                .transpose()?;
             // The guard is inside the blocking closure and therefore survives
             // an abort of its asynchronous caller until this operation retires.
             let guard = self
@@ -153,6 +194,7 @@ impl Source {
                     .transport
                     .lock()
                     .map_err(|_| "source transport lock poisoned")?;
+                self.check_open()?;
                 if self
                     .query
                     .as_ref()
@@ -186,6 +228,11 @@ impl Source {
                     .delivered_with_limits(length, self.limits)?;
                 bytes
             };
+            self.delay_completed_io();
+            self.check_open()?;
+            if let Some(guard) = open_guard {
+                guard.finish();
+            }
             if let (Some(query), Some(guard)) = (&self.query, guard) {
                 let delivered = self.reads()?.bytes.saturating_sub(query.start_bytes);
                 if query
@@ -234,7 +281,6 @@ impl ParquetRandomAccess for Source {
 
 pub struct LocalControl {
     source: Source,
-    started: Instant,
 }
 
 pub struct SourceReader {
@@ -261,16 +307,20 @@ impl Read for SourceReader {
 }
 impl ParquetCaptureControl for LocalControl {
     fn check_live(&self) -> std::result::Result<(), String> {
-        if self.started.elapsed() > Duration::from_secs(self.source.limits.operation_timeout_secs) {
-            return Err("local File capture deadline exceeded".into());
-        }
-        Ok(())
+        self.source.check_open().map_err(|error| error.to_string())
     }
     fn checkpoint(&self, _: u64, _: Option<u64>) -> std::result::Result<(), String> {
         self.check_live()
     }
     fn before_metadata_read(&self, bytes: u64) -> std::result::Result<(), String> {
         self.check_live()?;
+        let guard = self
+            .source
+            .open
+            .as_ref()
+            .map(OpenContext::admit_read)
+            .transpose()
+            .map_err(|error| error.to_string())?;
         let mut a = self
             .source
             .accounting
@@ -287,6 +337,9 @@ impl ParquetCaptureControl for LocalControl {
         }
         a.local_reserved += bytes;
         a.local_requested_bytes += bytes;
+        if let Some(guard) = guard {
+            a.open_guards.push(guard);
+        }
         Ok(())
     }
     fn after_metadata_read(
@@ -308,13 +361,12 @@ impl ParquetCaptureControl for LocalControl {
         a.local_read_calls += 1;
         a.local_delivered_bytes += delivered;
         a.local_short_calls += u64::from(delivered < requested);
-        Ok(())
-    }
-    fn metadata_seeked(&self, _: u64) {
-        self.source
-            .accounting
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .local_seek_calls += 1;
+        let guard = a.open_guards.pop();
+        drop(a);
+        self.source.delay_completed_io();
+        if let Some(guard) = guard {
+            guard.finish();
+        }
+        self.check_live()
     }
 }

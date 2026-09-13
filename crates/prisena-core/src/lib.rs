@@ -3301,9 +3301,9 @@ pub async fn prepare_latest_local_open(
     // Drop the temporary Session projection before any queue wait.
     match inspection_session(state, session_id).await? {
         InspectionSession::Parquet(s) => match s.source {
-            ParquetSessionSource::Local => {
-                Ok(LocalOpenTarget::Parquet(s.subject.path().to_path_buf()))
-            }
+            ParquetSessionSource::Local => Ok(LocalOpenTarget::Parquet(
+                s.subject.local_path()?.to_path_buf(),
+            )),
             _ => Err("Remote Open Latest requires a fresh Session-bound Access Lease".into()),
         },
         InspectionSession::Orc(s) => Ok(LocalOpenTarget::Orc(s.source.local_path()?)),
@@ -11373,7 +11373,8 @@ mod tests {
         let data_path = session
             .parquet_subject(&file_reference)
             .expect("captured child should resolve")
-            .path()
+            .local_path()
+            .expect("captured local child has path authority")
             .to_path_buf();
         std::fs::remove_file(scratch.path.join("snapshot").join("snapshot-2"))
             .expect("bound snapshot should be removable after Open");

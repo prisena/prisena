@@ -64,11 +64,15 @@ impl<'a> PreparedParquetQuery<'a> {
         let source = match &session.source {
             ParquetSessionSource::Local => {
                 ensure_unchanged(subject).map_err(SessionCommandError::Local)?;
-                let path = subject.path().to_str().ok_or_else(|| {
-                    SessionCommandError::Local(
-                        "The selected file path is not valid UTF-8".to_string(),
-                    )
-                })?;
+                let path = subject
+                    .local_path()
+                    .map_err(SessionCommandError::Local)?
+                    .to_str()
+                    .ok_or_else(|| {
+                        SessionCommandError::Local(
+                            "The selected file path is not valid UTF-8".to_string(),
+                        )
+                    })?;
                 context
                     .register_parquet(TABLE_NAME, path, ParquetReadOptions::default())
                     .await

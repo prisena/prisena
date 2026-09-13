@@ -1,0 +1,553 @@
+{
+  "recordedDate": "2026-09-13",
+  "protocolVersion": 2,
+  "status": "native prototype gates passed; draft experiment, trusted unsandboxed worker",
+  "historicalVersion1": "historical/v1/MEASUREMENTS.json",
+  "pins": {
+    "datafusion": "54.1.0",
+    "arrow": "58.4.0",
+    "parquet": "58.4.0",
+    "externalIdentitiesAbsentFromRootLock": 0,
+    "spikeLockSha256": "a108dbf350050b10e92938dd455139ed68015bc6caf56323af907f1327d95cd4"
+  },
+  "profile": {
+    "name": "dev",
+    "debug": 1,
+    "optLevel": 0
+  },
+  "hostMachine": {
+    "cpu": "Apple M2 Max",
+    "architecture": "arm64",
+    "memoryGiB": 96
+  },
+  "redReproduction": {
+    "passed": false,
+    "algorithm": "v1-random-access-column-chunks",
+    "sourceBytes": 96108627,
+    "openDeliveredBytes": 96106558,
+    "openReadCalls": 252,
+    "openFraction": 0.9999784722759592,
+    "maxFraction": 0.05
+  },
+  "correctedMedium": {
+    "descriptor": {
+      "algorithm": "local-file-seek-prefix64",
+      "readUnit": "actual-file-read",
+      "openReads": {
+        "bytes": 166666,
+        "calls": 1472
+      },
+      "localFileIO": {
+        "deliveredBytes": 166666,
+        "rangeBytesDiscardedAfterCancellation": 0,
+        "readCalls": 1472,
+        "requestedBytes": 166666,
+        "shortOrZeroCalls": 0,
+        "successfulSeekCalls": 1473
+      },
+      "queryReads": {
+        "bytes": 96033716,
+        "calls": 246
+      }
+    },
+    "proxy": {
+      "algorithm": "random-access-column-blocks",
+      "readUnit": "broker-range-delivery",
+      "openReads": {
+        "bytes": 96106558,
+        "calls": 252
+      },
+      "localFileIO": {
+        "deliveredBytes": 0,
+        "rangeBytesDiscardedAfterCancellation": 0,
+        "readCalls": 0,
+        "requestedBytes": 0,
+        "shortOrZeroCalls": 0,
+        "successfulSeekCalls": 0
+      },
+      "queryReads": {
+        "bytes": 96033716,
+        "calls": 246
+      }
+    }
+  },
+  "parquetOnlyFoundationCohort": {
+    "cohort": "v2 Parquet-only foundation, before CSV addition",
+    "hello": {
+      "type": "hello",
+      "version": 2,
+      "formats": [
+        "parquet"
+      ],
+      "build": "v2-large"
+    },
+    "bytes": 240503688,
+    "workerSha256": "73af6b8fd259432f18eb10f3b131667c3a18b6b8d01ba355e2946b36ae002ecc",
+    "provenance": "Preserved Cargo executable from the original pre-CSV compilation; handshake inspected without Open or Query.",
+    "hostSha256": null,
+    "hostHashNote": "No host executable hash was recorded for this intermediate cohort; final CSV-cohort host hash is recorded separately.",
+    "rawSummarySha256": "b239ffdff91146d0d3ee936d13bcda33b1490c02a9f388425d0aca92bd7ed58f",
+    "rawReportSha256": {
+      "cancel-descriptor.json": "1cce15ba51957e34fc865720234b055baa9666e3ba9ab8d7cbf7e9decf5637e3",
+      "cancel-held-descriptor.json": "200d2de39347e03fba644713acdce43a36316dcc00a96b70412ba1ce99b2da15",
+      "cancel-held-proxy.json": "ee7258ca5a88c63813bf9317111161b5c8507132af814a28a3861075f7267959",
+      "cancel-proxy.json": "8ca4f25a81ddeb5300ea3a023132280d43234a39947808835ca85a2cb57ec948",
+      "descriptor.json": "0abaf7386012b48d5a60e82cf959db2709207422e7bf9771bdb39446c458e475",
+      "fixture.json": "0b26dc6ffcc65c7634c442b74eaf281f58ce13cc8f95c9be84e8bc95ce82dfbc",
+      "proxy.json": "3de569df75d186fcada783b9371afbee8560806fae13ffe021f91c22782d0dc3",
+      "summary.json": "b239ffdff91146d0d3ee936d13bcda33b1490c02a9f388425d0aca92bd7ed58f",
+      "warmup-descriptor.json": "92d690036abf74873507999a50e3b71442d59c719c99262fd27bc6eadd0d85d3",
+      "warmup-proxy.json": "9643ea6d86970dbb9d1c267f94b3ee81fcb6a356bc38e0e9262bd339f3cf3aa7"
+    }
+  },
+  "largeFixture": {
+    "passed": true,
+    "fixture": {
+      "aggregateRows": [
+        [
+          "1",
+          "60000000",
+          "29997944345196024"
+        ],
+        [
+          "2",
+          "60000000",
+          "30003159642123362"
+        ],
+        [
+          "3",
+          "60000000",
+          "29997310996306687"
+        ]
+      ],
+      "bytes": 2162480828,
+      "rows": 180000000
+    },
+    "runs": {
+      "descriptor": {
+        "openAlgorithm": "local-file-seek-prefix64",
+        "openReadUnit": "actual-file-read",
+        "openWallMicros": 707529,
+        "openReads": {
+          "bytes": 3793636,
+          "calls": 32966
+        },
+        "localFileIO": {
+          "deliveredBytes": 3793636,
+          "rangeBytesDiscardedAfterCancellation": 0,
+          "readCalls": 32966,
+          "requestedBytes": 3793636,
+          "shortOrZeroCalls": 0,
+          "successfulSeekCalls": 32967
+        },
+        "queryWallMicros": 28905636,
+        "queryReads": {
+          "bytes": 2160758078,
+          "calls": 5494
+        }
+      },
+      "proxy": {
+        "openAlgorithm": "random-access-column-blocks",
+        "openReadUnit": "broker-range-delivery",
+        "openWallMicros": 2536160,
+        "openReads": {
+          "bytes": 2162442274,
+          "calls": 5500
+        },
+        "localFileIO": {
+          "deliveredBytes": 0,
+          "rangeBytesDiscardedAfterCancellation": 0,
+          "readCalls": 0,
+          "requestedBytes": 0,
+          "shortOrZeroCalls": 0,
+          "successfulSeekCalls": 0
+        },
+        "queryWallMicros": 31546005,
+        "queryReads": {
+          "bytes": 2160758078,
+          "calls": 5494
+        }
+      }
+    },
+    "cancellations": {
+      "cancel-descriptor": {
+        "accepted": {
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 0,
+            "reads": {
+              "active": 0,
+              "admitted": 176,
+              "canceled": 0,
+              "finished": 176,
+              "rejected": 0
+            },
+            "work": {
+              "active": 1,
+              "admitted": 1,
+              "canceled": 0,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 73023940,
+            "calls": 33142
+          }
+        },
+        "terminal": {
+          "elapsed_micros": 949822,
+          "joined": true,
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 0,
+            "reads": {
+              "active": 0,
+              "admitted": 176,
+              "canceled": 0,
+              "finished": 176,
+              "rejected": 1
+            },
+            "work": {
+              "active": 0,
+              "admitted": 1,
+              "canceled": 1,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 73023940,
+            "calls": 33142
+          },
+          "request_id": 1,
+          "runtime_dropped": true,
+          "type": "cancelled"
+        },
+        "postDrainNativeQueryRows": 1,
+        "probe": "no hold or artificial read delay"
+      },
+      "cancel-proxy": {
+        "accepted": {
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 0,
+            "reads": {
+              "active": 0,
+              "admitted": 176,
+              "canceled": 0,
+              "finished": 176,
+              "rejected": 0
+            },
+            "work": {
+              "active": 1,
+              "admitted": 1,
+              "canceled": 0,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 2231672578,
+            "calls": 5676
+          }
+        },
+        "terminal": {
+          "elapsed_micros": 1015963,
+          "joined": true,
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 0,
+            "reads": {
+              "active": 0,
+              "admitted": 176,
+              "canceled": 0,
+              "finished": 176,
+              "rejected": 1
+            },
+            "work": {
+              "active": 0,
+              "admitted": 1,
+              "canceled": 1,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 2231672578,
+            "calls": 5676
+          },
+          "request_id": 1,
+          "runtime_dropped": true,
+          "type": "cancelled"
+        },
+        "postDrainNativeQueryRows": 1,
+        "probe": "no hold or artificial read delay"
+      },
+      "cancel-held-descriptor": {
+        "accepted": {
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 1,
+            "reads": {
+              "active": 1,
+              "admitted": 171,
+              "canceled": 0,
+              "finished": 170,
+              "rejected": 0
+            },
+            "work": {
+              "active": 1,
+              "admitted": 1,
+              "canceled": 0,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 70926052,
+            "calls": 33137
+          }
+        },
+        "terminal": {
+          "elapsed_micros": 954768,
+          "joined": true,
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 0,
+            "reads": {
+              "active": 0,
+              "admitted": 171,
+              "canceled": 1,
+              "finished": 170,
+              "rejected": 0
+            },
+            "work": {
+              "active": 0,
+              "admitted": 1,
+              "canceled": 1,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 70926052,
+            "calls": 33137
+          },
+          "request_id": 1,
+          "runtime_dropped": true,
+          "type": "cancelled"
+        },
+        "postDrainNativeQueryRows": 1,
+        "probe": "holds one completion after real source I/O"
+      },
+      "cancel-held-proxy": {
+        "accepted": {
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 1,
+            "reads": {
+              "active": 1,
+              "admitted": 171,
+              "canceled": 0,
+              "finished": 170,
+              "rejected": 0
+            },
+            "work": {
+              "active": 1,
+              "admitted": 1,
+              "canceled": 0,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 2229574690,
+            "calls": 5671
+          }
+        },
+        "terminal": {
+          "elapsed_micros": 997793,
+          "joined": true,
+          "ownership": {
+            "cancellationRequested": true,
+            "heldReads": 0,
+            "reads": {
+              "active": 0,
+              "admitted": 171,
+              "canceled": 1,
+              "finished": 170,
+              "rejected": 0
+            },
+            "work": {
+              "active": 0,
+              "admitted": 1,
+              "canceled": 1,
+              "finished": 0,
+              "rejected": 0
+            }
+          },
+          "reads": {
+            "bytes": 2229574690,
+            "calls": 5671
+          },
+          "request_id": 1,
+          "runtime_dropped": true,
+          "type": "cancelled"
+        },
+        "postDrainNativeQueryRows": 1,
+        "probe": "holds one completion after real source I/O"
+      }
+    },
+    "note": "One Open-only warmup per mode, then one complete Query sample. Different Open algorithms; Query shares the native scan path. Cancellation terminal requires private Runtime drop plus actual thread join and drained read/runner guards."
+  },
+  "finalCsvCohort": {
+    "formats": [
+      "parquet",
+      "csv"
+    ],
+    "csvProof": {
+      "passed": true,
+      "formats": [
+        "parquet",
+        "csv"
+      ],
+      "workerSha256": "13b93ae3a4f2f2787944d05c214dfc9e1721aca99f17c04368a35e294fc2113c",
+      "sameExecutableNoRebuildBetweenFormats": true,
+      "oneSourcePerInvocation": true,
+      "rows": 6000,
+      "runs": {
+        "descriptor": {
+          "openReads": {
+            "bytes": 66022,
+            "calls": 10
+          },
+          "queryReads": [
+            {
+              "bytes": 66018,
+              "calls": 9
+            },
+            {
+              "bytes": 66018,
+              "calls": 9
+            }
+          ],
+          "queryRows": [
+            3,
+            6000
+          ]
+        },
+        "proxy": {
+          "openReads": {
+            "bytes": 66022,
+            "calls": 10
+          },
+          "queryReads": [
+            {
+              "bytes": 66018,
+              "calls": 9
+            },
+            {
+              "bytes": 66018,
+              "calls": 9
+            }
+          ],
+          "queryRows": [
+            3,
+            6000
+          ]
+        }
+      },
+      "heldCancellationBothModes": "joined/drained; subsequent native Query passed"
+    },
+    "hostSha256": "8213b22db42e56762a04d85964abcca3bac640d59b2e6e762c60ef819e4b36d6",
+    "baselineWorkerSha256": "13b93ae3a4f2f2787944d05c214dfc9e1721aca99f17c04368a35e294fc2113c",
+    "rebuiltWorkerSha256": "9f1ba890c49936c1d363d481c83a3433996f83e8f2efd8c14ad007cd454ad54e",
+    "hostUnchangedAcrossWorkerRebuild": true,
+    "hostExecutableBytes": 1886208,
+    "rebuiltWorkerExecutableBytes": 241353384,
+    "hostNormalPackageCountIncludingHost": 14,
+    "normalPackageNames": [
+      "format-worker-host",
+      "format-worker-protocol",
+      "itoa",
+      "libc",
+      "memchr",
+      "proc-macro2",
+      "quote",
+      "serde",
+      "serde_core",
+      "serde_derive",
+      "serde_json",
+      "syn",
+      "unicode-ident",
+      "zmij"
+    ],
+    "rawCsvSummarySha256": "494d7d9b79a263f522a1599fb434090c75f43ede9baf57b3ee10b1be0fa38c69",
+    "rawSmokeSummarySha256": "a0fec87cccfe76e04759bc4ba24c012ef914ac82c8b98394fb0498bc517d35a6",
+    "note": "The final CSV cohort is a later executable than the Parquet-only multi-GB measurements. It is not assigned their hash or runtime timings."
+  },
+  "limits": {
+    "defaultFileBytes": 134217728,
+    "defaultSocketSeconds": 30,
+    "defaultOperationSeconds": 30,
+    "explicitLargeFileBytes": 4294967296,
+    "explicitLargeReadBytes": 34359738368,
+    "explicitLargeSocketSeconds": 600,
+    "explicitLargeOperationSeconds": 600,
+    "commands": 64,
+    "rangeBytes": 1048576,
+    "frameBytes": 8388608,
+    "assembledRangeBytes": 16777216,
+    "csvOpenBytes": 25165824
+  },
+  "validation": {
+    "rustfmt": "passed",
+    "spikeRustTests": 13,
+    "parquetLeafTests": 62,
+    "csvLeafTests": 1,
+    "changedLeafAndSpikeAllTargetClippyDenyWarnings": "passed",
+    "realLargeFileRejectedWithoutOptIn": "passed",
+    "csvBothTransportsAndHeldCancellation": "passed",
+    "v2UnchangedHostRebuildProof": "passed"
+  },
+  "productionChanges": {
+    "crates/prisena-parquet/src/lib.rs": "File-taking local capture entry point; Path entry point delegates to identical local body, retains its path checks; actual read-sequence/retained-projection equivalence test.",
+    "crates/prisena-parquet/src/capture.rs": "Optional successful-seek observer on ParquetCaptureControl; same File seek/read algorithm."
+  },
+  "interpretation": [
+    "Descriptor Open uses actual File seek/prefix64 capture; proxy Open uses random-access column blocks. Open comparisons include algorithm differences and are not pure transport measurements.",
+    "Both large complete Queries use the same native scan path and match the independent generator count/sum oracle. One Open-only warmup per mode preceded one complete sample; no statistical throughput claim.",
+    "Natural midway Cancel observed active native Query work after 176 completed source ranges. The separate held-completion probe observed one active admitted read after 170 finished ranges; the hold occurs after real source I/O, not inside a disk syscall.",
+    "Cancelled is emitted only after ordinary private Tokio Runtime drop, actual Query thread join and zero active runner/read guards. A retained barrier and subsequent native LIMIT1 query passed in the same worker; kill is only error cleanup.",
+    "The one-source-per-invocation CSV proof establishes both formats in one unchanged executable, not multi-Session scheduling.",
+    "The final host/worker pairing remains protocol2. Historical v1 data and the intermediate Parquet-only worker cohort are separate; no new cold-build comparison was run.",
+    "The intermediate Parquet-only command-loop cap was restored from128 to the original64 before final validation. All observed runs used fewer than64 commands.",
+    "File/range delivery counters exclude socket framing and physical-disk behavior. Canceled in-flight range I/O may be charged although its completion is discarded; guard outcomes distinguish this."
+  ],
+  "sourceFileSha256": {
+    "../../crates/prisena-parquet/src/capture.rs": "faaee08b178757b2ad2c6d8e003a496d2e8337b7cb0ed14208e062eecce1823c",
+    "../../crates/prisena-parquet/src/lib.rs": "391dd9eb228dcc6b0fa21f68480da05b464b015094c4a401d8a9706a0ecc5714",
+    "Cargo.lock": "a108dbf350050b10e92938dd455139ed68015bc6caf56323af907f1327d95cd4",
+    "Cargo.toml": "9f05e8648bff8abf59349d474cdce64104f593a3b8df0bd055eadb09d33cea9a",
+    "README.md": "f151f58478d1e1b19dbd8e8b4040b1eef6cf4042cf8ff82b2e7d757d4da9ef59",
+    "csv-smoke.sh": "7e98c904c66157569cb9a0bf756885caa1c16fd252f3ae9bd7258cec8db1d267",
+    "host/Cargo.toml": "b3be8309d7c4cc862590440c382d755e7fde40e54971ee60653f8683a67a7e46",
+    "host/src/main.rs": "667d035da5199f02549bc3d8b99e6d5b304d5719af220851c62937bd3b0a3f7c",
+    "large-scan.sh": "d386e5409bebd2cd12a94f8a84cdf237a8295675ca06ef4555e7e5707068ccc3",
+    "open-read-regression.py": "4d3afabb65fee5d53bdca19fa0162fa5edc00d8fcdf0d2c1130e9d22cc3d0384",
+    "protocol/Cargo.toml": "8e10b87431a0236884eaf2f7e9e933c632195bad1a5acdfbf0bfa370d902c20c",
+    "protocol/src/lib.rs": "14c6bf0e4969f1bda88b10b95d787918c3b4bb9d08ecab7da809faad2d09b655",
+    "smoke.sh": "a57d325930f67c6f73d601cf75b91d4d4a85d9fd232c855de2cebe8ea4c503f9",
+    "verify-large.py": "49d9e18867cde0b07e7c43e6b11a1aec7f14dc5b784e6ec1f2724672b8220953",
+    "verify.py": "7e194889844fa04633be10408fae07c1bab574b69826f9ed23737a85d4ae417d",
+    "worker/Cargo.toml": "f9c7d6acfe271dee9b2b90c37b11f03d6d24fcc39cc6fd8426e2df1ef438473e",
+    "worker/examples/generate_scan_fixture.rs": "65ca4f30bc03b2e53d9880606c5d18755f74ccdb50ae16d3cf5d75de2e0aa4b3",
+    "worker/src/cancellation.rs": "5d774b96b06019b4639f650b9a0393a262f946a4c425421989f3e62f73441a46",
+    "worker/src/csv_target.rs": "613a356dd7c1f1efb5e3fcf6de7cb8dbf5fc890b3f6a6d3440a7321a84e38db6",
+    "worker/src/main.rs": "47d7eb04bb1f673c0310924fea821fa66a577a9073d05ab2cd3c4872fd5184fd",
+    "worker/src/query_runner.rs": "f615a4f829983e0abe4cc0cbd8ca5638e9d6b7b0e000b5e588138acee7b754d9",
+    "worker/src/source.rs": "58eeb837a8d9508612b3ee85b4a7e9273d5d0eb1a6d18b24a0b666f369174eef",
+    "worker/src/table.rs": "770f273ffc59325131c2923890efd0e5085d4e829d582268904305303bf8b2d1"
+  }
+}
