@@ -104,12 +104,15 @@ import { normalizeQuickLookAccount } from "./quickLookDecode";
 import {
   normalizePaimonAccountPage,
   normalizePaimonCurrentRevisionRoot,
+  normalizePaimonLocatedAccountPage,
   normalizePaimonReference,
+  validatePaimonAccountItemLocationRequest,
   validatePaimonAccountPageRequest,
 } from "./paimonDecode";
 import {
   browserPaimonAccountPage,
   browserPaimonCurrentRevisionRoot,
+  browserPaimonLocatedAccountItemPage,
   browserPaimonOwnsFileReference,
   browserPaimonRetainedText,
 } from "./paimonBrowserFixtures";
@@ -212,6 +215,7 @@ import type {
   PaimonManifestEntryPage,
   PaimonManifestPage,
   PaimonPreviewScope,
+  PaimonAccountItemLocationRequest,
   PaimonAccountPage,
   PaimonAccountPageRequest,
   PaimonCurrentRevisionRoot,
@@ -1513,6 +1517,30 @@ export const inspectorApi = {
     }
     return normalizePaimonAccountPage(
       await invoke<unknown>("get_paimon_account_page", { sessionId, request }),
+      request,
+      "native",
+    );
+  },
+
+  /**
+   * The one closed, bounded Current Revision window that holds one reference.
+   *
+   * A caller holding a lineage member's exact reference has no ordinal to ask
+   * `getPaimonAccountPage` for. This answers with the very page that command
+   * would have answered at the aligned offset, so one request replaces walking
+   * the collection window by window.
+   */
+  async locatePaimonAccountItem(
+    sessionId: string,
+    request: PaimonAccountItemLocationRequest,
+  ): Promise<PaimonAccountPage> {
+    validatePaimonAccountItemLocationRequest(request);
+    if (!isTauri()) {
+      const overview = browserPaimonSession(sessionId);
+      return mockDelay(browserPaimonLocatedAccountItemPage(overview, request), 120);
+    }
+    return normalizePaimonLocatedAccountPage(
+      await invoke<unknown>("locate_paimon_account_item", { sessionId, request }),
       request,
       "native",
     );

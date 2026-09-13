@@ -35,6 +35,7 @@ function session(
     ui: {
       quickLookExpanded: [],
       quickLookHover: null,
+      quickLookRowFilter: {},
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

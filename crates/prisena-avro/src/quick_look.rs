@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 use prisena_model::CommandResult;
 use prisena_model::quick_look::{
     AxisHead, NoteBook, Projection, QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LEAD_BYTES,
-    QuickLookAccount, QuickLookAxisKind, QuickLookDetail, QuickLookIdentity, QuickLookLeafKind,
-    QuickLookLoad, QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead,
-    QuickLookRibbonHeadKind, QuickLookSubject, SourceCell, bounded_utf8, size_band_of, size_bands,
+    QuickLookAccount, QuickLookAxisKind, QuickLookIdentity, QuickLookLeafKind, QuickLookLoad,
+    QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind,
+    QuickLookSubject, SourceCell, bounded_utf8, size_band_of, size_bands,
 };
 
 use crate::AvroSubject;
@@ -47,7 +47,7 @@ pub fn quick_look_account(
     request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     match &request.subject {
-        QuickLookSubject::Target => target_account(subject, request.detail),
+        QuickLookSubject::Target { .. } => target_account(subject, request),
         QuickLookSubject::OrcStripe { .. } | QuickLookSubject::OrcColumn { .. } => Err(
             "This subject is an Avro file, so it has no ORC node to draw a Quick Look Account for"
                 .to_string(),
@@ -68,7 +68,7 @@ pub fn quick_look_account(
 /// Block ranges × size bands, one cell per Block.
 fn target_account(
     subject: &AvroSubject,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let blocks = subject.blocks();
     let mut notes = NoteBook::default();
@@ -136,6 +136,9 @@ fn target_account(
                 block: block.ordinal,
             }),
             flags: Vec::new(),
+            // An OCF Block holds no population this picture counts apart from
+            // its objects, which the load already states.
+            nested: None,
         });
     }
 
@@ -149,7 +152,6 @@ fn target_account(
     }
 
     Projection {
-        subject: QuickLookSubject::Target,
         row_kind: QuickLookAxisKind::BlockRange,
         column_kind: QuickLookAxisKind::SizeBand,
         rows_native: true,
@@ -165,7 +167,7 @@ fn target_account(
         // target's own lineage.
         ribbon: Some(avro_ribbon(subject)),
     }
-    .finish(detail, notes)
+    .finish(request, notes)
 }
 
 // ---------------------------------------------------------------------------
@@ -227,6 +229,8 @@ fn non_empty(value: String, fallback: impl FnOnce() -> String) -> String {
 
 #[cfg(test)]
 mod tests {
+    use prisena_model::quick_look::QuickLookDetail;
+
     use super::*;
     use crate::{LocalAvroInput, stage_avro_open};
     use prisena_capture::{CaptureLimits, CaptureRuntime};
@@ -366,7 +370,7 @@ mod tests {
         ask(
             subject,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -376,7 +380,7 @@ mod tests {
         ask(
             subject,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::All,
             },
         )

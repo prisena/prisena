@@ -175,6 +175,7 @@ export function App() {
     loadManifestEntryPage,
     loadPaimonCurrentRevisionRoot,
     loadPaimonAccountPage,
+    findPaimonMetadataDestination,
     findPaimonDataFileIdentityPage,
     findPaimonDataFileIdentityByFileReference,
     loadPaimonCurrentRevisionRawValue,
@@ -265,6 +266,7 @@ export function App() {
     if (!tab || (tab.kind !== "file" && tab.kind !== "run")) return;
     const sessionId = tab.sessionId;
     if (!getSessionState(snapshot, sessionId)) return;
+    paimonRevealByTabRef.current.delete(tabId);
     dispatch({ type: "tab/navigate", sourceTabId: tabId, route });
     void ensureRouteData(sessionId, route);
   }, [ensureRouteData]);
@@ -428,6 +430,9 @@ export function App() {
     },
     setQuickLookHover(key: string | null) {
       dispatch({ type: "quick-look/hover", tabId, key });
+    },
+    setQuickLookRowFilter(key: string, text: string) {
+      dispatch({ type: "quick-look/row-filter", tabId, key, text });
     },
     };
 
@@ -652,6 +657,39 @@ export function App() {
       loadOutlineStructure(request) {
         return loadPaimonOutlineStructure(sessionId, request);
       },
+      async revealMetadata(target) {
+        const sourceTab = getTabState(workspaceRef.current, tabId);
+        if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
+        const sourceRouteKey = inspectionRouteKey(sourceTab.route);
+        const requestId = `paimon-metadata-reveal-${++paimonRevealSequenceRef.current}`;
+        paimonRevealByTabRef.current.set(tabId, requestId);
+        const isCurrent = () => {
+          const tab = getTabState(workspaceRef.current, tabId);
+          const session = getSessionState(workspaceRef.current, sessionId);
+          return paimonRevealByTabRef.current.get(tabId) === requestId
+            && tab?.kind === "file" && tab.sessionId === sessionId
+            && inspectionRouteKey(tab.route) === sourceRouteKey
+            && session?.closeRequest === null;
+        };
+        try {
+          const route = await findPaimonMetadataDestination(sessionId, target, isCurrent);
+          if (!isCurrent()) return;
+          if (route) navigate(tabId, route);
+          else dispatch({
+            type: "workspace/set-error",
+            error: "The metadata member is not retained in this Current Revision lineage.",
+            category: "metadata",
+          });
+        } catch (error) {
+          if (isCurrent()) dispatch({
+            type: "workspace/set-error", error: errorMessage(error), category: "metadata",
+          });
+        } finally {
+          if (paimonRevealByTabRef.current.get(tabId) === requestId) {
+            paimonRevealByTabRef.current.delete(tabId);
+          }
+        }
+      },
       async revealDataFileIdentity(dataFileIdentityReference, revealPath) {
         const sourceTab = getTabState(workspaceRef.current, tabId);
         if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
@@ -844,6 +882,7 @@ export function App() {
     loadManifestPage,
     loadPaimonAccountPage,
     findPaimonDataFileIdentityPage,
+    findPaimonMetadataDestination,
     findPaimonDataFileIdentityByFileReference,
     loadPaimonCurrentRevisionRoot,
     loadOrcSchemaPage,

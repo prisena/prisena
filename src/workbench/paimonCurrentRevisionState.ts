@@ -1,6 +1,7 @@
 import { evidenceWindowRows } from "../evidenceWindow";
 import type {
   PaimonAccountPage,
+  PaimonAccountPageFailure,
   PaimonAccountPageRequest,
   PaimonCurrentRevisionRoot,
   PaimonRetainedValueWindow,
@@ -29,7 +30,7 @@ export interface PaimonCurrentRevisionPageRequest {
 export interface PaimonCurrentRevisionPageSlot {
   committed: PaimonAccountPage | null;
   pending: PaimonCurrentRevisionPageRequest | null;
-  error: string | null;
+  error: PaimonAccountPageFailure | null;
 }
 
 export type PaimonRetainedTextKind = "snapshotJson" | "schemaJson";
@@ -105,6 +106,24 @@ export function retainPaimonRawValueWindow(
   ].slice(-RAW_VALUE_WINDOW_CACHE_LIMIT));
 }
 
+/**
+ * The ribbon head key a Manifest list is published under.
+ *
+ * The grammar is the native projection's own (`prisena-paimon`'s
+ * `quick_look::ribbon`), so it is minted in exactly one place on this side:
+ * a comparison spelled out at each site would keep passing after a native
+ * rename, and a lineage member whose head key no longer matches silently
+ * stops being navigable rather than failing.
+ */
+export function paimonManifestListHeadKey(manifestList: string): string {
+  return `manifestList:${manifestList}`;
+}
+
+/** The ribbon head key an Index manifest is published under. */
+export function paimonIndexManifestHeadKey(indexManifestFileName: string): string {
+  return `indexManifest:${indexManifestFileName}`;
+}
+
 export function paimonAccountPageKey(request: PaimonAccountPageRequest): string {
   return JSON.stringify([
     request.kind,
@@ -119,6 +138,37 @@ export function samePaimonAccountPageRequest(
   right: PaimonAccountPageRequest,
 ): boolean {
   return paimonAccountPageKey(left) === paimonAccountPageKey(right);
+}
+
+/** Whether two windows read the same format-native retained collection. */
+export function samePaimonAccountPageCollection(
+  left: PaimonAccountPageRequest,
+  right: PaimonAccountPageRequest,
+): boolean {
+  return left.kind === right.kind
+    && JSON.stringify(left.parent) === JSON.stringify(right.parent);
+}
+
+/** Project a failed read only on the Route for its retained collection. */
+export function paimonAccountPageFailureForCollection(
+  failure: PaimonAccountPageFailure | null,
+  request: PaimonAccountPageRequest | null,
+): string | null {
+  return paimonAccountPageReadForCollection(failure, request)?.message ?? null;
+}
+
+/** Keep a pending or failed window only on the Route for its collection. */
+export function paimonAccountPageReadForCollection<
+  Read extends { request: PaimonAccountPageRequest },
+>(
+  read: Read | null,
+  request: PaimonAccountPageRequest | null,
+): Read | null {
+  return request !== null
+    && read !== null
+    && samePaimonAccountPageCollection(read.request, request)
+    ? read
+    : null;
 }
 
 export function retainPaimonOutlinePage(

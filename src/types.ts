@@ -1085,6 +1085,39 @@ export interface PaimonAccountPageRequest {
   limit: number;
 }
 
+/**
+ * Which window of one retained collection holds one exact reference.
+ *
+ * A caller holding a lineage member's reference has no ordinal to ask for, and
+ * the answer is the very `PaimonAccountPage` the matching
+ * `PaimonAccountPageRequest` would have returned at the aligned offset.
+ */
+export interface PaimonAccountItemLocationRequest {
+  kind: PaimonAccountPageKind;
+  parent: PaimonAccountPageParent;
+  reference: string;
+  limit: number;
+}
+
+/** An exact lineage member, reconciled against its retained declaring head. */
+export type PaimonMetadataNavigationTarget =
+  | {
+      kind: "manifestOccurrence";
+      reference: PaimonManifestOccurrenceReference;
+      headKey: string;
+    }
+  | {
+      kind: "indexEntry";
+      reference: PaimonIndexEntryReference;
+      headKey: string;
+    };
+
+/** One failed read of the Session's route-local Paimon Account page slot. */
+export interface PaimonAccountPageFailure {
+  request: PaimonAccountPageRequest;
+  message: string;
+}
+
 export interface PaimonAccountItemEvidence {
   provenance: PaimonEvidenceProvenance;
   retainedValueReference?: PaimonRetainedValueReference;
@@ -1178,6 +1211,7 @@ export interface PaimonManifestEntryItem extends PaimonAccountItemEvidence {
 export interface PaimonDataFileIdentityItem extends PaimonAccountItemEvidence {
   dataFileIdentityReference: PaimonDataFileIdentityReference;
   manifestEntryReferences: PaimonManifestEntryReference[];
+  manifestEntryKinds: Array<"add" | "delete" | "unknown">;
   membership: PaimonMembership;
   metadataStatus: "available" | "conflict";
   fileName: string;
@@ -2407,7 +2441,18 @@ export interface QueryResult {
 
 /** Which node of the Session's retained structure the picture is drawn for. */
 export type QuickLookSubject =
-  | { kind: "target" }
+  /**
+   * The whole target, or the rows of it whose label holds `rowFilter`.
+   *
+   * The filter is part of the SUBJECT and never a state of one (the owner's
+   * decision of 2026-09-12): a filtered target has its own folded/all pair, its
+   * own remembered ask and its own bounds, so a picture is never both elided
+   * and partially filtered — and a table whose whole `all` is refused has an
+   * exit, because the bounds are computed on the rows that matched. Absent
+   * rather than empty when nothing is filtered, so the request a Route sends is
+   * the one it has always sent.
+   */
+  | { kind: "target"; rowFilter?: string }
   | { kind: "parquetRowGroup"; rowGroup: number }
   | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
   | { kind: "orcStripe"; stripe: number }
@@ -2505,6 +2550,13 @@ export interface QuickLookCell {
   load: QuickLookLoad;
   identity: QuickLookIdentity | null;
   flags: QuickLookFlag[];
+  /**
+   * A non-additive population beneath an exact cell, counted in one of the
+   * account's own axis words; absent on folded cells and on any cell that
+   * stands for more than one node, because a distinct count is neither summed
+   * nor inherited from one member of a range.
+   */
+  nestedCount?: { kind: QuickLookAxisKind; count: number };
 }
 
 export interface QuickLookRibbonMember {
@@ -2535,6 +2587,35 @@ export interface QuickLookRibbonHead {
   chain: boolean;
 }
 
+/**
+ * What a filter kept, counted in members and before anything folded.
+ *
+ * Members rather than drawn heads: a filtered account that folded 300 matching
+ * partitions into 24 ranges still matched 300 of them, and "24 of 5,000" would
+ * state the bound where the reader asked about the table.
+ */
+export interface QuickLookRowFilter {
+  /** The text the rows were matched against, trimmed as the subject carries it. */
+  text: string;
+  matched: number;
+  of: number;
+}
+
+/**
+ * The scale a filtered picture is coloured on: the WHOLE subject's load and the
+ * crossings it is spread over (the owner's decision of 2026-09-12).
+ *
+ * A filtered picture that recomputed its even share over the rows that survived
+ * would recolour every cell as the list shortened, and a coordinate that reads
+ * red beside three peers and yellow beside five hundred is a reading of the
+ * filter rather than of the table. `crossings` counts the crossings the whole
+ * subject's cells occupy, which is what `evenShare` divides by.
+ */
+export interface QuickLookScale {
+  load: QuickLookLoad;
+  crossings: number;
+}
+
 export type QuickLookCoverage =
   | { kind: "complete"; leaves: number }
   | { kind: "notApplicable"; reason: string }
@@ -2556,6 +2637,14 @@ export interface QuickLookAccount {
   cells: QuickLookCell[];
   /** Only on a `target` subject; a layer beneath it inherits nothing. */
   ribbon: QuickLookRibbonHead[] | null;
+  /**
+   * What the subject's row filter kept, and only when it carries one, so an
+   * unfiltered account is the one this contract published before filters
+   * existed.
+   */
+  rowFilter?: QuickLookRowFilter;
+  /** The whole subject's scale, published under the same condition. */
+  scale?: QuickLookScale;
   coverage: QuickLookCoverage;
   provenance: "accountDerived";
   /** Labels the account had to fold or omit, as terms the caption states. */
@@ -2787,7 +2876,7 @@ export interface PaimonSessionProjection {
     requestId: string;
     request: PaimonAccountPageRequest;
   } | null;
-  currentRevisionPageError: string | null;
+  currentRevisionPageError: PaimonAccountPageFailure | null;
   outlineAccountPages: Record<string, PaimonAccountPage>;
   outlineStructure: PaimonOutlineStructureProjection;
   retainedText: Record<"snapshotJson" | "schemaJson", {
@@ -2940,6 +3029,16 @@ export interface SharedInspectorActions {
   expandQuickLook(key: string): void;
   /** Points the Tab at one picture node or Outline node, or at none. */
   setQuickLookHover(key: string | null): void;
+  /**
+   * Narrows one target's picture to the rows whose label holds `text`
+   * (ADR-0087, Phase 13).
+   *
+   * The key is the route's own unfiltered folded key, and the text is what the
+   * reader typed: the Tab holds it at once so the input never lags a keystroke,
+   * and the host asks the Session for the filtered subject it names. An empty
+   * text is the whole target again.
+   */
+  setQuickLookRowFilter(key: string, text: string): void;
 }
 
 /** Navigation inside one physical Parquet file's levels. */
@@ -3016,6 +3115,8 @@ export interface PaimonInspectorActions
     owner?: "route" | "outline",
   ): Promise<void>;
   loadOutlineStructure(request: PaimonOutlineStructureRequest): Promise<void>;
+  /** Resolves one exact retained lineage member only after explicit activation. */
+  revealMetadata(target: PaimonMetadataNavigationTarget): Promise<void>;
   revealDataFileIdentity(
     dataFileIdentityReference: PaimonDataFileIdentityReference,
     revealPath: PaimonDataFileRevealPath,
@@ -3143,6 +3244,13 @@ export interface InspectorUiState {
    * collection can only ever ring the same node.
    */
   quickLookHover: string | null;
+  /**
+   * What a target's picture is narrowed by, keyed by the route's own unfiltered
+   * folded key (ADR-0087, Phase 13). Tab state like the two above: a filter is
+   * which rows the reader is looking for, and the filtered subject it names is
+   * what the host asks the Session for.
+   */
+  quickLookRowFilter: Record<string, string>;
 }
 
 export type PaneId = string;

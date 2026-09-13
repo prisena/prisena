@@ -28,9 +28,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use prisena_model::CommandResult;
 use prisena_model::quick_look::{
     AxisHead, NoteBook, Projection, QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LEAD_BYTES,
-    QuickLookAccount, QuickLookAxisKind, QuickLookDetail, QuickLookLeafKind, QuickLookLoad,
-    QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind,
-    QuickLookSubject, SourceCell, SourceRibbonMember, bounded_utf8, ribbon_members,
+    QuickLookAccount, QuickLookAxisKind, QuickLookLeafKind, QuickLookLoad, QuickLookRecordWord,
+    QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind, QuickLookSubject, SourceCell,
+    SourceRibbonMember, bounded_utf8, ribbon_members,
 };
 
 use crate::{HudiArena, HudiArtifactEvidence, TimelineOccurrence, TimelineOccurrenceState};
@@ -92,7 +92,7 @@ pub fn quick_look_account(
     request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     match &request.subject {
-        QuickLookSubject::Target => target_account(arena, request.detail),
+        QuickLookSubject::Target { .. } => target_account(arena, request),
         QuickLookSubject::ParquetRowGroup { .. } | QuickLookSubject::ParquetColumnChunk { .. } => {
             Err(
                 "This subject is a Hudi table, so a Parquet node needs the active base file it belongs to before it has a Quick Look Account"
@@ -111,7 +111,10 @@ pub fn quick_look_account(
 }
 
 /// Partition paths × file roles, one cell per role of one partition.
-fn target_account(arena: &HudiArena, detail: QuickLookDetail) -> CommandResult<QuickLookAccount> {
+fn target_account(
+    arena: &HudiArena,
+    request: &QuickLookRequest,
+) -> CommandResult<QuickLookAccount> {
     let mut notes = NoteBook::default();
     let files = retained_files(arena);
 
@@ -161,6 +164,9 @@ fn target_account(arena: &HudiArena, detail: QuickLookDetail) -> CommandResult<Q
             // The contract's `pendingClean` flag needs a clean plan this Session
             // does not decode; see `NO_PENDING_CLEAN`.
             flags: Vec::new(),
+            // A slice's artifact is this picture's leaf; it declares no
+            // non-additive population beneath itself.
+            nested: None,
         });
     }
     if unaddressed > 0 {
@@ -208,7 +214,6 @@ fn target_account(arena: &HudiArena, detail: QuickLookDetail) -> CommandResult<Q
         .collect::<Vec<_>>();
 
     Projection {
-        subject: QuickLookSubject::Target,
         row_kind: QuickLookAxisKind::Partition,
         column_kind: QuickLookAxisKind::FileRole,
         rows_native: true,
@@ -224,7 +229,7 @@ fn target_account(arena: &HudiArena, detail: QuickLookDetail) -> CommandResult<Q
         // target's own lineage.
         ribbon: Some(hudi_ribbon(arena, &mut notes)?),
     }
-    .finish(detail, notes)
+    .finish(request, notes)
 }
 
 // ---------------------------------------------------------------------------
@@ -457,6 +462,8 @@ fn reading(value: &str, what: &str) -> CommandResult<u64> {
 
 #[cfg(test)]
 mod tests {
+    use prisena_model::quick_look::QuickLookDetail;
+
     use super::*;
     use crate::tests::{Fixture, opened, seeded};
     use crate::{HudiArtifactKind, HudiOpenPolicy, HudiWorkbench};
@@ -476,7 +483,7 @@ mod tests {
         ask(
             arena,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -868,7 +875,7 @@ mod tests {
         let all = ask(
             &arena,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::All,
             },
         );

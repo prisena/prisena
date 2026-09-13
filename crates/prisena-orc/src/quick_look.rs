@@ -23,10 +23,9 @@ use std::collections::BTreeMap;
 use prisena_model::CommandResult;
 use prisena_model::quick_look::{
     AxisHead, NoteBook, Projection, QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LEAD_BYTES,
-    QuickLookAccount, QuickLookAxisKind, QuickLookDetail, QuickLookIdentity, QuickLookLeafKind,
-    QuickLookLoad, QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead,
-    QuickLookRibbonHeadKind, QuickLookSubject, SourceCell, SourceRibbonMember, bounded_utf8,
-    ribbon_members,
+    QuickLookAccount, QuickLookAxisKind, QuickLookIdentity, QuickLookLeafKind, QuickLookLoad,
+    QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind,
+    QuickLookSubject, SourceCell, SourceRibbonMember, bounded_utf8, ribbon_members,
 };
 
 use crate::{OrcStreamEvidence, OrcStructure, OrcSubject};
@@ -51,12 +50,12 @@ pub fn quick_look_account(
     request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     match &request.subject {
-        QuickLookSubject::Target => target_account(subject, request.detail),
+        QuickLookSubject::Target { .. } => target_account(subject, request),
         QuickLookSubject::OrcStripe { stripe } => {
-            streams_account(subject, *stripe, None, request.detail)
+            streams_account(subject, *stripe, None, request)
         }
         QuickLookSubject::OrcColumn { stripe, column } => {
-            streams_account(subject, *stripe, Some(*column), request.detail)
+            streams_account(subject, *stripe, Some(*column), request)
         }
         QuickLookSubject::ParquetRowGroup { .. } | QuickLookSubject::ParquetColumnChunk { .. } => {
             Err(
@@ -74,7 +73,7 @@ pub fn quick_look_account(
 /// Stripes × the schema's Columns, one cell per column of one stripe.
 fn target_account(
     subject: &OrcSubject,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let structure = subject.structure();
     let mut notes = NoteBook::default();
@@ -133,11 +132,13 @@ fn target_account(
                 column: structure.schema[column].column_id as usize,
             }),
             flags: Vec::new(),
+            // A crossing's Streams are this picture's leaves, which the load
+            // already counts; ORC declares no second population here.
+            nested: None,
         })
         .collect::<Vec<_>>();
 
     let projection = Projection {
-        subject: QuickLookSubject::Target,
         row_kind: QuickLookAxisKind::Stripe,
         column_kind: QuickLookAxisKind::Column,
         rows_native: true,
@@ -154,8 +155,8 @@ fn target_account(
         ribbon: Some(orc_ribbon(subject, &mut notes)),
     };
     match schema_refusal(structure) {
-        Some(reason) => Ok(projection.unavailable(reason, detail)),
-        None => projection.finish(detail, notes),
+        Some(reason) => Ok(projection.unavailable(request, reason)),
+        None => projection.finish(request, notes),
     }
 }
 
@@ -169,7 +170,7 @@ fn streams_account(
     subject: &OrcSubject,
     stripe: usize,
     column: Option<usize>,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let structure = subject.structure();
     if stripe_row(structure, stripe).is_none() {
@@ -266,6 +267,7 @@ fn streams_account(
                 stream: stream.stream_ordinal,
             }),
             flags: Vec::new(),
+            nested: None,
         });
     }
     if crowded > 0 {
@@ -302,10 +304,6 @@ fn streams_account(
         .collect::<Vec<_>>();
 
     Projection {
-        subject: match column {
-            None => QuickLookSubject::OrcStripe { stripe },
-            Some(column) => QuickLookSubject::OrcColumn { stripe, column },
-        },
         row_kind: QuickLookAxisKind::Column,
         column_kind: QuickLookAxisKind::StreamKind,
         rows_native: true,
@@ -321,7 +319,7 @@ fn streams_account(
         // nothing, and the decoder rejects one that arrives anyway.
         ribbon: None,
     }
-    .finish(detail, notes)
+    .finish(request, notes)
 }
 
 // ---------------------------------------------------------------------------
@@ -539,6 +537,8 @@ fn non_empty(value: String, fallback: impl FnOnce() -> String) -> String {
 
 #[cfg(test)]
 mod tests {
+    use prisena_model::quick_look::QuickLookDetail;
+
     use super::*;
     use crate::{LocalOrcInput, OrcOpenPolicy, stage_orc_open};
     use prisena_capture::{CaptureLimits, CaptureRuntime};
@@ -651,7 +651,7 @@ mod tests {
     async fn a_target_account_crosses_stripes_with_the_schemas_columns() {
         let subject = fixture().await;
         let structure = subject.structure();
-        let account = ask(&subject, QuickLookSubject::Target);
+        let account = ask(&subject, QuickLookSubject::target());
 
         assert_eq!(account.row_kind, QuickLookAxisKind::Stripe);
         assert_eq!(account.column_kind, QuickLookAxisKind::Column);
@@ -951,7 +951,6 @@ mod tests {
         };
         let mut notes = NoteBook::default();
         let account = Projection {
-            subject: QuickLookSubject::OrcStripe { stripe: 0 },
             row_kind: QuickLookAxisKind::Column,
             column_kind: QuickLookAxisKind::StreamKind,
             rows_native: true,
@@ -991,6 +990,7 @@ mod tests {
                         stream: stream.stream_ordinal,
                     }),
                     flags: Vec::new(),
+                    nested: None,
                 })
                 .collect(),
             ribbon: None,
@@ -998,13 +998,19 @@ mod tests {
         // Proven in the `all` state, where nothing folds: a slot that receives
         // two source cells at one crossing drops its identity because the
         // crossing is crowded, not because a range stands over it.
-        .finish(QuickLookDetail::All, {
-            notes.state(
-                "1 Streams share a column and kind with another Stream of this Stripe; those cells sum their Streams and open none of them"
-                    .to_string(),
-            );
-            notes
-        })
+        .finish(
+            &QuickLookRequest::new(
+                QuickLookSubject::OrcStripe { stripe: 0 },
+                QuickLookDetail::All,
+            ),
+            {
+                notes.state(
+                    "1 Streams share a column and kind with another Stream of this Stripe; those cells sum their Streams and open none of them"
+                        .to_string(),
+                );
+                notes
+            },
+        )
         .expect("a crowded crossing still projects");
 
         assert_eq!(account.cells.len(), 1);
@@ -1037,7 +1043,7 @@ mod tests {
         let subject = fixture().await;
         let structure = subject.structure();
         let extents = subject.metadata_extents();
-        let account = ask(&subject, QuickLookSubject::Target);
+        let account = ask(&subject, QuickLookSubject::target());
         let ribbon = account.ribbon.expect("a target carries its own lineage");
 
         assert!(ribbon.len() <= QUICK_LOOK_MAX_RIBBON_HEADS);
@@ -1157,8 +1163,8 @@ mod tests {
     async fn the_all_state_draws_the_same_inventory_with_nothing_elided() {
         let subject = fixture().await;
         let structure = subject.structure();
-        let folded = ask(&subject, QuickLookSubject::Target);
-        let all = asked(&subject, QuickLookSubject::Target, QuickLookDetail::All);
+        let folded = ask(&subject, QuickLookSubject::target());
+        let all = asked(&subject, QuickLookSubject::target(), QuickLookDetail::All);
 
         assert_eq!(folded.detail, QuickLookDetail::Folded);
         assert_eq!(all.detail, QuickLookDetail::All);
@@ -1239,7 +1245,7 @@ mod tests {
     #[tokio::test]
     async fn the_account_serializes_as_the_frontend_contract() {
         let subject = fixture().await;
-        let account = ask(&subject, QuickLookSubject::Target);
+        let account = ask(&subject, QuickLookSubject::target());
         let json = serde_json::to_value(&account).expect("an account should serialize");
 
         assert_eq!(json["subject"]["kind"], "target");
@@ -1314,7 +1320,7 @@ mod tests {
     async fn an_orc_open_that_published_at_all_retains_its_whole_inventory() {
         let subject = fixture().await;
         for request in [
-            QuickLookSubject::Target,
+            QuickLookSubject::target(),
             QuickLookSubject::OrcStripe { stripe: 0 },
             QuickLookSubject::OrcColumn {
                 stripe: 0,

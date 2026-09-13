@@ -23,7 +23,7 @@ import {
   DELTA_QUICK_LOOK_OUTLINE_IDS,
   deltaQuickLookSubject,
 } from "../src/components/delta/quickLookDelta";
-import { useQuickLookPicture } from "../src/components/quicklook/QuickLookPicture";
+import { useQuickLookPicture } from "../src/components/quicklook/useQuickLookPicture";
 import { sumLoads } from "../src/components/quicklook/quickLookModel";
 import { projectQuickLookOutlineRing } from "../src/components/workbench/InspectionSessionOutline";
 import { I18nProvider } from "../src/i18n";
@@ -495,6 +495,7 @@ describe("the Outline's end of the Tab's hover", () => {
       ui: {
         quickLookExpanded: [],
         quickLookHover: null,
+        quickLookRowFilter: {},
       } as unknown as InspectorUiState,
       actions,
     } as unknown as InspectionSessionBinding;

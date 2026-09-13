@@ -61,8 +61,9 @@ pub mod model {
 
 pub mod paimon_table {
     pub use prisena_paimon::{
-        PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
-        PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow,
+        PaimonAccountItemLocationRequest, PaimonAccountPage, PaimonAccountPageRequest,
+        PaimonCurrentRevisionRoot, PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview,
+        PaimonRetainedValueWindow,
     };
 }
 
@@ -83,7 +84,8 @@ pub mod quick_look {
         QuickLookAccount, QuickLookAxisKind, QuickLookCell, QuickLookCoverage, QuickLookDetail,
         QuickLookFlag, QuickLookHead, QuickLookIdentity, QuickLookLeafKind, QuickLookLoad,
         QuickLookProvenance, QuickLookRecordWord, QuickLookRequest, QuickLookRibbonHead,
-        QuickLookRibbonHeadKind, QuickLookRibbonMember, QuickLookSubject,
+        QuickLookRibbonHeadKind, QuickLookRibbonMember, QuickLookRowFilter, QuickLookScale,
+        QuickLookSubject,
     };
 }
 
@@ -235,10 +237,10 @@ use prisena_orc::{
     checked_arrow_reader, introspect_orc_stream, stage_orc_open,
 };
 use prisena_paimon::{
-    PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
-    PaimonExternalDataFormat, PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview,
-    PaimonRetainedValueWindow, PaimonSession, open_paimon_table_with_capture,
-    open_remote_paimon_table_with_capture,
+    PaimonAccountItemLocationRequest, PaimonAccountPage, PaimonAccountPageRequest,
+    PaimonCurrentRevisionRoot, PaimonExternalDataFormat, PaimonManifestEntryPage,
+    PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow, PaimonSession,
+    open_paimon_table_with_capture, open_remote_paimon_table_with_capture,
 };
 use prisena_parquet::{
     ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPageDetail, ParquetPagePage,
@@ -1992,14 +1994,14 @@ impl InspectionSession {
 /// empty account; both states of detail answer the same account, because there
 /// is nothing to fold and nothing more to load.
 fn csv_quick_look_account(request: &QuickLookRequest) -> CommandResult<QuickLookAccount> {
-    if !matches!(request.subject, QuickLookSubject::Target) {
+    if !matches!(request.subject, QuickLookSubject::Target { .. }) {
         return Err(
             "This session is a CSV file, so it has no structural subject beneath its target"
                 .to_owned(),
         );
     }
     Ok(QuickLookAccount::not_applicable(
-        QuickLookSubject::Target,
+        request.subject.clone(),
         request.detail,
         "CSV declares no physical substructure".to_owned(),
     ))
@@ -4715,6 +4717,12 @@ pub async fn get_quick_look_account(
     file_reference: Option<String>,
     request: QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
+    // The one row filter check every subject passes, before a Session is even
+    // looked up: the shared assembly refuses an unpublishable filter too, but
+    // the answers that never reach it — a CSV target, a Paimon arena the Open
+    // budget cut — would otherwise draw the whole subject under a filtered
+    // subject's key (Phase 13, V1).
+    request.row_filter()?;
     inspection_session(state, &session_id)
         .await?
         .quick_look_account(file_reference.as_deref(), &request)
@@ -4961,6 +4969,19 @@ pub async fn get_paimon_account_page(
 ) -> CommandResult<PaimonAccountPage> {
     let session = paimon_session(state, &session_id).await?;
     session.current_account_page(request)
+}
+
+/// The one bounded retained Current Revision collection page that holds one
+/// exact reference. Same arena, same order, same bounds and same zero source
+/// I/O as `get_paimon_account_page`; it exists so a caller holding a reference
+/// rather than an ordinal does not have to walk the collection to find it.
+pub async fn locate_paimon_account_item(
+    state: &Workbench,
+    session_id: String,
+    request: PaimonAccountItemLocationRequest,
+) -> CommandResult<PaimonAccountPage> {
+    let session = paimon_session(state, &session_id).await?;
+    session.locate_current_account_item(request)
 }
 
 pub async fn get_paimon_manifest_entries(
@@ -11950,7 +11971,7 @@ mod tests {
             parquet_session.clone(),
             None,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -11977,7 +11998,7 @@ mod tests {
                 parquet_session.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::All,
                 },
             )
@@ -11996,7 +12017,7 @@ mod tests {
             parquet_session,
             Some("paimon-file-1".to_owned()),
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -12023,7 +12044,7 @@ mod tests {
             csv_session.clone(),
             None,
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -12049,7 +12070,7 @@ mod tests {
                 csv_session.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::All,
                 },
             )
@@ -12090,7 +12111,7 @@ mod tests {
                 session_id.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::Folded,
                 },
             )
@@ -12139,7 +12160,7 @@ mod tests {
             session_id,
             Some("paimon-file-not-minted".to_owned()),
             QuickLookRequest {
-                subject: QuickLookSubject::Target,
+                subject: QuickLookSubject::target(),
                 detail: QuickLookDetail::Folded,
             },
         )
@@ -12179,7 +12200,7 @@ mod tests {
             }
         };
 
-        let file = picture(QuickLookSubject::Target).await;
+        let file = picture(QuickLookSubject::target()).await;
         assert_eq!(file["rowKind"], "stripe");
         assert_eq!(file["columnKind"], "column");
         assert_eq!(file["leafKind"], "stream");
@@ -12289,7 +12310,7 @@ mod tests {
                 session_id.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::Folded,
                 },
             )
@@ -12321,7 +12342,7 @@ mod tests {
                 session_id.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::All,
                 },
             )
@@ -12386,7 +12407,7 @@ mod tests {
                 session_id.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::Folded,
                 },
             )
@@ -12420,7 +12441,7 @@ mod tests {
                 session_id.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::All,
                 },
             )
@@ -12499,7 +12520,7 @@ mod tests {
                 session_id.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::Folded,
                 },
             )
@@ -12687,7 +12708,7 @@ mod tests {
                 session_id.clone(),
                 None,
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::Folded,
                 },
             )
@@ -12753,7 +12774,7 @@ mod tests {
                 session_id,
                 Some(member),
                 QuickLookRequest {
-                    subject: QuickLookSubject::Target,
+                    subject: QuickLookSubject::target(),
                     detail: QuickLookDetail::Folded,
                 },
             )

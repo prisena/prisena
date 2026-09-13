@@ -10,7 +10,7 @@ import {
 import { browserCsvQuickLookAccount } from "../src/api/quickLookBrowserFixtures";
 import { CsvStructureView } from "../src/components/csv/CsvStructureViews";
 import { csvQuickLookSubject } from "../src/components/csv/quickLookCsv";
-import { useQuickLookPicture } from "../src/components/quicklook/QuickLookPicture";
+import { useQuickLookPicture } from "../src/components/quicklook/useQuickLookPicture";
 import { I18nProvider } from "../src/i18n";
 import type {
   CsvFileRoute,

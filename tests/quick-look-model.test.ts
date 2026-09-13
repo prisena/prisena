@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { quickLookKey } from "../src/api/quickLookDecode";
 import {
   EMPTY_LOAD,
   QUICK_LOOK_COLUMN_EXPANDED_CAP,
@@ -13,6 +14,7 @@ import {
   columnNodeKey,
   declaredValue,
   declaresMetric,
+  drawnQuickLookSubject,
   expectedLoad,
   fillAt,
   headCrossings,
@@ -20,6 +22,7 @@ import {
   loadValue,
   nestedSegments,
   quickLookColumnTracks,
+  quickLookFilteredSubject,
   quickLookInfoParagraphs,
   lutGradient,
   evenShare,
@@ -34,6 +37,7 @@ import {
   readQuickLookRamp,
   rowNodeKey,
   share,
+  subjectLabel,
   sumLoads,
   twinRows,
   type QuickLookTranslate,
@@ -749,5 +753,147 @@ describe("Quick Look info paragraphs", () => {
     });
     expect(quickLookInfoParagraphs(leaves, "bytes", "4x", t, formats)[0])
       .toStartWith("Row Groups down · Columns across · one cell is one page");
+  });
+});
+
+/**
+ * A narrowed subject, as the model reads it (ADR-0087, Phase 13).
+ *
+ * The owner's decision of 2026-09-12: the filter earns wire status as part of
+ * the subject, and a narrowed picture is coloured on the WHOLE target's even
+ * share. Every colour, the legend's 1× and every column line's ratio come from
+ * one function, so the decision holds or fails in one place.
+ */
+describe("a narrowed Quick Look subject", () => {
+  /** The two rows of the account above whose label holds `#0`, and the whole. */
+  const narrowed = (overrides: Partial<QuickLookAccount> = {}): QuickLookAccount => account({
+    subject: { kind: "target", rowFilter: "#0" },
+    rows: [head("row:0", "#0", load(300, 30, 3))],
+    cells: [cell(0, 0, load(200, 20, 2)), cell(0, 1, load(100, 10, 1))],
+    columns: [
+      head("column:0", "vendor_id", load(200, 20, 2)),
+      head("column:1", "fare", load(100, 10, 1)),
+    ],
+    rowFilter: { text: "#0", matched: 1, of: 2 },
+    scale: { load: load(400, 40, 4), crossings: 4 },
+    coverage: { kind: "complete", leaves: 3 },
+    ...overrides,
+  });
+
+  test("is coloured on the whole target's even share, not on its own subset", () => {
+    // The whole account: 400 bytes over four crossings.
+    expect(evenShare(account(), "bytes")).toBe(100);
+    // The narrowed one draws 300 bytes over two crossings — 150 on its own
+    // terms — and is read against the table's 100 all the same, so a cell keeps
+    // its colour as the list beside it shortens.
+    expect(evenShare(narrowed(), "bytes")).toBe(100);
+    expect(evenShare(narrowed(), "records")).toBe(10);
+    // The bar lengths are the drawn account's, because a bar is a share of the
+    // heaviest thing on screen and not of a table the reader cannot see.
+    const totals = quickLookTotals(narrowed());
+    expect(quickLookMaxima(narrowed(), totals, "bytes").cell).toBe(200);
+    // A scale nothing declared on this metric has no share to be against.
+    expect(evenShare(narrowed({ scale: { load: load(400, null, 4), crossings: 4 } }), "records"))
+      .toBeNull();
+    expect(evenShare(narrowed({ scale: { load: load(0, 0, 0), crossings: 0 } }), "bytes"))
+      .toBeNull();
+  });
+
+  test("names itself by what it kept, of how many, and of what", () => {
+    expect(subjectLabel(account().subject, t, formats, account()))
+      .toBe("This target");
+    expect(subjectLabel(narrowed().subject, t, formats, narrowed()))
+      .toBe("1 of 2 row groups matching “#0”");
+    // The subject alone carries the text and not the counts, so a caller with
+    // no account still gets the target's own word rather than a broken sentence.
+    expect(subjectLabel(narrowed().subject, t, formats)).toBe("This target");
+  });
+
+  test("states in the ⓘ that its colours are the whole target's", () => {
+    const paragraphs = quickLookInfoParagraphs(narrowed(), "bytes", "4x", t, formats);
+    expect(paragraphs).toHaveLength(5);
+    // Right after what 1× is, because it is what 1× is a share OF.
+    expect(paragraphs[2]).toStartWith("Colour is read against the whole target");
+    expect(paragraphs[2]).toContain("row groups");
+    // And never on an unfiltered picture, where it would be a caveat about
+    // nothing.
+    expect(quickLookInfoParagraphs(account(), "bytes", "4x", t, formats).join(" "))
+      .not.toContain("Colour is read against the whole target");
+  });
+
+  test("is its own subject, named by the text the reader typed", () => {
+    const target: QuickLookAccount["subject"] = { kind: "target" };
+    expect(quickLookFilteredSubject(target, "east"))
+      .toEqual({ kind: "target", rowFilter: "east" });
+    // The trim decides identity, and an empty filter is the whole target again
+    // rather than a subject that narrows nothing.
+    expect(quickLookFilteredSubject(target, "  east  "))
+      .toEqual({ kind: "target", rowFilter: "east" });
+    expect(quickLookFilteredSubject(target, "   ")).toEqual({ kind: "target" });
+    expect(quickLookFilteredSubject(target, undefined)).toEqual({ kind: "target" });
+    // Nothing beneath the target has rows of its own to narrow.
+    const partition: QuickLookAccount["subject"] = {
+      kind: "paimonPartition",
+      partitionReference: "p-0" as never,
+    };
+    expect(quickLookFilteredSubject(partition, "east")).toBe(partition);
+  });
+
+  test("keeps the last drawn picture while the next one is in flight", () => {
+    const state = (subject: QuickLookAccount["subject"], data: QuickLookAccount | null) => ({
+      requestId: "r",
+      request: { subject, detail: "folded" as const },
+      data,
+      loading: data === null,
+      error: null,
+    });
+    const route: QuickLookAccount["subject"] = { kind: "target" };
+    const east: QuickLookAccount["subject"] = { kind: "target", rowFilter: "east" };
+    const eastern: QuickLookAccount["subject"] = { kind: "target", rowFilter: "eastern" };
+    const held = {
+      [quickLookKey({ subject: route, detail: "folded" })]: state(route, account()),
+      [quickLookKey({ subject: east, detail: "folded" })]: state(east, narrowed()),
+      [quickLookKey({ subject: eastern, detail: "folded" })]: state(eastern, null),
+    };
+
+    // The subject the reader is looking for, once it has landed.
+    const landed = drawnQuickLookSubject({ route, filter: "east", accounts: held });
+    expect(landed.subject).toEqual(east);
+    expect(landed.foldedKey).toBe(quickLookKey({ subject: east, detail: "folded" }));
+    expect(landed.allKey).toBe(quickLookKey({ subject: east, detail: "all" }));
+    expect(landed.stale).toBe(false);
+
+    // While the next keystroke's projection is in flight, the last drawn
+    // picture stands: a reader cannot aim at a picture that blanks as they type.
+    const typing = drawnQuickLookSubject({
+      route,
+      filter: "eastern",
+      accounts: held,
+      previous: east,
+    });
+    expect(typing.subject).toEqual(east);
+    expect(typing.stale).toBe(true);
+
+    // With nothing drawn before, the Route's own account stands in — it is the
+    // one account a page is never without.
+    expect(drawnQuickLookSubject({ route, filter: "eastern", accounts: held }).subject)
+      .toEqual(route);
+
+    // A cleared filter is the Route's subject at once, however it landed: the
+    // whole target is what the Route asked for and what every page draws.
+    expect(drawnQuickLookSubject({ route, filter: "", accounts: {} }).subject).toEqual(route);
+    expect(drawnQuickLookSubject({ route, filter: "", accounts: {} }).stale).toBe(false);
+
+    // A narrowed subject whose projection FAILED is drawn, not skipped: the
+    // error is the reading, and the card states it.
+    const failed = {
+      [quickLookKey({ subject: eastern, detail: "folded" })]: {
+        ...state(eastern, null),
+        loading: false,
+        error: "the projection refused it",
+      },
+    };
+    expect(drawnQuickLookSubject({ route, filter: "eastern", accounts: failed }).subject)
+      .toEqual(eastern);
   });
 });

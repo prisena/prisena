@@ -1,4 +1,43 @@
 export const en = {
+  "paimon.picture.revisionStructure": "Revision structure",
+  "paimon.picture.boundSnapshot": "Bound revision",
+  "paimon.picture.browseMetadata": "Browse {collection}",
+  "paimon.picture.openingMetadata": "Opening metadata…",
+  "paimon.picture.matrix": "Partition × Bucket",
+  "paimon.picture.question": "Metadata lineage and active-file layout of the same bound Snapshot.",
+  "paimon.picture.lsm": "LSM structure",
+  "paimon.picture.lsmQuestion": "The complete level account, with the current window of retained data files.",
+  "paimon.picture.bytes": "Stored bytes",
+  "paimon.picture.files": "Active files",
+  "paimon.picture.levels": "Non-empty levels",
+  "paimon.picture.levelCountOne": "1 level",
+  "paimon.picture.levelCount": "{count} levels",
+  "paimon.picture.fileCountOne": "1 file",
+  "paimon.picture.fileCount": "{count} files",
+  "paimon.picture.readingSeparator": " · ",
+  "paimon.picture.scale": "One scale spans this whole account, filter or none: a coordinate keeps its colour when the list beside it shortens. An empty coordinate has no fill, and a coordinate the revision never retained is a dash rather than a colour.",
+  "paimon.picture.levelsNotColoured": "Non-empty levels is a count of distinct levels, so it is neither summed nor spread over an even share and never colours a cell. Every exact coordinate states it in words instead.",
+  "paimon.picture.filter": "Filter partitions…",
+  "paimon.picture.levelMargin": "Stored load by level",
+  "paimon.picture.empty": "No active data files in this subject.",
+  "paimon.picture.showAll": "Show all partitions and buckets",
+  "paimon.picture.showAllLevels": "Show all levels",
+  "paimon.picture.folded": "Axes contain folded ranges. Level counts are stated only for exact bucket coordinates.",
+  "paimon.picture.windowNotLoaded": "This bucket’s file window is not loaded in the page’s current slot.",
+  "paimon.picture.lsmBasis": "Files are grouped by their declared level. A bar is the file’s share of its own level’s complete stored bytes, so it keeps its length as the window below moves; horizontal position does not imply a key range or compaction order.",
+  "paimon.picture.level": "L{level}",
+  "paimon.picture.levelWindow": "{shown} of {total} active files in this window",
+  "paimon.picture.noLevelFiles": "This level’s files are outside the current window. Move the file window below to inspect them.",
+  "paimon.picture.levelEarlier": "This level’s files are in an earlier window: the window below walks the LSM level by level.",
+  "paimon.picture.levelLater": "This level’s files are in a later window: the window below walks the LSM level by level.",
+  "paimon.picture.pendingFiles": "Loading this bucket’s file window…",
+  "paimon.picture.fileFailure": "Could not load this bucket’s file window: {reason}",
+  "paimon.picture.kind": "Manifest kind",
+  "paimon.picture.kindHint": "Kinds come from retained Manifest entries. They are independent of current membership and physical row kinds.",
+  "paimon.picture.sequence": "Sequence {min}–{max}",
+  "paimon.picture.openFile": "Inspect {file}",
+  "paimon.picture.foldedLevels": "This row combines levels; expand the level account to locate individual files.",
+  "paimon.picture.dataRole": "Data file",
   "app.editorWindowTitle": "{title} — Prisena",
   "workspace.moveTabToNewWindow": "Move into New Window",
   "workspace.moveTabToMainWindow": "Move into Main Window",
@@ -3004,6 +3043,15 @@ export const en = {
   "quickLook.infoLabel": "About this picture",
   "quickLook.infoLegend": "1× is {even} per {row} × {column} · green at 1/{factor} of it or less · red at {factor}× or more",
   "quickLook.infoLegendAbsent": "Nothing at this layer declares {metric}, so no cell is coloured.",
+  // A narrowed picture that matched nothing, said where the rows would be. The
+  // axis word is the account's own, so the sentence names what was filtered
+  // rather than leaving a reader to guess which axis the control narrows.
+  "quickLook.noMatches": "No {rows} match this filter.",
+  // Said only where it is true: a filtered picture is a part of its subject and
+  // is coloured on the whole of it, so a cell keeps its colour as the list
+  // beside it shortens. Without this sentence the ⓘ's 1× would read as a share
+  // of the rows on screen, which is the one thing it is not.
+  "quickLook.infoFilteredScale": "Colour is read against the whole target, not against the {rows} that matched: a cell keeps its colour as the list shortens. The bars beside each head are still drawn against the heaviest one drawn.",
 
   // What the axes are, and when one of them is a reading rather than a layer.
   "quickLook.captionAxes": "{rows} down · {columns} across · one cell is one {leaf}",
@@ -3072,6 +3120,11 @@ export const en = {
   "quickLook.subject.orcColumn": "Stripe {stripe} · column {column}",
   "quickLook.subject.paimonPartition": "One partition",
   "quickLook.subject.paimonBucket": "One bucket coordinate",
+  // A narrowed target is its own subject, so it says which rows it is of and
+  // how many of the target's they are: "3 of 512" is what tells a reader
+  // whether the picture in front of them is most of the table or a corner of
+  // it. The text is the reader's own, quoted verbatim.
+  "quickLook.filteredSubject": "{matched} of {of} {rows} matching “{text}”",
 
   // Where a drill goes, as the destination's own coordinates. Separate from the
   // subject words above because they answer different questions: a subject says
@@ -3116,11 +3169,20 @@ export const en = {
   "quickLook.cornerColumns": "{kind} →",
   "quickLook.listSeparator": ", ",
 
-  // A cell's accessible name. Two sentences rather than one with an optional
-  // clause, because a catalog has no way to leave a placeholder out and
-  // "flagged {flags}" with nothing to name is worse than a second key.
+  // What the corner cell does, in the row axis's own word: the row heads have a
+  // fixed track under virtualization, and this is the gesture that opens it out.
+  "quickLook.widenRows": "Widen the {kind} column",
+  "quickLook.narrowRows": "Narrow the {kind} column",
+
+  // A cell's accessible name: its readings after its coordinate, and the
+  // openable form as its own sentence, because a catalog has no way to leave a
+  // placeholder out and a control that does not say it opens is a control a
+  // reader has to guess at.
   "quickLook.cellLabel": "{row} × {column}: {value}",
-  "quickLook.cellLabelFlagged": "{row} × {column}: {value} · {flags}",
+  "quickLook.cellLabelOpen": "Open {row} × {column}: {value}",
+  // A crossing the account never retained, which is a different fact from a
+  // retained crossing that holds nothing.
+  "quickLook.cellAbsent": "{row} × {column}: no retained crossing",
   "quickLook.flagsTerm": "Flags",
   "quickLook.foldedKind": "{kind} range",
   "quickLook.ribbonLead": "Reading",

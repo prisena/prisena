@@ -13,6 +13,7 @@ import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
 } from "../src/workbench/workspaceReducer";
+import { projectSessionState } from "../src/workbench/workspaceSelectors";
 
 const provenance = {
   kind: "accountDerived",
@@ -195,7 +196,21 @@ describe("Session-owned Paimon Current Revision state", () => {
     const slot = state.sessions["session-current"]?.paimonCurrentRevision.routePage;
     expect(slot?.committed).toBe(page);
     expect(slot?.pending).toBeNull();
-    expect(slot?.error).toBe("transport failed");
+    expect(slot?.error).toEqual({
+      request: replacement,
+      message: "transport failed",
+    });
+
+    const tabId = Object.values(state.tabs).find(
+      (tab) => (tab.kind === "file" || tab.kind === "run")
+        && tab.sessionId === "session-current",
+    )!.id;
+    const projected = projectSessionState(state, tabId)?.data;
+    if (projected?.targetKind !== "paimonTable") throw new Error("Paimon projection");
+    expect(projected.sessionProjection.currentRevisionPageError).toEqual({
+      request: replacement,
+      message: "transport failed",
+    });
   });
 
   test("ignores a stale page after replacement and Session close", () => {

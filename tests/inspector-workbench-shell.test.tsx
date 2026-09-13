@@ -89,6 +89,7 @@ const actions: InspectorActions = {
   async loadQuickLook() {},
   expandQuickLook() {},
   setQuickLookHover() {},
+  setQuickLookRowFilter() {},
 };
 
 const workspaceActions: InspectorWorkspaceActions = {
@@ -2747,6 +2748,7 @@ function session(
   const ui: InspectorUiState = {
     quickLookExpanded: [],
     quickLookHover: null,
+    quickLookRowFilter: {},
     activeSection: route.root === "query"
       ? "query"
       : route.root === "run"
@@ -3751,6 +3753,7 @@ const paimonOverview: PaimonTableOverview = {
 
 const paimonActions: PaimonInspectorActions = {
   targetKind: "paimonTable",
+  async revealMetadata() {},
   async loadCurrentRevisionRoot() {},
   async loadCurrentRevisionPage() {},
   async loadCurrentRevisionRawValue() {},
@@ -3774,6 +3777,7 @@ const paimonActions: PaimonInspectorActions = {
   async loadQuickLook() {},
   expandQuickLook() {},
   setQuickLookHover() {},
+  setQuickLookRowFilter() {},
   async loadManifestPage() {},
   async selectManifest() {},
   async loadManifestEntryPage() {},
@@ -4133,6 +4137,7 @@ function paimonSession(
     ui: {
       quickLookExpanded: [],
       quickLookHover: null,
+      quickLookRowFilter: {},
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

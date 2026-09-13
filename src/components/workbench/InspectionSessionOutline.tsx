@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { quickLookKey } from "../../api/quickLookDecode";
+import { quickLookFilteredSubject } from "../quicklook/quickLookModel";
 import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
@@ -440,10 +441,20 @@ const NO_QUICK_LOOK_RING: ReadonlyMap<string, string> = new Map();
  */
 function drawnQuickLookAccount(
   session: InspectionSessionBinding,
-  subject: QuickLookSubject,
+  routeSubject: QuickLookSubject,
   fileReference?: string,
 ): QuickLookAccount | null {
   const accounts = session.data.quickLook;
+  // A narrowed picture is a picture of a different SUBJECT (Phase 13, V4), and
+  // the ring maps the nodes of the account a page is actually drawing: an
+  // Outline that read the whole target's account while the reader is looking at
+  // three partitions of it would ring rows that are not on screen.
+  const subject = quickLookFilteredSubject(
+    routeSubject,
+    session.ui.quickLookRowFilter[
+      quickLookKey({ subject: routeSubject, detail: "folded" }, fileReference)
+    ],
+  );
   const foldedKey = quickLookKey({ subject, detail: "folded" }, fileReference);
   const all = accounts[quickLookKey({ subject, detail: "all" }, fileReference)]?.data ?? null;
   if (
@@ -475,9 +486,15 @@ function quickLookOutlineIdByNode(
     // A member's picture is Parquet's, and its ids are qualified elsewhere.
     if (asked === null || asked.fileReference !== undefined) return NO_QUICK_LOOK_RING;
     const account = drawnQuickLookAccount(session, asked.subject);
+    const filePage = session.data.targetKind === "paimonTable"
+      ? session.data.sessionProjection.currentRevisionPage
+      : null;
+    const retainedPages = session.data.targetKind === "paimonTable"
+      ? Object.values(session.data.sessionProjection.outlineAccountPages ?? {})
+      : [];
     return account === null
       ? NO_QUICK_LOOK_RING
-      : paimonQuickLookOutlineIds(account, route);
+      : paimonQuickLookOutlineIds(account, route, filePage, retainedPages);
   }
   // A standalone ORC or Avro Session, whose Outline ids are unqualified. A
   // member file's Outline prefixes the same coordinates with the identity that
@@ -593,9 +610,15 @@ export function InspectionSessionOutline({
   // Memoized on the Route and the account map rather than on the binding: the
   // binding is rebuilt on every hover, and the walk this does is over an
   // account that can carry thousands of cells.
+  const paimonFilePage = session.data.targetKind === "paimonTable"
+    ? session.data.sessionProjection.currentRevisionPage
+    : null;
+  const paimonOutlinePages = session.data.targetKind === "paimonTable"
+    ? session.data.sessionProjection.outlineAccountPages
+    : null;
   const quickLookRing = useMemo(
     () => projectQuickLookOutlineRing(session),
-    [routeKey, session.data.quickLook, session.ui.quickLookExpanded],
+    [routeKey, session.data.quickLook, session.ui.quickLookExpanded, paimonFilePage, paimonOutlinePages],
   );
   const hoveredNode = session.ui.quickLookHover;
   const quickLookHoverId = hoveredNode === null

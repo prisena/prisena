@@ -4,6 +4,7 @@ import { quickLookKey } from "../src/api/quickLookDecode";
 import { mockOverview } from "../src/mockData";
 import type { QuickLookAccount, QuickLookRequest } from "../src/types";
 import {
+  QUICK_LOOK_FILTERED_ACCOUNT_CAP,
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
@@ -302,5 +303,92 @@ describe("Quick Look Session state", () => {
 
     expect(getSessionState(two, SESSION)?.quickLook[TARGET_KEY]?.data).toBe(account);
     expect(getSessionState(two, "session-other")?.quickLook).toEqual({});
+  });
+
+  /**
+   * A narrowed target is a subject the reader TYPES (ADR-0087, Phase 13, V4),
+   * so the Session's map would otherwise grow with their keystrokes. The cap is
+   * on narrowed accounts alone: the unfiltered subjects a Route asked for are
+   * finite and are what every page draws.
+   */
+  test("keeps at most eight narrowed accounts, and never evicts an unfiltered one", () => {
+    const narrowed = (text: string): QuickLookRequest => ({
+      subject: { kind: "target", rowFilter: text },
+      detail: "folded",
+    });
+    const typed = Array.from({ length: QUICK_LOOK_FILTERED_ACCOUNT_CAP + 3 }, (_, index) => (
+      narrowed(`filter-${index}`)
+    ));
+    const state = reduce(
+      opened(),
+      started(TARGET_KEY, TARGET, "quick-look-target"),
+      loaded(TARGET_KEY, "quick-look-target"),
+      started(ROW_GROUP_KEY, ROW_GROUP, "quick-look-row-group"),
+      ...typed.map((request, index) => started(
+        quickLookKey(request),
+        request,
+        `quick-look-filter-${index}`,
+      )),
+    );
+
+    const held = getSessionState(state, SESSION)?.quickLook ?? {};
+    const narrowedKeys = Object.keys(held).filter((key) => key.startsWith("-|target:"));
+    expect(narrowedKeys).toHaveLength(QUICK_LOOK_FILTERED_ACCOUNT_CAP);
+    // Oldest first: the three the reader typed past the cap took the three
+    // they typed first with them.
+    expect(narrowedKeys).toEqual(
+      typed.slice(3).map((request) => quickLookKey(request)),
+    );
+    // And what the Route asked for is still there, account and all.
+    expect(held[TARGET_KEY]?.data).toBe(account);
+    expect(held[ROW_GROUP_KEY]?.loading).toBe(true);
+  });
+
+  test("holds one filter per subject on the Tab, and drops an empty one", () => {
+    const filtered = inspectorWorkspaceReducer(opened(), {
+      type: "quick-look/row-filter",
+      tabId: SESSION,
+      key: TARGET_KEY,
+      text: "east",
+    });
+    expect(getSessionTabState(filtered, SESSION)?.quickLookRowFilter)
+      .toEqual({ [TARGET_KEY]: "east" });
+
+    // The same text is not a transition: a filter is typed, and a fresh Tab per
+    // keystroke rerenders the whole Workbench.
+    expect(inspectorWorkspaceReducer(filtered, {
+      type: "quick-look/row-filter",
+      tabId: SESSION,
+      key: TARGET_KEY,
+      text: "east",
+    })).toBe(filtered);
+
+    // A second subject keeps its own, so returning to a page finds the filter
+    // that page was left under.
+    const both = inspectorWorkspaceReducer(filtered, {
+      type: "quick-look/row-filter",
+      tabId: SESSION,
+      key: ROW_GROUP_KEY,
+      text: "fare",
+    });
+    expect(getSessionTabState(both, SESSION)?.quickLookRowFilter)
+      .toEqual({ [TARGET_KEY]: "east", [ROW_GROUP_KEY]: "fare" });
+
+    // An empty filter removes the entry rather than storing one that narrows
+    // nothing: the contract refuses an empty filter outright.
+    const cleared = inspectorWorkspaceReducer(both, {
+      type: "quick-look/row-filter",
+      tabId: SESSION,
+      key: TARGET_KEY,
+      text: "   ",
+    });
+    expect(getSessionTabState(cleared, SESSION)?.quickLookRowFilter)
+      .toEqual({ [ROW_GROUP_KEY]: "fare" });
+    expect(inspectorWorkspaceReducer(cleared, {
+      type: "quick-look/row-filter",
+      tabId: SESSION,
+      key: TARGET_KEY,
+      text: "",
+    })).toBe(cleared);
   });
 });

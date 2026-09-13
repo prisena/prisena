@@ -21,7 +21,7 @@ import {
   orcQuickLookRoute,
   orcQuickLookSubject,
 } from "../src/components/orc/quickLookOrc";
-import { useQuickLookPicture } from "../src/components/quicklook/QuickLookPicture";
+import { useQuickLookPicture } from "../src/components/quicklook/useQuickLookPicture";
 import {
   cellKey,
   declaresMetric,
@@ -624,6 +624,7 @@ describe("the Outline's end of the Tab's hover", () => {
         errorCategory: null,
         quickLookExpanded: [],
         quickLookHover: hover,
+        quickLookRowFilter: {},
       },
       actions,
     } as unknown as InspectionSessionBinding;

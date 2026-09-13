@@ -53,6 +53,7 @@ function session(overview: FileOverview | null, targetKind = "parquetFile"): Ins
     ui: {
       quickLookExpanded: [],
       quickLookHover: null,
+      quickLookRowFilter: {},
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

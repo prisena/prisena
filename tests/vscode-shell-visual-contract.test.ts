@@ -819,6 +819,18 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
     expect(styles).toMatch(/\.quick-look-head__segment \{\s*display: block;/);
     expect(styles).toMatch(/\.quick-look-cell \{[^}]*min-width: 32px;/);
+    // Two states, two geometries: the folded overview is never height-bounded,
+    // only the un-elided box is, and neither box stops a wheel from carrying on
+    // down the page it sits in (Phase 13).
+    expect(styles).not.toMatch(/\.quick-look-scroll \{[^}]*max-height/);
+    expect(styles).toMatch(
+      /\.quick-look-scroll\[data-detail="all"\] \{[^}]*max-height: min\(560px, 68vh\);/,
+    );
+    expect(styles).not.toMatch(/\.quick-look-scroll[^{]*\{[^}]*overscroll-behavior/);
+    // A narrowed picture that matched nothing says so where the rows would be,
+    // spanning every track of the grid it is inside, so the controls row and
+    // the column heads above it stay exactly where they were (Phase 13, F2).
+    expect(styles).toMatch(/\.quick-look-no-rows \{[^}]*grid-column: 1 \/ -1;/);
 
     // The three transform-moved overlays are the live pointer hover, and they
     // paint the Shell's row fill rather than an accent ring: a veil at the
@@ -1137,12 +1149,15 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(/\.[a-z-]+-overview-metric-strip/);
   });
 
-  test("leaves no format with a stylesheet of its own", () => {
+  test("keeps Paimon-specific styling confined to the selected picture", () => {
     // Paimon was the last one. Its entry cards, capability grid and account
     // ledger each re-cut a shared primitive; they now reach for the ledger, the
     // virtual table and the notice band that every other format uses, so no
-    // `.paimon-*` rule is left to fall out of step with them.
-    expect(styles).not.toMatch(/\.paimon-[a-z-]+\s*[,{:]/);
+    // format-specific ledger or shell rule is left to fall out of step.
+    // ADR-0128 admits only the owner-selected matrix and LSM diagram; their
+    // Account card, collection, file routes and Tool Views remain shared.
+    const paimonRules = [...styles.matchAll(/\.(paimon-[a-z-]+)\s*[,{:]/g)].map((match) => match[1]);
+    expect(paimonRules.filter((name) => !/^paimon-(picture|matrix|lsm)(-|$)/.test(name))).toEqual([]);
     // What survived the deletion is vocabulary no format owns: an icon inside
     // the shared low-weight action, and a payload shown exactly as retained
     // because guessing its format is the thing being refused.

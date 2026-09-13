@@ -30,17 +30,17 @@ mod quick_look;
 mod remote;
 
 pub use current_revision::{
-    PaimonAccountItem, PaimonAccountPage, PaimonAccountPageKind, PaimonAccountPageParent,
-    PaimonAccountPageRequest, PaimonAccountPageStatus, PaimonArtifactFamily, PaimonArtifactSurface,
-    PaimonCapacityPhase, PaimonCausalLimit, PaimonCollectionCoverage,
-    PaimonCollectionCoverageStatus, PaimonCurrentRevisionRoot, PaimonCurrentRevisionSections,
-    PaimonCurrentTargetRevision, PaimonDeclarationAssociation, PaimonEvidenceOrigin,
-    PaimonEvidenceOriginKind, PaimonEvidenceProvenance, PaimonGlobalIndexMetadata,
-    PaimonIdentityMetadataStatus, PaimonMembershipOutcome, PaimonProviderInventoryOutcome,
-    PaimonProviderReadability, PaimonRetainedBreakdown, PaimonRetainedTextValue,
-    PaimonSectionSummary, PaimonStatisticsDisposition, PaimonStatisticsReason,
-    PaimonTypedPartitionValue, PaimonTypedPartitionValues, PaimonTypedStatistic,
-    PaimonTypedValueStatus, PhysicalArtifactCapability,
+    PaimonAccountItem, PaimonAccountItemLocationRequest, PaimonAccountPage, PaimonAccountPageKind,
+    PaimonAccountPageParent, PaimonAccountPageRequest, PaimonAccountPageStatus,
+    PaimonArtifactFamily, PaimonArtifactSurface, PaimonCapacityPhase, PaimonCausalLimit,
+    PaimonCollectionCoverage, PaimonCollectionCoverageStatus, PaimonCurrentRevisionRoot,
+    PaimonCurrentRevisionSections, PaimonCurrentTargetRevision, PaimonDeclarationAssociation,
+    PaimonEvidenceOrigin, PaimonEvidenceOriginKind, PaimonEvidenceProvenance,
+    PaimonGlobalIndexMetadata, PaimonIdentityMetadataStatus, PaimonMembershipOutcome,
+    PaimonProviderInventoryOutcome, PaimonProviderReadability, PaimonRetainedBreakdown,
+    PaimonRetainedTextValue, PaimonSectionSummary, PaimonStatisticsDisposition,
+    PaimonStatisticsReason, PaimonTypedPartitionValue, PaimonTypedPartitionValues,
+    PaimonTypedStatistic, PaimonTypedValueStatus, PhysicalArtifactCapability,
 };
 pub use preview::{PaimonPreviewRead, PaimonPreviewScope};
 pub use remote::{open_remote_paimon_table_with_capture, open_remote_paimon_table_with_policy};
@@ -750,6 +750,20 @@ impl PaimonSession {
         request: PaimonAccountPageRequest,
     ) -> CommandResult<PaimonAccountPage> {
         self.current_revision.page(request)
+    }
+
+    /// The one bounded page of this Session's immutable Current Revision arena
+    /// that holds one exact reference (Phase 13).
+    ///
+    /// A caller that holds a lineage member's reference but not its ordinal
+    /// asked one page command per window before this existed. The answer is
+    /// the page [`Self::current_account_page`] returns at the aligned offset,
+    /// with the same zero source I/O.
+    pub fn locate_current_account_item(
+        &self,
+        request: PaimonAccountItemLocationRequest,
+    ) -> CommandResult<PaimonAccountPage> {
+        self.current_revision.locate_item(request)
     }
 
     /// One bounded Quick Look Account for one node of this table (ADR-0087).

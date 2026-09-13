@@ -58,6 +58,11 @@ pub const QUICK_LOOK_MAX_RIBBON_MEMBERS: usize = 12;
 /// UTF-8 bytes, because these fields carry verbatim evidence.
 pub const QUICK_LOOK_MAX_LABEL_BYTES: usize = 128;
 pub const QUICK_LOOK_MAX_LEAD_BYTES: usize = 64;
+/// UTF-8 bytes of one row filter, which is verbatim evidence travelling the
+/// other way: the reader's own text, matched against labels bounded by
+/// [`QUICK_LOOK_MAX_LABEL_BYTES`]. The same bound, because a needle longer than
+/// any haystack could only ever match nothing.
+pub const QUICK_LOOK_MAX_ROW_FILTER_BYTES: usize = 128;
 
 // ---------------------------------------------------------------------------
 // Request
@@ -76,13 +81,82 @@ pub const QUICK_LOOK_MAX_LEAD_BYTES: usize = 64;
     rename_all_fields = "camelCase"
 )]
 pub enum QuickLookSubject {
-    Target,
-    ParquetRowGroup { row_group: usize },
-    ParquetColumnChunk { row_group: usize, column: usize },
-    OrcStripe { stripe: usize },
-    OrcColumn { stripe: usize, column: usize },
-    PaimonPartition { partition_reference: String },
-    PaimonBucket { bucket_coordinate_reference: String },
+    Target {
+        /// The rows this subject is about, as the reader's own text.
+        ///
+        /// Part of the *subject* and never a state of one (the owner's decision
+        /// of 2026-09-12): a filtered target has its own folded/all pair, its
+        /// own remembered ask and its own bounds, so a picture is never both
+        /// elided and partially filtered — and a table whose whole `all` is
+        /// refused has an exit, because the bounds are computed on the rows
+        /// that matched.
+        ///
+        /// Absent — not empty — when the whole target is the subject, so
+        /// `{ "kind": "target" }` is byte-identical on the wire in both
+        /// directions for every reader that never filtered anything.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        row_filter: Option<String>,
+    },
+    ParquetRowGroup {
+        row_group: usize,
+    },
+    ParquetColumnChunk {
+        row_group: usize,
+        column: usize,
+    },
+    OrcStripe {
+        stripe: usize,
+    },
+    OrcColumn {
+        stripe: usize,
+        column: usize,
+    },
+    PaimonPartition {
+        partition_reference: String,
+    },
+    PaimonBucket {
+        bucket_coordinate_reference: String,
+    },
+}
+
+impl QuickLookSubject {
+    /// The whole target, unfiltered: what every Route asks for.
+    pub const fn target() -> Self {
+        Self::Target { row_filter: None }
+    }
+
+    /// The trimmed row filter this subject carries, or a contextual error when
+    /// it carries one this contract may not publish.
+    ///
+    /// Trimmed here rather than at the boundary because the trim decides
+    /// identity: `"east"` and `"east "` are one subject, and two keys for one
+    /// picture would project it twice and remember the reader's ask under
+    /// whichever of them they last typed. A filter that is empty after the trim
+    /// is refused rather than ignored — a caller asking for "the rows matching
+    /// nothing in particular" has lost track of which subject it wanted, and
+    /// answering the whole target would silently draw a different one.
+    pub fn row_filter(&self) -> CommandResult<Option<&str>> {
+        let Self::Target {
+            row_filter: Some(text),
+        } = self
+        else {
+            return Ok(None);
+        };
+        if text.len() > QUICK_LOOK_MAX_ROW_FILTER_BYTES {
+            return Err(format!(
+                "A Quick Look row filter may be at most {QUICK_LOOK_MAX_ROW_FILTER_BYTES} UTF-8 bytes, and this one is {}",
+                text.len()
+            ));
+        }
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return Err(
+                "A Quick Look row filter that is empty is not a subject; ask for the whole target instead"
+                    .to_string(),
+            );
+        }
+        Ok(Some(trimmed))
+    }
 }
 
 /// How much of one subject's layer the picture draws.
@@ -132,6 +206,20 @@ pub struct QuickLookRequest {
     /// for anything else.
     #[serde(default)]
     pub detail: QuickLookDetail,
+}
+
+impl QuickLookRequest {
+    /// One whole subject in one state, which is what every caller but a filter
+    /// asks for.
+    pub const fn new(subject: QuickLookSubject, detail: QuickLookDetail) -> Self {
+        Self { subject, detail }
+    }
+
+    /// The trimmed row filter this request's subject carries (see
+    /// [`QuickLookSubject::row_filter`]).
+    pub fn row_filter(&self) -> CommandResult<Option<&str>> {
+        self.subject.row_filter()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -280,6 +368,22 @@ pub struct QuickLookCell {
     pub load: QuickLookLoad,
     pub identity: Option<QuickLookIdentity>,
     pub flags: Vec<QuickLookFlag>,
+    /// Non-additive population beneath one exact cell. A folded cell carries
+    /// none: summing distinct populations would invent a count for the range.
+    ///
+    /// The format states it on its [`SourceCell`] and [`Projection::finish`]
+    /// keeps it exactly where it keeps the identity, so no format enriches a
+    /// finished account afterwards and no reading of the fold can drift from
+    /// the reading of the identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nested_count: Option<QuickLookNestedCount>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookNestedCount {
+    pub kind: QuickLookAxisKind,
+    pub count: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -356,6 +460,42 @@ pub enum QuickLookCoverage {
     },
 }
 
+/// What a filter kept, counted in members and before anything folded.
+///
+/// `matched` and `of` are member counts rather than drawn heads because the
+/// drawn heads are the fold's reading: a filtered account that folded 300
+/// matching partitions into 24 ranges still matched 300 of them, and "24 of
+/// 5,000" would state the bound where the reader asked about the table.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookRowFilter {
+    /// The text the rows were matched against, trimmed as the subject carries it.
+    pub text: String,
+    pub matched: u64,
+    pub of: u64,
+}
+
+/// The scale a filtered picture is coloured on: the WHOLE subject's load and
+/// the crossings it is spread over (the owner's decision of 2026-09-12).
+///
+/// A filtered picture that recomputed its even share over the rows that
+/// survived would recolour every cell as the list shortened, and a coordinate
+/// that reads red beside three peers and yellow beside five hundred is a
+/// reading of the filter rather than of the table. So the share is the
+/// unfiltered subject's, published here because only the projection can still
+/// see the rows the filter dropped.
+///
+/// `crossings` counts the crossings the whole subject's cells actually occupy,
+/// which is the denominator the frontend's own even share divides by — not the
+/// full rectangle of the two axes, because a sparse layout would then spread
+/// its load over crossings nothing was ever written at.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookScale {
+    pub load: QuickLookLoad,
+    pub crossings: u64,
+}
+
 /// A picture is always a projection of retained evidence, so this is the only
 /// provenance the account can carry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -380,6 +520,16 @@ pub struct QuickLookAccount {
     pub cells: Vec<QuickLookCell>,
     /// Only on a `target` subject; a layer beneath it inherits nothing.
     pub ribbon: Option<Vec<QuickLookRibbonHead>>,
+    /// What the subject's row filter kept, and only when it carries one, so an
+    /// unfiltered account is byte-identical to the one this contract shipped
+    /// before filters existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_filter: Option<QuickLookRowFilter>,
+    /// The whole subject's scale, published under the same condition and for
+    /// the same reason: a picture the reader narrowed is still coloured on the
+    /// table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<QuickLookScale>,
     pub coverage: QuickLookCoverage,
     pub provenance: QuickLookProvenance,
     /// Labels the account had to fold or shorten, as terms the caption states.
@@ -411,6 +561,8 @@ impl QuickLookAccount {
             columns: Vec::new(),
             cells: Vec::new(),
             ribbon: None,
+            row_filter: None,
+            scale: None,
             coverage: QuickLookCoverage::NotApplicable { reason },
             provenance: QuickLookProvenance::AccountDerived,
             notes: Vec::new(),
@@ -452,11 +604,25 @@ pub struct SourceCell {
     pub load: QuickLookLoad,
     pub identity: Option<QuickLookIdentity>,
     pub flags: Vec<QuickLookFlag>,
+    /// A non-additive population beneath this one cell, which the format states
+    /// here rather than enriching the finished account afterwards.
+    ///
+    /// It survives exactly where the identity survives: a slot that stands for
+    /// several source cells — because an axis folded, or because two nodes of
+    /// the format crossed at one position — is a reading of several, and a
+    /// distinct population is neither summed nor inherited from one member. A
+    /// format with no such reading passes `None`.
+    pub nested: Option<QuickLookNestedCount>,
 }
 
-/// Everything one account needs before folding and bounds are applied.
+/// Everything one account needs before the filter, the fold and the bounds are
+/// applied.
+///
+/// It states no subject: the account's subject is the request's, so that a
+/// format cannot publish a picture for a subject other than the one it was
+/// asked for — which is exactly what a projection that rebuilt the subject
+/// without the row filter would do.
 pub struct Projection {
-    pub subject: QuickLookSubject,
     pub row_kind: QuickLookAxisKind,
     pub column_kind: QuickLookAxisKind,
     pub rows_native: bool,
@@ -501,45 +667,62 @@ enum AxisLayout {
 }
 
 impl Projection {
-    /// Fold or lay out, bound and weigh one projection into the account the
-    /// card reads.
+    /// Filter, fold or lay out, bound and weigh one projection into the account
+    /// the card reads.
+    ///
+    /// The whole request rather than its state of detail, because the request
+    /// carries two things the account must obey and one of them is easy to
+    /// forget: a subject's row filter is applied here, once, so that no format
+    /// can publish an unfiltered picture for a filtered subject (Phase 13, V2).
     pub fn finish(
-        self,
-        detail: QuickLookDetail,
+        mut self,
+        request: &QuickLookRequest,
         mut notes: NoteBook,
     ) -> CommandResult<QuickLookAccount> {
+        let detail = request.detail;
+        // Before the fold and before the bounds: the reader asked about the
+        // rows that match, so those are the rows the two states of detail and
+        // the three capacities are about. It is also the one exit a table whose
+        // whole `all` is refused has (Phase 13).
+        let (row_filter, scale) = self.apply_row_filter(request.row_filter()?);
         let row_layout = axis_layout(self.rows.len(), detail.max_rows(), detail);
         let column_layout = axis_layout(self.columns.len(), detail.max_columns(), detail);
 
         let row_groups = match row_layout {
             AxisLayout::Groups(groups) => groups,
             AxisLayout::Overflow { attempted, limit } => {
-                return Ok(self.not_retained(
+                return Ok(self.bounded_out(
+                    request,
+                    &row_filter,
+                    scale,
                     Axis::Rows.word(),
-                    attempted as u64,
-                    limit as u64,
-                    detail,
+                    attempted,
+                    limit,
                 ));
             }
         };
         let column_groups = match column_layout {
             AxisLayout::Groups(groups) => groups,
             AxisLayout::Overflow { attempted, limit } => {
-                return Ok(self.not_retained(
+                return Ok(self.bounded_out(
+                    request,
+                    &row_filter,
+                    scale,
                     Axis::Columns.word(),
-                    attempted as u64,
-                    limit as u64,
-                    detail,
+                    attempted,
+                    limit,
                 ));
             }
         };
         let crossed = crossed_cells(row_groups.len(), column_groups.len())?;
         if crossed > detail.max_cells() {
-            return Ok(self.not_retained(
+            return Ok(self.bounded_out(
+                request,
+                &row_filter,
+                scale,
                 CELLS_AXIS,
-                crossed as u64,
-                detail.max_cells() as u64,
-                detail,
+                crossed,
+                detail.max_cells(),
             ));
         }
         let rows_folded = row_groups.iter().any(|group| group.is_folded());
@@ -583,12 +766,13 @@ impl Projection {
             // A slot standing for more than one source cell — because an axis
             // folded, or because two nodes of the format crossed at the same
             // position — is a reading of several, and the contract has no
-            // identity for "these nodes".
-            slot.identity = if first && !folded {
-                cell.identity.clone()
-            } else {
-                None
-            };
+            // identity for "these nodes". A non-additive population beneath the
+            // cell is kept under exactly the same condition and for the same
+            // reason: distinct counts are neither summed nor inherited from one
+            // member of a range.
+            let exact = first && !folded;
+            slot.identity = if exact { cell.identity.clone() } else { None };
+            slot.nested = if exact { cell.nested } else { None };
         }
 
         let mut leaves = 0_u64;
@@ -605,6 +789,7 @@ impl Projection {
                 load,
                 identity: slot.identity.clone(),
                 flags: slot.flags.iter().copied().collect(),
+                nested_count: slot.nested,
             });
         }
 
@@ -665,6 +850,10 @@ impl Projection {
                 ..cell
             })
             .collect();
+        let scale = scale.map(|scale| QuickLookScale {
+            load: publishable(scale.load, &mut withheld),
+            ..scale
+        });
         if withheld > 0 {
             notes.state(format!(
                 "{withheld} readings exceed {QUICK_LOOK_MAX_SAFE_READING}, the largest count a JSON reader keeps exact, and are published as undeclared counts or bounded sizes"
@@ -672,7 +861,7 @@ impl Projection {
         }
 
         Ok(QuickLookAccount {
-            subject: self.subject,
+            subject: request.subject.clone(),
             detail,
             row_kind: self.row_kind,
             column_kind: self.column_kind,
@@ -684,10 +873,111 @@ impl Projection {
             columns,
             cells,
             ribbon: self.ribbon,
+            row_filter,
+            scale,
             coverage: QuickLookCoverage::Complete { leaves },
             provenance: QuickLookProvenance::AccountDerived,
             notes: notes.finish(),
         })
+    }
+
+    /// Narrow the rows to the ones whose label holds `filter`, and read the
+    /// whole subject's scale before they are gone.
+    ///
+    /// Case-insensitively on both sides, which is the rule the frontend applied
+    /// while the filter was a client-side reading: a reader typing `east` is
+    /// asking about `region=EAST`, and a filter that answered nothing because
+    /// the evidence is upper case would read as a table with no east partition.
+    ///
+    /// Every column head survives, with or without a surviving cell, so the
+    /// column set is stable across filters: a matrix whose columns appeared and
+    /// disappeared as the reader typed would move every cell it kept.
+    fn apply_row_filter(
+        &mut self,
+        filter: Option<&str>,
+    ) -> (Option<QuickLookRowFilter>, Option<QuickLookScale>) {
+        let Some(filter) = filter else {
+            return (None, None);
+        };
+        let scale = self.subject_scale();
+        let of = self.rows.len() as u64;
+        let needle = filter.to_lowercase();
+        // Where each source row moved to, `None` for one the filter dropped,
+        // built before the rows move so the cells can follow them.
+        let mut moved: Vec<Option<usize>> = Vec::with_capacity(self.rows.len());
+        let mut matched = 0_usize;
+        for head in &self.rows {
+            if head.label.to_lowercase().contains(&needle) {
+                moved.push(Some(matched));
+                matched += 1;
+            } else {
+                moved.push(None);
+            }
+        }
+        self.rows = std::mem::take(&mut self.rows)
+            .into_iter()
+            .zip(&moved)
+            .filter_map(|(head, at)| at.is_some().then_some(head))
+            .collect();
+        self.cells = std::mem::take(&mut self.cells)
+            .into_iter()
+            .filter_map(|cell| {
+                let row = (*moved.get(cell.row)?)?;
+                Some(SourceCell { row, ..cell })
+            })
+            .collect();
+        (
+            Some(QuickLookRowFilter {
+                text: filter.to_string(),
+                matched: matched as u64,
+                of,
+            }),
+            Some(scale),
+        )
+    }
+
+    /// The whole subject's load and the crossings its cells occupy, which is
+    /// the denominator a filtered picture's colours are read against.
+    ///
+    /// A cell addressing a position neither axis carries is left out, exactly
+    /// as the assembly leaves it out of the grid: the scale has to be the same
+    /// reading as the unfiltered account's own totals, or a filtered picture
+    /// would be coloured against a table nobody could see.
+    fn subject_scale(&self) -> QuickLookScale {
+        let mut load = LoadSum::default();
+        let mut occupied: BTreeSet<(usize, usize)> = BTreeSet::new();
+        for cell in &self.cells {
+            if cell.row >= self.rows.len() || cell.column >= self.columns.len() {
+                continue;
+            }
+            load.add(cell.load);
+            occupied.insert((cell.row, cell.column));
+        }
+        QuickLookScale {
+            load: load.finish(),
+            crossings: occupied.len() as u64,
+        }
+    }
+
+    /// A bound this projection may not publish, stated as the filtered
+    /// subject's own refusal: what the filter kept and the scale the picture
+    /// would have been coloured on are readings of the subject, and a refusal
+    /// that dropped them would leave the card unable to say which subject it
+    /// could not draw.
+    fn bounded_out(
+        self,
+        request: &QuickLookRequest,
+        row_filter: &Option<QuickLookRowFilter>,
+        scale: Option<QuickLookScale>,
+        axis: &str,
+        attempted: usize,
+        limit: usize,
+    ) -> QuickLookAccount {
+        QuickLookAccount {
+            row_filter: row_filter.clone(),
+            scale,
+            ..self.not_retained(request, axis, attempted as u64, limit as u64)
+        }
     }
 
     /// An axis this account may not publish. The picture states the axis, what
@@ -699,14 +989,14 @@ impl Projection {
     /// at Open, whose word is the population the Session could not keep.
     pub fn not_retained(
         self,
+        request: &QuickLookRequest,
         axis: &str,
         attempted: u64,
         limit: u64,
-        detail: QuickLookDetail,
     ) -> QuickLookAccount {
         QuickLookAccount {
-            subject: self.subject,
-            detail,
+            subject: request.subject.clone(),
+            detail: request.detail,
             row_kind: self.row_kind,
             column_kind: self.column_kind,
             rows_native: self.rows_native,
@@ -717,6 +1007,10 @@ impl Projection {
             columns: Vec::new(),
             cells: Vec::new(),
             ribbon: self.ribbon,
+            // A picture with no axes filtered nothing and was coloured by
+            // nothing, so it states neither reading.
+            row_filter: None,
+            scale: None,
             coverage: QuickLookCoverage::NotRetained {
                 axis: axis.to_string(),
                 attempted,
@@ -729,10 +1023,10 @@ impl Projection {
 
     /// One projection whose axes exist but whose evidence does not, stated as
     /// the reason the retained section gave.
-    pub fn unavailable(self, reason: String, detail: QuickLookDetail) -> QuickLookAccount {
+    pub fn unavailable(self, request: &QuickLookRequest, reason: String) -> QuickLookAccount {
         QuickLookAccount {
-            subject: self.subject,
-            detail,
+            subject: request.subject.clone(),
+            detail: request.detail,
             row_kind: self.row_kind,
             column_kind: self.column_kind,
             rows_native: self.rows_native,
@@ -743,6 +1037,8 @@ impl Projection {
             columns: Vec::new(),
             cells: Vec::new(),
             ribbon: self.ribbon,
+            row_filter: None,
+            scale: None,
             coverage: QuickLookCoverage::Unavailable { reason },
             provenance: QuickLookProvenance::AccountDerived,
             notes: Vec::new(),
@@ -1227,6 +1523,7 @@ struct CellSum {
     load: LoadSum,
     identity: Option<QuickLookIdentity>,
     flags: BTreeSet<QuickLookFlag>,
+    nested: Option<QuickLookNestedCount>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1506,7 +1803,6 @@ mod tests {
             identity: Some(QuickLookIdentity::ParquetRowGroup { row_group: index }),
         };
         Projection {
-            subject: QuickLookSubject::Target,
             row_kind: QuickLookAxisKind::Partition,
             column_kind: QuickLookAxisKind::Bucket,
             rows_native: true,
@@ -1530,11 +1826,125 @@ mod tests {
                         },
                         identity: None,
                         flags: Vec::new(),
+                        nested: None,
                     })
                 })
                 .collect(),
             ribbon: None,
         }
+    }
+
+    /// The same crossing with an address and a non-additive population on every
+    /// source cell, which is what a format states when one cell is one node.
+    fn counted(rows: usize, columns: usize) -> Projection {
+        let mut projection = crossed(rows, columns);
+        for (ordinal, cell) in projection.cells.iter_mut().enumerate() {
+            cell.identity = Some(QuickLookIdentity::AvroBlock { block: ordinal });
+            cell.nested = Some(QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: ordinal as u64 + 1,
+            });
+        }
+        projection
+    }
+
+    /// A non-additive population is the format's own reading of one exact cell,
+    /// so the assembly keeps it under exactly the condition it keeps an
+    /// identity under: summing distinct counts, or inheriting one member's for
+    /// a range, would both publish a number the evidence never stated.
+    #[test]
+    fn a_non_additive_population_survives_exactly_where_the_identity_does() {
+        let exact = folded(counted(3, 4));
+        assert!(exact.rows.iter().all(|head| head.folded.is_none()));
+        assert!(exact.columns.iter().all(|head| head.folded.is_none()));
+        assert!(
+            exact
+                .cells
+                .iter()
+                .all(|cell| cell.identity.is_some() && cell.nested_count.is_some())
+        );
+        assert_eq!(
+            exact.cells[5].nested_count,
+            Some(QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: 6,
+            }),
+            "an exact cell publishes the count the format read, unchanged"
+        );
+
+        // The `all` state elides nothing on either axis, so every cell is exact
+        // and every count survives.
+        let whole = all(counted(3, 4));
+        assert!(
+            whole
+                .cells
+                .iter()
+                .all(|cell| cell.identity.is_some() && cell.nested_count.is_some())
+        );
+
+        // One folded row: the ranges are drawn beside heads standing for one
+        // member each, and only the cells beneath the range lose both readings.
+        let tall = folded(counted(QUICK_LOOK_FOLDED_MAX_ROWS + 1, 2));
+        let last = tall.rows.len() - 1;
+        assert_eq!(tall.rows[last].folded, Some(2));
+        for cell in &tall.cells {
+            let folded_row = cell.row == last;
+            assert_eq!(cell.identity.is_none(), folded_row);
+            assert_eq!(
+                cell.nested_count.is_none(),
+                folded_row,
+                "row {} carries the wrong nested count",
+                cell.row
+            );
+        }
+
+        // A folded column reads the same way on the other axis.
+        let wide = folded(counted(2, QUICK_LOOK_FOLDED_MAX_COLUMNS + 1));
+        let last = wide.columns.len() - 1;
+        assert_eq!(wide.columns[last].folded, Some(2));
+        for cell in &wide.cells {
+            let folded_column = cell.column == last;
+            assert_eq!(cell.identity.is_none(), folded_column);
+            assert_eq!(cell.nested_count.is_none(), folded_column);
+        }
+
+        // Two source cells at one crossing: nothing folded, and still neither
+        // reading survives, because the slot stands for two nodes.
+        let mut crowded = counted(1, 1);
+        crowded.cells.push(SourceCell {
+            row: 0,
+            column: 0,
+            load: QuickLookLoad {
+                bytes: 4,
+                records: Some(1),
+                delete_records: Some(0),
+                leaves: 1,
+            },
+            identity: Some(QuickLookIdentity::AvroBlock { block: 9 }),
+            nested: Some(QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: 3,
+            }),
+            flags: Vec::new(),
+        });
+        let crowded = all(crowded);
+        assert_eq!(crowded.cells.len(), 1);
+        assert!(crowded.cells[0].identity.is_none());
+        assert_eq!(crowded.cells[0].nested_count, None);
+        assert_eq!(crowded.cells[0].load.leaves, 2);
+    }
+
+    /// The count is absent from the wire when the format declares none, so a
+    /// picture that has no such reading carries no field for it at all.
+    #[test]
+    fn a_cell_with_no_nested_population_publishes_no_field_for_one() {
+        let bare = serde_json::to_value(folded(crossed(1, 1))).expect("an account serializes");
+        assert!(bare["cells"][0].get("nestedCount").is_none());
+
+        let counted =
+            serde_json::to_value(folded(counted(1, 1))).expect("a counted account serializes");
+        assert_eq!(counted["cells"][0]["nestedCount"]["kind"], "level");
+        assert_eq!(counted["cells"][0]["nestedCount"]["count"], 1);
     }
 
     #[test]
@@ -1547,7 +1957,7 @@ mod tests {
             leaves: 1,
         };
         let account = projection
-            .finish(QuickLookDetail::Folded, NoteBook::default())
+            .finish(&whole(QuickLookDetail::Folded), NoteBook::default())
             .expect("a one-cell projection publishes");
         let cell = &account.cells[0];
         assert_eq!(cell.load.bytes, QUICK_LOOK_MAX_SAFE_READING);
@@ -1574,14 +1984,30 @@ mod tests {
 
     fn folded(projection: Projection) -> QuickLookAccount {
         projection
-            .finish(QuickLookDetail::Folded, NoteBook::default())
+            .finish(&whole(QuickLookDetail::Folded), NoteBook::default())
             .expect("the folded state never refuses a projection")
     }
 
     fn all(projection: Projection) -> QuickLookAccount {
         projection
-            .finish(QuickLookDetail::All, NoteBook::default())
+            .finish(&whole(QuickLookDetail::All), NoteBook::default())
             .expect("the all state answers rather than failing")
+    }
+
+    /// The whole target in one state, which is what every request but a filter
+    /// names.
+    fn whole(detail: QuickLookDetail) -> QuickLookRequest {
+        QuickLookRequest::new(QuickLookSubject::target(), detail)
+    }
+
+    /// The same target narrowed to the rows whose label holds `filter`.
+    fn matching(filter: &str, detail: QuickLookDetail) -> QuickLookRequest {
+        QuickLookRequest::new(
+            QuickLookSubject::Target {
+                row_filter: Some(filter.to_string()),
+            },
+            detail,
+        )
     }
 
     /// Folding changes how the picture is drawn and never what it weighs, on
@@ -1754,6 +2180,310 @@ mod tests {
         )
         .expect("a request naming the all state parses");
         assert_eq!(request.detail, QuickLookDetail::All);
+    }
+
+    /// A filtered subject is a subset of rows, every column, and the WHOLE
+    /// subject's scale (the owner's decision of 2026-09-12).
+    #[test]
+    fn a_row_filter_narrows_the_rows_and_keeps_the_whole_subjects_scale() {
+        let unfiltered = all(crossed(12, 3));
+        // Case-insensitively on both sides: `ROW 1` is the same ask as `row 1`,
+        // and it stands for rows 1, 10 and 11 of a twelve-row account.
+        let account = crossed(12, 3)
+            .finish(
+                &matching("ROW 1", QuickLookDetail::All),
+                NoteBook::default(),
+            )
+            .expect("a filtered projection publishes");
+
+        assert_eq!(
+            account
+                .rows
+                .iter()
+                .map(|head| head.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["row 1", "row 10", "row 11"],
+        );
+        assert_eq!(
+            account.columns.len(),
+            3,
+            "every column head survives a filter, so the column set is stable"
+        );
+        assert_eq!(account.cells.len(), 3 * 3);
+        // The cells followed their rows: row 1's first cell weighed 3 bytes in
+        // the unfiltered account and is now the first row of the filtered one.
+        assert_eq!(account.cells[0].row, 0);
+        assert_eq!(account.cells[0].load.bytes, 3);
+        assert_eq!(
+            account.row_filter,
+            Some(QuickLookRowFilter {
+                text: "ROW 1".to_string(),
+                matched: 3,
+                of: 12,
+            })
+        );
+        // The scale is the unfiltered account's own reading, which is what
+        // keeps a narrowed picture's colours the table's.
+        let scale = account.scale.expect("a filtered account states its scale");
+        assert_eq!(
+            scale.load,
+            margin(unfiltered.cells.iter().map(|cell| cell.load))
+        );
+        assert_eq!(scale.crossings, unfiltered.cells.len() as u64);
+        assert_eq!(
+            account.subject,
+            matching("ROW 1", QuickLookDetail::All).subject
+        );
+        reconciles(&account);
+
+        // The filter is applied before the fold, so the ranges count the rows
+        // that matched and the account still states the whole subject's scale.
+        let folded_filter = crossed(120, 2)
+            .finish(
+                &matching("row 1", QuickLookDetail::Folded),
+                NoteBook::default(),
+            )
+            .expect("a filtered projection folds");
+        let matched = folded_filter
+            .row_filter
+            .as_ref()
+            .expect("a filtered account states what it kept")
+            .matched;
+        assert_eq!(
+            matched, 31,
+            "row 1, ten row 1x and twenty row 1xx of a 120-row account"
+        );
+        assert_eq!(folded_filter.rows.len(), QUICK_LOOK_FOLDED_MAX_ROWS);
+        assert_eq!(
+            folded_filter
+                .rows
+                .iter()
+                .map(|head| head.folded.unwrap_or(1))
+                .sum::<u32>(),
+            matched as u32,
+            "every matched member stands inside exactly one range"
+        );
+        assert_eq!(
+            folded_filter.scale.map(|scale| scale.crossings),
+            Some(240),
+            "the scale counts the whole subject's crossings, not the filtered ones"
+        );
+
+        // A filter nothing matches is a reading and not a failure: no rows, the
+        // columns still there, and the count that says so.
+        let nothing = crossed(4, 2)
+            .finish(
+                &matching("westward", QuickLookDetail::All),
+                NoteBook::default(),
+            )
+            .expect("a filter that matches nothing still publishes");
+        assert!(nothing.rows.is_empty() && nothing.cells.is_empty());
+        assert_eq!(nothing.columns.len(), 2);
+        assert_eq!(
+            nothing
+                .row_filter
+                .as_ref()
+                .map(|filter| (filter.matched, filter.of)),
+            Some((0, 4))
+        );
+        assert_eq!(nothing.coverage_leaves(), Some(0));
+
+        // The bounds are computed on the rows that matched, which is the exit a
+        // table whose whole `all` is refused has.
+        let refused = all(crossed(QUICK_LOOK_ALL_MAX_ROWS + 1, 1));
+        assert!(matches!(
+            refused.coverage,
+            QuickLookCoverage::NotRetained { .. }
+        ));
+        let narrowed = crossed(QUICK_LOOK_ALL_MAX_ROWS + 1, 1)
+            .finish(
+                &matching("row 204", QuickLookDetail::All),
+                NoteBook::default(),
+            )
+            .expect("a filtered projection publishes inside the bounds");
+        assert_eq!(narrowed.rows.len(), 10, "row 204 and row 2040 … row 2048");
+        assert!(matches!(
+            narrowed.coverage,
+            QuickLookCoverage::Complete { .. }
+        ));
+    }
+
+    /// The filter is a subject and a bound: an unfiltered request and account
+    /// are byte-identical to the ones this contract shipped without filters,
+    /// and a filter no subject could carry is refused with a reason.
+    #[test]
+    fn the_row_filter_travels_on_the_subject_and_is_bounded_in_both_directions() {
+        // Out: no field at all, in either state.
+        let account = serde_json::to_value(folded(crossed(3, 2))).expect("an account serializes");
+        assert_eq!(account["subject"], serde_json::json!({ "kind": "target" }));
+        assert!(account.get("rowFilter").is_none());
+        assert!(account.get("scale").is_none());
+
+        // In: the request the Route has always sent still parses, and a filtered
+        // one parses under the camelCase word the decoder mints.
+        let request: QuickLookRequest =
+            serde_json::from_value(serde_json::json!({ "subject": { "kind": "target" } }))
+                .expect("an unfiltered request parses");
+        assert_eq!(request.subject, QuickLookSubject::target());
+        assert_eq!(request.row_filter(), Ok(None));
+        assert_eq!(
+            serde_json::to_value(&request.subject).expect("a subject serializes"),
+            serde_json::json!({ "kind": "target" }),
+            "a subject with no filter is byte-identical on the wire in both directions"
+        );
+
+        let filtered: QuickLookSubject = serde_json::from_value(
+            serde_json::json!({ "kind": "target", "rowFilter": "  region=EAST  " }),
+        )
+        .expect("a filtered subject parses");
+        assert_eq!(filtered.row_filter(), Ok(Some("region=EAST")));
+        assert_eq!(
+            serde_json::to_value(&filtered).expect("a filtered subject serializes"),
+            serde_json::json!({ "kind": "target", "rowFilter": "  region=EAST  " })
+        );
+
+        // And the two refusals, which are errors rather than an unfiltered
+        // picture drawn under a filtered subject's key.
+        let empty = QuickLookSubject::Target {
+            row_filter: Some("   ".to_string()),
+        };
+        assert!(
+            empty
+                .row_filter()
+                .expect_err("an empty filter is refused")
+                .contains("not a subject"),
+        );
+        let long = QuickLookSubject::Target {
+            row_filter: Some("水".repeat(50)),
+        };
+        assert!(
+            long.row_filter()
+                .expect_err("an over-long filter is refused")
+                .contains(&QUICK_LOOK_MAX_ROW_FILTER_BYTES.to_string()),
+        );
+        assert_eq!(
+            crossed(2, 2)
+                .finish(
+                    &matching("   ", QuickLookDetail::Folded),
+                    NoteBook::default()
+                )
+                .expect_err("the projection refuses it too"),
+            empty.row_filter().expect_err("the same reason, once"),
+        );
+        // Exactly at the bound it is a subject like any other.
+        let at_bound = QuickLookSubject::Target {
+            row_filter: Some("a".repeat(QUICK_LOOK_MAX_ROW_FILTER_BYTES)),
+        };
+        assert!(at_bound.row_filter().is_ok());
+
+        // A subject beneath the target carries no filter at all, so the field
+        // cannot reach a picture that has no rows of its own to narrow.
+        assert_eq!(
+            QuickLookSubject::OrcStripe { stripe: 3 }.row_filter(),
+            Ok(None)
+        );
+    }
+
+    /// Every head of a narrowed account weighs its SURVIVING cells, on both
+    /// axes (the margins rule, F1).
+    ///
+    /// The rule is the contract's oldest — a head carries no reading of its own
+    /// and every margin is the sum of the cells the account draws for it — and
+    /// a filter is where it is easiest to lose: the column heads are all kept
+    /// (V2), so a projection that kept their loads too would print a column
+    /// total of the whole table beside a grid showing one partition of it, and
+    /// the footer and the margin would disagree on the same page.
+    #[test]
+    fn every_head_of_a_narrowed_account_weighs_the_cells_that_survived() {
+        let whole = all(crossed(12, 3));
+        let account = crossed(12, 3)
+            .finish(
+                &matching("row 1", QuickLookDetail::All),
+                NoteBook::default(),
+            )
+            .expect("a filtered projection publishes");
+
+        // Both margins reconcile with the grid the reader is looking at, head
+        // by head and not merely in total.
+        for (column, head) in account.columns.iter().enumerate() {
+            assert_eq!(
+                head.load,
+                margin(
+                    account
+                        .cells
+                        .iter()
+                        .filter(|cell| cell.column == column)
+                        .map(|cell| cell.load)
+                ),
+                "column head {column} must weigh its own surviving cells"
+            );
+            assert!(
+                head.load.bytes < whole.columns[column].load.bytes,
+                "a narrowed column weighs less than the whole target's"
+            );
+        }
+        for (row, head) in account.rows.iter().enumerate() {
+            assert_eq!(
+                head.load,
+                margin(
+                    account
+                        .cells
+                        .iter()
+                        .filter(|cell| cell.row == row)
+                        .map(|cell| cell.load)
+                ),
+                "row head {row} must weigh its own cells"
+            );
+        }
+        reconciles(&account);
+
+        // A column no surviving row crossed reads the empty sum — zero, not the
+        // whole target's total and not an absence: the crossing is drawn as
+        // absent and the column's own reading is that it holds nothing here.
+        let mut sparse = crossed(2, 2);
+        sparse
+            .cells
+            .retain(|cell| cell.row == 0 || cell.column == 0);
+        sparse
+            .cells
+            .retain(|cell| !(cell.row == 1 && cell.column == 1));
+        let narrowed = sparse
+            .finish(
+                &matching("row 1", QuickLookDetail::All),
+                NoteBook::default(),
+            )
+            .expect("a filtered projection publishes");
+        assert_eq!(narrowed.rows.len(), 1);
+        assert_eq!(narrowed.columns.len(), 2);
+        assert_eq!(
+            narrowed.columns[1].load,
+            QuickLookLoad {
+                bytes: 0,
+                records: Some(0),
+                delete_records: Some(0),
+                leaves: 0,
+            },
+            "a column with no surviving cell weighs the empty sum"
+        );
+
+        // And the unfiltered account is untouched: its heads weigh every cell.
+        for (column, head) in whole.columns.iter().enumerate() {
+            assert_eq!(
+                head.load,
+                margin(
+                    whole
+                        .cells
+                        .iter()
+                        .filter(|cell| cell.column == column)
+                        .map(|cell| cell.load)
+                )
+            );
+        }
+        // The scale is the whole target's by decision, so it is NOT re-summed.
+        assert_eq!(
+            account.scale.map(|scale| scale.load),
+            Some(margin(whole.cells.iter().map(|cell| cell.load)))
+        );
     }
 
     /// A margin states nothing where one member declared nothing.

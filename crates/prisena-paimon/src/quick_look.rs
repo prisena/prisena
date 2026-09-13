@@ -28,8 +28,8 @@ use prisena_model::CommandResult;
 use prisena_model::PaimonResourceAxis;
 use prisena_model::quick_look::{
     AxisHead, NoteBook, Projection, QUICK_LOOK_MAX_LABEL_BYTES, QUICK_LOOK_MAX_LEAD_BYTES,
-    QUICK_LOOK_MAX_RIBBON_HEADS, QuickLookAccount, QuickLookAxisKind, QuickLookDetail,
-    QuickLookFlag, QuickLookIdentity, QuickLookLeafKind, QuickLookLoad, QuickLookRecordWord,
+    QUICK_LOOK_MAX_RIBBON_HEADS, QuickLookAccount, QuickLookAxisKind, QuickLookFlag,
+    QuickLookIdentity, QuickLookLeafKind, QuickLookLoad, QuickLookNestedCount, QuickLookRecordWord,
     QuickLookRequest, QuickLookRibbonHead, QuickLookRibbonHeadKind, QuickLookSubject, SourceCell,
     SourceRibbonMember, bounded_utf8, ribbon_members,
 };
@@ -57,21 +57,13 @@ pub(crate) fn quick_look_account(
     request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     match &request.subject {
-        QuickLookSubject::Target => target_account(arena, request.detail),
+        QuickLookSubject::Target { .. } => target_account(arena, request),
         QuickLookSubject::PaimonPartition {
             partition_reference,
-        } => layout_account(
-            arena,
-            LayoutSubject::Partition(partition_reference),
-            request.detail,
-        ),
+        } => layout_account(arena, LayoutSubject::Partition(partition_reference), request),
         QuickLookSubject::PaimonBucket {
             bucket_coordinate_reference,
-        } => layout_account(
-            arena,
-            LayoutSubject::Bucket(bucket_coordinate_reference),
-            request.detail,
-        ),
+        } => layout_account(arena, LayoutSubject::Bucket(bucket_coordinate_reference), request),
         QuickLookSubject::ParquetRowGroup { .. } | QuickLookSubject::ParquetColumnChunk { .. } => {
             Err(
                 "This subject is a Paimon table, so a Parquet node needs the data file it belongs to before it has a Quick Look Account"
@@ -88,7 +80,7 @@ pub(crate) fn quick_look_account(
 /// Partitions × bucket ids, one cell per Bucket Coordinate.
 fn target_account(
     arena: &CurrentRevisionArena,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let mut notes = NoteBook::default();
     let partitions = partitions(arena);
@@ -114,6 +106,20 @@ fn target_account(
         .map(|(column, id)| (*id, column))
         .collect();
 
+    // The distinct LSM levels each coordinate's own active files were written
+    // at, counted from the same retained identities the bucket's own picture
+    // crosses, in one pass and before any cell is built. A coordinate with no
+    // active file counts zero levels, which is a reading and not an absence.
+    let mut levels_by_bucket: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
+    for file in data_file_identities(arena).filter(|file| file.is_active()) {
+        if let Some(reference) = file.bucket_coordinate_reference() {
+            levels_by_bucket
+                .entry(reference)
+                .or_default()
+                .insert(file.level());
+        }
+    }
+
     let mut unaddressed = 0_usize;
     let mut cells = Vec::with_capacity(coordinates.len());
     for coordinate in &coordinates {
@@ -124,6 +130,7 @@ fn target_account(
             unaddressed = unaddressed.saturating_add(1);
             continue;
         };
+        let identity = bucket_identity(coordinate, &mut notes);
         cells.push(SourceCell {
             row,
             column,
@@ -139,12 +146,22 @@ fn target_account(
                 )?),
                 leaves: coordinate.active_files() as u64,
             },
-            identity: bucket_identity(coordinate, &mut notes),
             flags: if deletion_vectors.contains(coordinate.bucket_coordinate_reference()) {
                 vec![QuickLookFlag::DeletionVector]
             } else {
                 Vec::new()
             },
+            // A distinct level count is non-additive, so an unaddressable
+            // coordinate carries none (ADR-0128) and the shared assembly drops
+            // it wherever it drops the identity — under a fold, or where a
+            // second source cell lands in the same slot.
+            nested: identity.as_ref().map(|_| QuickLookNestedCount {
+                kind: QuickLookAxisKind::Level,
+                count: levels_by_bucket
+                    .get(coordinate.bucket_coordinate_reference())
+                    .map_or(0, |levels| levels.len() as u64),
+            }),
+            identity,
         });
     }
     if unaddressed > 0 {
@@ -182,7 +199,14 @@ fn target_account(
         .iter()
         .map(|id| AxisHead {
             key: format!("bucket:{id}"),
-            label: id.to_string(),
+            // The head's own words, composed here rather than by the card
+            // (Phase 13, V8): a bare `0` is a reading nobody can place once it
+            // leaves the grid — in an accessible name, a column-total line or a
+            // tip — and the picture that draws it knows no format, so the one
+            // place that can say "Bucket" is the projection that knows they are
+            // buckets. `short` stays the bare id, which is what a column head
+            // two characters wide prints.
+            label: format!("Bucket {id}"),
             short: id.to_string(),
             // One bucket id crossed with every partition is not one node, so it
             // opens nothing. The Bucket Coordinate under a cell is the node with
@@ -196,8 +220,8 @@ fn target_account(
     let ribbon = ribbon(arena, &mut notes)?;
     let projection = target_projection(rows, columns, cells, ribbon);
     match layout_refusal(arena) {
-        Some(refusal) => Ok(refusal.apply(projection, detail)),
-        None => projection.finish(detail, notes),
+        Some(refusal) => Ok(refusal.apply(projection, request)),
+        None => projection.finish(request, notes),
     }
 }
 
@@ -208,7 +232,6 @@ fn target_projection(
     ribbon: Option<Vec<QuickLookRibbonHead>>,
 ) -> Projection {
     Projection {
-        subject: QuickLookSubject::Target,
         row_kind: QuickLookAxisKind::Partition,
         column_kind: QuickLookAxisKind::Bucket,
         rows_native: true,
@@ -242,7 +265,7 @@ enum LayoutSubject<'a> {
 fn layout_account(
     arena: &CurrentRevisionArena,
     subject: LayoutSubject<'_>,
-    detail: QuickLookDetail,
+    request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
     let mut notes = NoteBook::default();
     let coordinates = bucket_coordinates(arena);
@@ -388,6 +411,9 @@ fn layout_account(
                 } else {
                     Vec::new()
                 },
+                // The level is this picture's own column, so a cell beneath it
+                // has no further population to count.
+                nested: None,
             });
         }
     }
@@ -421,14 +447,6 @@ fn layout_account(
         .collect::<Vec<_>>();
 
     let projection = Projection {
-        subject: match subject {
-            LayoutSubject::Partition(reference) => QuickLookSubject::PaimonPartition {
-                partition_reference: reference.to_string(),
-            },
-            LayoutSubject::Bucket(reference) => QuickLookSubject::PaimonBucket {
-                bucket_coordinate_reference: reference.to_string(),
-            },
-        },
         row_kind: QuickLookAxisKind::Bucket,
         column_kind: QuickLookAxisKind::Level,
         rows_native: true,
@@ -446,8 +464,8 @@ fn layout_account(
     };
 
     match layout_refusal(arena) {
-        Some(refusal) => Ok(refusal.apply(projection, detail)),
-        None => projection.finish(detail, notes),
+        Some(refusal) => Ok(refusal.apply(projection, request)),
+        None => projection.finish(request, notes),
     }
 }
 
@@ -468,14 +486,14 @@ enum Refusal {
 }
 
 impl Refusal {
-    fn apply(self, projection: Projection, detail: QuickLookDetail) -> QuickLookAccount {
+    fn apply(self, projection: Projection, request: &QuickLookRequest) -> QuickLookAccount {
         match self {
             Self::NotRetained {
                 axis,
                 attempted,
                 limit,
-            } => projection.not_retained(axis, attempted, limit, detail),
-            Self::Unavailable { reason } => projection.unavailable(reason, detail),
+            } => projection.not_retained(request, axis, attempted, limit),
+            Self::Unavailable { reason } => projection.unavailable(request, reason),
         }
     }
 }
@@ -870,6 +888,8 @@ fn sum_optional(total: Option<u64>, value: Option<&str>, what: &str) -> CommandR
 
 #[cfg(test)]
 mod tests {
+    use prisena_model::quick_look::{QuickLookDetail, QuickLookRowFilter};
+
     use super::*;
     use crate::current_revision::PaimonBucketMode;
     use crate::{
@@ -922,7 +942,7 @@ mod tests {
     }
 
     fn target(session: &PaimonSession) -> QuickLookAccount {
-        ask(session, QuickLookSubject::Target)
+        ask(session, QuickLookSubject::target())
     }
 
     /// Every head weighs exactly the cells it stands for, so the two margins and
@@ -978,6 +998,140 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn file_kind_labels_reconcile_to_their_retained_source_entries() {
+        let session = open("pk_dv").await;
+        let entries: BTreeMap<String, String> = session
+            .current_revision
+            .retained_items(PaimonAccountPageKind::ManifestEntries)
+            .iter()
+            .map(|item| {
+                let entry = serde_json::to_value(item).unwrap();
+                (
+                    entry["manifestEntryReference"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                    entry["kind"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        let files = page(&session, PaimonAccountPageKind::DataFileIdentities);
+        assert!(!files.items.is_empty());
+        for item in files.items {
+            let file = serde_json::to_value(item).unwrap();
+            let expected: BTreeSet<&str> = file["manifestEntryReferences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|reference| entries[reference.as_str().unwrap()].as_str())
+                .collect();
+            let actual: BTreeSet<&str> = file["manifestEntryKinds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|kind| kind.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                actual, expected,
+                "kinds must come from source entries, not membership"
+            );
+        }
+    }
+
+    /// A level count is a reading of one addressable Bucket Coordinate, so it
+    /// appears exactly where the coordinate's own address does and nowhere
+    /// else: not on a layer beneath the target, whose columns already are the
+    /// levels, and never beside a cell the picture cannot open (ADR-0128).
+    #[tokio::test]
+    async fn only_an_addressable_coordinate_carries_a_level_count() {
+        for fixture in ["partitioned_buckets", "showcase_pk_dv"] {
+            let session = open(fixture).await;
+            for detail in [QuickLookDetail::Folded, QuickLookDetail::All] {
+                let account = asked(&session, QuickLookSubject::target(), detail);
+                for cell in &account.cells {
+                    assert_eq!(
+                        cell.nested_count.is_some(),
+                        cell.identity.is_some(),
+                        "a count belongs to the cell's own address, or to no cell"
+                    );
+                    let Some(nested) = &cell.nested_count else {
+                        continue;
+                    };
+                    assert!(matches!(
+                        cell.identity,
+                        Some(QuickLookIdentity::PaimonBucket { .. })
+                    ));
+                    assert!(nested.count <= cell.load.leaves);
+                    assert_eq!(
+                        nested.count == 0,
+                        cell.load.leaves == 0,
+                        "a coordinate holding files occupies levels, and one holding none occupies none"
+                    );
+                }
+
+                // A partition and a bucket cross the levels themselves, so
+                // there is nothing left beneath one of their cells to count.
+                for cell in &account.cells {
+                    let Some(QuickLookIdentity::PaimonBucket {
+                        bucket_coordinate_reference,
+                        partition_reference,
+                        ..
+                    }) = &cell.identity
+                    else {
+                        continue;
+                    };
+                    for subject in [
+                        QuickLookSubject::PaimonPartition {
+                            partition_reference: partition_reference.clone(),
+                        },
+                        QuickLookSubject::PaimonBucket {
+                            bucket_coordinate_reference: bucket_coordinate_reference.clone(),
+                        },
+                    ] {
+                        let beneath = asked(&session, subject, detail);
+                        assert!(
+                            beneath.cells.iter().all(|cell| cell.nested_count.is_none()),
+                            "a layer whose columns are the levels counts none of them again"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn matrix_level_counts_match_each_complete_bucket_account() {
+        for fixture in ["partitioned_buckets", "showcase_pk_dv"] {
+            let session = open(fixture).await;
+            let account = target(&session);
+            for cell in &account.cells {
+                let Some(QuickLookIdentity::PaimonBucket {
+                    bucket_coordinate_reference,
+                    ..
+                }) = &cell.identity
+                else {
+                    continue;
+                };
+                let bucket = asked(
+                    &session,
+                    QuickLookSubject::PaimonBucket {
+                        bucket_coordinate_reference: bucket_coordinate_reference.clone(),
+                    },
+                    QuickLookDetail::All,
+                );
+                let nested = cell
+                    .nested_count
+                    .as_ref()
+                    .expect("an exact bucket declares its level population");
+                assert_eq!(nested.kind, QuickLookAxisKind::Level);
+                assert_eq!(nested.count, bucket.columns.len() as u64);
+                assert!(nested.count <= cell.load.leaves);
+                assert_eq!(bucket.rows[0].load.leaves, cell.load.leaves);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_target_account_crosses_partitions_with_bucket_ids() {
         let session = open("partitioned_buckets").await;
         let partitions = page(&session, PaimonAccountPageKind::Partitions);
@@ -1011,9 +1165,15 @@ mod tests {
             account
                 .columns
                 .iter()
-                .map(|head| head.label.as_str())
+                .map(|head| (head.label.as_str(), head.short.as_str()))
                 .collect::<Vec<_>>(),
-            ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
+            ids.iter()
+                .map(|id| (format!("Bucket {id}"), id.to_string()))
+                .collect::<Vec<_>>()
+                .iter()
+                .map(|(label, short)| (label.as_str(), short.as_str()))
+                .collect::<Vec<_>>(),
+            "the head says what it is on the wire, and its short form is the bare id (V8)"
         );
         assert!(
             account.columns.iter().all(|head| head.identity.is_none()),
@@ -1030,7 +1190,7 @@ mod tests {
                     .as_str()
                     .expect("a coordinate names its partition")
             );
-            let bucket_label = item["bucketId"]
+            let bucket_short = item["bucketId"]
                 .as_i64()
                 .expect("a coordinate declares its id")
                 .to_string();
@@ -1042,7 +1202,7 @@ mod tests {
             let column = account
                 .columns
                 .iter()
-                .position(|head| head.label == bucket_label)
+                .position(|head| head.short == bucket_short)
                 .expect("every coordinate's bucket id is a column");
             let cell = account
                 .cells
@@ -1087,6 +1247,113 @@ mod tests {
             .sum();
         assert_eq!(account.coverage_leaves(), Some(leaves));
         assert!(account.cells.len() <= QUICK_LOOK_FOLDED_MAX_CELLS);
+    }
+
+    /// A filtered target is the partitions whose own values hold the text, on
+    /// the whole table's scale (Phase 13, V1–V3).
+    ///
+    /// Proven against the retained arena rather than against a synthetic
+    /// projection because the rows are partition *values*: the rule is that a
+    /// reader typing `east` reaches `region=east`, and only a fixture carries
+    /// the evidence that spelling is what the head prints.
+    #[tokio::test]
+    async fn a_row_filter_keeps_the_partitions_whose_values_hold_it() {
+        let session = open("partitioned_buckets").await;
+        let whole = target(&session);
+        let account = asked(
+            &session,
+            QuickLookSubject::Target {
+                row_filter: Some("east".to_string()),
+            },
+            QuickLookDetail::Folded,
+        );
+
+        assert_eq!(
+            account
+                .rows
+                .iter()
+                .map(|head| head.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["region=east"],
+            "one row: the west partition does not hold the text"
+        );
+        assert_eq!(
+            account.columns.len(),
+            whole.columns.len(),
+            "every bucket column survives, so a column keeps its place as the reader types"
+        );
+        assert_eq!(
+            account.row_filter,
+            Some(QuickLookRowFilter {
+                text: "east".to_string(),
+                matched: 1,
+                of: whole.rows.len() as u64,
+            })
+        );
+        let scale = account.scale.expect("a filtered account states its scale");
+        assert_eq!(
+            scale.load,
+            margin(whole.cells.iter().map(|cell| cell.load)),
+            "the colours are read against the whole table's load"
+        );
+        assert_eq!(scale.crossings, whole.cells.len() as u64);
+        assert!(
+            scale.load.bytes > margin(account.cells.iter().map(|cell| cell.load)).bytes,
+            "the whole table weighs more than the one partition drawn"
+        );
+        assert_eq!(account.subject.row_filter(), Ok(Some("east")));
+        assert_eq!(account.ribbon.is_some(), whole.ribbon.is_some());
+        assert_margins_reconcile(&account);
+
+        // The whole table states neither reading, so an unfiltered picture is
+        // the account this contract published before filters existed.
+        assert_eq!(whole.row_filter, None);
+        assert_eq!(whole.scale, None);
+
+        // Every head weighs the cells that survived, on both axes (F1): the
+        // west partition writes only bucket 1, so narrowing to it leaves bucket
+        // 0's own column reading at the empty sum rather than at the table's.
+        let west = asked(
+            &session,
+            QuickLookSubject::Target {
+                row_filter: Some("west".to_string()),
+            },
+            QuickLookDetail::Folded,
+        );
+        assert_eq!(
+            west.rows
+                .iter()
+                .map(|head| head.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["region=west"]
+        );
+        assert_eq!(west.columns.len(), whole.columns.len());
+        for (column, head) in west.columns.iter().enumerate() {
+            assert_eq!(
+                head.load,
+                margin(
+                    west.cells
+                        .iter()
+                        .filter(|cell| cell.column == column)
+                        .map(|cell| cell.load)
+                ),
+                "bucket column {column} weighs the west coordinates it holds and no others"
+            );
+            assert!(
+                head.load.bytes <= whole.columns[column].load.bytes,
+                "a narrowed column cannot weigh more than the whole table's"
+            );
+        }
+        let bucket_zero = west
+            .columns
+            .iter()
+            .position(|head| head.short == "0")
+            .expect("bucket 0 is still a column");
+        assert!(
+            west.columns[bucket_zero].load.bytes < whole.columns[bucket_zero].load.bytes,
+            "the east coordinates left bucket 0's column when their rows did"
+        );
+        assert_margins_reconcile(&west);
     }
 
     #[tokio::test]
@@ -1485,7 +1752,7 @@ mod tests {
     async fn the_all_state_draws_the_same_layout_with_nothing_elided() {
         let session = open("partitioned_buckets").await;
         let folded = target(&session);
-        let all = asked(&session, QuickLookSubject::Target, QuickLookDetail::All);
+        let all = asked(&session, QuickLookSubject::target(), QuickLookDetail::All);
 
         assert_eq!(folded.detail, QuickLookDetail::Folded);
         assert_eq!(all.detail, QuickLookDetail::All);

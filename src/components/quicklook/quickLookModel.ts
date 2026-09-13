@@ -12,6 +12,7 @@
  * passed in as strings, so the palette stays a theme decision and this module
  * stays a function of it.
  */
+import { quickLookKey } from "../../api/quickLookDecode";
 import type { Formatters } from "../../format";
 import type { MessageKey } from "../../i18n";
 import type {
@@ -27,6 +28,7 @@ import type {
   QuickLookRequest,
   QuickLookRibbonHead,
   QuickLookRibbonMember,
+  QuickLookRowFilter,
   QuickLookState,
   QuickLookSubject,
 } from "../../types";
@@ -96,6 +98,33 @@ export const QUICK_LOOK_COLUMN_FLOOR = 32;
 export const QUICK_LOOK_COLUMN_EXPANDED_CAP = 320;
 
 /**
+ * The two tracks that are not cells: the row-head column and the row-margin
+ * column, as the `minmax` bounds `quickLookColumnTracks` writes.
+ *
+ * Named rather than inlined because a second picture has to measure against
+ * them: Paimon's matrix decides whether a column track is wide enough to carry
+ * a second line of text, and it can only do that from the same two numbers the
+ * template spends before the cells get any width at all (ADR-0128, Phase 12).
+ */
+export const QUICK_LOOK_ROW_HEAD_TRACK = { min: 96, max: 168 } as const;
+export const QUICK_LOOK_MARGIN_TRACK = { min: 80, max: 150 } as const;
+
+/**
+ * The row-head track as an unvirtualized picture spends it: content-sized
+ * between the two bounds, because every row of such a picture is drawn and the
+ * widest label can therefore settle the track once.
+ *
+ * A virtualized picture cannot spend it that way — only the drawn rows have a
+ * content width, so the track would resize as the reader scrolls — and passes
+ * its own fixed width instead (ADR-0128, Phase 13). Since there is one grid and
+ * it is virtualized, no picture spends it this way any more; the default stays
+ * as the bound a caller without a window of its own would take, and the two
+ * numbers are still what the column-total list's label track is cut to.
+ */
+const QUICK_LOOK_ROW_HEAD_MINMAX =
+  `minmax(${QUICK_LOOK_ROW_HEAD_TRACK.min}px, ${QUICK_LOOK_ROW_HEAD_TRACK.max}px)`;
+
+/**
  * The picture's grid template: the row-head track, one track per column, and
  * the row-margin track.
  *
@@ -109,10 +138,17 @@ export const QUICK_LOOK_COLUMN_EXPANDED_CAP = 320;
  *
  * `expanded` holds column NODE keys (`columnNodeKey`), which is what the card's
  * click delegation resolves, so nothing has to translate between the two.
+ *
+ * `rowHeadTrack` is the first track as CSS spells it, and it exists because a
+ * virtualized picture may not leave that track to its content: a track sized
+ * by the drawn row heads changes width as different rows are drawn, which moves
+ * every column under a reader who is only scrolling. Such a picture states a
+ * width; every other caller keeps the content-sized default.
  */
 export function quickLookColumnTracks(
   columns: readonly QuickLookHead[],
   expanded: ReadonlySet<string>,
+  rowHeadTrack: string = QUICK_LOOK_ROW_HEAD_MINMAX,
 ): string {
   const compact = `minmax(${QUICK_LOOK_COLUMN_FLOOR}px, 1fr)`;
   const anyExpanded = columns.some((column) => expanded.has(columnNodeKey(column)));
@@ -121,7 +157,8 @@ export function quickLookColumnTracks(
         .map((column) => (expanded.has(columnNodeKey(column)) ? "minmax(auto, 1fr)" : compact))
         .join(" ")
     : `repeat(${columns.length}, ${compact})`;
-  return `minmax(96px, 168px) ${body} minmax(80px, 150px)`;
+  return `${rowHeadTrack} ${body}`
+    + ` minmax(${QUICK_LOOK_MARGIN_TRACK.min}px, ${QUICK_LOOK_MARGIN_TRACK.max}px)`;
 }
 
 /**
@@ -229,6 +266,26 @@ export function ribbonMemberNodeKey(
 }
 
 /**
+ * The active key when it names THIS head or one of its members, and `null`
+ * otherwise — the ribbon's `withinRow` (ADR-0087, Phase 13).
+ *
+ * What it buys is the same thing the matrix's row narrowing buys: a memoised
+ * chip handed the whole active key re-renders on every crossing anywhere in the
+ * picture, and handed this one it re-renders only when the crossing is its own.
+ * A lineage of five heads and thirty members costs two chip renders per
+ * crossing instead of thirty-five.
+ */
+export function withinHead(
+  key: string | null,
+  head: QuickLookRibbonHead,
+): string | null {
+  if (key === null) return null;
+  return key === ribbonNodeKey(head) || key.startsWith(`${ribbonNodeKey(head)}/`)
+    ? key
+    : null;
+}
+
+/**
  * The request a page still owes its picture once it is on screen, for one state
  * of detail.
  *
@@ -251,6 +308,89 @@ export function quickLookMountRequest(
 ): QuickLookRequest | null {
   if (subject === null || held !== undefined) return null;
   return { subject, detail };
+}
+
+/**
+ * The subject one target's picture is of, given what a Tab is looking for
+ * (ADR-0087, Phase 13).
+ *
+ * A filter names a different SUBJECT and never a state of one, so this is the
+ * one place the two are joined: the host asks for it, the Outline ring resolves
+ * it, and the key it mints is what the Session's map and the Tab's remembered
+ * expansion are held under. The text is trimmed here because the trim decides
+ * identity — `east` and `east ` are one subject — and an empty filter is the
+ * whole target rather than a subject that narrows nothing.
+ */
+export function quickLookFilteredSubject(
+  subject: QuickLookSubject,
+  text: string | undefined,
+): QuickLookSubject {
+  if (subject.kind !== "target") return subject;
+  const trimmed = text?.trim() ?? "";
+  return trimmed === "" ? { kind: "target" } : { kind: "target", rowFilter: trimmed };
+}
+
+/** Which of a target's subjects a host draws, and the keys it holds them under. */
+export interface QuickLookDrawnSubject {
+  subject: QuickLookSubject;
+  foldedKey: string;
+  allKey: string;
+  /**
+   * Whether the subject drawn is not the one the Tab is looking for — the one
+   * frame or two while a narrowed projection is in flight.
+   */
+  stale: boolean;
+}
+
+/**
+ * Which subject the card is handed, so a keystroke never blanks the picture
+ * (ADR-0087, Phase 13, V4).
+ *
+ * The subject the Tab is looking for the moment its folded account has settled
+ * — landed or failed — and until then the last one that had, falling back to
+ * the Route's own unfiltered subject, which is the one account a page is never
+ * without. A host that simply drew the narrowed subject would draw a `pending`
+ * card between every two keystrokes, and a reader cannot aim at a picture that
+ * disappears while they type.
+ *
+ * Pure, and separate from the host, because this is the whole of the rule: the
+ * debounce and the ref that remembers the last drawn subject are plumbing, and
+ * what a reader ends up looking at is this function.
+ */
+export function drawnQuickLookSubject({
+  route,
+  filter,
+  accounts,
+  previous = null,
+  fileReference,
+}: {
+  /** The Route's own subject: what the page is a page of. */
+  route: QuickLookSubject;
+  /** What the Tab is looking for, already debounced by the host. */
+  filter: string | undefined;
+  accounts: Readonly<Record<string, QuickLookState>>;
+  /** The subject drawn on the previous render, or none on the first. */
+  previous?: QuickLookSubject | null;
+  fileReference?: string;
+}): QuickLookDrawnSubject {
+  const held = (subject: QuickLookSubject): boolean => {
+    const state = accounts[quickLookKey({ subject, detail: "folded" }, fileReference)];
+    return state !== undefined && (state.data !== null || state.error !== null);
+  };
+  const wanted = quickLookFilteredSubject(route, filter);
+  const narrowed = wanted.kind === "target" && wanted.rowFilter !== undefined;
+  const subject = !narrowed || held(wanted)
+    ? wanted
+    : previous !== null && previous.kind === "target" && held(previous)
+      ? previous
+      : route;
+  return {
+    subject,
+    foldedKey: quickLookKey({ subject, detail: "folded" }, fileReference),
+    allKey: quickLookKey({ subject, detail: "all" }, fileReference),
+    stale: quickLookKey({ subject, detail: "folded" }, fileReference)
+      !== quickLookKey({ subject: wanted, detail: "folded" }, fileReference),
+  };
 }
 
 /** Cells by `row|column` index, so the grid is drawn by lookup rather than scan. */
@@ -424,8 +564,22 @@ export function headCrossings(head: QuickLookHead, acrossMembers: number): numbe
  * the heaviest", which is true and useless. Per crossing rather than per cell
  * so that the same file reads the same in both states of detail. `null` when
  * no cell declares the metric or the declared load is nothing.
+ *
+ * The one scale the whole card reads: colours, the legend's 1× and the column
+ * lines' ratios all come from here, which is why a narrowed subject's scale is
+ * applied in this one function rather than in each of them.
  */
 export function evenShare(account: QuickLookAccount, metric: QuickLookMetric): number | null {
+  // A narrowed subject is read against the WHOLE one (the owner's decision of
+  // 2026-09-12): the account publishes the table's load and the crossings it
+  // is spread over, so a coordinate keeps its colour as the list beside it
+  // shortens. Only a filtered account carries it, so every other picture is
+  // read exactly as it always was.
+  if (account.scale !== undefined) {
+    const declared = declaredValue(account.scale.load, metric);
+    if (declared === null || !(declared > 0) || account.scale.crossings === 0) return null;
+    return declared / account.scale.crossings;
+  }
   let total = 0;
   let crossings = 0;
   for (const cell of account.cells) {
@@ -1045,10 +1199,23 @@ export function subjectLabel(
   subject: QuickLookSubject,
   t: QuickLookTranslate,
   formats: Formatters,
+  /**
+   * What the subject's filter kept, where the account states it. The subject
+   * alone carries the text and not the counts, and "the rows matching east" is
+   * only a subject a reader can check once it says how many of how many.
+   */
+  filter?: { rowFilter?: QuickLookRowFilter; rowKind: QuickLookAxisKind },
 ): string {
   switch (subject.kind) {
     case "target":
-      return t("quickLook.subject.target");
+      return filter?.rowFilter === undefined
+        ? t("quickLook.subject.target")
+        : t("quickLook.filteredSubject", {
+            matched: formats.number(filter.rowFilter.matched),
+            of: formats.number(filter.rowFilter.of),
+            rows: t(axisPluralKey(filter.rowKind)).toLocaleLowerCase(),
+            text: filter.rowFilter.text,
+          });
     case "parquetRowGroup":
       return t("quickLook.subject.parquetRowGroup", {
         rowGroup: formats.number(subject.rowGroup),
@@ -1213,6 +1380,13 @@ export function quickLookInfoParagraphs(
           column: t(axisKey(account.columnKind)),
           factor: formats.number(spanFactor(span)),
         }),
+    // A narrowed subject is coloured on the whole one, which is the one thing
+    // a reader cannot see from the picture: the cells in front of them are a
+    // part and the scale is the table's (the owner's decision of 2026-09-12).
+    // Right after what 1× is, because it is what 1× is a share OF.
+    ...(account.scale === undefined
+      ? []
+      : [t("quickLook.infoFilteredScale", { rows: rows.toLocaleLowerCase() })]),
     t("quickLook.colourCaveat"),
   ];
   // A classified axis is a reading the account computed, not a layer the source

@@ -1,5 +1,4 @@
 import {
-  Fragment,
   memo,
   useEffect,
   useMemo,
@@ -7,10 +6,13 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
   type MutableRefObject,
   type FocusEvent,
+  type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Formatters } from "../../format";
@@ -20,7 +22,20 @@ import { AccountCard } from "../primitives/AccountCard";
 import type { AccountBodyKind, AccountCoverage } from "../primitives/accountEvidence";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { QuickLookInfo } from "./QuickLookInfo";
+import { QuickLookLegend } from "./QuickLookLegend";
 import { QuickLookRibbon } from "./QuickLookRibbon";
+import {
+  QUICK_LOOK_ROW,
+  QUICK_LOOK_ROW_GAP,
+  QUICK_LOOK_VISIBLE_ROWS,
+  quickLookDensity,
+  quickLookGridFocus,
+  quickLookPageRows,
+  quickLookRowHeadTrack,
+  quickLookRowReveal,
+  quickLookRowWindow,
+  type QuickLookGridFocus,
+} from "./quickLookGrid";
 import {
   axisKey,
   axisMembers,
@@ -31,6 +46,7 @@ import {
   cellIndex,
   cellKey,
   columnNodeKey,
+  declaredValue,
   declaresMetric,
   evenShare,
   expectedLoad,
@@ -42,7 +58,6 @@ import {
   headCrossings,
   loadLines,
   loadValue,
-  lutGradient,
   metricLabel,
   metricWord,
   nestedSegments,
@@ -55,6 +70,7 @@ import {
   type QuickLookReveal,
   type QuickLookSpan,
   quickLookTotals,
+  type QuickLookTotals,
   type QuickLookTranslate,
   quickLookColumnTracks,
   QUICK_LOOK_METRICS,
@@ -72,6 +88,14 @@ import {
   subjectLabel,
   twinRows,
 } from "./quickLookModel";
+import {
+  createTipStore,
+  headsOf,
+  placeQuickLookRings,
+  tipTransform,
+  type TipStore,
+} from "./quickLookPointer";
+import { useRestedQuickLookHover } from "./useRestedQuickLookHover";
 import type {
   QuickLookAccount,
   QuickLookCell,
@@ -155,10 +179,25 @@ export function QuickLookCard({
   // A picture needs two axes to cross. An account that is `complete` with no
   // rows is not a failure and not a bug — it is a subject whose structure is
   // empty — so it states its coverage and draws nothing.
+  //
+  // A NARROWED account with no rows is the one exception, and it is not an
+  // empty subject: the columns the filter keeps are an axis, and the picture
+  // draws them with its own no-match line where the rows would be, so the
+  // filter control stays one element across the match / no-match / cleared
+  // transitions (Phase 13, F2).
   const drawable = account !== null
     && account.coverage.kind === "complete"
-    && account.rows.length > 0
-    && account.columns.length > 0;
+    && account.columns.length > 0
+    && (account.rows.length > 0 || account.rowFilter !== undefined);
+  // The target's own metadata lineage, which is a reading even where the
+  // crossing is not: an account past its bounds keeps its ribbon natively, and
+  // a card that gated its whole body on a complete crossing drew neither
+  // (Phase 13, V7). Only where there is no picture, because a drawable account
+  // draws the same ribbon inside the picture's own places.
+  const lineage = !drawable && account !== null && account.ribbon !== null
+    && account.ribbon.length > 0
+    ? account.ribbon
+    : null;
   // A card with no picture has nothing to explain how to read, so it carries
   // no ⓘ: the coverage chip and the reason are already the whole of it.
   const info = useMemo(
@@ -193,7 +232,14 @@ export function QuickLookCard({
             onExpand={onExpand}
             hoverKey={hoverKey}
             onHover={onHover}
-            onDrill={onDrill}
+            // Narrowed to the one argument this card's props declare: the
+            // picture also hands over where a node sat, and a host that
+            // happens to take a second argument of its own — Paimon's
+            // partition page takes a label — must not be handed a shape it
+            // never asked for (Phase 13).
+            onDrill={onDrill === undefined
+              ? undefined
+              : (identity) => onDrill(identity)}
             identityLabel={identityLabel}
             metric={metric}
             onMetric={setMetric}
@@ -201,7 +247,20 @@ export function QuickLookCard({
             onSpan={setSpan}
           />
         )
-        : undefined}
+        : lineage === null
+          ? undefined
+          : (
+            /* A card with no picture still says what it holds (Phase 13, V7):
+             * an account the projection refused keeps its lineage natively, and
+             * the reason it draws no matrix is the coverage chip in the header
+             * above. The ribbon is the one reading that survives such a
+             * refusal, so it is drawn rather than dropped with the crossing.
+             * A card with neither still renders no body at all, which is what
+             * keeps `resolvedBodyKind` and the provenance chip honest. */
+            <div className="quick-look is-lineage-only">
+              <QuickLookRibbon ribbon={lineage} hoverKey={hoverKey} />
+            </div>
+          )}
     </AccountCard>
   );
 }
@@ -213,7 +272,7 @@ export function QuickLookCard({
  * and never when it was refused, because a refusal draws nothing and the
  * elided picture is what stands in its place with the bound on its strip.
  */
-function drawnQuickLookState({
+export function drawnQuickLookState({
   folded,
   all,
   expanded,
@@ -255,7 +314,7 @@ QuickLookCard.accountBody = (props: unknown): AccountBodyKind => {
  * request rather than to the projection. Mapping here is what keeps a request
  * in flight from having to be modelled as a kind of account.
  */
-function cardCoverage(
+export function cardCoverage(
   state: QuickLookState | null,
   t: QuickLookTranslate,
   formats: Formatters,
@@ -314,64 +373,134 @@ export interface PictureNode {
 }
 
 
-/** How long the pointer rests on a node before the Tab is told about it. */
-const QUICK_LOOK_HOVER_REST_MS = 80;
-
-function tipTransform(x: number, y: number): string {
-  return `translate3d(${x}px, ${y}px, 0)`;
-}
-
-/**
- * The node under the pointer, kept outside React's tree so that only the tip
- * subscribes to it: a pointer crossing a cell re-renders the tip and nothing
- * else.
- */
-interface TipStore {
-  get(): string | null;
-  set(key: string | null): void;
-  subscribe(listener: () => void): () => void;
-}
-
-function createTipStore(): TipStore {
-  let key: string | null = null;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => key,
-    set(next) {
-      if (next === key) return;
-      key = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
-
-/** The row and column heads a cell key names; nothing for a head or a chip. */
-function headsOf(key: string): string[] {
-  if (key.startsWith("row:") || key.startsWith("column:") || key.startsWith("ribbon")) return [];
-  const bar = key.indexOf("|");
-  if (bar < 0) return [];
-  return [`row:${key.slice(0, bar)}`, `column:${key.slice(bar + 1)}`];
-}
-
-function escapeAttribute(value: string): string {
-  return typeof CSS !== "undefined" && typeof CSS.escape === "function"
-    ? CSS.escape(value)
-    : value.replace(/["\\]/g, "\\$&");
-}
-
 /**
  * No column expanded, as one shared value: the reset an arriving account runs
  * is then a no-op re-render rather than a fresh set on every account change.
  */
 const NO_COLUMNS_EXPANDED: ReadonlySet<string> = new Set<string>();
 
-function QuickLookPicture({
+/** Where a drilled node sits, for a host that has to name its row or column. */
+export interface QuickLookDrillContext {
+  row: QuickLookHead | null;
+  column: QuickLookHead | null;
+}
+
+/**
+ * What one cell states beyond the loads every format declares.
+ *
+ * Paimon's bucket coordinate declares how many of its LSM levels hold an active
+ * file, and that count is the reading ADR-0128 put its matrix there for. A
+ * format that has such a reading returns it here and the picture puts it
+ * wherever a cell speaks; a format that has none returns nothing and the cell
+ * reads exactly as it always did.
+ */
+export interface QuickLookCellReading {
+  /** Lines the tip and the pinned strip state after the shared load lines. */
+  lines?: QuickLookReadingLine[];
+  /** Phrases the cell's accessible name states after its own value. */
+  spoken?: string[];
+  /** The cell's second register, printed where a track is wide enough for one. */
+  register?: string;
+}
+
+/**
+ * The picture's own places, already built, for a host that arranges them
+ * differently (ADR-0087, Phase 13).
+ *
+ * The one injection point that can change the picture's shape, and it hands
+ * over nodes rather than parts: a host may leave one out, wrap a group of them
+ * or put its own reading between two, and it cannot draw a grid, a pointer
+ * handler or a tip of its own — which is the whole reason there is one grid
+ * again. Paimon's target picture is exactly this: the same nodes inside its
+ * bound-Snapshot map (ADR-0129), with the fold strip and the table twin left to
+ * the card that draws its own.
+ */
+export interface QuickLookPictureSlots {
+  controls: ReactNode;
+  ribbon: ReactNode;
+  /** The one caveat that is a state of THIS account: an undeclared metric. */
+  caption: ReactNode;
+  /** What the account had to fold or could not read, verbatim. */
+  notes: ReactNode;
+  grid: ReactNode;
+  totals: ReactNode;
+  fold: ReactNode;
+  selection: ReactNode;
+  twin: ReactNode;
+  /** The node under the pointer, for a wrapper that follows it (ADR-0129). */
+  pointer: TipStore;
+  /** The Tab's hover, and the pin: what React rings, already narrowed. */
+  hoverKey: string | null;
+  pinnedKey: string | null;
+  /** The margins' own numbers, for a host that states the whole subject. */
+  loads: QuickLookTotals;
+}
+
+export interface QuickLookPictureProps {
+  /** The account on screen: the folded one, or the un-elided one once it lands. */
+  account: QuickLookAccount;
+  /** The elided account, which is what the fold strip is a reading of. */
+  folded: QuickLookAccount | null;
+  /** The un-elided account's request, for the strip's own three states. */
+  all: QuickLookState | null;
+  expanded: boolean;
+  onExpand(): void;
+  hoverKey: string | null;
+  onHover(key: string | null): void;
+  /**
+   * Where a node goes. The second argument is where the node sat, for a host
+   * whose destination needs a reading its identity does not carry — Paimon's
+   * Bucket Route takes its partition's label from the row, because a
+   * `PaimonBucket` identity that carried it would repeat up to 128 bytes per
+   * cell across the 32,768 an un-elided account may hold.
+   */
+  onDrill?(identity: QuickLookIdentity, context?: QuickLookDrillContext): void;
+  identityLabel?(identity: QuickLookIdentity): string;
+  /** Which load the picture is drawn by; the card owns it, the ⓘ states it. */
+  metric: QuickLookMetric;
+  onMetric(metric: QuickLookMetric): void;
+  /** Where the ramp's ends are, on the same terms. */
+  span: QuickLookSpan;
+  onSpan(span: QuickLookSpan): void;
+  /** How this host arranges the picture's places; the default order without one. */
+  layout?(slots: QuickLookPictureSlots): ReactNode;
+  /**
+   * This format's own extra readings of one cell.
+   *
+   * It takes the catalog and the formatters rather than closing over them, so
+   * that a host can declare it once at module scope: the node index is memoised
+   * on this reference, and a fresh closure per render would rebuild thousands
+   * of nodes on every pointer crossing.
+   */
+  cellReadings?(
+    cell: QuickLookCell,
+    row: QuickLookHead,
+    column: QuickLookHead,
+    t: QuickLookTranslate,
+    formats: Formatters,
+  ): QuickLookCellReading;
+  /** Controls this host adds after the two the picture owns. */
+  controls?: ReactNode;
+}
+
+/**
+ * The one grid (ADR-0087, Phase 13).
+ *
+ * Exported because Paimon's target picture is a configuration of it rather than
+ * a second implementation: it was the second implementation until the review of
+ * 2026-09-12 found the format-neutral one to be the less scalable of the two —
+ * every row of an un-elided account drawn, `overflow-y: visible`, and no
+ * keyboard at all — while Parquet's 2,048 Row Groups × 256 Columns reach that
+ * bound more often than Paimon's partitions do.
+ *
+ * What the grid is: a bounded scroll box with a sticky head row and a sticky
+ * row-head column, a virtual window of rows on one published pitch, and exactly
+ * one tab stop that roves. The row-head track is one of two fixed widths and
+ * never content-sized, because only the drawn rows have a content width and a
+ * track that read them would resize the whole template under a reader who asked
+ * for nothing but to move down the list.
+ */
+export function QuickLookPicture({
   account,
   folded,
   all,
@@ -385,26 +514,10 @@ function QuickLookPicture({
   onMetric,
   span,
   onSpan,
-}: {
-  /** The account on screen: the folded one, or the un-elided one once it lands. */
-  account: QuickLookAccount;
-  /** The elided account, which is what the fold strip is a reading of. */
-  folded: QuickLookAccount | null;
-  /** The un-elided account's request, for the strip's own three states. */
-  all: QuickLookState | null;
-  expanded: boolean;
-  onExpand(): void;
-  hoverKey: string | null;
-  onHover(key: string | null): void;
-  onDrill?(identity: QuickLookIdentity): void;
-  identityLabel?(identity: QuickLookIdentity): string;
-  /** Which load the picture is drawn by; the card owns it, the ⓘ states it. */
-  metric: QuickLookMetric;
-  onMetric(metric: QuickLookMetric): void;
-  /** Where the ramp's ends are, on the same terms. */
-  span: QuickLookSpan;
-  onSpan(span: QuickLookSpan): void;
-}) {
+  layout,
+  cellReadings,
+  controls,
+}: QuickLookPictureProps) {
   const { t, formats } = useI18n();
   const [pinned, setPinned] = useState<string | null>(null);
   // Which columns the reader opened out. A column head is compact by default —
@@ -414,6 +527,16 @@ function QuickLookPicture({
   // reader is currently spelling out, not how the picture should be drawn next
   // time it opens.
   const [expandedColumns, setExpandedColumns] = useState<ReadonlySet<string>>(NO_COLUMNS_EXPANDED);
+  // Whether the reader opened the row-head track out. The same kind of reading —
+  // which labels are currently too long to tell apart — so it resets with the
+  // account exactly as an expanded column head does (Phase 13).
+  const [rowHeadsOpen, setRowHeadsOpen] = useState(false);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [width, setWidth] = useState(0);
+  // Where the reader put the roving stop, or `null` while nobody has moved it.
+  // Null rather than "row 0": a stop the picture assumed would hold the window
+  // to the top of the account, because the window keeps its focused row drawn.
+  const [focus, setFocus] = useState<QuickLookGridFocus | null>(null);
   // The tip's content is React state (it changes when the node under the
   // pointer changes); its position is not. A pointer crossing one cell fires
   // dozens of moves, and a state write per move would re-render every cell of
@@ -426,7 +549,6 @@ function QuickLookPicture({
   // is drawn by hand (see `light`) and the Tab's rested hover is not drawn a
   // second time; once it leaves, the Tab's hover (the Outline's) is what rings.
   const [pointerInside, setPointerInside] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // The live ring is three overlays on their own compositor layer, moved over
   // the node under the pointer, its row head and its column head. Nothing in
@@ -436,61 +558,18 @@ function QuickLookPicture({
   const cellRingRef = useRef<HTMLDivElement | null>(null);
   const rowRingRef = useRef<HTMLDivElement | null>(null);
   const columnRingRef = useRef<HTMLDivElement | null>(null);
-  // The picture highlights what its own pointer is over at once, from the tip
-  // key. The Tab's hover id is what the Outline rings and what the Outline
-  // sets, and a Tab re-render is the whole workbench, so the picture reports
-  // its own hover to the Tab only once the pointer has rested on a node.
-  const hoverSent = useRef<string | null>(hoverKey);
-  const hoverPending = useRef<string | null>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    hoverSent.current = hoverKey;
-  }, [hoverKey]);
-  useEffect(() => () => {
-    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-  }, []);
+  // The picture highlights locally at once. The shared interface reports only
+  // a rested node to the Tab, whose hover also drives Outline.
+  const reportRestedHover = useRestedQuickLookHover(hoverKey, onHover);
   // A click on a folded node asks for the whole layer (the strip's own ask)
   // and remembers the first member it stood for, so the un-elided picture
   // lands on it: there is nothing between elided and all, and a folded node
   // has no page of its own to open.
   const revealRef = useRef<QuickLookReveal | null>(null);
-
-  // A pin is a reading of one node of THIS account. An account arriving for a
-  // new subject, or the same subject drawn in full, has different nodes, and a
-  // pin that survived would be a strip stating a reading nothing on screen is
-  // showing any more. An expanded column is the same kind of reading — the
-  // un-elided picture's columns are not the folded one's — so it goes with it.
-  useEffect(() => {
-    setPinned(null);
-    setExpandedColumns(NO_COLUMNS_EXPANDED);
-    tipStore.set(null);
-    light(null);
-  }, [account]);
-  useEffect(() => {
-    const reveal = revealRef.current;
-    if (reveal === null || account.detail !== "all") return;
-    revealRef.current = null;
-    const wrap = scrollRef.current;
-    if (wrap === null) return;
-    const rowHead = reveal.row === null
-      ? null
-      : wrap.querySelectorAll<HTMLElement>(".quick-look-rowhead")[reveal.row] ?? null;
-    const columnHead = reveal.column === null
-      ? null
-      : wrap.querySelectorAll<HTMLElement>(".quick-look-head:not(.is-margin)")[reveal.column] ?? null;
-    const cell = reveal.row !== null && reveal.column !== null
-      ? wrap.querySelectorAll<HTMLElement>(".quick-look-cell")[
-          reveal.row * account.columns.length + reveal.column
-        ] ?? null
-      : null;
-    const target = cell ?? rowHead ?? columnHead;
-    if (target === null) return;
-    if (typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ block: "center", inline: "center" });
-    }
-    const key = target.dataset.node ?? null;
-    if (key !== null) setPinned(key);
-  }, [account]);
+  // Whether the last focus change was a gesture rather than a render. A picture
+  // that focused its roving cell on every account would steal the caret from
+  // whatever the reader was actually typing in.
+  const moved = useRef(false);
 
   const ramp = readQuickLookRamp();
   useThemeRamp();
@@ -508,8 +587,8 @@ function QuickLookPicture({
   // the column totals stay memoisable on a number.
   const rowMembers = useMemo(() => axisMembers(account.rows), [account]);
   const nodes = useMemo(
-    () => indexNodes(account, cells, t, formats),
-    [account, cells, t, formats],
+    () => indexNodes(account, cells, t, formats, cellReadings),
+    [account, cells, t, formats, cellReadings],
   );
   // The column heads that own their own click: an unfolded head expands, and
   // its page — if it has one — is the open button's, not the head's. A folded
@@ -520,9 +599,12 @@ function QuickLookPicture({
     ),
     [account.columns],
   );
+  // The row-head track is one of two fixed widths and never the content-sized
+  // `minmax` an unvirtualized picture could afford.
+  const rowHeadWidth = quickLookRowHeadTrack(rowHeadsOpen);
   const columnTracks = useMemo(
-    () => quickLookColumnTracks(account.columns, expandedColumns),
-    [account.columns, expandedColumns],
+    () => quickLookColumnTracks(account.columns, expandedColumns, `${rowHeadWidth}px`),
+    [account.columns, expandedColumns, rowHeadWidth],
   );
   const allColumnsExpanded = expandableColumns.size > 0
     && [...expandableColumns].every((key) => expandedColumns.has(key));
@@ -534,12 +616,95 @@ function QuickLookPicture({
     });
   };
 
+  // The rows this picture draws, with where each one sits on the account's own
+  // axis.
+  //
+  // The two are the same list since Phase 13 — a narrowed picture is a narrowed
+  // ACCOUNT now, projected by the native contract, rather than a predicate a
+  // host handed down — and the ordinal is kept because every cell, ring and key
+  // is still looked up by the account's own index.
+  const rows = useMemo(
+    () => account.rows.map((head, ordinal) => ({ head, ordinal })),
+    [account.rows],
+  );
+
+  // A pin is a reading of one node of THIS account. An account arriving for a
+  // new subject, or the same subject drawn in full, has different nodes, and a
+  // pin that survived would be a strip stating a reading nothing on screen is
+  // showing any more. An expanded column and an opened-out row-head track are
+  // the same kind of reading, so they go with it.
+  useEffect(() => {
+    setPinned(null);
+    setExpandedColumns(NO_COLUMNS_EXPANDED);
+    setRowHeadsOpen(false);
+    setScrollTop(0);
+    if (scrollRef.current !== null) scrollRef.current.scrollTop = 0;
+    tipStore.set(null);
+    light(null);
+    // An account change is never a keyboard gesture, so it disarms the focus
+    // effect; the one exception, the reveal below, arms it again itself.
+    moved.current = false;
+    // The whole layer has landed after a folded node asked for it, so the
+    // picture lands on the first member that node stood for, pinned.
+    const reveal = revealRef.current;
+    revealRef.current = null;
+    if (reveal === null || account.detail !== "all") {
+      setFocus(null);
+      return;
+    }
+    const row = reveal.row === null ? null : account.rows[reveal.row] ?? null;
+    const column = reveal.column === null ? null : account.columns[reveal.column] ?? null;
+    const key = row !== null && column !== null
+      ? cellKey(row, column)
+      : row !== null
+        ? rowNodeKey(row)
+        : column !== null
+          ? columnNodeKey(column)
+          : null;
+    setFocus({ row: reveal.row ?? -1, column: reveal.column ?? -1 });
+    setScrollTop(quickLookRowReveal(0, reveal.row ?? -1));
+    if (key !== null) setPinned(key);
+    moved.current = true;
+  }, [account]);
+
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (box === null || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect.width ?? 0;
+      setWidth((current) => (Math.abs(current - next) < 1 ? current : next));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  const place = focus === null
+    ? null
+    : quickLookGridFocus(focus, rows.length, account.columns.length);
+  // The window keeps the moved stop drawn: the picture has exactly one tab stop
+  // and a stop the virtualizer had elided would leave the document entirely.
+  const view = quickLookRowWindow(rows.length, scrollTop, place?.row ?? null);
+  const visible = rows.slice(view.from, view.to);
+  const density = quickLookDensity(width, account.columns.length, rowHeadWidth);
+  // Where the one tab stop is. Until the reader moves it, it is the first row
+  // they can see, so tabbing into a picture scrolled to row 900 lands there
+  // rather than at the top of an account they scrolled past.
+  const stop: QuickLookGridFocus = place
+    ?? (rows.length > 0 ? { row: view.from, column: -1 } : { row: -1, column: -1 });
+
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    const element = scrollRef.current?.querySelector<HTMLElement>('[data-roving="true"]');
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    if (typeof element.scrollIntoView === "function") {
+      element.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [stop.row, stop.column, view.from]);
+
   const rowsWord = t(axisPluralKey(account.rowKind));
   const columnsWord = t(axisPluralKey(account.columnKind));
-  // The singular words, which is what one crossing is named by: the even share
-  // is a load per one row member × one column member, not per drawn cell.
-  const rowWord = t(axisKey(account.rowKind));
-  const columnWord = t(axisKey(account.columnKind));
   // The strip is a reading of the ELIDED account, whichever one is drawn: once
   // the un-elided picture is up, the offer that led to it is still the sentence
   // that says what the reader was looking at before.
@@ -566,19 +731,12 @@ function QuickLookPicture({
   const keyAt = (target: EventTarget | null): string | null =>
     elementAt(target)?.dataset.node ?? null;
 
-  const ring = (key: string | null) => {
-    // Only a change is news, and only a rested one: the Tab hears where the
-    // pointer settled, not every cell it crossed on the way.
-    hoverPending.current = key;
-    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(() => {
-      hoverTimer.current = null;
-      const next = hoverPending.current;
-      if (next === hoverSent.current) return;
-      hoverSent.current = next;
-      onHover(next);
-    }, QUICK_LOOK_HOVER_REST_MS);
-  };
+  /** What the activated element asks for, which a node key cannot always say. */
+  const actionAt = (target: EventTarget | null): string | null => (
+    target instanceof Element
+      ? target.closest<HTMLElement>("[data-action]")?.dataset.action ?? null
+      : null
+  );
 
   // The tip moves on the compositor: a transform on a fixed, own-layer element
   // costs no layout and no repaint of the picture beneath it, where a `left` /
@@ -595,29 +753,11 @@ function QuickLookPicture({
   // (`highlighted`), so the two agree once the pointer stops. A node outside
   // the scrolling grid (a ribbon chip) keeps its own hover style instead.
   const light = (key: string | null) => {
-    const rings = [cellRingRef.current, rowRingRef.current, columnRingRef.current];
-    const wrap = scrollRef.current;
-    const targets = key === null || wrap === null ? [] : [key, ...headsOf(key)];
-    const frame = wrap === null || targets.length === 0 ? null : wrap.getBoundingClientRect();
-    rings.forEach((ring, index) => {
-      if (ring === null) return;
-      const node = targets[index];
-      const element = node === undefined || wrap === null || frame === null
-        ? null
-        : wrap.querySelector<HTMLElement>(`[data-node="${escapeAttribute(node)}"]`);
-      if (element === null || wrap === null || frame === null) {
-        ring.style.visibility = "hidden";
-        return;
-      }
-      const box = element.getBoundingClientRect();
-      ring.style.width = `${box.width}px`;
-      ring.style.height = `${box.height}px`;
-      ring.style.transform = tipTransform(
-        box.left - frame.left + wrap.scrollLeft,
-        box.top - frame.top + wrap.scrollTop,
-      );
-      ring.style.visibility = "visible";
-    });
+    placeQuickLookRings(
+      scrollRef.current,
+      [cellRingRef.current, rowRingRef.current, columnRingRef.current],
+      key,
+    );
   };
 
   const point = (key: string | null) => {
@@ -626,69 +766,61 @@ function QuickLookPicture({
     light(key);
   };
 
-  const handleMouseMove = (event: MouseEvent<HTMLDivElement>) => {
-    const key = keyAt(event.target);
-    placeTip(event.clientX, event.clientY);
-    if (!pointerInside) setPointerInside(true);
-    point(key);
-    ring(key);
+  /** Where a node sits, for a host whose destination needs its row or column. */
+  const contextOf = (key: string): QuickLookDrillContext => {
+    const bar = key.indexOf("|");
+    if (bar < 0) {
+      return {
+        row: account.rows.find((row) => rowNodeKey(row) === key) ?? null,
+        column: account.columns.find((column) => columnNodeKey(column) === key) ?? null,
+      };
+    }
+    const rowKey = key.slice(0, bar);
+    const columnKey = key.slice(bar + 1);
+    return {
+      row: account.rows.find((row) => row.key === rowKey) ?? null,
+      column: account.columns.find((column) => column.key === columnKey) ?? null,
+    };
   };
 
-  const handleMouseLeave = () => {
-    setPointerInside(false);
-    point(null);
-    ring(null);
+  const drill = (key: string, identity: QuickLookIdentity) => {
+    onDrill?.(identity, contextOf(key));
   };
 
-  // Focus reads exactly what the pointer reads. A picture whose only reading is
-  // a hover tooltip is a picture with no reading at all for anyone moving
-  // through it by keyboard.
-  const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
-    const element = elementAt(event.target);
-    const key = element?.dataset.node;
-    if (element === null || key === undefined) return;
-    const box = element.getBoundingClientRect();
-    placeTip(box.left + Math.min(box.width / 2, 120), box.bottom);
-    point(key);
-    ring(key);
-  };
-
-  const handleBlur = () => {
-    point(null);
-    ring(null);
-  };
-
-  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    const key = keyAt(event.target);
-    const node = key === null ? null : nodes.get(key) ?? null;
-    // A control inside a node speaks before the node does. A column head is a
-    // div holding its two buttons — the toggle that spells its name out, and
-    // the open button the head's drill moved into — so the delegated click
-    // reads the action first and only then falls back to the node rules that
-    // cells, row heads and folded heads still take.
-    const action = event.target instanceof Element
-      ? event.target.closest<HTMLElement>("[data-action]")?.dataset.action ?? null
-      : null;
+  /**
+   * What a click or an Enter on one node does.
+   *
+   * The action is read from the closest element that declares one and the node
+   * from the closest that declares one, separately: the corner declares an
+   * action and no node, so a handler that looked for both on one element could
+   * not reach it at all.
+   */
+  const activate = (key: string | null, action: string | null) => {
+    // The corner is the one control in the grid that reads no node: it is a
+    // statement about the row-head track rather than about a coordinate, so its
+    // action is answered before anything asks what node was activated.
+    if (action === "toggle-row-heads") {
+      setRowHeadsOpen((current) => !current);
+      return;
+    }
+    if (key === null) return;
     if (action === "toggle-column") {
-      if (key !== null) toggleColumn(key);
+      toggleColumn(key);
       return;
     }
-    if (action === "open") {
-      if (node !== null && node.identity !== null && onDrill) onDrill(node.identity);
-      return;
-    }
+    const node = nodes.get(key) ?? null;
     if (node === null) return;
-    // The head itself is only the frame around those two buttons, so a click
-    // that lands on it rather than on one of them does nothing at all: the same
-    // click cannot both spell a name out and leave the page.
-    if (expandableColumns.has(node.key)) return;
-    // A destination wins over a reading: a head that can be opened is a way
-    // down, and pinning it would spend the click on the lesser of the two.
-    if (node.identity !== null && onDrill) {
-      onDrill(node.identity);
+    if (action === "open") {
+      if (node.identity !== null) drill(key, node.identity);
       return;
     }
-    // A folded node opens nothing of its own: the click asks for the whole
+    // A destination wins over a reading: a node that can be opened is a way
+    // down, and pinning it would spend the gesture on the lesser of the two.
+    if (node.identity !== null && onDrill) {
+      drill(key, node.identity);
+      return;
+    }
+    // A folded node opens nothing of its own: the gesture asks for the whole
     // layer instead and lands on the first member the node stood for.
     if (revealsAll) {
       const reveal = foldedReveal(account, node.key);
@@ -701,26 +833,151 @@ function QuickLookPicture({
     setPinned((current) => (current === node.key ? null : node.key));
   };
 
+  const handleMouseMove = (event: MouseEvent<HTMLDivElement>) => {
+    const key = keyAt(event.target);
+    placeTip(event.clientX, event.clientY);
+    if (!pointerInside) setPointerInside(true);
+    point(key);
+    reportRestedHover(key);
+  };
+
+  const handleMouseLeave = () => {
+    setPointerInside(false);
+    point(null);
+    reportRestedHover(null);
+  };
+
+  // Focus reads exactly what the pointer reads. A picture whose only reading is
+  // a hover tooltip is a picture with no reading at all for anyone moving
+  // through it by keyboard.
+  const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
+    // The roving stop follows the node that actually took focus, which is what
+    // lets a pointer-focused cell be the one an arrow key then moves from.
+    const position = event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-matrix-row][data-matrix-column]")
+      : null;
+    if (position !== null) {
+      const row = Number(position.dataset.matrixRow);
+      const column = Number(position.dataset.matrixColumn);
+      if (Number.isInteger(row) && Number.isInteger(column)) {
+        const next = quickLookGridFocus({ row, column }, rows.length, account.columns.length);
+        setFocus((current) => (
+          current?.row === next.row && current.column === next.column ? current : next
+        ));
+      }
+    }
+    const element = elementAt(event.target);
+    const key = element?.dataset.node;
+    if (element === null || key === undefined) return;
+    const box = element.getBoundingClientRect();
+    placeTip(box.left + Math.min(box.width / 2, 120), box.bottom);
+    point(key);
+    reportRestedHover(key);
+  };
+
+  const handleBlur = () => {
+    point(null);
+    reportRestedHover(null);
+  };
+
+  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+    activate(keyAt(event.target), actionAt(event.target));
+  };
+
+  const go = (row: number, column: number) => {
+    const next = quickLookGridFocus({ row, column }, rows.length, account.columns.length);
+    // A key that cannot move the stop must not arm the focus effect: the flag
+    // is consumed only by a move, so an armed flag with no move behind it
+    // would fire on the next account change and pull focus out of whatever
+    // the reader was typing in — the filter, after an arrow at the grid's edge.
+    if (next.row === stop.row && next.column === stop.column) return;
+    const box = scrollRef.current;
+    const viewport = measureQuickLookViewport(box);
+    const nextScrollTop = quickLookRowReveal(
+      box?.scrollTop ?? scrollTop,
+      next.row,
+      viewport.height,
+      viewport.stickyPitch,
+    );
+    moved.current = true;
+    setFocus(next);
+    // The virtualizer follows the stop, which is what keeps an arrow key from
+    // moving the reading to a row the reader cannot see. This is also a real
+    // DOM scroll: React state selects the virtual window, but cannot itself
+    // move the scroll box away from a row hidden behind the sticky head.
+    if (box !== null && box.scrollTop !== nextScrollTop) box.scrollTop = nextScrollTop;
+    setScrollTop(nextScrollTop);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Only the grid's own nodes move the roving stop: a filter input and the
+    // segmented groups above it own their keys, and a picture that swallowed an
+    // arrow key inside a text field would be a picture nobody can type in.
+    if (!(event.target instanceof Element) || event.target.closest('[role="grid"]') === null) {
+      return;
+    }
+    const { row, column } = stop;
+    const lastRow = rows.length - 1;
+    const lastColumn = account.columns.length - 1;
+    const viewport = measureQuickLookViewport(scrollRef.current);
+    const pageRows = quickLookPageRows(viewport.height, viewport.stickyPitch);
+    switch (event.key) {
+      case "ArrowDown":
+        go(Math.min(lastRow, row + 1), column);
+        break;
+      case "ArrowUp":
+        go(row - 1, column);
+        break;
+      case "ArrowRight":
+        go(row, Math.min(lastColumn, column + 1));
+        break;
+      case "ArrowLeft":
+        go(row, column - 1);
+        break;
+      case "Home":
+        go(row, -1);
+        break;
+      case "End":
+        go(row, lastColumn);
+        break;
+      case "PageDown":
+        go(Math.min(lastRow, row + pageRows), column);
+        break;
+      case "PageUp":
+        go(Math.max(0, row - pageRows), column);
+        break;
+      case "Enter":
+      case " ":
+        activate(keyAt(event.target), actionAt(event.target));
+        break;
+      case "Escape":
+        if (pinned === null) return;
+        setPinned(null);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
+
   // What React rings: the node the Tab points at (the Outline's hover, or the
   // pointer's rested one) — unless the pointer is in the picture, where the
   // live ring under it is already drawn by hand.
   const highlighted = pointerInside ? null : hoverKey;
   const pinnedNode = pinned === null ? null : nodes.get(pinned) ?? null;
-  // Every column is compact — the 32px cell floor, `1fr` spreading whatever the
-  // card has — except the ones the reader opened out, whose tracks read their
-  // heads' own `max-content` minimum instead (ADR-0087, Phase 10).
-  const gridStyle: CSSProperties = { gridTemplateColumns: columnTracks };
+  // The pitch and the gap the sheet draws with are the virtualizer's own two
+  // numbers, handed to CSS here rather than written there a second time: the
+  // first virtualized matrix scrolled by `66` while its sheet drew rows at
+  // `66px`, and a number two files each spell out is one they eventually
+  // disagree about.
+  const gridStyle = {
+    "--quick-look-row": `${QUICK_LOOK_ROW}px`,
+    "--quick-look-row-gap": `${QUICK_LOOK_ROW_GAP}px`,
+    gridTemplateColumns: columnTracks,
+  } as CSSProperties;
 
-  return (
-    <div
-      ref={rootRef}
-      className="quick-look"
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-      onFocus={handleFocus}
-      onBlur={handleBlur}
-      onClick={handleClick}
-    >
+  const slots: QuickLookPictureSlots = {
+    controls: (
       <div className="quick-look-controls">
         <Segmented<QuickLookMetric>
           label={t("quickLook.colourBy")}
@@ -753,57 +1010,30 @@ function QuickLookPicture({
             {t(allColumnsExpanded ? "quickLook.collapseAllColumns" : "quickLook.expandAllColumns")}
           </button>
         )}
-        <div
-          className="quick-look-legend"
-          role="group"
-          // The same sentence the chip states, for a reader who never sees the
-          // ramp: what 1× is, and what one of it is a share OF.
-          aria-label={even === null
-            ? t("quickLook.legendAbsent", { metric: measured })
-            : t("quickLook.legend", {
-                metric: measured,
-                even: formatMetric(formats, metric, even),
-                row: rowWord,
-                column: columnWord,
-              })}
-        >
-          <span
-            className="quick-look-legend__end"
-            title={t("quickLook.legendLow", { factor: formats.number(spanFactor(span)) })}
-          >
-            {t("quickLook.legendLowMark", { factor: formats.number(spanFactor(span)) })}
-          </span>
-          <span
-            className="quick-look-legend__ramp"
-            aria-hidden="true"
-            style={{ backgroundImage: lutGradient(lut) }}
-          />
-          <span
-            className="quick-look-legend__end"
-            title={t("quickLook.legendHigh", { factor: formats.number(spanFactor(span)) })}
-          >
-            {t("quickLook.legendHighMark", { factor: formats.number(spanFactor(span)) })}
-          </span>
-        </div>
+        {controls}
+        <QuickLookLegend account={account} metric={metric} span={span} lut={lut} even={even} />
       </div>
-
-      {account.ribbon !== null && (
-        <QuickLookRibbon ribbon={account.ribbon} hoverKey={highlighted} />
-      )}
-
-      {/* What is left in the flow is what changes (ADR-0087, Phase 11): how to
-        * read the axes, what the colour is measured against, whom the palette
-        * fails, whether an axis is a reading rather than a layer, and what a
-        * click pins are the same five sentences on every picture, so they sit
-        * behind the card's ⓘ. An undeclared metric is not one of those — it is
-        * a state of THIS account, and a matrix of empty cells that did not say
-        * why would look like one that failed to load. */}
-      {!declaresMetric(account, metric) && (
+    ),
+    ribbon: account.ribbon === null
+      ? null
+      : <QuickLookRibbon ribbon={account.ribbon} hoverKey={highlighted} />,
+    /* What is left in the flow is what changes (ADR-0087, Phase 11): how to
+     * read the axes, what the colour is measured against, whom the palette
+     * fails, whether an axis is a reading rather than a layer, and what a
+     * click pins are the same five sentences on every picture, so they sit
+     * behind the card's ⓘ. An undeclared metric is not one of those — it is
+     * a state of THIS account, and a matrix of empty cells that did not say
+     * why would look like one that failed to load. */
+    caption: declaresMetric(account, metric)
+      ? null
+      : (
         <p className="quick-look-caption is-caveat">
           {t("quickLook.metricAbsent", { metric: measured })}
         </p>
-      )}
-      {account.notes.length > 0 && (
+      ),
+    notes: account.notes.length === 0
+      ? null
+      : (
         <p className="quick-look-caption quick-look-notes">
           <span className="quick-look-notes__label">{t("quickLook.notesCaption")}</span>
           {/* Verbatim: the labels the account had to fold or could not read.
@@ -811,40 +1041,97 @@ function QuickLookPicture({
             * sentence has to be assembled outside the catalog. */}
           <span>{account.notes.join(t("quickLook.listSeparator"))}</span>
         </p>
-      )}
-
-      {/* A wide picture scrolls sideways inside the card rather than eliding a
-        * column: scrolling is not elision, and the reader who asked for all
-        * 256 columns asked for all of them. A tall one simply grows the page. */}
-      <div className="quick-look-scroll" ref={scrollRef}>
+      ),
+    /* A bounded scroll box: the head row stays put while the reader moves down
+     * 2,048 rows, the row-head column stays put while they move sideways
+     * across 256 of them, and only a window of rows is ever drawn. Scrolling
+     * is not elision — every row and every column the reader asked for is
+     * here, and the two spacers state exactly how many are above and below. */
+    grid: (
+      <div
+        className="quick-look-scroll"
+        // The two states are two geometries: the folded overview is whole, so
+        // its box is as tall as its rows, and only the un-elided picture is a
+        // bounded box the reader scrolls inside (Phase 13).
+        data-detail={account.detail}
+        ref={scrollRef}
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop;
+          const natural = quickLookRowWindow(rows.length, next, null);
+          if (natural.from !== view.from) setScrollTop(next);
+          // A wheel that carries the roving stop off screen gives it up, rather
+          // than dragging the window back to a row nobody is looking at.
+          if (focus !== null && (focus.row < natural.from || focus.row >= natural.to)) {
+            setFocus(null);
+          }
+          light(tipStore.get());
+        }}
+      >
         <div
           className={cx("quick-look-grid", allColumnsExpanded && "is-columns-expanded")}
           style={gridStyle}
-          role="group"
+          role="grid"
           aria-label={t("quickLook.gridLabel", { rows: rowsWord, columns: columnsWord })}
+          aria-rowcount={rows.length + 1}
+          aria-colcount={account.columns.length + 2}
+          data-density={density}
         >
-          <div className="quick-look-corner">
-            <span>{t("quickLook.cornerRows", { kind: rowsWord })}</span>
-            <span>{t("quickLook.cornerColumns", { kind: columnsWord })}</span>
+          <div className="quick-look-line is-head" role="row" aria-rowindex={1}>
+            {/* The corner is the row heads' own gesture, built as a column head
+              * is built: the cell itself is the control, it is the roving stop
+              * at (−1, −1), it keeps the two axis words it already prints as
+              * its name, and the action it performs is in its `title`. A
+              * column head has opened out on a click since Phase 10; a row
+              * head had no gesture at all, so a label truncated at 168px could
+              * only be read in a tooltip (Phase 13). */}
+            <div
+              className={cx("quick-look-corner", rowHeadsOpen && "is-expanded")}
+              role="columnheader"
+              data-action="toggle-row-heads"
+              data-matrix-row={-1}
+              data-matrix-column={-1}
+              data-roving={stop.row === -1 && stop.column === -1 ? "true" : undefined}
+              tabIndex={stop.row === -1 && stop.column === -1 ? 0 : -1}
+              aria-expanded={rowHeadsOpen}
+              aria-label={t("quickLook.gridLabel", { rows: rowsWord, columns: columnsWord })}
+              title={t(rowHeadsOpen ? "quickLook.narrowRows" : "quickLook.widenRows", {
+                kind: rowsWord,
+              })}
+            >
+              <span>{t("quickLook.cornerRows", { kind: rowsWord })}</span>
+              <span>{t("quickLook.cornerColumns", { kind: columnsWord })}</span>
+            </div>
+            <PictureColumnHeads
+              columns={account.columns}
+              columnsNative={account.columnsNative}
+              columnsWord={columnsWord}
+              drills={Boolean(onDrill)}
+              revealsAll={revealsAll}
+              expandedColumns={expandedColumns}
+              roving={stop.row === -1 ? stop.column : null}
+              hoverKey={withinColumnHeads(highlighted)}
+              pinnedKey={withinColumnHeads(pinned)}
+              t={t}
+              formats={formats}
+            />
+            <div className="quick-look-head is-margin" role="columnheader">
+              {t("quickLook.marginRow")}
+            </div>
           </div>
-          <PictureColumnHeads
-            columns={account.columns}
-            columnsNative={account.columnsNative}
-            columnsWord={columnsWord}
-            drills={Boolean(onDrill)}
-            revealsAll={revealsAll}
-            expandedColumns={expandedColumns}
-            hoverKey={withinColumnHeads(highlighted)}
-            t={t}
-            formats={formats}
-          />
-          <div className="quick-look-head is-margin">{t("quickLook.marginRow")}</div>
 
-          {account.rows.map((row, index) => (
+          {view.leading > 0 && (
+            <div
+              className="quick-look-spacer"
+              aria-hidden="true"
+              style={{ height: `${view.leading}px` }}
+            />
+          )}
+          {visible.map(({ head, ordinal }, index) => (
             <PictureRow
-              key={row.key}
-              row={row}
-              rowIndex={index}
+              key={head.key}
+              row={head}
+              rowIndex={ordinal}
+              rowNumber={view.from + index}
               columns={account.columns}
               cells={cells}
               metric={metric}
@@ -853,26 +1140,49 @@ function QuickLookPicture({
               even={even}
               rowMax={maxima.row}
               rowsNative={account.rowsNative}
-              drills={row.folded === null && row.identity !== null && Boolean(onDrill)}
+              drills={Boolean(onDrill)}
               revealsAll={revealsAll}
               rowsWord={rowsWord}
-              hoverKey={withinRow(highlighted, row)}
-              pinnedKey={withinRow(pinned, row)}
+              readings={cellReadings}
+              roving={stop.row === view.from + index ? stop.column : null}
+              hoverKey={withinRow(highlighted, head)}
+              pinnedKey={withinRow(pinned, head)}
               t={t}
               formats={formats}
             />
           ))}
+          {view.trailing > 0 && (
+            <div
+              className="quick-look-spacer"
+              aria-hidden="true"
+              style={{ height: `${view.trailing}px` }}
+            />
+          )}
+          {/* A narrowed account with no rows is a reading of the filter and not
+            * an empty subject, so it says so WHERE THE ROWS WOULD BE: the
+            * controls row, the column heads the filter keeps and the column
+            * totals all stay exactly where they were, which is what keeps the
+            * filter input one element across the match / no-match / cleared
+            * transitions instead of a control that remounts under the reader's
+            * caret (Phase 13, F2). */}
+          {account.rowFilter !== undefined && rows.length === 0 && (
+            <p className="quick-look-no-rows" role="status">
+              {t("quickLook.noMatches", { rows: rowsWord.toLocaleLowerCase() })}
+            </p>
+          )}
         </div>
         <div ref={cellRingRef} className="quick-look-ring" aria-hidden="true" />
         <div ref={rowRingRef} className="quick-look-ring is-head" aria-hidden="true" />
         <div ref={columnRingRef} className="quick-look-ring is-head" aria-hidden="true" />
       </div>
-
-      {/* The other margin, read horizontally like the first one. Outside the
-        * scrolling wrapper deliberately: a total is a statement about a whole
-        * column, so it keeps the card's width while the matrix above it
-        * scrolls, and a value never has to fit a 32px cell. */}
-      <PictureColumnTotals
+    ),
+    /* The other margin, read horizontally like the first one. Outside the
+     * scrolling wrapper deliberately: a total is a statement about a whole
+     * column, so it keeps the card's width while the matrix above it
+     * scrolls, and a value never has to fit a 32px cell. */
+    totals: (
+      <LinkedColumnTotals
+        pointer={tipStore}
         columns={account.columns}
         metric={metric}
         span={span}
@@ -883,15 +1193,16 @@ function QuickLookPicture({
         drills={Boolean(onDrill)}
         columnsWord={columnsWord}
         measured={measured}
-        subject={subjectLabel(account.subject, t, formats)}
+        subject={subjectLabel(account.subject, t, formats, account)}
         total={grandTotal}
         hoverKey={withinColumnHeads(highlighted)}
         pinnedKey={withinColumnHeads(pinned)}
         t={t}
         formats={formats}
       />
-
-      {fold !== null && fold.folded && (
+    ),
+    fold: fold !== null && fold.folded
+      ? (
         <FoldStrip
           fold={fold}
           rowsWord={rowsWord}
@@ -900,16 +1211,54 @@ function QuickLookPicture({
           expanded={expanded}
           onExpand={onExpand}
         />
-      )}
-
+      )
+      : null,
+    selection: (
       <SelectionStrip
         node={pinnedNode}
         metric={metric}
         even={even}
         onClear={() => setPinned(null)}
-        onDrill={onDrill}
+        onDrill={onDrill === undefined || pinned === null
+          ? undefined
+          : (identity) => drill(pinned, identity)}
         identityLabel={identityLabel}
       />
+    ),
+    twin: (
+      <PictureTwin account={account} metric={metric} measured={measured} t={t} formats={formats} />
+    ),
+    pointer: tipStore,
+    hoverKey: highlighted,
+    pinnedKey: pinned,
+    loads: totals,
+  };
+
+  return (
+    <div
+      className={cx("quick-look", layout !== undefined && "is-hosted")}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      onClick={handleClick}
+      onKeyDown={handleKeyDown}
+    >
+      {layout === undefined
+        ? (
+          <>
+            {slots.controls}
+            {slots.ribbon}
+            {slots.caption}
+            {slots.notes}
+            {slots.grid}
+            {slots.totals}
+            {slots.fold}
+            {slots.selection}
+            {slots.twin}
+          </>
+        )
+        : layout(slots)}
 
       <PictureTip
         store={tipStore}
@@ -921,10 +1270,33 @@ function QuickLookPicture({
         t={t}
         formats={formats}
       />
-
-      <PictureTwin account={account} metric={metric} measured={measured} t={t} formats={formats} />
     </div>
   );
+}
+
+/**
+ * The column margin, following the immediate pointer rather than the rested one
+ * (ADR-0129, generalised in Phase 13).
+ *
+ * A pointed cell lights its own column's reading, which is the one linkage that
+ * answers "which bucket is a thousand small files" while the pointer is still
+ * moving. It costs two line re-renders per crossing and none anywhere else,
+ * because the list draws a memoised `ColumnTotalLine` per column handed two
+ * booleans — and the grid itself hears nothing, since only this wrapper
+ * subscribes to the store.
+ */
+function LinkedColumnTotals({
+  pointer,
+  ...props
+}: ComponentProps<typeof PictureColumnTotals> & { pointer: TipStore }) {
+  const pointed = useSyncExternalStore(pointer.subscribe, pointer.get, pointer.get);
+  const key = pointed ?? props.hoverKey;
+  const column = key === null
+    ? null
+    : key.startsWith("column:")
+      ? key
+      : headsOf(key)[1] ?? null;
+  return <PictureColumnTotals {...props} hoverKey={column} />;
 }
 
 /** The hover or pin key when it names this row's head or one of its cells, else null. */
@@ -936,6 +1308,28 @@ function withinRow(key: string | null, row: QuickLookHead): string | null {
 /** The hover key when it names a column head, else null. */
 function withinColumnHeads(key: string | null): string | null {
   return key !== null && key.startsWith("column:") ? key : null;
+}
+
+/** The live vertical geometry sticky-aware keyboard travel has to respect. */
+function measureQuickLookViewport(box: HTMLDivElement | null): {
+  height: number;
+  stickyPitch: number;
+} {
+  const fallback = {
+    height: (QUICK_LOOK_VISIBLE_ROWS + 1) * QUICK_LOOK_ROW,
+    stickyPitch: QUICK_LOOK_ROW,
+  };
+  if (box === null || box.clientHeight <= 0) return fallback;
+  const grid = box.querySelector<HTMLElement>(".quick-look-grid");
+  const head = grid?.querySelector<HTMLElement>(".quick-look-corner") ?? null;
+  if (grid === null || head === null) return { ...fallback, height: box.clientHeight };
+  const declaredGap = Number.parseFloat(getComputedStyle(grid).rowGap);
+  const gap = Number.isFinite(declaredGap) ? declaredGap : QUICK_LOOK_ROW_GAP;
+  const stickyPitch = head.getBoundingClientRect().height + gap;
+  return {
+    height: box.clientHeight,
+    stickyPitch: stickyPitch > 0 ? stickyPitch : QUICK_LOOK_ROW,
+  };
 }
 
 /*
@@ -954,7 +1348,9 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   drills,
   revealsAll,
   expandedColumns,
+  roving,
   hoverKey,
+  pinnedKey,
   t,
   formats,
 }: {
@@ -972,97 +1368,83 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   revealsAll: boolean;
   /** The node keys of the columns the reader opened out, spelling their names. */
   expandedColumns: ReadonlySet<string>;
+  /** The focused column of the head row, or `null` when the stop is elsewhere. */
+  roving: number | null;
   hoverKey: string | null;
+  pinnedKey: string | null;
   t: QuickLookTranslate;
   formats: Formatters;
 }) {
   return (
     <>
-      {columns.map((column) => {
+      {columns.map((column, columnIndex) => {
         const key = columnNodeKey(column);
         const folded = column.folded;
-        // A folded head is the one head that neither expands nor opens: it
-        // stands for its members and the one way past a fold is the whole
-        // layer, which its click asks for exactly as it did before.
-        if (folded !== null) {
-          const reveals = revealsAll;
-          return (
-            <button
-              key={column.key}
-              type="button"
-              className={cx(
-                "quick-look-head",
-                !columnsNative && "is-classified",
-                "is-range",
-                reveals && "is-drill",
-                hoverKey === key && "is-hover",
-              )}
-              data-node={key}
-              aria-label={t(reveals ? "quickLook.foldedOpensAll" : "quickLook.foldedStands", {
-                count: formats.number(folded),
-                kind: columnsWord,
-              })}
-              title={reveals
-                ? t("quickLook.foldedOpensAll", {
-                    count: formats.number(folded),
-                    kind: columnsWord,
-                  })
-                : column.label}
-            >
-              <span className="quick-look-head__label">{column.short}</span>
-            </button>
-          );
-        }
         const expanded = expandedColumns.has(key);
-        const opens = drills && column.identity !== null;
-        // The head is a frame, not a control: it carries the node key the ring,
-        // the tip and the pointer delegation all read, and holds the two
-        // controls a column has — the toggle that spells its name out, and the
-        // open button its page moved into. A button cannot hold a button, which
-        // is the whole reason the head stopped being one.
+        const opens = drills && folded === null && column.identity !== null;
+        const focused = roving === columnIndex;
+        // A folded head is the one head that neither expands nor opens: it
+        // stands for its members, and the one way past a fold is the whole
+        // layer, which its own gesture asks for.
+        const label = folded !== null
+          ? t(revealsAll ? "quickLook.foldedOpensAll" : "quickLook.foldedStands", {
+              count: formats.number(folded),
+              kind: columnsWord,
+            })
+          : t(expanded ? "quickLook.collapseColumn" : "quickLook.expandColumn", {
+              label: column.label,
+            });
+        // The head is the grid's own columnheader and its own control: compact
+        // by default — the trailing segment on one ellipsized line, the whole
+        // name in the tooltip — and one gesture opens THIS track out to its
+        // segments. Its page, when it has one, is the arrow inside it, because
+        // the same gesture cannot both spell a name out and leave the page.
         return (
           <div
             key={column.key}
             className={cx(
               "quick-look-head",
               !columnsNative && "is-classified",
+              folded !== null && "is-range",
+              folded !== null && revealsAll && "is-drill",
               expanded && "is-expanded",
               hoverKey === key && "is-hover",
+              pinnedKey === key && "is-pinned",
             )}
+            role="columnheader"
             data-node={key}
+            data-matrix-row={-1}
+            data-matrix-column={columnIndex}
+            data-action={folded === null ? "toggle-column" : undefined}
+            data-roving={focused ? "true" : undefined}
+            tabIndex={focused ? 0 : -1}
+            aria-expanded={folded === null ? expanded : undefined}
+            aria-label={label}
+            title={folded === null ? column.label : label}
           >
-            {/* Compact by default: the trailing segment on one ellipsized line,
-              * with the whole name in the tooltip. Expanded, the same button
-              * prints the full nested name a segment to a line — every segment,
-              * because a head that dropped one would be naming a different
-              * address than the one the open button beside it opens. */}
-            <button
-              type="button"
-              className="quick-look-head__toggle"
-              data-action="toggle-column"
-              aria-expanded={expanded}
-              aria-label={t(expanded ? "quickLook.collapseColumn" : "quickLook.expandColumn", {
-                label: column.label,
-              })}
-              title={column.label}
-            >
-              {expanded
-                ? (
-                  <span className="quick-look-head__label is-expanded">
-                    {nestedSegments(column.label).map((segment, index) => (
-                      <span key={`${index}:${segment}`} className="quick-look-head__segment">
-                        {segment}
-                      </span>
-                    ))}
-                  </span>
-                )
-                : <span className="quick-look-head__label">{column.short}</span>}
-            </button>
+            {expanded
+              ? (
+                // Every segment, because a head that dropped one would name a
+                // different address than the arrow beside it opens.
+                <span className="quick-look-head__label is-expanded">
+                  {nestedSegments(column.label).map((segment, index) => (
+                    <span key={`${index}:${segment}`} className="quick-look-head__segment">
+                      {segment}
+                    </span>
+                  ))}
+                </span>
+              )
+              : <span className="quick-look-head__label">{column.short}</span>}
             {expanded && opens && (
+              // The one nested control in the grid, and it is reachable by
+              // pointer alone on purpose: the picture has one tab stop, and
+              // this column's page is a keyboard gesture away on its own line
+              // in the column margin below, which is the same node.
               <button
                 type="button"
                 className="quick-look-head__open"
                 data-action="open"
+                tabIndex={-1}
                 aria-label={t("quickLook.drill", { label: column.label })}
                 title={t("quickLook.drill", { label: column.label })}
               >
@@ -1076,9 +1458,18 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   );
 });
 
+/**
+ * One drawn row.
+ *
+ * Memoised on primitives and on the account's own stable arrays, so the rested
+ * hover and the pin re-render the row the pointer left and the row it entered
+ * and nothing else — which is what keeps a 2,048-row account's pointer cost the
+ * same as a four-row one's.
+ */
 const PictureRow = memo(function PictureRow({
   row,
   rowIndex,
+  rowNumber,
   columns,
   cells,
   metric,
@@ -1090,13 +1481,18 @@ const PictureRow = memo(function PictureRow({
   drills,
   revealsAll,
   rowsWord,
+  readings,
+  roving,
   hoverKey,
   pinnedKey,
   t,
   formats,
 }: {
   row: QuickLookHead;
+  /** Where this row sits on the account's own axis, which is what indexes cells. */
   rowIndex: number;
+  /** Where it sits in the drawn list, which is what the roving stop counts. */
+  rowNumber: number;
   columns: readonly QuickLookHead[];
   cells: Map<string, QuickLookCell>;
   metric: QuickLookMetric;
@@ -1106,9 +1502,12 @@ const PictureRow = memo(function PictureRow({
   rowMax: number;
   rowsNative: boolean;
   drills: boolean;
-  /** Whether a folded head or cell asks for the whole layer when clicked. */
+  /** Whether a folded head or cell asks for the whole layer when activated. */
   revealsAll: boolean;
   rowsWord: string;
+  readings?: QuickLookPictureProps["cellReadings"];
+  /** The focused column of this row, or `null` when the stop is elsewhere. */
+  roving: number | null;
   hoverKey: string | null;
   pinnedKey: string | null;
   t: QuickLookTranslate;
@@ -1117,25 +1516,30 @@ const PictureRow = memo(function PictureRow({
   const key = rowNodeKey(row);
   const folded = row.folded;
   const reveals = revealsAll && folded !== null;
+  const opensRow = drills && folded === null && row.identity !== null;
   return (
-    <>
-      <button
-        type="button"
+    <div className="quick-look-line" role="row" aria-rowindex={rowNumber + 2}>
+      <div
         className={cx(
           "quick-look-rowhead",
           !rowsNative && "is-classified",
           folded !== null && "is-range",
-          (drills || reveals) && "is-drill",
+          (opensRow || reveals) && "is-drill",
           pinnedKey === key && "is-pinned",
           hoverKey === key && "is-hover",
         )}
+        role="rowheader"
         data-node={key}
+        data-matrix-row={rowNumber}
+        data-matrix-column={-1}
+        data-roving={roving === -1 ? "true" : undefined}
+        tabIndex={roving === -1 ? 0 : -1}
         aria-label={folded !== null
           ? t(reveals ? "quickLook.foldedOpensAll" : "quickLook.foldedStands", {
               count: formats.number(folded),
               kind: rowsWord,
             })
-          : drills
+          : opensRow
             ? t("quickLook.drill", { label: row.label })
             : row.label}
         title={reveals
@@ -1143,11 +1547,36 @@ const PictureRow = memo(function PictureRow({
           : row.label}
       >
         <span className="quick-look-rowhead__label">{row.label}</span>
-        {drills && <WorkbenchIcon name="chevron" />}
-      </button>
+        {opensRow && <WorkbenchIcon name="chevron" />}
+      </div>
       {columns.map((column, columnIndex) => {
         const cell = cells.get(`${rowIndex}|${columnIndex}`);
-        const value = cell === undefined ? 0 : loadValue(cell.load, metric);
+        const focused = roving === columnIndex;
+        if (cell === undefined) {
+          // A crossing the account never retained, which is a different fact
+          // from a retained crossing holding nothing: it is never coloured.
+          const absent = t("quickLook.cellAbsent", {
+            row: row.label,
+            column: column.label,
+          });
+          return (
+            <div
+              key={column.key}
+              className="quick-look-cell is-absent"
+              role="gridcell"
+              data-matrix-row={rowNumber}
+              data-matrix-column={columnIndex}
+              data-roving={focused ? "true" : undefined}
+              tabIndex={focused ? 0 : -1}
+              aria-label={absent}
+              title={absent}
+            >
+              <span aria-hidden="true">—</span>
+            </div>
+          );
+        }
+        const node = cellKey(row, column);
+        const value = loadValue(cell.load, metric);
         // Against what this cell was expected to carry, not against the bare
         // even share: a folded range stands for many member crossings, and one
         // that stands for fourteen is expected to carry fourteen shares.
@@ -1157,62 +1586,77 @@ const PictureRow = memo(function PictureRow({
           span,
         );
         const fill = position === null ? null : fillAt(lut, position);
-        if (cell === undefined || fill === null) {
-          return (
-            <div
-              key={column.key}
-              className="quick-look-cell is-empty"
-              role="img"
-              aria-label={t("quickLook.cellLabel", {
-                row: row.label,
-                column: column.label,
-                value: t("quickLook.emptyCell"),
-              })}
-            />
-          );
-        }
-        const cellNode = cellKey(row, column);
-        const flags = cell.flags
-          .map((flag) => t(flagKey(flag)))
-          .join(t("quickLook.listSeparator"));
+        const extra = readings?.(cell, row, column, t, formats);
+        const opens = drills && cell.identity !== null;
+        // A cell that declares nothing on this metric says so, rather than
+        // printing the zero `loadValue` flattens it to: an ORC Stream with no
+        // record count and one that counted none are two different facts.
+        const declared = declaredValue(cell.load, metric);
+        const spoken = [
+          declared === null
+            ? t("quickLook.emptyCell")
+            : formatMetric(formats, metric, value),
+          ...(extra?.spoken ?? []),
+          ...cell.flags.map((flag) => t(flagKey(flag))),
+        ].join(t("quickLook.listSeparator"));
+        const label = t(opens ? "quickLook.cellLabelOpen" : "quickLook.cellLabel", {
+          row: row.label,
+          column: column.label,
+          value: spoken,
+        });
+        const register = extra?.register ?? "";
         return (
-          <button
+          <div
             key={column.key}
-            type="button"
             className={cx(
               "quick-look-cell",
+              fill === null && "is-empty",
               cell.flags.length > 0 && "is-flagged",
-              revealsAll && (folded !== null || column.folded !== null) && "is-drill",
-              pinnedKey === cellNode && "is-pinned",
-              hoverKey === cellNode && "is-hover",
+              (opens || (revealsAll && (folded !== null || column.folded !== null)))
+                && "is-drill",
+              pinnedKey === node && "is-pinned",
+              hoverKey === node && "is-hover",
             )}
-            data-node={cellNode}
-            style={{
-              background: fill.background,
-              "--quick-look-ink": fill.ink,
-            } as CSSProperties}
-            aria-label={t(
-              cell.flags.length > 0
-                ? "quickLook.cellLabelFlagged"
-                : "quickLook.cellLabel",
-              {
-                row: row.label,
-                column: column.label,
-                value: formatMetric(formats, metric, value),
-                flags,
-              },
-            )}
+            role="gridcell"
+            data-node={node}
+            data-matrix-row={rowNumber}
+            data-matrix-column={columnIndex}
+            data-roving={focused ? "true" : undefined}
+            tabIndex={focused ? 0 : -1}
+            style={fill === null
+              ? undefined
+              : ({ background: fill.background, "--quick-look-ink": fill.ink } as CSSProperties)}
+            // No `title`: this cell carries a node key, so the picture's own
+            // tip states its readings the moment the pointer arrives, and a
+            // native tooltip behind it would say the same words a second later.
+            aria-label={label}
           >
-          </button>
+            {/* The chosen metric's value leads, where the track has the width
+              * for it; the host's own second register follows at a track wide
+              * enough for two. Below both floors the colour is the reading and
+              * the text would be two ellipses, so the sheet prints neither —
+              * the readings are in the tip, the pinned strip and the label at
+              * every width. */}
+            <span className="quick-look-cell__lead">
+              {declared === null
+                ? t("quickLook.emptyCell")
+                : formatMetricCompact(formats, metric, value)}
+            </span>
+            {register !== "" && (
+              <span className="quick-look-cell__rest" aria-hidden="true">{register}</span>
+            )}
+          </div>
         );
       })}
-      <div className="quick-look-margin">
+      {/* The row's own total, beside its row. A bar says how much against the
+        * heaviest row and leaves the cells their width. */}
+      <div className="quick-look-margin" role="gridcell">
         <span className="quick-look-bar" aria-hidden="true">
           <i style={{ width: barWidth(loadValue(row.load, metric), rowMax) }} />
         </span>
         <small>{formatMetricCompact(formats, metric, loadValue(row.load, metric))}</small>
       </div>
-    </>
+    </div>
   );
 });
 
@@ -1233,7 +1677,9 @@ const PictureRow = memo(function PictureRow({
  * Every line carries the column's node key, which is the whole of its wiring:
  * the card's one delegated pointer path gives it the tip, the pin and the drill
  * without a handler of its own, and the live ring lands on the grid's column
- * head above — which is the node, and where a reader is looking.
+ * head above — which is the node, and where a reader is looking. A host that
+ * draws this margin over some other picture wires the same keys through its own
+ * delegation (Paimon's bucket LSM, Phase 13); the list itself gains no handler.
  *
  * Exported for the tests, as the pinned strip is: the metric on screen, the pin
  * and the rested hover are the picture's own state, and a static render has no
@@ -1250,6 +1696,7 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
   drills,
   columnsWord,
   measured,
+  heading,
   subject,
   total,
   hoverKey,
@@ -1270,6 +1717,12 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
   drills: boolean;
   columnsWord: string;
   measured: string;
+  /**
+   * What this list is a total OF, when the host has a better word for it than
+   * "Column total": the LSM margin's columns are the bucket's levels, and a
+   * list of levels under that heading names the wrong axis (Phase 13).
+   */
+  heading?: string;
   /** Which node of the retained structure the whole picture was drawn for. */
   subject: string;
   total: number;
@@ -1283,75 +1736,33 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
       {/* The header names the two numbers on the right, so the ratio column is
         * not a row of bare marks: `1×` is the even share the legend defines. */}
       <p className="quick-look-columns__note">
-        <span>{t("quickLook.marginColumn")}</span>
+        <span>{heading ?? t("quickLook.marginColumn")}</span>
         <span aria-hidden="true" />
         <span>{measured}</span>
         <span>{t("quickLook.marginVersusEven")}</span>
       </p>
       {columns.map((column) => {
         const key = columnNodeKey(column);
-        const folded = column.folded;
-        const value = loadValue(column.load, metric);
-        const crossings = headCrossings(column, rowMembers);
-        // The head's own reading, on the same scale its cell fills are drawn
-        // on: a length says how much, a colour says how skewed, and the two
-        // are different questions about the same column.
-        const position = sharePosition(value, expectedLoad(even, crossings), span);
-        const fill = position === null ? null : fillAt(lut, position);
-        const stands = folded === null
-          ? null
-          : t("quickLook.foldedStands", {
-              count: formats.number(folded),
-              kind: columnsWord,
-            });
-        // The line is the same node as the head above it, so it is the same
-        // gesture: the card's one delegated click already drills it, and the
-        // affordance and the wording have to agree or the two margins would
-        // say different things about one column.
-        const opens = drills && folded === null && column.identity !== null;
         return (
-          <button
+          <ColumnTotalLine
             key={column.key}
-            type="button"
-            className={cx(
-              "quick-look-columns__line",
-              folded !== null && "is-range",
-              opens && "is-drill",
-              pinnedKey === key && "is-pinned",
-              hoverKey === key && "is-hover",
-            )}
-            data-node={key}
-            aria-label={stands
-              ?? (opens ? t("quickLook.drill", { label: column.label }) : column.label)}
-          >
-            <span className="quick-look-columns__label">
-              {/* The label truncates and the `title` carries the whole: a
-                * column path is verbatim evidence, and a list is not the place
-                * to wrap one over three lines. */}
-              <span className="quick-look-columns__name" title={column.label}>
-                {column.label}
-              </span>
-              {stands !== null && (
-                <span className="quick-look-columns__fold">{stands}</span>
-              )}
-            </span>
-            <span className="quick-look-bar is-list" aria-hidden="true">
-              <i
-                style={{
-                  width: barWidth(value, columnMax),
-                  // Zero load is a gap rather than the ramp's foot, here as in
-                  // a cell: an undeclared metric draws the empty surface.
-                  background: fill?.background ?? "var(--quick-look-empty)",
-                }}
-              />
-            </span>
-            <span className="quick-look-columns__value">
-              {formatMetric(formats, metric, value)}
-            </span>
-            <span className="quick-look-columns__ratio">
-              {shareLine(column.load, crossings, even, metric, t, formats).value}
-            </span>
-          </button>
+            column={column}
+            metric={metric}
+            span={span}
+            lut={lut}
+            even={even}
+            columnMax={columnMax}
+            rowMembers={rowMembers}
+            drills={drills}
+            columnsWord={columnsWord}
+            // Two booleans rather than the two keys: a line reads nothing else
+            // out of them, and a boolean is what lets the memo hold when the
+            // crossing was some other column's (Phase 13).
+            hovered={hoverKey === key}
+            pinned={pinnedKey === key}
+            t={t}
+            formats={formats}
+          />
         );
       })}
       {/* The grand total is text and not a bar: it is the whole subject, and a
@@ -1364,6 +1775,109 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
         <span aria-hidden="true" />
       </p>
     </div>
+  );
+});
+
+/**
+ * One column's line in that margin, memoised (ADR-0087, Phase 13).
+ *
+ * The margin follows the immediate pointer — a pointed cell lights its column's
+ * reading (ADR-0129) — so the list re-renders on every crossing. Without this
+ * every line of a 256-column axis re-rendered to move one highlight; with it a
+ * crossing re-renders the line the pointer left and the line it entered, which
+ * is the same bargain the grid's memoised rows already struck.
+ */
+const ColumnTotalLine = memo(function ColumnTotalLine({
+  column,
+  metric,
+  span,
+  lut,
+  even,
+  columnMax,
+  rowMembers,
+  drills,
+  columnsWord,
+  hovered,
+  pinned,
+  t,
+  formats,
+}: {
+  column: QuickLookHead;
+  metric: QuickLookMetric;
+  span: QuickLookSpan;
+  lut: ReturnType<typeof buildQuickLookLut>;
+  even: number | null;
+  columnMax: number;
+  rowMembers: number;
+  drills: boolean;
+  columnsWord: string;
+  hovered: boolean;
+  pinned: boolean;
+  t: QuickLookTranslate;
+  formats: Formatters;
+}) {
+  const key = columnNodeKey(column);
+  const folded = column.folded;
+  const value = loadValue(column.load, metric);
+  const crossings = headCrossings(column, rowMembers);
+  // The head's own reading, on the same scale its cell fills are drawn
+  // on: a length says how much, a colour says how skewed, and the two
+  // are different questions about the same column.
+  const position = sharePosition(value, expectedLoad(even, crossings), span);
+  const fill = position === null ? null : fillAt(lut, position);
+  const stands = folded === null
+    ? null
+    : t("quickLook.foldedStands", {
+        count: formats.number(folded),
+        kind: columnsWord,
+      });
+  // The line is the same node as the head above it, so it is the same
+  // gesture: the card's one delegated click already drills it, and the
+  // affordance and the wording have to agree or the two margins would
+  // say different things about one column.
+  const opens = drills && folded === null && column.identity !== null;
+  return (
+    <button
+      type="button"
+      className={cx(
+        "quick-look-columns__line",
+        folded !== null && "is-range",
+        opens && "is-drill",
+        pinned && "is-pinned",
+        hovered && "is-hover",
+      )}
+      data-node={key}
+      aria-label={stands
+        ?? (opens ? t("quickLook.drill", { label: column.label }) : column.label)}
+    >
+      <span className="quick-look-columns__label">
+        {/* The label truncates and the `title` carries the whole: a
+          * column path is verbatim evidence, and a list is not the place
+          * to wrap one over three lines. */}
+        <span className="quick-look-columns__name" title={column.label}>
+          {column.label}
+        </span>
+        {stands !== null && (
+          <span className="quick-look-columns__fold">{stands}</span>
+        )}
+      </span>
+      <span className="quick-look-bar is-list" aria-hidden="true">
+        <i
+          style={{
+            width: barWidth(value, columnMax),
+            // Zero load is a gap rather than the ramp's foot, here as in
+            // a cell: an undeclared metric draws the empty surface.
+            background: fill?.background ?? "var(--quick-look-empty)",
+          }}
+        />
+      </span>
+      <span className="quick-look-columns__value">
+        {formatMetric(formats, metric, value)}
+      </span>
+      <span className="quick-look-columns__ratio">
+        {shareLine(column.load, crossings, even, metric, t, formats).value}
+      </span>
+    </button>
   );
 });
 
@@ -1440,7 +1954,7 @@ const PictureTwin = memo(function PictureTwin({
  * rebuilding it whenever the reader changes the metric or the range would spend
  * the whole of Phase 7's hover budget on a line of text.
  */
-function nodeLines(
+export function nodeLines(
   node: PictureNode,
   metric: QuickLookMetric,
   even: number | null,
@@ -1677,7 +2191,16 @@ export function SelectionStrip({
   );
 }
 
-function Segmented<T extends string>({
+/**
+ * The one control shape a picture chooses a reading with.
+ *
+ * Exported because Paimon's matrix draws its own grid but must not draw its own
+ * controls (ADR-0128, Phase 12): the metric and the span are the same two
+ * choices with the same two groups of words, and a second implementation of
+ * them is how one picture came to call the ramp's reach "Range" and the other
+ * "Span".
+ */
+export function Segmented<T extends string>({
   label,
   value,
   options,
@@ -1729,12 +2252,19 @@ function Segmented<T extends string>({
  * even share — is folded in at render by `nodeLines`, out of the `scale` each
  * node carries. Exported for the tests, which read the nodes the way the tip
  * and the pinned strip do rather than through a pointer they have no DOM for.
+ *
+ * `readings` is the host's own extra readings of one cell, folded in here so
+ * that the tip and the pinned strip state them from the same index the pointer
+ * resolves: a format whose cell declares a reading the contract calls its own —
+ * Paimon's count of non-empty LSM levels — would otherwise have to index its
+ * nodes a second time (ADR-0128, Phase 13).
  */
 export function indexNodes(
   account: QuickLookAccount,
   cells: Map<string, QuickLookCell>,
   t: QuickLookTranslate,
   formats: Formatters,
+  readings?: QuickLookPictureProps["cellReadings"],
 ): Map<string, PictureNode> {
   const map = new Map<string, PictureNode>();
   const rowKind = t(axisKey(account.rowKind));
@@ -1805,6 +2335,7 @@ export function indexNodes(
                   .map((flag) => t(flagKey(flag)))
                   .join(t("quickLook.listSeparator")),
               }]),
+          ...(readings?.(cell, row, column, t, formats).lines ?? []),
         ],
         identity: cell.identity,
         scale: { load: cell.load, crossings: cellCrossings(row, column) },

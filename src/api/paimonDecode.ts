@@ -3,6 +3,7 @@ import type {
   CapabilityReason,
   PaimonAccountCoverage,
   PaimonAccountItemEvidence,
+  PaimonAccountItemLocationRequest,
   PaimonAccountPage,
   PaimonAccountPageItemsByKind,
   PaimonAccountPageKind,
@@ -708,31 +709,109 @@ function normalizeCausalLimit(value: unknown) {
   ] as const, "causal limit");
 }
 
-export function validatePaimonAccountPageRequest(
-  request: PaimonAccountPageRequest,
-): PaimonAccountPageRequest {
-  enumValue(request.kind, PAGE_KINDS, "page request kind");
-  const parent = normalizePageParent(request.parent);
-  const allowedParent = request.kind === "manifestArtifacts"
+/**
+ * The collection a parent may be asked for, and the window length any windowed
+ * request may read in.
+ *
+ * Shared by the page request and the location request because the two ask the
+ * same collection the same way; only what they address inside it differs.
+ */
+function validatePaimonAccountWindow(
+  kind: PaimonAccountPageKind,
+  rawParent: PaimonAccountPageParent,
+  limit: unknown,
+): void {
+  enumValue(kind, PAGE_KINDS, "page request kind");
+  const parent = normalizePageParent(rawParent);
+  const allowedParent = kind === "manifestArtifacts"
     ? parent === null
-    : request.kind === "manifestEntries"
+    : kind === "manifestEntries"
       ? parent === null || parent.kind === "manifestArtifact"
-      : request.kind === "bucketCoordinates"
+      : kind === "bucketCoordinates"
         ? parent === null || parent.kind === "partition"
-        : request.kind === "dataFileIdentities"
+        : kind === "dataFileIdentities"
           ? parent === null || parent.kind === "bucketCoordinate"
-        : request.kind === "deletionVectors"
+        : kind === "deletionVectors"
           ? parent === null || parent.kind === "indexEntry"
           : parent === null;
   if (!allowedParent) {
     throw new Error("Paimon page request parent is invalid for its collection kind");
   }
-  unsignedInteger(request.offset, "requested page offset");
-  const limit = unsignedInteger(request.limit, "requested page limit");
-  if (limit < 1 || limit > 500) {
+  const requested = unsignedInteger(limit, "requested page limit");
+  if (requested < 1 || requested > 500) {
     throw new Error("Paimon requested page limit must be between 1 and 500");
   }
+}
+
+export function validatePaimonAccountPageRequest(
+  request: PaimonAccountPageRequest,
+): PaimonAccountPageRequest {
+  validatePaimonAccountWindow(request.kind, request.parent, request.limit);
+  unsignedInteger(request.offset, "requested page offset");
   return request;
+}
+
+/**
+ * The reference namespace each collection's own items are addressed by.
+ *
+ * A location request carries the item's own primary reference, so a request
+ * naming a parent's or a retained value's namespace is refused here rather
+ * than crossing to the native command to be refused there. A changelog entry
+ * is addressed by the Manifest entry it was read from, which is its own
+ * primary reference and not a parent relation.
+ */
+const PAGE_ITEM_NAMESPACES = {
+  manifestOccurrences: "manifest-occurrence",
+  manifestArtifacts: "manifest-artifact",
+  manifestEntries: "manifest-entry",
+  dataFileIdentities: "data-file-identity",
+  partitions: "partition",
+  bucketCoordinates: "bucket-coordinate",
+  changelogEntries: "manifest-entry",
+  indexEntries: "index-entry",
+  deletionVectors: "deletion-vector",
+} as const satisfies Record<PaimonAccountPageKind, ReferenceNamespace>;
+
+export function validatePaimonAccountItemLocationRequest(
+  request: PaimonAccountItemLocationRequest,
+): PaimonAccountItemLocationRequest {
+  validatePaimonAccountWindow(request.kind, request.parent, request.limit);
+  normalizePaimonReference(request.reference, PAGE_ITEM_NAMESPACES[request.kind]);
+  return request;
+}
+
+/**
+ * One located window, decoded exactly as a paged one.
+ *
+ * The offset is the only thing the caller did not choose, so it is the only
+ * check the paged decoder's echo rule is traded for: a located window starts
+ * on a multiple of its own length, lies inside the collection, and holds at
+ * least one item — the target. Everything else, including the status/coverage
+ * agreement and the item shapes, is the page decoder's own.
+ */
+export function normalizePaimonLocatedAccountPage(
+  value: unknown,
+  expectedRequest: PaimonAccountItemLocationRequest,
+  origin: PaimonEvidenceOrigin,
+): PaimonAccountPage {
+  validatePaimonAccountItemLocationRequest(expectedRequest);
+  const raw = object(value, "located Account page");
+  const offset = unsignedInteger(raw.offset, "located page offset");
+  const page = normalizePaimonAccountPage(
+    raw,
+    {
+      kind: expectedRequest.kind,
+      parent: expectedRequest.parent,
+      offset,
+      limit: expectedRequest.limit,
+    },
+    origin,
+  );
+  if (page.status !== "available") return page;
+  if (page.offset % page.limit !== 0 || page.offset >= page.total || page.items.length === 0) {
+    throw new Error("Paimon located page is not an aligned window of its collection");
+  }
+  return page;
 }
 
 function normalizePageParent(value: unknown): PaimonAccountPageParent {
@@ -1107,6 +1186,13 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
   ) {
     throw new Error("Paimon identity requires unique Source Reveal references");
   }
+  const manifestEntryKinds = list(raw.manifestEntryKinds, "Manifest entry kinds").map((value) =>
+    enumValue(value, ["add", "delete", "unknown"] as const, "Manifest entry kind"));
+  if (manifestEntryKinds.length === 0 || manifestEntryKinds.length > 3
+    || new Set(manifestEntryKinds).size !== manifestEntryKinds.length
+    || manifestEntryKinds.length > manifestEntryReferences.length) {
+    throw new Error("Paimon identity requires distinct retained Manifest entry kinds");
+  }
   const fileBytes = decimal(raw.fileSize, "Data File Identity fileSize", true);
   const physicalRecords = decimal(
     raw.physicalRecords,
@@ -1147,6 +1233,7 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
       "data-file-identity",
     ),
     manifestEntryReferences,
+    manifestEntryKinds,
     membership: membershipOutcome,
     metadataStatus,
     fileName: string(raw.fileName, "Data File Identity fileName"),

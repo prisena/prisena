@@ -622,6 +622,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
           data={projection}
           actions={actions}
           drills={recordingDrills().drills}
+          routePageRequest={request}
         />
       </I18nProvider>,
     );
@@ -635,6 +636,53 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("the previous page remains visible");
     expect(markup).toContain("spinner");
     expect(markup).toContain("bucket-0/data-browser-orc-0.orc");
+  });
+
+  test("projects pending and failed windows only onto their retained collection", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    const projection = data(page);
+    const render = () => renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={projection}
+          actions={actions}
+          drills={recordingDrills().drills}
+          routePageRequest={request}
+        />
+      </I18nProvider>,
+    );
+
+    projection.sessionProjection.currentRevisionPagePending = {
+      requestId: "other-account-page",
+      request: { kind: "partitions", parent: null, offset: 0, limit: 100 },
+    };
+    projection.sessionProjection.currentRevisionPageError = {
+      request: { kind: "partitions", parent: null, offset: 0, limit: 100 },
+      message: "another route failed",
+    };
+    const unrelated = render();
+    expect(unrelated).not.toContain("the previous page remains visible");
+    expect(unrelated).not.toContain("another route failed");
+
+    projection.sessionProjection.currentRevisionPagePending = {
+      requestId: "next-data-file-window",
+      request: { ...request, offset: 100 },
+    };
+    projection.sessionProjection.currentRevisionPageError = null;
+    expect(render()).toContain("the previous page remains visible");
+
+    projection.sessionProjection.currentRevisionPagePending = null;
+    projection.sessionProjection.currentRevisionPageError = {
+      request: { ...request, offset: 100 },
+      message: "this collection failed",
+    };
+    expect(render()).toContain("this collection failed");
   });
 
   test("withholds a retained page that answers a different Route", () => {

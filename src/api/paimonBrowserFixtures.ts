@@ -1,4 +1,5 @@
 import type {
+  PaimonAccountItemLocationRequest,
   PaimonAccountPage,
   PaimonAccountPageKind,
   PaimonAccountPageParent,
@@ -9,6 +10,7 @@ import type {
 import {
   normalizePaimonAccountPage,
   normalizePaimonCurrentRevisionRoot,
+  normalizePaimonLocatedAccountPage,
   PAIMON_ARTIFACT_FAMILIES,
   PAIMON_ARTIFACT_SURFACES,
   PAIMON_DEPENDENCY_REVISION,
@@ -16,6 +18,29 @@ import {
 } from "./paimonDecode";
 import { mockPaimonOrcFileReference } from "./formatBrowserFixtures";
 import { mockPaimonParquetIdentity } from "../mockData";
+
+/**
+ * The window the mock reads a whole collection in when it has to find an
+ * ordinal. It is the page rule's own maximum, and the mock's collections are
+ * single-digit, so one window always holds all of one of them.
+ */
+const PAIMON_MOCK_WHOLE_COLLECTION_LIMIT = 500;
+
+/**
+ * The one wire field each collection's items are addressed by, which is the
+ * native `PaimonAccountItem::reference` accessor's own choice.
+ */
+const PAIMON_MOCK_ITEM_REFERENCE_FIELDS: Record<PaimonAccountPageKind, string> = {
+  manifestOccurrences: "manifestOccurrenceReference",
+  manifestArtifacts: "manifestArtifactReference",
+  manifestEntries: "manifestEntryReference",
+  dataFileIdentities: "dataFileIdentityReference",
+  partitions: "partitionReference",
+  bucketCoordinates: "bucketCoordinateReference",
+  changelogEntries: "manifestEntryReference",
+  indexEntries: "indexEntryReference",
+  deletionVectors: "deletionVectorDeclarationReference",
+};
 
 function arenaFor(sessionId: string) {
   return sessionId.replace(/[^A-Za-z0-9._-]/g, "-") || "browser";
@@ -336,6 +361,7 @@ export function browserPaimonAccountPageWire(
       itemKind: "dataFileIdentity",
       dataFileIdentityReference: identity0,
       manifestEntryReferences: [entry0],
+      manifestEntryKinds: ["add"],
       membership: "active",
       metadataStatus: "available",
       fileName: mockPaimonParquetIdentity.fileName,
@@ -376,6 +402,7 @@ export function browserPaimonAccountPageWire(
       itemKind: "dataFileIdentity",
       dataFileIdentityReference: identity1,
       manifestEntryReferences: [entry1],
+      manifestEntryKinds: ["delete"],
       membership: "inactive",
       metadataStatus: "available",
       fileName: "region=west/bucket-1/data-browser-west-old-0.parquet",
@@ -410,6 +437,7 @@ export function browserPaimonAccountPageWire(
       itemKind: "dataFileIdentity",
       dataFileIdentityReference: identity2,
       manifestEntryReferences: [entry2],
+      manifestEntryKinds: ["add"],
       membership: "active",
       metadataStatus: "available",
       fileName: "bucket-0/data-browser-orc-0.orc",
@@ -588,7 +616,7 @@ export function browserPaimonAccountPageWire(
     }],
   };
 
-  const filtered = filterForParent(request.kind, request.parent, items[request.kind]);
+  const filtered = windowItems(request.kind, request.parent, items[request.kind]);
   const start = Math.min(request.offset, filtered.length);
   const pageItems = filtered.slice(start, start + request.limit);
   return {
@@ -613,6 +641,68 @@ export function browserPaimonAccountPage(
     request,
     "browserMock",
   );
+}
+
+/**
+ * The mock's counterpart of `locate_paimon_account_item`.
+ *
+ * It finds the ordinal in the same ordered window the page wire cuts its pages
+ * from, then asks that wire for the aligned page, so the mock cannot answer
+ * with a window the mock's own page command disagrees with — the property the
+ * native command is built on. A reference the collection does not hold is
+ * refused in the native command's words rather than answered with an empty
+ * window.
+ */
+export function browserPaimonLocatedAccountItemPage(
+  overview: PaimonTableOverview,
+  request: PaimonAccountItemLocationRequest,
+): PaimonAccountPage {
+  const ordered = browserPaimonAccountPageWire(overview, {
+    kind: request.kind,
+    parent: request.parent,
+    offset: 0,
+    limit: PAIMON_MOCK_WHOLE_COLLECTION_LIMIT,
+  }) as { items: Array<Record<string, unknown>> };
+  const field = PAIMON_MOCK_ITEM_REFERENCE_FIELDS[request.kind];
+  const ordinal = ordered.items.findIndex((item) => item[field] === request.reference);
+  if (ordinal < 0) {
+    throw new Error(
+      "That reference is not part of this Paimon Session's retained collection",
+    );
+  }
+  const offset = ordinal - ordinal % request.limit;
+  return normalizePaimonLocatedAccountPage(
+    browserPaimonAccountPageWire(overview, {
+      kind: request.kind,
+      parent: request.parent,
+      offset,
+      limit: request.limit,
+    }),
+    request,
+    "browserMock",
+  );
+}
+
+/**
+ * The items of one window, in the order the page publishes them.
+ *
+ * A bucket's own file window walks its LSM — ordered by `level` ascending with
+ * ties left in the retained order (ADR-0128) — so a reader paging through one
+ * bucket meets level 0 before level 1 instead of meeting each level scattered
+ * across every window. The rule mirrors the native page projection exactly, and
+ * like it applies to that parent only: the unparented file inventory and every
+ * other collection keep the order the fixture writes them in.
+ */
+function windowItems(
+  kind: PaimonAccountPageKind,
+  parent: PaimonAccountPageParent,
+  items: Array<Record<string, unknown>>,
+) {
+  const filtered = filterForParent(kind, parent, items);
+  if (kind !== "dataFileIdentities" || parent?.kind !== "bucketCoordinate") return filtered;
+  const level = (item: Record<string, unknown>) =>
+    typeof item.level === "number" ? item.level : Number.MAX_SAFE_INTEGER;
+  return [...filtered].sort((left, right) => level(left) - level(right));
 }
 
 function filterForParent(

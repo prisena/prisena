@@ -90,6 +90,7 @@ function session(route: InspectionSessionBinding["route"], data = inspectorData(
     ui: {
       quickLookExpanded: [],
       quickLookHover: null,
+      quickLookRowFilter: {},
       activeSection: "overview",
       selectedRowGroup: null,
       selectedColumn: null,

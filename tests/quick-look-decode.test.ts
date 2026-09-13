@@ -234,6 +234,68 @@ describe("the Quick Look account decoder", () => {
     }))).toThrow();
   });
 
+  test("accepts a nested population in any axis word the account could name", () => {
+    // The decoder validates the shape, not one format's reading of it: a
+    // nested count is a population beneath one exact cell, counted in an axis
+    // word the contract already knows. Naming Paimon's level here would make
+    // the next format's count a decoder change rather than a projection.
+    const counted = (nestedCount: unknown, overrides: Record<string, unknown> = {}) =>
+      normalizeQuickLookAccount(account({
+        cells: [{ ...account().cells[0], nestedCount }],
+        ...overrides,
+      }));
+
+    expect(counted({ kind: "page", count: 1 }).cells[0]?.nestedCount)
+      .toEqual({ kind: "page", count: 1 });
+    expect(counted({ kind: "level", count: 1 }).cells[0]?.nestedCount)
+      .toEqual({ kind: "level", count: 1 });
+    // A cell that holds nothing counts nothing, which is a reading rather than
+    // an absence, so both zeroes decode together.
+    expect(normalizeQuickLookAccount(account({
+      cells: [{
+        ...account().cells[0],
+        load: { bytes: 0, records: 0, deleteRecords: null, leaves: 0 },
+        nestedCount: { kind: "level", count: 0 },
+      }],
+      coverage: { kind: "complete", leaves: 0 },
+    })).cells[0]?.nestedCount).toEqual({ kind: "level", count: 0 });
+    // A cell with no such reading carries no field for one.
+    expect(normalizeQuickLookAccount(account()).cells[0]?.nestedCount).toBeUndefined();
+
+    // An axis word nobody defined has no catalog key, so it would print
+    // nothing at all.
+    expect(() => counted({ kind: "lsm", count: 1 })).toThrow();
+    expect(() => counted({ count: 1 })).toThrow();
+    // A population beneath a cell cannot exceed the leaves the cell holds, and
+    // cannot be zero where the cell holds leaves or non-zero where it holds
+    // none: either way the count and the load describe two different cells.
+    expect(() => counted({ kind: "level", count: 2 })).toThrow(/exact cell/);
+    expect(() => counted({ kind: "level", count: 0 })).toThrow(/exact cell/);
+    expect(() => counted({ kind: "level", count: -1 })).toThrow();
+    expect(() => counted({ kind: "level", count: 0.5 })).toThrow();
+    expect(() => counted({ kind: "level", count: "1" })).toThrow();
+  });
+
+  test("rejects a nested population on a cell that stands for more than one node", () => {
+    // A cell with no identity is a reading of several nodes — a fold, or two
+    // of the format's own nodes at one crossing — and a distinct population is
+    // neither summed nor inherited from one of them.
+    expect(() => normalizeQuickLookAccount(account({
+      cells: [{ ...account().cells[0], identity: null, nestedCount: { kind: "level", count: 1 } }],
+    }))).toThrow(/exact cell/);
+
+    // The same rule read off the heads: a range on either axis takes the count
+    // with it, however exact the cell beneath it looks.
+    expect(() => normalizeQuickLookAccount(account({
+      rows: [head("rows:0-3", "#0–#3", { folded: 4 })],
+      cells: [{ ...account().cells[0], nestedCount: { kind: "level", count: 1 } }],
+    }))).toThrow(/folded/);
+    expect(() => normalizeQuickLookAccount(account({
+      columns: [head("columns:0-3", "a–d", { folded: 4 })],
+      cells: [{ ...account().cells[0], nestedCount: { kind: "level", count: 1 } }],
+    }))).toThrow(/folded/);
+  });
+
   test("rejects a ribbon on a layer beneath the target", () => {
     expect(() => normalizeQuickLookAccount(account({
       subject: { kind: "parquetRowGroup", rowGroup: 2 },
@@ -252,6 +314,148 @@ describe("the Quick Look account decoder", () => {
   test("rejects an account that claims an origin it cannot have", () => {
     expect(() => normalizeQuickLookAccount(account({ provenance: "sourceArtifact" })))
       .toThrow();
+  });
+
+  /**
+   * A narrowed target's two extra readings (ADR-0087, Phase 13): what the
+   * filter kept, and the WHOLE target's scale the picture is coloured on. Both
+   * are readings of a subject the reader narrowed, so neither may arrive on a
+   * subject that asked for no filter — an unfiltered picture coloured against a
+   * scale nothing on screen is part of would misstate every ratio it draws.
+   */
+  describe("a narrowed target", () => {
+    const narrowed = (overrides: Record<string, unknown> = {}) => account({
+      subject: { kind: "target", rowFilter: "vendor" },
+      rowFilter: { text: "vendor", matched: 1, of: 12 },
+      scale: {
+        load: { bytes: 320, records: 80, deleteRecords: null, leaves: 20 },
+        crossings: 20,
+      },
+      ...overrides,
+    });
+
+    test("carries the filter and the scale the subject asked for", () => {
+      const drawn = normalizeQuickLookAccount(narrowed());
+      expect(drawn.subject).toEqual({ kind: "target", rowFilter: "vendor" });
+      expect(drawn.rowFilter).toEqual({ text: "vendor", matched: 1, of: 12 });
+      expect(drawn.scale?.crossings).toBe(20);
+      // An unfiltered account states neither, and the fields are absent rather
+      // than null: the account this contract published before filters existed.
+      const whole = normalizeQuickLookAccount(account());
+      expect(whole.rowFilter).toBeUndefined();
+      expect(whole.scale).toBeUndefined();
+    });
+
+    test("refuses a filter or a scale the subject cannot own", () => {
+      // Neither reading without a narrowed subject …
+      expect(() => normalizeQuickLookAccount(narrowed({ subject: { kind: "target" } })))
+        .toThrow();
+      // … and never one of the two alone: they are one reading of one subject.
+      expect(() => normalizeQuickLookAccount(narrowed({ scale: null }))).toThrow();
+      expect(() => normalizeQuickLookAccount(narrowed({ rowFilter: null }))).toThrow();
+      // The text has to be the one the subject asked for, trimmed.
+      expect(() => normalizeQuickLookAccount(narrowed({
+        rowFilter: { text: "vendors", matched: 1, of: 12 },
+      }))).toThrow();
+      expect(normalizeQuickLookAccount(narrowed({
+        subject: { kind: "target", rowFilter: " vendor " },
+      })).rowFilter?.text).toBe("vendor");
+      // An empty filter is not a narrower subject at all.
+      expect(() => normalizeQuickLookAccount(account({
+        subject: { kind: "target", rowFilter: "   " },
+      }))).toThrow();
+      expect(() => normalizeQuickLookAccount(account({
+        subject: { kind: "target", rowFilter: "x".repeat(QUICK_LOOK_LIMITS.rowFilterBytes + 1) },
+      }))).toThrow();
+    });
+
+    test("refuses counts and a scale the drawn rows disagree with", () => {
+      expect(() => normalizeQuickLookAccount(narrowed({
+        rowFilter: { text: "vendor", matched: 13, of: 12 },
+      }))).toThrow();
+      // The drawn rows ARE the members that matched, one range at a time: this
+      // account draws one unfolded row, so it matched exactly one member.
+      expect(() => normalizeQuickLookAccount(narrowed({
+        rowFilter: { text: "vendor", matched: 2, of: 12 },
+      }))).toThrow();
+      expect(normalizeQuickLookAccount(narrowed({
+        rows: [head("rows:0-4", "#0 → #4", { folded: 5, identity: null })],
+        rowFilter: { text: "vendor", matched: 5, of: 12 },
+      })).rowFilter?.matched).toBe(5);
+      // The whole target holds the drawn one, on every declared reading and on
+      // the crossings: fewer would make every ratio on screen larger than the
+      // table it claims to be a share of.
+      expect(() => normalizeQuickLookAccount(narrowed({ scale: {
+        load: { bytes: 1, records: 80, deleteRecords: null, leaves: 20 },
+        crossings: 20,
+      } }))).toThrow();
+      expect(() => normalizeQuickLookAccount(narrowed({ scale: {
+        load: { bytes: 320, records: 80, deleteRecords: null, leaves: 20 },
+        crossings: 0,
+      } }))).toThrow();
+      // A null-preserving scale is admitted: the whole target withheld a
+      // reading one of its members never declared.
+      expect(normalizeQuickLookAccount(narrowed({ scale: {
+        load: { bytes: 320, records: null, deleteRecords: null, leaves: 20 },
+        crossings: 20,
+      } })).scale?.load.records).toBeNull();
+    });
+
+    test("refuses a head that does not weigh the cells the account draws", () => {
+      // The margins rule (plan §6, Phase 2): a head carries no reading of its
+      // own, so every margin is the null-preserving sum of the cells the
+      // account DRAWS for it. A filter is where that is easiest to lose — the
+      // column heads are all kept — and a column total of the whole table
+      // beside a grid showing one row of it is the footer and the margin
+      // disagreeing on one page.
+      expect(() => normalizeQuickLookAccount(narrowed({
+        columns: [head("column:0", "vendor_id", {
+          load: { bytes: 320, records: 80, deleteRecords: null, leaves: 20 },
+        })],
+      }))).toThrow();
+      expect(() => normalizeQuickLookAccount(narrowed({
+        rows: [head("row:0", "#0", {
+          load: { bytes: 320, records: 80, deleteRecords: null, leaves: 20 },
+        })],
+      }))).toThrow();
+      // A column no surviving row crossed weighs the empty sum — a declared
+      // zero, because "nothing crossed here" is a reading.
+      expect(normalizeQuickLookAccount(narrowed({
+        columns: [
+          head("column:0", "vendor_id"),
+          head("column:1", "fare", {
+            load: { bytes: 0, records: 0, deleteRecords: 0, leaves: 0 },
+          }),
+        ],
+      })).columns[1].load).toEqual({ bytes: 0, records: 0, deleteRecords: 0, leaves: 0 });
+      // A null-preserving margin is admitted: this cell declares no delete
+      // count, so its column cannot state one either.
+      expect(normalizeQuickLookAccount(narrowed({
+        columns: [head("column:0", "vendor_id", {
+          load: { bytes: 16, records: 4, deleteRecords: null, leaves: 1 },
+        })],
+      })).columns[0].load.deleteRecords).toBeNull();
+    });
+
+    test("states the filter on a refusal, which is the exit past the bounds", () => {
+      // The bounds are computed on the rows that matched, so a table whose
+      // whole `all` is refused can still be narrowed into one — and a refusal
+      // of the narrowed subject still says which subject it is of.
+      const refused = normalizeQuickLookAccount(narrowed({
+        detail: "all",
+        rows: [],
+        columns: [],
+        cells: [],
+        coverage: { kind: "notRetained", axis: "rows", attempted: 4_000, limit: 2_048 },
+      }));
+      expect(refused.rowFilter?.matched).toBe(1);
+      expect(refused.coverage).toEqual({
+        kind: "notRetained",
+        axis: "rows",
+        attempted: 4_000,
+        limit: 2_048,
+      });
+    });
   });
 });
 
@@ -278,6 +482,38 @@ describe("the Quick Look account key", () => {
     // The two states of one subject are two accounts, held at once so the
     // reader can be handed the elided picture back without a second projection.
     expect(quickLookKey(target)).not.toBe(quickLookKey({ ...target, detail: "all" }));
+  });
+
+  test("gives a narrowed target its own pair of accounts", () => {
+    // A filter names a SUBJECT (Phase 13, V1), so it is part of the key: the
+    // narrowed subject has its own folded and `all` pair, its own remembered
+    // expansion, and it cannot be handed the whole target's account by mistake.
+    const narrowed: QuickLookRequest = {
+      subject: { kind: "target", rowFilter: "east" },
+      detail: "folded",
+    };
+    expect(quickLookKey(narrowed)).not.toBe(quickLookKey(target));
+    expect(quickLookKey(narrowed))
+      .not.toBe(quickLookKey({ ...narrowed, detail: "all" }));
+    expect(quickLookKey(narrowed)).not.toBe(quickLookKey({
+      subject: { kind: "target", rowFilter: "west" },
+      detail: "folded",
+    }));
+    // The trim decides identity, because it decides which subject was asked
+    // for: two keys for one picture would project it twice.
+    expect(quickLookKey({
+      subject: { kind: "target", rowFilter: " east " },
+      detail: "folded",
+    })).toBe(quickLookKey(narrowed));
+    // Length-prefixed like every other variable-length part, so a filter that
+    // contains the grammar cannot collide with another subject's key.
+    expect(quickLookKey({
+      subject: { kind: "target", rowFilter: "a|target|folded" },
+      detail: "folded",
+    })).not.toBe(quickLookKey({
+      subject: { kind: "target", rowFilter: "a" },
+      detail: "folded",
+    }));
   });
 
   test("cannot be collided by a reference that contains the separator", () => {
@@ -414,6 +650,44 @@ describe("the Browser Mock Quick Look account", () => {
     expect(layout.coverage.kind).toBe("complete");
   });
 
+  test("narrows every format's target through one shared transform", async () => {
+    // The wire is format-neutral even though only Paimon's card offers the
+    // control today (Phase 13, V3), and the mock mirrors the native rule
+    // through ONE transform: eight copies of it is eight chances for a filtered
+    // picture to be coloured against its own subset in one format and against
+    // the table in another.
+    const narrowed = await inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "target", rowFilter: "vendor" },
+      detail: "all",
+    });
+    const whole = await inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "target" },
+      detail: "all",
+    });
+    expect(narrowed.rows.length).toBeLessThan(whole.rows.length);
+    expect(narrowed.rows.every((row) => row.label.toLowerCase().includes("vendor")))
+      .toBe(true);
+    // Every column head survives, so a column keeps its place as the reader
+    // types, and the scale is the whole target's.
+    expect(narrowed.columns.map((column) => column.key))
+      .toEqual(whole.columns.map((column) => column.key));
+    expect(narrowed.rowFilter).toEqual({
+      text: "vendor",
+      matched: narrowed.rows.length,
+      of: whole.rows.length,
+    });
+    expect(narrowed.scale?.crossings).toBe(whole.cells.length);
+    expect(narrowed.scale?.load.bytes)
+      .toBe(whole.cells.reduce((total, cell) => total + cell.load.bytes, 0));
+    // And the folded state of the same narrowed subject is its own account.
+    const folded = await inspectorApi.getQuickLookAccount(sessionId, {
+      subject: { kind: "target", rowFilter: "vendor" },
+      detail: "folded",
+    });
+    expect(folded.detail).toBe("folded");
+    expect(folded.rowFilter).toEqual(narrowed.rowFilter);
+  });
+
   test("decodes every Browser Mock account through the strict decoder", async () => {
     // The mock and the native projection publish the same contract, so the
     // fixtures are held to the decoder that will police the real payloads —
@@ -422,6 +696,8 @@ describe("the Browser Mock Quick Look account", () => {
       const request of [
         { subject: { kind: "target" }, detail: "folded" },
         { subject: { kind: "target" }, detail: "all" },
+        { subject: { kind: "target", rowFilter: "vendor" }, detail: "folded" },
+        { subject: { kind: "target", rowFilter: "vendor" }, detail: "all" },
         { subject: { kind: "parquetRowGroup", rowGroup: 3 }, detail: "folded" },
         { subject: { kind: "parquetRowGroup", rowGroup: 3 }, detail: "all" },
         { subject: { kind: "parquetColumnChunk", rowGroup: 3, column: 0 }, detail: "folded" },
