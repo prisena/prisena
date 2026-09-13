@@ -1,5 +1,5 @@
 {
-  "recordedAtUtc": "2026-09-13T19:12:59Z",
+  "recordedAtUtc": "2026-09-13T21:48:13.546371Z",
   "protocolVersion": 3,
   "status": "protocol-v3 backfill native gates passed; draft prototype",
   "historicalEvidence": [
@@ -54,6 +54,162 @@
       "worker/src/query_runner.rs": "8d2c2da5486e5c68ace6897548e46ff13f53bea6c295107e542e7bf014999827",
       "worker/src/source.rs": "076e9c423e0bf9c927aabcc737ff91c5ddebcce3bd207ea716026a7f7706f7e7"
     }
+  },
+  "currentLargeCohort": {
+    "recordedAtUtc": "2026-09-13T21:46:52.920555Z",
+    "completedAtUtc": "2026-09-13T21:48:13.546371Z",
+    "source": {
+      "gitCommit": "d0e0cc9cb220cbd8567566649b7852aabe006eb9",
+      "gitTree": "bce2c2b5ece871599f35f095929ce74e4ed00766",
+      "trackedExecutableSourceClean": true
+    },
+    "hello": {
+      "build": "v3-large-current",
+      "formats": [
+        "parquet",
+        "csv"
+      ],
+      "type": "hello",
+      "version": 3
+    },
+    "limits": {
+      "max_file_bytes": 4294967296,
+      "max_read_bytes": 34359738368,
+      "max_read_calls": 1000000,
+      "memory_bytes": 268435456,
+      "operation_timeout_secs": 600,
+      "socket_timeout_secs": 600
+    },
+    "artifacts": {
+      "host": {
+        "bytes": 1929792,
+        "sha256": "c12793a4af22ae41b28b2f6b93a396cf060384b0ac177f27e92eaacc17a740b6"
+      },
+      "worker": {
+        "bytes": 241568696,
+        "sha256": "f8a0378457a18561b4ae0d2398c416f9d8d4827131d219bc9e4c21ac6cd6bdd3"
+      }
+    },
+    "fixture": {
+      "bytes": 2162480828,
+      "sha256": "c1f55caa40b1d45f6de3e59ab3bcdd44b3100a89612af9674662b7f3921b8eb5",
+      "reused": true,
+      "sourceRevision": "{\"device\":16777230,\"inode\":491887167,\"bytes\":2162480828,\"modified_seconds\":1789312732,\"modified_nanos\":565987414,\"changed_seconds\":1789336012,\"changed_nanos\":891583911}"
+    },
+    "inputsStable": true,
+    "runs": {
+      "descriptor": {
+        "openAlgorithm": "local-file-seek-prefix64",
+        "openReadUnit": "actual-file-read",
+        "openWallMicros": 735854,
+        "openReads": {
+          "bytes": 3793636,
+          "calls": 32966
+        },
+        "queryWallMicros": 28738243,
+        "queryReads": {
+          "bytes": 2160758078,
+          "calls": 5494
+        }
+      },
+      "proxy": {
+        "openAlgorithm": "random-access-column-blocks",
+        "openReadUnit": "broker-range-delivery",
+        "openWallMicros": 2251150,
+        "openReads": {
+          "bytes": 2162442274,
+          "calls": 5500
+        },
+        "queryWallMicros": 29543948,
+        "queryReads": {
+          "bytes": 2160758078,
+          "calls": 5494
+        }
+      }
+    },
+    "cancellation": {
+      "natural": {
+        "artificialReadDelay": false,
+        "cumulativeReadBytesAtAcceptance": {
+          "descriptor": 71450524,
+          "proxy": 2232459286
+        },
+        "terminalReadOutcomes": {
+          "descriptor": {
+            "finished": 172,
+            "canceled": 0
+          },
+          "proxy": {
+            "finished": 178,
+            "canceled": 0
+          }
+        }
+      },
+      "heldAfterRealSourceIO": {
+        "acceptedActiveReads": {
+          "descriptor": 1,
+          "proxy": 1
+        },
+        "terminalReadOutcomes": {
+          "descriptor": {
+            "finished": 170,
+            "canceled": 1
+          },
+          "proxy": {
+            "finished": 170,
+            "canceled": 1
+          }
+        }
+      },
+      "allFourTerminals": {
+        "runtimeDropped": true,
+        "threadJoined": true,
+        "activeWork": 0,
+        "activeReads": 0,
+        "heldReads": 0,
+        "postTerminalDeliveredReadObservationMillis": 100,
+        "sameWorkerRecoveryQueryRows": 1
+      }
+    },
+    "exactAggregateRows": [
+      [
+        "1",
+        "60000000",
+        "29997944345196024"
+      ],
+      [
+        "2",
+        "60000000",
+        "30003159642123362"
+      ],
+      [
+        "3",
+        "60000000",
+        "29997310996306687"
+      ]
+    ],
+    "rawReportsRetainedInIgnoredResults": true,
+    "rawReportDirectory": "results/v3/large.7VnLg3",
+    "rawReportSha256": {
+      "inputs-before.json": "9c2adc13923978c6c3cc2f00b4248119618c53ef83d265443e823369a0033788",
+      "fixture.json": "0b26dc6ffcc65c7634c442b74eaf281f58ce13cc8f95c9be84e8bc95ce82dfbc",
+      "warmup-descriptor.json": "155ac7174bd31ac241a5da395aff2649502e3d24928653b90843c5a673558e43",
+      "warmup-proxy.json": "364fc2b7f90769dc01e9b85f296e45934dd318d225961b33681326ed36340f37",
+      "descriptor.json": "c7a1981e06c923d8f29cad975b9c229240de6964f18246b0cd711b8613724e38",
+      "proxy.json": "3cd8397186143157300e1098ebb0b3223cfed5a5186d51c349cc92f5a036fa06",
+      "cancel-descriptor.json": "2aea3615ff0acd76395a1b9918a6523f6314e3507dc26cc874e9c138ee1621c4",
+      "cancel-proxy.json": "746e18aa86b6cba7409aaa0b118939b48a8a90d1417bdc8bb242cf2f035847da",
+      "cancel-held-descriptor.json": "fd429791410373da9ece52d7cdddb2397ee382bfbcd837c757ef3bbaeeee9ec9",
+      "cancel-held-proxy.json": "89a65d0fb0f14687c1d2c0ab349a54639b6b1d17966582cb4fac041b6bc757f1",
+      "summary.json": "bf9f0ac5f88044279fff3841eae1d7c2238bc52a47dfafd71255647deda0b4cf"
+    },
+    "interpretation": [
+      "Descriptor Open uses the production-shaped local File seek and 64-byte Page-header-prefix path; Proxy Open uses the remote-shaped random-access column-block path.",
+      "Open results prove the local fd path avoids whole-file Open and the current proxy algorithm transfers approximately the whole file; they are not a transport-only IPC comparison.",
+      "Complete Query uses the same native scan path in both modes and fully drains exact aggregate results.",
+      "Natural cancellation adds no artificial delay; the held companion retains one completion only after real source I/O.",
+      "The 100 ms post-terminal observation proves delivered-read counters stayed fixed; it does not independently count rejected or attempted read admission."
+    ]
   },
   "preBackfillSource": {
     "protocolVersion": 2,
