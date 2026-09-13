@@ -3,15 +3,26 @@
 ## Format Plugin planning
 
 The [Format Plugin decision map](https://github.com/prisena/prisena/issues/242)
-targets independently built format code and frontend assets loaded at startup,
-with first-build and branch-switch cost as the primary motivation.
+started from independently built format code and frontend assets loaded at
+startup, with first-build and branch-switch cost as the primary motivation. The
+owner's architecture review retained independently selectable native code but
+superseded the frontend-asset premise with one frontend build.
 [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
 accepts a supervised worker per format and exact shared contract identity.
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 accepts fine-grained native functions with complete Open capture and independent
 Generator, recorded in the [capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
-These are design decisions, not implemented support. Frontend/startup contracts,
-native proof, performance gates and migration remain on the map.
+[ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
+keeps one frontend build and supplies the first executable registration seam:
+Parquet and Paimon project format-native routes and contextual actions from one
+immutable admitted-function snapshot, and Paimon privately owns its child-file
+presentation. The representative navigation, Tool and I/O boundaries consume
+that same snapshot. The
+[startup-schema evaluation](research/format-plugin-contract-schema.md) selects
+one Rust schema as the source for canonical JSON Schema, its SHA-256 and matching
+TypeScript in #249. This is frontend contract evidence, not worker discovery or
+native operation authority. #249 startup admission, remaining route migration,
+performance gates and the broader native migration remain on the map.
 
 ## Source loading in its own Tab
 

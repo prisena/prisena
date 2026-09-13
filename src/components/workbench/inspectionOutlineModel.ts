@@ -69,6 +69,12 @@ import {
   windowOffsetFor,
   OUTLINE_DIRECT_CHILD_LIMIT as DIRECT_CHILD_LIMIT,
 } from "../../shared/paging";
+import {
+  bundledFormatFrontends,
+  type AdmittedFormatFunctions,
+  type FormatFunctionId,
+  type ManagedFormatTargetKind,
+} from "../../formats/frontend";
 
 /**
  * Row Groups list fewer direct children than anything else, because a Row Group
@@ -181,6 +187,7 @@ export function projectInspectionOutline(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
   expandedIds: ReadonlySet<string>,
+  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
 ): readonly InspectionOutlineRow[] {
   const rows: InspectionOutlineRow[] = [];
   const currentKey = inspectionRouteKey(session.route);
@@ -207,7 +214,7 @@ export function projectInspectionOutline(
   };
 
   if (session.tab.kind === "run") {
-    for (const node of projectInspectionNavigation(session, labels)) {
+    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
       appendNavigationNode(node, 0, expandedIds, append);
     }
     return rows;
@@ -219,7 +226,7 @@ export function projectInspectionOutline(
     // instead, so Stripes listed nothing until a table drill had already put
     // the Route inside a Stripe: the outline could only show where the reader
     // had been, never where they could go.
-    for (const node of projectInspectionNavigation(session, labels)) {
+    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
       if (node.id !== "file") {
         appendNavigationNode(node, 0, expandedIds, append);
         continue;
@@ -240,7 +247,7 @@ export function projectInspectionOutline(
   if (session.data.targetKind === "avroFile") {
     // See the ORC branch above: the tree belongs to the format, not to the tab
     // the file happened to be opened from.
-    for (const node of projectInspectionNavigation(session, labels)) {
+    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
       if (node.id !== "file") {
         appendNavigationNode(node, 0, expandedIds, append);
         continue;
@@ -259,14 +266,14 @@ export function projectInspectionOutline(
     return rows;
   }
   if (session.data.targetKind === "csvFile") {
-    for (const node of projectInspectionNavigation(session, labels)) {
+    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
       appendNavigationNode(node, 0, expandedIds, append);
     }
     return rows;
   }
 
   if (session.data.targetKind === "icebergTable") {
-    for (const node of projectInspectionNavigation(session, labels)) {
+    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
       appendCurrentIcebergNavigationNode(
         node,
         0,
@@ -278,14 +285,14 @@ export function projectInspectionOutline(
     return rows;
   }
   if (session.data.targetKind === "deltaTable") {
-    for (const node of projectInspectionNavigation(session, labels)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
+    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
     return rows;
   }
-  if(session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
+  if(session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels,admittedFormatFunctions))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
 
   if (session.data.targetKind === "paimonTable") {
     const projection = session.data.sessionProjection;
-    for (const node of projectInspectionNavigation(session, labels)) {
+    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
       appendCurrentPaimonNavigationNode(
         node,
         0,
@@ -297,7 +304,11 @@ export function projectInspectionOutline(
         rows,
       );
     }
-    return rows;
+    return admitManagedOutlineRows(
+      rows,
+      { ...session, data: session.data },
+      admittedFormatFunctions,
+    );
   }
 
   if (session.data.targetKind !== "parquetFile") return rows;
@@ -348,7 +359,303 @@ export function projectInspectionOutline(
   // navigation model, so the two roots beside the file are appended here.
   append("revision", labels.revision, { root: "revision" }, 0, false);
   append("query", labels.query, { root: "query" }, 0, false);
-  return rows;
+  return admitManagedOutlineRows(rows, session, admittedFormatFunctions);
+}
+
+interface OutlineRowTreeNode {
+  readonly row: InspectionOutlineRow;
+  readonly children: OutlineRowTreeNode[];
+}
+
+/**
+ * The Outline has format-specific appenders that deliberately build more than
+ * the navigation trace. Admit their final rows as well, so a rebuilt child or
+ * disclosure request cannot bypass the frozen format-function snapshot.
+ */
+function admitManagedOutlineRows(
+  rows: readonly InspectionOutlineRow[],
+  session: InspectionSessionBinding,
+  admittedFormatFunctions: AdmittedFormatFunctions,
+): readonly InspectionOutlineRow[] {
+  const targetKind = session.data.targetKind;
+  if (targetKind !== "parquetFile" && targetKind !== "paimonTable") return rows;
+
+  const roots: OutlineRowTreeNode[] = [];
+  const stack: OutlineRowTreeNode[] = [];
+  for (const row of rows) {
+    while (stack.length > 0 && stack[stack.length - 1]!.row.depth >= row.depth) {
+      stack.pop();
+    }
+    const node: OutlineRowTreeNode = { row, children: [] };
+    const parent = stack[stack.length - 1];
+    if (parent) parent.children.push(node);
+    else roots.push(node);
+    stack.push(node);
+  }
+
+  const admit = (node: OutlineRowTreeNode): OutlineRowTreeNode | null => {
+    const children = node.children.flatMap((child) => {
+      const admitted = admit(child);
+      return admitted ? [admitted] : [];
+    });
+    const ownAvailable = outlineRouteIsAvailable(
+      node.row.route,
+      targetKind,
+      admittedFormatFunctions,
+    );
+    if (!ownAvailable) {
+      if (children.length === 0) return null;
+      return {
+        row: {
+          ...node.row,
+          route: null,
+          current: false,
+          expandable: true,
+          expanded: node.row.expanded,
+          loadOnExpand: undefined,
+        },
+        children,
+      };
+    }
+
+    const loadAvailable = node.row.loadOnExpand === undefined
+      || outlineLoadIsAvailable(
+        node.row.loadOnExpand,
+        targetKind,
+        admittedFormatFunctions,
+      );
+    const loadOnExpand = loadAvailable ? node.row.loadOnExpand : undefined;
+    if (
+      node.row.route === null
+      && node.row.loadOnExpand !== undefined
+      && !loadAvailable
+      && children.length === 0
+    ) return null;
+    const routeAllowsExpansion = managedRouteAllowsExpansion(
+      node.row.route,
+      session,
+      admittedFormatFunctions,
+    );
+    const expandable = node.row.expanded
+      ? children.length > 0 || loadOnExpand !== undefined
+      : node.row.expandable
+        && routeAllowsExpansion
+        && (loadAvailable || children.length > 0);
+    return {
+      row: {
+        ...node.row,
+        expandable,
+        expanded: expandable && node.row.expanded,
+        loadOnExpand,
+      },
+      children,
+    };
+  };
+
+  const admittedRoots = roots.flatMap((root) => {
+    const admitted = admit(root);
+    return admitted ? [admitted] : [];
+  });
+  const flattened: InspectionOutlineRow[] = [];
+  const flatten = (node: OutlineRowTreeNode) => {
+    flattened.push(node.row);
+    for (const child of node.children) flatten(child);
+  };
+  for (const root of admittedRoots) flatten(root);
+  return flattened;
+}
+
+function outlineRouteIsAvailable(
+  route: InspectionRoute | null,
+  targetKind: ManagedFormatTargetKind,
+  admittedFormatFunctions: AdmittedFormatFunctions,
+): boolean {
+  if (route === null || route.root === "revision" || route.root === "run") return true;
+  if (route.root === "query") {
+    const action = admittedFormatFunctions.projectQuery(targetKind);
+    return action.kind === "function" && action.decision === "available";
+  }
+  return admittedFormatFunctions.projectRoute(route.file).required.decision === "available";
+}
+
+function formatFunctionIsAvailable(
+  functionId: FormatFunctionId,
+  admittedFormatFunctions: AdmittedFormatFunctions,
+): boolean {
+  return admittedFormatFunctions.decision(functionId).decision === "available";
+}
+
+function outlineLoadIsAvailable(
+  load: InspectionOutlineLoad,
+  targetKind: ManagedFormatTargetKind,
+  admittedFormatFunctions: AdmittedFormatFunctions,
+): boolean {
+  if (targetKind === "parquetFile") {
+    if (load.kind === "parquetColumnChunks") {
+      return formatFunctionIsAvailable("parquet.column-chunks", admittedFormatFunctions);
+    }
+    if (load.kind === "parquetPages") {
+      return formatFunctionIsAvailable("parquet.pages", admittedFormatFunctions);
+    }
+    return true;
+  }
+
+  switch (load.kind) {
+    case "manifests":
+    case "manifestEntries":
+      return formatFunctionIsAvailable("paimon.manifests", admittedFormatFunctions);
+    case "parquetColumnChunks":
+    case "parquetPages":
+      return formatFunctionIsAvailable(
+        "paimon.child.parquet.structure",
+        admittedFormatFunctions,
+      );
+    case "orcSchema":
+    case "orcStripes":
+    case "orcColumns":
+    case "orcStreams":
+      return formatFunctionIsAvailable("paimon.child.orc.structure", admittedFormatFunctions);
+    case "paimonAccount": {
+      const functionId: FormatFunctionId = (() => {
+        switch (load.request.kind) {
+          case "manifestOccurrences":
+          case "manifestArtifacts":
+          case "manifestEntries": return "paimon.manifests";
+          case "dataFileIdentities": return "paimon.membership";
+          case "partitions":
+          case "bucketCoordinates": return "paimon.layout";
+          case "changelogEntries": return "paimon.changelog";
+          case "indexEntries":
+          case "deletionVectors": return "paimon.indexes";
+        }
+      })();
+      return formatFunctionIsAvailable(functionId, admittedFormatFunctions);
+    }
+    case "paimonStructure": {
+      const functionId: FormatFunctionId = (() => {
+        switch (load.request.kind) {
+          case "parquetRowGroups":
+          case "parquetColumnChunks":
+          case "parquetPages": return "paimon.child.parquet.structure";
+          case "orcSchema":
+          case "orcStripes":
+          case "orcColumns":
+          case "orcStreams": return "paimon.child.orc.structure";
+          case "avroSchema":
+          case "avroBlocks": return "paimon.child.avro.structure";
+        }
+      })();
+      return formatFunctionIsAvailable(functionId, admittedFormatFunctions);
+    }
+    case "icebergAccount":
+    case "deltaAccount":
+    case "hudiAccount":
+      return true;
+  }
+}
+
+function managedRouteAllowsExpansion(
+  route: InspectionRoute | null,
+  session: InspectionSessionBinding,
+  admittedFormatFunctions: AdmittedFormatFunctions,
+): boolean {
+  if (route?.root !== "file") return true;
+  if (route.file.kind === "parquetFile") {
+    switch (route.file.page.page) {
+      case "overview":
+        return formatFunctionIsAvailable("parquet.schema", admittedFormatFunctions)
+          || formatFunctionIsAvailable("parquet.row-groups", admittedFormatFunctions);
+      case "schema":
+      case "schema-field":
+        return formatFunctionIsAvailable("parquet.schema", admittedFormatFunctions);
+      case "row-groups":
+        return formatFunctionIsAvailable("parquet.row-groups", admittedFormatFunctions);
+      case "row-group":
+        return formatFunctionIsAvailable("parquet.column-chunks", admittedFormatFunctions);
+      case "column-chunk":
+        return formatFunctionIsAvailable("parquet.pages", admittedFormatFunctions);
+      case "page":
+        return formatFunctionIsAvailable("parquet.page-introspect", admittedFormatFunctions);
+      case "page-stored-payload":
+        return false;
+    }
+  }
+  if (route.file.kind !== "paimonTable") return true;
+  const page = route.file.page;
+  if (page.page !== "data-file") return true;
+  if (page.within !== null) {
+    if (page.within.page === "page") {
+      return formatFunctionIsAvailable(
+        "paimon.child.parquet.page-introspect",
+        admittedFormatFunctions,
+      );
+    }
+    if (page.within.page === "page-stored-payload") return false;
+    return formatFunctionIsAvailable(
+      "paimon.child.parquet.structure",
+      admittedFormatFunctions,
+    );
+  }
+  if (page.physical?.kind === "orcFile") {
+    if (page.physical.page.page === "stream") {
+      return formatFunctionIsAvailable(
+        "paimon.child.orc.stream-introspect",
+        admittedFormatFunctions,
+      );
+    }
+    if (
+      page.physical.page.page === "stream-entries"
+      || page.physical.page.page === "stream-stored-payload"
+    ) return false;
+    return formatFunctionIsAvailable(
+      "paimon.child.orc.structure",
+      admittedFormatFunctions,
+    );
+  }
+  if (page.physical?.kind === "avroFile") {
+    if (page.physical.page.page === "block") {
+      return formatFunctionIsAvailable(
+        "paimon.child.avro.block-detail",
+        admittedFormatFunctions,
+      );
+    }
+    if (page.physical.page.page === "block-stored-payload") return false;
+    return formatFunctionIsAvailable(
+      "paimon.child.avro.structure",
+      admittedFormatFunctions,
+    );
+  }
+  const childStructure = paimonChildStructureFunction(session, page);
+  return childStructure !== null
+    && formatFunctionIsAvailable(childStructure, admittedFormatFunctions);
+}
+
+function paimonChildStructureFunction(
+  session: InspectionSessionBinding,
+  route: Extract<PaimonTableRoute, { page: "data-file" }>,
+): FormatFunctionId | null {
+  if (session.data.targetKind !== "paimonTable") return null;
+  const identityReference = route.dataFileIdentityReference;
+  if (identityReference === undefined) return null;
+  const pages = [
+    session.data.sessionProjection.currentRevisionPage,
+    ...Object.values(session.data.sessionProjection.outlineAccountPages),
+  ];
+  const format = pages.flatMap((page) => (
+    page?.kind === "dataFileIdentities" ? page.items : []
+  )).find((item) => (
+    item.dataFileIdentityReference === identityReference
+  ))?.fileFormat;
+  if (format === "parquet") return "paimon.child.parquet.structure";
+  if (format === "orc") return "paimon.child.orc.structure";
+  if (format === "avro") return "paimon.child.avro.structure";
+  const retained = session.data.sessionProjection.outlineStructure.files.find((file) => (
+    file.dataFile.dataFileIdentityReference === identityReference
+  ));
+  if (retained?.structure.kind === "parquetFile") return "paimon.child.parquet.structure";
+  if (retained?.structure.kind === "orcFile") return "paimon.child.orc.structure";
+  if (retained?.structure.kind === "avroFile") return "paimon.child.avro.structure";
+  return null;
 }
 
 export function inspectionOutlineAncestorIds(

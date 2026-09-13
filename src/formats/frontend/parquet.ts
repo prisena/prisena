@@ -1,0 +1,108 @@
+import type { ParquetFileRoute } from "../../types";
+import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
+import {
+  FormatFrontendError,
+  freezeRouteProjection,
+  notApplicableFormatNativeAction,
+  projectFormatNativeAction,
+  projectedFunction,
+  type AdmittedFormatFunctions,
+  type FormatFrontendModule,
+  type FormatNativeActionProjection,
+  type ParquetFunctionId,
+} from "./types";
+
+export const PARQUET_FUNCTION_IDS = Object.freeze([
+  "parquet.recognize",
+  "parquet.open",
+  "parquet.schema",
+  "parquet.row-groups",
+  "parquet.column-chunks",
+  "parquet.pages",
+  "parquet.quick-look",
+  "parquet.preview",
+  "parquet.page-introspect",
+  "parquet.query",
+  "parquet.generate",
+] satisfies readonly ParquetFunctionId[]);
+
+function requiredFunction(route: ParquetFileRoute): ParquetFunctionId {
+  switch (route.page) {
+    case "overview": return "parquet.open";
+    case "schema":
+    case "schema-field": return "parquet.schema";
+    case "row-groups":
+    case "row-group": return "parquet.row-groups";
+    case "column-chunk": return "parquet.column-chunks";
+    case "page": return "parquet.pages";
+    case "page-stored-payload": return "parquet.page-introspect";
+  }
+}
+
+/** Explicit Page Introspect for a standalone Parquet Session. */
+export function projectParquetPageIntrospect(
+  admitted: AdmittedFormatFunctions,
+  route: ParquetFileRoute,
+): FormatNativeActionProjection<"pageIntrospect"> {
+  if (route.page !== "page") {
+    return notApplicableFormatNativeAction("parquetFile", "pageIntrospect");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "parquetFile",
+    "pageIntrospect",
+    "parquet.page-introspect",
+  );
+}
+
+/** Every standalone Parquet structural Route retains a bounded Preview scope. */
+export function projectParquetPreview(
+  admitted: AdmittedFormatFunctions,
+  _route: ParquetFileRoute,
+): FormatNativeActionProjection<"preview"> {
+  return projectFormatNativeAction(
+    admitted,
+    "parquetFile",
+    "preview",
+    "parquet.preview",
+  );
+}
+
+/** Use the existing format-native subject mapper as the applicability owner. */
+export function projectParquetQuickLook(
+  admitted: AdmittedFormatFunctions,
+  route: ParquetFileRoute,
+): FormatNativeActionProjection<"quickLook"> {
+  if (parquetQuickLookSubject(route) === null) {
+    return notApplicableFormatNativeAction("parquetFile", "quickLook");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "parquetFile",
+    "quickLook",
+    "parquet.quick-look",
+  );
+}
+
+export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
+  descriptor: Object.freeze({
+    targetKind: "parquetFile",
+    functionIds: PARQUET_FUNCTION_IDS,
+    queryFunctionId: "parquet.query",
+  }),
+  projectRoute(
+    route: Parameters<FormatFrontendModule["projectRoute"]>[0],
+    admitted: AdmittedFormatFunctions,
+  ) {
+    if (route.kind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Parquet frontend cannot project another format's File Route",
+      );
+    }
+    return freezeRouteProjection(
+      "parquetFile",
+      projectedFunction(admitted, requiredFunction(route.page)),
+    );
+  },
+});

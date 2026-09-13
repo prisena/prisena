@@ -3899,6 +3899,7 @@ function paimonSession(
     const legacyEntry = manifestEntries["mf-1"].items[routePage.entry ?? 0]
       ?? manifestEntries["mf-1"].items[0];
     const routedOrc = routePage.physical?.kind === "orcFile";
+    const routedAvro = routePage.physical?.kind === "avroFile";
     const baseIdentity = currentRevisionPage.items[0];
     currentRevisionPage = {
       ...currentRevisionPage,
@@ -3918,8 +3919,12 @@ function paimonSession(
         ...baseIdentity,
         dataFileIdentityReference: routePage.dataFileIdentityReference
           ?? baseIdentity.dataFileIdentityReference,
-        fileName: routedOrc ? "data-def-0.orc" : legacyEntry.fileName,
-        fileFormat: routedOrc ? "orc" : legacyEntry.fileFormat,
+        fileName: routedOrc
+          ? "data-def-0.orc"
+          : routedAvro
+            ? "data-def-0.avro"
+            : legacyEntry.fileName,
+        fileFormat: routedOrc ? "orc" : routedAvro ? "avro" : legacyEntry.fileFormat,
         fileReference: routePage.fileReference,
         structureAvailability: routePage.fileReference
           ? { status: "available" }

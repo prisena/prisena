@@ -22,12 +22,18 @@ import { browserPaimonAccountPage } from "../src/api/paimonBrowserFixtures";
 import {
   makeMockColumnChunks,
   makeMockPaimonEntries,
+  makeMockParquetPreview,
   makeMockParquetPageDetail,
   makeMockParquetPages,
   mockOverview,
   mockPaimonOverview,
   mockRowGroups,
 } from "../src/mockData";
+import {
+  FormatFrontendError,
+  createReducedFormatFrontendsForTest,
+  type AdmittedFormatFunctions,
+} from "../src/formats/frontend";
 import type {
   HudiTableRoute,
   InspectionRoute,
@@ -254,6 +260,446 @@ describe("Inspection Session Page Detail I/O admission", () => {
         .toBe(secondReference);
     } finally {
       detailSpy.mockRestore();
+    }
+  });
+});
+
+describe("Format function operation admission", () => {
+  test("does not translate a malformed frontend contract into source state", async () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    };
+    const admitted = createReducedFormatFrontendsForTest({
+      available: ["parquet.recognize", "parquet.open", "parquet.preview"],
+    });
+    const malformed: AdmittedFormatFunctions = {
+      snapshot: admitted.snapshot,
+      decision: (functionId) => admitted.decision(functionId),
+      requireAvailable: () => {
+        throw new FormatFrontendError("invalidProjection", "malformed test projection");
+      },
+      projectRoute: (fileRoute) => admitted.projectRoute(fileRoute),
+      projectQuery: (targetKind) => admitted.projectQuery(targetKind),
+    };
+    const harness = createHarness(parquetSeed(route), malformed);
+    const previewSpy = spyOn(inspectorApi, "previewParquetData");
+
+    try {
+      await expect(harness.io.loadPreview(
+        "session-io",
+        "session-io",
+        { kind: "file" },
+        0,
+      )).rejects.toThrow("malformed test projection");
+      expect(previewSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(harness.state, "session-io")?.preview).toBeNull();
+      expect(harness.state.sessions["session-io"].error).toBeNull();
+    } finally {
+      previewSpy.mockRestore();
+    }
+  });
+
+  test("stops an unselected Route before Quick Look or structural I/O", async () => {
+    const page = makeMockParquetPages(0, 1)[0];
+    if (!page) throw new Error("Expected a mock Page");
+    const route = standaloneRoute("page", page.ordinal);
+    const formatFunctions = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+        "parquet.column-chunks",
+      ],
+    });
+    const seed: InspectionSessionSeed = {
+      overview: { ...mockOverview, sessionId: "session-io" },
+      openedAt: "2026-09-14T00:00:00Z",
+      route,
+    };
+    const harness = createHarness(seed, formatFunctions);
+    const initialHarness = createHarness(seed, formatFunctions);
+    const directHarness = createHarness(
+      seed,
+      createReducedFormatFrontendsForTest({
+        available: ["parquet.recognize", "parquet.open"],
+      }),
+    );
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount");
+    const rowGroupSpy = spyOn(inspectorApi, "getRowGroups");
+    const columnSpy = spyOn(inspectorApi, "getColumnChunks");
+    const pageSpy = spyOn(inspectorApi, "getParquetPages");
+
+    try {
+      await harness.io.ensureRouteData("session-io", route);
+      await initialHarness.io.initializeSession("session-io", route);
+      await directHarness.io.loadRowGroupPage("session-io", 0);
+      await directHarness.io.loadColumnChunkPage("session-io", 0, 0);
+      await directHarness.io.loadParquetPagePage("session-io", route, 0, 1, 0);
+
+      expect(quickLookSpy).not.toHaveBeenCalled();
+      expect(rowGroupSpy).not.toHaveBeenCalled();
+      expect(columnSpy).not.toHaveBeenCalled();
+      expect(pageSpy).not.toHaveBeenCalled();
+      expect(harness.state.sessions["session-io"].pendingMetadata).toBeNull();
+      expect(initialHarness.state.sessions["session-io"].pendingMetadata).toBeNull();
+      expect(directHarness.state.sessions["session-io"].pendingMetadata).toBeNull();
+      expect(Object.keys(harness.state.sessions["session-io"].quickLook)).toHaveLength(0);
+      expect(harness.state.sessions["session-io"].error).toBeNull();
+    } finally {
+      for (const spy of [quickLookSpy, rowGroupSpy, columnSpy, pageSpy]) {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  test("stops unselected standalone and Paimon Quick Look on available Routes", async () => {
+    const parquetOverview: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    };
+    const paimonOverview: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ page: "overview" }),
+    };
+    const standalone = createHarness(
+      parquetSeed(parquetOverview),
+      createReducedFormatFrontendsForTest({
+        available: ["parquet.recognize", "parquet.open"],
+      }),
+    );
+    const table = createHarness(
+      paimonSeed(paimonOverview, "unused"),
+      createReducedFormatFrontendsForTest({
+        available: ["paimon.recognize", "paimon.open"],
+      }),
+    );
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount")
+      .mockImplementation(async () => { throw new Error("unexpected Quick Look"); });
+
+    try {
+      await standalone.io.ensureRouteData("session-io", parquetOverview);
+      await table.io.ensureRouteData("session-paimon-io", paimonOverview);
+      await standalone.io.loadQuickLook(
+        "session-io",
+        { subject: { kind: "target" }, detail: "all" },
+      );
+      await table.io.loadQuickLook(
+        "session-paimon-io",
+        { subject: { kind: "target" }, detail: "all" },
+      );
+
+      expect(quickLookSpy).not.toHaveBeenCalled();
+      expect(Object.keys(standalone.state.sessions["session-io"].quickLook)).toHaveLength(0);
+      expect(Object.keys(table.state.sessions["session-paimon-io"].quickLook)).toHaveLength(0);
+      expect(standalone.state.sessions["session-io"].error).toBeNull();
+      expect(table.state.sessions["session-paimon-io"].error).toBeNull();
+    } finally {
+      quickLookSpy.mockRestore();
+    }
+  });
+
+  test("stops standalone and Paimon-child Page Introspect before state or native I/O", async () => {
+    const page = makeMockParquetPages(0, 1)[0];
+    const entry = makeMockPaimonEntries("mf-0").find(
+      (candidate) => candidate.drillIn.status === "available",
+    );
+    if (!page || !entry) throw new Error("Expected Page and child fixtures");
+    const fileReference = readableReference(entry);
+    const standalonePageRoute = standaloneRoute("page", page.ordinal);
+    const childRoute = paimonPageRoute(entry.ordinal, fileReference, page.ordinal);
+    const standalone = createHarness(
+      parquetSeed(standalonePageRoute),
+      createReducedFormatFrontendsForTest({
+        available: [
+          "parquet.recognize",
+          "parquet.open",
+          "parquet.row-groups",
+          "parquet.column-chunks",
+          "parquet.pages",
+        ],
+      }),
+    );
+    const child = createHarness(
+      paimonSeed(childRoute, fileReference),
+      createReducedFormatFrontendsForTest({
+        available: [
+          "paimon.recognize",
+          "paimon.open",
+          "paimon.membership",
+          "paimon.child.parquet.structure",
+        ],
+      }),
+    );
+    const detailSpy = spyOn(inspectorApi, "getParquetPageDetail");
+
+    try {
+      await standalone.io.loadParquetPageDetail(
+        "session-io",
+        "session-io",
+        0,
+        1,
+        page.ordinal,
+      );
+      await child.io.loadParquetPageDetail(
+        "session-paimon-io",
+        "session-paimon-io",
+        0,
+        1,
+        page.ordinal,
+      );
+
+      expect(detailSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(standalone.state, "session-io")?.pageDetail).toBeNull();
+      expect(getSessionTabState(child.state, "session-paimon-io")?.pageDetail).toBeNull();
+      expect(standalone.state.sessions["session-io"].error).toBeNull();
+      expect(child.state.sessions["session-paimon-io"].error).toBeNull();
+    } finally {
+      detailSpy.mockRestore();
+    }
+  });
+
+  test("stops standalone and logical Paimon Preview before state or native I/O", async () => {
+    const standalonePreviewRoute: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    };
+    const logicalRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ page: "overview" }),
+    };
+    const standalone = createHarness(
+      parquetSeed(standalonePreviewRoute),
+      createReducedFormatFrontendsForTest({
+        available: ["parquet.recognize", "parquet.open"],
+      }),
+    );
+    const logical = createHarness(
+      paimonSeed(logicalRoute, "unused"),
+      createReducedFormatFrontendsForTest({
+        available: ["paimon.recognize", "paimon.open"],
+      }),
+    );
+    const parquetSpy = spyOn(inspectorApi, "previewParquetData");
+    const paimonSpy = spyOn(inspectorApi, "previewPaimonRows");
+
+    try {
+      await standalone.io.loadPreview(
+        "session-io",
+        "session-io",
+        { kind: "file" },
+        0,
+      );
+      await logical.io.loadPreview(
+        "session-paimon-io",
+        "session-paimon-io",
+        { kind: "paimon", scope: { kind: "table" } },
+        0,
+      );
+
+      expect(parquetSpy).not.toHaveBeenCalled();
+      expect(paimonSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(standalone.state, "session-io")?.preview).toBeNull();
+      expect(getSessionTabState(logical.state, "session-paimon-io")?.preview).toBeNull();
+      expect(standalone.state.sessions["session-io"].error).toBeNull();
+      expect(logical.state.sessions["session-paimon-io"].error).toBeNull();
+    } finally {
+      parquetSpy.mockRestore();
+      paimonSpy.mockRestore();
+    }
+  });
+
+  test("resolves a Paimon landing identity before rejecting its unselected child Preview", async () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: structureWindowRows(),
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    const admitted = page.items.find((item) => item.fileReference !== null);
+    if (!admitted?.fileReference) throw new Error("admitted file");
+    const identity = {
+      ...admitted,
+      fileReference: admitted.fileReference,
+      fileFormat: "orc" as const,
+      fileName: "opaque-child",
+    };
+    const route = routeForPaimonDataFileIdentity(identity, request);
+    const harness = createHarness(
+      paimonSeed(route, identity.fileReference),
+      createReducedFormatFrontendsForTest({
+        available: [
+          "paimon.recognize",
+          "paimon.open",
+          "paimon.membership",
+          "paimon.child.orc.structure",
+        ],
+      }),
+    );
+    const accountSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockResolvedValue({ ...page, total: 1, items: [identity] });
+    const orcSpy = spyOn(inspectorApi, "previewOrcData");
+    const avroSpy = spyOn(inspectorApi, "previewAvroData");
+    const parquetSpy = spyOn(inspectorApi, "previewPaimonFileRows");
+
+    try {
+      await harness.io.loadPreview(
+        "session-paimon-io",
+        "session-paimon-io",
+        { kind: "file" },
+        0,
+      );
+
+      expect(accountSpy).toHaveBeenCalledTimes(1);
+      expect(orcSpy).not.toHaveBeenCalled();
+      expect(avroSpy).not.toHaveBeenCalled();
+      expect(parquetSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.preview).toBeNull();
+      expect(harness.state.sessions["session-paimon-io"].error).toBeNull();
+    } finally {
+      for (const spy of [accountSpy, orcSpy, avroSpy, parquetSpy]) spy.mockRestore();
+    }
+  });
+
+  test("rejects a stale Paimon child route that contradicts retained format evidence", async () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: structureWindowRows(),
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    const admitted = page.items.find((item) => item.fileReference !== null);
+    if (!admitted?.fileReference) throw new Error("admitted file");
+    const retainedOrc = {
+      ...admitted,
+      fileReference: admitted.fileReference,
+      fileFormat: "orc" as const,
+      fileName: "opaque-child",
+    };
+    const staleParquetRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: retainedOrc.dataFileIdentityReference,
+        fileReference: retainedOrc.fileReference,
+        within: { page: "overview" },
+      }),
+    };
+    const harness = createHarness(paimonSeed(
+      staleParquetRoute,
+      retainedOrc.fileReference,
+    ));
+    const accountSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockResolvedValue({ ...page, total: 1, items: [retainedOrc] });
+    await harness.io.loadPaimonAccountPage("session-paimon-io", request);
+    accountSpy.mockClear();
+    const orcSpy = spyOn(inspectorApi, "previewOrcData");
+    const parquetSpy = spyOn(inspectorApi, "previewPaimonFileRows");
+
+    try {
+      await expect(harness.io.loadPreview(
+        "session-paimon-io",
+        "session-paimon-io",
+        { kind: "file" },
+        0,
+      )).rejects.toThrow(
+        "Paimon child Route addresses parquet, but retained identity resolves orc",
+      );
+      expect(accountSpy).not.toHaveBeenCalled();
+      expect(orcSpy).not.toHaveBeenCalled();
+      expect(parquetSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.preview).toBeNull();
+      expect(harness.state.sessions["session-paimon-io"].error).toBeNull();
+    } finally {
+      accountSpy.mockRestore();
+      orcSpy.mockRestore();
+      parquetSpy.mockRestore();
+    }
+  });
+
+  test("keeps an unresolved Paimon child as a source Preview failure", async () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: structureWindowRows(),
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    const admitted = page.items.find((item) => item.fileReference !== null);
+    if (!admitted?.fileReference) throw new Error("admitted file");
+    const identity = {
+      ...admitted,
+      fileReference: admitted.fileReference,
+      fileFormat: "unknown" as const,
+      fileName: "opaque-child",
+    };
+    const route = routeForPaimonDataFileIdentity(identity, request);
+    const harness = createHarness(paimonSeed(route, identity.fileReference));
+    const accountSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockResolvedValue({ ...page, total: 1, items: [identity] });
+    const orcSpy = spyOn(inspectorApi, "previewOrcData");
+    const avroSpy = spyOn(inspectorApi, "previewAvroData");
+    const parquetSpy = spyOn(inspectorApi, "previewPaimonFileRows");
+
+    try {
+      await harness.io.loadPreview(
+        "session-paimon-io",
+        "session-paimon-io",
+        { kind: "file" },
+        0,
+      );
+
+      expect(accountSpy).toHaveBeenCalledTimes(1);
+      expect(orcSpy).not.toHaveBeenCalled();
+      expect(avroSpy).not.toHaveBeenCalled();
+      expect(parquetSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(harness.state, "session-paimon-io")?.preview)
+        .toMatchObject({
+          loading: false,
+          data: null,
+          error: "This data file has no retained readable format for Preview.",
+        });
+    } finally {
+      for (const spy of [accountSpy, orcSpy, avroSpy, parquetSpy]) spy.mockRestore();
+    }
+  });
+
+  test("keeps Stored payload Preview on its Preview function", async () => {
+    const page = makeMockParquetPages(0, 1).find(
+      (candidate) => candidate.previewAvailable,
+    );
+    if (!page) throw new Error("Expected a previewable mock Page");
+    const route = standaloneRoute("page-stored-payload", page.ordinal);
+    const scope = {
+      kind: "page" as const,
+      rowGroup: 0,
+      column: 1,
+      page: page.ordinal,
+    };
+    const harness = createHarness(parquetSeed(route));
+    const preview = makeMockParquetPreview(scope, 0, 50);
+    const previewSpy = spyOn(inspectorApi, "previewParquetData")
+      .mockResolvedValue(preview);
+
+    try {
+      await harness.io.loadPreview("session-io", "session-io", scope, 0);
+
+      expect(previewSpy.mock.calls).toEqual([[
+        "session-io",
+        scope,
+        0,
+        50,
+        undefined,
+      ]]);
+      expect(getSessionTabState(harness.state, "session-io")?.preview)
+        .toMatchObject({ loading: false, error: null, data: preview });
+    } finally {
+      previewSpy.mockRestore();
     }
   });
 });
@@ -1026,7 +1472,10 @@ describe("the Quick Look account each Route asks its Session for", () => {
   });
 });
 
-function createHarness(seed: InspectionSessionSeed) {
+function createHarness(
+  seed: InspectionSessionSeed,
+  formatFunctions?: AdmittedFormatFunctions,
+) {
   let state = reduce(createInspectorWorkspaceState(), {
     type: "session/opened",
     placement: "current",
@@ -1039,7 +1488,7 @@ function createHarness(seed: InspectionSessionSeed) {
     state = next;
     return true;
   };
-  const io = createInspectionSessionIO({ workspaceRef, dispatch });
+  const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions });
   return {
     io,
     get state() { return state; },

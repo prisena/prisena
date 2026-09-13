@@ -32,8 +32,10 @@ import {
 import { I18nProvider } from "../src/i18n";
 import {
   projectInspectionNavigation,
+  projectQuickInspectionNavigation,
   type InspectionNavigationLabels,
 } from "../src/components/workbench/inspectionNavigationModel";
+import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
 import { parquetPageCollectionKey } from "../src/workbench/previewScope";
 import {
   createInspectionOutlineDisclosureState,
@@ -380,6 +382,72 @@ function entryAt(ordinal: number) {
 }
 
 describe("full Inspection Outline projection", () => {
+  test("filters Parquet routes and Query through a reduced function snapshot", () => {
+    const admitted = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+      ],
+    });
+    const current = session({
+      root: "file",
+      file: { kind: "parquetFile", page: { page: "row-group", rowGroup: 0 } },
+    });
+    const navigation = projectInspectionNavigation(current, labels, admitted);
+    const file = navigation.find((node) => node.id === "file");
+
+    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
+    expect(file?.children.map((node) => node.id)).toEqual(["row-groups"]);
+    expect(file?.children[0]?.children[0]).toMatchObject({
+      id: "row-group:0",
+      route: { file: { page: { page: "row-group", rowGroup: 0 } } },
+    });
+    expect(projectQuickInspectionNavigation(current, labels, admitted).map((item) => item.id))
+      .not.toContain("query");
+  });
+
+  test("retains an unavailable Paimon route as a container for an available descendant", () => {
+    const admitted = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.schema",
+      ],
+    });
+    const navigation = projectInspectionNavigation(paimonSession(), labels, admitted);
+    const currentRevision = navigation[0]?.children.find((node) => (
+      node.id === "current-revision"
+    ));
+    const metadataLineage = currentRevision?.children.find((node) => (
+      node.id === "metadata-lineage"
+    ));
+
+    expect(currentRevision?.route).toBeNull();
+    expect(metadataLineage?.route).toBeNull();
+    expect(metadataLineage?.children.map((node) => node.id)).toEqual(["schema"]);
+    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
+
+    const rows = projectInspectionOutline(
+      paimonSession(),
+      labels,
+      new Set(["file", "current-revision", "metadata-lineage"]),
+      admitted,
+    );
+    expect(rows.find((row) => row.id === "current-revision")?.route).toBeNull();
+    expect(rows.find((row) => row.id === "metadata-lineage")?.route).toBeNull();
+    expect(rows.some((row) => row.id === "schema")).toBe(true);
+    expect(rows.some((row) => row.id === "query")).toBe(false);
+    expect(rows.some((row) => [
+      "data-files",
+      "manifests",
+      "layout",
+      "changelog",
+      "indexes",
+    ].includes(row.id))).toBe(false);
+    expect(rows.every((row) => row.loadOnExpand === undefined)).toBe(true);
+  });
+
   test("starts with every structural branch collapsed", () => {
     const rows = projectInspectionOutline(session(), labels, new Set());
     expect(rows.map((row) => row.id)).toEqual(["file", "revision", "query"]);
@@ -636,6 +704,90 @@ describe("full Inspection Outline projection", () => {
     const rows = projectInspectionOutline(active, labels, new Set(ancestors));
     expect(rows.find((row) => row.id === "page:0:0:0:stored-payload"))
       .toMatchObject({ label: "Stored payload", current: true });
+
+    const throughPages = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+        "parquet.column-chunks",
+        "parquet.pages",
+      ],
+    });
+    const reduced = projectInspectionOutline(
+      active,
+      labels,
+      new Set(ancestors),
+      throughPages,
+    );
+    expect(reduced.some((row) => row.id === "query")).toBe(false);
+    expect(reduced.some((row) => row.id === "page:0:0:0:stored-payload"))
+      .toBe(false);
+    expect(reduced.find((row) => row.id === "page:0:0:0")).toMatchObject({
+      expandable: false,
+      expanded: false,
+      loadOnExpand: undefined,
+    });
+
+    const throughRowGroups = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+      ],
+    });
+    const rowGroupRows = projectInspectionOutline(
+      active,
+      labels,
+      new Set(["file", "row-groups"]),
+      throughRowGroups,
+    );
+    expect(rowGroupRows.find((row) => row.id === "row-group:0")).toMatchObject({
+      expandable: false,
+      expanded: false,
+      loadOnExpand: undefined,
+    });
+    const wide: InspectionSessionBinding = {
+      ...active,
+      data: active.data.targetKind === "parquetFile" && active.data.overview
+        ? {
+            ...active.data,
+            overview: { ...active.data.overview, leafColumnCount: 501 },
+            columnChunks: {},
+          }
+        : active.data,
+    };
+    const blockedRanges = projectInspectionOutline(
+      wide,
+      labels,
+      new Set(["file", "row-groups", "row-group:0"]),
+      throughRowGroups,
+    );
+    expect(blockedRanges.some((row) => row.id.startsWith("column-range:")))
+      .toBe(false);
+    expect(blockedRanges.every((row) => (
+      row.loadOnExpand?.kind !== "parquetColumnChunks"
+    ))).toBe(true);
+
+    const throughColumns = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+        "parquet.column-chunks",
+      ],
+    });
+    const columnRows = projectInspectionOutline(
+      active,
+      labels,
+      new Set(["file", "row-groups", "row-group:0"]),
+      throughColumns,
+    );
+    expect(columnRows.find((row) => row.id === "column:0:0")).toMatchObject({
+      expandable: false,
+      expanded: false,
+      loadOnExpand: undefined,
+    });
   });
 
   test("uses hierarchical ranges so even enormous collections have bounded fanout", () => {

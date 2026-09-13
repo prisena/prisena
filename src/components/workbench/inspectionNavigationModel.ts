@@ -63,6 +63,11 @@ import {
 } from "../iceberg/icebergInformationArchitecture";
 import { deltaOutlineId } from "../delta/deltaInformationArchitecture";
 import { hudiOutlineId } from "../hudi/hudiInformationArchitecture";
+import {
+  bundledFormatFrontends,
+  type AdmittedFormatFunctions,
+  type ManagedFormatTargetKind,
+} from "../../formats/frontend";
 
 export interface InspectionNavigationLabels {
   ariaLabel: string;
@@ -209,8 +214,13 @@ export function flattenInspectionNavigation(
 export function projectQuickInspectionNavigation(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
+  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
 ): InspectionNavigationItem[] {
-  const items = flattenInspectionNavigation(projectInspectionNavigation(session, labels));
+  const items = flattenInspectionNavigation(projectInspectionNavigation(
+    session,
+    labels,
+    admittedFormatFunctions,
+  ));
   if (session.data.targetKind !== "paimonTable") return items;
   const activeRouteKey = inspectionRouteKey(session.route);
   return items.filter((item) => (
@@ -222,6 +232,7 @@ export function projectQuickInspectionNavigation(
 export function projectInspectionNavigation(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
+  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
 ): InspectionNavigationNode[] {
   if (session.tab.kind === "run") {
     return [{
@@ -255,13 +266,65 @@ export function projectInspectionNavigation(
         : session.data.targetKind === "csvFile"
           ? projectCsvFile(labels)
       : projectParquetFile(session, labels);
-  return [
+  const navigation = [
     file,
     // Beside the file rather than under it: the Revision is a fact about the
     // Session's binding, not a level of the target's structure (ADR-0109).
     leaf("revision", labels.revision, { root: "revision" }),
     leaf("query", labels.query, { root: "query" }),
   ];
+  return session.data.targetKind === "parquetFile"
+    || session.data.targetKind === "paimonTable"
+    ? filterManagedFormatNavigation(
+        navigation,
+        session.data.targetKind,
+        admittedFormatFunctions,
+      )
+    : navigation;
+}
+
+/**
+ * Apply the frozen application capability snapshot after each format has
+ * projected its own hierarchy. A missing parent route may still carry
+ * independently available descendants, so it becomes a presentation-only
+ * container instead of deleting the subtree.
+ */
+function filterManagedFormatNavigation(
+  nodes: readonly InspectionNavigationNode[],
+  targetKind: ManagedFormatTargetKind,
+  admittedFormatFunctions: AdmittedFormatFunctions,
+): InspectionNavigationNode[] {
+  return nodes.flatMap((node): InspectionNavigationNode[] => {
+    const children = filterManagedFormatNavigation(
+      node.children,
+      targetKind,
+      admittedFormatFunctions,
+    );
+    if (node.route === null) {
+      // Keep an original display-only leaf: shared Manifest-artifact context
+      // and bounded loading markers intentionally have no Route or children.
+      // A grouping node whose selected descendants were all removed may go.
+      return node.children.length > 0 && children.length === 0
+        ? []
+        : [{ ...node, children }];
+    }
+    if (node.route.root === "revision" || node.route.root === "run") {
+      return [{ ...node, children }];
+    }
+    const available = node.route.root === "query"
+      ? (() => {
+          const action = admittedFormatFunctions.projectQuery(targetKind);
+          return action.kind === "function" && action.decision === "available";
+        })()
+      : admittedFormatFunctions.projectRoute(node.route.file).required.decision
+        === "available";
+    if (available) {
+      return [{ ...node, children }];
+    }
+    return children.length === 0
+      ? []
+      : [{ ...node, route: null, children }];
+  });
 }
 function projectHudiFileDeep(
   session: InspectionSessionBinding,
