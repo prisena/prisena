@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 1,
+  "measurementDate": "2026-09-13",
+  "issue": {
+    "number": 243,
+    "title": "Measure Prisena's first-build and branch-switch cost before choosing plugin build gates",
+    "url": "https://github.com/prisena/prisena/issues/243"
+  },
+  "branch": "issue-243-build-cost-baseline",
+  "sourceRevision": "201a2cf8d9fda250ba432e16fb577805482eba40",
+  "host": {
+    "model": "MacBook Pro Mac14,6",
+    "chip": "Apple M2 Max",
+    "cpuCores": {
+      "total": 12,
+      "performance": 8,
+      "efficiency": 4
+    },
+    "memoryBytes": 103079215104,
+    "operatingSystem": "macOS 26.6.2",
+    "operatingSystemBuild": "25G83",
+    "architecture": "aarch64-apple-darwin"
+  },
+  "toolchain": {
+    "rustc": "1.94.0 (4a4ef493e 2026-03-02)",
+    "cargo": "1.94.0 (85eff7c80 2026-01-15)",
+    "tauriCli": "2.11.4",
+    "tauriRustCrate": "2.11.5",
+    "bun": "1.4.0",
+    "node": "25.6.0",
+    "python": "3.12.10",
+    "cmake": "4.2.3",
+    "xcode": "26.6 (17F113)",
+    "appleClang": "21.0.0 (clang-2100.1.1.101)"
+  },
+  "cachePolicy": {
+    "sharedCachesCleared": false,
+    "cargoRegistryAndGitSources": "preserved and warm",
+    "cargoOutput": "new per measured cold scenario",
+    "bunGlobalCache": "preserved and warm",
+    "resourceDownloadCache": {
+      "orc": "24 MiB copied from the existing verified cache",
+      "hudi": "1.0 GiB copied from the existing verified cache"
+    },
+    "initialNetworkDownloadsMeasured": false,
+    "notes": [
+      "No shared cache or active main worktree was modified.",
+      "The empty-resource developer build began without materialized ORC or Hudi output directories.",
+      "The complete .app cold-Cargo sample reused materialized, verified ORC and Hudi outputs.",
+      "Samples ran sequentially on the same host; OS file caches and machine load were not reset."
+    ]
+  },
+  "lockIdentity": {
+    "cargoLockSha256": "8ea0516c18cb454ae3fd5f4ede145085a7596aa6e2cdcee0606567f5535e1cde",
+    "bunLockSha256": "98e9fbc042e959c11348f41848dddf13e137172555c2b5911d02eaee1e591b68"
+  },
+  "applicationSamples": [
+    {
+      "id": "developer_first_native_binary_empty_cargo_and_resource_outputs",
+      "command": "CARGO_TARGET_DIR=<new> /usr/bin/time -lp bun run tauri build --debug --no-bundle -- --quiet",
+      "resourceOutputsAtStart": "absent",
+      "resourceDownloadInputs": "cached",
+      "cargoOutputAtStart": "absent",
+      "frontendDependencies": "installed from warm Bun cache",
+      "wallSeconds": 420.8,
+      "userSeconds": 1358.02,
+      "systemSeconds": 133.09,
+      "maxResidentSetBytes": 3953033216,
+      "output": "debug native binary; no .app bundle",
+      "targetDiskAfter": "12 GiB before later diagnostic target expansion"
+    },
+    {
+      "id": "complete_debug_app_empty_cargo_materialized_resources",
+      "command": "CARGO_TARGET_DIR=<new> /usr/bin/time -lp bun run tauri build --debug --bundles app -- --quiet",
+      "resourceOutputsAtStart": "materialized and verified",
+      "cargoOutputAtStart": "absent",
+      "wallSeconds": 258.94,
+      "userSeconds": 845.78,
+      "systemSeconds": 70.67,
+      "maxResidentSetBytes": 3958718464,
+      "output": "Prisena.app",
+      "targetDiskAfter": "13 GiB",
+      "appDiskUsage": "705 MiB",
+      "nativeBinaryBytes": 455641960
+    },
+    {
+      "id": "stable_no_change_native_binary",
+      "command": "CARGO_TARGET_DIR=<warm> /usr/bin/time -lp bun run tauri build --debug --no-bundle -- --quiet",
+      "wallSeconds": 25.23,
+      "userSeconds": 16.27,
+      "systemSeconds": 3.95,
+      "maxResidentSetBytes": 3346006016
+    },
+    {
+      "id": "stable_no_change_complete_app",
+      "command": "CARGO_TARGET_DIR=<warm> /usr/bin/time -lp bun run tauri build --debug --bundles app -- --quiet",
+      "wallSeconds": 27.55,
+      "userSeconds": 16.16,
+      "systemSeconds": 4.88,
+      "maxResidentSetBytes": 3331522560
+    }
+  ],
+  "commandIdentityDiagnostic": {
+    "directCargoCommand": "CARGO_TARGET_DIR=<new> /usr/bin/time -lp cargo build -p prisena --bin prisena --locked --quiet",
+    "directCargoWallSeconds": 224.18,
+    "firstTauriAfterDirectCargoWallSeconds": 180.29,
+    "nextIdenticalTauriWallSeconds": 22.16,
+    "explanation": "The direct command did not prewarm Tauri's production-debug compilation identity. Tauri CLI additionally enables tauri/custom-protocol, requests desktop bins, sets MACOSX_DEPLOYMENT_TARGET=26.0, and runs frontend/resource hooks. The 180.29-second run is a second cold configuration transition; the next 22.16-second Tauri run is the comparable warm value."
+  },
+  "stageSamples": [
+    {
+      "id": "bun_install_warm_cache",
+      "command": "/usr/bin/time -lp bun install --frozen-lockfile",
+      "wallSeconds": 0.72,
+      "maxResidentSetBytes": 7487488
+    },
+    {
+      "id": "orc_materialize_cached_inputs",
+      "command": "/usr/bin/time -lp python3 scripts/prepare-orc-generator.py",
+      "wallSeconds": 57.22,
+      "userSeconds": 143.58,
+      "systemSeconds": 19.74,
+      "maxResidentSetBytes": 294354944
+    },
+    {
+      "id": "hudi_materialize_cached_inputs",
+      "command": "/usr/bin/time -lp python3 scripts/prepare-generator-runtime.py",
+      "wallSeconds": 30.84,
+      "userSeconds": 41.39,
+      "systemSeconds": 1.63,
+      "maxResidentSetBytes": 511787008
+    },
+    {
+      "id": "orc_verify_materialized",
+      "command": "/usr/bin/time -lp python3 scripts/prepare-orc-generator.py --verify",
+      "wallSeconds": 0.04,
+      "maxResidentSetBytes": 27164672
+    },
+    {
+      "id": "hudi_verify_materialized",
+      "command": "/usr/bin/time -lp python3 scripts/prepare-generator-runtime.py --verify",
+      "wallSeconds": 0.25,
+      "maxResidentSetBytes": 38961152
+    },
+    {
+      "id": "icon_empty_output",
+      "command": "/usr/bin/time -lp bun run icon",
+      "wallSeconds": 2.52,
+      "maxResidentSetBytes": 18677760
+    },
+    {
+      "id": "frontend_empty_output",
+      "command": "/usr/bin/time -lp bun run build",
+      "wallSeconds": 14.97,
+      "maxResidentSetBytes": 816201728
+    },
+    {
+      "id": "frontend_no_source_change",
+      "command": "/usr/bin/time -lp bun run build",
+      "wallSeconds": 13.13,
+      "maxResidentSetBytes": 824983552
+    }
+  ],
+  "branchSwitch": {
+    "baseRevision": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+    "changedRevision": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+    "relationship": "direct child",
+    "change": {
+      "files": 21,
+      "insertions": 735,
+      "deletions": 51,
+      "scope": "Paimon Rust Quick Look projection plus matching frontend decoding and presentation"
+    },
+    "fixedInputsEqual": [
+      "Cargo.lock",
+      "bun.lock",
+      "rust-toolchain.toml",
+      "package.json",
+      "all Cargo.toml manifests",
+      "src-tauri/tauri.conf.json",
+      "src-tauri/build.rs",
+      "ORC/Hudi preparation scripts and inputs",
+      "application icon source and generator"
+    ],
+    "protocol": "One checkout path and one target path; fully warm the base with the exact Tauri command, switch the same checkout to the direct child, then run the exact command once. Destination artifacts were not present before the switch.",
+    "baseNoChange": {
+      "wallSeconds": 22.16,
+      "maxResidentSetBytes": 3337994240
+    },
+    "firstChangedBuild": {
+      "wallSeconds": 47.53,
+      "maxResidentSetBytes": 3955867648
+    },
+    "incrementalWallSecondsAboveNoChange": 25.37,
+    "trials": 1
+  },
+  "leafChecks": {
+    "commandTemplate": "CARGO_TARGET_DIR=<new-per-trial> /usr/bin/time -lp cargo check -p <package> --lib --locked --offline --quiet",
+    "cacheState": "warm registry/git sources; empty Cargo output for every trial",
+    "samples": {
+      "prisena-csv": [
+        {
+          "wallSeconds": 8.13,
+          "maxResidentSetBytes": 387448832,
+          "targetDisk": "99 MiB"
+        },
+        {
+          "wallSeconds": 8.08,
+          "maxResidentSetBytes": 387088384,
+          "targetDisk": "100 MiB"
+        }
+      ],
+      "prisena-parquet": [
+        {
+          "wallSeconds": 72.66,
+          "maxResidentSetBytes": 853311488,
+          "targetDisk": "356 MiB"
+        },
+        {
+          "wallSeconds": 70.75,
+          "maxResidentSetBytes": 852639744,
+          "targetDisk": "357 MiB"
+        }
+      ],
+      "prisena-paimon": [
+        {
+          "wallSeconds": 90.36,
+          "maxResidentSetBytes": 1077624832,
+          "targetDisk": "587 MiB"
+        },
+        {
+          "wallSeconds": 88.29,
+          "maxResidentSetBytes": 1076723712,
+          "targetDisk": "589 MiB"
+        }
+      ],
+      "prisena-generator": [
+        {
+          "wallSeconds": 118.02,
+          "maxResidentSetBytes": 1080721408,
+          "targetDisk": "666 MiB"
+        },
+        {
+          "wallSeconds": 119.39,
+          "maxResidentSetBytes": 1080033280,
+          "targetDisk": "666 MiB"
+        }
+      ]
+    }
+  },
+  "dependencyClosure": {
+    "graphArtifact": "format-plugin-build-dependency-graph-20260913.json",
+    "captureScript": "../../scripts/capture-format-build-graph.py",
+    "command": "cargo tree --locked --offline -p <package> -e normal,build --target aarch64-apple-darwin --prefix none --format '{p}' | sed -E 's/ \\(\\*\\)$//' | LC_ALL=C sort -u | wc -l",
+    "meaning": "distinct package identity count over normal and build edges; not a compile-unit or time estimate",
+    "packageCounts": {
+      "prisena-model": 8,
+      "prisena-capture": 13,
+      "prisena-csv": 43,
+      "prisena-avro": 74,
+      "prisena-orc": 125,
+      "prisena-parquet": 255,
+      "prisena-query": 255,
+      "prisena-hudi": 329,
+      "prisena-iceberg": 349,
+      "prisena-delta": 353,
+      "prisena-paimon": 400,
+      "prisena-generator": 481,
+      "prisena-core": 510,
+      "prisena": 621
+    }
+  },
+  "resourceInventory": {
+    "orc": {
+      "files": 16,
+      "logicalBytes": 4267748,
+      "onDiskUsage": "4.1 MiB"
+    },
+    "hudi": {
+      "files": 666,
+      "logicalBytes": 276794474,
+      "onDiskUsage": "265 MiB"
+    },
+    "generatorWritersJarBytes": 221274163,
+    "jlinkModulesBytes": 24598615
+  }
+}
