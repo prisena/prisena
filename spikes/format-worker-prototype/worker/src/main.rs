@@ -1,10 +1,13 @@
 //! Throwaway native worker. First-party process isolation, no OS sandbox.
+mod broker;
 mod cancellation;
 mod csv_target;
 mod open_runner;
+mod paimon_target;
 mod query_runner;
 mod source;
 mod table;
+mod table_operator;
 
 use std::net::Shutdown;
 use std::os::fd::FromRawFd;
@@ -23,11 +26,11 @@ use prisena_parquet::{
     inspect_parquet_file_from_random_access,
 };
 use serde_json::{Value, json};
-use source::Source;
+use source::{InputSource, Source};
 use table::Target;
 
 struct Opened {
-    source: Source,
+    source: InputSource,
     subject: Target,
     limits: ExperimentLimits,
 }
@@ -53,7 +56,7 @@ fn main() -> Result<()> {
         &mut control,
         &WorkerMessage::Hello {
             version: VERSION,
-            formats: vec!["parquet".into(), "csv".into()],
+            formats: vec!["parquet".into(), "csv".into(), "paimon".into()],
             build: option_env!("PROTOTYPE_WORKER_BUILD")
                 .unwrap_or("baseline")
                 .into(),
@@ -202,6 +205,29 @@ fn main() -> Result<()> {
                             send_error(&mut control, "CSV Columns belongs to CSV".into())?;
                         }
                     }
+                    command @ (HostMessage::PaimonCurrent {}
+                    | HostMessage::PaimonManifests { .. }
+                    | HostMessage::PaimonEntries { .. }
+                    | HostMessage::PaimonChild { .. }
+                    | HostMessage::PaimonQuickLook { .. })
+                        if running.is_none() =>
+                    {
+                        if let Target::Paimon(target) = &opened.subject {
+                            match target.project(command) {
+                                Ok((view, evidence)) => send(
+                                    &mut control,
+                                    &WorkerMessage::PaimonProjection {
+                                        view,
+                                        evidence,
+                                        reads: opened.source.reads()?,
+                                    },
+                                )?,
+                                Err(error) => send_error(&mut control, error)?,
+                            }
+                        } else {
+                            send_error(&mut control, "projection belongs to Paimon".into())?;
+                        }
+                    }
                     HostMessage::Shutdown {} => {
                         if let Some((_, query)) = running.take() {
                             query.cancel();
@@ -322,7 +348,7 @@ fn open(
     started: Instant,
 ) -> Result<(Opened, WorkerMessage)> {
     let limits = match &command {
-        HostMessage::Open { limits, .. } => *limits,
+        HostMessage::Open { limits, .. } | HostMessage::OpenPaimon { limits, .. } => *limits,
         _ => return Err("first command must be Open".into()),
     };
     limits.validate()?;
@@ -358,6 +384,14 @@ fn open_capture(
     ranges: UnixStream,
     context: open_runner::OpenContext,
 ) -> Result<(Opened, WorkerMessage)> {
+    if let HostMessage::OpenPaimon { version, limits } = &command {
+        if *version != VERSION {
+            return Err("unsupported protocol version".into());
+        }
+        configure(control, *limits)?;
+        configure(&ranges, *limits)?;
+        return paimon_target::open(ranges, *limits, context);
+    }
     let HostMessage::Open {
         version,
         format,
@@ -404,7 +438,7 @@ fn open_capture(
         };
         return Ok((
             Opened {
-                source: source.after_open(),
+                source: source.after_open().into(),
                 subject: Target::Csv(subject),
                 limits,
             },
@@ -491,7 +525,7 @@ fn open_capture(
     };
     Ok((
         Opened {
-            source: source.after_open(),
+            source: source.after_open().into(),
             subject: Target::Parquet(subject),
             limits,
         },

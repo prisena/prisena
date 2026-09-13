@@ -21,22 +21,37 @@ use prisena_parquet::{
     ParquetRandomAccess, ParquetSubject, parquet_arrow_schema, random_access_async_file_reader,
 };
 
-use crate::source::Source;
+use crate::source::{InputSource, Source};
 const LOCATION: &str = "bound-source.parquet";
 
 #[derive(Clone)]
 pub enum Target {
     Parquet(ParquetSubject),
     Csv(prisena_csv::CsvSubject),
+    Paimon(Arc<crate::paimon_target::PaimonTarget>),
 }
 impl Target {
-    pub fn provider(
+    pub async fn provider(
         self,
-        source: Source,
+        source: InputSource,
     ) -> format_worker_protocol::Result<Arc<dyn TableProvider>> {
-        match self {
-            Self::Parquet(subject) => Ok(Arc::new(BoundTable::new(subject, source)?)),
-            Self::Csv(subject) => crate::csv_target::table_provider(subject, source),
+        match (self, source) {
+            (Self::Parquet(subject), InputSource::File(source)) => {
+                Ok(Arc::new(BoundTable::new(subject, source)?))
+            }
+            (Self::Csv(subject), InputSource::File(source)) => {
+                crate::csv_target::table_provider(subject, source)
+            }
+            (Self::Paimon(subject), InputSource::Table(source)) => {
+                let table = subject
+                    .session
+                    .queryable_with_operator(source.operator())
+                    .await?;
+                Ok(Arc::new(paimon_datafusion::PaimonTableProvider::try_new(
+                    table,
+                )?))
+            }
+            _ => Err("target/source capability mismatch".into()),
         }
     }
 }

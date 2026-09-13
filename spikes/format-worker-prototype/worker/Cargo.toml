@@ -11,6 +11,11 @@ prisena-parquet = { path = "../../../crates/prisena-parquet" }
 prisena-query = { path = "../../../crates/prisena-query" }
 prisena-csv = { path = "../../../crates/prisena-csv" }
 prisena-capture = { path = "../../../crates/prisena-capture" }
+prisena-paimon = { path = "../../../crates/prisena-paimon" }
+prisena-orc = { path = "../../../crates/prisena-orc" }
+prisena-avro = { path = "../../../crates/prisena-avro" }
+opendal = { package = "opendal-core", version = "=0.58.1" }
+paimon-datafusion = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
 datafusion = "=54.1.0"
 arrow-array = "=58.4.0"
 arrow-schema = "=58.4.0"

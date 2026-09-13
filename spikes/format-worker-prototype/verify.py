@@ -30,7 +30,8 @@ for name, report in reports.items():
     assert drained["totalRows"] == expected_rows
     assert len(drained["rows"]) == min(32, expected_rows)
     assert len(report["rejectedWrites"]) == 3
-    assert report["hello"]["formats"] == ["parquet", "csv"]
+    assert report["hello"]["version"] == 4
+    assert report["hello"]["formats"] == ["parquet", "csv", "paimon"]
     assert report["hello"]["build"] == ("rebuild-proof" if name.startswith("rebuilt") else "baseline")
 
 before = [line.split()[0] for line in (out / "baseline-sha256.txt").read_text().splitlines()]

@@ -10,13 +10,27 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_RANGE: u64 = 1024 * 1024;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024;
 pub const MAX_READ_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_READ_CALLS: u64 = 100_000;
 pub const MAX_SQL: usize = 16 * 1024;
+
+fn deserialize_current_version<'de, D>(deserializer: D) -> std::result::Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let version = u32::deserialize(deserializer)?;
+    if version == VERSION {
+        Ok(version)
+    } else {
+        Err(serde::de::Error::custom(format_args!(
+            "protocol version {version} does not match {VERSION}"
+        )))
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -96,6 +110,73 @@ pub struct Reads {
     pub bytes: u64,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ObjectBinding {
+    Present {
+        object_id: String,
+        revision: Revision,
+    },
+    Missing {
+        observation_id: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingRole {
+    SelectionOnly,
+    QueryRequired,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ClosureReport {
+    pub present_objects: u64,
+    pub missing_observations: u64,
+    pub query_objects: u64,
+    pub selection_objects: u64,
+    pub bound_bytes: u64,
+    pub digest: String,
+    pub max_objects: u64,
+    pub max_range_bytes: u64,
+    pub max_read_calls: u64,
+    pub max_read_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ObjectErrorCode {
+    InvalidRequest,
+    AuthorityRejected,
+    SourceChanged,
+    BudgetExceeded,
+    Internal,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PaimonQuickLookSubject {
+    Target { row_filter: Option<String> },
+    Partition { partition_reference: String },
+    Bucket { bucket_coordinate_reference: String },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickLookDetail {
+    Folded,
+    All,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaimonChildView {
+    ParquetRowGroups,
+    OrcStripes,
+    AvroBlocks,
+}
+
 impl Reads {
     pub fn check(&self, length: u64) -> Result<()> {
         self.check_with_limits(length, ExperimentLimits::SMALL)
@@ -131,7 +212,13 @@ impl Reads {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HostMessage {
+    OpenPaimon {
+        #[serde(deserialize_with = "deserialize_current_version")]
+        version: u32,
+        limits: ExperimentLimits,
+    },
     Open {
+        #[serde(deserialize_with = "deserialize_current_version")]
         version: u32,
         format: String,
         mode: Mode,
@@ -157,6 +244,46 @@ pub enum HostMessage {
     Range {
         length: u64,
     },
+    ObjectBound {
+        relative_key: String,
+        binding: ObjectBinding,
+    },
+    ObjectRange {
+        object_id: String,
+        offset: u64,
+        length: u64,
+    },
+    ObjectDescriptor {
+        object_id: String,
+        revision: Revision,
+    },
+    ClosureFrozen {
+        report: ClosureReport,
+    },
+    ObjectError {
+        code: ObjectErrorCode,
+        message: String,
+    },
+    PaimonCurrent {},
+    PaimonManifests {
+        offset: usize,
+        limit: usize,
+    },
+    PaimonEntries {
+        manifest: String,
+        offset: usize,
+        limit: usize,
+    },
+    PaimonChild {
+        file_reference: String,
+        view: PaimonChildView,
+        offset: usize,
+        limit: usize,
+    },
+    PaimonQuickLook {
+        subject: PaimonQuickLookSubject,
+        detail: QuickLookDetail,
+    },
     Shutdown {},
 }
 
@@ -164,6 +291,7 @@ pub enum HostMessage {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkerMessage {
     Hello {
+        #[serde(deserialize_with = "deserialize_current_version")]
         version: u32,
         formats: Vec<String>,
         build: String,
@@ -230,6 +358,24 @@ pub enum WorkerMessage {
     Read {
         offset: u64,
         length: u64,
+    },
+    BindObject {
+        relative_key: String,
+        role: BindingRole,
+    },
+    ReadObject {
+        object_id: String,
+        offset: u64,
+        length: u64,
+    },
+    AcquireObject {
+        object_id: String,
+    },
+    FreezeObjects {},
+    PaimonProjection {
+        view: String,
+        evidence: Value,
+        reads: Reads,
     },
     Error {
         message: String,
@@ -458,6 +604,64 @@ mod tests {
         a.write_all(&((MAX_FRAME + 1) as u32).to_be_bytes())
             .unwrap();
         assert!(receive::<HostMessage>(&mut b).is_err());
+    }
+    #[test]
+    fn table_protocol_requires_typed_roles_views_and_observations() {
+        for payload in [
+            r#"{"type":"bind_object","relative_key":"snapshot/LATEST","selection_only":true}"#,
+            r#"{"type":"bind_object","relative_key":"snapshot/LATEST","role":"write"}"#,
+            r#"{"type":"validate_objects"}"#,
+        ] {
+            assert!(serde_json::from_str::<WorkerMessage>(payload).is_err());
+        }
+        for payload in [
+            r#"{"type":"paimon_child","file_reference":"file-1","view":"path","offset":0,"limit":1}"#,
+            r#"{"type":"paimon_quick_look"}"#,
+            r#"{"type":"object_bound","relative_key":"missing","binding":{"status":"missing"}}"#,
+            r#"{"type":"open_paimon","version":4,"path":"/host/table"}"#,
+        ] {
+            assert!(serde_json::from_str::<HostMessage>(payload).is_err());
+        }
+    }
+    #[test]
+    fn rejects_mixed_v3_v4_endpoints() {
+        let revision = Revision {
+            device: 1,
+            inode: 2,
+            bytes: 3,
+            modified_seconds: 4,
+            modified_nanos: 5,
+            changed_seconds: 6,
+            changed_nanos: 7,
+        };
+        for current in [
+            HostMessage::Open {
+                version: VERSION,
+                format: "parquet".into(),
+                mode: Mode::Descriptor,
+                revision,
+                limits: ExperimentLimits::SMALL,
+            },
+            HostMessage::OpenPaimon {
+                version: VERSION,
+                limits: ExperimentLimits::SMALL,
+            },
+        ] {
+            let mut value = serde_json::to_value(current).unwrap();
+            assert!(serde_json::from_value::<HostMessage>(value.clone()).is_ok());
+            value["version"] = (VERSION - 1).into();
+            assert!(serde_json::from_value::<HostMessage>(value).is_err());
+        }
+
+        let mut hello = serde_json::to_value(WorkerMessage::Hello {
+            version: VERSION,
+            formats: vec!["paimon".into()],
+            build: "test".into(),
+        })
+        .unwrap();
+        assert!(serde_json::from_value::<WorkerMessage>(hello.clone()).is_ok());
+        hello["version"] = (VERSION - 1).into();
+        assert!(serde_json::from_value::<WorkerMessage>(hello).is_err());
     }
     #[test]
     fn failed_query_terminal_roundtrips_and_requires_complete_fields() {

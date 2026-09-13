@@ -15,7 +15,7 @@ use format_worker_protocol::{ExperimentLimits, MAX_SQL, Reads, Result};
 use serde_json::{Value, json};
 
 use crate::cancellation::{Cancellation, Guard, Snapshot};
-use crate::source::Source;
+use crate::source::InputSource;
 use crate::table::Target;
 
 pub struct QueryOutcome {
@@ -67,9 +67,9 @@ impl Drop for RunningQuery {
     }
 }
 
-pub fn start(
+pub fn start<S: Into<InputSource>>(
     subject: Target,
-    source: Source,
+    source: S,
     sql: String,
     request_id: u64,
     hold_after_bytes: Option<u64>,
@@ -82,15 +82,17 @@ pub fn start(
         return Err("query timeout and memory limits must be positive".into());
     }
     // Runtime construction belongs to request admission. The caller publishes
-    // QueryStarted only after start returns, so a build failure needs no
-    // synthetic runtime-dropped evidence.
+    // QueryStarted only after start returns. Once the thread is spawned, it
+    // owns this actual Runtime and its complete drop boundary.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()?;
     let started = Instant::now();
     let cancellation = Cancellation::new(hold_after_bytes.is_some());
-    let source = source.for_query(cancellation.clone(), hold_after_bytes);
+    let source = source
+        .into()
+        .for_query(cancellation.clone(), hold_after_bytes)?;
     // Admit before dispatch so the accepted request already owns its runner.
     let runner = cancellation.admit_work()?;
     let token = cancellation.clone();
@@ -118,7 +120,7 @@ enum Execution {
 
 struct Request {
     subject: Target,
-    source: Source,
+    source: InputSource,
     sql: String,
     request_id: u64,
     limits: ExperimentLimits,
@@ -198,7 +200,7 @@ fn result_after_drain(execution: Execution, canceled: bool) -> Result<Option<Val
 
 async fn execute(
     subject: Target,
-    source: Source,
+    source: InputSource,
     sql: String,
     request_id: u64,
     memory_bytes: usize,
@@ -213,7 +215,7 @@ async fn execute(
         .with_target_partitions(1)
         .with_batch_size(1024);
     let context = SessionContext::new_with_config_rt(config, runtime);
-    context.register_table("data", subject.provider(source)?)?;
+    context.register_table("data", subject.provider(source).await?)?;
     let options = SQLOptions::new()
         .with_allow_ddl(false)
         .with_allow_dml(false)

@@ -8,3 +8,4 @@ publish = false
 format-worker-protocol = { path = "../protocol" }
 serde_json.workspace = true
 libc.workspace = true
+sha2.workspace = true

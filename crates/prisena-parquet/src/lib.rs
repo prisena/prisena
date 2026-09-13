@@ -497,6 +497,37 @@ pub fn inspect_parquet_file_from_file_with_control(
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+    let (subject, footer_bytes, warning) = capture_parquet_file(
+        file,
+        source_label,
+        policy,
+        policy.offset_index_bytes_per_session,
+        Arc::clone(&control),
+    )?;
+    captured_overview(subject, footer_bytes, warning, session_number, control)
+}
+
+/// Capture one authorized child File while drawing optional Offset Index
+/// retention from its parent's remaining pool. This constructs no Overview,
+/// resolves no display label, and preserves adapter-owned source authority.
+pub fn load_parquet_subject_from_file_with_control_in_optional_pool(
+    file: File,
+    source_label: &Path,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+    control: Arc<dyn ParquetCaptureControl>,
+) -> CommandResult<ParquetSubject> {
+    capture_parquet_file(file, source_label, policy, optional_pool_remaining, control)
+        .map(|(subject, _, _)| subject)
+}
+
+fn capture_parquet_file(
+    file: File,
+    source_label: &Path,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+    control: Arc<dyn ParquetCaptureControl>,
+) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
     if source_label.as_os_str().is_empty() || source_label.as_os_str().len() > 8_192 {
         return Err("The Parquet File display label must contain 1..8192 bytes".to_owned());
     }
@@ -510,16 +541,15 @@ pub fn inspect_parquet_file_from_file_with_control(
         return Err("The authorized Parquet File is not a regular file".to_owned());
     }
     let witness = opened_file_witness(&metadata)?;
-    let (subject, footer_bytes, warning) = load_parquet_subject_from_opened_file(
+    load_parquet_subject_from_opened_file(
         source_label.to_path_buf(),
         file,
         witness,
         policy,
-        policy.offset_index_bytes_per_session,
+        optional_pool_remaining,
         reads,
         false,
-    )?;
-    captured_overview(subject, footer_bytes, warning, session_number, control)
+    )
 }
 
 fn captured_overview(
@@ -2123,6 +2153,51 @@ mod tests {
             assert!(control.requests.lock().unwrap().is_empty());
             assert!(control.completions.lock().unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn child_file_capture_shares_read_sequence_and_parent_optional_pool() {
+        let policy = OpenBudgetPolicy::default();
+        let path = parquet_fixture();
+        let label = Path::new("display-only/child.parquet");
+        let standalone_control = Arc::new(TestCaptureControl::default());
+        let child_control = Arc::new(TestCaptureControl::default());
+        let (standalone, _) = inspect_parquet_file_from_file_with_control(
+            File::open(&path).unwrap(),
+            label,
+            98,
+            &policy.parquet,
+            standalone_control.clone(),
+        )
+        .unwrap();
+        let child = load_parquet_subject_from_file_with_control_in_optional_pool(
+            File::open(&path).unwrap(),
+            label,
+            &policy.parquet,
+            policy.parquet.offset_index_bytes_per_session,
+            child_control.clone(),
+        )
+        .unwrap();
+        assert_eq!(standalone.structure_counts(), child.structure_counts());
+        assert_eq!(standalone.retained_bytes(), child.retained_bytes());
+        assert_eq!(
+            standalone_control.completions.lock().unwrap().as_slice(),
+            child_control.completions.lock().unwrap().as_slice()
+        );
+        assert!(child.local_path().is_err());
+        assert!(child.source_witness().is_err());
+        let exhausted = load_parquet_subject_from_file_with_control_in_optional_pool(
+            File::open(path).unwrap(),
+            label,
+            &policy.parquet,
+            0,
+            Arc::new(TestCaptureControl::default()),
+        )
+        .unwrap();
+        assert_eq!(exhausted.structure_counts(), child.structure_counts());
+        assert_eq!(exhausted.offset_index_retained_bytes(), 0);
+        assert!(child.offset_index_retained_bytes() > 0);
+        assert!(exhausted.local_path().is_err());
     }
 
     #[test]

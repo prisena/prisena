@@ -2868,6 +2868,54 @@ impl CurrentRevisionArena {
         self.retained_breakdown
     }
 
+    /// The exact selected Schema JSON already owned and measured by this
+    /// immutable Current Revision arena. Query reconstruction borrows these
+    /// bytes instead of retaining a second decoded `TableSchema` beside the
+    /// arena.
+    pub(crate) fn selected_schema_json(&self) -> Result<&[u8], String> {
+        let descriptor = &self.root.target_revision.schema_value;
+        if descriptor.kind != "schemaJson" {
+            return Err(
+                "The retained selected Paimon Schema has the wrong evidence kind".to_owned(),
+            );
+        }
+        let value = self
+            .required_retained_values
+            .get(&descriptor.retained_value_reference)
+            .ok_or_else(|| "The retained selected Paimon Schema JSON is missing".to_owned())?;
+        if value.kind != descriptor.kind || value.bytes.len() != descriptor.total_bytes {
+            return Err(
+                "The retained selected Paimon Schema JSON disagrees with its retained descriptor"
+                    .to_owned(),
+            );
+        }
+        Ok(&value.bytes)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replace_selected_schema_json_for_test(&mut self, bytes: Vec<u8>) {
+        let descriptor = &mut self.root.target_revision.schema_value;
+        let value = self
+            .required_retained_values
+            .get_mut(&descriptor.retained_value_reference)
+            .expect("test Current Revision retains selected Schema JSON");
+        descriptor.total_bytes = bytes.len();
+        value.bytes = Arc::from(bytes);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn remove_selected_schema_json_for_test(&mut self) {
+        let reference = self
+            .root
+            .target_revision
+            .schema_value
+            .retained_value_reference
+            .clone();
+        self.required_retained_values
+            .remove(&reference)
+            .expect("test Current Revision retains selected Schema JSON");
+    }
+
     pub(crate) fn retained_value_window(
         &self,
         reference: &str,

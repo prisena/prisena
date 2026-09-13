@@ -34,7 +34,7 @@ from pathlib import Path
 out=Path(sys.argv[1]); fixture=json.loads((out/'fixture.json').read_text())
 reports={mode:json.loads((out/f'csv-{mode}.json').read_text()) for mode in ['descriptor','proxy']}
 for mode,r in reports.items():
-    assert r['format']=='csv' and r['hello']['formats']==['parquet','csv']
+    assert r['format']=='csv' and r['hello']['formats']==['parquet','csv','paimon']
     assert r['opened']['overview']['contract']['contractId']=='csv-standard-v1'
     assert r['opened']['overview']['rowCount']==fixture['rows']
     assert r['retainedProjection']['type']=='csv_columns'
@@ -50,7 +50,7 @@ for mode,r in reports.items():
     assert c['terminal']['ownership']['reads']['active']==0
     assert c['terminal']['ownership']['work']['active']==0
 parquet=json.loads((out/'parquet-same-binary.json').read_text())
-assert parquet['hello']['formats']==['parquet','csv']
+assert parquet['hello']['formats']==['parquet','csv','paimon']
 assert parquet['format']=='parquet'
 assert parquet['queries'][0]['response']['result']['rows']==fixture['aggregateRows']
 before=(out/'worker-before.sha256').read_text().split()[0]; after=(out/'worker-after.sha256').read_text().split()[0]

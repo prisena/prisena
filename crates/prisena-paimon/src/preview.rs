@@ -57,8 +57,21 @@ impl PaimonSession {
         scope: &PaimonPreviewScope,
         operator: opendal::Operator,
     ) -> Result<PaimonPreviewRead, String> {
+        if !self.is_remote() {
+            return Err("This Paimon Session is not remote".to_owned());
+        }
+        self.prepare_operator_preview_read(scope, operator).await
+    }
+
+    /// Prepare the same logical Preview for any Operator-backed Session. The
+    /// caller validates and budgets the matching external source authority.
+    pub async fn prepare_operator_preview_read(
+        &self,
+        scope: &PaimonPreviewScope,
+        operator: opendal::Operator,
+    ) -> Result<PaimonPreviewRead, String> {
         let coordinate = self.current_revision.preview_coordinate(scope)?;
-        let table = self.remote_queryable_with_operator(operator).await?;
+        let table = self.queryable_with_operator(operator).await?;
         prepare_preview_read(&table, coordinate).await
     }
 }

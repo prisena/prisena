@@ -43,7 +43,12 @@ pub use current_revision::{
     PaimonTypedStatistic, PaimonTypedValueStatus, PhysicalArtifactCapability,
 };
 pub use preview::{PaimonPreviewRead, PaimonPreviewScope};
-pub use remote::{open_remote_paimon_table_with_capture, open_remote_paimon_table_with_policy};
+pub use remote::{
+    PaimonOperatorProvenance, PaimonOperatorSource, PaimonOperatorSourceKind,
+    PaimonParquetChildFile, PaimonParquetChildFileResolver,
+    open_paimon_table_from_operator_with_capture, open_paimon_table_from_operator_with_policy,
+    open_remote_paimon_table_with_capture, open_remote_paimon_table_with_policy,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -710,7 +715,7 @@ pub struct PaimonSession {
     /// `Some` only when a snapshot exists and the walk found nothing to reject.
     /// A table that failed containment never gets a pinned handle at all.
     pinned: Option<Table>,
-    remote_descriptor: Option<remote::RemotePaimonDescriptor>,
+    operator_descriptor: Option<remote::OperatorPaimonDescriptor>,
     query_block: Option<String>,
     retained_bytes: u64,
     metadata_source_read_bytes: u64,
@@ -829,33 +834,57 @@ impl PaimonSession {
         &self.table_dir
     }
 
-    pub fn is_remote(&self) -> bool {
-        self.remote_descriptor.is_some()
+    /// Whether this Session was opened through a caller-owned Operator.
+    pub fn is_operator_backed(&self) -> bool {
+        self.operator_descriptor.is_some()
     }
 
-    pub fn remote_file_path(&self, file_reference: &str) -> CommandResult<String> {
-        if self.remote_descriptor.is_none() {
-            return Err("This Paimon Session is not remote".to_owned());
+    pub fn operator_source_kind(&self) -> Option<PaimonOperatorSourceKind> {
+        self.operator_descriptor
+            .as_ref()
+            .map(|descriptor| descriptor.source_kind)
+    }
+
+    /// Compatibility predicate for the existing contained-remote wrappers.
+    /// A brokered-local Operator Session deliberately returns `false`.
+    pub fn is_remote(&self) -> bool {
+        self.operator_source_kind() == Some(PaimonOperatorSourceKind::ContainedRemote)
+    }
+
+    /// Resolve an opaque File Reference to the relative path already admitted
+    /// by this Operator-backed Session. The path is an Operator key, not local
+    /// filesystem authority.
+    pub fn operator_file_path(&self, file_reference: &str) -> CommandResult<String> {
+        if self.operator_descriptor.is_none() {
+            return Err("This Paimon Session is not Operator-backed".to_owned());
         }
         let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
             "That file reference was not produced by this session's validated walk".to_string()
         })?;
-        let path = walked
-            .path
-            .to_str()
-            .ok_or_else(|| "The retained remote Paimon path is not valid UTF-8".to_owned())?;
+        let path = walked.path.to_str().ok_or_else(|| {
+            "The retained Operator-backed Paimon path is not valid UTF-8".to_owned()
+        })?;
         remote::validate_relative_path(path)?;
         Ok(path.to_owned())
     }
 
-    pub async fn remote_queryable_with_operator(
+    pub fn remote_file_path(&self, file_reference: &str) -> CommandResult<String> {
+        if !self.is_remote() {
+            return Err("This Paimon Session is not remote".to_owned());
+        }
+        self.operator_file_path(file_reference)
+    }
+
+    /// Rebuild the exact selected table over a fresh Operator supplied by the
+    /// same external authority that opened this Session.
+    pub async fn queryable_with_operator(
         &self,
         operator: opendal::Operator,
     ) -> CommandResult<Table> {
         let descriptor = self
-            .remote_descriptor
+            .operator_descriptor
             .as_ref()
-            .ok_or_else(|| "This Paimon Session is not remote".to_owned())?;
+            .ok_or_else(|| "This Paimon Session is not Operator-backed".to_owned())?;
         if let Some(reason) = &self.query_block {
             return Err(reason.clone());
         }
@@ -864,7 +893,36 @@ impl PaimonSession {
         {
             return Err(query_live_read_invalid_message());
         }
-        remote::queryable_with_operator(descriptor, operator).await
+        if self.snapshot_id != Some(descriptor.snapshot_id)
+            || self.overview.snapshot_id != Some(descriptor.snapshot_id)
+        {
+            return Err(
+                "The Operator-backed Paimon Query descriptor disagrees with the Session's exact selected snapshot"
+                    .to_owned(),
+            );
+        }
+        let schema_json = self.current_revision.selected_schema_json()?;
+        let schema = serde_json::from_slice::<TableSchema>(schema_json).map_err(|error| {
+            format!("Could not decode retained selected Paimon Schema JSON for Query: {error}")
+        })?;
+        if schema.id() != self.overview.schema_id {
+            return Err(format!(
+                "Retained selected Paimon Schema JSON declares schema ID {}, but this Session is bound to schema ID {}",
+                schema.id(),
+                self.overview.schema_id
+            ));
+        }
+        remote::queryable_with_operator(descriptor, &schema, operator).await
+    }
+
+    pub async fn remote_queryable_with_operator(
+        &self,
+        operator: opendal::Operator,
+    ) -> CommandResult<Table> {
+        if !self.is_remote() {
+            return Err("This Paimon Session is not remote".to_owned());
+        }
+        self.queryable_with_operator(operator).await
     }
 
     pub fn retained_bytes(&self) -> u64 {
@@ -891,7 +949,7 @@ impl PaimonSession {
     }
 
     pub fn opaque_handles(&self) -> u64 {
-        u64::from(self.pinned.is_some() || self.remote_descriptor.is_some())
+        u64::from(self.pinned.is_some() || self.operator_descriptor.is_some())
     }
 
     pub fn retained_value_window(
@@ -916,9 +974,9 @@ impl PaimonSession {
     /// Open-time arena remains available after expiration. A newer committed
     /// snapshot also does not invalidate this Session (ADR-0028/ADR-0050).
     pub fn ensure_snapshot_present(&self) -> CommandResult<()> {
-        if self.remote_descriptor.is_some() {
+        if self.operator_descriptor.is_some() {
             return Err(
-                "Remote Paimon live validation must be performed by its retained native object closure"
+                "Operator-backed Paimon live validation must be performed by its external source authority"
                     .to_owned(),
             );
         }
@@ -959,9 +1017,9 @@ impl PaimonSession {
     /// Best-effort live-read pre/post witness validation. Structure routes do
     /// not call this; only operations that will touch source bytes do.
     pub fn ensure_live_sources_unchanged(&self) -> CommandResult<()> {
-        if self.remote_descriptor.is_some() {
+        if self.operator_descriptor.is_some() {
             return Err(
-                "Remote Paimon live validation must be performed by its retained native object closure"
+                "Operator-backed Paimon live validation must be performed by its external source authority"
                     .to_owned(),
             );
         }
@@ -1007,9 +1065,9 @@ impl PaimonSession {
     /// Validate one child Live Source Read without touching retained structure.
     /// Confirmed child drift also closes whole-table Query for this Session.
     pub fn ensure_child_live(&self, file_reference: &str) -> CommandResult<()> {
-        if self.remote_descriptor.is_some() {
+        if self.operator_descriptor.is_some() {
             return Err(
-                "Remote Paimon child validation must be performed by its retained native object closure"
+                "Operator-backed Paimon child validation must be performed by its external source authority"
                     .to_owned(),
             );
         }
@@ -1077,9 +1135,15 @@ impl PaimonSession {
         }
     }
 
-    pub fn invalidate_remote_live_reads(&self) {
-        if self.remote_descriptor.is_some() {
+    pub fn invalidate_operator_live_reads(&self) {
+        if self.operator_descriptor.is_some() {
             self.invalidate_all_live_reads();
+        }
+    }
+
+    pub fn invalidate_remote_live_reads(&self) {
+        if self.is_remote() {
+            self.invalidate_operator_live_reads();
         }
     }
 
@@ -1094,9 +1158,10 @@ impl PaimonSession {
         if self.query_live_reads_invalid.load(Ordering::Acquire) {
             return Err(query_live_read_invalid_message());
         }
-        if self.remote_descriptor.is_some() {
+        if self.operator_descriptor.is_some() {
             return Err(
-                "Remote Paimon Query requires a fresh native object-closure operator".to_owned(),
+                "Operator-backed Paimon Query requires a fresh Operator from its external source authority"
+                    .to_owned(),
             );
         }
         self.pinned.as_ref().ok_or_else(|| {
@@ -1459,7 +1524,7 @@ async fn open_paimon_table_with_optional_capture(
         current_revision,
         walk,
         pinned,
-        remote_descriptor: None,
+        operator_descriptor: None,
         query_block,
         retained_bytes,
         metadata_source_read_bytes,
@@ -2557,9 +2622,12 @@ fn capture_active_files(walk: &mut ValidatedWalk, policy: &OpenBudgetPolicy) -> 
                 {
                     ParquetCapture::External(occurrence.format)
                 }
-                Ok(()) => ParquetCapture::Unavailable(
-                    "This data-file format is not inspectable".to_owned(),
-                ),
+                Ok(()) => {
+                    child_failures = child_failures.saturating_add(1);
+                    ParquetCapture::Unavailable(
+                        "This data-file format is not inspectable".to_owned(),
+                    )
+                }
                 Err(reason) => {
                     child_failures = child_failures.saturating_add(1);
                     ParquetCapture::Unavailable(reason)
@@ -3582,6 +3650,78 @@ mod tests {
         assert_eq!(DataFileFormat::of("data-a-0"), DataFileFormat::Unknown);
     }
 
+    #[tokio::test]
+    async fn an_active_unknown_local_child_is_terminal_and_blocks_query() {
+        let file_name = "data-unknown-0.bin";
+        let entry = fixture_entry(|file| {
+            file.file_name = file_name.to_owned();
+        })
+        .await;
+        let table_dir = std::env::temp_dir().join(format!(
+            "prisena-paimon-unknown-child-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let bucket_dir = table_dir.join("bucket-0");
+        std::fs::create_dir_all(&bucket_dir).expect("create synthetic table bucket");
+        std::fs::write(bucket_dir.join(file_name), b"unsupported child")
+            .expect("write synthetic unknown child");
+
+        let mut walk = ValidatedWalk::of(&table_dir, false);
+        let rendered = walk_entry(
+            &mut walk,
+            0,
+            &entry,
+            "manifest-unknown-0",
+            ManifestRole::Base,
+        );
+        let mut summary = unavailable_manifest(
+            "manifest-ref-0".to_owned(),
+            "manifest-unknown-0",
+            ManifestRole::Base,
+            1,
+            String::new(),
+        );
+        summary.entries = EntryAvailability::Decoded;
+        summary.entry_count = 1;
+        walk.push_manifest(summary, vec![rendered], vec![entry]);
+        let policy = OpenBudgetPolicy::default();
+        finalize_active_membership(&mut walk, &policy).expect("finalize one active identity");
+        capture_active_files(&mut walk, &policy).expect("retain terminal child outcome");
+
+        assert!(walk.child_capture_failure.is_some());
+        assert!(walk.query_block().is_some());
+        assert_eq!(walk.data_files.len(), 1);
+        assert!(
+            walk.data_files
+                .values()
+                .all(|file| matches!(&file.capture, ParquetCapture::Unavailable(_)))
+        );
+        assert!(matches!(
+            &walk.manifests[0].entries[0].drill_in,
+            DrillIn::Unavailable { .. }
+        ));
+        std::fs::remove_dir_all(&table_dir).expect("remove synthetic table");
+    }
+
+    #[tokio::test]
+    async fn local_orc_and_avro_children_remain_query_admitted_external_files() {
+        for (name, expected) in [
+            ("orc_append", PaimonExternalDataFormat::Orc),
+            ("avro_append", PaimonExternalDataFormat::Avro),
+        ] {
+            let session = open_paimon_table(fixture_named_table(name), 70)
+                .await
+                .unwrap_or_else(|error| panic!("open local {name}: {error}"));
+            assert!(session.query_block.is_none(), "{name}");
+            let children = session.external_data_files();
+            assert!(!children.is_empty(), "{name}");
+            assert!(children.iter().all(|(_, child)| child.format == expected));
+        }
+    }
+
     #[test]
     fn distinct_active_identities_are_not_merged_by_coincident_path() {
         let identity = |level| FileIdentity {
@@ -3664,14 +3804,19 @@ mod tests {
         assert!(walk.query_block().is_some());
     }
 
-    fn fixture_table() -> PathBuf {
+    fn fixture_named_table(name: &str) -> PathBuf {
         // Canonicalized on purpose: the dependency's local operator is rooted at
         // `/` and rejects any operation path containing `..`, so an uncanonical
         // fixture path fails for a reason that has nothing to do with the test.
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-data/paimon/append_only")
+            .join("../../test-data/paimon")
+            .join(name)
             .canonicalize()
             .expect("the fixture table should exist")
+    }
+
+    fn fixture_table() -> PathBuf {
+        fixture_named_table("append_only")
     }
 
     /// One real manifest entry from a fixture, with its data file rewritten.

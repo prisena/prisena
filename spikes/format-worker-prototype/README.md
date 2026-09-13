@@ -5,23 +5,31 @@ production extraction. Protocol v2 added real local File capture, a separate
 Query control channel, finite multi-GB experiments, joined cancellation, and CSV
 selection in the same executable. Protocol v3 makes idle waits independent of
 in-progress frame deadlines, permanently fences a corrupted proxy stream, and
-adds a correlated drained failure terminal. [MEASUREMENTS.md](MEASUREMENTS.md)
-records the current gates; [historical/v1](historical/v1/MEASUREMENTS.md)
-preserves the original whole-column Open experiment and its source hashes.
+adds a correlated drained failure terminal. Protocol v4 adds the Paimon table
+authority described in [PAIMON.md](PAIMON.md). [MEASUREMENTS.md](MEASUREMENTS.md)
+records the reviewed v3 backfill and its separate pre-backfill v2 performance
+cohort; [historical/v1](historical/v1/MEASUREMENTS.md) preserves the original
+whole-column Open experiment and its source hashes.
 
-The CLI host depends only on the serde/JSON/libc protocol graph. The worker links
-Prisena's Parquet, CSV, Query, Model and Capture modules with published DataFusion
-54.1.0 and Arrow/Parquet 58.4.0, preserving root lock identities. The historical
-binary name `parquet-format-worker` now advertises `["parquet", "csv"]`. Explicit
-`Open.format` selects the native implementation; one source per invocation keeps
-this experiment bounded. Multi-Session scheduling and Paimon remain deferred.
+The CLI host depends on serde/JSON/libc and SHA-256 for its table closure digest.
+The worker statically links Parquet, CSV and Paimon, including Paimon's ORC/Avro
+children, with Query, Model and Capture. It preserves published DataFusion
+54.1.0, Arrow/Parquet 58.4.0 and the root lock identities. The historical binary
+name `parquet-format-worker` advertises `["parquet", "csv", "paimon"]`. Protocol
+v4 selects one native implementation at runtime; it does not select a smaller
+Cargo dependency graph. One source or table per invocation keeps the experiment
+bounded. Multi-Session scheduling remains deferred. See [PAIMON.md](PAIMON.md)
+for the host-owned table authority and `bash paimon-smoke.sh` for its real fixture
+and failure/cancellation gates. Its evidence remains separate from the reviewed
+v3 backfill and historical v1/v2 cohorts.
 
 Run from this directory:
 
 ```bash
-./smoke.sh        # Parquet, v3 protocol tests, unchanged-host rebuild proof
+./smoke.sh        # Parquet, current protocol tests, unchanged-host rebuild proof
 ./csv-smoke.sh    # same executable selects both formats; CSV streaming/drain
 ./large-scan.sh   # explicit >2 GiB fixture, full Queries and midway cancellation
+bash paimon-smoke.sh # same worker, exact table authority and native children
 ```
 
 All Cargo commands are offline and locked. `CARGO_TARGET_DIR` selects a compatible

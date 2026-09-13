@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use opendal::{EntryMode, Operator};
 use paimon::catalog::Identifier;
@@ -15,8 +16,9 @@ use serde::de::DeserializeOwned;
 
 use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy, PaimonOpenBudget};
 use prisena_parquet::{
-    ParquetRandomAccess, ParquetRangeFuture, RemoteParquetOverviewProvenance,
-    inspect_parquet_file_from_random_access_in_optional_pool,
+    ParquetCaptureControl, ParquetRandomAccess, ParquetRangeFuture,
+    RemoteParquetOverviewProvenance, inspect_parquet_file_from_random_access_in_optional_pool,
+    load_parquet_subject_from_file_with_control_in_optional_pool,
 };
 
 use super::*;
@@ -25,10 +27,177 @@ mod read_accounting;
 
 const REMOTE_LOCATION: &str = "file:/";
 
+/// How a caller-owned Operator should be described by the retained Session.
+///
+/// This is provenance, not authority. The caller must already have constrained
+/// the Operator to the exact read-only table input before it crosses this seam.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PaimonOperatorSourceKind {
+    ContainedRemote,
+    BrokeredLocal,
+}
+
+/// Display-only identity for one caller-owned, table-rooted Operator.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PaimonOperatorProvenance {
+    pub source_kind: PaimonOperatorSourceKind,
+    pub source_name: String,
+    pub source_path: String,
+}
+
+impl PaimonOperatorProvenance {
+    pub fn contained_remote(
+        source_name: impl Into<String>,
+        source_path: impl Into<String>,
+    ) -> Self {
+        Self {
+            source_kind: PaimonOperatorSourceKind::ContainedRemote,
+            source_name: source_name.into(),
+            source_path: source_path.into(),
+        }
+    }
+
+    pub fn brokered_local(source_name: impl Into<String>, source_path: impl Into<String>) -> Self {
+        Self {
+            source_kind: PaimonOperatorSourceKind::BrokeredLocal,
+            source_name: source_name.into(),
+            source_path: source_path.into(),
+        }
+    }
+}
+
+/// One caller-authorized Parquet File used only for Open-time child capture.
+///
+/// `source_label` is retained as display provenance. Neither this module nor
+/// `prisena-parquet` resolves it as a path; the File remains the sole byte
+/// authority for this capture. Later live reads remain the caller's concern.
+pub struct PaimonParquetChildFile {
+    file: File,
+    source_label: PathBuf,
+    control: Arc<dyn ParquetCaptureControl>,
+}
+
+struct AccountingParquetCaptureControl {
+    inner: Arc<dyn ParquetCaptureControl>,
+    delivered_bytes: AtomicU64,
+}
+
+impl AccountingParquetCaptureControl {
+    fn new(inner: Arc<dyn ParquetCaptureControl>) -> Self {
+        Self {
+            inner,
+            delivered_bytes: AtomicU64::new(0),
+        }
+    }
+
+    fn delivered_bytes(&self) -> u64 {
+        self.delivered_bytes.load(Ordering::Acquire)
+    }
+}
+
+impl ParquetCaptureControl for AccountingParquetCaptureControl {
+    fn check_live(&self) -> CommandResult<()> {
+        self.inner.check_live()
+    }
+
+    fn checkpoint(&self, completed_units: u64, total_units: Option<u64>) -> CommandResult<()> {
+        self.inner.checkpoint(completed_units, total_units)
+    }
+
+    fn before_metadata_read(&self, bytes: u64) -> CommandResult<()> {
+        self.inner.before_metadata_read(bytes)
+    }
+
+    fn after_metadata_read(&self, requested: u64, delivered: u64) -> CommandResult<()> {
+        let result = self.inner.after_metadata_read(requested, delivered);
+        self.delivered_bytes
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                current.checked_add(delivered)
+            })
+            .map_err(|_| {
+                "Paimon File child metadata source-read accounting overflowed".to_owned()
+            })?;
+        result
+    }
+
+    fn retained_byte_limit(&self) -> Option<u64> {
+        self.inner.retained_byte_limit()
+    }
+}
+
+impl PaimonParquetChildFile {
+    pub fn new(
+        file: File,
+        source_label: impl Into<PathBuf>,
+        control: Arc<dyn ParquetCaptureControl>,
+    ) -> Self {
+        Self {
+            file,
+            source_label: source_label.into(),
+            control,
+        }
+    }
+}
+
+/// Optional adapter for a caller that can hand Open a bound local File for an
+/// active Parquet child. Returning `None` selects the Operator range reader;
+/// returning an error records that child as terminal unavailable.
+///
+/// The adapter owns the object binding: `Some` must be the same immutable
+/// object revision that the Operator presents for `relative_path`. This module
+/// verifies regular-file kind and length; the caller's authority must enforce
+/// the stronger revision identity and keep the File read-only.
+pub trait PaimonParquetChildFileResolver: Send + Sync {
+    fn open_parquet_file(
+        &self,
+        relative_path: &str,
+    ) -> CommandResult<Option<PaimonParquetChildFile>>;
+}
+
+impl<Resolver> PaimonParquetChildFileResolver for Resolver
+where
+    Resolver: Fn(&str) -> CommandResult<Option<PaimonParquetChildFile>> + Send + Sync,
+{
+    fn open_parquet_file(
+        &self,
+        relative_path: &str,
+    ) -> CommandResult<Option<PaimonParquetChildFile>> {
+        self(relative_path)
+    }
+}
+
+/// One source-neutral Operator Open request. The Operator must already be
+/// table-rooted and read-only; this module adds no catalog, credential chain,
+/// listing surface, or mutation operation.
 #[derive(Clone)]
-pub(super) struct RemotePaimonDescriptor {
-    schema: TableSchema,
-    snapshot_id: i64,
+pub struct PaimonOperatorSource {
+    operator: Operator,
+    provenance: PaimonOperatorProvenance,
+    parquet_files: Option<Arc<dyn PaimonParquetChildFileResolver>>,
+}
+
+impl PaimonOperatorSource {
+    pub fn new(operator: Operator, provenance: PaimonOperatorProvenance) -> Self {
+        Self {
+            operator,
+            provenance,
+            parquet_files: None,
+        }
+    }
+
+    pub fn with_parquet_file_resolver(
+        mut self,
+        resolver: Arc<dyn PaimonParquetChildFileResolver>,
+    ) -> Self {
+        self.parquet_files = Some(resolver);
+        self
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct OperatorPaimonDescriptor {
+    pub(super) snapshot_id: i64,
+    pub(super) source_kind: PaimonOperatorSourceKind,
 }
 
 pub async fn open_remote_paimon_table_with_policy(
@@ -38,11 +207,27 @@ pub async fn open_remote_paimon_table_with_policy(
     session_number: u64,
     policy: &OpenBudgetPolicy,
 ) -> CommandResult<PaimonSession> {
+    open_paimon_table_from_operator_with_policy(
+        PaimonOperatorSource::new(
+            operator,
+            PaimonOperatorProvenance::contained_remote(source_name, source_path),
+        ),
+        session_number,
+        policy,
+    )
+    .await
+}
+
+/// Open one caller-owned Operator source and finish a standalone capture
+/// account under the supplied frozen policy.
+pub async fn open_paimon_table_from_operator_with_policy(
+    source: PaimonOperatorSource,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+) -> CommandResult<PaimonSession> {
     let runtime = standalone_capture_runtime(policy)?;
-    let session = open_remote_paimon_table_with_optional_capture(
-        operator,
-        source_name,
-        source_path,
+    let session = open_paimon_table_from_operator_with_optional_capture(
+        source,
         session_number,
         policy,
         &runtime,
@@ -60,10 +245,11 @@ pub async fn open_remote_paimon_table_with_capture(
     policy: &OpenBudgetPolicy,
     runtime: &CaptureRuntime,
 ) -> CommandResult<PaimonSession> {
-    open_remote_paimon_table_with_optional_capture(
-        operator,
-        source_name,
-        source_path,
+    open_paimon_table_from_operator_with_capture(
+        PaimonOperatorSource::new(
+            operator,
+            PaimonOperatorProvenance::contained_remote(source_name, source_path),
+        ),
         session_number,
         policy,
         runtime,
@@ -71,16 +257,39 @@ pub async fn open_remote_paimon_table_with_capture(
     .await
 }
 
-async fn open_remote_paimon_table_with_optional_capture(
-    operator: Operator,
-    source_name: String,
-    source_path: String,
+/// Production Operator Open path. The caller owns the source authority and
+/// capture runtime; this module retains only format evidence and provenance.
+pub async fn open_paimon_table_from_operator_with_capture(
+    source: PaimonOperatorSource,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<PaimonSession> {
+    open_paimon_table_from_operator_with_optional_capture(source, session_number, policy, runtime)
+        .await
+}
+
+async fn open_paimon_table_from_operator_with_optional_capture(
+    source: PaimonOperatorSource,
     session_number: u64,
     policy: &OpenBudgetPolicy,
     runtime: &CaptureRuntime,
 ) -> CommandResult<PaimonSession> {
     policy.validate()?;
-    validate_source_projection(&source_name, &source_path)?;
+    validate_source_projection(&source.provenance)?;
+    if source.provenance.source_kind == PaimonOperatorSourceKind::ContainedRemote
+        && source.parquet_files.is_some()
+    {
+        return Err(
+            "A contained remote Paimon source must capture Parquet children through its Operator"
+                .to_owned(),
+        );
+    }
+    let PaimonOperatorSource {
+        operator,
+        provenance,
+        parquet_files,
+    } = source;
     let read_accounting = read_accounting::ReadAccounting::default();
     let operator = operator.layer(read_accounting.clone());
     let file_io = FileIOBuilder::new("file")
@@ -93,7 +302,7 @@ async fn open_remote_paimon_table_with_optional_capture(
         .await
         .map_err(|error| format!("Could not read this table's latest snapshot: {error}"))?
         .ok_or_else(|| {
-            "Remote Paimon tables without a committed snapshot are not supported in this slice"
+            "Operator-backed Paimon tables without a committed snapshot are not supported in this slice"
                 .to_owned()
         })?;
     let snapshot_key = PathBuf::from("snapshot").join(format!("snapshot-{}", selected.id()));
@@ -162,19 +371,24 @@ async fn open_remote_paimon_table_with_optional_capture(
     if walk.can_capture_provider_inventory() {
         capture_remote_provider_inventory(&mut walk, &operator, &pinned, policy).await?;
     }
-    capture_remote_active_files(&mut walk, &operator, &source_path, session_number, policy).await?;
+    let file_child_source_read_bytes = capture_operator_active_files(
+        &mut walk,
+        &operator,
+        &provenance,
+        parquet_files.as_deref(),
+        session_number,
+        policy,
+    )
+    .await?;
 
     let query_block = walk.query_block();
-    let mut warnings = vec![
-        "Remote Paimon structure was captured through one revision-guarded, table-rooted, read-only object closure. Later Preview and Query reacquire fresh purpose budgets but cannot add an object that Open did not admit."
-            .to_owned(),
-    ];
+    let mut warnings = vec![operator_source_warning(provenance.source_kind).to_owned()];
     if let Some(reason) = &walk.bound_exceeded {
         warnings.push(reason.clone());
     }
     let mut overview = build_overview(
         session_number,
-        Path::new(&source_path),
+        Path::new(&provenance.source_path),
         Some(&snapshot),
         &schema,
         &walk,
@@ -183,8 +397,8 @@ async fn open_remote_paimon_table_with_optional_capture(
         query_block.clone(),
         warnings,
     );
-    overview.source_name = source_name;
-    overview.source_path = source_path;
+    overview.source_name = provenance.source_name;
+    overview.source_path = provenance.source_path;
 
     let current_revision_reservation = reserve_current_revision_candidate(runtime, policy)?;
     let current_revision = current_revision::CurrentRevisionArena::capture(
@@ -203,9 +417,14 @@ async fn open_remote_paimon_table_with_optional_capture(
         ));
     }
     // Includes revision binding, both metadata traversals, and Parquet children
-    // exactly as delivered by the Operator. Core accounts its ORC/Avro readers
-    // separately. Never substitute a Stat length for a decoder's source read.
-    let metadata_source_read_bytes = read_accounting.bytes()?;
+    // exactly as delivered by either the Operator or a bound File. The two
+    // transports are disjoint, so their actual-read observations are added
+    // once. Core accounts its ORC/Avro readers separately. Never substitute a
+    // Stat length for a decoder's source read.
+    let metadata_source_read_bytes = read_accounting
+        .bytes()?
+        .checked_add(file_child_source_read_bytes)
+        .ok_or_else(|| "Paimon metadata source-read accounting overflowed".to_owned())?;
 
     Ok(PaimonSession {
         table_dir: PathBuf::new(),
@@ -214,9 +433,9 @@ async fn open_remote_paimon_table_with_optional_capture(
         current_revision,
         walk,
         pinned: None,
-        remote_descriptor: Some(RemotePaimonDescriptor {
-            schema,
+        operator_descriptor: Some(OperatorPaimonDescriptor {
             snapshot_id: snapshot.id(),
+            source_kind: provenance.source_kind,
         }),
         query_block,
         retained_bytes,
@@ -229,42 +448,75 @@ async fn open_remote_paimon_table_with_optional_capture(
 }
 
 pub(super) async fn queryable_with_operator(
-    descriptor: &RemotePaimonDescriptor,
+    descriptor: &OperatorPaimonDescriptor,
+    selected_schema: &TableSchema,
     operator: Operator,
 ) -> CommandResult<Table> {
     let file_io = FileIOBuilder::new("file")
         .with_fs_operator(operator)
         .build()
-        .map_err(|error| format!("Could not construct remote Paimon Query input: {error}"))?;
+        .map_err(|error| {
+            format!("Could not construct Operator-backed Paimon Query input: {error}")
+        })?;
     let table = Table::from_resolved_schema(
         file_io,
         Identifier::new("prisena", "data"),
         REMOTE_LOCATION.to_owned(),
-        descriptor.schema.clone(),
+        selected_schema.clone(),
         BRANCH,
     )
-    .map_err(|error| format!("Could not reconstruct the remote Paimon table: {error}"))?;
+    .map_err(|error| format!("Could not reconstruct the Operator-backed Paimon table: {error}"))?;
     let pinned = pin_snapshot(&table, descriptor.snapshot_id).await?;
     if pinned.travel_snapshot().map(Snapshot::id) != Some(descriptor.snapshot_id)
-        || !pinned_schema_matches(pinned.schema(), &descriptor.schema)
+        || !pinned_schema_matches(pinned.schema(), selected_schema)
     {
         return Err(
-            "The remote Paimon Query input did not preserve the Session's selected snapshot/schema"
+            "The Operator-backed Paimon Query input did not preserve the Session's selected snapshot/schema"
                 .to_owned(),
         );
     }
     Ok(pinned)
 }
 
-fn validate_source_projection(source_name: &str, source_path: &str) -> CommandResult<()> {
-    if source_name.is_empty()
+fn operator_source_warning(source_kind: PaimonOperatorSourceKind) -> &'static str {
+    match source_kind {
+        PaimonOperatorSourceKind::ContainedRemote => {
+            "Remote Paimon structure was captured through one revision-guarded, table-rooted, read-only object closure. Later Preview and Query reacquire fresh purpose budgets but cannot add an object that Open did not admit."
+        }
+        PaimonOperatorSourceKind::BrokeredLocal => {
+            "Brokered local Paimon structure was captured through one caller-owned, table-rooted, read-only Operator. File labels are display-only; later Preview and Query require a fresh Operator from the same external source authority."
+        }
+    }
+}
+
+fn validate_source_projection(provenance: &PaimonOperatorProvenance) -> CommandResult<()> {
+    let source_name = &provenance.source_name;
+    let source_path = &provenance.source_path;
+    let invalid_kind_path = match provenance.source_kind {
+        PaimonOperatorSourceKind::ContainedRemote => !source_path.starts_with("s3://"),
+        PaimonOperatorSourceKind::BrokeredLocal => {
+            let Some(identity) = source_path.strip_prefix("capability://table/") else {
+                return Err("The Operator-backed Paimon source projection is invalid".to_owned());
+            };
+            identity.is_empty()
+                || identity.len() > 256
+                || !identity.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '~')
+                })
+        }
+    };
+    let invalid_source_name = source_name.is_empty()
         || source_name.len() > 512
         || source_name.chars().any(char::is_control)
-        || !source_path.starts_with("s3://")
+        || (provenance.source_kind == PaimonOperatorSourceKind::BrokeredLocal
+            && source_name.contains(['/', '\\']));
+    if invalid_source_name
+        || source_path.is_empty()
+        || invalid_kind_path
         || source_path.len() > 4_096
         || source_path.chars().any(char::is_control)
     {
-        return Err("The remote Paimon source projection is invalid".to_owned());
+        return Err("The Operator-backed Paimon source projection is invalid".to_owned());
     }
     Ok(())
 }
@@ -283,7 +535,7 @@ pub(super) fn validate_relative_path(path: &str) -> CommandResult<()> {
             .split('/')
             .any(|segment| segment.is_empty() || matches!(segment, "." | ".."))
     {
-        return Err("The remote Paimon path is outside the table-rooted input".to_owned());
+        return Err("The Operator-backed Paimon path is outside the table-rooted input".to_owned());
     }
     Ok(())
 }
@@ -291,7 +543,7 @@ pub(super) fn validate_relative_path(path: &str) -> CommandResult<()> {
 fn relative_string(path: &Path) -> CommandResult<String> {
     let value = path
         .to_str()
-        .ok_or_else(|| "A remote Paimon path is not valid UTF-8".to_owned())?;
+        .ok_or_else(|| "An Operator-backed Paimon path is not valid UTF-8".to_owned())?;
     validate_relative_path(value)?;
     Ok(value.to_owned())
 }
@@ -807,18 +1059,106 @@ impl ParquetRandomAccess for OperatorParquetReader {
                 .range(range)
                 .await
                 .map(|buffer| buffer.to_bytes())
-                .map_err(|error| format!("Remote Paimon Parquet range failed: {error}"))
+                .map_err(|error| format!("Operator-backed Paimon Parquet range failed: {error}"))
         })
     }
 }
 
-async fn capture_remote_active_files(
-    walk: &mut ValidatedWalk,
+#[allow(clippy::too_many_arguments)]
+async fn capture_operator_parquet_child(
     operator: &Operator,
-    source_path: &str,
+    provenance: &PaimonOperatorProvenance,
+    parquet_files: Option<&dyn PaimonParquetChildFileResolver>,
+    source_name: &str,
+    relative_path: &str,
+    len: u64,
+    modified_at: String,
     session_number: u64,
     policy: &OpenBudgetPolicy,
-) -> CommandResult<()> {
+    optional_pool_remaining: u64,
+) -> (CommandResult<ParquetSubject>, u64) {
+    let file = match parquet_files
+        .map(|resolver| resolver.open_parquet_file(relative_path))
+        .transpose()
+    {
+        Ok(file) => file.flatten(),
+        Err(error) => return (Err(error), 0),
+    };
+    if let Some(file) = file {
+        let metadata = match file.file.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                return (
+                    Err(format!(
+                        "Could not inspect the bound Parquet child File `{relative_path}`: {error}"
+                    )),
+                    0,
+                );
+            }
+        };
+        if !metadata.is_file() || metadata.len() != len {
+            return (
+                Err(format!(
+                    "The bound Parquet child File `{relative_path}` does not match the Operator witness"
+                )),
+                0,
+            );
+        }
+        let accounting = Arc::new(AccountingParquetCaptureControl::new(file.control));
+        let control: Arc<dyn ParquetCaptureControl> = accounting.clone();
+        let subject = load_parquet_subject_from_file_with_control_in_optional_pool(
+            file.file,
+            &file.source_label,
+            &policy.parquet,
+            optional_pool_remaining,
+            control,
+        );
+        return (subject, accounting.delivered_bytes());
+    }
+
+    let reader = OperatorParquetReader {
+        operator: operator.clone(),
+        relative_path: relative_path.to_owned(),
+        len,
+    };
+    let source_revision = match provenance.source_kind {
+        PaimonOperatorSourceKind::ContainedRemote => {
+            format!("{BRANCH}@remote-child-{session_number}")
+        }
+        PaimonOperatorSourceKind::BrokeredLocal => {
+            format!("{BRANCH}@brokered-local-child-{session_number}")
+        }
+    };
+    let child_provenance = RemoteParquetOverviewProvenance {
+        source_name: source_name.to_owned(),
+        source_path: format!(
+            "{}/{}",
+            provenance.source_path.trim_end_matches('/'),
+            relative_path
+        ),
+        source_revision,
+        modified_at,
+    };
+    let subject = inspect_parquet_file_from_random_access_in_optional_pool(
+        &reader,
+        child_provenance,
+        session_number,
+        &policy.parquet,
+        optional_pool_remaining,
+    )
+    .await
+    .map(|(subject, _)| subject);
+    (subject, 0)
+}
+
+async fn capture_operator_active_files(
+    walk: &mut ValidatedWalk,
+    operator: &Operator,
+    provenance: &PaimonOperatorProvenance,
+    parquet_files: Option<&dyn PaimonParquetChildFileResolver>,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+) -> CommandResult<u64> {
     let active = walk.active_occurrences.clone();
     let path_conflicts = walk.active_path_conflicts.clone();
     let mut decisions = BTreeMap::<FileIdentity, DrillIn>::new();
@@ -827,6 +1167,7 @@ async fn capture_remote_active_files(
     let mut child_column_chunks = 0_u64;
     let mut child_pages = 0_u64;
     let mut offset_index_bytes = 0_u64;
+    let mut file_child_source_read_bytes = 0_u64;
     for (identity, occurrence_ordinal) in &active {
         let occurrence = walk.occurrences[*occurrence_ordinal].clone();
         if path_conflicts.contains(identity) || walk.intrinsic_identity_conflicts.contains(identity)
@@ -865,23 +1206,10 @@ async fn capture_remote_active_files(
                 ));
             }
             let reference = walk.mint_reference("file", walk.data_files.len());
-            let capture = match witness {
-                Ok(_)
-                    if matches!(
-                        occurrence.format,
-                        DataFileFormat::Orc | DataFileFormat::Avro
-                    ) =>
-                {
-                    ParquetCapture::External(occurrence.format)
-                }
-                Ok(_) => ParquetCapture::Unavailable(
-                    "This remote data-file format is not inspectable".to_owned(),
-                ),
-                Err(reason) => {
-                    child_failures += 1;
-                    ParquetCapture::Unavailable(reason)
-                }
-            };
+            let (capture, failed) = classify_operator_external_capture(occurrence.format, witness);
+            if failed {
+                child_failures += 1;
+            }
             let decision = match &capture {
                 ParquetCapture::External(_) => DrillIn::Available {
                     file_reference: reference.clone(),
@@ -890,7 +1218,7 @@ async fn capture_remote_active_files(
                     file_reference: reference.clone(),
                     reason: reason.clone(),
                 },
-                ParquetCapture::Available(_) => unreachable!("non-Parquet remote branch"),
+                ParquetCapture::Available(_) => unreachable!("non-Parquet Operator branch"),
             };
             walk.data_files.insert(
                 reference,
@@ -918,27 +1246,26 @@ async fn capture_remote_active_files(
                     .parquet
                     .offset_index_bytes_per_session
                     .saturating_sub(offset_index_bytes);
-                let reader = OperatorParquetReader {
-                    operator: operator.clone(),
-                    relative_path: relative_path.clone(),
-                    len,
-                };
-                let provenance = RemoteParquetOverviewProvenance {
-                    source_name: occurrence.file_name.clone(),
-                    source_path: format!("{source_path}/{relative_path}"),
-                    source_revision: format!("{BRANCH}@remote-child-{session_number}"),
-                    modified_at,
-                };
-                match inspect_parquet_file_from_random_access_in_optional_pool(
-                    &reader,
+                let (subject, file_source_read_bytes) = capture_operator_parquet_child(
+                    operator,
                     provenance,
+                    parquet_files,
+                    &occurrence.file_name,
+                    &relative_path,
+                    len,
+                    modified_at,
                     session_number,
-                    &policy.parquet,
+                    policy,
                     pool_remaining,
                 )
-                .await
-                {
-                    Ok((subject, _)) => {
+                .await;
+                file_child_source_read_bytes = file_child_source_read_bytes
+                    .checked_add(file_source_read_bytes)
+                    .ok_or_else(|| {
+                        "Paimon File child metadata source-read accounting overflowed".to_owned()
+                    })?;
+                match subject {
+                    Ok(subject) => {
                         let counts = subject.structure_counts();
                         child_row_groups = checked_child_total(
                             "Paimon child Row Groups",
@@ -1000,7 +1327,7 @@ async fn capture_remote_active_files(
     }
     if child_failures > 0 {
         walk.child_capture_failure = Some(format!(
-            "{child_failures} active remote data file(s) could not produce stable Open-time structure. Query is disabled."
+            "{child_failures} active data file(s) could not produce stable Open-time structure. Query is disabled."
         ));
     }
     for occurrence in &walk.occurrences {
@@ -1019,7 +1346,25 @@ async fn capture_remote_active_files(
             }
         }
     }
-    Ok(())
+    Ok(file_child_source_read_bytes)
+}
+
+fn classify_operator_external_capture(
+    format: DataFileFormat,
+    witness: CommandResult<(u64, String)>,
+) -> (ParquetCapture, bool) {
+    match witness {
+        Ok(_) if matches!(format, DataFileFormat::Orc | DataFileFormat::Avro) => {
+            (ParquetCapture::External(format), false)
+        }
+        Ok(_) => (
+            ParquetCapture::Unavailable(
+                "This data-file format is not inspectable by the Paimon leaf".to_owned(),
+            ),
+            true,
+        ),
+        Err(reason) => (ParquetCapture::Unavailable(reason), true),
+    }
 }
 
 async fn capture_remote_provider_inventory(
@@ -1171,6 +1516,36 @@ mod tests {
     use super::*;
     use datafusion::prelude::SessionContext;
 
+    #[derive(Default)]
+    struct FileCaptureControl {
+        requested: AtomicU64,
+        delivered: AtomicU64,
+    }
+
+    impl ParquetCaptureControl for FileCaptureControl {
+        fn check_live(&self) -> CommandResult<()> {
+            Ok(())
+        }
+
+        fn checkpoint(
+            &self,
+            _completed_units: u64,
+            _total_units: Option<u64>,
+        ) -> CommandResult<()> {
+            Ok(())
+        }
+
+        fn before_metadata_read(&self, bytes: u64) -> CommandResult<()> {
+            self.requested.fetch_add(bytes, Ordering::Relaxed);
+            Ok(())
+        }
+
+        fn after_metadata_read(&self, _requested: u64, delivered: u64) -> CommandResult<()> {
+            self.delivered.fetch_add(delivered, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
     fn fixture_files(name: &str) -> Vec<(String, PathBuf)> {
         fn visit(root: &Path, directory: &Path, files: &mut Vec<(String, PathBuf)>) {
             for entry in std::fs::read_dir(directory).expect("read Paimon fixture directory") {
@@ -1208,6 +1583,406 @@ mod tests {
                 .expect("seed fixture object");
         }
         operator
+    }
+
+    async fn brokered_fixture_session(
+        name: &str,
+        session_number: u64,
+    ) -> (Operator, PaimonSession) {
+        let operator = fixture_operator(name).await;
+        let session = open_paimon_table_from_operator_with_policy(
+            PaimonOperatorSource::new(
+                operator.clone(),
+                PaimonOperatorProvenance::brokered_local(
+                    name,
+                    format!("capability://table/{name}-{session_number}"),
+                ),
+            ),
+            session_number,
+            &OpenBudgetPolicy::default(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("open brokered fixture {name}: {error}"));
+        (operator, session)
+    }
+
+    #[test]
+    fn operator_provenance_distinguishes_remote_locations_from_local_capabilities() {
+        for valid in [
+            PaimonOperatorProvenance::contained_remote("table", "s3://bucket/table"),
+            PaimonOperatorProvenance::contained_remote("folder/table", "s3://bucket/table"),
+            PaimonOperatorProvenance::brokered_local("table", "capability://table/worker-table-7"),
+        ] {
+            validate_source_projection(&valid).expect("valid source projection");
+        }
+
+        for invalid in [
+            PaimonOperatorProvenance::brokered_local("table", "/Users/owner/table"),
+            PaimonOperatorProvenance::brokered_local("table", "file:///Users/owner/table"),
+            PaimonOperatorProvenance::brokered_local("table", "s3://bucket/table"),
+            PaimonOperatorProvenance::brokered_local("table", "capability://table/path/segment"),
+            PaimonOperatorProvenance::brokered_local(
+                "table",
+                "capability://table/control\ncharacter",
+            ),
+            PaimonOperatorProvenance::brokered_local("unsafe/name", "capability://table/table-7"),
+        ] {
+            assert!(validate_source_projection(&invalid).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn external_capture_classification_preserves_supported_children_and_closes_unknowns() {
+        let witness = || Ok((32_u64, "2026-09-14T00:00:00Z".to_owned()));
+        assert!(matches!(
+            classify_operator_external_capture(DataFileFormat::Orc, witness()),
+            (ParquetCapture::External(DataFileFormat::Orc), false)
+        ));
+        assert!(matches!(
+            classify_operator_external_capture(DataFileFormat::Avro, witness()),
+            (ParquetCapture::External(DataFileFormat::Avro), false)
+        ));
+        let (unknown, failed) =
+            classify_operator_external_capture(DataFileFormat::Unknown, witness());
+        assert!(failed);
+        assert!(matches!(unknown, ParquetCapture::Unavailable(_)));
+    }
+
+    #[test]
+    fn operator_query_descriptor_retains_only_copyable_identity() {
+        assert!(!std::mem::needs_drop::<OperatorPaimonDescriptor>());
+        assert!(
+            std::mem::size_of::<OperatorPaimonDescriptor>() <= std::mem::size_of::<i64>() * 2,
+            "the descriptor must not grow another retained schema owner"
+        );
+        let descriptor = OperatorPaimonDescriptor {
+            snapshot_id: 7,
+            source_kind: PaimonOperatorSourceKind::BrokeredLocal,
+        };
+        let copied = descriptor;
+        assert_eq!(copied.snapshot_id, 7);
+        assert_eq!(copied.source_kind, PaimonOperatorSourceKind::BrokeredLocal);
+    }
+
+    #[tokio::test]
+    async fn operator_query_rebuilds_complete_schema_and_exact_snapshot_from_retained_json() {
+        let (operator, session) = brokered_fixture_session("schema_evo", 49).await;
+        let retained_schema = serde_json::from_slice::<TableSchema>(
+            session
+                .current_revision
+                .selected_schema_json()
+                .expect("Current Revision retains the selected Schema JSON"),
+        )
+        .expect("retained selected Schema JSON remains decoder-native");
+        assert_eq!(retained_schema.id(), session.overview.schema_id);
+        assert!(
+            retained_schema
+                .fields()
+                .iter()
+                .any(|field| field.name() == "age"),
+            "the retained schema must include the evolved field"
+        );
+
+        let table = session
+            .queryable_with_operator(operator)
+            .await
+            .expect("rebuild Query from retained Schema JSON");
+        assert_eq!(
+            table.travel_snapshot().map(Snapshot::id),
+            session.snapshot_id
+        );
+        assert!(pinned_schema_matches(table.schema(), &retained_schema));
+    }
+
+    #[tokio::test]
+    async fn operator_query_fails_closed_for_missing_corrupt_or_wrong_id_schema_evidence() {
+        let (missing_operator, mut missing) = brokered_fixture_session("append_only", 50).await;
+        missing
+            .current_revision
+            .remove_selected_schema_json_for_test();
+        let error = missing
+            .queryable_with_operator(missing_operator)
+            .await
+            .expect_err("missing retained Schema JSON cannot reconstruct Query");
+        assert!(error.contains("Schema JSON is missing"), "{error}");
+
+        let (corrupt_operator, mut corrupt) = brokered_fixture_session("append_only", 51).await;
+        corrupt
+            .current_revision
+            .replace_selected_schema_json_for_test(b"{not valid schema json".to_vec());
+        let error = corrupt
+            .queryable_with_operator(corrupt_operator)
+            .await
+            .expect_err("corrupt retained Schema JSON cannot reconstruct Query");
+        assert!(
+            error.contains("Could not decode retained selected Paimon Schema JSON"),
+            "{error}"
+        );
+
+        let (wrong_id_operator, mut wrong_id) = brokered_fixture_session("append_only", 52).await;
+        let mut schema_json = serde_json::from_slice::<serde_json::Value>(
+            wrong_id
+                .current_revision
+                .selected_schema_json()
+                .expect("Current Revision retains the selected Schema JSON"),
+        )
+        .expect("retained selected Schema JSON is valid");
+        schema_json["id"] = serde_json::Value::from(wrong_id.overview.schema_id + 1);
+        wrong_id
+            .current_revision
+            .replace_selected_schema_json_for_test(
+                serde_json::to_vec(&schema_json).expect("encode wrong-ID Schema JSON"),
+            );
+        let error = wrong_id
+            .queryable_with_operator(wrong_id_operator)
+            .await
+            .expect_err("a different Schema ID cannot reconstruct Query");
+        assert!(error.contains("declares schema ID"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn brokered_local_operator_retains_honest_nonlocator_provenance() {
+        let operator = fixture_operator("append_only").await;
+        let session = open_paimon_table_from_operator_with_policy(
+            PaimonOperatorSource::new(
+                operator.clone(),
+                PaimonOperatorProvenance::brokered_local(
+                    "append_only",
+                    "capability://table/append-only-43",
+                ),
+            ),
+            43,
+            &OpenBudgetPolicy::default(),
+        )
+        .await
+        .expect("open a brokered local Operator source");
+
+        assert!(session.is_operator_backed());
+        assert!(!session.is_remote());
+        assert_eq!(
+            session.operator_source_kind(),
+            Some(PaimonOperatorSourceKind::BrokeredLocal)
+        );
+        assert_eq!(
+            session.overview().source_path,
+            "capability://table/append-only-43"
+        );
+        let retained = serde_json::to_string(session.overview()).expect("serialize overview");
+        assert!(!retained.contains("s3://"));
+        assert!(retained.contains("Brokered local Paimon"));
+        let reference = session
+            .walk
+            .data_files
+            .keys()
+            .next()
+            .expect("fixture has an active file");
+        assert!(session.operator_file_path(reference).is_ok());
+        assert!(session.remote_file_path(reference).is_err());
+        session
+            .queryable_with_operator(operator.clone())
+            .await
+            .expect("rebuild the exact table through the generic Operator seam");
+        assert!(
+            session
+                .remote_queryable_with_operator(operator)
+                .await
+                .is_err()
+        );
+        let audit = session
+            .remeasure_retained_audit()
+            .expect("remeasure session");
+        assert_eq!(audit.retained_bytes, session.retained_bytes());
+        assert_eq!(audit.opaque_handles, 1);
+    }
+
+    #[tokio::test]
+    async fn brokered_local_parquet_files_match_operator_structure_without_resolving_labels() {
+        let operator = fixture_operator("append_only").await;
+        let random = open_paimon_table_from_operator_with_policy(
+            PaimonOperatorSource::new(
+                operator.clone(),
+                PaimonOperatorProvenance::brokered_local(
+                    "append_only",
+                    "capability://table/random-fallback-44",
+                ),
+            ),
+            44,
+            &OpenBudgetPolicy::default(),
+        )
+        .await
+        .expect("capture the Operator range-reader baseline");
+
+        let files = Arc::new(
+            fixture_files("append_only")
+                .into_iter()
+                .collect::<BTreeMap<_, _>>(),
+        );
+        let calls = Arc::new(AtomicU64::new(0));
+        let control = Arc::new(FileCaptureControl::default());
+        let resolver_files = Arc::clone(&files);
+        let resolver_calls = Arc::clone(&calls);
+        let resolver_control = Arc::clone(&control);
+        let resolver = Arc::new(
+            move |relative_path: &str| -> CommandResult<Option<PaimonParquetChildFile>> {
+                resolver_calls.fetch_add(1, Ordering::Relaxed);
+                let Some(path) = resolver_files.get(relative_path) else {
+                    return Ok(None);
+                };
+                let file = File::open(path).map_err(|error| error.to_string())?;
+                Ok(Some(PaimonParquetChildFile::new(
+                    file,
+                    format!("capability://file/{relative_path}"),
+                    resolver_control.clone(),
+                )))
+            },
+        );
+        let from_files = open_paimon_table_from_operator_with_policy(
+            PaimonOperatorSource::new(
+                operator,
+                PaimonOperatorProvenance::brokered_local(
+                    "append_only",
+                    "capability://table/file-children-45",
+                ),
+            )
+            .with_parquet_file_resolver(resolver),
+            45,
+            &OpenBudgetPolicy::default(),
+        )
+        .await
+        .expect("capture active children through bound Files");
+
+        assert_eq!(calls.load(Ordering::Relaxed), 4);
+        assert!(control.requested.load(Ordering::Relaxed) > 0);
+        let mut file_child_source_read_bytes = 0_u64;
+        assert_eq!(
+            random.walk.data_files.len(),
+            from_files.walk.data_files.len()
+        );
+        for file_child in from_files.walk.data_files.values() {
+            let file_subject = match &file_child.capture {
+                ParquetCapture::Available(subject) => subject,
+                _ => panic!("append-only fixture child must retain Parquet structure"),
+            };
+            let random_subject = random
+                .walk
+                .data_files
+                .values()
+                .find(|candidate| candidate.path == file_child.path)
+                .and_then(|candidate| match &candidate.capture {
+                    ParquetCapture::Available(subject) => Some(subject),
+                    _ => None,
+                })
+                .expect("baseline child with the same admitted path");
+            assert_eq!(
+                file_subject.structure_counts(),
+                random_subject.structure_counts()
+            );
+            assert_eq!(
+                file_subject.offset_index_retained_bytes(),
+                random_subject.offset_index_retained_bytes()
+            );
+            assert!(file_subject.local_path().is_err());
+            file_child_source_read_bytes = file_child_source_read_bytes
+                .checked_add(file_subject.metadata_source_read_bytes())
+                .expect("test accounting remains bounded");
+        }
+        assert_eq!(
+            control.delivered.load(Ordering::Relaxed),
+            file_child_source_read_bytes
+        );
+        assert!(from_files.metadata_source_read_bytes() >= file_child_source_read_bytes);
+        let audit = from_files
+            .remeasure_retained_audit()
+            .expect("remeasure File-backed child session");
+        assert_eq!(audit.retained_bytes, from_files.retained_bytes());
+    }
+
+    #[tokio::test]
+    async fn resolver_none_falls_back_and_non_parquet_children_remain_external() {
+        let fallback_calls = Arc::new(AtomicU64::new(0));
+        let observed_calls = Arc::clone(&fallback_calls);
+        let fallback = Arc::new(
+            move |_relative_path: &str| -> CommandResult<Option<PaimonParquetChildFile>> {
+                observed_calls.fetch_add(1, Ordering::Relaxed);
+                Ok(None)
+            },
+        );
+        let fallback_session = open_paimon_table_from_operator_with_policy(
+            PaimonOperatorSource::new(
+                fixture_operator("append_only").await,
+                PaimonOperatorProvenance::brokered_local(
+                    "append_only",
+                    "capability://table/fallback-46",
+                ),
+            )
+            .with_parquet_file_resolver(fallback),
+            46,
+            &OpenBudgetPolicy::default(),
+        )
+        .await
+        .expect("resolver decline falls back to Operator ranges");
+        assert_eq!(fallback_calls.load(Ordering::Relaxed), 4);
+        assert!(
+            fallback_session
+                .walk
+                .data_files
+                .values()
+                .all(|file| matches!(&file.capture, ParquetCapture::Available(_)))
+        );
+
+        let refused = Arc::new(
+            |_relative_path: &str| -> CommandResult<Option<PaimonParquetChildFile>> {
+                Err("the external authority refused this child File".to_owned())
+            },
+        );
+        let terminal = open_paimon_table_from_operator_with_policy(
+            PaimonOperatorSource::new(
+                fixture_operator("append_only").await,
+                PaimonOperatorProvenance::brokered_local(
+                    "append_only",
+                    "capability://table/refused-files-47",
+                ),
+            )
+            .with_parquet_file_resolver(refused),
+            47,
+            &OpenBudgetPolicy::default(),
+        )
+        .await
+        .expect("a refused child is a retained terminal outcome");
+        assert!(terminal.query_block.is_some());
+        assert!(
+            terminal
+                .walk
+                .data_files
+                .values()
+                .all(|file| matches!(&file.capture, ParquetCapture::Unavailable(_)))
+        );
+
+        let unexpected_calls = Arc::new(AtomicU64::new(0));
+        let observed_calls = Arc::clone(&unexpected_calls);
+        let must_not_run = Arc::new(
+            move |_relative_path: &str| -> CommandResult<Option<PaimonParquetChildFile>> {
+                observed_calls.fetch_add(1, Ordering::Relaxed);
+                Err("ORC/Avro must stay outside the Parquet File resolver".to_owned())
+            },
+        );
+        let orc_session = open_paimon_table_from_operator_with_policy(
+            PaimonOperatorSource::new(
+                fixture_operator("orc_append").await,
+                PaimonOperatorProvenance::brokered_local(
+                    "orc_append",
+                    "capability://table/orc-external-48",
+                ),
+            )
+            .with_parquet_file_resolver(must_not_run),
+            48,
+            &OpenBudgetPolicy::default(),
+        )
+        .await
+        .expect("ORC children remain externally composable");
+        assert_eq!(unexpected_calls.load(Ordering::Relaxed), 0);
+        assert_eq!(orc_session.external_data_files().len(), 2);
+        assert!(orc_session.query_block.is_none());
     }
 
     #[tokio::test]
@@ -1274,6 +2049,11 @@ mod tests {
         .expect("open remote Paimon fixture through injected input");
 
         assert!(session.is_remote());
+        assert!(session.is_operator_backed());
+        assert_eq!(
+            session.operator_source_kind(),
+            Some(PaimonOperatorSourceKind::ContainedRemote)
+        );
         assert_eq!(session.overview.source_name, "append_only");
         assert_eq!(
             session.overview.source_path,
@@ -1283,6 +2063,16 @@ mod tests {
         assert_eq!(session.overview.schema_id, 0);
         assert_eq!(session.walk.data_files.len(), 4);
         assert!(session.query_block.is_none());
+        let reference = session
+            .walk
+            .data_files
+            .keys()
+            .next()
+            .expect("fixture has one child");
+        assert_eq!(
+            session.remote_file_path(reference).unwrap(),
+            session.operator_file_path(reference).unwrap()
+        );
 
         let table = session
             .remote_queryable_with_operator(operator)

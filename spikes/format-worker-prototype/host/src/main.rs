@@ -1,4 +1,6 @@
 //! Lightweight first-party CLI host: serde/libc only; no format or engine graph.
+mod paimon_driver;
+mod table_authority;
 use format_worker_protocol::{
     ExperimentLimits, HostMessage, Mode, Reads, Result, Revision, VERSION, WorkerMessage,
     configure, read_bound, receive, receive_idle, revision, send, send_fd,
@@ -275,10 +277,12 @@ fn main() -> Result<()> {
     let mut open_only = false;
     let mut cancel = None;
     let mut csv = false;
+    let mut paimon = false;
     for arg in args {
         match arg.to_str() {
             Some("aggregate-only") => aggregate_only = true,
             Some("--csv") => csv = true,
+            Some("--paimon") => paimon = true,
             Some("open-only") => open_only = true,
             Some("--multi-gb") => {
                 limits = ExperimentLimits::MULTI_GB;
@@ -297,6 +301,12 @@ fn main() -> Result<()> {
     }
     if open_only && cancel.is_some() {
         return Err("open-only cannot cancel Query".into());
+    }
+    if paimon {
+        if csv || mode != Mode::Descriptor {
+            return Err("Paimon uses descriptor --paimon with one host table capability".into());
+        }
+        return paimon_driver::run(worker, fixture, limits, open_only, cancel);
     }
     let file = File::open(fixture)?;
     let format = if csv { "csv" } else { "parquet" };
