@@ -1,5 +1,9 @@
 # ADR-0134: Select format-native functions with complete Open capture
 
+Later revision: [ADR-0135](0135-prove-native-format-workers-before-extracting-plugins.md)
+keeps fine functions as presentation/runtime gates while using coarse
+format × inspect / query / generate Rust build units.
+
 - **Status:** Accepted design on 2026-09-13; not implemented.
 - **Decision ticket:** [Define selectable format capabilities and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247)
 - **Design baseline:** `ae9c2501e1c5b94ef73f7be6b57c527b1eaf6987`

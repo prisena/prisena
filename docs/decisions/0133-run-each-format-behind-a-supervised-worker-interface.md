@@ -1,6 +1,9 @@
 # ADR-0133: Run each format behind a supervised worker interface
 
 - **Status:** Accepted design on 2026-09-13; not implemented. Native prototype and build gates remain open.
+- **Later revision:** [ADR-0135](0135-prove-native-format-workers-before-extracting-plugins.md)
+  revises worker cardinality, local descriptor transfer, recognition and the
+  frontend build premise. The original decision below remains historical.
 - **Decision ticket:** [Choose the host and native Format Plugin interfaces for inspection, Query, and generation](https://github.com/prisena/prisena/issues/246)
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Design baseline:** `09411eb9da3aefc0f825c14f110efb1a6754b9ba`

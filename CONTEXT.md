@@ -409,7 +409,7 @@ A planned repository-maintained package that supplies one format's native interp
 _Avoid_: Tauri plugin, Inspection Target, universal structure adapter
 
 **Format Worker**:
-The planned supervised native process through which one admitted Format Plugin serves every Window and Session that uses it. Its process epoch scopes plugin operations and handles, while source authority and application-owned lifecycle identities remain outside it.
+The planned supervised native process through which one or more admitted Format Plugins serve their Windows and Sessions. A worker advertises its formats; binary grouping is a packaging choice under ADR-0135. Source authority and application-owned lifecycle identities remain outside it.
 _Avoid_: Per-Session process, plugin sandbox, Inspection Session owner, source authority
 
 **Format Plugin Contract Identity**:
@@ -421,7 +421,7 @@ A planned, format-namespaced function supplied by a Format Plugin, with its own 
 _Avoid_: Universal feature flag, Structure Availability, shared page template
 
 **Capability Selection**:
-The planned set of Format Capabilities requested for a development or application build. The requested set is distinct from the complete dependencies required to provide it.
+The planned set of Format Capabilities requested for an application. Fine functions gate presentation and runtime availability; Rust builds select coarse format × inspect / query / generate units under ADR-0135. The requested set is distinct from the complete dependencies required to provide it.
 _Avoid_: Runtime setting, source capability evidence, complete dependency closure
 
 **Capability Closure**:

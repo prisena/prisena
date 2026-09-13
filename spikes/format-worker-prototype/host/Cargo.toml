@@ -1,0 +1,10 @@
+[package]
+name = "format-worker-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+format-worker-protocol = { path = "../protocol" }
+serde_json.workspace = true
+libc.workspace = true

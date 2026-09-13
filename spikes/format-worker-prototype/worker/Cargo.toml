@@ -1,0 +1,21 @@
+[package]
+name = "parquet-format-worker"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+format-worker-protocol = { path = "../protocol" }
+prisena-model = { path = "../../../crates/prisena-model" }
+prisena-parquet = { path = "../../../crates/prisena-parquet" }
+prisena-query = { path = "../../../crates/prisena-query" }
+datafusion = "=54.1.0"
+arrow-array = "=58.4.0"
+arrow-schema = "=58.4.0"
+parquet = "=58.4.0"
+async-trait = "0.1"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde_json.workspace = true
+libc.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

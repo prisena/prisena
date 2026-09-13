@@ -1,0 +1,407 @@
+{
+  "recordedAt": "2026-09-13T13:58:52.113Z",
+  "scope": "Throwaway first-party native process prototype; no filesystem sandbox or production acceptance.",
+  "host": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M2 Max",
+    "logicalCpus": 12,
+    "memoryGiB": 96
+  },
+  "toolchain": {
+    "rustc": "1.94.0 (4a4ef493e 2026-03-02)",
+    "cargo": "1.94.0 (85eff7c80 2026-01-15)"
+  },
+  "pins": {
+    "datafusion": "54.1.0",
+    "arrow": "58.4.0",
+    "parquet": "58.4.0",
+    "baseCommit": "4608cd1e0e8b14cb5f32298cfc7cb9ee4f2769de",
+    "workingTree": true,
+    "spikeLockSha256": "67f3f7b5de43c1c585aff33598460a5a8a2b8fe29ba71884b62cdb38802bd857",
+    "rootLockSha256": "8ea0516c18cb454ae3fd5f4ede145085a7596aa6e2cdcee0606567f5535e1cde",
+    "externalPackageIdentitiesAbsentFromRootLock": 0
+  },
+  "profile": {
+    "name": "dev",
+    "debug": 1,
+    "optLevel": 0
+  },
+  "builds": [
+    {
+      "label": "spike-first-attempt",
+      "status": "succeeded",
+      "wallSeconds": 122.674951875,
+      "resourceUsage": {
+        "realSeconds": 122.67,
+        "userSeconds": 267.75,
+        "systemSeconds": 15.38,
+        "maximumResidentSetSizeBytes": 1335476224
+      },
+      "rawTimingReport": "results/build-first-attempt/spike-first-attempt.cargo-timing.html",
+      "rawTimingSha256": "60c2840ae0984f26b25a8393161798a1c12f1c338b245cad760c5d1a55102f85"
+    },
+    {
+      "label": "spike-protocol-fix-warm",
+      "status": "succeeded",
+      "wallSeconds": 1.405178958,
+      "resourceUsage": {
+        "realSeconds": 1.4,
+        "userSeconds": 3.13,
+        "systemSeconds": 1.04,
+        "maximumResidentSetSizeBytes": 1338114048
+      },
+      "rawTimingReport": "results/build-protocol-fix-warm/spike-protocol-fix-warm.cargo-timing.html",
+      "rawTimingSha256": "e42b2706756125bbb5f40dda9ead7f54b07cceb19f36487d5067a69a9435fe1b"
+    },
+    {
+      "label": "spike-final-cold",
+      "status": "succeeded",
+      "wallSeconds": 116.05517454199999,
+      "resourceUsage": {
+        "realSeconds": 116.05,
+        "userSeconds": 274.69,
+        "systemSeconds": 16.14,
+        "maximumResidentSetSizeBytes": 1336344576
+      },
+      "rawTimingReport": "results/build-final-cold/spike-final-cold.cargo-timing.html",
+      "rawTimingSha256": "1166250b2ccb007404b7f434839da7aa7a005a249c2f94bce1fd4ed93c907157"
+    }
+  ],
+  "finalColdCompilerUnits": [
+    {
+      "name": "parquet-format-worker",
+      "seconds": 3.89
+    },
+    {
+      "name": "prisena-model",
+      "seconds": 1.59
+    },
+    {
+      "name": "prisena-parquet",
+      "seconds": 1.1
+    },
+    {
+      "name": "format-worker-host",
+      "seconds": 0.72
+    },
+    {
+      "name": "prisena-query",
+      "seconds": 0.43
+    },
+    {
+      "name": "format-worker-protocol",
+      "seconds": 0.36
+    }
+  ],
+  "hostNormalGraph": {
+    "packageCountIncludingHost": 14,
+    "externalPackageCount": 12,
+    "packages": [
+      {
+        "name": "format-worker-host",
+        "version": "0.0.0"
+      },
+      {
+        "name": "format-worker-protocol",
+        "version": "0.0.0"
+      },
+      {
+        "name": "itoa",
+        "version": "1.0.18"
+      },
+      {
+        "name": "libc",
+        "version": "0.2.189"
+      },
+      {
+        "name": "memchr",
+        "version": "2.8.3"
+      },
+      {
+        "name": "proc-macro2",
+        "version": "1.0.107"
+      },
+      {
+        "name": "quote",
+        "version": "1.0.47"
+      },
+      {
+        "name": "serde",
+        "version": "1.0.229"
+      },
+      {
+        "name": "serde_core",
+        "version": "1.0.229"
+      },
+      {
+        "name": "serde_derive",
+        "version": "1.0.229"
+      },
+      {
+        "name": "serde_json",
+        "version": "1.0.151"
+      },
+      {
+        "name": "syn",
+        "version": "3.0.3"
+      },
+      {
+        "name": "unicode-ident",
+        "version": "1.0.24"
+      },
+      {
+        "name": "zmij",
+        "version": "1.0.23"
+      }
+    ]
+  },
+  "finalExecutables": {
+    "host": {
+      "bytes": 1590080,
+      "sha256": "2fe70d8fbae9e247d71560ae1ba1d547e749acd5465dbfb41aad7bf257a58186"
+    },
+    "workerBaseline": {
+      "sha256": "a60f5ddc12c1427b85d49009c1f2644c6e50a49eff759085666b135c1c40f840"
+    },
+    "workerRebuilt": {
+      "bytes": 239870232,
+      "sha256": "a0d8cc2c8f2c06e9c999b3c18fbfa12e798208b50a3b429ee385c82a9af78aca"
+    },
+    "hostUnchangedAcrossWorkerRebuild": true
+  },
+  "smallFixture": {
+    "passed": true,
+    "fixtureRows": 6000,
+    "hostSha256": "2fe70d8fbae9e247d71560ae1ba1d547e749acd5465dbfb41aad7bf257a58186",
+    "baselineWorkerSha256": "a60f5ddc12c1427b85d49009c1f2644c6e50a49eff759085666b135c1c40f840",
+    "rebuiltWorkerSha256": "a0d8cc2c8f2c06e9c999b3c18fbfa12e798208b50a3b429ee385c82a9af78aca",
+    "runs": {
+      "descriptor": {
+        "startupMicros": 6700,
+        "openWallMicros": 15031,
+        "projectionWorkerMicros": 38,
+        "queryWallMicros": [
+          11288,
+          5235
+        ],
+        "queryReads": [
+          {
+            "bytes": 16978,
+            "calls": 24
+          },
+          {
+            "bytes": 14434,
+            "calls": 12
+          }
+        ],
+        "openReads": {
+          "bytes": 263836,
+          "calls": 186
+        },
+        "totalReads": {
+          "bytes": 295248,
+          "calls": 222
+        },
+        "brokerReads": {
+          "bytes": 0,
+          "calls": 0
+        }
+      },
+      "proxy": {
+        "startupMicros": 6783,
+        "openWallMicros": 18681,
+        "projectionWorkerMicros": 37,
+        "queryWallMicros": [
+          11875,
+          5567
+        ],
+        "queryReads": [
+          {
+            "bytes": 16978,
+            "calls": 24
+          },
+          {
+            "bytes": 14434,
+            "calls": 12
+          }
+        ],
+        "openReads": {
+          "bytes": 263836,
+          "calls": 186
+        },
+        "totalReads": {
+          "bytes": 295248,
+          "calls": 222
+        },
+        "brokerReads": {
+          "bytes": 295248,
+          "calls": 222
+        }
+      },
+      "rebuilt-descriptor": {
+        "startupMicros": 6565,
+        "openWallMicros": 15087,
+        "projectionWorkerMicros": 38,
+        "queryWallMicros": [
+          11417,
+          5385
+        ],
+        "queryReads": [
+          {
+            "bytes": 16978,
+            "calls": 24
+          },
+          {
+            "bytes": 14434,
+            "calls": 12
+          }
+        ],
+        "openReads": {
+          "bytes": 263836,
+          "calls": 186
+        },
+        "totalReads": {
+          "bytes": 295248,
+          "calls": 222
+        },
+        "brokerReads": {
+          "bytes": 0,
+          "calls": 0
+        }
+      },
+      "rebuilt-proxy": {
+        "startupMicros": 6537,
+        "openWallMicros": 18717,
+        "projectionWorkerMicros": 36,
+        "queryWallMicros": [
+          11777,
+          5616
+        ],
+        "queryReads": [
+          {
+            "bytes": 16978,
+            "calls": 24
+          },
+          {
+            "bytes": 14434,
+            "calls": 12
+          }
+        ],
+        "openReads": {
+          "bytes": 263836,
+          "calls": 186
+        },
+        "totalReads": {
+          "bytes": 295248,
+          "calls": 222
+        },
+        "brokerReads": {
+          "bytes": 295248,
+          "calls": 222
+        }
+      }
+    },
+    "note": "Single local runs, warm filesystem cache; latency samples are not a benchmark. Read bytes count source deliveries, not total socket framing bytes."
+  },
+  "mediumFixture": {
+    "passed": true,
+    "fixture": {
+      "aggregateRows": [
+        [
+          "1",
+          "2666667",
+          "1333378603851097"
+        ],
+        [
+          "2",
+          "2666667",
+          "1333964020519189"
+        ],
+        [
+          "3",
+          "2666666",
+          "1332798256387118"
+        ]
+      ],
+      "bytes": 96108627,
+      "rows": 8000000
+    },
+    "runs": {
+      "descriptor": {
+        "startupMicros": 8941,
+        "openWallMicros": 36575,
+        "openReads": {
+          "bytes": 96106558,
+          "calls": 252
+        },
+        "queryWallMicros": 1306603,
+        "queryReads": {
+          "bytes": 96033716,
+          "calls": 246
+        },
+        "totalReads": {
+          "bytes": 192140274,
+          "calls": 498
+        }
+      },
+      "proxy": {
+        "startupMicros": 8072,
+        "openWallMicros": 103342,
+        "openReads": {
+          "bytes": 96106558,
+          "calls": 252
+        },
+        "queryWallMicros": 1343707,
+        "queryReads": {
+          "bytes": 96033716,
+          "calls": 246
+        },
+        "totalReads": {
+          "bytes": 192140274,
+          "calls": 498
+        }
+      }
+    },
+    "note": "One warmup then one sample per mode, descriptor first. Feasibility evidence, not performance acceptance."
+  },
+  "validation": {
+    "rustfmt": "passed",
+    "clippyWorkspaceAllTargetsDenyWarnings": "passed",
+    "focusedRustTestsPassed": 5,
+    "smallSmokeOnFinalTarget": "passed",
+    "mediumGeneratorOracleBothTransports": "passed",
+    "tinyGeneratorOraclesRows1And2BothTransports": "passed"
+  },
+  "attemptHistory": [
+    "Initial cold build compiled successfully in 122.67s but its first smoke failed unknown-field rejection for internally tagged unit variants. Empty struct variants fixed that behavior; corrective build was warm, not cold.",
+    "Cross-Open comparison initially included each native opaque Session id. The verifier now excludes only that identifier and preserves it in raw evidence.",
+    "The first medium run rejected DataFusion native scan ranges. The final private factory admits only nonempty in-bounds ranges for the same source identity. No production adapter changed.",
+    "After the final normal-binary cold build, the example-only oracle was corrected to omit absent vendor groups for 1/2-row fixtures. Both small oracles passed in both transports; normal executable sources were unchanged.",
+    "Final diff validation removed one trailing blank line from the host and protocol manifests. Package/dependency declarations and normal executable sources were unchanged; sourceFileSha256 records the committed whitespace."
+  ],
+  "limits": [
+    "Final cold means an initially empty target-final directory; registry and filesystem caches were not cleared. One uncontended sample, no statistical claim.",
+    "Build wall and compiler-unit durations refer to this smaller dependency graph, not the application. Compiler jobs include link where applicable; no linker-only timing is asserted.",
+    "Maximum RSS is the value reported by time -lp for the build, not worker runtime RSS or simultaneous aggregate memory.",
+    "Each transport received one unmeasured warmup followed by one measured run, descriptor first. No multi-GB or proxy-throughput conclusion follows.",
+    "Read counters are successful source range deliveries, excluding socket framing, physical-disk behavior, syscall counts, and failed/short reads. Medium Open itself delivered approximately 96 MB.",
+    "Medium measurements used the same normal executable source/profile with the medium-scan build marker and original spike target. Final smoke used target-final and baseline/rebuild-proof markers."
+  ],
+  "sourceFileSha256": {
+    "Cargo.lock": "67f3f7b5de43c1c585aff33598460a5a8a2b8fe29ba71884b62cdb38802bd857",
+    "Cargo.toml": "9f05e8648bff8abf59349d474cdce64104f593a3b8df0bd055eadb09d33cea9a",
+    "host/Cargo.toml": "b3be8309d7c4cc862590440c382d755e7fde40e54971ee60653f8683a67a7e46",
+    "host/src/main.rs": "120327771c51383398b623a118f29e7e304d24068021504bd46ef4d0ba3498ba",
+    "medium-scan.sh": "bd25b0082d5a1337bbfb32996c3d8e1e72006ef6071d9e98cb8a065e2407602d",
+    "protocol/Cargo.toml": "8e10b87431a0236884eaf2f7e9e933c632195bad1a5acdfbf0bfa370d902c20c",
+    "protocol/src/lib.rs": "bd22ec13f760fbb8d62459b627f5a734942e866e91979d2d75f20b7b7b823689",
+    "smoke.sh": "a57d325930f67c6f73d601cf75b91d4d4a85d9fd232c855de2cebe8ea4c503f9",
+    "verify.py": "726ef5b8005ac820ea40335d8fc54462e9efcf9fd890387c400b29b2cd3e030f",
+    "worker/Cargo.toml": "e9b1475c06f2e7bd4e27acc205caf6b3b4934939c13643049cf962e8cd5bcc81",
+    "worker/examples/generate_scan_fixture.rs": "2a5b7628d41a862b7355632cf88ee8dbbbdc3bfa05243cd88fd3cd7197b3afec",
+    "worker/src/main.rs": "51fd202d3684f9ca23cf0f710b8a2821779930b311849146a343bca6ff5b3d4c",
+    "worker/src/source.rs": "2427c1997ddd82a18d8798086bbe071b0ee6e1ac1fb8286f9b99e9cf73495800",
+    "worker/src/table.rs": "2b83f0aa9d6ebffefc0f7d65ce5c8f4ca329abc6b604443b7cca4afaec09c55f"
+  }
+}

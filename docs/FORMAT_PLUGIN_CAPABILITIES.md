@@ -1,5 +1,11 @@
 # Format-native capability selection
 
+Revision notice: [ADR-0135](decisions/0135-prove-native-format-workers-before-extracting-plugins.md)
+keeps the fine functions below as presentation/runtime gates. Rust builds select
+coarse format × inspect / query / generate units; a worker may contain multiple
+formats, and lightweight discovery rules execute in the host. Earlier build and
+process wording below is superseded where it conflicts with that revision.
+
 Status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md);
 not implemented. This is the contract for [Define selectable format capabilities
 and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247).

@@ -1,5 +1,11 @@
 # Native Format Plugin interface
 
+Revision notice: [ADR-0135](decisions/0135-prove-native-format-workers-before-extracting-plugins.md)
+supersedes this document's per-format process count, proxy-only local access,
+worker recognition and independent frontend assumptions. The detailed protocol
+below is an earlier design record, not the specification of the small native
+experiment or a mandate to implement every field before measuring it.
+
 Status: accepted design under [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md);
 no loader, worker protocol or migrated format is implemented by this document.
 The current local inspection prototype and its existing acceptance limits still
