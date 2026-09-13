@@ -1,0 +1,9 @@
+{
+  "passed": false,
+  "algorithm": "v1-random-access-column-chunks",
+  "sourceBytes": 96108627,
+  "openDeliveredBytes": 96106558,
+  "openReadCalls": 252,
+  "openFraction": 0.9999784722759592,
+  "maxFraction": 0.05
+}

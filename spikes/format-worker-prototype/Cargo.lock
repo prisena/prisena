@@ -2144,6 +2144,8 @@ dependencies = [
  "format-worker-protocol",
  "libc",
  "parquet",
+ "prisena-capture",
+ "prisena-csv",
  "prisena-model",
  "prisena-parquet",
  "prisena-query",
@@ -2241,6 +2243,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
+]
+
+[[package]]
+name = "prisena-capture"
+version = "0.1.0"
+dependencies = [
+ "prisena-model",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-csv"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "csv",
+ "prisena-capture",
+ "prisena-model",
+ "serde",
+ "tokio",
 ]
 
 [[package]]

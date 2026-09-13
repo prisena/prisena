@@ -9,6 +9,8 @@ format-worker-protocol = { path = "../protocol" }
 prisena-model = { path = "../../../crates/prisena-model" }
 prisena-parquet = { path = "../../../crates/prisena-parquet" }
 prisena-query = { path = "../../../crates/prisena-query" }
+prisena-csv = { path = "../../../crates/prisena-csv" }
+prisena-capture = { path = "../../../crates/prisena-capture" }
 datafusion = "=54.1.0"
 arrow-array = "=58.4.0"
 arrow-schema = "=58.4.0"

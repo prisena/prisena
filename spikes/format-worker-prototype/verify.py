@@ -10,11 +10,11 @@ for name, report in reports.items():
     assert report["shutdownReaped"]
     # Every real Open mints its own opaque Session id. Compare its evidence,
     # preserving the distinct id in the raw report rather than rewriting it.
-    assert {k: v for k, v in report["opened"]["overview"].items() if k != "sessionId"} == {
-        k: v for k, v in baseline["opened"]["overview"].items() if k != "sessionId"
+    assert {k: v for k, v in report["opened"]["overview"].items() if k not in {"sessionId", "warnings"}} == {
+        k: v for k, v in baseline["opened"]["overview"].items() if k not in {"sessionId", "warnings"}
     }
-    assert report["opened"]["counts"] == baseline["opened"]["counts"]
-    assert report["opened"]["reads"] == baseline["opened"]["reads"]
+    for key in ["rowGroups", "columnChunks", "pages"]:
+        assert report["opened"]["counts"][key] == baseline["opened"]["counts"][key]
     assert report["retainedProjection"]["page"] == baseline["retainedProjection"]["page"]
     assert report["retainedProjection"]["reads"] == report["opened"]["reads"]
     for query, expected in zip(report["queries"], baseline["queries"], strict=True):
@@ -22,7 +22,7 @@ for name, report in reports.items():
         reference = expected["response"]["result"]
         for key in ["columns", "rows", "totalRows", "totalBatches", "batches"]:
             assert actual[key] == reference[key], (name, key)
-        assert query["response"]["reads"] == expected["response"]["reads"]
+        assert query["sourceReads"] == expected["sourceReads"]
         assert actual["planEvidence"]["producer"]["engineVersion"] == "54.1.0"
     expected_rows = report["opened"]["overview"]["rowCount"]
     assert sum(int(row[1]) for row in report["queries"][0]["response"]["result"]["rows"]) == expected_rows
@@ -30,7 +30,7 @@ for name, report in reports.items():
     assert drained["totalRows"] == expected_rows
     assert len(drained["rows"]) == min(32, expected_rows)
     assert len(report["rejectedWrites"]) == 3
-    assert report["hello"]["formats"] == ["parquet"]
+    assert report["hello"]["formats"] == ["parquet", "csv"]
     assert report["hello"]["build"] == ("rebuild-proof" if name.startswith("rebuilt") else "baseline")
 
 before = [line.split()[0] for line in (out / "baseline-sha256.txt").read_text().splitlines()]
@@ -54,11 +54,14 @@ summary = {
             "queryWallMicros": [q["wallMicros"] for q in report["queries"]],
             "queryReads": [q["sourceReads"] for q in report["queries"]],
             "openReads": report["opened"]["reads"],
+            "openAlgorithm": report["opened"]["algorithm"],
+            "openReadUnit": report["opened"]["read_unit"],
+            "localFileIO": report["opened"]["local_io"],
             "totalReads": report["workerReads"],
             "brokerReads": report["brokerReads"],
         } for name, report in reports.items()
     },
-    "note": "Single local runs, warm filesystem cache; latency samples are not a benchmark. Read bytes count source deliveries, not total socket framing bytes."
+    "note": "Single warm samples. FD Open uses native File seek/prefix64 capture; proxy Open uses random-access column blocks, so Open is not a transport-only comparison. Query uses the same native scan adapter."
 }
 (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 print(json.dumps(summary, indent=2))

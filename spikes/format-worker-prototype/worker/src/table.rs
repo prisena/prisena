@@ -24,6 +24,23 @@ use prisena_parquet::{
 use crate::source::Source;
 const LOCATION: &str = "bound-source.parquet";
 
+#[derive(Clone)]
+pub enum Target {
+    Parquet(ParquetSubject),
+    Csv(prisena_csv::CsvSubject),
+}
+impl Target {
+    pub fn provider(
+        self,
+        source: Source,
+    ) -> format_worker_protocol::Result<Arc<dyn TableProvider>> {
+        match self {
+            Self::Parquet(subject) => Ok(Arc::new(BoundTable::new(subject, source)?)),
+            Self::Csv(subject) => crate::csv_target::table_provider(subject, source),
+        }
+    }
+}
+
 pub struct BoundTable {
     subject: ParquetSubject,
     source: Source,

@@ -10,13 +10,49 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_RANGE: u64 = 1024 * 1024;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024;
 pub const MAX_READ_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_READ_CALLS: u64 = 100_000;
 pub const MAX_SQL: usize = 16 * 1024;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentLimits {
+    pub max_file_bytes: u64,
+    pub max_read_bytes: u64,
+    pub max_read_calls: u64,
+    pub operation_timeout_secs: u64,
+    pub socket_timeout_secs: u64,
+    pub memory_bytes: usize,
+}
+
+impl ExperimentLimits {
+    pub const SMALL: Self = Self {
+        max_file_bytes: MAX_FILE,
+        max_read_bytes: MAX_READ_BYTES,
+        max_read_calls: MAX_READ_CALLS,
+        operation_timeout_secs: 30,
+        socket_timeout_secs: 30,
+        memory_bytes: 256 * 1024 * 1024,
+    };
+    pub const MULTI_GB: Self = Self {
+        max_file_bytes: 4 * 1024 * 1024 * 1024,
+        max_read_bytes: 32 * 1024 * 1024 * 1024,
+        max_read_calls: 1_000_000,
+        operation_timeout_secs: 600,
+        socket_timeout_secs: 600,
+        memory_bytes: 256 * 1024 * 1024,
+    };
+    pub fn validate(self) -> Result<()> {
+        if self != Self::SMALL && self != Self::MULTI_GB {
+            return Err("unknown experiment limit preset".into());
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -39,8 +75,8 @@ pub struct Revision {
 
 pub fn revision(file: &File) -> Result<Revision> {
     let m = file.metadata()?;
-    if !m.is_file() || m.len() > MAX_FILE {
-        return Err("expected a regular file within 128 MiB".into());
+    if !m.is_file() {
+        return Err("expected a regular file".into());
     }
     Ok(Revision {
         device: m.dev(),
@@ -62,13 +98,17 @@ pub struct Reads {
 
 impl Reads {
     pub fn check(&self, length: u64) -> Result<()> {
+        self.check_with_limits(length, ExperimentLimits::SMALL)
+    }
+
+    pub fn check_with_limits(&self, length: u64, limits: ExperimentLimits) -> Result<()> {
         if length == 0
             || length > MAX_RANGE
-            || self.calls >= MAX_READ_CALLS
+            || self.calls >= limits.max_read_calls
             || self
                 .bytes
                 .checked_add(length)
-                .is_none_or(|v| v > MAX_READ_BYTES)
+                .is_none_or(|v| v > limits.max_read_bytes)
         {
             return Err("source read budget exceeded".into());
         }
@@ -78,7 +118,10 @@ impl Reads {
     /// Record a fully delivered bounded range after its I/O succeeds. The
     /// single-reader owner checks before I/O, so no reservation can race this.
     pub fn delivered(&mut self, length: u64) -> Result<()> {
-        self.check(length)?;
+        self.delivered_with_limits(length, ExperimentLimits::SMALL)
+    }
+    pub fn delivered_with_limits(&mut self, length: u64, limits: ExperimentLimits) -> Result<()> {
+        self.check_with_limits(length, limits)?;
         self.calls += 1;
         self.bytes += length;
         Ok(())
@@ -93,13 +136,23 @@ pub enum HostMessage {
         format: String,
         mode: Mode,
         revision: Revision,
+        limits: ExperimentLimits,
     },
     RowGroups {
         offset: usize,
         limit: usize,
     },
+    CsvColumns {
+        offset: usize,
+        limit: usize,
+    },
     Query {
+        request_id: u64,
         sql: String,
+        hold_after_bytes: Option<u64>,
+    },
+    Cancel {
+        request_id: u64,
     },
     Range {
         length: u64,
@@ -116,6 +169,9 @@ pub enum WorkerMessage {
         build: String,
     },
     Opened {
+        algorithm: String,
+        read_unit: String,
+        local_io: Value,
         overview: Value,
         counts: Value,
         reads: Reads,
@@ -126,9 +182,40 @@ pub enum WorkerMessage {
         reads: Reads,
         elapsed_micros: u64,
     },
+    CsvColumns {
+        page: Value,
+        reads: Reads,
+        elapsed_micros: u64,
+    },
     Query {
+        request_id: u64,
         result: Value,
         reads: Reads,
+        elapsed_micros: u64,
+    },
+    QueryStarted {
+        request_id: u64,
+    },
+    QueryProgress {
+        request_id: u64,
+        reads: Reads,
+        ownership: Value,
+    },
+    CancelAccepted {
+        request_id: u64,
+        reads: Reads,
+        ownership: Value,
+    },
+    CancelRejected {
+        request_id: u64,
+        reason: String,
+    },
+    Cancelled {
+        request_id: u64,
+        reads: Reads,
+        ownership: Value,
+        runtime_dropped: bool,
+        joined: bool,
         elapsed_micros: u64,
     },
     Read {
@@ -141,9 +228,10 @@ pub enum WorkerMessage {
     Bye {},
 }
 
-pub fn configure(stream: &UnixStream) -> Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+pub fn configure(stream: &UnixStream, limits: ExperimentLimits) -> Result<()> {
+    limits.validate()?;
+    stream.set_read_timeout(Some(Duration::from_secs(limits.socket_timeout_secs)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(limits.socket_timeout_secs)))?;
     Ok(())
 }
 
@@ -346,5 +434,22 @@ mod tests {
         assert!(stats.delivered(MAX_RANGE + 1).is_err());
         stats.bytes = MAX_READ_BYTES;
         assert!(stats.delivered(1).is_err());
+    }
+
+    #[test]
+    fn large_experiment_is_an_exact_opt_in_and_preserves_small_defaults() {
+        let small = ExperimentLimits::SMALL;
+        assert_eq!(small.max_file_bytes, 128 * 1024 * 1024);
+        assert_eq!(small.socket_timeout_secs, 30);
+        assert_eq!(small.operation_timeout_secs, 30);
+        let large: ExperimentLimits =
+            serde_json::from_value(serde_json::to_value(ExperimentLimits::MULTI_GB).unwrap())
+                .unwrap();
+        assert!(large.max_file_bytes >= 2 * 1024 * 1024 * 1024);
+        assert!(large.socket_timeout_secs > 30);
+        assert!(large.validate().is_ok());
+        let mut undeclared = small;
+        undeclared.socket_timeout_secs += 1;
+        assert!(undeclared.validate().is_err());
     }
 }

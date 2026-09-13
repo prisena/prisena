@@ -3,84 +3,220 @@ use std::io::Read;
 use std::ops::Range;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use format_worker_protocol::{
-    HostMessage, MAX_RANGE, Reads, Result, Revision, WorkerMessage, read_bound, receive, send,
+    ExperimentLimits, HostMessage, MAX_RANGE, Reads, Result, Revision, WorkerMessage, read_bound,
+    receive, revision, send,
 };
-use prisena_parquet::{ParquetRandomAccess, ParquetRangeFuture};
+use prisena_parquet::{ParquetCaptureControl, ParquetRandomAccess, ParquetRangeFuture};
+use serde_json::{Value, json};
+
+use crate::cancellation::Cancellation;
 
 enum Transport {
     Descriptor(File),
     Proxy(UnixStream),
 }
-struct Inner {
-    transport: Transport,
+#[derive(Default)]
+struct Accounting {
     reads: Reads,
+    local_requested_bytes: u64,
+    local_read_calls: u64,
+    local_delivered_bytes: u64,
+    local_short_calls: u64,
+    local_seek_calls: u64,
+    local_reserved: u64,
+    canceled_range_bytes: u64,
 }
-
+#[derive(Clone)]
+struct QueryReads {
+    cancellation: Cancellation,
+    start_bytes: u64,
+    hold_after_bytes: Option<u64>,
+}
 #[derive(Clone)]
 pub struct Source {
     bound: Revision,
-    inner: Arc<Mutex<Inner>>,
+    transport: Arc<Mutex<Transport>>,
+    accounting: Arc<Mutex<Accounting>>,
+    limits: ExperimentLimits,
+    query: Option<QueryReads>,
 }
-
 impl Source {
-    pub fn descriptor(bound: Revision, file: File) -> Self {
+    pub fn descriptor(bound: Revision, file: File, limits: ExperimentLimits) -> Self {
+        Self::new(bound, Transport::Descriptor(file), limits)
+    }
+    pub fn proxy(bound: Revision, stream: UnixStream, limits: ExperimentLimits) -> Self {
+        Self::new(bound, Transport::Proxy(stream), limits)
+    }
+    fn new(bound: Revision, transport: Transport, limits: ExperimentLimits) -> Self {
         Self {
             bound,
-            inner: Arc::new(Mutex::new(Inner {
-                transport: Transport::Descriptor(file),
-                reads: Reads::default(),
-            })),
+            transport: Arc::new(Mutex::new(transport)),
+            accounting: Arc::new(Mutex::new(Accounting::default())),
+            limits,
+            query: None,
         }
     }
-    pub fn proxy(bound: Revision, stream: UnixStream) -> Self {
-        Self {
-            bound,
-            inner: Arc::new(Mutex::new(Inner {
-                transport: Transport::Proxy(stream),
-                reads: Reads::default(),
-            })),
-        }
+    pub fn for_query(&self, cancellation: Cancellation, hold_after_bytes: Option<u64>) -> Self {
+        let mut source = self.clone();
+        let start_bytes = self
+            .accounting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reads
+            .bytes;
+        source.query = Some(QueryReads {
+            cancellation,
+            start_bytes,
+            hold_after_bytes,
+        });
+        source
     }
     pub fn reads(&self) -> Result<Reads> {
-        Ok(self.inner.lock().map_err(|_| "source lock poisoned")?.reads)
+        Ok(self
+            .accounting
+            .lock()
+            .map_err(|_| "source accounting lock poisoned")?
+            .reads)
+    }
+    pub fn local_io(&self) -> Result<Value> {
+        let a = self
+            .accounting
+            .lock()
+            .map_err(|_| "source accounting lock poisoned")?;
+        Ok(
+            json!({"readCalls":a.local_read_calls,"requestedBytes":a.local_requested_bytes,"deliveredBytes":a.local_delivered_bytes,"shortOrZeroCalls":a.local_short_calls,"successfulSeekCalls":a.local_seek_calls,"rangeBytesDiscardedAfterCancellation":a.canceled_range_bytes}),
+        )
+    }
+    pub fn file_for_capture(&self) -> Result<File> {
+        let transport = self
+            .transport
+            .lock()
+            .map_err(|_| "source transport lock poisoned")?;
+        match &*transport {
+            Transport::Descriptor(file) => {
+                if revision(file)? != self.bound {
+                    return Err("source revision changed before local capture".into());
+                }
+                Ok(file.try_clone()?)
+            }
+            _ => Err("proxy source has no worker File".into()),
+        }
+    }
+    pub fn validate_file(&self) -> Result<()> {
+        let transport = self
+            .transport
+            .lock()
+            .map_err(|_| "source transport lock poisoned")?;
+        if let Transport::Descriptor(file) = &*transport
+            && revision(file)? != self.bound
+        {
+            return Err("source revision changed".into());
+        }
+        Ok(())
+    }
+    pub fn local_control(&self) -> Arc<LocalControl> {
+        Arc::new(LocalControl {
+            source: self.clone(),
+            started: Instant::now(),
+        })
+    }
+    pub fn blocking_reader(&self, offset: u64) -> SourceReader {
+        SourceReader {
+            source: self.clone(),
+            offset,
+        }
     }
     fn read(&self, range: Range<u64>) -> Result<Bytes> {
-        if range.start > range.end || range.end > self.bound.bytes {
-            return Err("source range outside bound file".into());
+        if range.start > range.end
+            || range.end > self.bound.bytes
+            || range.end - range.start > 16 * 1024 * 1024
+        {
+            return Err("source range outside bound file or 16 MiB assembly cap".into());
         }
-        // The whole result is bounded by the 128 MiB source limit; transport
-        // chunks are capped separately. No eager whole-file preload is used.
         let mut output = Vec::with_capacity((range.end - range.start) as usize);
-        let mut inner = self.inner.lock().map_err(|_| "source lock poisoned")?;
         let mut offset = range.start;
         while offset < range.end {
+            // The guard is inside the blocking closure and therefore survives
+            // an abort of its asynchronous caller until this operation retires.
+            let guard = self
+                .query
+                .as_ref()
+                .map(|q| q.cancellation.admit_read())
+                .transpose()?;
             let length = (range.end - offset).min(MAX_RANGE);
-            inner.reads.check(length)?;
-            let bytes = match &mut inner.transport {
-                Transport::Descriptor(file) => read_bound(file, &self.bound, offset, length)?,
-                Transport::Proxy(stream) => {
-                    send(stream, &WorkerMessage::Read { offset, length })?;
-                    match receive::<HostMessage>(stream)? {
-                        HostMessage::Range { length: returned } if returned == length => {
-                            let mut bytes = vec![0; length as usize];
-                            stream.read_exact(&mut bytes)?;
-                            bytes
+            let bytes = {
+                let mut transport = self
+                    .transport
+                    .lock()
+                    .map_err(|_| "source transport lock poisoned")?;
+                if self
+                    .query
+                    .as_ref()
+                    .is_some_and(|q| q.cancellation.snapshot().cancellation_requested)
+                {
+                    return Err("query canceled before source I/O".into());
+                }
+                self.accounting
+                    .lock()
+                    .map_err(|_| "source accounting lock poisoned")?
+                    .reads
+                    .check_with_limits(length, self.limits)?;
+                let bytes = match &mut *transport {
+                    Transport::Descriptor(file) => read_bound(file, &self.bound, offset, length)?,
+                    Transport::Proxy(stream) => {
+                        send(stream, &WorkerMessage::Read { offset, length })?;
+                        match receive::<HostMessage>(stream)? {
+                            HostMessage::Range { length: returned } if returned == length => {
+                                let mut bytes = vec![0; length as usize];
+                                stream.read_exact(&mut bytes)?;
+                                bytes
+                            }
+                            _ => return Err("unexpected range reply".into()),
                         }
-                        _ => return Err("unexpected range reply".into()),
+                    }
+                };
+                self.accounting
+                    .lock()
+                    .map_err(|_| "source accounting lock poisoned")?
+                    .reads
+                    .delivered_with_limits(length, self.limits)?;
+                bytes
+            };
+            if let (Some(query), Some(guard)) = (&self.query, guard) {
+                let delivered = self.reads()?.bytes.saturating_sub(query.start_bytes);
+                if query
+                    .hold_after_bytes
+                    .is_some_and(|threshold| delivered >= threshold)
+                {
+                    // The I/O is real and has completed; this optional probe
+                    // holds its still-owned completion before format admission.
+                    // It does not pretend to block a physical disk syscall.
+                    if let Err(error) =
+                        guard.hold_if_armed(Duration::from_secs(self.limits.operation_timeout_secs))
+                        && !query.cancellation.snapshot().cancellation_requested
+                    {
+                        return Err(error.into());
                     }
                 }
-            };
-            inner.reads.delivered(length)?;
+                if query.cancellation.snapshot().cancellation_requested {
+                    self.accounting
+                        .lock()
+                        .map_err(|_| "source accounting lock poisoned")?
+                        .canceled_range_bytes += length;
+                    return Err("query canceled before range completion admission".into());
+                }
+                guard.finish();
+            }
             output.extend_from_slice(&bytes);
             offset += length;
         }
         Ok(Bytes::from(output))
     }
 }
-
 impl ParquetRandomAccess for Source {
     fn len(&self) -> u64 {
         self.bound.bytes
@@ -93,5 +229,92 @@ impl ParquetRandomAccess for Source {
                 .map_err(|e| format!("source task failed: {e}"))?
                 .map_err(|e| e.to_string())
         })
+    }
+}
+
+pub struct LocalControl {
+    source: Source,
+    started: Instant,
+}
+
+pub struct SourceReader {
+    source: Source,
+    offset: u64,
+}
+impl Read for SourceReader {
+    fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        if output.is_empty() || self.offset >= self.source.bound.bytes {
+            return Ok(0);
+        }
+        let end = self
+            .offset
+            .saturating_add(output.len() as u64)
+            .min(self.source.bound.bytes);
+        let bytes = self
+            .source
+            .read(self.offset..end)
+            .map_err(std::io::Error::other)?;
+        output[..bytes.len()].copy_from_slice(&bytes);
+        self.offset = end;
+        Ok(bytes.len())
+    }
+}
+impl ParquetCaptureControl for LocalControl {
+    fn check_live(&self) -> std::result::Result<(), String> {
+        if self.started.elapsed() > Duration::from_secs(self.source.limits.operation_timeout_secs) {
+            return Err("local File capture deadline exceeded".into());
+        }
+        Ok(())
+    }
+    fn checkpoint(&self, _: u64, _: Option<u64>) -> std::result::Result<(), String> {
+        self.check_live()
+    }
+    fn before_metadata_read(&self, bytes: u64) -> std::result::Result<(), String> {
+        self.check_live()?;
+        let mut a = self
+            .source
+            .accounting
+            .lock()
+            .map_err(|_| "local accounting lock poisoned")?;
+        if a.reads.calls >= self.source.limits.max_read_calls
+            || a.reads
+                .bytes
+                .saturating_add(a.local_reserved)
+                .saturating_add(bytes)
+                > self.source.limits.max_read_bytes
+        {
+            return Err("local File capture read budget exceeded".into());
+        }
+        a.local_reserved += bytes;
+        a.local_requested_bytes += bytes;
+        Ok(())
+    }
+    fn after_metadata_read(
+        &self,
+        requested: u64,
+        delivered: u64,
+    ) -> std::result::Result<(), String> {
+        let mut a = self
+            .source
+            .accounting
+            .lock()
+            .map_err(|_| "local accounting lock poisoned")?;
+        a.local_reserved = a
+            .local_reserved
+            .checked_sub(requested)
+            .ok_or("unpaired local read completion")?;
+        a.reads.calls += 1;
+        a.reads.bytes += delivered;
+        a.local_read_calls += 1;
+        a.local_delivered_bytes += delivered;
+        a.local_short_calls += u64::from(delivered < requested);
+        Ok(())
+    }
+    fn metadata_seeked(&self, _: u64) {
+        self.source
+            .accounting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .local_seek_calls += 1;
     }
 }

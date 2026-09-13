@@ -36,6 +36,10 @@ pub trait ParquetCaptureControl: Send + Sync {
         Ok(())
     }
 
+    /// Observe a successful seek of the local capture File. This optional
+    /// accounting hook does not change the reader's position or admission.
+    fn metadata_seeked(&self, _position: u64) {}
+
     /// Frozen process retained-byte headroom observed by the owner at attempt
     /// start. This early hint is separate from the format policy and cannot
     /// replace the owner's final atomic process admission.
@@ -229,7 +233,9 @@ impl Read for CaptureFile {
 
 impl Seek for CaptureFile {
     fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
-        self.file.seek(position)
+        let position = self.file.seek(position)?;
+        self.reads.control.metadata_seeked(position);
+        Ok(position)
     }
 }
 

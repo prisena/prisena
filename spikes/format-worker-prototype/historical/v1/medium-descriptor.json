@@ -1,0 +1,15 @@
+{
+  "recordType": "Selected fields from the original native host report",
+  "nativeReportSha256": "e88486d5d1c43bef020266750fb450faec37c48c2c66b9c4743bfd20e1eae217",
+  "mode": "descriptor",
+  "opened": {
+    "overview": {
+      "fileSize": 96108627,
+      "rowCount": 8000000
+    },
+    "reads": {
+      "bytes": 96106558,
+      "calls": 252
+    }
+  }
+}

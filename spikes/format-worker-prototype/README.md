@@ -1,88 +1,89 @@
 # Throwaway native format worker prototype
 
-This excluded Cargo workspace tests a real process boundary before frontend or
-startup integration design. It changes no production module. It is first-party
-process isolation, **not a filesystem sandbox** or a production worker lifecycle.
-The dated executed gates and measurements are in [MEASUREMENTS.md](MEASUREMENTS.md).
+This excluded workspace exercises a trusted, unsandboxed worker process before
+production extraction. Protocol v2 adds real local File capture, a separate
+Query control channel, finite multi-GB experiments, joined cancellation, and CSV
+selection in the same executable. [MEASUREMENTS.md](MEASUREMENTS.md) records the
+current gates; [historical/v1](historical/v1/MEASUREMENTS.md) preserves the original
+whole-column Open experiment and its source hashes.
 
-`format-worker-host` depends only on the tiny protocol crate, serde/JSON, and
-libc. `parquet-format-worker` links the existing Parquet leaf, shared model and
-Query leaf with published DataFusion **54.1.0** / Arrow and Parquet **58.4.0**.
-Neither executable depends on `prisena-core`, Tauri, or sibling format crates.
+The CLI host depends only on the serde/JSON/libc protocol graph. The worker links
+Prisena's Parquet, CSV, Query, Model and Capture modules with published DataFusion
+54.1.0 and Arrow/Parquet 58.4.0, preserving root lock identities. The historical
+binary name `parquet-format-worker` now advertises `["parquet", "csv"]`. Explicit
+`Open.format` selects the native implementation; one source per invocation keeps
+this experiment bounded. Multi-Session scheduling and Paimon remain deferred.
 
-The host creates a Unix socketpair, starts the worker, validates its versioned
-handshake and list of supported formats, and selects `parquet` in Open. The list
-currently contains one implemented format; the protocol does not require one
-format per executable. Frames are length-prefixed serde JSON. Unknown variants
-and fields are rejected. Only range replies carry a following bounded raw byte
-payload; no Arrow batch buffers cross the process boundary.
-
-The host opens the fixture read-only. Descriptor mode transfers that descriptor
-through `SCM_RIGHTS`; proxy mode retains it in the host and brokers exact ranges.
-Both use positioned `read_exact_at` reads, so SCM_RIGHTS sharing the underlying
-open-file description does not share or race a mutable seek offset. Rust owns
-each received descriptor and closes it when the retained source is dropped.
-The host clears the worker's environment at spawn; this prototype needs no
-runtime environment variables or credential inheritance.
-There is no arbitrary-path read RPC and no source path is sent to the worker.
-Both modes check descriptor identity, size, mtime and ctime around every actual
-read. These stamps are a prototype mutation guard, not cryptographic immutability.
-An unsandboxed worker remains a trusted process with ambient OS filesystem rights.
-
-Open calls `inspect_parquet_file_from_random_access` to retain actual footer,
-schema, Row Group, Column Chunk and Page structure. Row Groups then uses
-`get_row_groups` and is checked to cause zero additional reads. Query uses a
-private, single-source native Parquet `TableProvider` patterned after core's
-guarded provider; it never preloads the whole file into a memory table. The
-existing `prisena-query::execute_datafusion_run` constructs and drains the exact
-physical-plan Arc, retaining native plan artifacts, terminal metrics, bounded
-results and Arrow batch summaries. SQL uses the same DataFusion `SQLOptions`
-read-only policy as core. A full sorted projection proves complete drainage even
-when only 32 rows are returned; an aggregate checks values across both modes.
-
-Run from this directory or call the script by its path:
+Run from this directory:
 
 ```bash
-./smoke.sh
+./smoke.sh        # Parquet, v2 protocol tests, unchanged-host rebuild proof
+./csv-smoke.sh    # same executable selects both formats; CSV streaming/drain
+./large-scan.sh   # explicit >2 GiB fixture, full Queries and midway cancellation
 ```
 
-The optional first argument replaces the demo fixture and must expose `vendor_id`
-and `trip_id`. `CARGO_TARGET_DIR` can select an existing compatible build cache.
-All Cargo commands are offline and locked. The script runs protocol tests, builds
-the two binaries, compares both transports, rebuilds **only the worker** with a
-different advertised build marker, and repeats the same tests using the unchanged
-host executable. `results/summary.json` records timings, source bytes/calls, and
-SHA-256 hashes. Full native evidence is retained in each mode's JSON report.
-The script checks the host dependency graph excludes all engine/format crates.
-Read counters count fully delivered bounded source ranges, with separate Open
-and Query deltas; they are neither physical-disk bytes nor syscall counts. The
-proxy host independently counts the same deliveries. Frame bytes, ancillary
-descriptor metadata, and bytes from failed/short reads are outside these counters.
+All Cargo commands are offline and locked. `CARGO_TARGET_DIR` selects a compatible
+cache in this worktree. Generated fixtures and raw reports stay in ignored
+`results/`; dated measurements are not overwritten by the drivers.
 
-Explicit prototype bounds: one source and one sequential operation per worker,
-64 commands, 128 MiB file, 1 MiB broker chunks, 1 GiB cumulative delivered reads,
-100,000 read calls, 8 MiB protocol frame, 16 KiB SQL, 64 result columns, 32 result
-rows and the Query leaf's 64 Arrow summaries. Open additionally caps its retained
-subject at 32 MiB, footer at 8 MiB, schema fields at 256, Row Groups at 4,096,
-Column Chunks at 32,768 and Pages at 100,000. DataFusion's accounted memory pool
-is 256 MiB with disk spill disabled. This is not a whole-process RSS bound: native
-allocations outside that pool and transient serialization still exist.
+The host opens a read-only File and transfers it with `SCM_RIGHTS`, or retains it
+and services bounded range RPC. It clears the child's environment. One socketpair
+carries control; another carries range requests, so a Cancel cannot be mistaken
+for a range reply. Only those sockets are inherited at exec. No arbitrary-path
+read operation exists in the protocol.
 
-Operations and socket I/O have 30-second deadlines; the host requires clean
-shutdown/reap within five seconds and kills/reaps on error. A failed timed-out
-operation terminates the worker instead of advertising a drained reusable
-session. There is no cancellation protocol, restart recovery, hostile-worker
-hardening, cross-worker concurrency, credential transport, UI, or sandbox profile.
-The measurements are single warm-cache local samples, not performance acceptance.
-Each binary version receives one unmeasured complete invocation in each transport
-before collecting reports. The spike uses `dev.debug=1`, matching the experiment's
-application candidate symbol policy. Its smaller compilation dependency graph
-is still a separate experiment, not an application build-time result.
+Descriptor Parquet Open calls the new leaf-owned
+`inspect_parquet_file_from_file_with_control`. This shares the existing local
+File body, its seeks and 64-byte Page-header prefixes. Its label is display-only.
+`ParquetCaptureControl` observes actual File.read requests/completions and successful
+seeks. The existing Path API retains its path/witness checks and delegates to the
+same body. These are the only production changes: that narrow File entry point,
+its equivalence test, and the optional seek-accounting hook.
 
-For an optional medium scan, run `./medium-scan.sh`. It generates a new ~96 MB
-uncompressed Parquet file with the pinned ArrowWriter, with 8,000,000 rows in
-bounded 65,536-row writes, then checks a full aggregate against counts and sums
-computed during generation. Both transports receive an unmeasured warmup followed
-by one measured aggregate-only run. The host's optional final `aggregate-only`
-argument selects this query set to avoid the full sort's memory cost. The script
-prints its unique results directory; fixture bytes and native reports stay there.
+Proxy Parquet Open still calls the random-access column-block implementation.
+Every report names its algorithm and counter unit. Consequently Open samples
+compare both algorithm and transport. Query uses the same retained native metadata
+and guarded Parquet reader in both modes. It scans native data and preserves the
+existing Query module's exact executed plan, complete stream drainage, terminal
+metrics and bounded result/batch summaries. Row Groups projects retained evidence
+with zero reads. Source stamp checks surround range I/O; File capture validates
+its descriptor before/after. Stamps are mutation guards, not content hashes.
+
+Local File capture changes the shared open-file description's seek position.
+There are no simultaneous cursor reads by the host; later Query and all broker
+reads use positioned `read_exact_at`. CSV uses its fixed `csv-standard-v1` module,
+retains native Header/column evidence, and streams all-Utf8 rows through a bounded
+DataFusion `StreamingTable`. Numeric Query expressions cast explicitly. CSV keeps
+its existing 24 MiB Open admission even with the Parquet multi-GB preset.
+
+Each Query runs in a joinable OS thread owning its complete Tokio Runtime.
+Accepted Cancel closes read admission. Internal failure stops reads without
+inventing a host cancellation. The owner drops the Runtime, waits for blocking
+and asynchronous work to retire, then joins the thread before emitting `Cancelled`.
+The terminal evidence includes zero active read/runner guards and the actual
+join/drop boundary; it carries no successful Run. A subsequent native Query uses
+the same retained source. The natural probe adds no delay. A separate deterministic
+probe holds one completion after real source I/O; it does not pretend that a disk
+syscall is blocked. The host also checks an idle retained projection after drain.
+
+| Bound | Default | Explicit `--multi-gb` |
+| --- | ---: | ---: |
+| Source file | 128 MiB | 4 GiB |
+| Cumulative source bytes | 1 GiB | 32 GiB |
+| Read-operation count | 100,000 | 1,000,000 |
+| Operation/socket deadline | 30 s | 600 s |
+
+Other bounds remain fixed: 64 commands, 1 MiB transport ranges, 16 MiB assembled
+range, 8 MiB frame, 16 KiB SQL, 64 result columns, 32 result rows, and 64 Arrow
+summaries. Standard Parquet capture retains at most 32 MiB, with an 8 MiB footer,
+256 schema fields, 4,096 Row Groups, 32,768 Column Chunks and 100,000 Pages. The
+large preset retains the leaf's finite default capture envelope. DataFusion uses
+a 256 MiB accounted memory pool and disabled disk spill. This is not a whole-process
+RSS bound. Protocol unknown variants/fields and writes are rejected.
+
+Counters report actual File deliveries or completed range I/O, with distinct units
+and per-Query deltas. A range completed during cancellation may be charged while
+its data is discarded; guard outcomes identify the canceled completion. Counts do
+not represent physical-disk bytes, every underlying syscall, or socket framing.
+Shutdown reaps the child; forced kill is only error cleanup and is never the drain
+proof. These are local feasibility samples, not shipping or performance acceptance.

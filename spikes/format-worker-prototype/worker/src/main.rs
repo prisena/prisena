@@ -1,209 +1,427 @@
 //! Throwaway native worker. First-party process isolation, no OS sandbox.
+mod cancellation;
+mod csv_target;
+mod query_runner;
 mod source;
 mod table;
 
+use std::net::Shutdown;
 use std::os::fd::FromRawFd;
 use std::os::unix::net::UnixStream;
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
-use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-use datafusion::prelude::{SQLOptions, SessionConfig, SessionContext};
 use format_worker_protocol::{
-    HostMessage, MAX_SQL, Mode, Result, VERSION, WorkerMessage, configure, receive, receive_fd,
-    revision, send,
+    ExperimentLimits, HostMessage, Mode, Result, VERSION, WorkerMessage, configure, receive,
+    receive_fd, revision, send,
 };
 use prisena_model::OpenBudgetPolicy;
 use prisena_parquet::{
-    ParquetSubject, RemoteParquetOverviewProvenance, get_row_groups,
+    RemoteParquetOverviewProvenance, get_row_groups, inspect_parquet_file_from_file_with_control,
     inspect_parquet_file_from_random_access,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use source::Source;
-use table::BoundTable;
+use table::Target;
 
 struct Opened {
     source: Source,
-    subject: ParquetSubject,
-    context: SessionContext,
+    subject: Target,
+    limits: ExperimentLimits,
 }
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> Result<()> {
-    let fd = std::env::args()
-        .nth(1)
-        .ok_or("missing inherited control descriptor")?
+fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let control_fd = args
+        .next()
+        .ok_or("missing control descriptor")?
         .parse::<i32>()?;
-    if fd < 3 {
-        return Err("invalid control descriptor".into());
+    let ranges_fd = args
+        .next()
+        .ok_or("missing range descriptor")?
+        .parse::<i32>()?;
+    if control_fd < 3 || ranges_fd < 3 || control_fd == ranges_fd || args.next().is_some() {
+        return Err("invalid inherited descriptors".into());
     }
-    // The host transfers ownership of this one inherited socket at exec.
-    let mut stream = unsafe { UnixStream::from_raw_fd(fd) };
-    configure(&stream)?;
+    let mut control = unsafe { UnixStream::from_raw_fd(control_fd) };
+    let ranges = unsafe { UnixStream::from_raw_fd(ranges_fd) };
+    configure(&control, ExperimentLimits::SMALL)?;
+    configure(&ranges, ExperimentLimits::SMALL)?;
     send(
-        &mut stream,
+        &mut control,
         &WorkerMessage::Hello {
             version: VERSION,
-            formats: vec!["parquet".into()],
+            formats: vec!["parquet".into(), "csv".into()],
             build: option_env!("PROTOTYPE_WORKER_BUILD")
                 .unwrap_or("baseline")
                 .into(),
         },
     )?;
-    let mut opened: Option<Opened> = None;
-    for _ in 0..64 {
-        let command = receive::<HostMessage>(&mut stream)?;
-        if matches!(command, HostMessage::Shutdown {}) {
-            drop(opened);
-            send(&mut stream, &WorkerMessage::Bye {})?;
-            return Ok(());
+    // Open and its optional descriptor transfer finish before the command
+    // reader starts, so no framed reader can consume the ancillary marker.
+    let command = receive::<HostMessage>(&mut control)?;
+    let (opened, response) = open(command, &control, ranges)?;
+    send(&mut control, &response)?;
+    let mut reader = control.try_clone()?;
+    let (tx, rx) = mpsc::sync_channel(8);
+    let command_reader = std::thread::spawn(move || {
+        loop {
+            match receive::<HostMessage>(&mut reader) {
+                Ok(command) => {
+                    if tx.send(Ok(command)).is_err() {
+                        return;
+                    }
+                }
+                Err(error) => {
+                    let _ = tx.send(Err(error));
+                    return;
+                }
+            }
         }
-        let outcome = tokio::time::timeout(
-            Duration::from_secs(30),
-            handle(command, &stream, &mut opened),
-        )
-        .await;
-        let response = match outcome {
-            Ok(Ok(response)) => response,
-            Ok(Err(error)) => WorkerMessage::Error {
-                message: error.to_string().chars().take(4096).collect(),
-            },
-            Err(_) => {
+    });
+    let mut running: Option<(u64, query_runner::RunningQuery)> = None;
+    let mut progress = Instant::now();
+    let mut commands = 1;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(25)) {
+            Ok(Ok(command)) => {
+                commands += 1;
+                if commands > 64 {
+                    return Err("command limit exceeded".into());
+                }
+                match command {
+                    HostMessage::Query {
+                        request_id,
+                        sql,
+                        hold_after_bytes,
+                    } if running.is_none() => {
+                        match query_runner::start(
+                            opened.subject.clone(),
+                            opened.source.clone(),
+                            sql,
+                            request_id,
+                            hold_after_bytes,
+                            opened.limits,
+                        ) {
+                            Ok(query) => {
+                                running = Some((request_id, query));
+                                send(&mut control, &WorkerMessage::QueryStarted { request_id })?;
+                                progress = Instant::now();
+                            }
+                            Err(error) => send_error(&mut control, error)?,
+                        }
+                    }
+                    HostMessage::Cancel { request_id } => {
+                        if let Some((id, query)) = &running {
+                            if request_id == *id {
+                                let snapshot = query.cancel();
+                                if snapshot.cancellation_requested {
+                                    send(
+                                        &mut control,
+                                        &WorkerMessage::CancelAccepted {
+                                            request_id,
+                                            reads: opened.source.reads()?,
+                                            ownership: ownership(snapshot),
+                                        },
+                                    )?;
+                                } else {
+                                    send(
+                                        &mut control,
+                                        &WorkerMessage::CancelRejected {
+                                            request_id,
+                                            reason: "query already retired".into(),
+                                        },
+                                    )?;
+                                }
+                            } else {
+                                send(
+                                    &mut control,
+                                    &WorkerMessage::CancelRejected {
+                                        request_id,
+                                        reason: "request identity does not match".into(),
+                                    },
+                                )?;
+                            }
+                        } else {
+                            send(
+                                &mut control,
+                                &WorkerMessage::CancelRejected {
+                                    request_id,
+                                    reason: "no active Query".into(),
+                                },
+                            )?;
+                        }
+                    }
+                    HostMessage::RowGroups { offset, limit } if running.is_none() => {
+                        let started = Instant::now();
+                        if limit == 0 || limit > 64 {
+                            send_error(&mut control, "projection limit must be 1..64".into())?;
+                        } else if let Target::Parquet(subject) = &opened.subject {
+                            send(
+                                &mut control,
+                                &WorkerMessage::RowGroups {
+                                    page: serde_json::to_value(get_row_groups(
+                                        subject, offset, limit,
+                                    )?)?,
+                                    reads: opened.source.reads()?,
+                                    elapsed_micros: started.elapsed().as_micros() as u64,
+                                },
+                            )?;
+                        } else {
+                            send_error(&mut control, "Row Groups belongs to Parquet".into())?;
+                        }
+                    }
+                    HostMessage::CsvColumns { offset, limit } if running.is_none() => {
+                        let started = Instant::now();
+                        if let Target::Csv(subject) = &opened.subject {
+                            if limit == 0 || limit > 64 {
+                                send_error(&mut control, "projection limit must be 1..64".into())?;
+                            } else {
+                                let fields = &subject.overview().fields;
+                                let offset = offset.min(fields.len());
+                                let items: Vec<_> = fields.iter().enumerate().skip(offset).take(limit).map(|(ordinal,name)| json!({"ordinal":ordinal,"name":name,"type":"Utf8"})).collect();
+                                send(
+                                    &mut control,
+                                    &WorkerMessage::CsvColumns {
+                                        page: json!({"total":fields.len(),"offset":offset,"limit":limit,"items":items}),
+                                        reads: opened.source.reads()?,
+                                        elapsed_micros: started.elapsed().as_micros() as u64,
+                                    },
+                                )?;
+                            }
+                        } else {
+                            send_error(&mut control, "CSV Columns belongs to CSV".into())?;
+                        }
+                    }
+                    HostMessage::Shutdown {} => {
+                        if let Some((_, query)) = running.take() {
+                            query.cancel();
+                            let _ = query.join()?;
+                        }
+                        drop(opened);
+                        send(&mut control, &WorkerMessage::Bye {})?;
+                        control.shutdown(Shutdown::Read)?;
+                        drop(rx);
+                        command_reader
+                            .join()
+                            .map_err(|_| "control reader panicked")?;
+                        return Ok(());
+                    }
+                    _ => send_error(
+                        &mut control,
+                        "message is invalid in current command state".into(),
+                    )?,
+                }
+            }
+            Ok(Err(error)) => return Err(error),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("control reader disconnected".into());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if running
+            .as_ref()
+            .is_some_and(|(_, query)| query.is_finished())
+        {
+            let (request_id, query) = running.take().ok_or("missing finished Query")?;
+            match query.join() {
+                Ok(outcome) if outcome.cancelled => send(
+                    &mut control,
+                    &WorkerMessage::Cancelled {
+                        request_id,
+                        reads: outcome.reads,
+                        ownership: ownership(outcome.snapshot),
+                        runtime_dropped: outcome.runtime_dropped,
+                        joined: outcome.joined,
+                        elapsed_micros: outcome.elapsed_micros,
+                    },
+                )?,
+                Ok(outcome) => send(
+                    &mut control,
+                    &WorkerMessage::Query {
+                        request_id,
+                        result: outcome.result.ok_or("completed Query lacks result")?,
+                        reads: outcome.reads,
+                        elapsed_micros: outcome.elapsed_micros,
+                    },
+                )?,
+                Err(error) => send_error(&mut control, error)?,
+            }
+        } else if progress.elapsed() >= Duration::from_millis(50) {
+            if let Some((request_id, query)) = &running {
                 send(
-                    &mut stream,
-                    &WorkerMessage::Error {
-                        message: "operation deadline exceeded".into(),
+                    &mut control,
+                    &WorkerMessage::QueryProgress {
+                        request_id: *request_id,
+                        reads: opened.source.reads()?,
+                        ownership: ownership(query.snapshot()),
                     },
                 )?;
-                return Err("operation deadline exceeded".into());
             }
-        };
-        send(&mut stream, &response)?;
+            progress = Instant::now();
+        }
     }
-    Err("command limit exceeded".into())
 }
 
-async fn handle(
+fn send_error(
+    control: &mut UnixStream,
+    error: Box<dyn std::error::Error + Send + Sync>,
+) -> Result<()> {
+    send(
+        control,
+        &WorkerMessage::Error {
+            message: error.to_string().chars().take(4096).collect(),
+        },
+    )
+}
+
+fn open(
     command: HostMessage,
-    stream: &UnixStream,
-    opened: &mut Option<Opened>,
-) -> Result<WorkerMessage> {
-    let started = Instant::now();
-    match command {
-        HostMessage::Open {
-            version,
-            format,
-            mode,
-            revision: bound,
-        } => {
-            if version != VERSION || format != "parquet" || opened.is_some() {
-                return Err("unsupported protocol/format or already open".into());
-            }
-            if bound.bytes > format_worker_protocol::MAX_FILE {
-                return Err("file exceeds prototype cap".into());
-            }
-            let source = match mode {
-                Mode::Descriptor => {
-                    let file = receive_fd(stream)?;
-                    if revision(&file)? != bound {
-                        return Err("descriptor revision mismatch".into());
-                    }
-                    Source::descriptor(bound.clone(), file)
-                }
-                Mode::Proxy => Source::proxy(bound.clone(), stream.try_clone()?),
-            };
-            let mut policy = OpenBudgetPolicy::default().parquet;
-            policy.subject_retained_bytes = 32 * 1024 * 1024;
-            policy.footer_bytes = 8 * 1024 * 1024;
-            policy.schema_fields = 256;
-            policy.row_groups = 4096;
-            policy.column_chunks = 32768;
-            policy.pages = 100_000;
-            policy.offset_index_bytes_per_subject = 4 * 1024 * 1024;
-            policy.offset_index_bytes_per_session = 4 * 1024 * 1024;
-            let modified_at = chrono::DateTime::from_timestamp(
-                bound.modified_seconds,
-                u32::try_from(bound.modified_nanos)?,
-            )
-            .ok_or("invalid modification time")?
-            .to_rfc3339();
-            let provenance = RemoteParquetOverviewProvenance {
-                source_name: "bound-source.parquet".into(),
-                source_path: "capability://source/1".into(),
-                source_revision: serde_json::to_string(&bound)?,
-                modified_at,
-            };
-            let (subject, mut overview) =
-                inspect_parquet_file_from_random_access(&source, provenance, 1, &policy).await?;
-            // The reusable leaf calls this entry point Remote. Identify the
-            // actual local capability transport in the prototype evidence.
-            overview.warnings[0] = "Prototype local capability capture. Retained projections perform no reads; Query scans the bound descriptor or host range broker.".into();
-            let counts = subject.structure_counts();
-            let runtime = RuntimeEnvBuilder::new()
-                .with_memory_limit(256 * 1024 * 1024, 1.0)
-                .with_disk_manager_builder(
-                    DiskManagerBuilder::default().with_mode(DiskManagerMode::Disabled),
-                )
-                .build_arc()?;
-            let config = SessionConfig::new()
-                .with_target_partitions(1)
-                .with_batch_size(1024);
-            let context = SessionContext::new_with_config_rt(config, runtime);
-            context.register_table(
-                "data",
-                Arc::new(BoundTable::new(subject.clone(), source.clone())?),
-            )?;
-            let response = WorkerMessage::Opened {
-                overview: serde_json::to_value(overview)?,
-                counts: json!({"rowGroups":counts.row_groups,"columnChunks":counts.column_chunks,"pages":counts.pages,"retainedBytes":subject.retained_bytes()}),
-                reads: source.reads()?,
-                elapsed_micros: started.elapsed().as_micros() as u64,
-            };
-            *opened = Some(Opened {
-                source,
-                subject,
-                context,
-            });
-            Ok(response)
-        }
-        HostMessage::RowGroups { offset, limit } => {
-            if limit == 0 || limit > 64 {
-                return Err("projection limit must be 1..64".into());
-            }
-            let session = opened.as_ref().ok_or("source not open")?;
-            Ok(WorkerMessage::RowGroups {
-                page: serde_json::to_value(get_row_groups(&session.subject, offset, limit)?)?,
-                reads: session.source.reads()?,
-                elapsed_micros: started.elapsed().as_micros() as u64,
-            })
-        }
-        HostMessage::Query { sql } => {
-            if sql.len() > MAX_SQL {
-                return Err("SQL exceeds 16 KiB".into());
-            }
-            let session = opened.as_ref().ok_or("source not open")?;
-            let options = SQLOptions::new()
-                .with_allow_ddl(false)
-                .with_allow_dml(false)
-                .with_allow_statements(false);
-            let dataframe = session.context.sql_with_options(&sql, options).await?;
-            if dataframe.schema().fields().len() > 64 {
-                return Err("query output exceeds 64 columns".into());
-            }
-            let output = prisena_query::execute_datafusion_run(
-                &session.context,
-                dataframe,
-                "prototype-run-1",
-                32,
-            )
-            .await?;
-            Ok(WorkerMessage::Query {
-                result: json!({"planEvidence":output.plan_evidence,"columns":output.columns,"rows":output.rows,"totalRows":output.total_rows,"totalBatches":output.total_batches,"batches":output.batches}),
-                reads: session.source.reads()?,
-                elapsed_micros: started.elapsed().as_micros() as u64,
-            })
-        }
-        _ => Err("message is invalid in command state".into()),
+    control: &UnixStream,
+    ranges: UnixStream,
+) -> Result<(Opened, WorkerMessage)> {
+    let HostMessage::Open {
+        version,
+        format,
+        mode,
+        revision: bound,
+        limits,
+    } = command
+    else {
+        return Err("first command must be Open".into());
+    };
+    if version != VERSION || !matches!(format.as_str(), "parquet" | "csv") {
+        return Err("unsupported protocol or format".into());
     }
+    limits.validate()?;
+    if bound.bytes > limits.max_file_bytes {
+        return Err("file exceeds selected experiment cap".into());
+    }
+    configure(control, limits)?;
+    configure(&ranges, limits)?;
+    let started = Instant::now();
+    let source = match mode {
+        Mode::Descriptor => {
+            let file = receive_fd(control)?;
+            if revision(&file)? != bound {
+                return Err("descriptor revision mismatch".into());
+            }
+            Source::descriptor(bound.clone(), file, limits)
+        }
+        Mode::Proxy => Source::proxy(bound.clone(), ranges, limits),
+    };
+    if format == "csv" {
+        let subject = csv_target::open(&source, limits)?;
+        let response = WorkerMessage::Opened {
+            algorithm: "csv-standard-v1-stream".into(),
+            read_unit: "positioned-range-delivery".into(),
+            local_io: source.local_io()?,
+            overview: serde_json::to_value(subject.overview())?,
+            counts: json!({"columns":subject.overview().column_count,"rows":subject.overview().row_count,"retainedBytes":subject.retained_bytes()}),
+            reads: source.reads()?,
+            elapsed_micros: started.elapsed().as_micros() as u64,
+        };
+        return Ok((
+            Opened {
+                source,
+                subject: Target::Csv(subject),
+                limits,
+            },
+            response,
+        ));
+    }
+    let mut policy = OpenBudgetPolicy::default().parquet;
+    if limits == ExperimentLimits::SMALL {
+        policy.subject_retained_bytes = 32 * 1024 * 1024;
+        policy.footer_bytes = 8 * 1024 * 1024;
+        policy.row_groups = 4096;
+        policy.column_chunks = 32768;
+        policy.pages = 100_000;
+        policy.offset_index_bytes_per_subject = 4 * 1024 * 1024;
+        policy.offset_index_bytes_per_session = 4 * 1024 * 1024;
+    }
+    policy.schema_fields = 256;
+    let modified_at = chrono::DateTime::from_timestamp(
+        bound.modified_seconds,
+        u32::try_from(bound.modified_nanos)?,
+    )
+    .ok_or("invalid modification time")?
+    .to_rfc3339();
+    let provenance = RemoteParquetOverviewProvenance {
+        source_name: "bound-source.parquet".into(),
+        source_path: "capability://source/1".into(),
+        source_revision: serde_json::to_string(&bound)?,
+        modified_at,
+    };
+    let (subject, mut overview, algorithm, read_unit) = match mode {
+        Mode::Descriptor => {
+            let control = source.local_control();
+            let (subject, overview) = inspect_parquet_file_from_file_with_control(
+                source.file_for_capture()?,
+                Path::new("capability://source/1"),
+                1,
+                &policy,
+                control,
+            )?;
+            source.validate_file()?;
+            (
+                subject,
+                overview,
+                "local-file-seek-prefix64",
+                "actual-file-read",
+            )
+        }
+        Mode::Proxy => {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()?;
+            let (subject, overview) = runtime.block_on(inspect_parquet_file_from_random_access(
+                &source,
+                provenance.clone(),
+                1,
+                &policy,
+            ))?;
+            drop(runtime);
+            (
+                subject,
+                overview,
+                "random-access-column-blocks",
+                "broker-range-delivery",
+            )
+        }
+    };
+    overview.source_name = provenance.source_name;
+    overview.source_path = provenance.source_path;
+    overview.source_revision = provenance.source_revision;
+    overview.modified_at = provenance.modified_at;
+    overview.warnings[0] = format!(
+        "Prototype capture algorithm: {algorithm}. Retained projections perform no reads; Query uses the bound source."
+    );
+    let counts = subject.structure_counts();
+    let response = WorkerMessage::Opened {
+        algorithm: algorithm.into(),
+        read_unit: read_unit.into(),
+        local_io: source.local_io()?,
+        overview: serde_json::to_value(overview)?,
+        counts: json!({"rowGroups":counts.row_groups,"columnChunks":counts.column_chunks,"pages":counts.pages,"retainedBytes":subject.retained_bytes()}),
+        reads: source.reads()?,
+        elapsed_micros: started.elapsed().as_micros() as u64,
+    };
+    Ok((
+        Opened {
+            source,
+            subject: Target::Parquet(subject),
+            limits,
+        },
+        response,
+    ))
+}
+
+fn ownership(snapshot: cancellation::Snapshot) -> Value {
+    fn counts(c: cancellation::Counts) -> Value {
+        json!({"admitted":c.admitted,"active":c.active,"finished":c.finished,"canceled":c.canceled,"rejected":c.rejected})
+    }
+    json!({"cancellationRequested":snapshot.cancellation_requested,"work":counts(snapshot.work),"reads":counts(snapshot.reads),"heldReads":snapshot.held_reads})
 }

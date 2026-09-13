@@ -39,3 +39,16 @@ socketpair, with descriptor/proxy comparisons. It precedes #248/#249. The
 production core, Tauri command facade and frontend still compose statically.
 Paimon/static children, Generator, full admission/publication, cancellation,
 multi-format workers, remote access and signed macOS packaging remain unproved.
+
+## Prototype follow-up — 2026-09-14
+
+The [v2 measurements](../../spikes/format-worker-prototype/MEASUREMENTS.md)
+correct descriptor Open to the existing local File algorithm, exercise a real
+file over 2 GiB, and prove the tested Query cancellations through Runtime drop,
+thread join and zero active ownership. One executable now serves Parquet or CSV
+with explicit format selection; one source per invocation remains the bound,
+so multi-Session scheduling and the larger production gates above stay open.
+The [static adapter comparison](https://github.com/prisena/prisena/pull/262)
+separately proves implementation isolation through dependency inversion without
+a worker. These results refine the initial Parquet-only experiment; they do not
+select a production loading route or close frontend/startup integration.

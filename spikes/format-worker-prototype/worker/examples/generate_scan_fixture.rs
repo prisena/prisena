@@ -21,8 +21,13 @@ fn main() -> Result<()> {
         .map(|v| v.to_string_lossy().parse::<u64>())
         .transpose()?
         .unwrap_or(8_000_000);
-    if rows == 0 || rows > 8_000_000 || args.next().is_some() {
-        return Err("rows must be 1..8000000".into());
+    let multi_gb = match args.next().as_deref().and_then(|v| v.to_str()) {
+        None => false,
+        Some("--multi-gb") => true,
+        _ => return Err("unknown fixture experiment option".into()),
+    };
+    if rows == 0 || rows > if multi_gb { 300_000_000 } else { 8_000_000 } || args.next().is_some() {
+        return Err("rows exceed the selected finite fixture bound".into());
     }
     let file = OpenOptions::new()
         .write(true)

@@ -443,6 +443,59 @@ pub fn inspect_parquet_file_with_control(
         policy.offset_index_bytes_per_session,
         Arc::clone(&control),
     )?;
+    captured_overview(
+        subject,
+        footer_bytes,
+        offset_index_warning,
+        session_number,
+        control,
+    )
+}
+
+/// Capture an already-authorized local File with the same seek/prefix algorithm
+/// as [`inspect_parquet_file_with_control`], without resolving or opening a path.
+/// `source_label` is display/identity input only; this function never accesses it.
+/// The caller retains its own descriptor capability for later live reads and
+/// must use descriptor/random-access live adapters, not path-reopening helpers.
+pub fn inspect_parquet_file_from_file_with_control(
+    file: File,
+    source_label: &Path,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+    control: Arc<dyn ParquetCaptureControl>,
+) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+    if source_label.as_os_str().is_empty() || source_label.as_os_str().len() > 8_192 {
+        return Err("The Parquet File display label must contain 1..8192 bytes".to_owned());
+    }
+    let reads = CaptureReads::new(Arc::clone(&control));
+    reads.check_live()?;
+    reads.check_retained_bytes(policy.subject_retained_bytes, 8)?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("Could not inspect the authorized Parquet File: {error}"))?;
+    if !metadata.is_file() {
+        return Err("The authorized Parquet File is not a regular file".to_owned());
+    }
+    let witness = opened_file_witness(&metadata)?;
+    let (subject, footer_bytes, warning) = load_parquet_subject_from_opened_file(
+        source_label.to_path_buf(),
+        file,
+        witness,
+        policy,
+        policy.offset_index_bytes_per_session,
+        reads,
+        false,
+    )?;
+    captured_overview(subject, footer_bytes, warning, session_number, control)
+}
+
+fn captured_overview(
+    subject: ParquetSubject,
+    footer_bytes: u64,
+    offset_index_warning: Option<String>,
+    session_number: u64,
+    control: Arc<dyn ParquetCaptureControl>,
+) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     control.check_live()?;
     let mut overview = build_overview(
         &subject.path,
@@ -979,6 +1032,26 @@ fn load_parquet_subject_with_evidence(
                 .to_string(),
         );
     }
+    load_parquet_subject_from_opened_file(
+        path,
+        file,
+        opened_witness,
+        policy,
+        optional_pool_remaining,
+        reads,
+        true,
+    )
+}
+
+fn load_parquet_subject_from_opened_file(
+    path: PathBuf,
+    file: File,
+    opened_witness: OpenedFileWitness,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+    reads: Arc<CaptureReads>,
+    validate_path: bool,
+) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
     let stamp = opened_witness.stamp;
     let mut file = CaptureFile::new(file, stamp.bytes, Arc::clone(&reads));
     let footer_bytes = read_footer_size(&mut file, stamp.bytes)?;
@@ -1051,7 +1124,16 @@ fn load_parquet_subject_with_evidence(
     subject.metadata_source_read_bytes = reads.delivered_bytes();
     subject.offset_index_retained_bytes = retention.retained_bytes;
     reads.check_live()?;
-    ensure_open_witness_unchanged(&subject, file.file(), opened_witness)?;
+    if validate_path {
+        ensure_open_witness_unchanged(&subject, file.file(), opened_witness)?;
+    } else {
+        let after = opened_file_witness(&file.file().metadata().map_err(|error| {
+            format!("The authorized Parquet File became inaccessible during capture: {error}")
+        })?)?;
+        if after != opened_witness {
+            return Err("The authorized Parquet File changed during complete capture".to_owned());
+        }
+    }
 
     Ok((subject, footer_bytes, retention.warning))
 }
@@ -1925,6 +2007,55 @@ mod tests {
         assert!(!get_row_groups(&subject, 0, 1).unwrap().items.is_empty());
         assert!(get_parquet_pages(&subject, 0, 0, 0, 1).is_ok());
         assert_eq!(control.requests.lock().unwrap().len(), request_count);
+    }
+
+    #[test]
+    fn authorized_file_capture_matches_local_seek_prefix_reads_without_opening_its_label() {
+        let path = parquet_fixture();
+        let policy = OpenBudgetPolicy::default();
+        let path_control = Arc::new(TestCaptureControl::default());
+        let file_control = Arc::new(TestCaptureControl::default());
+        let (path_subject, path_overview) =
+            inspect_parquet_file_with_control(&path, 91, &policy.parquet, path_control.clone())
+                .unwrap();
+        let (file_subject, file_overview) = inspect_parquet_file_from_file_with_control(
+            File::open(path).unwrap(),
+            Path::new("display-only/does-not-exist.parquet"),
+            92,
+            &policy.parquet,
+            file_control.clone(),
+        )
+        .unwrap();
+        assert_eq!(
+            path_subject.structure_counts(),
+            file_subject.structure_counts()
+        );
+        assert_eq!(path_overview.row_count, file_overview.row_count);
+        assert_eq!(path_overview.footer_bytes, file_overview.footer_bytes);
+        assert_eq!(
+            path_control.requests.lock().unwrap().as_slice(),
+            file_control.requests.lock().unwrap().as_slice()
+        );
+        assert_eq!(
+            path_control.completions.lock().unwrap().as_slice(),
+            file_control.completions.lock().unwrap().as_slice()
+        );
+        assert!(file_control.requests.lock().unwrap().contains(&64));
+        let delivered = file_control
+            .completions
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, bytes)| bytes)
+            .sum::<u64>();
+        assert_eq!(file_subject.metadata_source_read_bytes(), delivered);
+        let calls = file_control.requests.lock().unwrap().len();
+        assert_eq!(
+            serde_json::to_value(get_row_groups(&path_subject, 0, 500).unwrap()).unwrap(),
+            serde_json::to_value(get_row_groups(&file_subject, 0, 500).unwrap()).unwrap(),
+        );
+        get_parquet_pages(&file_subject, 0, 0, 0, 500).unwrap();
+        assert_eq!(file_control.requests.lock().unwrap().len(), calls);
     }
 
     #[test]
