@@ -27,9 +27,17 @@ def git(*args: str) -> str:
 
 
 out, host, worker, fixture = map(Path, sys.argv[1:])
-tracked_status = git("status", "--porcelain", "--untracked-files=no")
+tracked_status = git(
+    "status",
+    "--porcelain",
+    "--untracked-files=no",
+    "--",
+    ".",
+    ":(top,exclude)spikes/format-worker-prototype/MEASUREMENTS.md",
+    ":(top,exclude)spikes/format-worker-prototype/MEASUREMENTS.json",
+)
 if tracked_status:
-    raise SystemExit(f"tracked source changed during current cohort:\n{tracked_status}")
+    raise SystemExit(f"tracked executable or harness source changed during current cohort:\n{tracked_status}")
 
 report_names = [
     "fixture.json",
@@ -44,17 +52,18 @@ report_names = [
     "summary.json",
 ]
 reports = {name: sha256(out / name) for name in report_names}
-descriptor = json.loads((out / "descriptor.json").read_text())
-proxy = json.loads((out / "proxy.json").read_text())
-if descriptor["hello"] != proxy["hello"]:
-    raise SystemExit("descriptor/proxy reports came from different worker identities")
+run_report_names = report_names[1:-1]
+run_reports = {name: json.loads((out / name).read_text()) for name in run_report_names}
+descriptor = run_reports["descriptor.json"]
+if any(report["hello"] != descriptor["hello"] for report in run_reports.values()):
+    raise SystemExit("large-run reports came from different worker identities")
 
 cohort = {
     "cohort": "reviewed current v3 multi-GB Parquet",
     "source": {
         "gitCommit": git("rev-parse", "HEAD"),
         "gitTree": git("rev-parse", "HEAD^{tree}"),
-        "trackedWorktreeClean": True,
+        "trackedExecutableSourceClean": True,
     },
     "hello": descriptor["hello"],
     "artifacts": {

@@ -5,9 +5,13 @@ from pathlib import Path
 
 out = Path(sys.argv[1])
 fixture = json.loads((out / "fixture.json").read_text())
+fixture_path = Path(sys.argv[2]) if len(sys.argv) > 2 else out / "scan.parquet"
+assert fixture_path.stat().st_size == fixture["bytes"]
 assert fixture["bytes"] >= 2 * 1024**3
 reports = {mode: json.loads((out / f"{mode}.json").read_text()) for mode in ["descriptor", "proxy"]}
+expected_hello = reports["descriptor"]["hello"]
 for mode, report in reports.items():
+    assert report["hello"] == expected_hello
     assert report["limits"]["max_file_bytes"] >= fixture["bytes"]
     assert report["limits"]["socket_timeout_secs"] > 30
     assert report["queries"][0]["response"]["result"]["rows"] == fixture["aggregateRows"]
@@ -22,6 +26,7 @@ cancellations = {}
 for kind in ["cancel", "cancel-held"]:
     for mode in ["descriptor", "proxy"]:
         report = json.loads((out / f"{kind}-{mode}.json").read_text())
+        assert report["hello"] == expected_hello
         evidence, = report["cancellations"]
         accepted = evidence["accepted"]
         terminal = evidence["terminal"]
@@ -42,6 +47,10 @@ for kind in ["cancel", "cancel-held"]:
             "postDrainNativeQueryRows": 1,
             "probe": "holds one completion after real source I/O" if kind == "cancel-held" else "no hold or artificial read delay",
         }
+
+for mode in ["descriptor", "proxy"]:
+    warmup = json.loads((out / f"warmup-{mode}.json").read_text())
+    assert warmup["hello"] == expected_hello
 
 summary = {
     "passed": True,

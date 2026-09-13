@@ -35,5 +35,5 @@ for cancellation in cancel cancel-held; do
     "$host" "$worker" "$fixture" "$mode" --multi-gb "--$cancellation" > "$run_dir/$cancellation-$mode.json"
   done
 done
-python3 verify-large.py "$run_dir"
+python3 verify-large.py "$run_dir" "$fixture"
 python3 record-large-cohort.py "$run_dir" "$host" "$worker" "$fixture"
