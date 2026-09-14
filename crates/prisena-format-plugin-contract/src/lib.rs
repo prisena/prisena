@@ -1,0 +1,1230 @@
+//! Strict, frontend-independent declarations shared by the format package
+//! builder, native host and generated startup-envelope consumer.
+//!
+//! This crate deliberately contains no discovery, filesystem, process or Tauri
+//! code. The host validates all value grammars and identities before publishing
+//! these declarations as an admitted snapshot.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub const INVENTORY_SCHEMA_V1: &str = "prisena-format-inventory-v1";
+pub const PACKAGE_SCHEMA_V1: &str = "prisena-format-package-v1";
+pub const STARTUP_CONTRACT_VERSION_V1: &str = "prisena-format-plugin-startup-contract-v1";
+pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contract-v1";
+pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
+pub const MAX_DIAGNOSTIC_SUBJECT_BYTES: usize = 96;
+pub const SHA256_HEX_LENGTH: usize = 64;
+
+pub const MAX_INVENTORY_BYTES: u64 = 64 * 1024;
+pub const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+pub const MAX_SELECTED_PACKAGES: usize = 32;
+pub const MAX_FORMATS: usize = 64;
+pub const MAX_FUNCTIONS: usize = 512;
+pub const MAX_FORMATS_PER_PROVIDER: usize = 16;
+pub const MAX_FUNCTIONS_PER_FORMAT: usize = 128;
+pub const MAX_BUILD_GROUPS_PER_PROVIDER: usize = 48;
+pub const MAX_PRIVATE_ROLES_PER_PROVIDER: usize = 256;
+pub const MAX_ARTIFACT_FILES_PER_PACKAGE: usize = 128;
+pub const MAX_ARTIFACT_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+pub const MAX_ARTIFACT_TOTAL_BYTES_PER_PACKAGE: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_ARTIFACT_FILES_PER_INVENTORY: usize = 256;
+pub const MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY: u64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_RECOGNIZERS_PER_FORMAT: usize = 16;
+pub const MAX_RULES_PER_RECOGNIZER: usize = 8;
+pub const MAX_RECOGNITION_RULES_PER_INVENTORY: usize = 256;
+pub const MAX_MAGIC_PATTERN_BYTES: usize = 64;
+pub const MAX_MAGIC_OFFSET: u64 = 1024 * 1024;
+pub const MAX_RECOGNITION_BYTES_PER_CANDIDATE: usize = 4096;
+pub const MAX_DIRECTORY_ENTRIES_PER_CANDIDATE: usize = 64;
+pub const MAX_ID_BYTES: usize = 96;
+pub const MAX_RELATIVE_PATH_BYTES: usize = 512;
+pub const MAX_PATH_COMPONENTS: usize = 24;
+pub const MAX_PATH_COMPONENT_BYTES: usize = 128;
+pub const MAX_EXTENSION_BYTES: usize = 24;
+pub const MAX_ENTRY_NAME_FRAGMENT_BYTES: usize = 64;
+pub const MAX_ENTRY_NAME_AFFIX_BYTES: usize = 128;
+pub const MAX_LAUNCH_NONCE_BYTES: usize = 96;
+pub const MAX_PROCESS_EPOCH_BYTES: usize = 96;
+pub const MAX_DIAGNOSTICS: usize = 64;
+pub const MAX_FRONTEND_SEMANTIC_INPUTS_PER_FORMAT: usize = 16;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartupAdmissionPolicyV1 {
+    pub max_inventory_bytes: u64,
+    pub max_manifest_bytes: u64,
+    pub max_selected_packages: usize,
+    pub max_formats: usize,
+    pub max_functions: usize,
+    pub max_formats_per_provider: usize,
+    pub max_functions_per_format: usize,
+    pub max_build_groups_per_provider: usize,
+    pub max_private_roles_per_provider: usize,
+    pub max_artifact_files_per_package: usize,
+    pub max_artifact_file_bytes: u64,
+    pub max_artifact_total_bytes_per_package: u64,
+    pub max_artifact_files_per_inventory: usize,
+    pub max_artifact_total_bytes_per_inventory: u64,
+    pub max_recognizers_per_format: usize,
+    pub max_rules_per_recognizer: usize,
+    pub max_recognition_rules_per_inventory: usize,
+    pub max_magic_pattern_bytes: usize,
+    pub max_magic_offset: u64,
+    pub max_recognition_bytes_per_candidate: usize,
+    pub max_directory_entries_per_candidate: usize,
+    pub max_id_bytes: usize,
+    pub max_relative_path_bytes: usize,
+    pub max_path_components: usize,
+    pub max_path_component_bytes: usize,
+    pub max_extension_bytes: usize,
+    pub max_entry_name_fragment_bytes: usize,
+    pub max_entry_name_affix_bytes: usize,
+    pub max_launch_nonce_bytes: usize,
+    pub max_process_epoch_bytes: usize,
+    pub max_diagnostic_subject_bytes: usize,
+    pub max_diagnostics: usize,
+    pub max_frontend_semantic_inputs_per_format: usize,
+    pub sha256_hex_length: usize,
+}
+
+pub const fn managed_startup_admission_policy_v1() -> StartupAdmissionPolicyV1 {
+    StartupAdmissionPolicyV1 {
+        max_inventory_bytes: MAX_INVENTORY_BYTES,
+        max_manifest_bytes: MAX_MANIFEST_BYTES,
+        max_selected_packages: MAX_SELECTED_PACKAGES,
+        max_formats: MAX_FORMATS,
+        max_functions: MAX_FUNCTIONS,
+        max_formats_per_provider: MAX_FORMATS_PER_PROVIDER,
+        max_functions_per_format: MAX_FUNCTIONS_PER_FORMAT,
+        max_build_groups_per_provider: MAX_BUILD_GROUPS_PER_PROVIDER,
+        max_private_roles_per_provider: MAX_PRIVATE_ROLES_PER_PROVIDER,
+        max_artifact_files_per_package: MAX_ARTIFACT_FILES_PER_PACKAGE,
+        max_artifact_file_bytes: MAX_ARTIFACT_FILE_BYTES,
+        max_artifact_total_bytes_per_package: MAX_ARTIFACT_TOTAL_BYTES_PER_PACKAGE,
+        max_artifact_files_per_inventory: MAX_ARTIFACT_FILES_PER_INVENTORY,
+        max_artifact_total_bytes_per_inventory: MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY,
+        max_recognizers_per_format: MAX_RECOGNIZERS_PER_FORMAT,
+        max_rules_per_recognizer: MAX_RULES_PER_RECOGNIZER,
+        max_recognition_rules_per_inventory: MAX_RECOGNITION_RULES_PER_INVENTORY,
+        max_magic_pattern_bytes: MAX_MAGIC_PATTERN_BYTES,
+        max_magic_offset: MAX_MAGIC_OFFSET,
+        max_recognition_bytes_per_candidate: MAX_RECOGNITION_BYTES_PER_CANDIDATE,
+        max_directory_entries_per_candidate: MAX_DIRECTORY_ENTRIES_PER_CANDIDATE,
+        max_id_bytes: MAX_ID_BYTES,
+        max_relative_path_bytes: MAX_RELATIVE_PATH_BYTES,
+        max_path_components: MAX_PATH_COMPONENTS,
+        max_path_component_bytes: MAX_PATH_COMPONENT_BYTES,
+        max_extension_bytes: MAX_EXTENSION_BYTES,
+        max_entry_name_fragment_bytes: MAX_ENTRY_NAME_FRAGMENT_BYTES,
+        max_entry_name_affix_bytes: MAX_ENTRY_NAME_AFFIX_BYTES,
+        max_launch_nonce_bytes: MAX_LAUNCH_NONCE_BYTES,
+        max_process_epoch_bytes: MAX_PROCESS_EPOCH_BYTES,
+        max_diagnostic_subject_bytes: MAX_DIAGNOSTIC_SUBJECT_BYTES,
+        max_diagnostics: MAX_DIAGNOSTICS,
+        max_frontend_semantic_inputs_per_format: MAX_FRONTEND_SEMANTIC_INPUTS_PER_FORMAT,
+        sha256_hex_length: SHA256_HEX_LENGTH,
+    }
+}
+
+/// A lowercase SHA-256 value on the wire. The host validates its exact grammar.
+#[derive(
+    Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(transparent)]
+pub struct Sha256Digest(pub String);
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartupContractIdentity {
+    pub startup_contract_version: String,
+    pub startup_contract_digest_sha256: Sha256Digest,
+}
+
+/// Identity of selected bytes, deliberately separate from compatibility.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactIdentity {
+    pub manifest_sha256: Sha256Digest,
+    pub content_sha256: Sha256Digest,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlatformIdentity {
+    pub operating_system: String,
+    pub architecture: String,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum FormatFunctionDecisionKind {
+    Available,
+    NotSelected,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormatFunctionDecision {
+    pub function_id: String,
+    pub owner_format_id: String,
+    pub decision: FormatFunctionDecisionKind,
+}
+
+/// The only format-selection value exposed to a frontend realm.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartupAdmissionEnvelope {
+    pub startup_contract: StartupContractIdentity,
+    pub function_catalog_sha256: Sha256Digest,
+    pub functions: Vec<FormatFunctionDecision>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
+pub enum StartupAdmissionState {
+    Ready {
+        snapshot: StartupAdmissionEnvelope,
+    },
+    Blocked {
+        diagnostics: Vec<StartupAdmissionDiagnostic>,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartupAdmissionDiagnostic {
+    pub code: StartupAdmissionDiagnosticCode,
+    /// Safe ASCII context matching `[A-Za-z0-9][A-Za-z0-9._+-]{0,95}` without
+    /// `..`. It never contains an absolute or relative filesystem path.
+    pub subject: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum StartupAdmissionDiagnosticCode {
+    InvalidInventoryLocation,
+    InventoryUnavailable,
+    InventorySymlink,
+    InventoryTooLarge,
+    InventoryChanged,
+    InvalidInventory,
+    InventorySchemaMismatch,
+    InventoryBoundsExceeded,
+    InvalidManifestPath,
+    DuplicateManifestPath,
+    ManifestUnavailable,
+    ManifestSymlink,
+    ManifestTooLarge,
+    ManifestChanged,
+    ManifestIdentityMismatch,
+    InvalidManifest,
+    ManifestSchemaMismatch,
+    InvalidIdentifier,
+    InvalidDigest,
+    InvalidArtifactPath,
+    ArtifactUnavailable,
+    ArtifactSymlink,
+    ArtifactTypeMismatch,
+    ArtifactSizeMismatch,
+    ArtifactIdentityMismatch,
+    ArtifactBoundsExceeded,
+    MissingWorkerArtifact,
+    DuplicateArtifactPath,
+    DuplicateArtifactId,
+    StartupContractMismatch,
+    FunctionCatalogMismatch,
+    PlatformMismatch,
+    EmbeddedRevisionMismatch,
+    DuplicatePackage,
+    DuplicateWorkerGroup,
+    DuplicateFormatOwner,
+    DuplicateFunctionOwner,
+    UnknownFormat,
+    UnknownFunction,
+    FunctionOwnerMismatch,
+    FunctionNotProvided,
+    EmptyFunctionSelection,
+    IncompleteFunctionClosure,
+    CrossProviderRequirement,
+    MissingBuildGroup,
+    MissingPrivateRole,
+    MissingRequiredArtifact,
+    InvalidBuildGroup,
+    InvalidSourceMode,
+    InvalidRecognitionRule,
+    RecognitionBoundsExceeded,
+    MissingRecognitionRule,
+}
+
+/// Host-selected inventory. Directories not named here are not candidates.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginInventoryV1 {
+    pub schema_version: String,
+    pub startup_contract: StartupContractIdentity,
+    pub function_catalog_sha256: Sha256Digest,
+    pub packages: Vec<SelectedPackageV1>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SelectedPackageV1 {
+    pub manifest_path: String,
+    pub expected_artifact: ArtifactIdentity,
+    pub selected_functions: Vec<String>,
+}
+
+/// One package currently contains one worker group and one or more top-level
+/// format contributions. Package and format cardinality are distinct.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormatPackageManifestV1 {
+    pub schema_version: String,
+    pub package_id: String,
+    pub startup_contract: StartupContractIdentity,
+    pub platform: PlatformIdentity,
+    pub provider: FormatProviderV1,
+    pub artifact_files: Vec<ArtifactFileDeclarationV1>,
+    pub formats: Vec<FormatContributionV1>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum FormatProviderV1 {
+    EmbeddedMigration {
+        embedded_revision: String,
+        build_groups: Vec<CoarseBuildGroup>,
+        compiled_private_roles: Vec<String>,
+    },
+    WorkerGroup {
+        worker_group_id: String,
+        build_groups: Vec<CoarseBuildGroup>,
+        compiled_private_roles: Vec<String>,
+        executable_path: String,
+    },
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum CoarseBuildGroupKind {
+    Inspect,
+    Query,
+    Generate,
+}
+
+#[derive(
+    Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CoarseBuildGroup {
+    pub format_id: String,
+    pub kind: CoarseBuildGroupKind,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceMode {
+    LocalFd,
+    RemoteProxy,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormatContributionV1 {
+    pub format_id: String,
+    pub frontend_contract_sha256: Sha256Digest,
+    pub provided_functions: Vec<String>,
+    pub source_modes: Vec<SourceMode>,
+    pub recognizers: Vec<RecognizerDeclarationV1>,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactFileRole {
+    Worker,
+    Helper,
+    PrivateSchema,
+    Resource,
+    Notice,
+    Provenance,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactFileDeclarationV1 {
+    pub artifact_id: String,
+    pub role: ArtifactFileRole,
+    pub path: String,
+    /// Decimal byte length. A string preserves exact `u64` semantics in JSON.
+    pub bytes: String,
+    /// Four octal permission digits, included in Artifact Identity.
+    pub unix_mode: String,
+    pub sha256: Sha256Digest,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RecognitionCandidateKind {
+    File,
+    Directory,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DirectoryMarkerKind {
+    File,
+    Directory,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DirectoryEntryBody {
+    Any,
+    Decimal,
+}
+
+/// Every rule in `all` must match; multiple recognizers for one format are ORed.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecognizerDeclarationV1 {
+    pub candidate_kind: RecognitionCandidateKind,
+    pub all: Vec<RecognitionRuleV1>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum RecognitionRuleV1 {
+    Extension {
+        extension: String,
+    },
+    StartMagic {
+        offset: u64,
+        bytes_hex: String,
+    },
+    EndMagic {
+        offset_from_end: u64,
+        bytes_hex: String,
+    },
+    DirectoryMarker {
+        path: String,
+        marker_kind: DirectoryMarkerKind,
+    },
+    DirectoryEntryName {
+        directory_path: String,
+        entry_kind: DirectoryMarkerKind,
+        prefix: String,
+        suffix: String,
+        body: DirectoryEntryBody,
+    },
+}
+
+/// The host and generated frontend consume this one catalog declaration. Its
+/// digest deliberately covers only public ownership, hard closure and coarse
+/// build grouping; private TSX implementation bytes have a per-format identity.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FunctionCatalogV1 {
+    pub schema_version: String,
+    pub formats: Vec<FormatCatalogEntryV1>,
+    pub functions: Vec<FunctionCatalogEntryV1>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormatCatalogEntryV1 {
+    pub format_id: String,
+    pub recognition_function_id: String,
+    pub frontend_contract_sha256: Sha256Digest,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FunctionCatalogEntryV1 {
+    pub function_id: String,
+    pub owner_format_id: String,
+    pub requires: Vec<String>,
+    pub build_group: CoarseBuildGroupKind,
+    pub uses: Vec<String>,
+    pub required_artifacts: Vec<RequiredArtifactV1>,
+}
+
+#[derive(
+    Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RequiredArtifactV1 {
+    pub artifact_id: String,
+    pub role: ArtifactFileRole,
+}
+
+/// Startup-only worker negotiation. It proves package/startup cohort identity;
+/// it is not the later Open/Query wire SDK compatibility contract.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerStartupHelloV1 {
+    pub startup_contract: StartupContractIdentity,
+    pub function_catalog_sha256: Sha256Digest,
+    pub artifact: ArtifactIdentity,
+    pub worker_group_id: String,
+    pub format_ids: Vec<String>,
+    pub provided_functions: Vec<String>,
+    pub selected_function_ids: Vec<String>,
+    pub compiled_private_roles: Vec<String>,
+    pub build_groups: Vec<CoarseBuildGroup>,
+    pub launch_nonce: String,
+    pub process_epoch: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerStartupRequestV1 {
+    pub startup_contract: StartupContractIdentity,
+    pub function_catalog_sha256: Sha256Digest,
+    pub artifact: ArtifactIdentity,
+    pub worker_group_id: String,
+    pub format_ids: Vec<String>,
+    pub provided_functions: Vec<String>,
+    pub selected_function_ids: Vec<String>,
+    pub compiled_private_roles: Vec<String>,
+    pub build_groups: Vec<CoarseBuildGroup>,
+    pub launch_nonce: String,
+    pub process_epoch: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerStartupShutdownV1 {
+    pub launch_nonce: String,
+    pub process_epoch: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerStartupStoppedV1 {
+    pub launch_nonce: String,
+    pub process_epoch: String,
+    pub clean: bool,
+}
+
+pub const FUNCTION_CATALOG_SCHEMA_V1: &str = "prisena-format-function-catalog-v1";
+
+pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
+    let parquet_frontend =
+        frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
+    let paimon_frontend =
+        frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
+    let formats = vec![
+        FormatCatalogEntryV1 {
+            format_id: "paimon".into(),
+            recognition_function_id: "paimon.recognize".into(),
+            frontend_contract_sha256: paimon_frontend,
+        },
+        FormatCatalogEntryV1 {
+            format_id: "parquet".into(),
+            recognition_function_id: "parquet.recognize".into(),
+            frontend_contract_sha256: parquet_frontend,
+        },
+    ];
+    let mut functions = vec![
+        function(
+            "parquet.recognize",
+            "parquet",
+            &[],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.open",
+            "parquet",
+            &["parquet.recognize"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.schema",
+            "parquet",
+            &["parquet.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.row-groups",
+            "parquet",
+            &["parquet.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.column-chunks",
+            "parquet",
+            &["parquet.row-groups"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.pages",
+            "parquet",
+            &["parquet.column-chunks"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.quick-look",
+            "parquet",
+            &["parquet.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.preview",
+            "parquet",
+            &["parquet.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.page-introspect",
+            "parquet",
+            &["parquet.pages"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "parquet.query",
+            "parquet",
+            &["parquet.open"],
+            CoarseBuildGroupKind::Query,
+        ),
+        function(
+            "parquet.generate",
+            "parquet",
+            &[],
+            CoarseBuildGroupKind::Generate,
+        ),
+        function(
+            "paimon.recognize",
+            "paimon",
+            &[],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.open",
+            "paimon",
+            &["paimon.recognize"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.snapshot",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.schema",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.manifests",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.membership",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.layout",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.changelog",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.indexes",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.quick-look",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.logical-preview",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.query",
+            "paimon",
+            &["paimon.open"],
+            CoarseBuildGroupKind::Query,
+        ),
+        function(
+            "paimon.generate",
+            "paimon",
+            &[],
+            CoarseBuildGroupKind::Generate,
+        ),
+        function(
+            "paimon.child.parquet.structure",
+            "paimon",
+            &["paimon.membership"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.parquet.preview",
+            "paimon",
+            &["paimon.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.parquet.page-introspect",
+            "paimon",
+            &["paimon.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.orc.structure",
+            "paimon",
+            &["paimon.membership"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.orc.preview",
+            "paimon",
+            &["paimon.child.orc.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.orc.stream-introspect",
+            "paimon",
+            &["paimon.child.orc.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.avro.structure",
+            "paimon",
+            &["paimon.membership"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.avro.preview",
+            "paimon",
+            &["paimon.child.avro.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "paimon.child.avro.block-detail",
+            "paimon",
+            &["paimon.child.avro.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+    ];
+    for function in &mut functions {
+        function.uses = managed_private_uses(&function.function_id);
+    }
+    functions.sort_by(|left, right| left.function_id.cmp(&right.function_id));
+    FunctionCatalogV1 {
+        schema_version: FUNCTION_CATALOG_SCHEMA_V1.into(),
+        formats,
+        functions,
+    }
+}
+
+fn managed_private_uses(function_id: &str) -> Vec<String> {
+    let roles: &[&str] = match function_id {
+        "parquet.recognize" => &["parquet.recognizer"],
+        "parquet.query" => &["parquet.reader", "shared.query-engine"],
+        "parquet.generate" => &["parquet.writer"],
+        value if value.starts_with("parquet.") => &["parquet.reader"],
+        "paimon.recognize" => &["paimon.recognizer"],
+        "paimon.open" => &[
+            "paimon.child.avro-reader",
+            "paimon.child.orc-reader",
+            "paimon.child.parquet-reader",
+            "paimon.provider",
+            "paimon.reader",
+            "shared.query-engine",
+        ],
+        "paimon.logical-preview" => &["paimon.provider", "paimon.reader"],
+        "paimon.query" => &[
+            "paimon.child.avro-reader",
+            "paimon.child.orc-reader",
+            "paimon.child.parquet-reader",
+            "paimon.provider",
+            "paimon.reader",
+            "shared.query-engine",
+        ],
+        "paimon.generate" => &["paimon.data.parquet-writer", "paimon.writer"],
+        value if value.starts_with("paimon.child.parquet.") => {
+            &["paimon.child.parquet-reader", "paimon.reader"]
+        }
+        value if value.starts_with("paimon.child.orc.") => {
+            &["paimon.child.orc-reader", "paimon.reader"]
+        }
+        value if value.starts_with("paimon.child.avro.") => {
+            &["paimon.child.avro-reader", "paimon.reader"]
+        }
+        "paimon.quick-look" => &["paimon.quick-look-projector", "paimon.reader"],
+        value if value.starts_with("paimon.") => &["paimon.reader"],
+        _ => &[],
+    };
+    let mut roles = roles
+        .iter()
+        .map(|role| (*role).to_owned())
+        .collect::<Vec<_>>();
+    roles.sort();
+    roles
+}
+
+pub fn managed_function_catalog_sha256() -> Sha256Digest {
+    function_catalog_sha256(&managed_function_catalog_v1())
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FrontendContractIdentity {
+    pub format_id: String,
+    pub semantic_inputs: Vec<NamedSemanticRevision>,
+    pub digest_sha256: Sha256Digest,
+}
+
+pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
+    vec![
+        frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1),
+        frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1),
+    ]
+}
+
+fn frontend_contract(format_id: &str, revision: &str) -> FrontendContractIdentity {
+    let files: &[(&str, &[u8])] = match format_id {
+        "parquet" => &[
+            (
+                "src/formats/frontend/parquet.ts",
+                include_bytes!("../../../src/formats/frontend/parquet.ts"),
+            ),
+            (
+                "src/components/parquet/quickLookParquet.ts",
+                include_bytes!("../../../src/components/parquet/quickLookParquet.ts"),
+            ),
+        ],
+        "paimon" => &[
+            (
+                "src/formats/frontend/paimon.ts",
+                include_bytes!("../../../src/formats/frontend/paimon.ts"),
+            ),
+            (
+                "src/components/paimon/quickLookPaimon.ts",
+                include_bytes!("../../../src/components/paimon/quickLookPaimon.ts"),
+            ),
+        ],
+        _ => &[],
+    };
+    let mut semantic_inputs = vec![named_revision("module-contract", revision)];
+    semantic_inputs.extend(
+        files
+            .iter()
+            .map(|(path, bytes)| named_revision(path, &digest_bytes(bytes).0)),
+    );
+    semantic_inputs.sort_by(|left, right| left.name.cmp(&right.name));
+    assert!(semantic_inputs.len() <= MAX_FRONTEND_SEMANTIC_INPUTS_PER_FORMAT);
+    FrontendContractIdentity {
+        format_id: format_id.into(),
+        digest_sha256: frontend_contract_sha256(format_id, &semantic_inputs),
+        semantic_inputs,
+    }
+}
+
+fn frontend_contract_sha256(
+    format_id: &str,
+    semantic_inputs: &[NamedSemanticRevision],
+) -> Sha256Digest {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Material<'a> {
+        format_id: &'a str,
+        semantic_inputs: &'a [NamedSemanticRevision],
+    }
+    digest_bytes(
+        &serde_json::to_vec(&Material {
+            format_id,
+            semantic_inputs,
+        })
+        .expect("frontend semantic inputs are serializable"),
+    )
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ManagedStartupContractArtifactsV1 {
+    pub canonical_schema_json: Vec<u8>,
+    pub schema_sha256: Sha256Digest,
+    pub semantic_revisions: Vec<NamedSemanticRevision>,
+    pub startup_contract: StartupContractIdentity,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NamedSemanticRevision {
+    pub name: String,
+    pub revision: String,
+}
+
+pub fn managed_startup_contract_identity_v1(
+    platform: &PlatformIdentity,
+) -> StartupContractIdentity {
+    managed_startup_contract_artifacts_v1(platform).startup_contract
+}
+
+pub fn managed_startup_contract_artifacts_v1(
+    platform: &PlatformIdentity,
+) -> ManagedStartupContractArtifactsV1 {
+    startup_contract_artifacts_with_policy_v1(platform, managed_startup_admission_policy_v1())
+}
+
+fn startup_contract_artifacts_with_policy_v1(
+    platform: &PlatformIdentity,
+    policy: StartupAdmissionPolicyV1,
+) -> ManagedStartupContractArtifactsV1 {
+    #[derive(JsonSchema)]
+    #[schemars(rename = "PrisenaFormatPluginStartupContractV1")]
+    #[allow(dead_code)]
+    struct ContractSchema {
+        startup_admission: StartupAdmissionState,
+        inventory: PluginInventoryV1,
+        package: FormatPackageManifestV1,
+        function_catalog: FunctionCatalogV1,
+        worker_startup_hello: WorkerStartupHelloV1,
+        worker_startup_request: WorkerStartupRequestV1,
+        worker_startup_shutdown: WorkerStartupShutdownV1,
+        worker_startup_stopped: WorkerStartupStoppedV1,
+        startup_policy: StartupAdmissionPolicyV1,
+    }
+
+    let schema = schemars::schema_for!(ContractSchema);
+    let value = serde_json::to_value(schema).expect("contract schema is serializable");
+    let canonical_schema_json = canonical_json_bytes(value);
+    let schema_sha256 = digest_bytes(&canonical_schema_json);
+    let mut semantic_revisions = vec![
+        named_revision("artifact-identity", "v1"),
+        named_revision("atomic-startup-admission", "v1"),
+        named_revision("declarative-host-recognition", "v1"),
+        named_revision("format-function-closure", "v1"),
+        named_revision("local-fd-source-mode", "v1"),
+        named_revision("remote-proxy-source-mode", "v1"),
+    ];
+    for (name, bytes) in [
+        (
+            "src/formats/frontend/formatPluginStartupDecode.ts",
+            include_bytes!("../../../src/formats/frontend/formatPluginStartupDecode.ts").as_slice(),
+        ),
+        (
+            "src/formats/frontend/registry.ts",
+            include_bytes!("../../../src/formats/frontend/registry.ts").as_slice(),
+        ),
+        (
+            "src/formats/frontend/types.ts",
+            include_bytes!("../../../src/formats/frontend/types.ts").as_slice(),
+        ),
+    ] {
+        semantic_revisions.push(named_revision(name, &digest_bytes(bytes).0));
+    }
+    semantic_revisions.sort_by(|left, right| left.name.cmp(&right.name));
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct StartupContractDigestMaterial<'a> {
+        startup_contract_version: &'a str,
+        platform: &'a PlatformIdentity,
+        policy: &'a StartupAdmissionPolicyV1,
+        schema_sha256: &'a Sha256Digest,
+        semantic_revisions: &'a [NamedSemanticRevision],
+    }
+    let material = serde_json::to_vec(&StartupContractDigestMaterial {
+        startup_contract_version: STARTUP_CONTRACT_VERSION_V1,
+        platform,
+        policy: &policy,
+        schema_sha256: &schema_sha256,
+        semantic_revisions: &semantic_revisions,
+    })
+    .expect("contract digest material is serializable");
+    let startup_contract = StartupContractIdentity {
+        startup_contract_version: STARTUP_CONTRACT_VERSION_V1.into(),
+        startup_contract_digest_sha256: digest_bytes(&material),
+    };
+    ManagedStartupContractArtifactsV1 {
+        canonical_schema_json,
+        schema_sha256,
+        semantic_revisions,
+        startup_contract,
+    }
+}
+
+fn named_revision(name: &str, revision: &str) -> NamedSemanticRevision {
+    NamedSemanticRevision {
+        name: name.into(),
+        revision: revision.into(),
+    }
+}
+
+fn canonical_json_bytes(value: serde_json::Value) -> Vec<u8> {
+    fn canonicalize(value: serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(values) => {
+                let mut entries = values.into_iter().collect::<Vec<_>>();
+                entries.sort_by(|left, right| left.0.cmp(&right.0));
+                serde_json::Value::Object(
+                    entries
+                        .into_iter()
+                        .map(|(key, value)| (key, canonicalize(value)))
+                        .collect(),
+                )
+            }
+            serde_json::Value::Array(values) => {
+                serde_json::Value::Array(values.into_iter().map(canonicalize).collect())
+            }
+            value => value,
+        }
+    }
+    serde_json::to_vec(&canonicalize(value)).expect("canonical JSON value is serializable")
+}
+
+pub fn function_catalog_sha256(catalog: &FunctionCatalogV1) -> Sha256Digest {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DigestMaterial {
+        schema_version: String,
+        formats: Vec<FormatCatalogEntryV1>,
+        functions: Vec<FunctionCatalogEntryV1>,
+    }
+    let mut formats = catalog.formats.clone();
+    formats.sort_by(|left, right| left.format_id.cmp(&right.format_id));
+    let mut functions = catalog.functions.clone();
+    for function in &mut functions {
+        function.requires.sort();
+        function.uses.sort();
+        function.required_artifacts.sort();
+    }
+    functions.sort_by(|left, right| left.function_id.cmp(&right.function_id));
+    let bytes = serde_json::to_vec(&DigestMaterial {
+        schema_version: catalog.schema_version.clone(),
+        formats,
+        functions,
+    })
+    .expect("function catalog consists only of serializable values");
+    digest_bytes(&bytes)
+}
+
+fn function(
+    function_id: &str,
+    owner_format_id: &str,
+    requires: &[&str],
+    build_group: CoarseBuildGroupKind,
+) -> FunctionCatalogEntryV1 {
+    FunctionCatalogEntryV1 {
+        function_id: function_id.into(),
+        owner_format_id: owner_format_id.into(),
+        requires: requires.iter().map(|value| (*value).into()).collect(),
+        build_group,
+        uses: Vec::new(),
+        required_artifacts: Vec::new(),
+    }
+}
+
+fn digest_bytes(value: &[u8]) -> Sha256Digest {
+    let digest = Sha256::digest(value);
+    let mut text = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write;
+        write!(&mut text, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    Sha256Digest(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn startup_envelope_rejects_unknown_fields() {
+        let json = r#"{
+          "startupContract":{"startupContractVersion":"v1","startupContractDigestSha256":"00"},
+          "functionCatalogSha256":"00",
+          "functions":[],
+          "fallback":true
+        }"#;
+        assert!(serde_json::from_str::<StartupAdmissionEnvelope>(json).is_err());
+    }
+
+    #[test]
+    fn inventory_and_rule_reject_unknown_fields() {
+        let inventory = r#"{
+          "schemaVersion":"prisena-format-inventory-v1",
+          "startupContract":{"startupContractVersion":"v1","startupContractDigestSha256":"00"},
+          "functionCatalogSha256":"00",
+          "packages":[],
+          "scancodes":true
+        }"#;
+        assert!(serde_json::from_str::<PluginInventoryV1>(inventory).is_err());
+
+        let rule = r#"{"kind":"startMagic","offset":0,"bytesHex":"50415231","path":"x"}"#;
+        assert!(serde_json::from_str::<RecognitionRuleV1>(rule).is_err());
+        let case_sensitive =
+            r#"{"kind":"extension","extension":".parquet","asciiCaseSensitive":true}"#;
+        assert!(serde_json::from_str::<RecognitionRuleV1>(case_sensitive).is_err());
+    }
+
+    #[test]
+    fn generated_contract_schema_is_closed() {
+        let schema = schemars::schema_for!(StartupAdmissionEnvelope);
+        let json = serde_json::to_value(schema).unwrap();
+        assert_eq!(json["additionalProperties"], false);
+        assert!(json["definitions"]["FormatFunctionDecision"].is_object());
+    }
+
+    #[test]
+    fn managed_catalog_is_sorted_unique_and_digest_covers_frontend_semantics() {
+        let mut catalog = managed_function_catalog_v1();
+        assert!(
+            catalog
+                .functions
+                .windows(2)
+                .all(|pair| pair[0].function_id < pair[1].function_id)
+        );
+        let baseline = function_catalog_sha256(&catalog);
+        catalog.formats[0].frontend_contract_sha256 = Sha256Digest("f".repeat(64));
+        assert_ne!(function_catalog_sha256(&catalog), baseline);
+        catalog = managed_function_catalog_v1();
+        catalog.functions[0].requires.push("paimon.open".into());
+        assert_ne!(function_catalog_sha256(&catalog), baseline);
+    }
+
+    #[test]
+    fn managed_startup_contract_and_frontend_identities_are_deterministic() {
+        let platform = PlatformIdentity {
+            operating_system: "macos".into(),
+            architecture: "aarch64".into(),
+        };
+        assert_eq!(
+            managed_startup_contract_artifacts_v1(&platform),
+            managed_startup_contract_artifacts_v1(&platform)
+        );
+        let startup_contract = managed_startup_contract_identity_v1(&platform);
+        assert_eq!(
+            startup_contract.startup_contract_version,
+            STARTUP_CONTRACT_VERSION_V1
+        );
+        assert_eq!(startup_contract.startup_contract_digest_sha256.0.len(), 64);
+        let frontends = managed_frontend_contracts_v1();
+        assert_eq!(frontends.len(), 2);
+        assert_ne!(frontends[0].digest_sha256, frontends[1].digest_sha256);
+        for frontend in &frontends {
+            assert!(frontend.semantic_inputs.iter().all(|input| {
+                !input.name.ends_with("/registry.ts") && !input.name.ends_with("/types.ts")
+            }));
+            assert!(frontend.semantic_inputs.iter().any(|input| {
+                input.name.contains(&format!("/{}/", frontend.format_id))
+                    || input.name.ends_with(&format!("/{}.ts", frontend.format_id))
+            }));
+        }
+        let common_inputs = managed_startup_contract_artifacts_v1(&platform)
+            .semantic_revisions
+            .into_iter()
+            .map(|input| input.name)
+            .collect::<BTreeSet<_>>();
+        assert!(common_inputs.contains("src/formats/frontend/registry.ts"));
+        assert!(common_inputs.contains("src/formats/frontend/types.ts"));
+        assert!(common_inputs.contains("src/formats/frontend/formatPluginStartupDecode.ts"));
+        assert!(frontends.iter().all(|frontend| {
+            frontend.semantic_inputs.len() == 3
+                && frontend
+                    .semantic_inputs
+                    .windows(2)
+                    .all(|pair| pair[0].name < pair[1].name)
+        }));
+        let other_platform = PlatformIdentity {
+            operating_system: "macos".into(),
+            architecture: "x86_64".into(),
+        };
+        assert_ne!(
+            startup_contract,
+            managed_startup_contract_identity_v1(&other_platform)
+        );
+        let mut changed_policy = managed_startup_admission_policy_v1();
+        changed_policy.max_inventory_bytes += 1;
+        assert_ne!(
+            managed_startup_contract_artifacts_v1(&platform).startup_contract,
+            startup_contract_artifacts_with_policy_v1(&platform, changed_policy).startup_contract
+        );
+    }
+
+    #[test]
+    fn worker_startup_hello_schema_carries_all_canonical_cohort_facts() {
+        let platform = PlatformIdentity {
+            operating_system: "macos".into(),
+            architecture: "aarch64".into(),
+        };
+        let hello = WorkerStartupHelloV1 {
+            startup_contract: managed_startup_contract_identity_v1(&platform),
+            function_catalog_sha256: managed_function_catalog_sha256(),
+            artifact: ArtifactIdentity {
+                manifest_sha256: Sha256Digest("1".repeat(SHA256_HEX_LENGTH)),
+                content_sha256: Sha256Digest("2".repeat(SHA256_HEX_LENGTH)),
+            },
+            worker_group_id: "formats.worker".into(),
+            format_ids: vec!["paimon".into(), "parquet".into()],
+            provided_functions: vec!["paimon.recognize".into(), "parquet.recognize".into()],
+            selected_function_ids: vec!["paimon.recognize".into()],
+            compiled_private_roles: vec!["paimon.private.reader".into()],
+            build_groups: vec![CoarseBuildGroup {
+                format_id: "paimon".into(),
+                kind: CoarseBuildGroupKind::Inspect,
+            }],
+            launch_nonce: "nonce1".into(),
+            process_epoch: "epoch1".into(),
+        };
+        let value = serde_json::to_value(&hello).unwrap();
+        for field in [
+            "startupContract",
+            "functionCatalogSha256",
+            "selectedFunctionIds",
+            "compiledPrivateRoles",
+            "buildGroups",
+        ] {
+            assert!(value.get(field).is_some(), "missing {field}");
+        }
+        assert!(serde_json::from_value::<WorkerStartupHelloV1>(value).is_ok());
+        let request = WorkerStartupRequestV1 {
+            startup_contract: hello.startup_contract,
+            function_catalog_sha256: hello.function_catalog_sha256,
+            artifact: hello.artifact,
+            worker_group_id: hello.worker_group_id,
+            format_ids: hello.format_ids,
+            provided_functions: hello.provided_functions,
+            selected_function_ids: hello.selected_function_ids,
+            compiled_private_roles: hello.compiled_private_roles,
+            build_groups: hello.build_groups,
+            launch_nonce: hello.launch_nonce,
+            process_epoch: hello.process_epoch,
+        };
+        assert_eq!(
+            serde_json::to_value(request).unwrap()["processEpoch"],
+            "epoch1"
+        );
+    }
+}

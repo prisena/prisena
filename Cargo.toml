@@ -2,6 +2,8 @@
 members = [
     "crates/prisena-capture",
     "crates/prisena-core",
+    "crates/prisena-format-plugin-contract",
+    "crates/prisena-format-plugin-host",
     "crates/prisena-model",
     "crates/prisena-orc",
     "crates/prisena-avro",

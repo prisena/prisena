@@ -5715,6 +5715,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-format-plugin-contract"
+version = "0.1.0"
+dependencies = [
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "prisena-format-plugin-host"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "prisena-format-plugin-contract",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "prisena-generator"
 version = "0.1.0"
 dependencies = [
