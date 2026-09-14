@@ -41,6 +41,7 @@ impl FsError {
 #[derive(Debug)]
 pub(crate) struct SecureDirectory {
     descriptor: File,
+    canonical_path: std::path::PathBuf,
 }
 
 #[derive(Debug)]
@@ -71,23 +72,9 @@ impl VerifiedFile {
     }
 
     #[allow(dead_code)]
-    pub(crate) fn prepare_inheritable_clone(&self) -> Result<File, FsError> {
+    pub(crate) fn prepare_verified_clone(&self) -> Result<File, FsError> {
         self.verify_unchanged()?;
         let descriptor = self.descriptor.try_clone().map_err(FsError::io)?;
-        let flags = unsafe { libc::fcntl(descriptor.as_raw_fd(), libc::F_GETFD) };
-        if flags < 0 {
-            return Err(FsError::io(std::io::Error::last_os_error()));
-        }
-        if unsafe {
-            libc::fcntl(
-                descriptor.as_raw_fd(),
-                libc::F_SETFD,
-                flags & !libc::FD_CLOEXEC,
-            )
-        } < 0
-        {
-            return Err(FsError::io(std::io::Error::last_os_error()));
-        }
         if object_stamp(&descriptor)? != self.stamp {
             return Err(FsError {
                 kind: FsErrorKind::Changed,
@@ -210,6 +197,7 @@ impl SecureDirectory {
         }
         Ok(Self {
             descriptor: current,
+            canonical_path: canonical,
         })
     }
 
@@ -238,7 +226,10 @@ impl SecureDirectory {
             })
         } else if metadata.is_dir() {
             Ok(OpenedCandidate::Directory {
-                directory: Self { descriptor },
+                directory: Self {
+                    descriptor,
+                    canonical_path: self.canonical_path.join(relative_path),
+                },
                 before,
             })
         } else {
@@ -279,6 +270,27 @@ impl SecureDirectory {
             });
         }
         Ok(value)
+    }
+
+    pub(crate) fn executable_path_if_unchanged(
+        &self,
+        relative_path: &str,
+        expected: ObjectStamp,
+    ) -> Result<std::path::PathBuf, FsError> {
+        let rebound = Self::open_root(&self.canonical_path)?;
+        if object_stamp(&rebound.descriptor)? != object_stamp(&self.descriptor)? {
+            return Err(FsError {
+                kind: FsErrorKind::Changed,
+            });
+        }
+        let descriptor = rebound.open_relative(relative_path, false)?;
+        let current = stamp(&descriptor)?;
+        if current != expected || current.mode & 0o100 == 0 {
+            return Err(FsError {
+                kind: FsErrorKind::Changed,
+            });
+        }
+        Ok(rebound.canonical_path.join(relative_path))
     }
 
     pub(crate) fn verify_file_bounded(
@@ -480,6 +492,16 @@ pub(crate) fn read_at(file: &File, offset: u64, expected: &[u8]) -> Result<bool,
     Ok(actual == expected)
 }
 
+pub(crate) fn verify_open_file_stamp(file: &File, expected: ObjectStamp) -> Result<(), FsError> {
+    if object_stamp(file)? == expected {
+        Ok(())
+    } else {
+        Err(FsError {
+            kind: FsErrorKind::Changed,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ObjectStamp {
     device: u64,
@@ -660,6 +682,38 @@ mod tests {
                 .unwrap_err()
                 .kind,
             FsErrorKind::Symlink
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn executable_rebind_rejects_renamed_root_and_replacement_tree() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = temp_root("root-replacement");
+        std::fs::create_dir(base.join("active")).unwrap();
+        std::fs::write(base.join("active/worker"), b"verified").unwrap();
+        std::fs::set_permissions(
+            base.join("active/worker"),
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+        let root = SecureDirectory::open_root(&base.join("active")).unwrap();
+        let verified = root.verify_file_bounded("worker", 64).unwrap();
+
+        std::fs::rename(base.join("active"), base.join("retained-old")).unwrap();
+        std::fs::create_dir(base.join("active")).unwrap();
+        std::fs::write(base.join("active/worker"), b"replacement").unwrap();
+        std::fs::set_permissions(
+            base.join("active/worker"),
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+        assert_eq!(
+            root.executable_path_if_unchanged("worker", verified.stamp)
+                .unwrap_err()
+                .kind,
+            FsErrorKind::Changed
         );
         std::fs::remove_dir_all(base).unwrap();
     }

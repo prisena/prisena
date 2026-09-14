@@ -854,6 +854,23 @@ pub async fn recognize_workspace_entries(
     .await
 }
 
+pub async fn recognize_workspace_entries_with_format_selection(
+    state: &Workbench,
+    root_id: String,
+    generation: u64,
+    limit: Option<usize>,
+    managed_formats: workspace_root::ManagedFormatRecognitionSelection,
+) -> CommandResult<WorkspaceEntryRecognitionBatch> {
+    workspace_root::recognize_workspace_entries_inner_with_selection(
+        state,
+        &root_id,
+        generation,
+        limit.unwrap_or(0),
+        managed_formats,
+    )
+    .await
+}
+
 pub async fn activate_workspace_entry(
     state: &Workbench,
     root_id: String,
@@ -1751,6 +1768,19 @@ enum InspectionSession {
 }
 
 impl InspectionSession {
+    fn startup_format_id(&self) -> Option<&'static str> {
+        match self {
+            Self::Parquet(_) => Some("parquet"),
+            Self::Paimon(_) => Some("paimon"),
+            Self::Orc(_)
+            | Self::Avro(_)
+            | Self::Csv(_)
+            | Self::Iceberg(_)
+            | Self::Delta(_)
+            | Self::Hudi(_) => None,
+        }
+    }
+
     fn overview(&self) -> FileOverview {
         match self {
             Self::Parquet(session) => session.overview.clone(),
@@ -3935,6 +3965,21 @@ fn remote_reacquisition_error(
         | ConnectionAuthorityError::Settings(_) => RemoteOperationErrorCode::AdmissionFailed,
     };
     remote_operation_error(operation, session_id, code, None)
+}
+
+/// Return the startup-managed format for one published Session. The desktop
+/// shell uses this to reject a coarse Query operation before engine admission.
+pub async fn session_startup_format_id(
+    state: &Workbench,
+    session_id: &str,
+) -> CommandResult<Option<&'static str>> {
+    state
+        .sessions
+        .read()
+        .await
+        .get(session_id)
+        .map(InspectionSession::startup_format_id)
+        .ok_or_else(|| format!("Unknown inspection session `{session_id}`"))
 }
 
 pub async fn close_inspection_session(state: &Workbench, session_id: &str) -> bool {

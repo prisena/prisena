@@ -49,6 +49,9 @@ pub const MAX_LAUNCH_NONCE_BYTES: usize = 96;
 pub const MAX_PROCESS_EPOCH_BYTES: usize = 96;
 pub const MAX_DIAGNOSTICS: usize = 64;
 pub const MAX_FRONTEND_SEMANTIC_INPUTS_PER_FORMAT: usize = 16;
+pub const MAX_STARTUP_FRAME_BYTES: usize = 256 * 1024;
+pub const STARTUP_HELLO_TIMEOUT_MILLIS: u64 = 5_000;
+pub const STARTUP_SHUTDOWN_TIMEOUT_MILLIS: u64 = 2_000;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -87,6 +90,9 @@ pub struct StartupAdmissionPolicyV1 {
     pub max_diagnostics: usize,
     pub max_frontend_semantic_inputs_per_format: usize,
     pub sha256_hex_length: usize,
+    pub max_startup_frame_bytes: usize,
+    pub startup_hello_timeout_millis: u64,
+    pub startup_shutdown_timeout_millis: u64,
 }
 
 pub const fn managed_startup_admission_policy_v1() -> StartupAdmissionPolicyV1 {
@@ -125,6 +131,9 @@ pub const fn managed_startup_admission_policy_v1() -> StartupAdmissionPolicyV1 {
         max_diagnostics: MAX_DIAGNOSTICS,
         max_frontend_semantic_inputs_per_format: MAX_FRONTEND_SEMANTIC_INPUTS_PER_FORMAT,
         sha256_hex_length: SHA256_HEX_LENGTH,
+        max_startup_frame_bytes: MAX_STARTUP_FRAME_BYTES,
+        startup_hello_timeout_millis: STARTUP_HELLO_TIMEOUT_MILLIS,
+        startup_shutdown_timeout_millis: STARTUP_SHUTDOWN_TIMEOUT_MILLIS,
     }
 }
 
@@ -258,6 +267,11 @@ pub enum StartupAdmissionDiagnosticCode {
     InvalidRecognitionRule,
     RecognitionBoundsExceeded,
     MissingRecognitionRule,
+    WorkerLaunchFailed,
+    WorkerHelloTimeout,
+    WorkerProtocolFailure,
+    WorkerIdentityMismatch,
+    WorkerShutdownFailure,
 }
 
 /// Host-selected inventory. Directories not named here are not candidates.
@@ -293,7 +307,12 @@ pub struct FormatPackageManifestV1 {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum FormatProviderV1 {
     EmbeddedMigration {
         embedded_revision: String,
@@ -402,7 +421,12 @@ pub struct RecognizerDeclarationV1 {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum RecognitionRuleV1 {
     Extension {
         extension: String,
@@ -506,6 +530,7 @@ pub struct WorkerStartupRequestV1 {
 pub struct WorkerStartupShutdownV1 {
     pub launch_nonce: String,
     pub process_epoch: String,
+    pub shutdown_nonce: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -513,6 +538,7 @@ pub struct WorkerStartupShutdownV1 {
 pub struct WorkerStartupStoppedV1 {
     pub launch_nonce: String,
     pub process_epoch: String,
+    pub shutdown_nonce: String,
     pub clean: bool,
 }
 
@@ -926,8 +952,18 @@ fn startup_contract_artifacts_with_policy_v1(
         named_revision("format-function-closure", "v1"),
         named_revision("local-fd-source-mode", "v1"),
         named_revision("remote-proxy-source-mode", "v1"),
+        named_revision("startup-frame-u32be-strict-json", "v1"),
+        named_revision("startup-macos-posix-spawn-cloexec-pgroup-unix-stream", "v1"),
+        named_revision("startup-one-absolute-cohort-deadline", "v1"),
+        named_revision("startup-retained-root-and-worker-rebind", "v1"),
+        named_revision("startup-request-exact-hello-shared-deadline", "v1"),
+        named_revision("startup-correlated-stopped-confirmed-reap", "v1"),
     ];
     for (name, bytes) in [
+        (
+            "src/formats/frontend/context.tsx",
+            include_bytes!("../../../src/formats/frontend/context.tsx").as_slice(),
+        ),
         (
             "src/formats/frontend/formatPluginStartupDecode.ts",
             include_bytes!("../../../src/formats/frontend/formatPluginStartupDecode.ts").as_slice(),
@@ -1087,6 +1123,67 @@ mod tests {
         let case_sensitive =
             r#"{"kind":"extension","extension":".parquet","asciiCaseSensitive":true}"#;
         assert!(serde_json::from_str::<RecognitionRuleV1>(case_sensitive).is_err());
+    }
+
+    #[test]
+    fn enum_struct_variant_fields_are_exactly_camel_case() {
+        let provider = FormatProviderV1::EmbeddedMigration {
+            embedded_revision: "embedded.v1".into(),
+            build_groups: vec![CoarseBuildGroup {
+                format_id: "parquet".into(),
+                kind: CoarseBuildGroupKind::Inspect,
+            }],
+            compiled_private_roles: vec!["parquet.reader".into()],
+        };
+        let provider = serde_json::to_value(provider).unwrap();
+        assert_eq!(provider["kind"], "embeddedMigration");
+        assert_eq!(provider["embeddedRevision"], "embedded.v1");
+        assert!(provider["buildGroups"].is_array());
+        assert!(provider["compiledPrivateRoles"].is_array());
+        assert!(provider.get("embedded_revision").is_none());
+        assert!(provider.get("build_groups").is_none());
+        assert!(provider.get("compiled_private_roles").is_none());
+
+        let rule = RecognitionRuleV1::DirectoryEntryName {
+            directory_path: "schema".into(),
+            entry_kind: DirectoryMarkerKind::File,
+            prefix: "schema-".into(),
+            suffix: String::new(),
+            body: DirectoryEntryBody::Decimal,
+        };
+        let rule = serde_json::to_value(rule).unwrap();
+        assert_eq!(rule["kind"], "directoryEntryName");
+        assert_eq!(rule["directoryPath"], "schema");
+        assert_eq!(rule["entryKind"], "file");
+        assert!(rule.get("directory_path").is_none());
+        assert!(rule.get("entry_kind").is_none());
+
+        let magic = serde_json::to_value(RecognitionRuleV1::EndMagic {
+            offset_from_end: 0,
+            bytes_hex: "50415231".into(),
+        })
+        .unwrap();
+        assert_eq!(magic["offsetFromEnd"], 0);
+        assert_eq!(magic["bytesHex"], "50415231");
+        assert!(magic.get("offset_from_end").is_none());
+        assert!(magic.get("bytes_hex").is_none());
+
+        let snake_provider = r#"{
+          "kind":"embeddedMigration",
+          "embedded_revision":"embedded.v1",
+          "build_groups":[],
+          "compiled_private_roles":[]
+        }"#;
+        assert!(serde_json::from_str::<FormatProviderV1>(snake_provider).is_err());
+        let snake_rule = r#"{
+          "kind":"directoryEntryName",
+          "directory_path":"schema",
+          "entry_kind":"file",
+          "prefix":"schema-",
+          "suffix":"",
+          "body":"decimal"
+        }"#;
+        assert!(serde_json::from_str::<RecognitionRuleV1>(snake_rule).is_err());
     }
 
     #[test]

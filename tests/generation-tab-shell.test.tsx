@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
+import {
+  FormatFrontendProvider,
+  bundledFormatFrontends,
+} from "../src/formats/frontend";
 import { I18nProvider } from "../src/i18n";
 import { ThemeProvider } from "../src/theme";
 import type { GenerationTabBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
@@ -41,14 +45,20 @@ describe("generation Tab in the Workbench shell", () => {
       edit() {}, async pickDirectory() {}, async start() {}, async cancel() {},
       async useOutput() {}, async retryStatus() {}, newBatch() {}, show() {},
     };
-    const markup = renderToStaticMarkup(<I18nProvider><ThemeProvider>
-      <InspectorWorkbench auxiliaryWindow generatorController={controller}
-        workspaceRoot={null}
-        panes={[{ id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab }]}
-        layout={{ kind: "pane", paneId: "pane-1" }} activePaneId="pane-1"
-        rootSelectionInFlight={false} runningSessionId={null} error={null} errorCategory={null}
-        browserPreview workspaceActions={workspaceActions} />
-    </ThemeProvider></I18nProvider>);
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+          <ThemeProvider>
+            <InspectorWorkbench auxiliaryWindow generatorController={controller}
+              workspaceRoot={null}
+              panes={[{ id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab }]}
+              layout={{ kind: "pane", paneId: "pane-1" }} activePaneId="pane-1"
+              rootSelectionInFlight={false} runningSessionId={null} error={null} errorCategory={null}
+              browserPreview workspaceActions={workspaceActions} />
+          </ThemeProvider>
+        </FormatFrontendProvider>
+      </I18nProvider>,
+    );
     expect(markup).toContain("Cancel generation");
     expect(markup).not.toContain("A later generation replaced this batch");
     expect(markup).not.toContain('aria-label="Activity Bar"');
@@ -58,21 +68,23 @@ describe("generation Tab in the Workbench shell", () => {
     const pane: WorkspacePaneBinding = { id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab };
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <ThemeProvider>
-          <InspectorWorkbench
-            generatorController={idleGeneratorController()}
-            workspaceRoot={null}
-            panes={[pane]}
-            layout={{ kind: "pane", paneId: "pane-1" }}
-            activePaneId="pane-1"
-            rootSelectionInFlight={false}
-            runningSessionId={null}
-            error={null}
-            errorCategory={null}
-            browserPreview
-            workspaceActions={workspaceActions}
-          />
-        </ThemeProvider>
+        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+          <ThemeProvider>
+            <InspectorWorkbench
+              generatorController={idleGeneratorController()}
+              workspaceRoot={null}
+              panes={[pane]}
+              layout={{ kind: "pane", paneId: "pane-1" }}
+              activePaneId="pane-1"
+              rootSelectionInFlight={false}
+              runningSessionId={null}
+              error={null}
+              errorCategory={null}
+              browserPreview
+              workspaceActions={workspaceActions}
+            />
+          </ThemeProvider>
+        </FormatFrontendProvider>
       </I18nProvider>,
     );
     expect(markup).toContain('data-workspace-tab-title="tpch-0.01-20260904-1711"');

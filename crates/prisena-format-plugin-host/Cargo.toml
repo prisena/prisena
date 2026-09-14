@@ -5,9 +5,19 @@ description = "Host-owned inventory admission and declarative recognition for fi
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
+publish = false
+
+[[bin]]
+# Test peer only. The generated application inventory never lists this target.
+name = "prisena-format-plugin-test-sidecar"
+path = "src/bin/test_sidecar.rs"
+test = false
+bench = false
 
 [dependencies]
+getrandom = "0.3.4"
 libc = "0.2"
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
+serde = "1"
 serde_json = "1"
 sha2 = "0.10.9"

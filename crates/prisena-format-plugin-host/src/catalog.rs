@@ -60,6 +60,55 @@ pub struct EmbeddedProviderDefinition {
     pub formats: Vec<EmbeddedFormatDefinition>,
 }
 
+/// Exact in-process provider compiled into the application while Parquet and
+/// Paimon move behind worker transports. This declaration is migration truth,
+/// not a fallback: an inventory must select it by this exact revision or
+/// startup admission fails.
+pub const MANAGED_EMBEDDED_MIGRATION_REVISION_V1: &str = "prisena.embedded.parquet-paimon.v1";
+
+/// Describe the complete Parquet and Paimon implementation currently linked
+/// into the host. Public functions remain finer grained than Rust compilation:
+/// the provider advertises every Function ID while build groups stay at the
+/// `format x inspect/query/generate` seam.
+pub fn managed_embedded_migration_provider_v1() -> EmbeddedProviderDefinition {
+    let catalog = managed_function_catalog_v1();
+    let mut build_groups = BTreeSet::new();
+    let mut compiled_private_roles = BTreeSet::new();
+    let mut functions_by_format = BTreeMap::<String, Vec<String>>::new();
+
+    for function in &catalog.functions {
+        build_groups.insert(CoarseBuildGroup {
+            format_id: function.owner_format_id.clone(),
+            kind: function.build_group,
+        });
+        compiled_private_roles.extend(function.uses.iter().cloned());
+        functions_by_format
+            .entry(function.owner_format_id.clone())
+            .or_default()
+            .push(function.function_id.clone());
+    }
+
+    let formats = catalog
+        .formats
+        .into_iter()
+        .map(|format| EmbeddedFormatDefinition {
+            provided_functions: functions_by_format
+                .remove(&format.format_id)
+                .expect("every managed format owns at least its recognizer"),
+            format_id: format.format_id,
+            frontend_contract_sha256: format.frontend_contract_sha256,
+            source_modes: vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
+        })
+        .collect();
+
+    EmbeddedProviderDefinition {
+        embedded_revision: MANAGED_EMBEDDED_MIGRATION_REVISION_V1.into(),
+        build_groups: build_groups.into_iter().collect(),
+        compiled_private_roles: compiled_private_roles.into_iter().collect(),
+        formats,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HostCatalog {
     catalog: FunctionCatalogV1,
@@ -380,6 +429,58 @@ fn validate_acyclic(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_embedded_migration_provider_covers_the_complete_catalog() {
+        let declaration = managed_function_catalog_v1();
+        let provider = managed_embedded_migration_provider_v1();
+        let provided = provider
+            .formats
+            .iter()
+            .flat_map(|format| format.provided_functions.iter())
+            .collect::<BTreeSet<_>>();
+        let expected = declaration
+            .functions
+            .iter()
+            .map(|function| &function.function_id)
+            .collect::<BTreeSet<_>>();
+        let expected_roles = declaration
+            .functions
+            .iter()
+            .flat_map(|function| function.uses.iter())
+            .collect::<BTreeSet<_>>();
+        let expected_groups = declaration
+            .functions
+            .iter()
+            .map(|function| CoarseBuildGroup {
+                format_id: function.owner_format_id.clone(),
+                kind: function.build_group,
+            })
+            .collect::<BTreeSet<_>>();
+
+        assert_eq!(declaration.functions.len(), 33);
+        assert_eq!(provided, expected);
+        assert_eq!(provider.build_groups.len(), 6);
+        assert_eq!(
+            provider
+                .build_groups
+                .iter()
+                .cloned()
+                .collect::<BTreeSet<_>>(),
+            expected_groups
+        );
+        assert_eq!(
+            provider
+                .compiled_private_roles
+                .iter()
+                .collect::<BTreeSet<_>>(),
+            expected_roles
+        );
+        assert!(provider.formats.iter().all(|format| {
+            format.source_modes == [SourceMode::LocalFd, SourceMode::RemoteProxy]
+        }));
+        HostCatalog::managed([provider]).unwrap();
+    }
 
     #[test]
     fn managed_catalog_is_valid_and_contains_both_formats() {

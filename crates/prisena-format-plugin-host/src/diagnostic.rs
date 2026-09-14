@@ -63,6 +63,11 @@ fn generic_subject(code: StartupAdmissionDiagnosticCode) -> &'static str {
         Code::InvalidRecognitionRule
         | Code::RecognitionBoundsExceeded
         | Code::MissingRecognitionRule => "recognition",
+        Code::WorkerLaunchFailed
+        | Code::WorkerHelloTimeout
+        | Code::WorkerProtocolFailure
+        | Code::WorkerIdentityMismatch
+        | Code::WorkerShutdownFailure => "worker",
         _ => "format-plugin",
     }
 }

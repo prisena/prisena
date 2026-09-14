@@ -156,7 +156,8 @@ export type FormatFrontendErrorCode =
   | "projectionTargetMismatch"
   | "undeclaredProjectedFunction"
   | "projectionDecisionMismatch"
-  | "functionUnavailable";
+  | "functionUnavailable"
+  | "missingStartupProvider";
 
 export class FormatFrontendError extends Error {
   readonly code: FormatFrontendErrorCode;

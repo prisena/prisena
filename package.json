@@ -26,6 +26,8 @@
     "marks:check": "bun run scripts/semantic-marks/compile.ts check",
     "marks:write": "bun run scripts/semantic-marks/compile.ts write",
     "icon": "bun run scripts/generate-app-icon.ts",
+    "format-plugins:check": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- check",
+    "format-plugins:write": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write",
     "test:frontend": "bun test tests",
     "test:silo": "scripts/ci/run-silo-integration.sh",
     "preview": "vite preview",

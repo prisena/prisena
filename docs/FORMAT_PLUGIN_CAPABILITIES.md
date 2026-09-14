@@ -1,7 +1,9 @@
 # Format-native capability selection
 
-Status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md);
-not implemented. This is the contract for [Define selectable format capabilities
+Status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md).
+Parquet/Paimon frontend selection and ADR-0136 startup closure admission are
+implemented; worker operation migration and selective Cargo builds are not.
+This is the contract for [Define selectable format capabilities
 and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247).
 The owner selected fine-grained native functions, independent Generator, and
 complete required Open capture even when a presentation function is absent.
@@ -385,7 +387,7 @@ workers; Paimon logical Preview without public SQL; generator-only validation/
 Reveal and unavailable Open; ORC/Hudi helper exclusivity; and measured complete
 selected builds against the [baseline](research/format-plugin-build-baseline.md).
 
-These checks are future implementation/prototype gates, not passed tests of a
-working selector. Detailed frontend registration, startup inventory, exact
-developer commands, numeric build targets and rollout remain with their
-existing tickets.
+Frontend registration and startup inventory now exercise the closure and
+notSelected distinctions. Complete worker Open accounts, omitted-presentation
+capture, helper/Generator migration and measured selected build targets remain
+future implementation gates under their existing tickets.

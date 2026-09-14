@@ -20,6 +20,7 @@ mod connection_runtime;
 mod editor_window_configuration;
 #[cfg(target_os = "macos")]
 mod editor_window_presentation;
+mod format_plugin_runtime;
 mod generator_commands;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;
@@ -660,32 +661,53 @@ async fn list_workspace_entries(
 #[tauri::command]
 async fn recognize_workspace_entries(
     caller: CallerWorkbench,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     root_id: String,
     generation: u64,
     limit: Option<usize>,
 ) -> CommandResult<WorkspaceEntryRecognitionBatch> {
     let workbench = caller.inner();
-    prisena_core::recognize_workspace_entries(workbench, root_id, generation, limit).await
+    prisena_core::recognize_workspace_entries_with_format_selection(
+        workbench,
+        root_id,
+        generation,
+        limit,
+        prisena_core::workspace_root::ManagedFormatRecognitionSelection {
+            parquet: format_plugins.is_function_available("parquet.recognize"),
+            paimon: format_plugins.is_function_available("paimon.recognize"),
+        },
+    )
+    .await
 }
 
 #[tauri::command]
 async fn activate_workspace_entry(
     caller: CallerWorkbench,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     root_id: String,
     entry_id: String,
     mode: WorkspaceActivationMode,
     open_request_id: Option<String>,
 ) -> Result<WorkspaceEntryActivation, SessionCommandError> {
     let workbench = caller.inner();
+    let prepared =
+        prisena_core::workspace_root::prepare_workspace_open(workbench, &root_id, &entry_id)
+            .await
+            .map_err(SessionCommandError::Local)?;
+    if let Some(function_id) = prepared
+        .startup_format_id()
+        .and_then(format_plugin_runtime::open_function_id)
+        && !format_plugins.is_function_available(function_id)
+    {
+        return Err(SessionCommandError::Local(
+            format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into(),
+        ));
+    }
     let request = prisena_core::new_open_request(workbench, open_request_id)
         .map_err(SessionCommandError::Local)?;
+    request.set_source_name(&prepared.source_name());
     let result = async {
-        let prepared =
-            prisena_core::workspace_root::prepare_workspace_open(workbench, &root_id, &entry_id)
-                .await
-                .map_err(SessionCommandError::Local)?;
-        request.set_source_name(&prepared.source_name());
         let intent = prepared.access_intent();
         request
             .admit(workbench)
@@ -734,10 +756,14 @@ async fn close_workspace_path(
 async fn pick_parquet<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     caller: CallerWorkbench,
     open_request_id: Option<String>,
     presenting_window: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
+    if !format_plugins.is_function_available("parquet.open") {
+        return Err(format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into());
+    }
     let app = owner_window.app_handle().clone();
     let workbench = caller.inner();
     let request = prisena_core::new_open_request(workbench, open_request_id)?;
@@ -896,10 +922,14 @@ async fn pick_csv<R: Runtime>(
 async fn pick_paimon_table<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     caller: CallerWorkbench,
     open_request_id: Option<String>,
     presenting_window: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
+    if !format_plugins.is_function_available("paimon.open") {
+        return Err(format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into());
+    }
     let app = owner_window.app_handle().clone();
     let workbench = caller.inner();
     let request = prisena_core::new_open_request(workbench, open_request_id)?;
@@ -1827,11 +1857,22 @@ async fn preview_paimon_file_rows(
 async fn run_query(
     caller: CallerWorkbench,
     registry_state: State<'_, ApplicationRegistryState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     session_id: String,
     sql: String,
     preview_rows: usize,
 ) -> Result<QueryResult, SessionCommandError> {
     let workbench = caller.inner();
+    if let Some(function_id) = prisena_core::session_startup_format_id(workbench, &session_id)
+        .await
+        .map_err(SessionCommandError::Local)?
+        .and_then(format_plugin_runtime::query_function_id)
+        && !format_plugins.is_function_available(function_id)
+    {
+        return Err(SessionCommandError::Local(
+            format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into(),
+        ));
+    }
     // Read once per Run, which is what makes Query Engine settings `nextRun`.
     // An unavailable registry runs on the registered defaults rather than
     // failing a query the user can otherwise execute.
@@ -2067,6 +2108,11 @@ pub fn run() {
     // statement is removed before capture, so `setup_credential_store` is not
     // captured and does not have to exist.
     let builder = builder.setup(move |app| {
+        let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize(app.handle());
+        assert!(
+            app.manage(format_plugins),
+            "format plugin runtime must be installed exactly once"
+        );
         #[cfg(target_os = "macos")]
         connection_runtime::install_application_registry(app, setup_credential_store.clone());
         #[cfg(not(target_os = "macos"))]
@@ -2077,113 +2123,128 @@ pub fn run() {
     builder
         .menu(application_menu)
         .on_menu_event(|app, event| {
+            if !app
+                .state::<format_plugin_runtime::FormatPluginRuntime>()
+                .commands_are_ready()
+            {
+                return;
+            }
             if event.id().as_ref() == NEW_WINDOW_MENU_ID {
                 let _ = create_workbench_window(app, app.state::<NativeWindowDirectory>().inner());
                 return;
             }
             dispatch_native_window_menu(app, event.id().as_ref());
         })
-        .invoke_handler(tauri::generate_handler![
-            generator_commands::get_generation_state,
-            generator_commands::pick_generation_directory,
-            generator_commands::start_generation,
-            generator_commands::cancel_generation,
-            generator_commands::open_generated_target,
-            generator_commands::reveal_generation_directory,
-            pick_local_workspace_root,
-            open_mounted_root,
-            get_window_workspace_root,
-            list_workspace_entries,
-            recognize_workspace_entries,
-            activate_workspace_entry,
-            remove_workspace_root,
-            close_workspace_path,
-            pick_parquet,
-            pick_orc,
-            pick_avro,
-            pick_csv,
-            pick_paimon_table,
-            pick_delta_table,
-            pick_hudi_table,
-            pick_iceberg_metadata_json,
-            open_latest_revision,
-            get_open_attempt,
-            get_open_requests,
-            cancel_open_request,
-            cancel_open_attempt,
-            close_inspection_session,
-            get_orc_schema,
-            get_orc_file_overview,
-            get_orc_stripes,
-            get_orc_stripe_columns,
-            get_orc_streams,
-            get_orc_row_index_entries,
-            get_orc_bloom_entries,
-            get_orc_retained_value,
-            preview_orc_data,
-            introspect_orc_stream,
-            get_avro_header,
-            get_avro_schema,
-            get_avro_file_overview,
-            get_avro_blocks,
-            get_avro_retained_value,
-            preview_avro_data,
-            introspect_avro_block,
-            get_csv_contract,
-            preview_csv_data,
-            get_row_groups,
-            get_column_chunks,
-            get_parquet_pages,
-            get_parquet_page_detail,
-            get_quick_look_account,
-            preview_parquet_data,
-            get_paimon_current_revision_account,
-            get_paimon_account_page,
-            locate_paimon_account_item,
-            get_paimon_manifests,
-            get_paimon_manifest_entries,
-            get_paimon_retained_value,
-            get_iceberg_revision_account,
-            get_iceberg_account_page,
-            get_iceberg_retained_value,
-            get_delta_revision_account,
-            get_delta_account_page,
-            get_delta_retained_raw,
-            get_hudi_revision_account,
-            get_hudi_account_page,
-            get_hudi_retained_raw,
-            preview_paimon_file_rows,
-            preview_paimon_rows,
-            open_paimon_data_file_as_target,
-            open_table_member_as_target,
-            run_query,
-            new_workbench_window,
-            get_workspace_window_geometry,
-            present_editor_window,
-            focus_workspace_window,
-            close_editor_window,
-            close_workbench_window,
-            connection_runtime::get_connection_registry,
-            connection_runtime::recover_connection_registry,
-            export_connection_settings,
-            import_connection_settings,
-            reset_application_settings,
-            connection_runtime::read_application_settings,
-            connection_runtime::read_engine_options,
-            connection_runtime::apply_application_settings_mutation,
-            connection_runtime::apply_connection_mutation,
-            connection_runtime::check_connection,
-            connection_runtime::discover_buckets,
-            connection_runtime::resolve_aws_bucket_region,
-            connection_runtime::check_mounted_root,
-            connection_runtime::revoke_previous_connection_revisions
-        ])
+        .invoke_handler({
+            let commands: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
+                Box::new(tauri::generate_handler![
+                    format_plugin_runtime::get_format_plugin_startup,
+                    generator_commands::get_generation_state,
+                    generator_commands::pick_generation_directory,
+                    generator_commands::start_generation,
+                    generator_commands::cancel_generation,
+                    generator_commands::open_generated_target,
+                    generator_commands::reveal_generation_directory,
+                    pick_local_workspace_root,
+                    open_mounted_root,
+                    get_window_workspace_root,
+                    list_workspace_entries,
+                    recognize_workspace_entries,
+                    activate_workspace_entry,
+                    remove_workspace_root,
+                    close_workspace_path,
+                    pick_parquet,
+                    pick_orc,
+                    pick_avro,
+                    pick_csv,
+                    pick_paimon_table,
+                    pick_delta_table,
+                    pick_hudi_table,
+                    pick_iceberg_metadata_json,
+                    open_latest_revision,
+                    get_open_attempt,
+                    get_open_requests,
+                    cancel_open_request,
+                    cancel_open_attempt,
+                    close_inspection_session,
+                    get_orc_schema,
+                    get_orc_file_overview,
+                    get_orc_stripes,
+                    get_orc_stripe_columns,
+                    get_orc_streams,
+                    get_orc_row_index_entries,
+                    get_orc_bloom_entries,
+                    get_orc_retained_value,
+                    preview_orc_data,
+                    introspect_orc_stream,
+                    get_avro_header,
+                    get_avro_schema,
+                    get_avro_file_overview,
+                    get_avro_blocks,
+                    get_avro_retained_value,
+                    preview_avro_data,
+                    introspect_avro_block,
+                    get_csv_contract,
+                    preview_csv_data,
+                    get_row_groups,
+                    get_column_chunks,
+                    get_parquet_pages,
+                    get_parquet_page_detail,
+                    get_quick_look_account,
+                    preview_parquet_data,
+                    get_paimon_current_revision_account,
+                    get_paimon_account_page,
+                    locate_paimon_account_item,
+                    get_paimon_manifests,
+                    get_paimon_manifest_entries,
+                    get_paimon_retained_value,
+                    get_iceberg_revision_account,
+                    get_iceberg_account_page,
+                    get_iceberg_retained_value,
+                    get_delta_revision_account,
+                    get_delta_account_page,
+                    get_delta_retained_raw,
+                    get_hudi_revision_account,
+                    get_hudi_account_page,
+                    get_hudi_retained_raw,
+                    preview_paimon_file_rows,
+                    preview_paimon_rows,
+                    open_paimon_data_file_as_target,
+                    open_table_member_as_target,
+                    run_query,
+                    new_workbench_window,
+                    get_workspace_window_geometry,
+                    present_editor_window,
+                    focus_workspace_window,
+                    close_editor_window,
+                    close_workbench_window,
+                    connection_runtime::get_connection_registry,
+                    connection_runtime::recover_connection_registry,
+                    export_connection_settings,
+                    import_connection_settings,
+                    reset_application_settings,
+                    connection_runtime::read_application_settings,
+                    connection_runtime::read_engine_options,
+                    connection_runtime::apply_application_settings_mutation,
+                    connection_runtime::apply_connection_mutation,
+                    connection_runtime::check_connection,
+                    connection_runtime::discover_buckets,
+                    connection_runtime::resolve_aws_bucket_region,
+                    connection_runtime::check_mounted_root,
+                    connection_runtime::revoke_previous_connection_revisions
+                ]);
+            format_plugin_runtime::guard_invoke_handler(commands)
+        })
         .build(tauri::generate_context!())
         .expect("error while building the Prisena prototype")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
                 let directory = app.state::<NativeWindowDirectory>().inner().clone();
                 let generator = directory.generator().clone();
+                let format_plugins = app
+                    .state::<format_plugin_runtime::FormatPluginRuntime>()
+                    .inner()
+                    .clone();
                 // Called for its side effect on every ExitRequested, as its own
                 // contract requires: it revokes generation admission before a
                 // delayed start or picker completion can arrive. Its return
@@ -2192,7 +2253,10 @@ pub fn run() {
                 // no generation running has to drain too. `claim_open_shutdown`
                 // is the one latch that covers both.
                 generator.begin_shutdown();
-                if directory.has_pending_opens() || generator.has_active_generation() {
+                if directory.has_pending_opens()
+                    || generator.has_active_generation()
+                    || format_plugins.shutdown_pending()
+                {
                     api.prevent_exit();
                     if directory.claim_open_shutdown() {
                         let app = app.clone();
@@ -2201,6 +2265,12 @@ pub fn run() {
                             let _ =
                                 tauri::async_runtime::spawn_blocking(move || generator.shutdown())
                                     .await;
+                            let plugin_shutdown = format_plugins.clone();
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                plugin_shutdown.shutdown()
+                            })
+                            .await;
+                            format_plugins.ensure_shutdown_terminal();
                             app.exit(code.unwrap_or(0));
                         });
                     }
@@ -3217,6 +3287,7 @@ mod tests {
         let app = mock_builder()
             .manage(directory)
             .manage(connection_runtime::unavailable_application_registry_for_test())
+            .manage(format_plugin_runtime::FormatPluginRuntime::checked_for_test())
             .invoke_handler(tauri::generate_handler![
                 open_latest_revision,
                 get_open_attempt,
@@ -3613,6 +3684,7 @@ mod tests {
             // A Run without a readable settings document must still execute on
             // the registered defaults rather than fail.
             .manage(connection_runtime::unavailable_application_registry_for_test())
+            .manage(format_plugin_runtime::FormatPluginRuntime::checked_for_test())
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
                 get_paimon_current_revision_account,
@@ -3935,6 +4007,7 @@ mod tests {
         let app = mock_builder()
             .manage(window_directory)
             .manage(connection_runtime::unavailable_application_registry_for_test())
+            .manage(format_plugin_runtime::FormatPluginRuntime::checked_for_test())
             .invoke_handler(tauri::generate_handler![
                 list_workspace_entries,
                 recognize_workspace_entries,
