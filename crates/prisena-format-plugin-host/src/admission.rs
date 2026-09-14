@@ -97,11 +97,16 @@ pub struct AdmittedFormat {
     pub package_id: String,
     pub provider: AdmittedProvider,
     pub source_modes: Vec<SourceMode>,
-    pub provided_functions: Vec<String>,
+    /// Functions compiled into this provider for the format. Presence here is
+    /// not permission to invoke one; startup availability is the selected
+    /// subset below and is exposed authoritatively by
+    /// `StartedInventory::is_function_available`.
+    pub provided_function_ids: Vec<String>,
+    pub selected_function_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AdmittedWorkerGroup {
+pub(crate) struct AdmittedWorkerGroup {
     pub worker_group_id: String,
     pub package_id: String,
     pub artifact: ArtifactIdentity,
@@ -145,7 +150,7 @@ pub(crate) struct PreparedWorkerLaunch {
     pub(crate) build_groups: Vec<CoarseBuildGroup>,
 }
 
-pub struct ReadyInventory {
+pub(crate) struct ReadyInventory {
     startup: StartupAdmissionEnvelope,
     formats: BTreeMap<String, AdmittedFormat>,
     worker_groups: BTreeMap<String, AdmittedWorkerGroup>,
@@ -156,23 +161,24 @@ pub struct ReadyInventory {
 }
 
 impl ReadyInventory {
-    pub fn startup_envelope(&self) -> &StartupAdmissionEnvelope {
+    pub(crate) fn startup_envelope(&self) -> &StartupAdmissionEnvelope {
         &self.startup
     }
 
-    pub fn formats(&self) -> impl ExactSizeIterator<Item = &AdmittedFormat> {
+    pub(crate) fn formats(&self) -> impl ExactSizeIterator<Item = &AdmittedFormat> {
         self.formats.values()
     }
 
-    pub fn format(&self, format_id: &str) -> Option<&AdmittedFormat> {
+    pub(crate) fn format(&self, format_id: &str) -> Option<&AdmittedFormat> {
         self.formats.get(format_id)
     }
 
-    pub fn worker_groups(&self) -> impl ExactSizeIterator<Item = &AdmittedWorkerGroup> {
+    #[cfg(test)]
+    pub(crate) fn worker_groups(&self) -> impl ExactSizeIterator<Item = &AdmittedWorkerGroup> {
         self.worker_groups.values()
     }
 
-    pub fn recognize_relative(
+    pub(crate) fn recognize_relative(
         &self,
         root: &crate::RecognitionRoot,
         candidate_relative_path: &Path,
@@ -180,20 +186,25 @@ impl ReadyInventory {
         recognize(&self.recognitions, root, candidate_relative_path)
     }
 
-    pub fn presentation(&self) -> StartupAdmissionState {
+    pub(crate) fn presentation(&self) -> StartupAdmissionState {
         StartupAdmissionState::Ready {
             snapshot: self.startup.clone(),
         }
     }
 }
 
-pub struct PendingWorkerInventory {
+pub(crate) struct PendingWorkerInventory {
     verified: ReadyInventory,
 }
 
 impl PendingWorkerInventory {
-    pub fn worker_groups(&self) -> impl ExactSizeIterator<Item = &AdmittedWorkerGroup> {
+    #[cfg(test)]
+    pub(crate) fn worker_groups(&self) -> impl ExactSizeIterator<Item = &AdmittedWorkerGroup> {
         self.verified.worker_groups.values()
+    }
+
+    pub(crate) fn worker_group_ids(&self) -> Vec<String> {
+        self.verified.worker_groups.keys().cloned().collect()
     }
 
     #[allow(dead_code)] // Drained only by the same-crate startup supervisor.
@@ -206,14 +217,13 @@ impl PendingWorkerInventory {
             .verified_workers
             .remove(worker_group_id)
             .ok_or(PrepareWorkerLaunchError::UnknownOrAlreadyPrepared)?;
-        let descriptor =
-            verified
-                .verified
-                .prepare_inheritable_clone()
-                .map_err(|error| match error.kind {
-                    FsErrorKind::Changed => PrepareWorkerLaunchError::ArtifactChanged,
-                    _ => PrepareWorkerLaunchError::DescriptorFailure,
-                })?;
+        let descriptor = verified
+            .verified
+            .prepare_verified_clone()
+            .map_err(|error| match error.kind {
+                FsErrorKind::Changed => PrepareWorkerLaunchError::ArtifactChanged,
+                _ => PrepareWorkerLaunchError::DescriptorFailure,
+            })?;
         let group = &self.verified.worker_groups[worker_group_id];
         Ok(PreparedWorkerLaunch {
             descriptor,
@@ -230,6 +240,23 @@ impl PendingWorkerInventory {
             build_groups: group.build_groups.clone(),
         })
     }
+
+    pub(crate) fn executable_path_if_unchanged(
+        &self,
+        launch: &PreparedWorkerLaunch,
+    ) -> Result<PathBuf, PrepareWorkerLaunchError> {
+        self.verified
+            ._resource_root
+            .executable_path_if_unchanged(&launch.executable_relative_path, launch.verified_stamp)
+            .map_err(|error| match error.kind {
+                FsErrorKind::Changed => PrepareWorkerLaunchError::ArtifactChanged,
+                _ => PrepareWorkerLaunchError::DescriptorFailure,
+            })
+    }
+
+    pub(crate) fn finalize_after_supervision(self) -> ReadyInventory {
+        self.verified
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -245,7 +272,7 @@ impl BlockedInventory {
     }
 }
 
-pub enum AdmissionOutcome {
+pub(crate) enum AdmissionOutcome {
     Ready(ReadyInventory),
     PendingWorkers(PendingWorkerInventory),
     Blocked(BlockedInventory),
@@ -290,7 +317,7 @@ struct ValidatedProvider<'a> {
     compiled_private_roles: &'a [String],
 }
 
-pub fn admit_inventory(
+pub(crate) fn admit_inventory(
     provider: &impl InventoryProvider,
     catalog: &HostCatalog,
 ) -> AdmissionOutcome {
@@ -1040,7 +1067,13 @@ fn validate_package_selection(
             package_id: manifest.package_id.clone(),
             provider: provider.clone(),
             source_modes: modes.into_iter().collect(),
-            provided_functions: format.provided_functions.clone(),
+            provided_function_ids: format.provided_functions.clone(),
+            selected_function_ids: format
+                .provided_functions
+                .iter()
+                .filter(|function_id| selected_functions.contains(*function_id))
+                .cloned()
+                .collect(),
         });
     }
 
@@ -2039,7 +2072,7 @@ mod tests {
             .unwrap();
         assert!(launch.descriptor.metadata().unwrap().is_file());
         let descriptor_flags = unsafe { libc::fcntl(launch.descriptor.as_raw_fd(), libc::F_GETFD) };
-        assert_eq!(descriptor_flags & libc::FD_CLOEXEC, 0);
+        assert_ne!(descriptor_flags & libc::FD_CLOEXEC, 0);
         assert_eq!(launch.worker_group_id, "core.formats.worker");
         assert_eq!(launch.format_ids, vec!["paimon", "parquet"]);
         assert_eq!(launch.provided_function_ids.len(), 2);

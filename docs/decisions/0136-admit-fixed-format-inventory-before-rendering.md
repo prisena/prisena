@@ -1,6 +1,6 @@
 # ADR-0136: Admit a fixed format inventory before rendering
 
-- **Status:** Accepted design on 2026-09-14; representative startup slice in progress.
+- **Status:** Accepted; representative startup slice implemented on 2026-09-14.
 - **Decision ticket:** [Define startup discovery, version admission, and plugin failure behavior](https://github.com/prisena/prisena/issues/249)
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Amends:** ADR-0133's one-process-per-format and proxy-only local-read choices.
@@ -193,17 +193,44 @@ not change to `notSelected`, and the first cut does not restart it in-process.
 
 ## Representative migration slice
 
-The first production wiring will use an explicit `embeddedMigration` inventory for
+The first production wiring uses an explicit `embeddedMigration` inventory for
 the currently integrated Parquet and Paimon frontend functions so existing
 application behavior is preserved without claiming worker isolation. A tiny
-test-only `parquet.recognize` worker package will replace that provider in a
-temporary inventory and must prove the external path: fixed-file admission,
+test-only `parquet.recognize` worker package replaces that provider in a
+temporary inventory and proves the external path: fixed-file admission,
 artifact hashing, multi-format-capable descriptor shape, nonce/epoch Hello,
 host-side `PAR1` recognition, immutable snapshot and shutdown/reap.
 
-The planned sidecar does not implement Parquet Open, Query, retained structure or
+The sidecar does not implement Parquet Open, Query, retained structure or
 Generator, and it is not included in production Resources. Its remaining
 functions are honestly `notSelected`; activation cannot create an Open Attempt.
+
+## Implementation evidence
+
+`prisena-format-plugin-contract` generates the closed startup schema, exact
+platform identities, Function Catalog digest and frontend diagnostic union.
+`prisena-format-plugin-host` owns fixed-tree admission, the compiled recognition
+catalog, the macOS `posix_spawn` supervisor and the public terminal
+`start_inventory -> Ready | Blocked`. Its lower-level pending admission and
+supervision states are crate-private.
+
+The checked `src-tauri/resources/format-plugins` tree contains exact aarch64 and
+x86_64 embedded inventories. One generated TypeScript module in that same
+atomically replaced tree supplies the identities and diagnostic codes to the
+single frontend build. Tauri admits the inventory before creating the main
+WebView, exposes one read-only startup command, rejects application IPC and
+native menus while blocked, enforces selected Open/Query/Generate boundaries,
+and shuts workers down after Open and Generator drain.
+
+The real sidecar matrix covers exact Hello, host recognition without worker
+RPC, no-read and partial-frame deadlines, malformed/extra frames, early and
+post-Hello exit, whole-cohort liveness, failure without embedded fallback,
+forged/nonzero/hanging shutdown, descendant process-group cleanup, inherited-fd
+closure and resource-root replacement. The generated embedded inventories pass
+the same host admission path. Frontend tests cover both generated platform
+identities, strict decoding, explicit browser admission, pre-render loading and
+the blocked failure surface. The complete repository gates are recorded on the
+implementation PR.
 
 ## Gates and limits
 

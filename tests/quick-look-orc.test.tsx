@@ -35,6 +35,10 @@ import {
   projectQuickLookOutlineRing,
 } from "../src/components/workbench/InspectionSessionOutline";
 import { createFormatters } from "../src/format";
+import {
+  FormatFrontendProvider,
+  bundledFormatFrontends,
+} from "../src/formats/frontend";
 import { I18nProvider } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import type {
@@ -636,11 +640,13 @@ describe("the Outline's end of the Tab's hover", () => {
     const session = outlineSession(route, hover);
     return renderToStaticMarkup(
       <I18nProvider locale="en">
-        <InspectionSessionOutline
-          session={session}
-          labels={inspectionNavigationLabels(session, t)}
-          onNavigate={() => undefined}
-        />
+        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+          <InspectionSessionOutline
+            session={session}
+            labels={inspectionNavigationLabels(session, t)}
+            onNavigate={() => undefined}
+          />
+        </FormatFrontendProvider>
       </I18nProvider>,
     );
   }

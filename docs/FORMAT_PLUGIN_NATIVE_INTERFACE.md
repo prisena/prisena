@@ -151,10 +151,10 @@ identities, not cross-process Rust ABI compatibility. An engine update needs
 its existing policy decision and worker correctness gates; it changes the
 common contract only if observable shared semantics also change.
 
-The startup admission ticket owns discovery locations, duplicate-package and
-missing/corrupt-package presentation, exact inventory layout and fingerprint
-encoding. It must implement this equality rule without making every unrelated
-Git commit incompatible.
+ADR-0136's startup implementation owns discovery locations, duplicate-package
+and missing/corrupt-package presentation, exact inventory layout and identity
+encoding. Its generated equality rule changes only for named contract and
+frontend semantic inputs, not every unrelated Git commit.
 
 ## Source and accounting ports
 

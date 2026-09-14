@@ -2,29 +2,32 @@
 //!
 //! The caller supplies one explicit inventory location under an application
 //! resource root. This crate never scans a plugin directory, searches `PATH`,
-//! accepts renderer-selected paths, starts a worker, or falls back after a
-//! blocked admission. A successful value is complete and immutable; any
-//! selected-package failure produces only [`AdmissionOutcome::Blocked`].
+//! accepts renderer-selected paths, or falls back after a blocked admission.
+//! Its supervisor rechecks each retained descriptor against its private package
+//! path immediately before startup. A successful value is complete and immutable; any
+//! selected-package or worker failure produces only [`StartupOutcome::Blocked`].
 
 mod admission;
 mod catalog;
 mod diagnostic;
 mod recognition;
 mod secure_fs;
+mod supervision;
 mod validation;
 
 pub use admission::{
-    AdmissionOutcome, AdmittedFormat, AdmittedProvider, AdmittedWorkerGroup, BlockedInventory,
-    ExplicitInventoryProvider, InventoryProvider, PendingWorkerInventory, ReadyInventory,
-    admit_inventory,
+    AdmittedFormat, AdmittedProvider, BlockedInventory, ExplicitInventoryProvider,
+    InventoryProvider,
 };
 pub use catalog::{
     CatalogError, CatalogErrorCode, EmbeddedFormatDefinition, EmbeddedProviderDefinition,
     HostCatalog, HostFormatDefinition, HostFunctionDefinition,
+    MANAGED_EMBEDDED_MIGRATION_REVISION_V1, managed_embedded_migration_provider_v1,
 };
 pub use recognition::{
     RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode, RecognitionRoot,
 };
+pub use supervision::{StartedInventory, StartupOutcome, start_inventory};
 
 pub use prisena_format_plugin_contract as contract;
 pub use prisena_format_plugin_contract::{

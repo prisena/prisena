@@ -2,6 +2,7 @@ import {
   ALL_FORMAT_FUNCTION_IDS,
   admitFormatFrontends,
 } from "./registry";
+import { FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES } from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 import {
   FormatFrontendError,
   type AdmittedFormatFunctions,
@@ -14,6 +15,7 @@ const MAX_STARTUP_FUNCTIONS = 512;
 const MAX_STARTUP_DIAGNOSTICS = 64;
 const MAX_DIAGNOSTIC_SUBJECT_BYTES = 96;
 const MAX_CONTRACT_VERSION_BYTES = 96;
+const MAX_EXPECTED_STARTUP_IDENTITIES = 8;
 
 const KNOWN_FUNCTIONS = new Set<string>(ALL_FORMAT_FUNCTION_IDS);
 const OWNER_FORMAT_ID = Object.freeze({
@@ -21,61 +23,8 @@ const OWNER_FORMAT_ID = Object.freeze({
   paimonTable: "paimon",
 } as const satisfies Record<ManagedFormatTargetKind, string>);
 
-/** Exact camelCase wire spellings of Rust's StartupAdmissionDiagnosticCode. */
-export const FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES = Object.freeze([
-  "invalidInventoryLocation",
-  "inventoryUnavailable",
-  "inventorySymlink",
-  "inventoryTooLarge",
-  "inventoryChanged",
-  "invalidInventory",
-  "inventorySchemaMismatch",
-  "inventoryBoundsExceeded",
-  "invalidManifestPath",
-  "duplicateManifestPath",
-  "manifestUnavailable",
-  "manifestSymlink",
-  "manifestTooLarge",
-  "manifestChanged",
-  "manifestIdentityMismatch",
-  "invalidManifest",
-  "manifestSchemaMismatch",
-  "invalidIdentifier",
-  "invalidDigest",
-  "invalidArtifactPath",
-  "artifactUnavailable",
-  "artifactSymlink",
-  "artifactTypeMismatch",
-  "artifactSizeMismatch",
-  "artifactIdentityMismatch",
-  "artifactBoundsExceeded",
-  "missingWorkerArtifact",
-  "duplicateArtifactPath",
-  "duplicateArtifactId",
-  "startupContractMismatch",
-  "functionCatalogMismatch",
-  "platformMismatch",
-  "embeddedRevisionMismatch",
-  "duplicatePackage",
-  "duplicateWorkerGroup",
-  "duplicateFormatOwner",
-  "duplicateFunctionOwner",
-  "unknownFormat",
-  "unknownFunction",
-  "functionOwnerMismatch",
-  "functionNotProvided",
-  "emptyFunctionSelection",
-  "incompleteFunctionClosure",
-  "crossProviderRequirement",
-  "missingBuildGroup",
-  "missingPrivateRole",
-  "missingRequiredArtifact",
-  "invalidBuildGroup",
-  "invalidSourceMode",
-  "invalidRecognitionRule",
-  "recognitionBoundsExceeded",
-  "missingRecognitionRule",
-] as const);
+/** Exact camelCase wire spellings generated from Rust's closed enum schema. */
+export { FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES } from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
 export type FormatPluginStartupDiagnosticCode =
   (typeof FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES)[number];
@@ -161,9 +110,9 @@ export class FormatPluginStartupDecodeError extends Error {
  */
 export function decodeFormatPluginStartup(
   value: unknown,
-  expected: ExpectedFormatPluginStartupIdentity,
+  expected: ExpectedFormatPluginStartupIdentity | readonly ExpectedFormatPluginStartupIdentity[],
 ): FormatPluginStartup {
-  validateExpectedIdentity(expected);
+  const expectedIdentities = validateExpectedIdentities(expected);
   const envelope = plainRecord(value, "startup result");
   if (!Object.hasOwn(envelope, "status")) {
     throw new FormatPluginStartupDecodeError(
@@ -171,7 +120,7 @@ export function decodeFormatPluginStartup(
       "Format plugin startup result omits its status",
     );
   }
-  if (envelope.status === "ready") return decodeReady(envelope, expected);
+  if (envelope.status === "ready") return decodeReady(envelope, expectedIdentities);
   if (envelope.status === "blocked") return decodeBlocked(envelope);
   throw new FormatPluginStartupDecodeError(
     "invalidStatus",
@@ -181,7 +130,7 @@ export function decodeFormatPluginStartup(
 
 function decodeReady(
   envelope: Readonly<Record<string, unknown>>,
-  expected: ExpectedFormatPluginStartupIdentity,
+  expected: readonly ExpectedFormatPluginStartupIdentity[],
 ): ReadyFormatPluginStartup {
   requireExactFields(envelope, "ready startup result", ["status", "snapshot"]);
   const rawSnapshot = strictRecord(envelope.snapshot, "startup snapshot", [
@@ -211,11 +160,11 @@ function decodeReady(
     rawSnapshot.functionCatalogSha256,
     "startup function catalog digest",
   );
-  if (
-    startupContractVersion !== expected.startupContractVersion
-    || startupContractDigestSha256 !== expected.startupContractDigestSha256
-    || functionCatalogSha256 !== expected.functionCatalogSha256
-  ) {
+  if (!expected.some((identity) => (
+    startupContractVersion === identity.startupContractVersion
+    && startupContractDigestSha256 === identity.startupContractDigestSha256
+    && functionCatalogSha256 === identity.functionCatalogSha256
+  ))) {
     throw new FormatPluginStartupDecodeError(
       "identityMismatch",
       "Format plugin startup identity does not match this frontend",
@@ -357,28 +306,68 @@ function decodeBlocked(
   });
 }
 
-function validateExpectedIdentity(expected: ExpectedFormatPluginStartupIdentity): void {
-  try {
-    boundedText(
-      expected.startupContractVersion,
-      MAX_CONTRACT_VERSION_BYTES,
-      "expected contract version",
+function validateExpectedIdentities(
+  expected: ExpectedFormatPluginStartupIdentity | readonly ExpectedFormatPluginStartupIdentity[],
+): readonly ExpectedFormatPluginStartupIdentity[] {
+  const identities = Array.isArray(expected) ? expected : [expected];
+  if (
+    identities.length === 0
+    || identities.length > MAX_EXPECTED_STARTUP_IDENTITIES
+  ) {
+    throw new FormatPluginStartupDecodeError(
       "invalidExpectedIdentity",
+      "Expected format plugin startup identities violate the fixed bound",
     );
-    digest(expected.startupContractDigestSha256, "expected startup contract digest");
-    digest(expected.functionCatalogSha256, "expected function catalog digest");
-  } catch (error) {
-    if (
-      error instanceof FormatPluginStartupDecodeError
-      && error.code !== "invalidExpectedIdentity"
-    ) {
-      throw new FormatPluginStartupDecodeError(
-        "invalidExpectedIdentity",
-        "Expected format plugin startup identity is invalid",
-      );
-    }
-    throw error;
   }
+  const seen = new Set<string>();
+  for (const identity of identities) {
+    try {
+      if (
+        typeof identity !== "object"
+        || identity === null
+        || Array.isArray(identity)
+      ) {
+        throw new FormatPluginStartupDecodeError(
+          "invalidExpectedIdentity",
+          "Expected format plugin startup identity is not an object",
+        );
+      }
+      const version = boundedText(
+        identity.startupContractVersion,
+        MAX_CONTRACT_VERSION_BYTES,
+        "expected contract version",
+        "invalidExpectedIdentity",
+      );
+      const contract = digest(
+        identity.startupContractDigestSha256,
+        "expected startup contract digest",
+      );
+      const catalog = digest(
+        identity.functionCatalogSha256,
+        "expected function catalog digest",
+      );
+      const key = `${version}:${contract}:${catalog}`;
+      if (seen.has(key)) {
+        throw new FormatPluginStartupDecodeError(
+          "invalidExpectedIdentity",
+          "Expected format plugin startup identities contain a duplicate",
+        );
+      }
+      seen.add(key);
+    } catch (error) {
+      if (
+        error instanceof FormatPluginStartupDecodeError
+        && error.code !== "invalidExpectedIdentity"
+      ) {
+        throw new FormatPluginStartupDecodeError(
+          "invalidExpectedIdentity",
+          "Expected format plugin startup identity is invalid",
+        );
+      }
+      throw error;
+    }
+  }
+  return identities;
 }
 
 function expectedOwnerFormatId(

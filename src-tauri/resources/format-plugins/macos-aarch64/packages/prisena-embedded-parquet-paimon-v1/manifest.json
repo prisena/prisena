@@ -1,0 +1,168 @@
+{
+  "schemaVersion": "prisena-format-package-v1",
+  "packageId": "prisena.embedded.parquet-paimon.v1",
+  "startupContract": {
+    "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
+    "startupContractDigestSha256": "3cf847db955a83ef9423d7bebab98eece05a0671d04c062ffe2504412a67acb3"
+  },
+  "platform": {
+    "operatingSystem": "macos",
+    "architecture": "aarch64"
+  },
+  "provider": {
+    "kind": "embeddedMigration",
+    "embeddedRevision": "prisena.embedded.parquet-paimon.v1",
+    "buildGroups": [
+      {
+        "formatId": "paimon",
+        "kind": "inspect"
+      },
+      {
+        "formatId": "paimon",
+        "kind": "query"
+      },
+      {
+        "formatId": "paimon",
+        "kind": "generate"
+      },
+      {
+        "formatId": "parquet",
+        "kind": "inspect"
+      },
+      {
+        "formatId": "parquet",
+        "kind": "query"
+      },
+      {
+        "formatId": "parquet",
+        "kind": "generate"
+      }
+    ],
+    "compiledPrivateRoles": [
+      "paimon.child.avro-reader",
+      "paimon.child.orc-reader",
+      "paimon.child.parquet-reader",
+      "paimon.data.parquet-writer",
+      "paimon.provider",
+      "paimon.quick-look-projector",
+      "paimon.reader",
+      "paimon.recognizer",
+      "paimon.writer",
+      "parquet.reader",
+      "parquet.recognizer",
+      "parquet.writer",
+      "shared.query-engine"
+    ]
+  },
+  "artifactFiles": [],
+  "formats": [
+    {
+      "formatId": "paimon",
+      "frontendContractSha256": "8ca1625006b431716903cd44d4728b02379b50a13b3975c2adc3267ed4574f14",
+      "providedFunctions": [
+        "paimon.changelog",
+        "paimon.child.avro.block-detail",
+        "paimon.child.avro.preview",
+        "paimon.child.avro.structure",
+        "paimon.child.orc.preview",
+        "paimon.child.orc.stream-introspect",
+        "paimon.child.orc.structure",
+        "paimon.child.parquet.page-introspect",
+        "paimon.child.parquet.preview",
+        "paimon.child.parquet.structure",
+        "paimon.generate",
+        "paimon.indexes",
+        "paimon.layout",
+        "paimon.logical-preview",
+        "paimon.manifests",
+        "paimon.membership",
+        "paimon.open",
+        "paimon.query",
+        "paimon.quick-look",
+        "paimon.recognize",
+        "paimon.schema",
+        "paimon.snapshot"
+      ],
+      "sourceModes": [
+        "localFd",
+        "remoteProxy"
+      ],
+      "recognizers": [
+        {
+          "candidateKind": "directory",
+          "all": [
+            {
+              "kind": "directoryEntryName",
+              "directoryPath": "schema",
+              "entryKind": "file",
+              "prefix": "schema-",
+              "suffix": "",
+              "body": "decimal"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "formatId": "parquet",
+      "frontendContractSha256": "ecc64f02508b06435925e645bf89a35668026e035dd9eb072ecbef99e49fc147",
+      "providedFunctions": [
+        "parquet.column-chunks",
+        "parquet.generate",
+        "parquet.open",
+        "parquet.page-introspect",
+        "parquet.pages",
+        "parquet.preview",
+        "parquet.query",
+        "parquet.quick-look",
+        "parquet.recognize",
+        "parquet.row-groups",
+        "parquet.schema"
+      ],
+      "sourceModes": [
+        "localFd",
+        "remoteProxy"
+      ],
+      "recognizers": [
+        {
+          "candidateKind": "file",
+          "all": [
+            {
+              "kind": "extension",
+              "extension": ".parquet"
+            },
+            {
+              "kind": "startMagic",
+              "offset": 0,
+              "bytesHex": "50415231"
+            },
+            {
+              "kind": "endMagic",
+              "offsetFromEnd": 0,
+              "bytesHex": "50415231"
+            }
+          ]
+        },
+        {
+          "candidateKind": "file",
+          "all": [
+            {
+              "kind": "extension",
+              "extension": ".pq"
+            },
+            {
+              "kind": "startMagic",
+              "offset": 0,
+              "bytesHex": "50415231"
+            },
+            {
+              "kind": "endMagic",
+              "offsetFromEnd": 0,
+              "bytesHex": "50415231"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

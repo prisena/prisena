@@ -3,19 +3,21 @@
 ## Accepted native format worker direction
 
 [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
-selects one supervised worker per admitted format and a host-controlled source,
-accounting and publication interface. The [native interface contract](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
-keeps complete Query execution and static table-child implementations inside
-each worker. This is accepted design only: the static kernel below remains the
-implemented architecture until the native prototype and migration gates pass.
+selects supervised worker processes and a host-controlled source, accounting
+and publication interface. One worker may own one or more complete top-level
+format cohorts; process grouping is a packaging choice. The
+[native interface contract](FORMAT_PLUGIN_NATIVE_INTERFACE.md) keeps complete
+Query execution and static table-child implementations inside each worker.
+Format implementations remain in the static kernel until their native
+prototype and migration gates pass.
 
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 adds the [format-native capability selection contract](FORMAT_PLUGIN_CAPABILITIES.md):
 function-level native views and operations, complete required Open capture,
 independent Generator and deterministic capability closure. ADR-0135 maps that
 fine closure onto coarse native build groups and one complete frontend build.
-Capability availability is separate from source evidence. No conditional native
-format build or startup selector is implemented.
+Capability availability is separate from source evidence. Conditional native
+format builds are not implemented yet.
 
 [ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
 keeps one Vite/React bundle and introduces the representative
@@ -26,11 +28,14 @@ helpers map Preview, Page Introspect, Quick Look and actions whose semantics
 differ by format. Paimon owns its embedded Parquet/ORC/Avro presentation IDs
 without consulting standalone file-format modules. The snapshot and projections
 are immutable after admission. One React Provider supplies the realm-local
-registry to routes, navigation, Tools and operation adapters. Main and detached
-Editor Window realms currently construct the same all-bundled value; #249 must
-deliver one validated snapshot value to each realm. Paimon member identity
-preflight is single-flight and latest-intent guarded. Native startup identity
-and construction of that validated snapshot remain #249 work.
+registry to routes, navigation, Tools and operation adapters. ADR-0136 and the
+[startup implementation](FORMAT_PLUGIN_STARTUP.md) now admit one fixed native
+inventory before the main WebView, expose the same process-owned terminal to
+main and detached Editor realms, and remove the implicit all-bundled fallback.
+The current Parquet/Paimon inventory explicitly records their still-static
+implementation as `embeddedMigration`; this startup seam alone does not reduce
+the kernel build graph. Paimon member identity preflight remains single-flight
+and latest-intent guarded.
 
 ## Concurrent source Open requests
 

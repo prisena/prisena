@@ -8,7 +8,8 @@ startup, with first-build and branch-switch cost as the primary motivation. The
 owner's architecture review retained independently selectable native code but
 superseded the frontend-asset premise with one frontend build.
 [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
-accepts a supervised worker per format and exact shared contract identity.
+accepts supervised worker groups and exact shared contract identity; one group
+may package one or more complete top-level formats.
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 accepts fine-grained native functions with complete Open capture and independent
 Generator, recorded in the [capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
@@ -20,9 +21,14 @@ presentation. The representative navigation, Tool and I/O boundaries consume
 that same snapshot. The
 [startup-schema evaluation](research/format-plugin-contract-schema.md) selects
 one Rust schema as the source for canonical JSON Schema, its SHA-256 and matching
-TypeScript in #249. This is frontend contract evidence, not worker discovery or
-native operation authority. #249 startup admission, remaining route migration,
-performance gates and the broader native migration remain on the map.
+TypeScript. [ADR-0136](decisions/0136-admit-fixed-format-inventory-before-rendering.md)
+and the [startup guide](FORMAT_PLUGIN_STARTUP.md) add the executable #249 slice:
+fixed inventory and artifact admission, grouped-worker supervision, host-owned
+recognition, a process-lifetime Ready/Blocked terminal, pre-render frontend
+decoding, blocked native commands and generated Parquet/Paimon
+`embeddedMigration` resources. The embedded providers preserve current behavior
+and provide no build-time reduction. Per-format implementation migration,
+performance gates and removal of those embedded entries remain on the map.
 
 ## Source loading in its own Tab
 

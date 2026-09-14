@@ -3,23 +3,20 @@ import {
   useContext,
   type ReactNode,
 } from "react";
-import { bundledFormatFrontends } from "./registry";
-import type { AdmittedFormatFunctions } from "./types";
+import { FormatFrontendError, type AdmittedFormatFunctions } from "./types";
 
 /**
  * The application admits one immutable format-function snapshot at startup.
- * #248 uses the statically bundled snapshot by default; #249 can replace the
- * value at this boundary after validating the native worker manifest.
+ * The value has no default. Every renderer realm must finish strict startup
+ * decoding before it can mount format-owned presentation.
  */
-const FormatFrontendContext = createContext<AdmittedFormatFunctions>(
-  bundledFormatFrontends,
-);
+const FormatFrontendContext = createContext<AdmittedFormatFunctions | null>(null);
 
 export function FormatFrontendProvider({
-  admitted = bundledFormatFrontends,
+  admitted,
   children,
 }: {
-  admitted?: AdmittedFormatFunctions;
+  admitted: AdmittedFormatFunctions;
   children: ReactNode;
 }) {
   return (
@@ -31,5 +28,12 @@ export function FormatFrontendProvider({
 
 /** The exact startup snapshot shared by Editor and Workbench projections. */
 export function useAdmittedFormatFunctions(): AdmittedFormatFunctions {
-  return useContext(FormatFrontendContext);
+  const admitted = useContext(FormatFrontendContext);
+  if (admitted === null) {
+    throw new FormatFrontendError(
+      "missingStartupProvider",
+      "Format presentation mounted before startup admission",
+    );
+  }
+  return admitted;
 }
