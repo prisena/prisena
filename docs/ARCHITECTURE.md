@@ -37,6 +37,14 @@ implementation as `embeddedMigration`; this startup seam alone does not reduce
 the kernel build graph. Paimon member identity preflight remains single-flight
 and latest-intent guarded.
 
+[ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) fixes the
+planned build transition before that startup seam: an explicit Format Build
+Selection resolves into coarse format × inspect/query/generate Worker Groups,
+worktree-local host/worker cache cohorts, one exact Build Receipt and a
+selected-only staged inventory. The [build contract](FORMAT_PLUGIN_BUILDS.md)
+defines numeric cold/edit gates and the complete eight-format verification
+matrix. This boundary is accepted but not implemented.
+
 ## Concurrent source Open requests
 
 ADR-0117 implements two active source readers across the process. Each native

@@ -6,8 +6,11 @@ implementations. The current production inventory records Parquet and Paimon as
 while the startup, selection and frontend seams are installed. This state does
 not claim that those two implementations are isolated or selectively built yet.
 
-ADR-0136 is the decision record. This document describes the implemented
-operator and developer workflow.
+ADR-0136 is the startup decision record. ADR-0137 and the
+[selective build contract](FORMAT_PLUGIN_BUILDS.md) define how future
+development commands will build and stage the exact inventory before this
+implemented admission path runs. Those commands are not implemented yet.
+This document describes the current startup operator and developer workflow.
 
 ## Startup flow
 
