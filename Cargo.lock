@@ -5716,6 +5716,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-format-plugin-build"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "prisena-format-plugin-contract",
+ "prisena-format-plugin-host",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "prisena-format-plugin-contract"
 version = "0.1.0"
 dependencies = [

@@ -8,6 +8,12 @@ interfaces are still experimental.
 
 ### Added
 
+- Format Plugin build orchestration for strict argument-only selection,
+  deterministic coarse/private closure, worktree-local cache roles, closed
+  source manifests, exact receipts and execution reports, selected helper
+  preparation, streamed atomic staging, and a real non-shipping test worker.
+  Production formats remain in the static Compatibility Cohort until their
+  ordered cutovers.
 - Query execution now has a File-Tab-owned loading page using the source Open
   page's visual grammar, with the submitted statement, source Revision,
   indeterminate activity and Window-observed elapsed time. Existing editor

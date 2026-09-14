@@ -1,6 +1,7 @@
 # ADR-0137: Build selected format worker cohorts before startup
 
-- **Status:** Accepted design on 2026-09-14; implementation pending.
+- **Status:** Accepted on 2026-09-14; build-plan/receipt/staging foundation
+  implemented by #270, production format migration pending.
 - **Decision ticket:** [Lock selective development builds, branch compatibility,
   and measurable acceptance
   gates](https://github.com/prisena/prisena/issues/251)
@@ -141,7 +142,9 @@ The Build Plan must know the real table-child and Generator helper closures.
 Paimon, Iceberg, Delta and Hudi cannot pretend their selected inspect group is a
 small standalone parser. Runtime selection is never reported as a build saving.
 
-The current host still embeds Parquet/Paimon implementation and the commands,
-cache layout, receipts and complete matrix do not yet exist. The detailed
-[selective build contract](../FORMAT_PLUGIN_BUILDS.md) is the implementation
-acceptance source.
+The current host still embeds Parquet/Paimon implementation. #270 adds the
+commands, deterministic plan, cache roles, source manifests, receipts, reports,
+selected helper staging, and real test-worker proof. The production worker
+graph and complete matrix remain in #271 through #283. The detailed [selective
+build contract](../FORMAT_PLUGIN_BUILDS.md) is the implementation acceptance
+source.

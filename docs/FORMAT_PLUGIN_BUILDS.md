@@ -1,9 +1,9 @@
 # Selective Format Plugin development builds
 
-Status: accepted build contract for [Lock selective development builds, branch
-compatibility, and measurable acceptance
-gates](https://github.com/prisena/prisena/issues/251). The command and extracted
-worker build graph are not implemented yet.
+Status: ADR-0137's build-planning, receipt, report, and staging foundation is
+implemented by [#270](https://github.com/prisena/prisena/issues/270). Production
+format workers and the extracted format-neutral application graph remain in the
+ordered migration.
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) records the
 decision.
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
@@ -16,17 +16,19 @@ startup inventory, and prove the omitted groups did not enter the build.
 
 ## Selection surface
 
-The planned task-runner entry points are:
+The implemented task-runner entry points are:
 
 ```bash
+bun run prisena:plan -- --select paimon:inspect,query
+bun run prisena:prepare -- --host-only
+bun run prisena:verify -- --test-worker
 bun run prisena:dev -- --select parquet
 bun run prisena:dev -- --select paimon:inspect,query
 bun run prisena:build -- --select orc:generate
 bun run prisena:build -- --all
-bun run prisena:verify -- --matrix
 ```
 
-These commands do not exist yet. Their accepted argument contract is:
+Their argument contract is:
 
 - `--select FORMAT[:GROUP[,GROUP...]]` is repeatable. The eight format names are
   `parquet`, `orc`, `avro`, `csv`, `paimon`, `iceberg`, `delta`, and `hudi`.
@@ -41,16 +43,36 @@ These commands do not exist yet. Their accepted argument contract is:
   It is mutually exclusive with `--select` and `--all`.
 - `--all` selects every implemented group and is mutually exclusive with the
   other selection inputs.
+- `--test-worker` selects the non-shipping Parquet recognition sidecar used to
+  prove real build, admission, Hello, shutdown, and reap. `--compatibility-all`
+  prepares the current static all-format oracle and delegates `dev` / `build`
+  to the existing Tauri commands. Both are migration-only verification inputs.
 - Unknown, duplicate, empty, case-folded, contradictory, or out-of-closure
   values fail before compilation.
+
+The build-planning catalog contains ADR-0134's accepted function graph for all
+eight formats, including table-owned child functions. The startup admission
+catalog still contains only functions whose frontend/runtime provider has
+landed. A format cutover must move its exact planned descriptors into that
+runtime catalog before the format can become preparable; plan-only knowledge is
+not runtime availability.
 
 `prisena:dev` with no selection uses `parquet:inspect,query`. This gives routine
 development a useful native target without pulling Generator or table-format
 graphs. It prints the normalized selection before doing work.
 
-`prisena:build` and `prisena:verify` have no implicit selection. They require
-`--select`, `--host-only`, or `--all`, so an artifact cannot be mistaken for a
+`prisena:plan`, `prisena:prepare`, `prisena:build`, and `prisena:verify` have no
+implicit selection. They require `--select`, `--host-only`, `--all`, or one of
+the two migration-only profiles, so an artifact cannot be mistaken for a
 complete build because a developer forgot a local default.
+
+Before the first format cutover, all eight production selections can be
+resolved and inspected with `prisena:plan`, but preparation or launch fails with
+`formatNotMigrated`. `--all` likewise reports that no format has completed its
+cutover. The runnable foundation profiles are `--host-only`, `--test-worker`,
+and the unchanged Compatibility Cohort. Host-only and test-worker `dev` /
+`build` currently complete preparation and verification without launching the
+future format-neutral Tauri application; #272 owns that host composition.
 
 Selection comes only from command arguments. No environment variable, tracked
 configuration file, remembered UI setting, or ambient current directory may
@@ -76,6 +98,13 @@ Resolution is deterministic and order-independent:
 6. Emit a sorted plan containing requested and implied groups, reason chains,
    functions, local packages, external source identities, helpers, frontend
    contracts, worker grouping, and verification cases.
+
+The implemented V1 plan exposes SHA-256 identities for the root Cargo lock,
+toolchain file, Bun lock, package-manager declaration, landed runtime function
+catalog, and complete planning catalog. The later worker cutovers add their
+actual package topology behind the already-recorded group/features and closed
+source roots; an unmigrated planned descriptor is never treated as a landed
+runtime descriptor.
 
 A grouping override is a packaging/research input, not part of the ordinary
 developer selection. The format/function identities stay the same if packaging
@@ -138,12 +167,13 @@ The exact `rust-toolchain.toml` channel, workspace dependency pins and source
 patches remain authoritative. The frontend uses the root `bun.lock` and the
 `packageManager` version in `package.json`.
 
-The normal development profile remains `debug = 1`. An explicit full-debug,
-release, target-triple, compiler-wrapper or other allowlisted build override
-selects a different cache cohort and is recorded in the Build Receipt. Unknown
-build environment overrides are rejected by the official orchestrator. It owns
-`CARGO_TARGET_DIR`; callers cannot redirect an official selected build into a
-different checkout's target.
+The normal development profile remains `debug = 1`; `--profile dev|release` is
+the implemented profile selection. The foundation rejects ambient Cargo,
+Rust/compiler, and CMake build overrides before planning, owns every target
+directory, and records an empty environment-override allowlist. A later
+explicit override surface must add its value to cache identity and reports
+before it can be accepted. The low-level Compatibility Cohort commands keep
+their existing Cargo environment behavior.
 
 ## Worktree-local cache and staging layout
 
@@ -152,12 +182,20 @@ All reusable output stays below the current worktree's ignored
 
 ```text
 .scratch/format-build/
-  host/<target>/<toolchain>/<profile>/target/
+  host/<target>/<toolchain>/<profile>/<cargo-lock>/target/
   workers/<target>/<toolchain>/<profile>/<cache-cohort>/target/
-  frontend/<bun-lock>/<profile>/
-  staging/active/format-plugins/
+  frontend/<bun-lock-and-package-manager>/<profile>/
+  staging/active/
+    receipt.json
+    format-plugins/
+    orc-generator/                 selected only for ORC generation
+    generator-runtime/             selected only for Hudi generation
   receipts/<receipt-id>.json
   reports/<run-id>/
+    plan.json
+    source-manifest.json
+    receipt.json
+    report.json
 ```
 
 The host target is independent of Format Build Selection. Each worker target is
@@ -186,15 +224,19 @@ size and SHA-256 in sorted order. Generated targets, reports and ignored caches
 are excluded; symlinks, special files and undeclared out-of-root inputs are
 rejected. A build script must declare every additional input it reads.
 
-The orchestrator prepares a complete new staging tree and atomically exchanges
-it with `staging/active/format-plugins/` only after every selected artifact and
-receipt validates. An unbundled development host reads that one fixed
-worktree-local path selected by build configuration. Runtime environment
-variables and renderer input never choose a plugin directory.
+The orchestrator streams a complete new staging tree and atomically exchanges
+it with `staging/active/` only after every selected artifact, helper copy,
+receipt, and startup inventory validates. An unbundled development host reads
+the fixed `staging/active/format-plugins/` path selected by build configuration.
+The receipt covers every sibling resource in the active tree and binds the
+canonical worktree identity, so copying a valid tree from another worktree is
+rejected. Runtime environment variables and renderer input never choose a
+plugin directory.
 
-A packaged build copies only the exact active selected tree into
-`Contents/Resources/format-plugins`. Unselected executables, helpers, empty
-directories, earlier receipts, and cache files are forbidden by the existing
+The selected packaged path added later in the migration must copy only the
+active `format-plugins/` tree and any selected helper sibling into their
+matching `Contents/Resources/` destinations. Unselected executables, helpers,
+empty directories, earlier receipts, and cache files are forbidden by the
 exact-tree verifier.
 
 ## Branch and compatibility rules
@@ -294,11 +336,15 @@ full-application private edit, and the 4.30/3.11-second worker/static-adapter
 experiments. These inputs are single historical samples; acceptance requires
 the new paired three-trial cohort above.
 
-Every report retains source and receipt identities, commands, environment
-allowlist, selection/closure, target roles, cache state, wall/CPU/RSS, Cargo
-units and Fresh flags, artifact hashes, helper work, and frontend work. Unit
-durations may overlap and include linking; they are never summed into wall time
-or relabeled as linker-only measurements.
+Every successful preparation writes a bounded run report retaining the complete
+plan, source manifest and receipt, commands, environment allowlist,
+selection/closure, target roles, cache state, wall/CPU/RSS, Cargo units, Fresh
+flags and Cargo-reported compiled-unit durations, artifact hashes, helper work,
+and frontend work. A foundation run
+records frontend work honestly as `notRun`; the existing measurement harness
+adds full application/frontend timing when a production-shaped selected build
+exists. Unit durations may overlap and include linking; they are never summed
+into wall time or relabeled as linker-only measurements.
 
 If either representative selected build misses its relative or absolute gate,
 the migration does not claim selective-build success. Keep the affected format
@@ -309,9 +355,12 @@ destination.
 
 ## Current boundary
 
-Prisena currently has the fine frontend capability registry and fixed startup
-admission for embedded Parquet/Paimon providers. It does not yet have the
-selection command, separated host graph, production operation protocol, worker
-builds, receipts, cache layout, or eight-format matrix described here. This
-document is the acceptance contract for the migration sequence, not a claim
-that selective builds already work.
+Prisena now has strict selection parsing, deterministic coarse/private closure,
+worktree-local cache roles, closed tracked-plus-dirty source manifests, exact
+worktree-bound receipts, selected helper preparation, streamed atomic staging,
+complete preparation reports, and a real admitted/reaped test worker. The
+Compatibility Cohort remains the static application. The format-neutral host,
+production operation protocol/runtime, production format workers, selected
+frontend/application launch, complete matrix, and numeric gates are still owned
+by #271 through #283. This foundation therefore makes no production
+selective-build claim.

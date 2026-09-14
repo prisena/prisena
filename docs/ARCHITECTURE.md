@@ -17,7 +17,7 @@ function-level native views and operations, complete required Open capture,
 independent Generator and deterministic capability closure. ADR-0135 maps that
 fine closure onto coarse native build groups and one complete frontend build.
 Capability availability is separate from source evidence. Conditional native
-format builds are not implemented yet.
+production-format builds are not implemented yet.
 
 [ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
 keeps one Vite/React bundle and introduces the representative
@@ -38,12 +38,15 @@ the kernel build graph. Paimon member identity preflight remains single-flight
 and latest-intent guarded.
 
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) fixes the
-planned build transition before that startup seam: an explicit Format Build
+build transition before that startup seam: an explicit Format Build
 Selection resolves into coarse format × inspect/query/generate Worker Groups,
 worktree-local host/worker cache cohorts, one exact Build Receipt and a
 selected-only staged inventory. The [build contract](FORMAT_PLUGIN_BUILDS.md)
 defines numeric cold/edit gates and the complete eight-format verification
-matrix. This boundary is accepted but not implemented.
+matrix. #270 implements strict planning, cache roles, closed source manifests,
+worktree-bound receipts, execution reports, selected ORC/Hudi helper staging,
+atomic active-tree replacement, and a real admitted/reaped test worker. No
+production format or format-neutral application graph has crossed this seam.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) order the implementation:
@@ -1167,6 +1170,16 @@ lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
 shell's job because only the shell can obtain that authorization; validating it
 is the kernel's, so no frontend can widen discovery by handing over a string.
 
+`prisena-format-plugin-build` is a separate build-time module. Its
+`FormatBuildWorkspace` interface accepts one complete request and owns strict
+selection parsing, coarse/private closure, worktree-local cache identities,
+tracked-plus-dirty source manifests, selected helper preparation, streamed
+artifact assembly, startup admission, exact receipts, execution reports, and
+atomic active staging. It depends on the startup contract and host admission
+modules but no Tauri shell. Its current host-only and test-worker profiles are
+foundation evidence; the static all-format application remains the
+Compatibility Cohort.
+
 [ADR-0039](decisions/0039-split-the-rust-kernel-by-concern.md) records this
 ownership split and the root Cargo workspace. It is a locality and
 selective-consumer decision, not a claim that the complete application has a
@@ -1184,6 +1197,7 @@ to the implementation.
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Format frontend registration | `FormatFrontendModule` and the application-lifetime `AdmittedFormatFunctions` registry under `src/formats/frontend/` | Keep one frontend bundle; validate one owner per known Parquet/Paimon function; project each selected format-native File Route from one immutable `available` / `notSelected` snapshot; map actions through format-owned helpers, with `notProvided` carrying no fabricated Function ID; keep Paimon child routes parent-owned; perform no discovery, native authority or Workbench lifecycle transition |
+| Format build orchestration | `FormatBuildWorkspace` and `prisena-format-build` in `crates/prisena-format-plugin-build` | Resolve one argument-only Format Build Selection into exact coarse groups, private roles, functions, helpers, worker grouping, cache roles, and source roots; hash the closed current source closure; build the test worker or retain the Compatibility Cohort; stream and atomically replace one worktree-local active tree; independently re-admit it; bind it to an exact receipt; and archive commands, cache state, Cargo Fresh units and timings, helper/frontend work, artifacts, and resource counters. Own no runtime format operation or Tauri lifecycle |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |

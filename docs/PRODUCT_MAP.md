@@ -31,11 +31,16 @@ and provide no build-time reduction. Per-format implementation migration,
 performance gates and removal of those embedded entries remain on the map.
 
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) and the
-[selective build contract](FORMAT_PLUGIN_BUILDS.md) accept the next boundary:
+[selective build contract](FORMAT_PLUGIN_BUILDS.md) define the build boundary:
 explicit coarse Format Build Selection, one frontend plus selected Worker
 Groups, worktree-local cache/receipt isolation, selected-only helpers and
-artifacts, and paired numeric cold/edit gates. The commands and extracted
-worker operation graph are still pending.
+artifacts, and paired numeric cold/edit gates. #270 now implements the strict
+commands and plan closure, closed source manifests, cache roles,
+worktree-bound receipts, complete preparation reports, streamed helper/resource
+staging, atomic activation, and one real admitted/reaped test worker. No
+production format has migrated, so the extracted operation graph, neutral host,
+selected application launch, eight-format matrix, and numeric gates remain
+pending.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) now fix the production

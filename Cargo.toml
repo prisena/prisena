@@ -2,6 +2,7 @@
 members = [
     "crates/prisena-capture",
     "crates/prisena-core",
+    "crates/prisena-format-plugin-build",
     "crates/prisena-format-plugin-contract",
     "crates/prisena-format-plugin-host",
     "crates/prisena-model",
@@ -26,6 +27,11 @@ exclude = ["spikes", "third_party/hudi-rs", "third_party/arrow-avro"]
 # Keep source locations with less debug information in local builds. Restore
 # full variable/type information with CARGO_PROFILE_DEV_DEBUG=2 when needed.
 debug = 1
+
+[profile.dev.package.sha2]
+# Build receipts hash large worker/helper artifacts on every admission. Keep the
+# digest implementation fast even when the orchestrator itself uses dev mode.
+opt-level = 3
 
 [workspace.dependencies]
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
