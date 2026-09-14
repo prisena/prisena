@@ -460,6 +460,22 @@ _Avoid_: Git commit cache, cross-worktree target, Format Plugin Artifact Identit
 The exact record joining a Format Build Plan and its current source, lock, frontend, and helper inputs to the host, worker, inventory, and resource artifacts it produced. Only a matching complete receipt may become the active development or packaged inventory.
 _Avoid_: Cargo fingerprint, mutable latest pointer, startup self-report
 
+**Compatibility Cohort**:
+The complete static all-format application retained during migration as the behavior oracle and source-level rollback point. It is not a selective build or a runtime fallback provider.
+_Avoid_: Production end state, selected worker, automatic fallback
+
+**Selected Worker Cohort**:
+A build containing the format-neutral host, one frontend, and only the requested migrated Worker Groups and private closure. A format not yet migrated is unavailable in this cohort rather than silently supplied by the Compatibility Cohort.
+_Avoid_: Compatibility Cohort, partially embedded selection, installed formats directory
+
+**Format Cutover**:
+The reviewed transition that admits one format's complete worker provider into the Selected Worker Cohort after its local, remote, Query, Generator, lifecycle, frontend, and build gates pass. One application process still has exactly one provider for that format.
+_Avoid_: Runtime toggle, local-only switch, fallback chain
+
+**Static Composition Retirement**:
+The final removal of the Compatibility Cohort, Embedded Migration Providers, host format dependencies, per-format native dispatch, and global writer/helper resources after every Format Cutover and complete acceptance gate passes.
+_Avoid_: Individual Format Cutover, code deletion before parity, optional cleanup
+
 **Capability Closure**:
 The complete set of public prerequisites and private implementation resources required to provide a Capability Selection. It does not make every internal dependency independently selectable or promise function-level compiler pruning.
 _Avoid_: Selected options only, installed standalone plugins, file membership

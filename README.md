@@ -1107,6 +1107,8 @@ waiting behind hidden flags.
 - [Domain glossary](CONTEXT.md)
 - [Product Map](docs/PRODUCT_MAP.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Format Plugin migration handoff](docs/FORMAT_PLUGIN_MIGRATION.md)
+- [Selective Format Plugin build contract](docs/FORMAT_PLUGIN_BUILDS.md)
 - [Paimon Table Target specification](docs/PAIMON_TABLE_TARGET.md)
 - [Paimon Deep Inspection contract and phase status](docs/PAIMON_DEEP_INSPECTION.md)
 - [Architecture decision records](DESIGN_DECISION.md)

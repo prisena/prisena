@@ -11,6 +11,8 @@
 - **Preserves:** one root lock/toolchain policy, complete required Open capture,
   table-owned static children, exact startup/artifact identity, host source and
   publication authority, and restart-applied first-party selection.
+- **Implemented in sequence by:** ADR-0138's shared foundations, eight Format
+  Cutovers and final acceptance/retirement.
 
 ## Context
 

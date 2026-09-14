@@ -2,6 +2,10 @@
 
 - **Status:** Accepted and implemented on 2026-08-24
 - **Supersedes:** no prior format semantics; refines ADR-0026
+- **Scheduled partial supersession:** ADR-0138 preserves Session-shaped,
+  source-neutral, format-native modules and replaces closed static host
+  unions/commands with startup-selected worker registration only after final
+  retirement.
 
 ## Decision
 

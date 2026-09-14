@@ -13,6 +13,7 @@
   the single frontend bundle is compiled whole.
 - **Refined by:** ADR-0136's fixed inventory, pre-render snapshot delivery and
   typed startup failure boundary.
+- **Expanded by:** ADR-0138's eight-format registration/cutover sequence.
 - **Preserves:** format-native DTOs and routes, complete Open capture, exact
   Revisions, static table children, Workbench Tab/Tool/layout ownership,
   same-execution Run evidence, and host-controlled native operations.

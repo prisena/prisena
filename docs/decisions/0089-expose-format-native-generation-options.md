@@ -3,6 +3,8 @@
 - **Status:** Accepted and implemented 2026-09-03; single-format interaction refinement accepted 2026-09-04. Advanced physical-output and core Open/Query gates pass; native Window acceptance remains pending
 - **Supersedes:** ADR-0091's fixed-basic-profile-only product boundary and, from 2026-09-04, its Activity format multi-selection
 - **Relates to:** ADR-0069, ADR-0091, ADR-0088, ADR-0090
+- **Worker migration:** ADR-0138 preserves every typed option and validation
+  rule while moving each writer into its owning selected format cohort.
 
 ## Context
 

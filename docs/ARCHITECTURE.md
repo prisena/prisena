@@ -45,6 +45,14 @@ selected-only staged inventory. The [build contract](FORMAT_PLUGIN_BUILDS.md)
 defines numeric cold/edit gates and the complete eight-format verification
 matrix. This boundary is accepted but not implemented.
 
+[ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) order the implementation:
+four shared foundations, then Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
+and Hudi, followed by complete acceptance and Static Composition Retirement.
+The static all-format application remains a separately built Compatibility
+Cohort until that final retirement; a Selected Worker Cohort never falls back
+to it inside one process.
+
 ## Concurrent source Open requests
 
 ADR-0117 implements two active source readers across the process. Each native
