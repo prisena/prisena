@@ -6,6 +6,10 @@
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Refines:** ADR-0133's package/frontend boundary and ADR-0134's View Modules,
   function availability, and selected navigation.
+- **Amends:** ADR-0134's build-closure rule. Fine Function IDs control startup
+  admission and runtime presentation/operation availability; first-party Rust
+  build units remain coarse `format × {inspect, query, generate}` groups, and
+  the single frontend bundle is compiled whole.
 - **Preserves:** format-native DTOs and routes, complete Open capture, exact
   Revisions, static table children, Workbench Tab/Tool/layout ownership,
   same-execution Run evidence, and host-controlled native operations.
@@ -13,9 +17,11 @@
 ## Decision
 
 Keep one Vite/React bundle. Statically register one `FormatFrontendModule` per
-migrated target kind and share one immutable
-`AdmittedFormatFunctions` instance for the application lifetime. A defined
-Function ID has only `available` or `notSelected` in that snapshot.
+migrated target kind and use one immutable `AdmittedFormatFunctions` registry
+inside each frontend realm. Main and detached Editor Window realms must receive
+the same validated snapshot value at startup; they cannot share JavaScript
+object identity. A defined Function ID has only `available` or `notSelected` in
+that snapshot.
 
 A module projects only its format-native File Routes. The common Workbench owns
 Target Revision and successful Run roots, and resolves Query from the module
@@ -60,11 +66,14 @@ Issue #248 wires the shared registry into real frontend paths:
    non-navigable context.
 2. Workbench Query projection reads the descriptor. Revision and successful Run
    remain Workbench-owned.
-3. Applicable Preview and retained Physical entries Tool content follows the
-   exact format-owned function while fixed Tool identities remain Workbench-owned.
-4. Session I/O rechecks the function before representative route loading,
-   Quick Look, Preview, and standalone or Paimon-child Parquet Page Introspect;
-   Query execution rechecks the Workbench descriptor.
+3. A shared React Provider gates Editor File/Query bodies and each distinct
+   Preview, Page/Stream Introspect, Block Detail, and Stored payload action;
+   applicable Tool content follows the same function while fixed Tool identities
+   remain Workbench-owned.
+4. Session I/O rechecks the function before route/Outline child loading,
+   Quick Look, Preview, Parquet/ORC/Avro structure and detail calls. Query
+   execution rechecks the Workbench descriptor. Paimon member preflight shares
+   one in-flight identity lookup and admits only the latest Tab intent.
 5. Reduced-snapshot tests prove unavailable routes/actions disappear and their
    native calls remain zero. The all-bundled snapshot preserves current
    behavior.
@@ -91,11 +100,14 @@ worker payloads outside this common schema.
 One bundle preserves React, context, CodeMirror, theme, focus, and CSS
 identities. It does not shorten frontend compilation, and selected frontend
 code remains in that one build. Fine presentation IDs remain separate from Rust
-compilation and worker grouping.
+compilation and worker grouping. First-party packaging maps them to coarse
+`format × {inspect, query, generate}` Rust build groups; a compiled group may
+contain functions that remain unadvertised and unavailable at runtime.
 
 The registry and operation checks are renderer-side admission, never native
 authority. #249 must still discover packages, verify exact identities and
-artifacts, reject mixed cohorts, and construct the validated startup snapshot.
+artifacts, reject mixed cohorts, construct the validated startup snapshot, and
+deliver that same value to every detached frontend realm before rendering.
 Full route/action migration, native WKWebView acceptance, packaging, signing,
 notarization, and distribution remain open. The worker and static-adapter
 experiments are first-party prototype evidence; they do not make Prisena

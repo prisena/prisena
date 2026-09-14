@@ -83,17 +83,16 @@ function matchesPaimonDataFile(
 }
 
 /**
- * Resolve a Paimon member's format from retained evidence before consulting
- * mutable Route presentation. `unknown` is an authoritative retained outcome:
- * callers keep their existing unresolved source path instead of guessing from
- * a stale nested Route.
+ * Resolve only evidence the Session actually retained for this member.
+ * Empty Outline slots are route-shaped placeholders, so they do not authorize
+ * I/O until at least one bounded structure page has completed.
  */
-export function resolvePaimonChildFormat(
+export function resolveRetainedPaimonChildFormat(
   session: Pick<InspectionSessionBinding, "data">,
   route: PaimonDataFileRoute,
 ): PaimonDataFileFormat | null {
-  const routed = routeChildFormat(route);
-  if (session.data.targetKind !== "paimonTable") return routed;
+  routeChildFormat(route);
+  if (session.data.targetKind !== "paimonTable") return null;
 
   const pages = [
     session.data.sessionProjection.currentRevisionPage,
@@ -104,22 +103,59 @@ export function resolvePaimonChildFormat(
     const identity = page.items.find((candidate) => (
       matchesPaimonDataFile(route, candidate)
     ));
-    if (identity !== undefined) return identity.fileFormat;
+    if (identity !== undefined) {
+      resolveChildFormat(route, identity.fileFormat);
+      return identity.fileFormat;
+    }
   }
 
   const retained = session.data.sessionProjection.outlineStructure.files.find(
     (candidate) => matchesPaimonDataFile(route, candidate.dataFile),
   );
-  // The current outline state seeds an empty Parquet-shaped slot before an
-  // unresolved landing member has produced format evidence. Treat it as
-  // Parquet only after the Route itself has entered Parquet structure; ORC
-  // and Avro outline kinds are actual format-specific observations.
-  if (retained?.structure.kind === "parquetFile" && routed === "parquet") {
+  const structure = retained?.structure;
+  if (
+    structure?.kind === "parquetFile"
+    && (
+      structure.rowGroupPages.length > 0
+      || structure.columnChunkPages.length > 0
+      || structure.pagePages.length > 0
+    )
+  ) {
+    resolveChildFormat(route, "parquet");
     return "parquet";
   }
-  if (retained?.structure.kind === "orcFile") return "orc";
-  if (retained?.structure.kind === "avroFile") return "avro";
-  return routed;
+  if (
+    structure?.kind === "orcFile"
+    && (
+      structure.schemaPages.length > 0
+      || structure.stripePages.length > 0
+      || structure.columnPages.length > 0
+      || structure.streamPages.length > 0
+    )
+  ) {
+    resolveChildFormat(route, "orc");
+    return "orc";
+  }
+  if (
+    structure?.kind === "avroFile"
+    && (structure.schemaPages.length > 0 || structure.blockPages.length > 0)
+  ) {
+    resolveChildFormat(route, "avro");
+    return "avro";
+  }
+  return null;
+}
+
+/**
+ * Presentation may use the typed Route when no retained format is visible.
+ * Runtime I/O must use `resolveRetainedPaimonChildFormat` instead.
+ */
+export function resolvePaimonChildFormat(
+  session: Pick<InspectionSessionBinding, "data">,
+  route: PaimonDataFileRoute,
+): PaimonDataFileFormat | null {
+  return resolveRetainedPaimonChildFormat(session, route)
+    ?? routeChildFormat(route);
 }
 
 function parquetChildRequired(route: ParquetFileRoute): PaimonFunctionId {

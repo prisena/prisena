@@ -15,7 +15,7 @@ admission envelope in #249. Deterministically derive three artifacts from it:
 3. TypeScript declarations generated from that schema.
 
 The excluded [format-contract-schema spike](../../spikes/format-contract-schema/README.md)
-proves this route for the bounded envelope containing Format Plugin Contract
+proves this route for the small structural envelope containing Format Plugin Contract
 Identity and per-function `available` / `notSelected` decisions. Two separate
 processes produce byte-identical artifacts, and
 changing either a Rust field or a Rust enum changes the schema, digest, and
@@ -62,6 +62,12 @@ The spike does not generate Prisena's format-native DTOs, private worker
 requests, TSX props, or the existing `src/types.ts`. Those contracts stay under
 their format owners. It also does not define the final #249 envelope fields,
 framing, compatibility manifest, or startup authority.
+
+The generated schema deliberately has no `maxLength`, `maxItems`, digest
+pattern, or exhaustive Function-ID enum. It proves deterministic derivation and
+drift detection, not input-size admission. #249 must bound the enclosing frame
+before JSON allocation/decoding and validate the exact digest and known
+Function IDs before constructing a registry.
 
 ## Derivation
 
@@ -123,7 +129,7 @@ any functions.
 
 | Route | Evaluation | Decision for #249 |
 | --- | --- | --- |
-| `schemars 0.8.22` + canonical JSON + bounded schema-to-TS generator | It produces schema and TypeScript from one structural source, and the digest covers the exact schema bytes. `schemars`, `serde`, `serde_json`, `sha2`, and `hex` were already present in the root lock. | Adopt for the small startup contract, with a fail-closed supported-schema subset, checked generated files, and drift gates. Treat the spike implementation as evidence to refine, not a public generator API. |
+| `schemars 0.8.22` + canonical JSON + narrow schema-to-TS generator | It produces schema and TypeScript from one structural source, and the digest covers the exact schema bytes. `schemars`, `serde`, `serde_json`, `sha2`, and `hex` were already present in the root lock. | Adopt for the small startup contract, with an outer wire bound, exact value validation, a fail-closed supported-schema subset, checked generated files, and drift gates. Treat the spike implementation as evidence to refine, not a public generator API. |
 | `tauri-specta 2.0.0-rc.24/25` | The reviewed candidates are release candidates, are absent from the application and spike locks, and center the shell command/type surface. The startup envelope is also shared by the native host and worker rather than owned by Tauri commands. A second schema/digest route would still be required for ADR-0133's exact contract identity. | Reject for #249. Re-evaluate only after a stable release and a separate need to generate broad Tauri command bindings. Do not add an RC dependency for this envelope. |
 | `ts-rs` | It can derive TypeScript directly from Rust, but it does not make JSON Schema the artifact from which TypeScript and the schema digest are both derived. Combining `ts-rs` and `schemars` would create two generators with different attributes and compatibility behavior. It is absent from the current locks. | Defer. Reconsider if Prisena later adopts broad Rust-to-TypeScript DTO generation and adds explicit cross-generator equivalence gates. |
 | Hand-maintained TypeScript plus a hand-maintained digest input | It can match initially but provides no construction that keeps Rust fields, enum variants, schema identity, and TypeScript synchronized. | Reject for the startup public contract. |

@@ -77,6 +77,7 @@ export interface PaimonBucketMatrixProps {
   onHover(key: string | null): void;
   /** The row's partition label travels with the identity rather than on it. */
   onDrill(identity: QuickLookIdentity, partitionLabel?: string): void;
+  canDrill?(identity: QuickLookIdentity): boolean;
   identityLabel?(identity: QuickLookIdentity): string;
   /**
    * What the reader typed into the partition filter, and where a keystroke
@@ -101,6 +102,7 @@ export function PaimonBucketMatrix({
   hoverKey,
   onHover,
   onDrill,
+  canDrill,
   identityLabel,
   onOpenMetadata,
   metadataDestinations,
@@ -127,6 +129,7 @@ export function PaimonBucketMatrix({
       // has none: the picture hands over where the node sat, and the label is
       // read off the row's own identity rather than off its printed text.
       onDrill={(identity, context) => onDrill(identity, partitionLabel(context))}
+      canDrill={canDrill}
       cellReadings={paimonCellReading}
       // In both states of detail, because the filter names a subject and not a
       // state of one: the narrowed subject has its own folded and `all` pair,

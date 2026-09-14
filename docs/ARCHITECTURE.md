@@ -24,8 +24,10 @@ route. Workbench Query reads the registered descriptor, while format-owned
 helpers map Preview, Page Introspect, Quick Look and actions whose semantics
 differ by format. Paimon owns its embedded Parquet/ORC/Avro presentation IDs
 without consulting standalone file-format modules. The snapshot and projections
-are immutable after admission. Native startup identity and construction of the
-validated snapshot remain #249 work.
+are immutable after admission. One React Provider shares the snapshot across
+main/Editor Window routes, navigation, Tools and operation adapters; Paimon
+member identity preflight is single-flight and latest-intent guarded. Native
+startup identity and construction of the validated snapshot remain #249 work.
 
 ## Concurrent source Open requests
 

@@ -57,6 +57,11 @@ import {
   routeForPaimonManifestOccurrence,
   routeForPaimonPartition,
 } from "../src/workbench/inspectionRoute";
+import {
+  FormatFrontendProvider,
+  createReducedFormatFrontendsForTest,
+  type AdmittedFormatFunctions,
+} from "../src/formats/frontend";
 
 /**
  * Paimon's half of the Quick Look wiring (ADR-0087).
@@ -642,12 +647,20 @@ function useQuickLookPicture(page: PaimonTableRoute, hover: string | null = null
   });
 }
 
-function renderPicture(page: PaimonTableRoute, hover: string | null = null): string {
+function renderPicture(
+  page: PaimonTableRoute,
+  hover: string | null = null,
+  admittedFormatFunctions?: AdmittedFormatFunctions,
+): string {
   function Picture() {
     return <>{useQuickLookPicture(page, hover)}</>;
   }
   return renderToStaticMarkup(
-    <I18nProvider locale="en"><Picture /></I18nProvider>,
+    <I18nProvider locale="en">
+      <FormatFrontendProvider admitted={admittedFormatFunctions}>
+        <Picture />
+      </FormatFrontendProvider>
+    </I18nProvider>,
   );
 }
 
@@ -668,6 +681,116 @@ describe("Paimon pages under the Quick Look picture", () => {
         expect(html).toContain(`data-node="${ribbonMemberNodeKey(head, member)}" aria-label="Open ${member.label}"`);
       }
     }
+  });
+
+  test("projects Quick Look and each identity destination from the reduced build", () => {
+    const openOnly = createReducedFormatFrontendsForTest({
+      available: ["paimon.recognize", "paimon.open"],
+    });
+    expect(renderPicture({ page: "overview" }, null, openOnly)).toBe("");
+
+    const quickLookOnly = createReducedFormatFrontendsForTest({
+      available: ["paimon.recognize", "paimon.open", "paimon.quick-look"],
+    });
+    const unavailable = renderPicture({ page: "overview" }, null, quickLookOnly);
+    expect(unavailable).toContain('aria-label="Revision structure"');
+    expect(unavailable).not.toContain('aria-label="Browse Manifest occurrences"');
+    expect(unavailable).not.toContain('aria-label="Browse Table indexes"');
+    const partitionHead = target.rows.find((head) => (
+      head.identity?.kind === "paimonPartition"
+    ));
+    if (!partitionHead) throw new Error("partition Quick Look head");
+    const node = rowNodeKey(partitionHead).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const unavailableHead = unavailable.match(
+      new RegExp(`<div class="quick-look-rowhead[^"]*"[^>]*data-node="${node}"[^>]*>`),
+    )?.[0];
+    expect(unavailableHead).toBeString();
+    expect(unavailableHead).not.toContain('aria-label="Open ');
+
+    const withLayout = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.quick-look",
+        "paimon.layout",
+      ],
+    });
+    const available = renderPicture({ page: "overview" }, null, withLayout);
+    const availableHead = available.match(
+      new RegExp(`<div class="quick-look-rowhead[^"]*"[^>]*data-node="${node}"[^>]*>`),
+    )?.[0];
+    expect(availableHead).toBeString();
+    expect(availableHead).toContain('aria-label="Open ');
+
+    const withManifests = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.quick-look",
+        "paimon.manifests",
+      ],
+    });
+    const manifestLinks = renderPicture({ page: "overview" }, null, withManifests);
+    expect(manifestLinks).toContain('aria-label="Browse Manifest occurrences"');
+    expect(manifestLinks).not.toContain('aria-label="Browse Table indexes"');
+  });
+
+  test("keeps a retained bucket file informational until membership is included", () => {
+    const files = accountPage({
+      kind: "dataFileIdentities",
+      parent: {
+        kind: "bucketCoordinate",
+        bucketCoordinateReference: bucket.bucketCoordinateReference,
+      },
+      offset: 0,
+      limit: paimonAccountPageLimit(),
+    });
+    if (files.kind !== "dataFileIdentities" || files.items.length === 0) {
+      throw new Error("bucket file page");
+    }
+    const renderBucket = (admitted: AdmittedFormatFunctions) => {
+      function Picture() {
+        return <>{usePaimonQuickLookPicture({
+          route: bucketRoute,
+          data: {
+            quickLook,
+            sessionProjection: {
+              currentRevisionPage: files,
+              currentRevisionPagePending: null,
+              currentRevisionPageError: null,
+              outlineAccountPages: {},
+            },
+          } as unknown as PaimonInspectorData,
+          actions,
+          ui: tabState(null),
+          onNavigate: () => undefined,
+        })}</>;
+      }
+      return renderToStaticMarkup(
+        <I18nProvider locale="en">
+          <FormatFrontendProvider admitted={admitted}>
+            <Picture />
+          </FormatFrontendProvider>
+        </I18nProvider>,
+      );
+    };
+    const base = [
+      "paimon.recognize",
+      "paimon.open",
+      "paimon.quick-look",
+      "paimon.layout",
+    ] as const;
+    const fileName = files.items[0]!.fileName;
+    const withoutMembership = renderBucket(
+      createReducedFormatFrontendsForTest({ available: base }),
+    );
+    expect(withoutMembership).toContain(fileName.split("/").at(-1)!);
+    expect(withoutMembership).not.toContain(`aria-label="Inspect ${fileName}"`);
+
+    const withMembership = renderBucket(createReducedFormatFrontendsForTest({
+      available: [...base, "paimon.membership"],
+    }));
+    expect(withMembership).toContain(`aria-label="Inspect ${fileName}"`);
   });
   test("builds a picture for the target and for each addressed Layout node", () => {
     for (const page of [{ page: "overview" } as const, partitionPage, bucketPage]) {

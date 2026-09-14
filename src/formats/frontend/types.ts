@@ -175,6 +175,15 @@ export function projectedFunction(
   return Object.freeze({ functionId, decision: value.decision });
 }
 
+/** Legacy formats remain statically available until their adapters migrate. */
+export function formatFileRouteIsAvailable(
+  admitted: AdmittedFormatFunctions,
+  route: FileRoute,
+): boolean {
+  if (route.kind !== "parquetFile" && route.kind !== "paimonTable") return true;
+  return admitted.projectRoute(route).required.decision === "available";
+}
+
 export function freezeRouteProjection(
   targetKind: ManagedFormatTargetKind,
   required: ProjectedFormatFunction,

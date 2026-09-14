@@ -188,6 +188,7 @@ export function PaimonOverviewPanel({
   rootPending = false,
   rootError = null,
   onOpenRevisionDestination,
+  canOpenRevisionDestination,
 }: {
   overview: PaimonTableOverview;
   currentRevision?: PaimonCurrentRevisionRoot | null;
@@ -203,13 +204,15 @@ export function PaimonOverviewPanel({
   rootError?: string | null;
   /** One seam for the parent and its exact canonical direct children. */
   onOpenRevisionDestination?(destination: PaimonOverviewRevisionDestination): void;
+  /** Fine-grained builds can retain a reading without offering its Route. */
+  canOpenRevisionDestination?(destination: PaimonOverviewRevisionDestination): boolean;
 }) {
   const { formats, t } = useI18n();
   const root = currentRevision ?? null;
   const activeFiles = revisionTotal(root, "activeFiles", overview.dataFileCount);
   const manifests = revisionTotal(root, "manifestLedger", overview.manifestCount);
   const destination = (value: PaimonOverviewRevisionDestination) => (
-    onOpenRevisionDestination
+    onOpenRevisionDestination && (canOpenRevisionDestination?.(value) ?? true)
       ? () => onOpenRevisionDestination(value)
       : undefined
   );

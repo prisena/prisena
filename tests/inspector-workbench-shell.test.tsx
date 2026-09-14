@@ -1378,6 +1378,68 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain('aria-current="page"');
   });
 
+  test("keeps unavailable Parquet ancestry as text without offering dead routes", () => {
+    const formats = createReducedFormatFrontendsForTest({
+      available: ["parquet.recognize", "parquet.open"],
+    });
+    const markup = renderWorkbench(
+      [pane("pane-reduced-breadcrumb", session("reduced-breadcrumb", {
+        root: "file",
+        file: parquetRoute({ page: "row-group", rowGroup: 12 }),
+      }))],
+      { kind: "pane", paneId: "pane-reduced-breadcrumb" },
+      "pane-reduced-breadcrumb",
+      null,
+      null,
+      false,
+      false,
+      formats,
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    const buttons = [...breadcrumbs.matchAll(/<button\b[\s\S]*?<\/button>/g)]
+      .map(([button]) => button);
+
+    expect(breadcrumbs).toContain("Row Groups");
+    expect(breadcrumbs).toContain("Row Group #12");
+    expect(buttons.some((button) => button.includes(mockOverview.sourceName))).toBe(true);
+    expect(buttons.some((button) => button.includes("Row Groups"))).toBe(false);
+    expect(buttons.some((button) => button.includes("Row Group #12"))).toBe(false);
+    expect(breadcrumbs).toContain(
+      'class="structural-breadcrumbs__item is-tone-row-group" aria-current="page"',
+    );
+  });
+
+  test("leaves Workbench-owned Revision and Run breadcrumbs interactive", () => {
+    const formats = createReducedFormatFrontendsForTest({
+      available: ["parquet.recognize", "parquet.open"],
+    });
+    const routes = [
+      session("reduced-revision-breadcrumb", { root: "revision" }),
+      session(
+        "reduced-run-breadcrumb",
+        { root: "run", page: "summary" },
+        mockQueryResult,
+      ),
+    ];
+
+    for (const current of routes) {
+      const markup = renderWorkbench(
+        [pane(`pane-${current.tab.tabId}`, current)],
+        { kind: "pane", paneId: `pane-${current.tab.tabId}` },
+        `pane-${current.tab.tabId}`,
+        null,
+        null,
+        false,
+        false,
+        formats,
+      );
+      const breadcrumbs = extractBreadcrumbs(markup);
+
+      expect(breadcrumbs).toContain('<button type="button"');
+      expect(breadcrumbs).toContain('aria-current="page"');
+    }
+  });
+
   test("presents Column Chunks as one bounded table inside their Row Group's account", () => {
     const current = session("session-column-shelves", {
       root: "file",
@@ -1627,6 +1689,100 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("Inspect bytes");
   });
 
+  test("renders retained Parquet children without links to unselected routes", () => {
+    const openOnly = createReducedFormatFrontendsForTest({
+      available: ["parquet.recognize", "parquet.open"],
+    });
+    const overview = renderWorkbench(
+      [pane("pane-reduced-parquet-overview-links", session(
+        "reduced-parquet-overview-links",
+        { root: "file", file: parquetRoute({ page: "overview" }) },
+      ))],
+      { kind: "pane", paneId: "pane-reduced-parquet-overview-links" },
+      "pane-reduced-parquet-overview-links",
+      null,
+      null,
+      false,
+      false,
+      openOnly,
+    );
+    expect(overview).not.toContain('aria-label="Browse ');
+
+    const rowGroupFormats = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+      ],
+    });
+    const rowGroup = session("reduced-row-group-links", {
+      root: "file",
+      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
+    });
+    const chunks = makeMockColumnChunks(0);
+    const firstChunk = chunks[0]!;
+    rowGroup.data.rowGroups = [mockRowGroups[0]!];
+    rowGroup.data.columnChunks = {
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    const rowGroupMarkup = renderWorkbench(
+      [pane("pane-reduced-row-group-links", rowGroup)],
+      { kind: "pane", paneId: "pane-reduced-row-group-links" },
+      "pane-reduced-row-group-links",
+      null,
+      null,
+      false,
+      false,
+      rowGroupFormats,
+    );
+    expect(rowGroupMarkup).toContain(firstChunk.path);
+    expect(rowGroupMarkup).not.toContain(
+      `aria-label="Open column chunk ${firstChunk.path}"`,
+    );
+
+    const columnFormats = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+        "parquet.column-chunks",
+      ],
+    });
+    const column = session("reduced-column-links", {
+      root: "file",
+      file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: firstChunk.ordinal }),
+    });
+    const pages = makeMockParquetPages(0, firstChunk.ordinal);
+    column.data.rowGroups = [mockRowGroups[0]!];
+    column.data.columnChunks = {
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    column.data.pages = {
+      [`0:${firstChunk.ordinal}`]: {
+        status: "available",
+        rowGroup: 0,
+        column: firstChunk.ordinal,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+    const columnMarkup = renderWorkbench(
+      [pane("pane-reduced-column-links", column)],
+      { kind: "pane", paneId: "pane-reduced-column-links" },
+      "pane-reduced-column-links",
+      null,
+      null,
+      false,
+      false,
+      columnFormats,
+    );
+    expect(columnMarkup).toContain("Physical Pages");
+    expect(columnMarkup).not.toContain('aria-label="Open physical Page 0"');
+  });
+
   test("keeps Paimon child structure independent from its Preview and Introspect functions", () => {
     const route: InspectionRoute = {
       root: "file",
@@ -1828,13 +1984,13 @@ describe("Inspector Workbench shell", () => {
         name: "orc",
         physical: { kind: "orcFile", page: { page: "stream", stripe: 2, stream: 7 } },
         detailFunction: "paimon.child.orc.stream-introspect",
-        omittedCopy: "Stream Introspect is not included in this build",
+        detailAccountLabel: "Stored payload",
       },
       {
         name: "avro",
         physical: { kind: "avroFile", page: { page: "block", block: 0 } },
         detailFunction: "paimon.child.avro.block-detail",
-        omittedCopy: "Block Detail is not included in this build",
+        detailAccountLabel: "Bounded stored sample",
       },
     ] as const;
     for (const child of children) {
@@ -1869,7 +2025,9 @@ describe("Inspector Workbench shell", () => {
       expect(markup, child.name).not.toContain("format-function-unavailable");
       expect(markup, child.name).toContain('data-data-action="preview"');
       expect(markup, child.name).not.toContain('data-data-action="introspect"');
-      expect(markup, child.name).toContain(child.omittedCopy);
+      expect(markup, child.name).not.toContain(
+        `aria-label="${child.detailAccountLabel}"`,
+      );
 
       const withDetail = createReducedFormatFrontendsForTest({
         available: [...siblingAvailable, child.detailFunction],
@@ -1885,7 +2043,9 @@ describe("Inspector Workbench shell", () => {
         withDetail,
       );
       expect(admittedMarkup, child.name).toContain('data-data-action="introspect"');
-      expect(admittedMarkup, child.name).not.toContain(child.omittedCopy);
+      expect(admittedMarkup, child.name).toContain(
+        `aria-label="${child.detailAccountLabel}"`,
+      );
     }
   });
 
@@ -3545,6 +3705,54 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain('aria-current="page"');
   });
 
+  test("keeps Paimon child ancestry while disabling only unselected child routes", () => {
+    const formats = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.snapshot",
+        "paimon.membership",
+      ],
+    });
+    const markup = renderWorkbench(
+      [pane("pane-reduced-paimon-breadcrumb", paimonSession(
+        "reduced-paimon-breadcrumb",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            dataFileIdentityReference: fixtureReference("id-1"),
+            manifest: "mf-1",
+            entry: 0,
+            fileReference: "df-0",
+            within: { page: "row-group", rowGroup: 3 },
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-reduced-paimon-breadcrumb" },
+      "pane-reduced-paimon-breadcrumb",
+      null,
+      null,
+      false,
+      false,
+      formats,
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    const buttons = [...breadcrumbs.matchAll(/<button\b[\s\S]*?<\/button>/g)]
+      .map(([button]) => button);
+
+    expect(breadcrumbs).toContain("Bound Revision");
+    expect(breadcrumbs).toContain("Data file membership");
+    expect(breadcrumbs).toContain("data-abc-0.parquet");
+    expect(breadcrumbs).toContain("Row Groups");
+    expect(breadcrumbs).toContain("Row Group #3");
+    expect(buttons.some((button) => button.includes("Bound Revision"))).toBe(true);
+    expect(buttons.some((button) => button.includes("Data file membership"))).toBe(true);
+    expect(buttons.some((button) => button.includes("data-abc-0.parquet"))).toBe(true);
+    expect(buttons.some((button) => button.includes("Row Groups"))).toBe(false);
+    expect(buttons.some((button) => button.includes("Row Group #3"))).toBe(false);
+  });
+
   test("keeps ORC Stripe and Stream terms native inside a Paimon data file", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
@@ -3905,6 +4113,58 @@ describe("Paimon session outline", () => {
     expect(outline).toBeDefined();
     expect(outline).toContain(">Query</button>");
     expect(outline).toContain(">pk_mor</button>");
+  });
+
+  test("offers only the Bound Revision destinations included in a reduced build", () => {
+    const schemaOnly = createReducedFormatFrontendsForTest({
+      available: ["paimon.recognize", "paimon.open", "paimon.schema"],
+    });
+    const overviewSession = paimonSession(
+      "paimon-schema-only",
+      { root: "file", file: paimonRoute({ page: "overview" }) },
+    );
+    const overview = renderWorkbench(
+      [pane("pane-paimon-schema-only", overviewSession)],
+      { kind: "pane", paneId: "pane-paimon-schema-only" },
+      "pane-paimon-schema-only",
+      null,
+      null,
+      false,
+      false,
+      schemaOnly,
+    );
+    expect(overview).toContain('aria-label="Open Bound schema"');
+    for (const unavailable of [
+      "Open Bound Revision",
+      "Open Snapshot metadata",
+      "Open Manifest occurrences",
+      "Open Data file membership",
+      "Open Physical layout",
+      "Open Changelog artifacts",
+      "Open Table indexes",
+    ]) expect(overview).not.toContain(`aria-label="${unavailable}"`);
+
+    const snapshotOnly = createReducedFormatFrontendsForTest({
+      available: ["paimon.recognize", "paimon.open", "paimon.snapshot"],
+    });
+    const revisionSession = paimonSession(
+      "paimon-snapshot-only",
+      { root: "file", file: paimonRoute({ page: "current-revision" }) },
+    );
+    const revision = renderWorkbench(
+      [pane("pane-paimon-snapshot-only", revisionSession)],
+      { kind: "pane", paneId: "pane-paimon-snapshot-only" },
+      "pane-paimon-snapshot-only",
+      null,
+      null,
+      false,
+      false,
+      snapshotOnly,
+    );
+    expect(revision).toContain('aria-label="Open Snapshot metadata"');
+    expect(revision).not.toContain('aria-label="Open Bound schema"');
+    expect(revision).not.toContain('aria-label="Open Manifest occurrences"');
+    expect(revision).not.toContain('aria-label="Open Data file membership"');
   });
 
   test("carries the native levels and Query, which every File Tab has", () => {

@@ -1022,8 +1022,48 @@ function OrcStreamPage({
     );
   }
 
-  const busy = streamIntrospectAvailable && Boolean(detailState?.loading);
-  const failure = streamIntrospectAvailable ? detailState?.error ?? null : null;
+  const descriptor = streamDescriptorRows(stream, t);
+  const identity = (
+    <AccountSubjectBar
+      icon="page"
+      tone="page"
+      kind={t("orc.stream")}
+      name={t("orc.streamLabel", { stream: streamOrdinal })}
+      address={t("orc.streamScope", {
+        stripe,
+        column: stream.columnId,
+        stream: streamOrdinal,
+      })}
+      tags={<OrcStreamKindBadge kind={stream.kind} />}
+    />
+  );
+  const descriptorAccount = (
+    <AccountCard
+      id="orc-stream-descriptor"
+      icon="page"
+      tone="page"
+      title={t("orc.streamDescriptor")}
+      bodyKind="facts"
+      question={t("orc.streamIdentitySubtitle", { stripe })}
+      coverage={{ kind: "complete", retained: descriptor.length }}
+      provenance="decoderNative"
+    >
+      <AccountFacts
+        label={t("orc.streamLedger", { stream: streamOrdinal })}
+        rows={descriptor}
+      />
+    </AccountCard>
+  );
+  if (!streamIntrospectAvailable) {
+    return (
+      <AccountGridPage className="orc-stream-page" identity={identity}>
+        {descriptorAccount}
+      </AccountGridPage>
+    );
+  }
+
+  const busy = Boolean(detailState?.loading);
+  const failure = detailState?.error ?? null;
   /**
    * What a Detail-backed account says before it has been admitted. Introspect
    * is a Live operation, so `pending` is honest here in a way it never is for
@@ -1031,9 +1071,6 @@ function OrcStreamPage({
    * not-yet-invoked one stays neutral.
    */
   const unadmitted = (): AccountCoverage => {
-    if (!streamIntrospectAvailable) {
-      return { kind: "notImplemented", reason: t("orc.streamIntrospectNotIncluded") };
-    }
     if (busy) return { kind: "pending" };
     if (failure) return { kind: "unavailable", reason: t("orc.streamDetailFailed") };
     // A chip that names the operation it is waiting on can be that operation.
@@ -1066,7 +1103,7 @@ function OrcStreamPage({
    * a failed move to another window left the reader with the last window that
    * succeeded and nothing to retry with.
    */
-  const introspect = streamIntrospectAvailable && (!detail || failure)
+  const introspect = !detail || failure
     ? (
         <DataActionButton
           kind="introspect"
@@ -1083,7 +1120,6 @@ function OrcStreamPage({
     offset,
   );
 
-  const descriptor = streamDescriptorRows(stream, t);
   const payload: AccountCoverage = detail
     ? {
         kind: "sample",
@@ -1118,20 +1154,7 @@ function OrcStreamPage({
   return (
     <AccountGridPage
       className="orc-stream-page"
-      identity={(
-        <AccountSubjectBar
-          icon="page"
-          tone="page"
-          kind={t("orc.stream")}
-          name={t("orc.streamLabel", { stream: streamOrdinal })}
-          address={t("orc.streamScope", {
-            stripe,
-            column: stream.columnId,
-            stream: streamOrdinal,
-          })}
-          tags={<OrcStreamKindBadge kind={stream.kind} />}
-        />
-      )}
+      identity={identity}
       actions={introspect}
       boundary={(
         <>
@@ -1158,21 +1181,7 @@ function OrcStreamPage({
         </>
       )}
     >
-      <AccountCard
-        id="orc-stream-descriptor"
-        icon="page"
-        tone="page"
-        title={t("orc.streamDescriptor")}
-        bodyKind="facts"
-        question={t("orc.streamIdentitySubtitle", { stripe })}
-        coverage={{ kind: "complete", retained: descriptor.length }}
-        provenance="decoderNative"
-      >
-        <AccountFacts
-          label={t("orc.streamLedger", { stream: streamOrdinal })}
-          rows={descriptor}
-        />
-      </AccountCard>
+      {descriptorAccount}
 
       <AccountCard
         id="orc-stored-payload"

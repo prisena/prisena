@@ -27,7 +27,7 @@ import {
   projectParquetPageIntrospect,
   projectParquetPreview,
   projectParquetQuickLook,
-  resolvePaimonChildFormat,
+  resolveRetainedPaimonChildFormat,
   type AdmittedFormatFunctions,
   type FormatNativeActionProjection,
 } from "../formats/frontend";
@@ -40,9 +40,11 @@ import type {
   HudiPageRequest,
   HudiRawRequest,
   PaimonAccountPageRequest,
+  PaimonAccountPageKind,
   PaimonOutlineStructureRequest,
   PaimonMetadataNavigationTarget,
   PaimonDataFileFormat,
+  PaimonTableRoute,
   InspectionPreviewScope,
   QuickLookRequest,
 } from "../types";
@@ -84,6 +86,17 @@ import {
 import { paimonOutlineStructureRequestKey } from "./paimonOutlineStructureState";
 import { structureWindowRows } from "./inspectionPaging";
 import { resolvePaimonMetadataDestination } from "./paimonMetadataNavigation";
+
+type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
+type KnownPaimonChildFormat = Exclude<PaimonDataFileFormat, "unknown">;
+type PaimonTableRuntimeFunctionId =
+  | "paimon.snapshot"
+  | "paimon.schema"
+  | "paimon.manifests"
+  | "paimon.membership"
+  | "paimon.layout"
+  | "paimon.changelog"
+  | "paimon.indexes";
 
 /** Matches the backend's own manifest and entry page defaults. */
 
@@ -213,22 +226,64 @@ function requirePaimonChildStructureForSession(
     || requireSelectedFormatFunction(formatFunctions, functionId);
 }
 
-function paimonOutlineStructureFunction(
+function requirePaimonTableFunctionForSession(
+  formatFunctions: AdmittedFormatFunctions,
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  functionId: PaimonTableRuntimeFunctionId,
+): boolean {
+  const session = getSessionState(state, sessionId);
+  return Boolean(
+    session
+    && !session.closeRequest
+    && session.overview.targetKind === "paimonTable"
+    && requireSelectedFormatFunction(formatFunctions, functionId),
+  );
+}
+
+function paimonOutlineStructureAdmission(
   request: PaimonOutlineStructureRequest,
-): PaimonChildStructureFunctionId {
+): {
+  readonly functionId: PaimonChildStructureFunctionId;
+  readonly format: KnownPaimonChildFormat;
+} {
   switch (request.kind) {
     case "parquetRowGroups":
     case "parquetColumnChunks":
     case "parquetPages":
-      return "paimon.child.parquet.structure";
+      return {
+        functionId: "paimon.child.parquet.structure",
+        format: "parquet",
+      };
     case "orcSchema":
     case "orcStripes":
     case "orcColumns":
     case "orcStreams":
-      return "paimon.child.orc.structure";
+      return { functionId: "paimon.child.orc.structure", format: "orc" };
     case "avroSchema":
     case "avroBlocks":
-      return "paimon.child.avro.structure";
+      return { functionId: "paimon.child.avro.structure", format: "avro" };
+  }
+}
+
+function paimonAccountPageFunction(
+  kind: PaimonAccountPageKind,
+): PaimonTableRuntimeFunctionId {
+  switch (kind) {
+    case "manifestOccurrences":
+    case "manifestArtifacts":
+    case "manifestEntries":
+      return "paimon.manifests";
+    case "dataFileIdentities":
+      return "paimon.membership";
+    case "partitions":
+    case "bucketCoordinates":
+      return "paimon.layout";
+    case "changelogEntries":
+      return "paimon.changelog";
+    case "indexEntries":
+    case "deletionVectors":
+      return "paimon.indexes";
   }
 }
 
@@ -387,12 +442,20 @@ function createInspectionSessionIOCallbacks({
    * data file's Parquet levels, which the Paimon adapter delegates and whose
    * File Reference it carries back so both halves of the key are minted once.
    */
-  const ensureQuickLook = (sessionId: string, route: InspectionRoute) => {
+  const ensureQuickLook = async (sessionId: string, route: InspectionRoute) => {
     if (route.root === "file" && route.file.kind === "paimonTable") {
       if (!requireProjectedFormatAction(
         formatFunctions,
         projectPaimonQuickLook(formatFunctions, route.file.page),
       )) return Promise.resolve();
+      if (
+        route.file.page.page === "data-file"
+        && !await admitPaimonChildSource(
+          sessionId,
+          route.file.page,
+          "parquet",
+        )
+      ) return;
       const asked = paimonQuickLookSubject(route.file.page);
       if (!asked) return Promise.resolve();
       return loadQuickLook(
@@ -735,6 +798,12 @@ function createInspectionSessionIOCallbacks({
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
     if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    if (!requirePaimonTableFunctionForSession(
+      formatFunctions,
+      workspaceRef.current,
+      sessionId,
+      paimonAccountPageFunction(request.kind),
+    )) return Promise.resolve();
     const targetRevision = session.overview.sourceRevision;
     const key = metadataRequestKey("paimonCurrentPage", owner, request.kind,
       JSON.stringify(request.parent),
@@ -794,6 +863,12 @@ function createInspectionSessionIOCallbacks({
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
     if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    if (!requirePaimonTableFunctionForSession(
+      formatFunctions,
+      workspaceRef.current,
+      sessionId,
+      kind === "snapshotJson" ? "paimon.snapshot" : "paimon.schema",
+    )) return Promise.resolve();
     const root = session.paimonCurrentRevision.root;
     const summary = kind === "snapshotJson"
       ? root?.targetRevision.snapshotValue
@@ -878,6 +953,12 @@ function createInspectionSessionIOCallbacks({
   ) => {
     const initial = getSessionState(workspaceRef.current, sessionId);
     if (initial?.overview.targetKind !== "paimonTable" || initial.closeRequest) return null;
+    if (!requirePaimonTableFunctionForSession(
+      formatFunctions,
+      workspaceRef.current,
+      sessionId,
+      target.kind === "manifestOccurrence" ? "paimon.manifests" : "paimon.indexes",
+    )) return null;
     const targetRevision = initial.overview.sourceRevision;
     const isCurrent = () => {
       const session = getSessionState(workspaceRef.current, sessionId);
@@ -945,9 +1026,16 @@ function createInspectionSessionIOCallbacks({
     sessionId: string,
     matches: (item: import("../types").PaimonDataFileIdentityItem) => boolean,
     canContinue: () => boolean = () => true,
+    publication: "publish" | "validateOnly" = "publish",
   ) => {
     const initial = getSessionState(workspaceRef.current, sessionId);
     if (initial?.overview.targetKind !== "paimonTable" || initial.closeRequest) return null;
+    if (!requirePaimonTableFunctionForSession(
+      formatFunctions,
+      workspaceRef.current,
+      sessionId,
+      "paimon.membership",
+    )) return null;
     const cached = retainedPaimonDataFileIdentityPageBy(sessionId, matches);
     if (cached) return cached;
     const targetRevision = initial.overview.sourceRevision;
@@ -979,25 +1067,27 @@ function createInspectionSessionIOCallbacks({
       ) return null;
       const item = page.items.find(matches);
       if (item) {
-        sequences.metadata += 1;
-        const requestId = `paimon-current-reveal-${sequences.metadata}`;
-        if (!dispatch({
-          type: "paimon-current/page-started",
-          sessionId,
-          targetRevision,
-          owner: "route",
-          requestId,
-          request,
-        })) return null;
-        dispatch({
-          type: "paimon-current/page-loaded",
-          sessionId,
-          targetRevision,
-          owner: "route",
-          requestId,
-          request,
-          page,
-        });
+        if (publication === "publish") {
+          sequences.metadata += 1;
+          const requestId = `paimon-current-reveal-${sequences.metadata}`;
+          if (!dispatch({
+            type: "paimon-current/page-started",
+            sessionId,
+            targetRevision,
+            owner: "route",
+            requestId,
+            request,
+          })) return null;
+          dispatch({
+            type: "paimon-current/page-loaded",
+            sessionId,
+            targetRevision,
+            owner: "route",
+            requestId,
+            request,
+            page,
+          });
+        }
         return { request, item };
       }
       total = page.total;
@@ -1020,6 +1110,117 @@ function createInspectionSessionIOCallbacks({
     string,
     PaimonPreviewIdentityFlight
   >();
+
+  const projectedPaimonSession = (sessionId: string) => {
+    const state = workspaceRef.current;
+    const tabId = Object.entries(state.tabs).find(([, tab]) => (
+      (tab.kind === "file" || tab.kind === "run")
+      && tab.sessionId === sessionId
+    ))?.[0];
+    return tabId ? projectSessionState(state, tabId) : null;
+  };
+
+  const paimonDataFileRouteForReference = (
+    sessionId: string,
+    fileReference: string,
+  ): PaimonDataFileRoute | null => {
+    const state = workspaceRef.current;
+    for (const tab of Object.values(state.tabs)) {
+      if (
+        tab.kind === "file"
+        && tab.sessionId === sessionId
+        && tab.route.root === "file"
+        && tab.route.file.kind === "paimonTable"
+        && tab.route.file.page.page === "data-file"
+        && tab.route.file.page.fileReference === fileReference
+      ) return tab.route.file.page;
+    }
+    const session = getSessionState(state, sessionId);
+    const outlined = session && Object.values(session.paimonOutlineStructure.files)
+      .find((candidate) => candidate.dataFile.fileReference === fileReference);
+    if (outlined) return outlined.dataFile;
+    const retained = retainedPaimonDataFileIdentityPageBy(
+      sessionId,
+      (candidate) => candidate.fileReference === fileReference,
+    );
+    return retained
+      ? {
+          page: "data-file",
+          dataFileIdentityReference: retained.item.dataFileIdentityReference,
+          fileReference,
+          within: null,
+        }
+      : null;
+  };
+
+  const resolveRuntimePaimonChildFormat = async (
+    sessionId: string,
+    route: PaimonDataFileRoute,
+    canContinue: () => boolean = () => true,
+  ): Promise<PaimonDataFileFormat | null> => {
+    const projected = projectedPaimonSession(sessionId);
+    const retained = projected
+      ? resolveRetainedPaimonChildFormat(projected, route)
+      : null;
+    if (retained !== null) return retained;
+    if (route.fileReference === null) return null;
+    const identityReference = route.dataFileIdentityReference;
+    const resolved = await findPaimonDataFileIdentityPageBy(
+      sessionId,
+      (candidate) => candidate.fileReference === route.fileReference
+        && (!identityReference
+          || candidate.dataFileIdentityReference === identityReference),
+      canContinue,
+      "validateOnly",
+    );
+    if (!resolved) return null;
+    // The format projector is also the module-owned contradiction check. Its
+    // decision is not consumed here; the caller gates the structure/detail
+    // function independently.
+    projectPaimonPreview(formatFunctions, route, resolved.item.fileFormat);
+    return resolved.item.fileFormat;
+  };
+
+  const admitPaimonChildSource = async (
+    sessionId: string,
+    route: PaimonDataFileRoute,
+    expected: KnownPaimonChildFormat,
+    canContinue: () => boolean = () => true,
+  ): Promise<boolean> => {
+    let resolved: PaimonDataFileFormat | null;
+    try {
+      resolved = await resolveRuntimePaimonChildFormat(
+        sessionId,
+        route,
+        canContinue,
+      );
+    } catch (error) {
+      if (error instanceof FormatFrontendError) throw error;
+      return false;
+    }
+    if (resolved === null || resolved === "unknown") return false;
+    if (resolved !== expected) {
+      throw new FormatFrontendError(
+        "resolvedChildFormatMismatch",
+        `Paimon ${expected} operation targets a retained ${resolved} child`,
+      );
+    }
+    return true;
+  };
+
+  const admitPaimonChildReference = async (
+    sessionId: string,
+    fileReference: string | undefined,
+    expected: KnownPaimonChildFormat,
+  ): Promise<boolean> => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return true;
+    if (!fileReference) return false;
+    const route = paimonDataFileRouteForReference(sessionId, fileReference);
+    return route
+      ? admitPaimonChildSource(sessionId, route, expected)
+      : false;
+  };
 
   const findPaimonDataFileIdentityPage = (
     sessionId: string,
@@ -1050,6 +1251,7 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "paimon.child.orc.structure",
     )) return;
+    if (!await admitPaimonChildReference(sessionId, fileReference, "orc")) return;
     try {
       const page = await inspectorApi.getOrcSchema(
         sessionId,
@@ -1089,6 +1291,7 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "paimon.child.orc.structure",
     )) return;
+    if (!await admitPaimonChildReference(sessionId, fileReference, "orc")) return;
     try {
       const page = await inspectorApi.getOrcStripes(
         sessionId,
@@ -1135,6 +1338,7 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "paimon.child.orc.structure",
     )) return;
+    if (!await admitPaimonChildReference(sessionId, fileReference, "orc")) return;
     try {
       const page = await inspectorApi.getOrcStripeColumns(
         sessionId,
@@ -1169,6 +1373,7 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "paimon.child.orc.structure",
     )) return;
+    if (!await admitPaimonChildReference(sessionId, fileReference, "orc")) return;
     try {
       const page = await inspectorApi.getOrcStreams(
         sessionId,
@@ -1203,6 +1408,7 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "paimon.child.avro.structure",
     )) return;
+    if (!await admitPaimonChildReference(sessionId, fileReference, "avro")) return;
     try {
       const page = await inspectorApi.getAvroSchema(
         sessionId,
@@ -1242,6 +1448,7 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "paimon.child.avro.structure",
     )) return;
+    if (!await admitPaimonChildReference(sessionId, fileReference, "avro")) return;
     try {
       const page = await inspectorApi.getAvroBlocks(
         sessionId,
@@ -1328,7 +1535,7 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
-  const loadRowGroupPage = (
+  const loadRowGroupPage = async (
     sessionId: string,
     offset: number,
     fileReference?: string,
@@ -1339,6 +1546,11 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "parquet.row-groups",
     )) return Promise.resolve();
+    if (!await admitPaimonChildReference(
+      sessionId,
+      fileReference,
+      "parquet",
+    )) return;
     const subjectKey = parquetSubjectKey(fileReference);
     const key = metadataRequestKey(
       "rowGroups",
@@ -1398,7 +1610,7 @@ function createInspectionSessionIOCallbacks({
     );
   };
 
-  const loadPaimonOutlineStructure = (
+  const loadPaimonOutlineStructure = async (
     sessionId: string,
     request: PaimonOutlineStructureRequest,
   ) => {
@@ -1406,11 +1618,25 @@ function createInspectionSessionIOCallbacks({
     if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) {
       return Promise.resolve();
     }
+    const admission = paimonOutlineStructureAdmission(request);
     if (!requireSelectedFormatFunction(
       formatFunctions,
-      paimonOutlineStructureFunction(request),
+      admission.functionId,
     )) return Promise.resolve();
     const targetRevision = session.overview.sourceRevision;
+    const stillCurrent = () => {
+      const current = getSessionState(workspaceRef.current, sessionId);
+      return current?.overview.targetKind === "paimonTable"
+        && current.overview.sourceRevision === targetRevision
+        && !current.closeRequest;
+    };
+    if (!await admitPaimonChildSource(
+      sessionId,
+      request.dataFile,
+      admission.format,
+      stillCurrent,
+    )) return;
+    if (!stillCurrent()) return;
     const requestKey = paimonOutlineStructureRequestKey(request);
     const coordinatorKey = metadataRequestKey(
       "paimonOutlineStructure",
@@ -1561,6 +1787,12 @@ function createInspectionSessionIOCallbacks({
     sessionId: string,
     offset: number,
   ) => {
+    if (!requirePaimonTableFunctionForSession(
+      formatFunctions,
+      workspaceRef.current,
+      sessionId,
+      "paimon.manifests",
+    )) return Promise.resolve();
     const key = metadataRequestKey(
       "manifests",
       offset,
@@ -1617,6 +1849,12 @@ function createInspectionSessionIOCallbacks({
     manifest: string,
     offset: number,
   ) => {
+    if (!requirePaimonTableFunctionForSession(
+      formatFunctions,
+      workspaceRef.current,
+      sessionId,
+      "paimon.manifests",
+    )) return Promise.resolve();
     const key = metadataRequestKey(
       "manifestEntries",
       manifest,
@@ -1674,7 +1912,7 @@ function createInspectionSessionIOCallbacks({
     );
   };
 
-  const loadColumnChunkPage = (
+  const loadColumnChunkPage = async (
     sessionId: string,
     rowGroup: number,
     offset: number,
@@ -1687,6 +1925,11 @@ function createInspectionSessionIOCallbacks({
       sessionId,
       "parquet.column-chunks",
     )) return Promise.resolve();
+    if (!await admitPaimonChildReference(
+      sessionId,
+      fileReference,
+      "parquet",
+    )) return;
     const subjectKey = parquetSubjectKey(fileReference);
     const routeOwned = owner === "route";
     if (
@@ -1801,7 +2044,7 @@ function createInspectionSessionIOCallbacks({
     );
   };
 
-  const loadParquetPagePage = (
+  const loadParquetPagePage = async (
     sessionId: string,
     route: InspectionRoute,
     rowGroup: number,
@@ -1816,6 +2059,11 @@ function createInspectionSessionIOCallbacks({
       "parquet.pages",
     )) return Promise.resolve();
     const fileReference = addressedFileReference(route);
+    if (!await admitPaimonChildReference(
+      sessionId,
+      fileReference,
+      "parquet",
+    )) return;
     const subjectKey = parquetSubjectKey(fileReference);
     const routeOwned = owner === "route";
     if (
@@ -2003,7 +2251,7 @@ function createInspectionSessionIOCallbacks({
       // contract failure before any Preview state or reader call.
       const projectedSession = projectSessionState(workspace, tabId);
       if (projectedSession) {
-        resolvedPaimonChildFormat = resolvePaimonChildFormat(
+        resolvedPaimonChildFormat = resolveRetainedPaimonChildFormat(
           projectedSession,
           paimonDataFileRoute,
         );
@@ -2044,6 +2292,7 @@ function createInspectionSessionIOCallbacks({
             sessionId,
             matchesIdentity,
             flightStillRelevant,
+            "validateOnly",
           );
           flight = { routeKey: requestedRouteKey, tabSnapshot: tab, promise };
           paimonPreviewIdentityFlights.set(tabId, flight);
@@ -2212,6 +2461,16 @@ function createInspectionSessionIOCallbacks({
       introspect !== null
       && !requireProjectedFormatAction(formatFunctions, introspect)
     ) return;
+    if (
+      tab.route.root === "file"
+      && tab.route.file.kind === "paimonTable"
+      && tab.route.file.page.page === "data-file"
+      && !await admitPaimonChildSource(
+        sessionId,
+        tab.route.file.page,
+        "parquet",
+      )
+    ) return;
     const fileReference = addressedFileReference(tab.route);
     const subjectKey = parquetSubjectKey(fileReference);
     const retained = tab.pageDetail;
@@ -2318,11 +2577,16 @@ function createInspectionSessionIOCallbacks({
       kind === "orcFile"
         ? "paimon.child.orc.structure"
         : "paimon.child.avro.structure",
-    )) return;
+    )) return false;
+    if (!await admitPaimonChildReference(
+      sessionId,
+      fileReference,
+      kind === "orcFile" ? "orc" : "avro",
+    )) return false;
     const metadata = getSessionState(workspaceRef.current, sessionId)?.metadata;
     if (metadata?.formatSubjectKey === subjectKey) {
       const held = kind === "orcFile" ? metadata.orcFileEvidence : metadata.avroFileEvidence;
-      if (held) return;
+      if (held) return true;
     }
     const value = kind === "orcFile"
       ? await inspectorApi.getOrcFileEvidence(sessionId, fileReference)
@@ -2334,14 +2598,14 @@ function createInspectionSessionIOCallbacks({
     // ignored — it would wipe the newer subject's evidence and windows, and
     // nothing refetches them until the next navigation.
     const current = getSessionState(workspaceRef.current, sessionId);
-    if (!current || current.closeRequest) return;
+    if (!current || current.closeRequest) return false;
     const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
       tab.kind === "file"
       && tab.sessionId === sessionId
       && addressedFileReference(tab.route) === fileReference
     ));
-    if (!stillAddressed) return;
-    dispatch({
+    if (!stillAddressed) return false;
+    return dispatch({
       type: "format/file-evidence-loaded",
       sessionId,
       subjectKey,
@@ -2359,9 +2623,9 @@ function createInspectionSessionIOCallbacks({
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
     if (!requireProjectedFormatRoute(formatFunctions, route)) return;
     // Before the level windows, because the picture is what the page states
-    // first and it costs no source I/O. Not awaited: a projection over the
-    // retained arena has nothing the windows below need.
-    void ensureQuickLook(sessionId, route);
+    // first. Await the admission step so a Paimon member cannot start a
+    // Quick Look read from stale Route shape before retained-format validation.
+    await ensureQuickLook(sessionId, route);
     const standaloneFormatSubjectKey = "session";
     if (route.file.kind === "avroFile") {
       try {
@@ -2538,6 +2802,7 @@ function createInspectionSessionIOCallbacks({
             blocks,
           });
         } catch (error) {
+          if (error instanceof FormatFrontendError) throw error;
           dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
         }
         return;
@@ -2669,12 +2934,12 @@ function createInspectionSessionIOCallbacks({
       const physical = paimonPage.physical;
       if (fileReference && physical?.kind === "avroFile") {
         try {
-          await ensureNestedFileEvidence(
+          if (!await ensureNestedFileEvidence(
             sessionId,
             parquetSubjectKey(fileReference),
             fileReference,
             "avroFile",
-          );
+          )) return;
           if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
           const [header, schema, blocks] = await Promise.all([
             inspectorApi.getAvroHeader(sessionId, fileReference),
@@ -2691,6 +2956,7 @@ function createInspectionSessionIOCallbacks({
             blocks,
           });
         } catch (error) {
+          if (error instanceof FormatFrontendError) throw error;
           dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
         }
         return;
@@ -2699,7 +2965,12 @@ function createInspectionSessionIOCallbacks({
         const page = physical.page;
         const subjectKey = parquetSubjectKey(fileReference);
         try {
-          await ensureNestedFileEvidence(sessionId, subjectKey, fileReference, "orcFile");
+          if (!await ensureNestedFileEvidence(
+            sessionId,
+            subjectKey,
+            fileReference,
+            "orcFile",
+          )) return;
           if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
           if (page.page === "overview" || page.page === "schema") {
             await loadOrcSchemaPage(sessionId, 0, fileReference);
@@ -2738,6 +3009,7 @@ function createInspectionSessionIOCallbacks({
             dispatch({ type: "orc/streams-loaded", sessionId, subjectKey, key: `${page.stripe}:all`, page: streams });
           }
         } catch (error) {
+          if (error instanceof FormatFrontendError) throw error;
           dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
         }
         return;
@@ -2766,6 +3038,7 @@ function createInspectionSessionIOCallbacks({
             identity.fileFormat === "orc" ? "orcFile" : "avroFile",
           );
         } catch (error) {
+          if (error instanceof FormatFrontendError) throw error;
           dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
         }
         return;
@@ -2934,12 +3207,12 @@ function createInspectionSessionIOCallbacks({
       // states why this format has no picture. Asked for here rather than left
       // to the page's mount, so the two asks stay in the same order for every
       // format: the Route first, the page only for what the Route never saw.
-      void ensureQuickLook(sessionId, route);
+      await ensureQuickLook(sessionId, route);
       return;
     }
     // A Parquet Session fills its own windows below instead of going through
     // `ensureRouteData`, so the opening Route's picture is asked for here.
-    void ensureQuickLook(sessionId, route);
+    await ensureQuickLook(sessionId, route);
     const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
     const rowGroup = filePage
       && (
@@ -3006,6 +3279,7 @@ function createInspectionSessionIOCallbacks({
         || tab.sessionId !== sessionId
         || tab.route.root !== "file"
         || tab.route.file.kind !== "paimonTable"
+        || tab.route.file.page.page !== "data-file"
         || !requireProjectedFormatAction(
           formatFunctions,
           projectPaimonOrcStreamIntrospect(
@@ -3014,6 +3288,11 @@ function createInspectionSessionIOCallbacks({
           ),
         )
       ) return;
+      if (!await admitPaimonChildSource(
+        sessionId,
+        tab.route.file.page,
+        "orc",
+      )) return;
     }
     const subjectKey = parquetSubjectKey(fileReference);
     const key = `${stripe}:${stream}`;
@@ -3096,6 +3375,7 @@ function createInspectionSessionIOCallbacks({
         || tab.sessionId !== sessionId
         || tab.route.root !== "file"
         || tab.route.file.kind !== "paimonTable"
+        || tab.route.file.page.page !== "data-file"
         || !requireProjectedFormatAction(
           formatFunctions,
           projectPaimonAvroBlockDetail(
@@ -3104,6 +3384,11 @@ function createInspectionSessionIOCallbacks({
           ),
         )
       ) return;
+      if (!await admitPaimonChildSource(
+        sessionId,
+        tab.route.file.page,
+        "avro",
+      )) return;
     }
     const subjectKey = parquetSubjectKey(fileReference);
     const requestId = `avro-block-detail-${++sequences.metadata}`;

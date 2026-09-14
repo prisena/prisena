@@ -759,7 +759,7 @@ describe("ORC structure presentation", () => {
     expect(markup).not.toContain("account-chip--coverage is-warning");
   });
 
-  test("omits Paimon Stream Introspect and its retained-payload route when not built", () => {
+  test("omits every Stream Introspect account when the Paimon child function is not built", () => {
     const before = render(
       { page: "stream", stripe: 0, stream: 1 },
       { streamDetails: {}, streamDetail: null },
@@ -767,9 +767,14 @@ describe("ORC structure presentation", () => {
       undefined,
       false,
     );
-    expect(before).toContain("Stream Introspect is not included in this build");
+    expect(before).toContain("Stream descriptor");
     expect(before).not.toContain('data-data-action="introspect"');
     expect(before).not.toContain("account-chip__admit");
+    expect(before).not.toContain('aria-label="Stored payload"');
+    expect(before).not.toContain('aria-label="Stored framing inventory"');
+    expect(before).not.toContain('aria-label="Row Index entries"');
+    expect(before).not.toContain('aria-label="Bloom entries"');
+    expect(before).not.toContain("this Stream&#x27;s Introspect");
 
     const retained = render(
       { page: "stream", stripe: 0, stream: 0 },
@@ -778,7 +783,8 @@ describe("ORC structure presentation", () => {
       undefined,
       false,
     );
-    expect(retained).toContain("3.00 B sampled of 11.0 B");
+    expect(retained).toContain("Stream descriptor");
+    expect(retained).not.toContain("3.00 B sampled of 11.0 B");
     expect(retained).not.toContain("Inspect bytes");
   });
 

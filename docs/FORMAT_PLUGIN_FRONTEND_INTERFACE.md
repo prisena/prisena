@@ -62,11 +62,14 @@ interface AdmittedFormatFunctions {
 }
 ```
 
-`bundledFormatFrontends` is the single application-lifetime instance used by
-the current production frontend. It admits all bundled functions so the first
-migration preserves existing behavior. Tests inject a reduced immutable
-snapshot through `createReducedFormatFrontendsForTest`; #249 will replace the
-static all-bundled construction with the validated native startup result.
+`bundledFormatFrontends` is the immutable default constructed in each frontend
+JavaScript realm. It admits all bundled functions so the first migration
+preserves existing behavior. Tests inject a reduced immutable snapshot through
+`createReducedFormatFrontendsForTest`; #249 will replace the static all-bundled
+value with the validated native startup result. `FormatFrontendProvider`
+supplies one realm-local registry to its tree. A detached Editor Window owns a
+separate realm, so #249 must deliver the same validated snapshot value to that
+realm before it renders; object identity cannot cross Webviews.
 
 Registration validates every known owner, descriptor, Query function,
 dependency edge and selected closure. It rejects unknown or duplicate
@@ -133,7 +136,7 @@ Quick Look subjects, semantic marks, copy, Reveal, and Generator controls.
 Shared Account Grid and Tool primitives remain Workbench presentation helpers;
 they do not acquire format semantics.
 
-The representative integration consumes the same frozen registry at three
+The representative integration consumes the same frozen registry at four
 boundaries:
 
 1. Outline and structural quick navigation remove a Parquet or Paimon File
@@ -141,14 +144,18 @@ boundaries:
    selected descendants remains as a non-navigable context node. Revision stays
    present; Query follows the descriptor; successful Run presentation remains
    immutable.
-2. Active Preview and Physical entries Tool admission checks the exact
-   applicable Parquet or Paimon function without changing the six Tool
-   identities. Route-level `notApplicable` removes the action, while ADR-0040's
-   fixed empty Preview Tool remains admitted for an ordinary File Tab.
-3. Session I/O rechecks the same function before representative route loading,
-   Quick Look, Preview, or Parquet Page Introspect dispatch, and Query execution
-   rechecks the Workbench descriptor. A reduced snapshot therefore produces no
-   native call even for a stale or programmatic action.
+2. The Editor rejects an unselected File or Query Route before rendering its
+   body. Preview, Parquet Page Introspect, ORC Stream Introspect, Avro Block
+   Detail, and their Stored payload entries are projected separately.
+3. Active Preview and Physical entries Tool content checks the exact applicable
+   function without changing the six Tool identities. Route-level
+   `notApplicable` removes the action, while ADR-0040's fixed empty Preview Tool
+   remains admitted for an ordinary File Tab.
+4. Session I/O rechecks the same function before route, Outline child, child
+   file-evidence, Quick Look, Preview, Parquet/ORC/Avro structure, or native
+   detail dispatch. Query execution rechecks the Workbench descriptor. A
+   reduced snapshot therefore produces no native call or partial source-error
+   state even for a stale or programmatic action.
 
 The native side remains authoritative. Frontend admission does not replace
 Window, Session, Revision, opaque reference, purpose, budget, cancellation,
@@ -168,6 +175,13 @@ retained `parquet | orc | avro` identity before selecting the matching
 parent-owned Preview function. A route that simultaneously claims Parquet
 `within` and ORC/Avro `physical`, or contradicts its retained child format,
 fails closed.
+
+ORC Stream Introspect and Avro Block Detail keep their separate action kinds,
+copy, detail coverage, and Stored payload ownership. A missing ORC or Avro
+function removes only its matching action and native call. Top-member identity
+resolution shares one bounded in-flight lookup per Tab and Route; a monotonic
+per-Tab intent admits only the latest Preview offset and prevents a completion
+from surviving navigation away and back.
 
 Paimon Quick Look keeps its current table and nested-Parquet subjects. The
 registry does not invent Paimon-owned ORC or Avro Quick Look. Shared TSX helpers
@@ -208,9 +222,18 @@ that dependency inversion can keep a small core and shell Fresh after a real
 Paimon implementation edit without a worker. Together these results keep
 function selection independent from the eventual Rust process/build grouping.
 
-This slice registers only Parquet and Paimon. ORC, Avro, CSV, Iceberg, Delta,
-Hudi, Generator actions, Workspace recognition/Open surfaces, complete Query
-dispatch, and all remaining operation paths need separate migrations. #249
+The fine function closure controls advertised routes and operations at startup
+and runtime. It does not define compiler units. Packaging maps those functions
+onto coarse first-party build groups, initially
+`format × {inspect, query, generate}`; one selected function can therefore keep sibling implementation code
+compiled without advertising the sibling function. This amends ADR-0134's
+earlier statement that the same resolved function closure directly controlled
+Rust and frontend compilation. The one frontend bundle remains compiled whole.
+
+This slice registers only standalone Parquet and Paimon, including Paimon's
+private ORC/Avro child functions. Standalone ORC, Avro, CSV, Iceberg, Delta,
+Hudi, Generator actions, Workspace recognition/Open surfaces, and remaining
+operation paths need separate migrations. #249
 still owns native discovery, exact startup identity, artifact verification, and
 mixed-cohort rejection. Native WKWebView, packaging, signing, notarization, and
 distribution acceptance remain pending. Prisena remains a local macOS

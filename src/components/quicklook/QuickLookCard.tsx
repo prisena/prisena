@@ -150,6 +150,8 @@ export interface QuickLookCardProps {
   onHover(key: string | null): void;
   /** Absent until a format's adapter can turn an identity into a route. */
   onDrill?(identity: QuickLookIdentity): void;
+  /** A fine-grained build may admit only some identity destinations. */
+  canDrill?(identity: QuickLookIdentity): boolean;
   /** How the host names a destination; a generic word stands in without one. */
   identityLabel?(identity: QuickLookIdentity): string;
   wide?: boolean;
@@ -163,6 +165,7 @@ export function QuickLookCard({
   hoverKey,
   onHover,
   onDrill,
+  canDrill,
   identityLabel,
   wide = true,
 }: QuickLookCardProps) {
@@ -240,6 +243,7 @@ export function QuickLookCard({
             onDrill={onDrill === undefined
               ? undefined
               : (identity) => onDrill(identity)}
+            canDrill={canDrill}
             identityLabel={identityLabel}
             metric={metric}
             onMetric={setMetric}
@@ -455,6 +459,7 @@ export interface QuickLookPictureProps {
    * cell across the 32,768 an un-elided account may hold.
    */
   onDrill?(identity: QuickLookIdentity, context?: QuickLookDrillContext): void;
+  canDrill?(identity: QuickLookIdentity): boolean;
   identityLabel?(identity: QuickLookIdentity): string;
   /** Which load the picture is drawn by; the card owns it, the ⓘ states it. */
   metric: QuickLookMetric;
@@ -509,6 +514,7 @@ export function QuickLookPicture({
   hoverKey,
   onHover,
   onDrill,
+  canDrill,
   identityLabel,
   metric,
   onMetric,
@@ -783,8 +789,11 @@ export function QuickLookPicture({
     };
   };
 
+  const canOpenIdentity = (identity: QuickLookIdentity): boolean => (
+    onDrill !== undefined && (canDrill?.(identity) ?? true)
+  );
   const drill = (key: string, identity: QuickLookIdentity) => {
-    onDrill?.(identity, contextOf(key));
+    if (canOpenIdentity(identity)) onDrill?.(identity, contextOf(key));
   };
 
   /**
@@ -811,12 +820,14 @@ export function QuickLookPicture({
     const node = nodes.get(key) ?? null;
     if (node === null) return;
     if (action === "open") {
-      if (node.identity !== null) drill(key, node.identity);
+      if (node.identity !== null && canOpenIdentity(node.identity)) {
+        drill(key, node.identity);
+      }
       return;
     }
     // A destination wins over a reading: a node that can be opened is a way
     // down, and pinning it would spend the gesture on the lesser of the two.
-    if (node.identity !== null && onDrill) {
+    if (node.identity !== null && canOpenIdentity(node.identity)) {
       drill(key, node.identity);
       return;
     }
@@ -1106,6 +1117,7 @@ export function QuickLookPicture({
               columnsNative={account.columnsNative}
               columnsWord={columnsWord}
               drills={Boolean(onDrill)}
+              canDrill={canOpenIdentity}
               revealsAll={revealsAll}
               expandedColumns={expandedColumns}
               roving={stop.row === -1 ? stop.column : null}
@@ -1141,6 +1153,7 @@ export function QuickLookPicture({
               rowMax={maxima.row}
               rowsNative={account.rowsNative}
               drills={Boolean(onDrill)}
+              canDrill={canOpenIdentity}
               revealsAll={revealsAll}
               rowsWord={rowsWord}
               readings={cellReadings}
@@ -1191,6 +1204,7 @@ export function QuickLookPicture({
         columnMax={maxima.column}
         rowMembers={rowMembers}
         drills={Boolean(onDrill)}
+        canDrill={canOpenIdentity}
         columnsWord={columnsWord}
         measured={measured}
         subject={subjectLabel(account.subject, t, formats, account)}
@@ -1219,7 +1233,11 @@ export function QuickLookPicture({
         metric={metric}
         even={even}
         onClear={() => setPinned(null)}
-        onDrill={onDrill === undefined || pinned === null
+        onDrill={onDrill === undefined
+          || pinned === null
+          || pinnedNode?.identity === null
+          || pinnedNode?.identity === undefined
+          || !canOpenIdentity(pinnedNode.identity)
           ? undefined
           : (identity) => drill(pinned, identity)}
         identityLabel={identityLabel}
@@ -1346,6 +1364,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
   columnsNative,
   columnsWord,
   drills,
+  canDrill,
   revealsAll,
   expandedColumns,
   roving,
@@ -1364,6 +1383,7 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
    * Which of the heads actually opens something is the account's own answer.
    */
   drills: boolean;
+  canDrill(identity: QuickLookIdentity): boolean;
   /** Whether a folded head asks for the whole layer when clicked. */
   revealsAll: boolean;
   /** The node keys of the columns the reader opened out, spelling their names. */
@@ -1381,7 +1401,10 @@ const PictureColumnHeads = memo(function PictureColumnHeads({
         const key = columnNodeKey(column);
         const folded = column.folded;
         const expanded = expandedColumns.has(key);
-        const opens = drills && folded === null && column.identity !== null;
+        const opens = drills
+          && folded === null
+          && column.identity !== null
+          && canDrill(column.identity);
         const focused = roving === columnIndex;
         // A folded head is the one head that neither expands nor opens: it
         // stands for its members, and the one way past a fold is the whole
@@ -1479,6 +1502,7 @@ const PictureRow = memo(function PictureRow({
   rowMax,
   rowsNative,
   drills,
+  canDrill,
   revealsAll,
   rowsWord,
   readings,
@@ -1502,6 +1526,7 @@ const PictureRow = memo(function PictureRow({
   rowMax: number;
   rowsNative: boolean;
   drills: boolean;
+  canDrill(identity: QuickLookIdentity): boolean;
   /** Whether a folded head or cell asks for the whole layer when activated. */
   revealsAll: boolean;
   rowsWord: string;
@@ -1516,7 +1541,10 @@ const PictureRow = memo(function PictureRow({
   const key = rowNodeKey(row);
   const folded = row.folded;
   const reveals = revealsAll && folded !== null;
-  const opensRow = drills && folded === null && row.identity !== null;
+  const opensRow = drills
+    && folded === null
+    && row.identity !== null
+    && canDrill(row.identity);
   return (
     <div className="quick-look-line" role="row" aria-rowindex={rowNumber + 2}>
       <div
@@ -1587,7 +1615,9 @@ const PictureRow = memo(function PictureRow({
         );
         const fill = position === null ? null : fillAt(lut, position);
         const extra = readings?.(cell, row, column, t, formats);
-        const opens = drills && cell.identity !== null;
+        const opens = drills
+          && cell.identity !== null
+          && canDrill(cell.identity);
         // A cell that declares nothing on this metric says so, rather than
         // printing the zero `loadValue` flattens it to: an ORC Stream with no
         // record count and one that counted none are two different facts.
@@ -1694,6 +1724,7 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
   columnMax,
   rowMembers,
   drills,
+  canDrill,
   columnsWord,
   measured,
   heading,
@@ -1715,6 +1746,7 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
   rowMembers: number;
   /** Whether the host can open a head at all; a boolean, so the list memoises. */
   drills: boolean;
+  canDrill?(identity: QuickLookIdentity): boolean;
   columnsWord: string;
   measured: string;
   /**
@@ -1754,6 +1786,7 @@ export const PictureColumnTotals = memo(function PictureColumnTotals({
             columnMax={columnMax}
             rowMembers={rowMembers}
             drills={drills}
+            canDrill={canDrill}
             columnsWord={columnsWord}
             // Two booleans rather than the two keys: a line reads nothing else
             // out of them, and a boolean is what lets the memo hold when the
@@ -1796,6 +1829,7 @@ const ColumnTotalLine = memo(function ColumnTotalLine({
   columnMax,
   rowMembers,
   drills,
+  canDrill,
   columnsWord,
   hovered,
   pinned,
@@ -1810,6 +1844,7 @@ const ColumnTotalLine = memo(function ColumnTotalLine({
   columnMax: number;
   rowMembers: number;
   drills: boolean;
+  canDrill?(identity: QuickLookIdentity): boolean;
   columnsWord: string;
   hovered: boolean;
   pinned: boolean;
@@ -1835,7 +1870,10 @@ const ColumnTotalLine = memo(function ColumnTotalLine({
   // gesture: the card's one delegated click already drills it, and the
   // affordance and the wording have to agree or the two margins would
   // say different things about one column.
-  const opens = drills && folded === null && column.identity !== null;
+  const opens = drills
+    && folded === null
+    && column.identity !== null
+    && (canDrill?.(column.identity) ?? true);
   return (
     <button
       type="button"

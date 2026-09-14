@@ -651,21 +651,21 @@ function AvroBlockPage({
       // nothing when the read starts or fails. The Block's read state keeps its
       // own live regions — in-flight polite, failure assertive — beside the
       // chip rather than instead of it.
-      boundary={(
+      boundary={blockDetailAvailable ? (
         <>
-          {blockDetailAvailable && detailState?.loading && (
+          {detailState?.loading && (
             <span className="loading-label" role="status" aria-busy="true">
               {t("avro.detailLoadingMessage")}
             </span>
           )}
-          {blockDetailAvailable && detailState?.error && (
+          {detailState?.error && (
             <div className="evidence-warnings is-standalone" role="alert">
               <strong>{t("avro.detailFailed")}</strong>
               <span>{detailState.error}</span>
             </div>
           )}
         </>
-      )}
+      ) : undefined}
     >
       <AccountCard
         id="avro-block-identity"
@@ -700,39 +700,41 @@ function AvroBlockPage({
         * that the card is the offer, not a preview of what the offer would
         * return: coverage says what admits it and the action stands beside it,
         * with no body to imply the read already happened. */}
-      <AccountCard
-        id="avro-block-sample"
-        icon="dataFile"
-        tone="data"
-        title={t("avro.boundedSample")}
-        bodyKind="facts"
-        coverage={sampleCoverage(block, detail, detailState, blockDetailAvailable, t)}
-        provenance="observedRead"
-        actions={detail || !blockDetailAvailable
-          ? undefined
-          : (
-              <DataActionButton
-                kind="introspect"
-                busy={Boolean(detailState?.loading)}
-                onInvoke={onIntrospect}
-              />
-            )}
-        // Once the sample is admitted the only affordance left is a way to the
-        // typed child route that re-presents those exact bytes, which is a
-        // destination and not another read.
-        drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload
-          ? { label: t("pages.byteViewerInspect"), onActivate: onOpenStoredPayload }
-          : undefined}
-      >
-        {detail
-          ? (
-              <AccountFacts
-                label={t("avro.boundedSample")}
-                rows={blockSampleRows(block, detail, t)}
-              />
-            )
-          : undefined}
-      </AccountCard>
+      {blockDetailAvailable && (
+        <AccountCard
+          id="avro-block-sample"
+          icon="dataFile"
+          tone="data"
+          title={t("avro.boundedSample")}
+          bodyKind="facts"
+          coverage={sampleCoverage(block, detail, detailState, t)}
+          provenance="observedRead"
+          actions={detail
+            ? undefined
+            : (
+                <DataActionButton
+                  kind="introspect"
+                  busy={Boolean(detailState?.loading)}
+                  onInvoke={onIntrospect}
+                />
+              )}
+          // Once the sample is admitted the only affordance left is a way to the
+          // typed child route that re-presents those exact bytes, which is a
+          // destination and not another read.
+          drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload
+            ? { label: t("pages.byteViewerInspect"), onActivate: onOpenStoredPayload }
+            : undefined}
+        >
+          {detail
+            ? (
+                <AccountFacts
+                  label={t("avro.boundedSample")}
+                  rows={blockSampleRows(block, detail, t)}
+                />
+              )
+            : undefined}
+        </AccountCard>
+      )}
     </AccountGridPage>
   );
 }
@@ -816,7 +818,6 @@ function sampleCoverage(
   block: AvroBlock,
   detail: AvroBlockDetail | undefined,
   state: InspectionAvroBlockDetailState | null,
-  blockDetailAvailable: boolean,
   t: Translate,
 ): AccountCoverage {
   if (detail) {
@@ -826,9 +827,6 @@ function sampleCoverage(
       totalBytes: block.storedBytes,
       truncated: detail.sampleTruncated,
     };
-  }
-  if (!blockDetailAvailable) {
-    return { kind: "notImplemented", reason: t("avro.blockDetailNotIncluded") };
   }
   if (state?.loading) return { kind: "pending" };
   if (state?.error) return { kind: "unavailable", reason: state.error };

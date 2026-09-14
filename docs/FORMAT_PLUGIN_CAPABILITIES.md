@@ -19,9 +19,11 @@ includes its native framing/index/Bloom projections and sample. Avro Block Detai
 has a different presentation and no invented Physical entries variant. The
 capability model requires neither identical names nor identical layouts.
 
-[ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
-still gives each admitted format one worker. Capabilities compose that worker;
-they do not create one worker per page or function. Shared render primitives do
+Capabilities do not create one worker, executable, Cargo feature, or frontend
+chunk per page or function. Process cardinality remains an independent native
+packaging decision; ADR-0133's current one-format package rule stays in force
+until a separate amendment accepts the #250 multi-format evidence. Table-format
+children remain static inside their parent cohort. Shared render primitives do
 not normalize format-specific DTOs into a universal Structure tree.
 
 All IDs below are contract symbols for the selected functional grouping, not
@@ -90,16 +92,20 @@ a reason chain for each implied entry. An unknown ID, dependency cycle, unknown
 private role or incomplete selected closure is a configuration/package error;
 do not silently drop the function or load a reduced version.
 
-Build the resulting worker once for its complete selected set. Two configurations
-for the same format do not start competing workers in one application.
-Compatibility and artifact identity are frozen with the selected descriptor
-for the application lifetime under ADR-0133.
+Resolve the selected function set once for startup and freeze it with the
+descriptor for the application lifetime. Two configurations for the same
+format do not compete inside one application. Each advertised format/function
+owner and dependency closure remains explicit; this capability contract does
+not decide how many such cohorts one worker executable may contain.
 
-The resolved closure controls Rust compilation/linking, frontend compilation/
-registration, helper preparation, resource copying, notices and verification
-together. Hiding an action or splitting Vite chunks without pruning its
-unneeded dependency path does not satisfy this contract. Shared prerequisites
-may remain compiled after a function is deselected; report the actual reason.
+ADR-0135 separates selection from compiler granularity. The resolved fine
+closure controls startup registration, advertised routes/operations, helper and
+resource admission, notices, and verification. First-party packaging maps it
+to coarse `format × {inspect, query, generate}` Rust build groups, while the one
+frontend bundle compiles all registered presentation code. A selected function
+must pull in its build group and private `uses` dependencies; deselecting one
+function need not remove sibling code in the same group. Report the actual build
+groups and shared prerequisites instead of claiming function-level pruning.
 
 ## Standalone file functions
 

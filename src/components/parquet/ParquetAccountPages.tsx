@@ -100,6 +100,7 @@ import {
 import { compressionRatio } from "./parquetModel";
 import {
   parquetIdentityLabel,
+  parquetQuickLookRoute,
   parquetQuickLookSubject,
 } from "./quickLookParquet";
 
@@ -182,6 +183,7 @@ const SETTLED_ARENA_READS: ParquetArenaReads = {
 
 /** A host that owns no Tab has nothing expanded, and the same empty every time. */
 const NO_QUICK_LOOK_EXPANDED: readonly string[] = Object.freeze([]);
+const ALL_PARQUET_ROUTES_AVAILABLE = () => true;
 
 /** The three intents a leaf's picture has no use for. */
 const noQuickLookIntent = () => undefined;
@@ -238,6 +240,7 @@ export function ParquetStructureView({
   fileReference,
   quickLookExpanded = NO_QUICK_LOOK_EXPANDED,
   quickLookHover = null,
+  canOpenRoute = ALL_PARQUET_ROUTES_AVAILABLE,
   onOpenQuickLookIdentity,
   reads = SETTLED_ARENA_READS,
   scrollTop,
@@ -263,6 +266,8 @@ export function ParquetStructureView({
   /** The Tab's expanded picture subjects and its one hovered node. */
   quickLookExpanded?: readonly string[];
   quickLookHover?: string | null;
+  /** Which format-native destination this build included. */
+  canOpenRoute?(route: ParquetFileRoute): boolean;
   /**
    * Where a picture node goes. The identity is typed and route-free, so the
    * host composes it with the Route it is already on — which is what lets the
@@ -336,6 +341,10 @@ export function ParquetStructureView({
           hoverKey={quickLookHover}
           onHover={actions.setQuickLookHover}
           onDrill={onOpenQuickLookIdentity}
+          canDrill={(identity) => {
+            const destination = parquetQuickLookRoute(identity);
+            return destination !== null && canOpenRoute(destination);
+          }}
           identityLabel={(identity) => parquetIdentityLabel(identity, t, formats)}
         />
       );
@@ -346,8 +355,10 @@ export function ParquetStructureView({
           <ParquetOverviewPage
             overview={data.overview}
             picture={picture}
-            onOpenSchema={onOpenSchema}
-            onOpenRowGroups={onOpenRowGroups}
+            onOpenSchema={canOpenRoute({ page: "schema" }) ? onOpenSchema : undefined}
+            onOpenRowGroups={canOpenRoute({ page: "row-groups" })
+              ? onOpenRowGroups
+              : undefined}
           />
         )
       : null;
@@ -357,7 +368,9 @@ export function ParquetStructureView({
       ? (
           <ParquetSchemaPage
             overview={data.overview}
-            onOpenField={onOpenSchemaField}
+            onOpenField={canOpenRoute({ page: "schema-field", fieldId: "" })
+              ? onOpenSchemaField
+              : undefined}
             scrollTop={scrollTop}
             onScrollTopChange={onScrollTopChange}
           />
@@ -370,7 +383,9 @@ export function ParquetStructureView({
           <ParquetSchemaFieldPage
             schema={data.overview.schema}
             fieldId={route.fieldId}
-            onOpenField={onOpenSchemaField}
+            onOpenField={canOpenRoute({ page: "schema-field", fieldId: route.fieldId })
+              ? onOpenSchemaField
+              : undefined}
           />
         )
       : null;
@@ -393,6 +408,11 @@ export function ParquetStructureView({
 
   const group = data.rowGroups.find((item) => item.ordinal === route.rowGroup);
   if (route.page === "row-group") {
+    const columnsAvailable = canOpenRoute({
+      page: "column-chunk",
+      rowGroup: route.rowGroup,
+      column: 0,
+    });
     return (
       <ParquetRowGroupPage
         ordinal={route.rowGroup}
@@ -400,8 +420,10 @@ export function ParquetStructureView({
         picture={picture}
         columns={data.columnChunks[route.rowGroup] ?? null}
         reads={reads}
-        onSelect={actions.selectColumn}
-        onPageChange={(offset) => actions.loadColumnChunkPage(route.rowGroup, offset)}
+        onSelect={columnsAvailable ? actions.selectColumn : undefined}
+        onPageChange={columnsAvailable
+          ? (offset) => actions.loadColumnChunkPage(route.rowGroup, offset)
+          : undefined}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
       />
@@ -413,6 +435,12 @@ export function ParquetStructureView({
   );
   const pages = data.pages[`${route.rowGroup}:${route.column}`] ?? null;
   if (route.page === "column-chunk") {
+    const pagesAvailable = canOpenRoute({
+      page: "page",
+      rowGroup: route.rowGroup,
+      column: route.column,
+      parquetPage: 0,
+    });
     return (
       <ParquetColumnChunkPage
         rowGroup={route.rowGroup}
@@ -421,12 +449,14 @@ export function ParquetStructureView({
         picture={picture}
         pages={pages}
         reads={reads}
-        onSelect={actions.selectParquetPage}
-        onPageChange={(offset) => actions.loadParquetPagePage(
-          route.rowGroup,
-          route.column,
-          offset,
-        )}
+        onSelect={pagesAvailable ? actions.selectParquetPage : undefined}
+        onPageChange={pagesAvailable
+          ? (offset) => actions.loadParquetPagePage(
+              route.rowGroup,
+              route.column,
+              offset,
+            )
+          : undefined}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
       />
@@ -466,11 +496,18 @@ export function ParquetStructureView({
       ownerKey={ownerKey}
       subjectKey={subjectKey}
       detailState={data.pageDetail}
-      onIntrospect={() => void actions.loadParquetPageDetail(
-        route.rowGroup,
-        route.column,
-        route.parquetPage,
-      )}
+      onIntrospect={canOpenRoute({
+        page: "page-stored-payload",
+        rowGroup: route.rowGroup,
+        column: route.column,
+        parquetPage: route.parquetPage,
+      })
+        ? () => void actions.loadParquetPageDetail(
+            route.rowGroup,
+            route.column,
+            route.parquetPage,
+          )
+        : undefined}
       onOpenStoredPayload={onOpenStoredPayload}
     />
   );
@@ -982,8 +1019,8 @@ function ParquetRowGroupPage({
   picture?: ReactNode;
   columns: BoundedPage<ColumnChunk> | null;
   reads: ParquetArenaReads;
-  onSelect(chunk: ColumnChunk): void;
-  onPageChange(offset: number): void | Promise<void>;
+  onSelect?(chunk: ColumnChunk): void;
+  onPageChange?(offset: number): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
@@ -1132,8 +1169,8 @@ function ParquetColumnChunkPage({
   picture?: ReactNode;
   pages: BoundedPage<ParquetPage> & { warnings: string[] } | null;
   reads: ParquetArenaReads;
-  onSelect(page: ParquetPage): void;
-  onPageChange(offset: number): void | Promise<void>;
+  onSelect?(page: ParquetPage): void;
+  onPageChange?(offset: number): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
@@ -1860,8 +1897,8 @@ function ParquetColumnChunkCollection({
 }: {
   page: BoundedPage<ColumnChunk> | null;
   rowGroup: number;
-  onSelect(chunk: ColumnChunk): void;
-  onPageChange(offset: number): void | Promise<void>;
+  onSelect?(chunk: ColumnChunk): void;
+  onPageChange?(offset: number): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
@@ -1869,7 +1906,7 @@ function ParquetColumnChunkCollection({
   const measured = evidenceColumns(formats);
   const columns: VirtualColumn<ColumnChunk>[] = [
     { key: "ordinal", label: t("columns.ordinal"), width: 84, minWidth: 70, maxWidth: 120, align: "end", tone: "column-chunk", sortValue: (chunk) => chunk.ordinal, render: (chunk) => <code>#{chunk.ordinal}</code> },
-    { key: "path", label: t("columns.path"), width: 220, minWidth: 150, maxWidth: 460, grow: 2, sortValue: (chunk) => chunk.path, render: (chunk) => <DrillLink aria-label={t("columns.open", { path: chunk.path })} onClick={() => onSelect(chunk)}><span className="field-symbol">F</span><span>{chunk.path}</span></DrillLink> },
+    { key: "path", label: t("columns.path"), width: 220, minWidth: 150, maxWidth: 460, grow: 2, sortValue: (chunk) => chunk.path, render: (chunk) => onSelect ? <DrillLink aria-label={t("columns.open", { path: chunk.path })} onClick={() => onSelect(chunk)}><span className="field-symbol">F</span><span>{chunk.path}</span></DrillLink> : <><span className="field-symbol">F</span><span>{chunk.path}</span></> },
     { key: "type", label: t("columns.physicalLogical"), width: 220, minWidth: 150, maxWidth: 420, grow: 1, sortValue: (chunk) => chunk.physicalType, render: (chunk) => <StorageTypePair physical={chunk.physicalType} physicalFamily={chunk.physicalTypeFamily} logical={chunk.logicalType} logicalFamily={chunk.logicalTypeFamily} scrollable /> },
     measured.number({ key: "values", label: t("columns.values"), width: 116, minWidth: 90, maxWidth: 180, value: (chunk) => chunk.values }),
     { key: "codec", label: t("columns.codec"), width: 130, minWidth: 100, maxWidth: 200, sortValue: (chunk) => chunk.codec, render: (chunk) => <StorageCodecTag codec={chunk.codec} /> },
@@ -1905,15 +1942,15 @@ function ParquetPageCollection({
   page: BoundedPage<ParquetPage> | null;
   rowGroup: number;
   column: number;
-  onSelect(item: ParquetPage): void;
-  onPageChange(offset: number): void | Promise<void>;
+  onSelect?(item: ParquetPage): void;
+  onPageChange?(offset: number): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
   const { formats, t } = useI18n();
   const measured = evidenceColumns(formats);
   const columns: VirtualColumn<ParquetPage>[] = [
-    { key: "ordinal", label: t("pages.physicalPage"), width: 118, minWidth: 96, maxWidth: 180, tone: "page", sortValue: (item) => item.ordinal, render: (item) => <DrillLink aria-label={t("pages.openPage", { ordinal: item.ordinal })} onClick={() => onSelect(item)}><code>#{item.ordinal}</code></DrillLink> },
+    { key: "ordinal", label: t("pages.physicalPage"), width: 118, minWidth: 96, maxWidth: 180, tone: "page", sortValue: (item) => item.ordinal, render: (item) => onSelect ? <DrillLink aria-label={t("pages.openPage", { ordinal: item.ordinal })} onClick={() => onSelect(item)}><code>#{item.ordinal}</code></DrillLink> : <code>#{item.ordinal}</code> },
     { key: "kind", label: t("pages.kind"), width: 150, minWidth: 112, maxWidth: 220, grow: 1, sortValue: (item) => item.kind, render: (item) => <ParquetPageKindBadge kind={item.kind} /> },
     measured.number({ key: "dataOrdinal", label: t("pages.dataPageOrdinal"), width: 112, minWidth: 96, maxWidth: 180, value: (item) => item.dataPageOrdinal }),
     { key: "encoding", label: t("pages.encoding"), width: 132, minWidth: 100, maxWidth: 220, sortValue: (item) => item.encoding, render: (item) => item.encoding ? <StorageEncodingTag encoding={item.encoding} /> : "—" },

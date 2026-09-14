@@ -71,6 +71,7 @@ export function PaimonBucketLsm({
   onSpan,
   onFilePage,
   onDrill,
+  canDrill,
   onHover,
 }: {
   account: QuickLookAccount;
@@ -84,8 +85,9 @@ export function PaimonBucketLsm({
   /** Where the ramp's ends are, on the same terms. */
   span: QuickLookSpan;
   onSpan(span: QuickLookSpan): void;
-  onFilePage(offset: number): void;
+  onFilePage?(offset: number): void;
   onDrill(identity: QuickLookIdentity): void;
+  canDrill?(identity: QuickLookIdentity): boolean;
   onHover(key: string | null): void;
 }) {
   const { t, formats } = useI18n();
@@ -301,12 +303,14 @@ export function PaimonBucketLsm({
                     const bytes = paimonFileBytes(file);
                     const identity = paimonLsmFileIdentity(file);
                     const fileKey = paimonLsmFileNodeKey(identity);
+                    const drillable = canDrill?.(identity) ?? true;
+                    const FileItem: "button" | "div" = drillable ? "button" : "div";
                     const kinds = file.manifestEntryKinds
                       .map((kind) => kind.toUpperCase())
                       .join(" / ");
                     return (
-                      <button
-                        type="button"
+                      <FileItem
+                        type={drillable ? "button" : undefined}
                         key={file.dataFileIdentityReference}
                         className={cx(
                           "paimon-lsm-file",
@@ -314,12 +318,14 @@ export function PaimonBucketLsm({
                         )}
                         data-node={fileKey}
                         title={file.fileName}
-                        aria-label={t("paimon.picture.openFile", { file: file.fileName })}
+                        aria-label={drillable
+                          ? t("paimon.picture.openFile", { file: file.fileName })
+                          : undefined}
                         onMouseEnter={() => reportRestedHover(fileKey)}
                         onMouseLeave={() => reportRestedHover(null)}
                         onFocus={() => reportRestedHover(fileKey)}
                         onBlur={() => reportRestedHover(null)}
-                        onClick={() => onDrill(identity)}
+                        onClick={drillable ? () => onDrill(identity) : undefined}
                       >
                         <span className="paimon-lsm-file-name">
                           <WorkbenchIcon
@@ -363,7 +369,7 @@ export function PaimonBucketLsm({
                             />
                           </span>
                         )}
-                      </button>
+                      </FileItem>
                     );
                   })}
                   {files.length === 0 && (
@@ -383,7 +389,7 @@ export function PaimonBucketLsm({
           );
         })}
       </div>
-      {page && (
+      {page && onFilePage && (
         <Pager
           offset={page.offset}
           limit={page.limit}
