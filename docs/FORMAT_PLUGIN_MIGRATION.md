@@ -3,8 +3,8 @@
 Status: accepted implementation handoff for [Decide the migration sequence and
 supersede static format composition for implementation
 handoff](https://github.com/prisena/prisena/issues/252). ADR-0138 records the
-staged supersession. None of the format cutovers described here is implemented
-yet.
+staged supersession. Shared foundation 1 is implemented by #270; none of the
+format cutovers described here is implemented yet.
 
 ## Destination
 
@@ -139,10 +139,13 @@ The four foundation changes land before any Format Cutover.
 
 ### 1. Build planning and selected staging
 
-Implement ADR-0137's command parser, Format Build Plan resolver, cache cohorts,
+**Implemented by [#270](https://github.com/prisena/prisena/issues/270).**
+ADR-0137's command parser, Format Build Plan resolver, cache cohorts,
 closed source-input manifest, Build Receipt, selected helper preparation and
-atomic active staging. It initially builds a host-only/test-worker cohort and
-the unchanged Compatibility Cohort.
+atomic active staging now cover host-only, a real non-shipping test worker, and
+the unchanged Compatibility Cohort. Each successful preparation also archives
+the exact plan/source/receipt and a command, cache, Cargo Fresh, helper,
+frontend, wall/CPU/RSS report.
 
 Before Parquet migrates, a default Parquet selected launch reports
 `formatNotMigrated` rather than falling back; `--host-only` and the test worker
@@ -371,7 +374,7 @@ The ordered issues are native sub-issues of
 cohorts](https://github.com/prisena/prisena/issues/269). Each is blocked by its
 predecessor:
 
-1. [Implement the Format Build Plan, receipts, and selected staging](https://github.com/prisena/prisena/issues/270)
+1. [Implement the Format Build Plan, receipts, and selected staging](https://github.com/prisena/prisena/issues/270) — implemented
 2. [Implement the production Format Worker operation contract and runtime](https://github.com/prisena/prisena/issues/271)
 3. [Make the Workbench host format-neutral behind generic dispatch](https://github.com/prisena/prisena/issues/272)
 4. [Prove multi-owner worker publication, cancellation, and teardown](https://github.com/prisena/prisena/issues/273)

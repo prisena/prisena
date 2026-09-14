@@ -41,12 +41,44 @@ See [the Hudi runtime build contract](tools/generator-runtime/README.md),
 [the 64-output integration gate](docs/DATA_GENERATOR.md). Build caches stay
 in project scratch and generated bundle resources stay untracked.
 
+The Format Plugin migration adds an opt-in build orchestrator. It resolves only
+command-line selection, hashes the relevant tracked and dirty source closure,
+and writes worktree-local caches, receipts, active resources, and reports under
+`.scratch/format-build/`:
+
+```bash
+bun run prisena:plan -- --select paimon:inspect,query
+bun run prisena:prepare -- --host-only
+bun run prisena:prepare -- --test-worker
+bun run prisena:verify -- --host-only
+```
+
+Before Parquet migrates, `bun run prisena:dev` deliberately fails with
+`formatNotMigrated`. Production `--select` values are plan-only until their
+format cutover; `--all` reports that no formats have migrated. Host-only and the
+non-shipping test worker prepare and verify the foundation without launching a
+Tauri app. `--compatibility-all` stages and verifies the current all-format
+resources; when used with `prisena:dev` or `prisena:build`, it then delegates to
+the existing Tauri command. This is still the static Compatibility Cohort and
+makes no selective-build claim.
+
+The orchestrator rejects ambient Cargo/Rust/compiler/CMake build overrides and
+owns its target directories. Use `--profile dev|release` for its current
+profile choice. Every successful prepare archives `plan.json`,
+`source-manifest.json`, `receipt.json`, and `report.json`; the report includes
+cache observations, internal commands, Cargo units/Fresh flags and compiled-unit
+timings, helper and frontend work, and wall/CPU/RSS counters. The tracked
+`src-tauri/resources/format-plugins/` tree is read-only input to this flow.
+
 The development profile uses limited debug information (`debug = 1`) to reduce
 local compilation work. Source locations remain available, but full local
 variable/type inspection requires `CARGO_PROFILE_DEV_DEBUG=2`. For example,
 `CARGO_PROFILE_DEV_DEBUG=2 bun run tauri dev` restores the full-info development
-build. Optimization, assertions, overflow checks and release profiles retain
-Cargo's defaults; changing debug information once invalidates the build cache.
+build. Assertions, overflow checks, and release profiles retain Cargo's
+defaults; changing debug information once invalidates the build cache. The
+`sha2` package alone is optimized in the development profile because active
+tree admission rehashes worker and helper artifacts, including the bounded Hudi
+runtime, on every verification.
 
 The current macOS desktop executable consumes `prisena_lib` as an `rlib`.
 The Tauri package emits only that Rust library instead of also producing unused
@@ -70,6 +102,10 @@ DataFusion checkout.
 | --- | --- | --- |
 | `./run-prototype.sh` | Native Tauri development app | Real local Parquet and DataFusion execution |
 | `bun run tauri dev` | Native Tauri development app | Real local Parquet and DataFusion execution |
+| `bun run prisena:plan -- --select FORMAT[:GROUPS]` | Resolve one Format Build Plan | Works for all eight formats without compiling; does not imply that a format has migrated |
+| `bun run prisena:prepare -- --host-only` | Selected Worker foundation | Stages an empty-format startup inventory and exact receipt/report |
+| `bun run prisena:prepare -- --test-worker` | Non-shipping worker foundation | Builds, stages, admits, handshakes, shuts down, and reaps the test sidecar |
+| `bun run prisena:verify -- --host-only` | Active-tree verification | Rehashes current source and every staged artifact, then repeats startup/helper admission; replace `--host-only` with the exact explicit selection being checked |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |

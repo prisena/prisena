@@ -4,8 +4,9 @@ Status: accepted design under [ADR-0134](decisions/0134-select-format-native-fun
 Parquet/Paimon frontend selection and ADR-0136 startup closure admission are
 implemented. [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md)
 and the [selective build contract](FORMAT_PLUGIN_BUILDS.md) now fix the native
-build-plan, cache, branch-compatibility and measurable acceptance rules; worker
-operation migration and the selective commands are not implemented.
+build-plan, cache, branch-compatibility and measurable acceptance rules. #270
+implements their planning/receipt/staging commands; production worker operation
+migration remains pending.
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) fix their rollout order.
 This is the contract for [Define selectable format capabilities
@@ -394,6 +395,9 @@ Reveal and unavailable Open; ORC/Hudi helper exclusivity; and measured complete
 selected builds against the [baseline](research/format-plugin-build-baseline.md).
 
 Frontend registration and startup inventory now exercise the closure and
-notSelected distinctions. Complete worker Open accounts, omitted-presentation
-capture, helper/Generator migration and measured selected build targets remain
-future implementation gates under their existing tickets.
+notSelected distinctions. #270's planner resolves the complete eight-format
+function graph and stages only selected helpers, while runtime admission still
+knows only providers that have landed. Complete worker Open accounts,
+omitted-presentation capture, helper/Generator execution migration and measured
+production selected-build targets remain future gates under their existing
+tickets.

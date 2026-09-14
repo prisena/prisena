@@ -38,6 +38,14 @@ source repository.
   selective-consumer split, not a lightweight-dependency claim: the Tauri
   application depends on `prisena-core`, which composes the complete kernel
   graph. ADR-0039 records the split.
+- For Format Plugin selection, cache/receipt work, helper staging, or an ordered
+  format cutover, read `docs/FORMAT_PLUGIN_BUILDS.md` and
+  `docs/FORMAT_PLUGIN_MIGRATION.md`. `prisena-format-plugin-build` owns the
+  argument-only Format Build Plan, worktree-local caches, closed source
+  manifest, exact receipt/report, selected helper preparation, and atomic
+  active staging behind the `bun run prisena:*` entry points. Host-only and the
+  non-shipping test worker are foundation profiles; production formats remain
+  in the static Compatibility Cohort until their ordered cutovers.
 - The root workspace dependency policy selects the published crates.io
   DataFusion `54.1.0` release, and engine-facing crates inherit it. The
   workspace `Cargo.lock` at the repository root fixes the

@@ -59,6 +59,7 @@ records.
 | Area | Current state |
 | --- | --- |
 | Platform | macOS development build |
+| Format build migration | `bun run prisena:plan|prepare|verify|dev|build` now owns strict Format Build Selection, deterministic closure, worktree-local cache roles, source manifests, receipts, reports, selected helper staging, and a real non-shipping test worker. No production format has migrated yet: ordinary Tauri remains the static Compatibility Cohort, default selected development reports `formatNotMigrated`, and #271–#283 still own the operation runtime, format-neutral host, eight cutovers, acceptance, and retirement |
 | Editor Windows | Drag a Tab outside its window or choose **Move into New Window** in its context menu. Dropping it on another window of the same Workspace moves it there instead; **Move into Main Window** sends one Tab back and the Tab strip's menu sends them all. A newly opened file or table appears in the window you are working in, and its file picker opens on the window you asked from. Each Editor Window is managed independently by macOS through its title bar and Window menu; minimizing the main window leaves it usable. The editor retains the same Session and query state; closing it returns its Tabs to the main window. See [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0120](docs/decisions/0120-use-native-title-bars-for-editor-windows.md) [ADR-0121](docs/decisions/0121-open-new-tabs-in-the-focused-window-and-move-tabs-between-existing-ones.md) and [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md) for the current independent-window design and verification status |
 | Sources | User-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and recognizes the same guarded file targets plus snapshot-backed Paimon directories; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
@@ -1082,6 +1083,7 @@ waiting behind hidden flags.
 |-- crates/                      frontend-independent Rust kernel
 |   |-- prisena-model/           shared types and pure helpers
 |   |-- prisena-capture/         Open budgets, progress, cancellation, drain, and retained accounting
+|   |-- prisena-format-plugin-build/ Format Build Plans, source manifests, receipts, reports, and atomic staging
 |   |-- prisena-format-plugin-contract/ closed startup schemas, catalog, and exact identities
 |   |-- prisena-format-plugin-host/ fixed inventory admission, recognition, and worker supervision
 |   |-- prisena-parquet/         Parquet evidence, Pages, and inline-data inspection
