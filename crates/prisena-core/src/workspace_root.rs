@@ -342,6 +342,24 @@ pub struct ManagedFormatRecognitionSelection {
     pub paimon: bool,
 }
 
+pub trait WorkspaceFormatRecognizer: Send + Sync {
+    fn bind_local_root(
+        &self,
+        root: &Path,
+    ) -> CommandResult<Arc<dyn BoundWorkspaceFormatRecognizer>>;
+}
+
+pub trait BoundWorkspaceFormatRecognizer: Send + Sync {
+    fn recognize(&self, candidate_relative_path: &Path) -> WorkspaceFormatRecognition;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WorkspaceFormatRecognition {
+    NotTarget,
+    Candidate { format_id: String },
+    Unavailable { code: String, retryable: bool },
+}
+
 impl ManagedFormatRecognitionSelection {
     pub const ALL: Self = Self {
         parquet: true,
@@ -1080,6 +1098,7 @@ struct RecognitionPlan {
     structural_kind: WorkspaceStructuralKind,
     source: RecognitionSource,
     managed_formats: ManagedFormatRecognitionSelection,
+    bound_format_recognizer: Option<Arc<dyn BoundWorkspaceFormatRecognizer>>,
 }
 
 #[derive(Clone)]
@@ -1135,6 +1154,13 @@ pub(super) async fn recognize_workspace_entries_inner_with_selection(
             );
         }
         let root_source = root.source.clone();
+        let bound_format_recognizer =
+            match (&root_source, state.workspace_format_recognizer.as_ref()) {
+                (WorkspaceRootSource::Local { path }, Some(recognizer)) => {
+                    Some(recognizer.bind_local_root(path)?)
+                }
+                _ => None,
+            };
         ordered_published_entry_ids(root, generation)
             .into_iter()
             .filter_map(|entry_id| root.entries.get(&entry_id))
@@ -1164,6 +1190,7 @@ pub(super) async fn recognize_workspace_entries_inner_with_selection(
                     structural_kind: entry.summary.structural_kind,
                     source,
                     managed_formats,
+                    bound_format_recognizer: bound_format_recognizer.clone(),
                 })
             })
             .enumerate()
@@ -1299,8 +1326,15 @@ async fn recognize_workspace_entry(
         RecognitionSource::Local { root_path, path } => {
             let structural_kind = plan.structural_kind;
             let managed_formats = plan.managed_formats;
+            let bound_format_recognizer = plan.bound_format_recognizer;
             match tokio::task::spawn_blocking(move || {
-                recognize_local_workspace_entry(&root_path, &path, structural_kind, managed_formats)
+                recognize_local_workspace_entry(
+                    &root_path,
+                    &path,
+                    structural_kind,
+                    managed_formats,
+                    bound_format_recognizer.as_deref(),
+                )
             })
             .await
             {
@@ -1395,6 +1429,7 @@ fn recognize_local_workspace_entry(
     path: &Path,
     structural_kind: WorkspaceStructuralKind,
     managed_formats: ManagedFormatRecognitionSelection,
+    bound_format_recognizer: Option<&dyn BoundWorkspaceFormatRecognizer>,
 ) -> WorkspaceEntryRecognition {
     match structural_kind {
         WorkspaceStructuralKind::Directory => {
@@ -1406,7 +1441,14 @@ fn recognize_local_workspace_entry(
                 WorkspaceEntryRecognition::Candidate {
                     target_kind: WorkspaceCandidateKind::Delta,
                 }
-            } else if managed_formats.paimon && prisena_paimon::is_paimon_table_directory(path) {
+            } else if let Some(recognition) =
+                recognize_bound_format(root_path, path, bound_format_recognizer)
+            {
+                recognition
+            } else if bound_format_recognizer.is_none()
+                && managed_formats.paimon
+                && prisena_paimon::is_paimon_table_directory(path)
+            {
                 WorkspaceEntryRecognition::Candidate {
                     target_kind: WorkspaceCandidateKind::Paimon,
                 }
@@ -1425,8 +1467,16 @@ fn recognize_local_workspace_entry(
                     WorkspaceEntryRecognition::NotTarget
                 };
             }
+            if let Some(recognition) =
+                recognize_bound_format(root_path, path, bound_format_recognizer)
+            {
+                return recognition;
+            }
             let (candidate, probe): (WorkspaceCandidateKind, fn(&Path) -> std::io::Result<bool>) =
-                if managed_formats.parquet && is_parquet_candidate(path) {
+                if bound_format_recognizer.is_none()
+                    && managed_formats.parquet
+                    && is_parquet_candidate(path)
+                {
                     (WorkspaceCandidateKind::Parquet, parquet_magic_matches)
                 } else if is_orc_candidate(path) {
                     (WorkspaceCandidateKind::Orc, orc_magic_matches)
@@ -1447,6 +1497,42 @@ fn recognize_local_workspace_entry(
                     retryable: true,
                 },
             }
+        }
+    }
+}
+
+fn recognize_bound_format(
+    root_path: &Path,
+    path: &Path,
+    recognizer: Option<&dyn BoundWorkspaceFormatRecognizer>,
+) -> Option<WorkspaceEntryRecognition> {
+    let recognizer = recognizer?;
+    let relative = match path.strip_prefix(root_path) {
+        Ok(relative) if !relative.as_os_str().is_empty() => relative,
+        _ => {
+            return Some(WorkspaceEntryRecognition::Unavailable {
+                code: "invalidFormatCandidate".into(),
+                retryable: false,
+            });
+        }
+    };
+    match recognizer.recognize(relative) {
+        WorkspaceFormatRecognition::NotTarget => None,
+        WorkspaceFormatRecognition::Candidate { format_id } => {
+            let target_kind = match format_id.as_str() {
+                "parquet" => WorkspaceCandidateKind::Parquet,
+                "paimon" => WorkspaceCandidateKind::Paimon,
+                _ => {
+                    return Some(WorkspaceEntryRecognition::Unavailable {
+                        code: "invalidFormatRecognizer".into(),
+                        retryable: false,
+                    });
+                }
+            };
+            Some(WorkspaceEntryRecognition::Candidate { target_kind })
+        }
+        WorkspaceFormatRecognition::Unavailable { code, retryable } => {
+            Some(WorkspaceEntryRecognition::Unavailable { code, retryable })
         }
     }
 }
@@ -4202,6 +4288,30 @@ mod tests {
 
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+    struct DeclaredTestRecognizer;
+    struct BoundDeclaredTestRecognizer;
+
+    impl WorkspaceFormatRecognizer for DeclaredTestRecognizer {
+        fn bind_local_root(
+            &self,
+            _root: &Path,
+        ) -> CommandResult<Arc<dyn BoundWorkspaceFormatRecognizer>> {
+            Ok(Arc::new(BoundDeclaredTestRecognizer))
+        }
+    }
+
+    impl BoundWorkspaceFormatRecognizer for BoundDeclaredTestRecognizer {
+        fn recognize(&self, candidate_relative_path: &Path) -> WorkspaceFormatRecognition {
+            if candidate_relative_path == Path::new("declared.target") {
+                WorkspaceFormatRecognition::Candidate {
+                    format_id: "paimon".into(),
+                }
+            } else {
+                WorkspaceFormatRecognition::NotTarget
+            }
+        }
+    }
+
     struct TestDirectory {
         path: PathBuf,
     }
@@ -4526,6 +4636,36 @@ mod tests {
         let wire = serde_json::to_value(recognized).unwrap();
         assert_eq!(wire["items"][0]["name"], "sample.parquet");
         assert_eq!(wire["items"][0]["recognition"]["status"], "notTarget");
+    }
+
+    #[tokio::test]
+    async fn installed_recognizer_owns_managed_local_format_detection() {
+        let state = crate::ProcessWorkbenchRuntime::default()
+            .new_window_workbench_with_policy_and_format_recognizer(
+                crate::model::OpenBudgetPolicy::default(),
+                Arc::new(DeclaredTestRecognizer),
+            )
+            .unwrap();
+        let directory = TestDirectory::new("declared-recognition");
+        File::create(directory.path.join("declared.target")).unwrap();
+        let root = add_test_root(&state, &directory.path).await;
+        let page = list_root(&state, &root.root_id, 16).await;
+
+        let recognized = recognize_workspace_entries_inner_with_selection(
+            &state,
+            &root.root_id,
+            page.generation,
+            16,
+            ManagedFormatRecognitionSelection {
+                parquet: false,
+                paimon: false,
+            },
+        )
+        .await
+        .unwrap();
+        let wire = serde_json::to_value(recognized).unwrap();
+        assert_eq!(wire["items"][0]["recognition"]["status"], "candidate");
+        assert_eq!(wire["items"][0]["recognition"]["targetKind"], "paimon");
     }
 
     #[test]

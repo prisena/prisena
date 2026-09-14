@@ -25,9 +25,10 @@ pub use catalog::{
     MANAGED_EMBEDDED_MIGRATION_REVISION_V1, managed_embedded_migration_provider_v1,
 };
 pub use recognition::{
-    RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode, RecognitionRoot,
+    RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,
+    RecognitionRoot,
 };
-pub use supervision::{StartedInventory, StartupOutcome, start_inventory};
+pub use supervision::{FunctionRuntimeStatus, StartedInventory, StartupOutcome, start_inventory};
 
 pub use prisena_format_plugin_contract as contract;
 pub use prisena_format_plugin_contract::{

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Host-owned inventory admission and declarative recognition for first-party Prisena format packages"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.94"
 publish = false
 
 [[bin]]

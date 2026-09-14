@@ -46,8 +46,8 @@ implicit bundled fallback.
 
 When startup is blocked, the native window still opens so it can explain the
 failure. The application invoke handler rejects every Prisena command except
-the startup query; Tauri-owned plugin commands remain available for the window
-runtime. Native Open menus are also inactive. A blocked renderer cannot start
+the startup query, and the dialog plugin is not installed because Tauri routes
+plugin commands before that handler. Native Open menus are also inactive. A blocked renderer cannot start
 Workspace discovery, a picker, Open, Query, Preview or Generator work.
 
 ## Inventory and identities
@@ -55,6 +55,9 @@ Workspace discovery, a picker, Open, Query, Preview or Generator work.
 The packaged root is `Resources/format-plugins`. A debug build uses the one
 compile-time repository path `src-tauri/resources/format-plugins`. Neither path
 comes from the environment, current directory, `PATH` or renderer input.
+An executable inside `*.app/Contents/MacOS` always uses that bundle's sibling
+`Contents/Resources`, including a debug bundle; only an unbundled debug
+executable uses the repository path.
 
 The checked tree contains a platform directory for each supported macOS
 architecture. Each platform inventory explicitly names its selected package
@@ -90,8 +93,9 @@ format × generate
 The host validates the complete transitive function closure, required build
 groups, private implementation roles and selected artifacts. An
 `AdmittedFormat` records both `provided_function_ids` and
-`selected_function_ids`; only `StartedInventory::is_function_available` is
-authoritative for invocation.
+`selected_function_ids`; only `StartedInventory::function_runtime_status` is
+authoritative for invocation and keeps a dead worker epoch distinct from
+`notSelected`.
 
 The Tauri facade currently enforces the coarse native boundaries for the two
 managed formats:
@@ -120,13 +124,15 @@ The current generated inventory declares:
 - Paimon: a regular `schema/schema-<decimal>` entry.
 
 The worker sidecar integration proves that calling host recognition after
-Hello sends no worker frame. Iceberg metadata validation remains a separate
-bounded host path. Tauri passes the admitted Parquet/Paimon recognize selection
-into existing core discovery, so an unselected format stays a generic entry.
-Core continues to own Root generation, stale-completion and remote credential
-rules. The embedded migration path still executes its existing static probe;
-the declarative catalog becomes that probe's implementation as each format
-moves to its worker provider.
+Hello sends no worker frame. Tauri installs the admitted catalog through core's
+`WorkspaceFormatRecognizer` interface before any Workbench exists. Each local
+recognition batch binds the authorized Root once and executes the package rules
+through descriptor-relative, no-follow reads; an unselected format stays a
+generic entry. Iceberg metadata validation remains a separate bounded host
+path. Core continues to own Root generation, stale-completion and remote
+credential rules. Current remote Parquet/Paimon probes use those existing host
+operations, while the embedded provider pins their exact declarative rules so
+the manifest cannot drift from the compiled migration implementation.
 
 ## Worker startup and shutdown
 
@@ -146,6 +152,11 @@ cohort before returning an exact Hello. Any malformed frame, identity mismatch,
 timeout or early exit blocks the whole inventory. Previously accepted workers
 receive Shutdown first; unresolved processes and their descendants are killed
 as a process group and reaped before Blocked is published.
+
+After Ready, every native operation gate rechecks the owning worker epoch. A
+dead process is fenced as `formatPluginWorkerEpochFailed`; it never becomes
+`notSelected`, and dropping the fenced owner aborts and reaps the remaining
+cohort.
 
 Application exit first drains active Opens and Generator work, then broadcasts
 worker shutdown. Repeated exit requests remain prevented until that sequence is

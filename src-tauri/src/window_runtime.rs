@@ -7,7 +7,7 @@ use crate::workspace_webview::workspace_webview_builder;
 use prisena_core::model::OpenBudgetPolicy;
 use prisena_core::workspace_root::{
     LocalWorkspaceRoot, LocalWorkspaceRootIdentity, MountedWorkspaceRootIdentity,
-    PreparedLocalWorkspaceRoot, PreparedMountedWorkspaceRoot,
+    PreparedLocalWorkspaceRoot, PreparedMountedWorkspaceRoot, WorkspaceFormatRecognizer,
 };
 use prisena_core::{CommandResult, ProcessWorkbenchRuntime, Workbench};
 use std::collections::{BTreeMap, BTreeSet};
@@ -286,6 +286,7 @@ pub(crate) struct NativeWindowDirectory {
     closing_editor_windows: Arc<Mutex<BTreeSet<String>>>,
     focused_native_window: Arc<Mutex<Option<String>>>,
     process_runtime: ProcessWorkbenchRuntime,
+    format_recognizer: Arc<Mutex<Option<Arc<dyn WorkspaceFormatRecognizer>>>>,
     generator: prisena_core::generator::GeneratorRuntime,
     closing_generators: Arc<Mutex<BTreeSet<String>>>,
     closing_opens: Arc<Mutex<BTreeSet<String>>>,
@@ -782,6 +783,7 @@ impl Default for NativeWindowDirectory {
             closing_editor_windows: Arc::new(Mutex::new(BTreeSet::new())),
             focused_native_window: Arc::new(Mutex::new(None)),
             process_runtime: ProcessWorkbenchRuntime::default(),
+            format_recognizer: Arc::new(Mutex::new(None)),
             generator: prisena_core::generator::GeneratorRuntime::default(),
             closing_generators: Arc::new(Mutex::new(BTreeSet::new())),
             closing_opens: Arc::new(Mutex::new(BTreeSet::new())),
@@ -795,6 +797,21 @@ impl Default for NativeWindowDirectory {
 }
 
 impl NativeWindowDirectory {
+    pub(crate) fn install_format_recognizer(&self, recognizer: Arc<dyn WorkspaceFormatRecognizer>) {
+        assert!(
+            self.lock_workbenches().is_empty(),
+            "format recognition must be installed before a Workbench exists"
+        );
+        let mut slot = self
+            .format_recognizer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(
+            slot.replace(recognizer).is_none(),
+            "format recognizer installed twice"
+        );
+    }
+
     fn is_warm_editor_window(&self, label: &str) -> bool {
         self.warm_editor_windows
             .lock()
@@ -1121,16 +1138,37 @@ impl NativeWindowDirectory {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        let format_recognizer = self
+            .format_recognizer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let mut workbenches = self.lock_workbenches();
         Arc::clone(
             workbenches
                 .entry(owner_window_label.to_owned())
                 .or_insert_with(|| {
-                    Arc::new(
-                        self.process_runtime
+                    let workbench = match format_recognizer {
+                        Some(recognizer) => self
+                            .process_runtime
+                            .new_window_workbench_with_policy_and_format_recognizer(
+                                policy,
+                                Arc::clone(&recognizer),
+                            )
+                            .unwrap_or_else(|_| {
+                                self.process_runtime
+                                    .new_window_workbench_with_policy_and_format_recognizer(
+                                        OpenBudgetPolicy::default(),
+                                        recognizer,
+                                    )
+                                    .expect("default Open policy with recognizer must be valid")
+                            }),
+                        None => self
+                            .process_runtime
                             .new_window_workbench_with_policy(policy)
                             .unwrap_or_else(|_| self.process_runtime.new_window_workbench()),
-                    )
+                    };
+                    Arc::new(workbench)
                 }),
         )
     }

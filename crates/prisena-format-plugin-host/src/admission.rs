@@ -100,7 +100,7 @@ pub struct AdmittedFormat {
     /// Functions compiled into this provider for the format. Presence here is
     /// not permission to invoke one; startup availability is the selected
     /// subset below and is exposed authoritatively by
-    /// `StartedInventory::is_function_available`.
+    /// `StartedInventory::function_runtime_status`.
     pub provided_function_ids: Vec<String>,
     pub selected_function_ids: Vec<String>,
 }
@@ -184,6 +184,10 @@ impl ReadyInventory {
         candidate_relative_path: &Path,
     ) -> crate::RecognitionOutcome {
         recognize(&self.recognitions, root, candidate_relative_path)
+    }
+
+    pub(crate) fn recognition_catalog(&self) -> crate::RecognitionCatalog {
+        crate::RecognitionCatalog::new(self.recognitions.clone())
     }
 
     pub(crate) fn presentation(&self) -> StartupAdmissionState {
@@ -1286,6 +1290,7 @@ fn validate_provider<'a>(
                     || manifest_modes.len() != format.source_modes.len()
                     || compiled_modes.len() != compiled_format.source_modes.len()
                     || manifest_modes != compiled_modes
+                    || format.recognizers != compiled_format.recognizers
                 {
                     return Err(diagnostic(
                         StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
@@ -2015,6 +2020,12 @@ mod tests {
                 frontend_contract_sha256: parquet.frontend_contract_sha256,
                 provided_functions: vec!["parquet.recognize".into()],
                 source_modes: vec![SourceMode::LocalFd],
+                recognizers: vec![RecognizerDeclarationV1 {
+                    candidate_kind: RecognitionCandidateKind::File,
+                    all: vec![RecognitionRuleV1::Extension {
+                        extension: ".parquet".into(),
+                    }],
+                }],
             }],
         }
     }
@@ -2204,6 +2215,20 @@ mod tests {
         let provider = tree.install(vec![(
             "packages/embedded.parquet/manifest.json".into(),
             forged_function,
+            vec!["parquet.recognize".into()],
+        )]);
+        assert_blocked(
+            admit_inventory(&provider, &catalog()),
+            StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
+        );
+
+        let mut forged_recognizer = tree.embedded_manifest("embedded.parquet", EMBEDDED_REVISION);
+        forged_recognizer.formats[0].recognizers[0].all = vec![RecognitionRuleV1::Extension {
+            extension: ".invented".into(),
+        }];
+        let provider = tree.install(vec![(
+            "packages/embedded.parquet/manifest.json".into(),
+            forged_recognizer,
             vec!["parquet.recognize".into()],
         )]);
         assert_blocked(

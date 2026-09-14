@@ -18,12 +18,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_host::contract::{
-    ArtifactIdentity, DirectoryEntryBody, DirectoryMarkerKind, FormatContributionV1,
-    FormatPackageManifestV1, FormatProviderV1, INVENTORY_SCHEMA_V1, PACKAGE_SCHEMA_V1,
-    PlatformIdentity, PluginInventoryV1, RecognitionCandidateKind, RecognitionRuleV1,
-    RecognizerDeclarationV1, SelectedPackageV1, Sha256Digest, managed_function_catalog_sha256,
-    managed_function_catalog_v1, managed_startup_contract_artifacts_v1,
-    managed_startup_contract_identity_v1,
+    ArtifactIdentity, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
+    INVENTORY_SCHEMA_V1, PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1, SelectedPackageV1,
+    Sha256Digest, managed_function_catalog_sha256, managed_function_catalog_v1,
+    managed_startup_contract_artifacts_v1, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
     MANAGED_EMBEDDED_MIGRATION_REVISION_V1, managed_embedded_migration_provider_v1,
@@ -172,7 +170,7 @@ fn embedded_manifest(platform: &PlatformIdentity) -> FormatPackageManifestV1 {
             frontend_contract_sha256: format.frontend_contract_sha256.clone(),
             provided_functions: format.provided_functions.clone(),
             source_modes: format.source_modes.clone(),
-            recognizers: managed_recognizers(&format.format_id),
+            recognizers: format.recognizers.clone(),
         })
         .collect();
     FormatPackageManifestV1 {
@@ -187,41 +185,6 @@ fn embedded_manifest(platform: &PlatformIdentity) -> FormatPackageManifestV1 {
         },
         artifact_files: Vec::new(),
         formats,
-    }
-}
-
-fn managed_recognizers(format_id: &str) -> Vec<RecognizerDeclarationV1> {
-    match format_id {
-        "parquet" => [".parquet", ".pq"]
-            .into_iter()
-            .map(|extension| RecognizerDeclarationV1 {
-                candidate_kind: RecognitionCandidateKind::File,
-                all: vec![
-                    RecognitionRuleV1::Extension {
-                        extension: extension.into(),
-                    },
-                    RecognitionRuleV1::StartMagic {
-                        offset: 0,
-                        bytes_hex: "50415231".into(),
-                    },
-                    RecognitionRuleV1::EndMagic {
-                        offset_from_end: 0,
-                        bytes_hex: "50415231".into(),
-                    },
-                ],
-            })
-            .collect(),
-        "paimon" => vec![RecognizerDeclarationV1 {
-            candidate_kind: RecognitionCandidateKind::Directory,
-            all: vec![RecognitionRuleV1::DirectoryEntryName {
-                directory_path: "schema".into(),
-                entry_kind: DirectoryMarkerKind::File,
-                prefix: "schema-".into(),
-                suffix: String::new(),
-                body: DirectoryEntryBody::Decimal,
-            }],
-        }],
-        unknown => panic!("managed format {unknown} has no startup recognizer"),
     }
 }
 
@@ -539,7 +502,8 @@ mod tests {
 
     use super::*;
     use prisena_format_plugin_host::contract::{
-        CoarseBuildGroupKind, FormatFunctionDecisionKind, RecognitionRuleV1,
+        CoarseBuildGroupKind, DirectoryEntryBody, DirectoryMarkerKind, FormatFunctionDecisionKind,
+        RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1,
     };
     use prisena_format_plugin_host::{
         ExplicitInventoryProvider, HostCatalog, StartupOutcome, start_inventory,
@@ -664,8 +628,8 @@ mod tests {
                     .iter()
                     .all(|function| { function.decision == FormatFunctionDecisionKind::Available })
             );
-            assert!(started.is_function_available("parquet.open"));
-            assert!(started.is_function_available("paimon.query"));
+            assert!(started.is_function_selected("parquet.open"));
+            assert!(started.is_function_selected("paimon.query"));
             started.shutdown().unwrap();
         }
     }

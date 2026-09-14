@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
     DirectoryEntryBody, DirectoryMarkerKind, RecognitionCandidateKind, SourceMode,
@@ -55,6 +56,27 @@ pub enum RecognitionOutcome {
         format_ids: Vec<String>,
     },
     Rejected(RecognitionRejection),
+}
+
+#[derive(Clone)]
+pub struct RecognitionCatalog {
+    recognitions: Arc<[CompiledFormatRecognition]>,
+}
+
+impl RecognitionCatalog {
+    pub(crate) fn new(recognitions: Vec<CompiledFormatRecognition>) -> Self {
+        Self {
+            recognitions: recognitions.into(),
+        }
+    }
+
+    pub fn recognize_relative(
+        &self,
+        root: &RecognitionRoot,
+        candidate_relative_path: &Path,
+    ) -> RecognitionOutcome {
+        recognize(&self.recognitions, root, candidate_relative_path)
+    }
 }
 
 #[derive(Clone, Debug)]

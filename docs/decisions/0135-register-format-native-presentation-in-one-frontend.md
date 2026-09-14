@@ -1,7 +1,8 @@
 # ADR-0135: Register format-native presentation in one frontend
 
 - **Status:** Accepted and representative Parquet/Paimon slice implemented on
-  2026-09-14; native startup admission remains unimplemented.
+  2026-09-14; ADR-0136 now supplies native startup admission and snapshot
+  delivery. Production worker operations remain unimplemented.
 - **Decision ticket:** [Choose the frontend Format Plugin interface and shared Workbench ownership](https://github.com/prisena/prisena/issues/248)
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Refines:** ADR-0133's package/frontend boundary and ADR-0134's View Modules,
@@ -106,11 +107,12 @@ compilation and worker grouping. First-party packaging maps them to coarse
 `format × {inspect, query, generate}` Rust build groups; a compiled group may
 contain functions that remain unadvertised and unavailable at runtime.
 
-The registry and operation checks are renderer-side admission, never native
-authority. #249 must still discover packages, verify exact identities and
-artifacts, reject mixed cohorts, construct the validated startup snapshot, and
-deliver that same value to every detached frontend realm before rendering.
-Full route/action migration, native WKWebView acceptance, packaging, signing,
+The registry remains renderer-side admission, while ADR-0136's Tauri startup
+owner now rechecks its coarse Open, Query and Generator boundaries as native
+authority. #249 discovers packages, verifies exact identities and artifacts,
+rejects mixed cohorts, constructs the validated startup snapshot, and delivers
+that same value to every detached frontend realm before rendering. Full
+route/action and worker-operation migration, native WKWebView acceptance, packaging, signing,
 notarization, and distribution remain open. The worker and static-adapter
 experiments are first-party prototype evidence; they do not make Prisena
 production-ready or an official Apache project.

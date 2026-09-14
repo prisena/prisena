@@ -2,8 +2,8 @@
 
 Status: accepted and implemented for the representative Parquet/Paimon slice
 under [ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
-and [#248](https://github.com/prisena/prisena/issues/248). Native package
-discovery and construction of the validated startup snapshot remain #249 work.
+and [#248](https://github.com/prisena/prisena/issues/248). ADR-0136 and #249 now
+supply native package admission and the validated pre-render startup snapshot.
 
 ## Scope
 
@@ -62,14 +62,14 @@ interface AdmittedFormatFunctions {
 }
 ```
 
-`bundledFormatFrontends` is the immutable default constructed in each frontend
-JavaScript realm. It admits all bundled functions so the first migration
-preserves existing behavior. Tests inject a reduced immutable snapshot through
-`createReducedFormatFrontendsForTest`; #249 will replace the static all-bundled
-value with the validated native startup result. `FormatFrontendProvider`
-supplies one realm-local registry to its tree. A detached Editor Window owns a
-separate realm, so #249 must deliver the same validated snapshot value to that
-realm before it renders; object identity cannot cross Webviews.
+`bundledFormatFrontends` is an explicit browser/test fixture that admits every
+bundled function. It is not a Context default or native fallback. Tests inject
+a reduced immutable snapshot through `createReducedFormatFrontendsForTest`.
+Every native realm strictly decodes the process-owned startup result before its
+first React render, then passes the resulting registry explicitly to
+`FormatFrontendProvider`. A detached Editor Window owns a separate realm and
+constructs a separate registry from the same serialized terminal; object
+identity cannot cross Webviews.
 
 Registration validates every known owner, descriptor, Query function,
 dependency edge and selected closure. It rejects unknown or duplicate
