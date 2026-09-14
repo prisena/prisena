@@ -30,6 +30,13 @@ decoding, blocked native commands and generated Parquet/Paimon
 and provide no build-time reduction. Per-format implementation migration,
 performance gates and removal of those embedded entries remain on the map.
 
+[ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) and the
+[selective build contract](FORMAT_PLUGIN_BUILDS.md) accept the next boundary:
+explicit coarse Format Build Selection, one frontend plus selected Worker
+Groups, worktree-local cache/receipt isolation, selected-only helpers and
+artifacts, and paired numeric cold/edit gates. The commands and extracted
+worker operation graph are still pending.
+
 ## Source loading in its own Tab
 
 ADR-0116's loading page is now composed with ADR-0117's process-wide two-reader

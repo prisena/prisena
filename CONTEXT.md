@@ -444,6 +444,22 @@ _Avoid_: Universal feature flag, Structure Availability, shared page template
 The set of Format Capabilities requested for one development or application start. It controls advertised/runtime functions; first-party packaging maps it separately onto coarse format × inspect/query/generate build groups.
 _Avoid_: Runtime setting, source capability evidence, complete dependency closure
 
+**Format Build Selection**:
+The requested top-level format × inspect/query/generate groups for one build. It controls compiled native code and resources independently from the finer Capability Selection and the later startup inventory.
+_Avoid_: Capability Selection, runtime setting, Cargo feature list
+
+**Format Build Plan**:
+The deterministic closure of one Format Build Selection into Worker Groups, private child readers/writers/helpers, shared host/frontend work, and required verification. It is resolved before compilation and records requested versus implied groups.
+_Avoid_: Startup inventory, selected flags, dependency guess
+
+**Format Build Cache Cohort**:
+The compatibility class for reusing build outputs inside one worktree across source revisions, fixed by platform, toolchain, profile, and resolved package/feature topology. It excludes the source revision so an unchanged selection can survive a branch switch.
+_Avoid_: Git commit cache, cross-worktree target, Format Plugin Artifact Identity
+
+**Format Build Receipt**:
+The exact record joining a Format Build Plan and its current source, lock, frontend, and helper inputs to the host, worker, inventory, and resource artifacts it produced. Only a matching complete receipt may become the active development or packaged inventory.
+_Avoid_: Cargo fingerprint, mutable latest pointer, startup self-report
+
 **Capability Closure**:
 The complete set of public prerequisites and private implementation resources required to provide a Capability Selection. It does not make every internal dependency independently selectable or promise function-level compiler pruning.
 _Avoid_: Selected options only, installed standalone plugins, file membership

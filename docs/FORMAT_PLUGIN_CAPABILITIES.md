@@ -2,7 +2,10 @@
 
 Status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md).
 Parquet/Paimon frontend selection and ADR-0136 startup closure admission are
-implemented; worker operation migration and selective Cargo builds are not.
+implemented. [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md)
+and the [selective build contract](FORMAT_PLUGIN_BUILDS.md) now fix the native
+build-plan, cache, branch-compatibility and measurable acceptance rules; worker
+operation migration and the selective commands are not implemented.
 This is the contract for [Define selectable format capabilities
 and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247).
 The owner selected fine-grained native functions, independent Generator, and
@@ -100,7 +103,8 @@ format do not compete inside one application. Each advertised format/function
 owner and dependency closure remains explicit; this capability contract does
 not decide how many such cohorts one worker executable may contain.
 
-ADR-0135 separates selection from compiler granularity. The resolved fine
+ADR-0135 separates selection from compiler granularity, and ADR-0137 fixes the
+command and build-plan mapping. The resolved fine
 closure controls startup registration, advertised routes/operations, helper and
 resource admission, notices, and verification. First-party packaging maps it
 to coarse `format × {inspect, query, generate}` Rust build groups, while the one

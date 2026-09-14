@@ -5,6 +5,8 @@
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Amends:** ADR-0133's one-process-per-format and proxy-only local-read choices.
 - **Refines:** ADR-0134's function selection and ADR-0135's immutable frontend snapshot.
+- **Refined by:** ADR-0137's pre-start build selection, cache and receipt
+  contract.
 - **Preserves:** first-party-only packages, restart-applied selection, host source
   authority, format-native contracts, static table children, complete Open,
   same-execution Query evidence, and host-owned publication.
