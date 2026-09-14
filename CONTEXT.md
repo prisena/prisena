@@ -405,31 +405,51 @@ The requirement that distinct Inspection Target kinds support the same Workspace
 _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
 
 **Format Plugin**:
-A planned repository-maintained package that supplies one format's native interpretation and matching presentation through its declared Inspection, Query, and Generator capabilities. Its admitted capability closure applies for one application process lifetime.
+A repository-maintained package selected by the fixed startup inventory. It supplies one or more complete top-level format cohorts through declared Inspection, Query, and Generator capabilities plus matching frontend identities. Its admitted capability closure applies for one application process lifetime.
 _Avoid_: Tauri plugin, Inspection Target, universal structure adapter
 
 **Format Worker**:
-The planned supervised native process through which one admitted Format Plugin serves every Window and Session that uses it. Its process epoch scopes plugin operations and handles, while source authority and application-owned lifecycle identities remain outside it.
-_Avoid_: Per-Session process, plugin sandbox, Inspection Session owner, source authority
+The supervised native process for one selected Worker Group, which may own one or more top-level format cohorts and serves every Window and Session using them. Its process epoch scopes all group operations and handles, while source authority and application-owned lifecycle identities remain outside it.
+_Avoid_: Per-format requirement, Per-Session process, plugin sandbox, Inspection Session owner, source authority
 
 **Format Plugin Contract Identity**:
-The planned exact compatibility identity shared by a host and its admitted Format Plugins for their common operations and semantics. It remains distinct from the identity of any particular plugin artifact or repository revision.
+The exact compatibility identity shared by a host and its admitted Format Plugins for common schemas, semantic revisions, source/accounting behavior, target platform and internal SDK inputs. It remains distinct from the identity of any particular plugin artifact or repository revision.
 _Avoid_: Repository commit, application version, plugin artifact hash, compatible version range
 
+**Format Plugin Startup Contract Identity**:
+The narrower exact identity for inventory, package, function-catalog, startup snapshot, Hello/Shutdown, recognition and startup-failure semantics on one target platform. It can admit and correlate a worker process but does not establish compatibility for Open, Query, Generator or publication operations.
+_Avoid_: Complete Format Plugin Contract Identity, Artifact Identity, worker operation compatibility
+
+**Format Plugin Artifact Identity**:
+The host-recomputed identity of one selected package's exact manifest and declared byte tree, including normalized path, role, mode, size and content digest. The startup inventory pins it independently from Contract compatibility.
+_Avoid_: Contract Identity, self-reported worker hash, package version, repository revision
+
+**Format Plugin Startup Inventory**:
+The fixed Resources document that explicitly selects package manifests, function sets and expected Artifact identities for one application start. Unlisted directories are never candidates, and any selected-package failure blocks publication of the whole snapshot.
+_Avoid_: PATH search, plugin-directory scan, runtime setting, best-effort provider list
+
+**Embedded Migration Provider**:
+An explicit startup provider declaring that a format cohort still executes in the current host at one exact compiled revision. It preserves behavior during migration without claiming process isolation or acting as fallback after worker failure.
+_Avoid_: default provider, compatibility fallback, Format Worker, static end state
+
+**Format Recognition Catalog**:
+The immutable host-compiled extension, start/end magic and directory-marker rules belonging only to selected recognize functions. The host runs it under Workspace Root discovery bounds without per-entry worker RPC.
+_Avoid_: worker probe fan-out, source Open, file-extension switch, renderer recognizer
+
 **Format Capability**:
-A planned, format-namespaced function supplied by a Format Plugin, with its own operation contract, prerequisites and associated View Modules. One function can provide several pages while preserving the format's native concepts.
+A format-namespaced function supplied by a Format Plugin, with its own operation contract, prerequisites and associated View Modules. One function can provide several pages while preserving the format's native concepts.
 _Avoid_: Universal feature flag, Structure Availability, shared page template
 
 **Capability Selection**:
-The planned set of Format Capabilities requested for a development or application build. The requested set is distinct from the complete dependencies required to provide it.
+The set of Format Capabilities requested for one development or application start. It controls advertised/runtime functions; first-party packaging maps it separately onto coarse format × inspect/query/generate build groups.
 _Avoid_: Runtime setting, source capability evidence, complete dependency closure
 
 **Capability Closure**:
-The planned complete set of capability prerequisites and implementation resources required to provide a Capability Selection. It includes required readers, writers and presentation without making every internal dependency an independently selectable product feature.
+The complete set of public prerequisites and private implementation resources required to provide a Capability Selection. It does not make every internal dependency independently selectable or promise function-level compiler pruning.
 _Avoid_: Selected options only, installed standalone plugins, file membership
 
 **Capability Availability**:
-The planned build- and worker-scoped eligibility to invoke a Format Capability, distinct from evidence about an opened source. A function that was not selected differs from a missing required package dependency, a worker failure and a source-derived availability outcome.
+The application-lifetime eligibility to present and invoke a Format Capability after atomic package admission, distinct from compilation and evidence about an opened source. A function that was not selected differs from a missing required package dependency, a worker failure and a source-derived availability outcome.
 _Avoid_: Structure Availability, source corruption, supported boolean
 
 **Admitted Format Functions**:

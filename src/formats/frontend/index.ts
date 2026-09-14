@@ -7,3 +7,5 @@ export * from "./parquet";
 export * from "./paimon";
 export * from "./registry";
 export * from "./context";
+export * from "./formatPluginStartupDecode";
+export * from "./FormatPluginStartupFailure";

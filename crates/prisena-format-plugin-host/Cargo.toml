@@ -1,0 +1,13 @@
+[package]
+name = "prisena-format-plugin-host"
+version = "0.1.0"
+description = "Host-owned inventory admission and declarative recognition for first-party Prisena format packages"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.91"
+
+[dependencies]
+libc = "0.2"
+prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
+serde_json = "1"
+sha2 = "0.10.9"

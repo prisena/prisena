@@ -1,19 +1,23 @@
 # Native Format Plugin interface
 
-Status: accepted design under [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md);
-no loader, worker protocol or migrated format is implemented by this document.
+Status: accepted design under [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md),
+as amended by ADR-0136's startup inventory, worker-group and local-descriptor
+decisions. Production Open/Query/Generator migration remains unimplemented.
 The current local inspection prototype and its existing acceptance limits still
 apply. This is the artifact for [Choose the host and native Format Plugin
 interfaces for inspection, Query, and generation](https://github.com/prisena/prisena/issues/246).
 
 ## Ownership and process lifetime
 
-One admitted format package starts one long-lived worker during application
-startup. All Windows and Sessions using that package share its worker, but each
-operation, source grant, retained subject and result belongs to its own owner.
-A format package contains its matching frontend contract and native worker,
-plus only its selected writer resources. The frontend loading interface is
-decided separately.
+One selected worker-group package starts one long-lived worker during
+application startup. Its verified descriptor may own one or more top-level
+formats, and all Windows and Sessions using those formats share that worker.
+Each operation, source grant, retained subject and result still belongs to its
+own Window/Session owner. The startup inventory maps each selected top-level
+format to exactly one provider and launches each group once. A package contains
+the matching frontend identities, native worker, private schemas and only its
+selected helper/writer resources. ADR-0135 keeps presentation in one frontend
+build; process topology is not exposed to the renderer snapshot.
 
 | Host owns | Worker owns |
 | --- | --- |
@@ -31,8 +35,9 @@ future, error object, provider, plan or RecordBatch crosses the process seam.
 The host's orchestration is one module; a worker adapter hides transport and
 protocol bookkeeping behind its interface.
 
-A worker crash affects that format's epoch, including its Sessions in other
-Windows. It does not justify killing peer format workers. A Session close
+A worker crash affects that whole worker group's epoch, including Sessions for
+every format it owns in other Windows. It does not justify killing peer worker
+groups. A Session close
 affects only that Session and its owned work; closing one Window does not stop
 a shared worker while other Windows still use it.
 
@@ -45,7 +50,7 @@ large job-owned allocations begin only under a dispatched host transaction.
 The host adapter has three conceptual operations:
 
 ```text
-connect(VerifiedPackage, HostPorts) -> WorkerConnection
+connect(VerifiedWorkerGroup, HostPorts) -> WorkerConnection
 call(WorkerConnection, HostTransaction, TypedRequest) -> bounded events/outcome
 shutdown(WorkerConnection) -> drained/reaped terminal report
 ```
@@ -74,7 +79,6 @@ Each registered operation key has one immutable host-known class:
 
 | Class | Required host transaction |
 | --- | --- |
-| Discovery | Root/entry/generation-bound recognition grant and discovery budget; no Open Attempt or Session |
 | Open | Accepted source grant, queued then admitted Open Attempt |
 | Retained projection | Session/epoch validation; no live source operation |
 | Live read | Fresh purpose-scoped source operation and matching live budget |
@@ -87,10 +91,14 @@ The admission descriptor fixes its class, schema and limits before any renderer
 can call it. The renderer never supplies an operation class or authority.
 Unknown keys, schema mismatches and owner/epoch mismatches fail before dispatch.
 
-ADR-0134 makes bounded recognition an independently selectable function.
-Its Discovery class uses the existing Root discovery lifecycle and rejects
-stale generations; it cannot borrow a Session source port or start unadmitted
-capture. Already accepted Open source grants retain their existing lifetime.
+ADR-0134 makes bounded recognition an independently selectable function, but
+ordinary recognition is host execution rather than a worker operation. A
+verified package declares bounded extension, start/end magic and directory
+marker rules. The host applies those rules under the existing Root/entry/
+generation lifecycle and discovery budget; listing N entries does not issue
+N×worker RPCs. Iceberg metadata JSON retains a separate bounded host validator.
+Recognition cannot borrow a Session source grant or start an Open Attempt.
+Already accepted Open source grants retain their existing lifetime.
 
 Common events are progress, host-port request, prepared candidate, acknowledged
 commit, bounded result, failure and drained. Every host-port reply identifies the
@@ -107,6 +115,13 @@ or introduce estimated percentages.
 **Format Plugin Contract Identity** describes what interoperates. **Artifact
 Identity** describes the actual package being loaded. They are deliberately
 independent.
+
+ADR-0136 first implements a narrower **Format Plugin Startup Contract
+Identity** for inventory, package, catalog, Hello/Shutdown, recognition and
+startup failure. Matching it permits launch and startup correlation only. A
+worker operation remains unavailable until the complete identity below covers
+that operation's framing, authority, accounting, cancellation and publication
+semantics.
 
 The contract digest is SHA-256 over a versioned, deterministic manifest of
 common framing/envelope schemas, typed source/output/accounting/control
@@ -148,11 +163,15 @@ published, exact revision observations, purpose, frozen budget and cancellation/
 revocation state. An opaque token sent to a worker is looked up against that
 whole binding; possession of an arbitrary ID or message field is not authority.
 
-All inspection source access, including local reads, stays behind this port.
-The worker receives no inspection read descriptor, raw Connection, credential,
-endpoint/bucket locator or arbitrary host filesystem access command. The clean
-worker process and protocol do not constitute OS filesystem isolation; only
-reviewed first-party code is admitted.
+Remote inspection access stays behind this port. For a local source, the host
+may instead open the exact purpose-bound object read-only and transfer that
+descriptor with `SCM_RIGHTS`. The worker receives no authority to open a path;
+its source label is display-only, unrelated descriptors are closed at exec, and
+the transferred descriptor is bound to the same operation/revision/cancellation
+record as a proxied source. No raw Connection, credential, endpoint/bucket
+locator or arbitrary host filesystem access command crosses the seam. A clean
+worker process and descriptor transfer do not constitute OS filesystem
+isolation; only reviewed first-party code is admitted.
 
 During Open, the source port can observe an authorized object, enumerate bounded
 pages where the format requires discovery, resolve a declared relative member,
@@ -168,14 +187,18 @@ current settings or the worker environment's credentials. Query uses only the
 provider-qualified frozen closure, including required negative observations.
 
 Source bytes returned through IPC carry the existing source and operation
-ledger identity. Reserve the read allowance before I/O; settle requested versus
-actually delivered bytes exactly once, including short/failed reads and reads
-that finish after cancellation. The host, which performed I/O, owns settlement.
-Cancellation never blocks settlement, rollback or cleanup. IPC buffers have
-bounded working reservations distinct from source-byte counters; their
-lifetime does not create a second charge for the same source read. Local
-requested metadata bytes and remote received bytes retain their different UI
-meanings.
+ledger identity. For proxied reads, reserve before I/O and settle requested
+versus actually delivered bytes exactly once, including short/failed reads and
+reads that finish after cancellation; the host performs that I/O and owns
+settlement. For a transferred local descriptor, the host reserves the frozen
+source allowance before transfer and the worker reports monotonic actual read
+requests/completions for independent closeout. Host and worker accounts must
+agree before publication. Descriptor counters do not claim to measure physical
+disk traffic or make the worker a security boundary. Cancellation never blocks
+settlement, rollback or cleanup. IPC buffers have bounded working reservations
+distinct from source-byte counters; their lifetime does not create a second
+charge for the same source read. Local requested metadata bytes and remote
+received bytes retain their different UI meanings.
 
 The worker requests reservations before tasks, decoders or retained values
 consume their accounted allowance. It uses the same frozen Open/resource
@@ -310,7 +333,7 @@ retains a native grant for the prepared member, and submits an independent
 Open Request to the file format's worker. No filesystem path from the renderer
 or unvalidated metadata becomes a source grant.
 
-Generator, when selected, lives in the same format worker and has its own
+Generator, when selected, lives in the owning worker group and has its own
 operation class. It receives a frozen format specification and the host's
 new-output transaction, never an Inspection Session source port. The host owns
 the global generation permit, Window/job binding, exclusive staging tree,
@@ -367,7 +390,7 @@ A transport failure fences the epoch immediately but does not release its
 permits. Host source calls, worker tasks and helper processes must drain, or
 the worker must be reaped with its tracked descendants stopped, before the
 associated reservations can be released. Timeout is not evidence of drain.
-A forced worker termination is an exceptional format-wide failure, not a new
+A forced worker termination is an exceptional worker-group-wide failure, not a new
 per-query cancellation feature.
 
 Worker death destroys its private arenas. Already delivered bounded evidence
@@ -390,12 +413,16 @@ prototype. Worker count does not multiply global limits.
 
 ## Build scope, verification and remaining decisions
 
-Private parser/arena/provider/format UI/writer changes rebuild that selected
-format package and its real dependencies. A child-reader change rebuilds
-every worker that embeds it. A common Query library change rebuilds the
-query-capable workers that use it. Shared contract changes require the host
-and selected worker cohort to move together. Host-only implementation changes
-that preserve the contract need not recompile worker binaries.
+Fine Function IDs select startup/runtime availability; they are not Cargo
+features. First-party packaging maps them onto coarse
+`format × {inspect, query, generate}` build groups. Private parser, arena,
+provider or writer changes rebuild each selected worker group that contains the
+affected coarse group and its real dependencies. A child-reader change rebuilds
+every worker group that embeds it. A common Query library change rebuilds the
+query-capable groups that use it. Shared contract changes require the host and
+selected worker cohort to move together. Host-only implementation changes that
+preserve the contract need not recompile worker binaries. A compiled coarse
+group may contain sibling functions that remain unadvertised at runtime.
 
 The host must remove unconditional format and all-writer Generator dependencies.
 The [baseline](research/format-plugin-build-baseline.md) is 621 packages for the

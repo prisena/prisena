@@ -10,6 +10,8 @@
   admission and runtime presentation/operation availability; first-party Rust
   build units remain coarse `format × {inspect, query, generate}` groups, and
   the single frontend bundle is compiled whole.
+- **Refined by:** ADR-0136's fixed inventory, pre-render snapshot delivery and
+  typed startup failure boundary.
 - **Preserves:** format-native DTOs and routes, complete Open capture, exact
   Revisions, static table children, Workbench Tab/Tool/layout ownership,
   same-execution Run evidence, and host-controlled native operations.
