@@ -360,11 +360,27 @@ describe("Paimon Current Revision Session I/O", () => {
 
   test("loads one bounded raw window and ignores a superseded completion", async () => {
     const overview = { ...mockPaimonOverview, sessionId: "session-current-raw" };
+    const rawRequest: PaimonAccountPageRequest = {
+      kind: "manifestOccurrences",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const rawPage = browserPaimonAccountPage(overview, rawRequest);
+    if (rawPage.kind !== "manifestOccurrences") throw new Error("manifest page");
+    const [firstReference, secondReference] = rawPage.items.map(
+      (item) => item.retainedValueReference,
+    );
+    if (!firstReference || !secondReference) throw new Error("retained raw fixtures");
     let state = createInspectorWorkspaceState();
     state = inspectorWorkspaceReducer(state, {
       type: "session/opened",
       placement: { kind: "pane", paneId: state.activePaneId },
-      session: { overview, openedAt: "2026-08-23T00:00:00Z" },
+      session: {
+        overview,
+        openedAt: "2026-08-23T00:00:00Z",
+        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+      },
     });
     const workspaceRef = { current: state };
     const dispatch = (action: InspectorWorkspaceAction) => {
@@ -374,6 +390,8 @@ describe("Paimon Current Revision Session I/O", () => {
       return true;
     };
     const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockResolvedValue(rawPage);
     const resolvers = new Map<string, (value: {
       reference: string;
       kind: string;
@@ -386,9 +404,8 @@ describe("Paimon Current Revision Session I/O", () => {
       .mockImplementation((_sessionId, reference) => new Promise((resolve) => {
         resolvers.set(reference, resolve);
       }));
-    const firstReference = "paimon-retained-value-raw-a";
-    const secondReference = "paimon-retained-value-raw-b";
     try {
+      await io.loadPaimonAccountPage(overview.sessionId, rawRequest);
       const first = io.loadPaimonCurrentRevisionRawValue(overview.sessionId, firstReference);
       const second = io.loadPaimonCurrentRevisionRawValue(overview.sessionId, secondReference);
       resolvers.get(firstReference)?.({
@@ -415,6 +432,7 @@ describe("Paimon Current Revision Session I/O", () => {
         ?.paimonCurrentRevision.rawValueWindows[secondReference]?.bytesBase64).toBe("e30=");
       expect(retainedSpy.mock.calls.every((call) => call[2] === 0 && call[3] === 0)).toBe(true);
     } finally {
+      pageSpy.mockRestore();
       retainedSpy.mockRestore();
     }
   });
