@@ -60,9 +60,6 @@ fn run() -> io::Result<()> {
     let request: WorkerStartupRequestV1 = read_json_frame(&mut control)?;
     validate_request(&request, mode)?;
     if mode.contains("rebind-root") {
-        let _ = rebind_resource_root(&executable);
-    }
-    if mode.contains("rebind-root") {
         replace_resource_root(&executable)?;
     }
     if mode.contains("hello-timeout") {
@@ -107,6 +104,10 @@ fn run() -> io::Result<()> {
         return Ok(());
     }
     write_json_frame(&mut control, &hello)?;
+    if mode.contains("exit-after-ready") {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        return Ok(());
+    }
     if mode.contains("extra-after-hello") {
         control.write_all(b"x")?;
         control.flush()?;
@@ -183,22 +184,6 @@ fn set_close_on_exec(stream: &UnixStream) -> io::Result<()> {
     } else {
         Ok(())
     }
-}
-
-fn rebind_resource_root(executable: &std::ffi::OsStr) -> io::Result<()> {
-    let executable = std::path::Path::new(executable);
-    let resource_root = executable
-        .parent()
-        .and_then(std::path::Path::parent)
-        .and_then(std::path::Path::parent)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid resource root"))?;
-    let retained = resource_root.with_extension("retained-old");
-    std::fs::rename(resource_root, retained)?;
-    // An absent canonical root and a rebound replacement are both required to
-    // fail the host's post-Hello identity check. Best-effort recreation keeps
-    // the probe valid on filesystems that permit an immediate replacement.
-    let _ = std::fs::create_dir(resource_root);
-    Ok(())
 }
 
 fn reject_unexpected_inherited_fds(control_fd: i32) -> io::Result<()> {

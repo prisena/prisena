@@ -17,8 +17,8 @@ use prisena_format_plugin_contract::{
 };
 
 use crate::admission::{
-    AdmissionOutcome, AdmittedFormat, BlockedInventory, InventoryProvider, PendingWorkerInventory,
-    ReadyInventory, admit_inventory,
+    AdmissionOutcome, AdmittedFormat, AdmittedProvider, BlockedInventory, InventoryProvider,
+    PendingWorkerInventory, ReadyInventory, admit_inventory,
 };
 use crate::catalog::HostCatalog;
 use crate::diagnostic::diagnostic;
@@ -35,6 +35,13 @@ const CHILD_CONTROL_FD: libc::c_int = 198;
 pub enum StartupOutcome {
     Ready(StartedInventory),
     Blocked(BlockedInventory),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FunctionRuntimeStatus {
+    Available,
+    NotSelected,
+    WorkerEpochFailed,
 }
 
 /// One fully started inventory, whether its selected providers are embedded,
@@ -77,13 +84,15 @@ impl StartedInventory {
             .recognize_relative(root, candidate_relative_path)
     }
 
+    pub fn recognition_catalog(&self) -> crate::RecognitionCatalog {
+        self.inner.ready.recognition_catalog()
+    }
+
     pub fn presentation(&self) -> StartupAdmissionState {
         self.inner.ready.presentation()
     }
 
-    /// Returns true only for a catalog function selected by this exact
-    /// inventory after every selected worker completed its Hello handshake.
-    pub fn is_function_available(&self, function_id: &str) -> bool {
+    pub fn is_function_selected(&self, function_id: &str) -> bool {
         self.inner
             .ready
             .startup_envelope()
@@ -94,6 +103,44 @@ impl StartedInventory {
                     && function.decision
                         == prisena_format_plugin_contract::FormatFunctionDecisionKind::Available
             })
+    }
+
+    /// Recheck the selected function's worker epoch at an operation boundary.
+    /// A crash does not rewrite the immutable selection to NotSelected.
+    pub fn function_runtime_status(&mut self, function_id: &str) -> FunctionRuntimeStatus {
+        if !self.is_function_selected(function_id) {
+            return FunctionRuntimeStatus::NotSelected;
+        }
+        let worker_group = self.inner.ready.formats().find_map(|format| {
+            if !format
+                .selected_function_ids
+                .iter()
+                .any(|selected| selected == function_id)
+            {
+                return None;
+            }
+            match &format.provider {
+                AdmittedProvider::WorkerGroup { worker_group_id } => Some(worker_group_id.as_str()),
+                AdmittedProvider::EmbeddedMigration { .. } => None,
+            }
+        });
+        match worker_group {
+            Some(worker_group_id) => match self.inner.workers.get_mut(worker_group_id) {
+                Some(worker) => {
+                    if worker.is_live() {
+                        FunctionRuntimeStatus::Available
+                    } else {
+                        FunctionRuntimeStatus::WorkerEpochFailed
+                    }
+                }
+                None => FunctionRuntimeStatus::WorkerEpochFailed,
+            },
+            None => FunctionRuntimeStatus::Available,
+        }
+    }
+
+    pub fn worker_epochs_are_live(&mut self) -> bool {
+        self.inner.workers.values_mut().all(WorkerProcess::is_live)
     }
 
     pub fn shutdown(mut self) -> Result<(), StartupAdmissionDiagnostic> {

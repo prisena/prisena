@@ -12,8 +12,8 @@ use prisena_format_plugin_host::contract::{
     Sha256Digest, SourceMode, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
-    EmbeddedProviderDefinition, ExplicitInventoryProvider, HostCatalog, StartupOutcome,
-    managed_embedded_migration_provider_v1, start_inventory,
+    EmbeddedProviderDefinition, ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog,
+    StartupOutcome, managed_embedded_migration_provider_v1, start_inventory,
 };
 use sha2::{Digest, Sha256};
 
@@ -250,9 +250,9 @@ fn real_sidecar_reaches_ready_then_correlated_shutdown_stops_and_reaps() {
         started.presentation(),
         prisena_format_plugin_host::contract::StartupAdmissionState::Ready { .. }
     ));
-    assert!(started.is_function_available("parquet.recognize"));
-    assert!(!started.is_function_available("parquet.open"));
-    assert!(!started.is_function_available("unknown.function"));
+    assert!(started.is_function_selected("parquet.recognize"));
+    assert!(!started.is_function_selected("parquet.open"));
+    assert!(!started.is_function_selected("unknown.function"));
     let parquet = started.format("parquet").unwrap();
     assert_eq!(parquet.provided_function_ids, ["parquet.recognize"]);
     assert_eq!(parquet.selected_function_ids, ["parquet.recognize"]);
@@ -315,6 +315,22 @@ fn real_sidecar_silent_hello_hits_one_absolute_timeout_and_reaps() {
 }
 
 #[test]
+fn worker_exit_after_ready_becomes_a_distinct_epoch_failure() {
+    let tree = TempTree::new("epoch-failure");
+    let StartupOutcome::Ready(mut started) =
+        startup(&tree, &[parquet_worker("worker-exit-after-ready")])
+    else {
+        panic!("worker did not reach Ready before its delayed exit");
+    };
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(
+        started.function_runtime_status("parquet.recognize"),
+        FunctionRuntimeStatus::WorkerEpochFailed
+    );
+    assert!(started.shutdown().is_err());
+}
+
+#[test]
 fn real_sidecar_that_never_reads_request_hits_the_same_deadline() {
     let tree = TempTree::new("no-read");
     assert_blocked_code(
@@ -357,7 +373,7 @@ fn final_cohort_audit_rejects_first_worker_exiting_while_second_starts() {
 }
 
 #[test]
-fn replaced_resource_root_is_rejected_after_hello_before_ready_publication() {
+fn resource_root_replaced_after_spawn_is_rejected_after_hello() {
     let tree = TempTree::new("root-replaced");
     assert_blocked_code(
         startup(&tree, &[parquet_worker("worker-rebind-root")]),

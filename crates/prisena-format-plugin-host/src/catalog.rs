@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prisena_format_plugin_contract::{
-    CoarseBuildGroup, FUNCTION_CATALOG_SCHEMA_V1, FormatCatalogEntryV1, FunctionCatalogEntryV1,
-    FunctionCatalogV1, Sha256Digest, SourceMode, function_catalog_sha256,
+    CoarseBuildGroup, DirectoryEntryBody, DirectoryMarkerKind, FUNCTION_CATALOG_SCHEMA_V1,
+    FormatCatalogEntryV1, FunctionCatalogEntryV1, FunctionCatalogV1, RecognitionCandidateKind,
+    RecognitionRuleV1, RecognizerDeclarationV1, Sha256Digest, SourceMode, function_catalog_sha256,
     managed_function_catalog_v1,
 };
 
@@ -50,6 +51,7 @@ pub struct EmbeddedFormatDefinition {
     pub frontend_contract_sha256: Sha256Digest,
     pub provided_functions: Vec<String>,
     pub source_modes: Vec<SourceMode>,
+    pub recognizers: Vec<RecognizerDeclarationV1>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -91,13 +93,17 @@ pub fn managed_embedded_migration_provider_v1() -> EmbeddedProviderDefinition {
     let formats = catalog
         .formats
         .into_iter()
-        .map(|format| EmbeddedFormatDefinition {
-            provided_functions: functions_by_format
-                .remove(&format.format_id)
-                .expect("every managed format owns at least its recognizer"),
-            format_id: format.format_id,
-            frontend_contract_sha256: format.frontend_contract_sha256,
-            source_modes: vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
+        .map(|format| {
+            let recognizers = managed_embedded_recognizers_v1(&format.format_id);
+            EmbeddedFormatDefinition {
+                provided_functions: functions_by_format
+                    .remove(&format.format_id)
+                    .expect("every managed format owns at least its recognizer"),
+                format_id: format.format_id,
+                frontend_contract_sha256: format.frontend_contract_sha256,
+                source_modes: vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
+                recognizers,
+            }
         })
         .collect();
 
@@ -106,6 +112,41 @@ pub fn managed_embedded_migration_provider_v1() -> EmbeddedProviderDefinition {
         build_groups: build_groups.into_iter().collect(),
         compiled_private_roles: compiled_private_roles.into_iter().collect(),
         formats,
+    }
+}
+
+pub fn managed_embedded_recognizers_v1(format_id: &str) -> Vec<RecognizerDeclarationV1> {
+    match format_id {
+        "parquet" => [".parquet", ".pq"]
+            .into_iter()
+            .map(|extension| RecognizerDeclarationV1 {
+                candidate_kind: RecognitionCandidateKind::File,
+                all: vec![
+                    RecognitionRuleV1::Extension {
+                        extension: extension.into(),
+                    },
+                    RecognitionRuleV1::StartMagic {
+                        offset: 0,
+                        bytes_hex: "50415231".into(),
+                    },
+                    RecognitionRuleV1::EndMagic {
+                        offset_from_end: 0,
+                        bytes_hex: "50415231".into(),
+                    },
+                ],
+            })
+            .collect(),
+        "paimon" => vec![RecognizerDeclarationV1 {
+            candidate_kind: RecognitionCandidateKind::Directory,
+            all: vec![RecognitionRuleV1::DirectoryEntryName {
+                directory_path: "schema".into(),
+                entry_kind: DirectoryMarkerKind::File,
+                prefix: "schema-".into(),
+                suffix: String::new(),
+                body: DirectoryEntryBody::Decimal,
+            }],
+        }],
+        unknown => panic!("managed format {unknown} has no embedded recognizer"),
     }
 }
 
@@ -502,6 +543,12 @@ mod tests {
                 frontend_contract_sha256: parquet.frontend_contract_sha256.clone(),
                 provided_functions: vec!["parquet.recognize".into()],
                 source_modes: vec![SourceMode::LocalFd],
+                recognizers: vec![RecognizerDeclarationV1 {
+                    candidate_kind: RecognitionCandidateKind::File,
+                    all: vec![RecognitionRuleV1::Extension {
+                        extension: ".parquet".into(),
+                    }],
+                }],
             }],
         };
         let catalog = HostCatalog::managed([embedded]).unwrap();

@@ -44,6 +44,7 @@ use std::io::{Read, Write};
 #[cfg(target_os = "macos")]
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use prisena_core::avro_inspection::{
     AvroBlockDetail, AvroBlockEvidence, AvroDataPreview, AvroHeaderEvidence, AvroOverview,
@@ -673,8 +674,12 @@ async fn recognize_workspace_entries(
         generation,
         limit,
         prisena_core::workspace_root::ManagedFormatRecognitionSelection {
-            parquet: format_plugins.is_function_available("parquet.recognize"),
-            paimon: format_plugins.is_function_available("paimon.recognize"),
+            parquet: format_plugins
+                .function_selection("parquet.recognize")
+                .map_err(str::to_owned)?,
+            paimon: format_plugins
+                .function_selection("paimon.recognize")
+                .map_err(str::to_owned)?,
         },
     )
     .await
@@ -698,11 +703,10 @@ async fn activate_workspace_entry(
     if let Some(function_id) = prepared
         .startup_format_id()
         .and_then(format_plugin_runtime::open_function_id)
-        && !format_plugins.is_function_available(function_id)
     {
-        return Err(SessionCommandError::Local(
-            format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into(),
-        ));
+        format_plugins
+            .require_function(function_id)
+            .map_err(|code| SessionCommandError::Local(code.into()))?;
     }
     let request = prisena_core::new_open_request(workbench, open_request_id)
         .map_err(SessionCommandError::Local)?;
@@ -761,9 +765,9 @@ async fn pick_parquet<R: Runtime>(
     open_request_id: Option<String>,
     presenting_window: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
-    if !format_plugins.is_function_available("parquet.open") {
-        return Err(format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into());
-    }
+    format_plugins
+        .require_function("parquet.open")
+        .map_err(str::to_owned)?;
     let app = owner_window.app_handle().clone();
     let workbench = caller.inner();
     let request = prisena_core::new_open_request(workbench, open_request_id)?;
@@ -927,9 +931,9 @@ async fn pick_paimon_table<R: Runtime>(
     open_request_id: Option<String>,
     presenting_window: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
-    if !format_plugins.is_function_available("paimon.open") {
-        return Err(format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into());
-    }
+    format_plugins
+        .require_function("paimon.open")
+        .map_err(str::to_owned)?;
     let app = owner_window.app_handle().clone();
     let workbench = caller.inner();
     let request = prisena_core::new_open_request(workbench, open_request_id)?;
@@ -1583,18 +1587,27 @@ async fn preview_parquet_data(
 async fn open_paimon_data_file_as_target(
     caller: CallerWorkbench,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     session_id: String,
     file_reference: String,
     open_request_id: Option<String>,
 ) -> Result<FileOverview, SessionCommandError> {
     let workbench = caller.inner();
+    let prepared = prisena_core::prepare_member_open(workbench, &session_id, &file_reference)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    if let Some(function_id) = prepared
+        .startup_format_id()
+        .and_then(format_plugin_runtime::open_function_id)
+    {
+        format_plugins
+            .require_function(function_id)
+            .map_err(|code| SessionCommandError::Local(code.into()))?;
+    }
     let request = prisena_core::new_open_request(workbench, open_request_id)
         .map_err(SessionCommandError::Local)?;
+    request.set_source_name(&prepared.source_name());
     let result = async {
-        let prepared = prisena_core::prepare_member_open(workbench, &session_id, &file_reference)
-            .await
-            .map_err(SessionCommandError::Local)?;
-        request.set_source_name(&prepared.source_name());
         let intent = prepared.access_intent();
         request
             .admit(workbench)
@@ -1786,18 +1799,27 @@ async fn get_hudi_retained_raw(
 async fn open_table_member_as_target(
     caller: CallerWorkbench,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     session_id: String,
     file_reference: String,
     open_request_id: Option<String>,
 ) -> Result<FileOverview, SessionCommandError> {
     let workbench = caller.inner();
+    let prepared = prisena_core::prepare_member_open(workbench, &session_id, &file_reference)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    if let Some(function_id) = prepared
+        .startup_format_id()
+        .and_then(format_plugin_runtime::open_function_id)
+    {
+        format_plugins
+            .require_function(function_id)
+            .map_err(|code| SessionCommandError::Local(code.into()))?;
+    }
     let request = prisena_core::new_open_request(workbench, open_request_id)
         .map_err(SessionCommandError::Local)?;
+    request.set_source_name(&prepared.source_name());
     let result = async {
-        let prepared = prisena_core::prepare_member_open(workbench, &session_id, &file_reference)
-            .await
-            .map_err(SessionCommandError::Local)?;
-        request.set_source_name(&prepared.source_name());
         let intent = prepared.access_intent();
         request
             .admit(workbench)
@@ -1867,11 +1889,10 @@ async fn run_query(
         .await
         .map_err(SessionCommandError::Local)?
         .and_then(format_plugin_runtime::query_function_id)
-        && !format_plugins.is_function_available(function_id)
     {
-        return Err(SessionCommandError::Local(
-            format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into(),
-        ));
+        format_plugins
+            .require_function(function_id)
+            .map_err(|code| SessionCommandError::Local(code.into()))?;
     }
     // Read once per Run, which is what makes Query Engine settings `nextRun`.
     // An unavailable registry runs on the registered defaults rather than
@@ -2004,100 +2025,110 @@ pub fn run() {
     let native_credential_store = macos_keychain::native_credential_store();
     #[cfg(target_os = "macos")]
     let setup_credential_store = native_credential_store.clone();
+    let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
+    let format_commands_ready = format_plugins.commands_are_ready();
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .manage(NativeWindowDirectory::default())
-        .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Focused(true)) {
-                window
-                    .state::<NativeWindowDirectory>()
-                    .emit_workspace_window_event(
-                        window.app_handle(),
-                        window.label(),
-                        WorkspaceWindowEventKind::Focused,
-                    );
-            }
-            // ADR-0126: an Editor Window is moved by the same drag region and
-            // the same permission as its Workspace owner. Under the existing
-            // tear-off trace, a debug bundle started from a terminal reports
-            // that the gesture reached AppKit, rate limited so a whole drag is
-            // a handful of lines rather than one per step.
-            #[cfg(target_os = "macos")]
-            if let tauri::WindowEvent::Moved(position) = event
-                && window_runtime::is_editor_window_label(window.label())
-            {
-                native_tab_drag_reveal::trace_editor_window_moved(window.label(), *position);
-            }
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let directory = window.state::<NativeWindowDirectory>().inner().clone();
-                if let Some(workbench) = directory.pending_open_workbench(window.label()) {
-                    api.prevent_close();
-                    workbench.stop_open_admission();
-                    if directory.claim_open_close(window.label()) {
-                        let closing_window = window.clone();
-                        tauri::async_runtime::spawn(async move {
-                            workbench.shutdown_opens().await;
-                            let _ = closing_window.close();
-                        });
-                    }
-                    return;
-                }
-                if directory.generator().begin_close_window(window.label()) {
-                    api.prevent_close();
-                    if directory.claim_generator_close(window.label()) {
-                        let owner = window.label().to_owned();
-                        let closing_window = window.clone();
-                        let generator = directory.generator().clone();
-                        tauri::async_runtime::spawn(async move {
-                            let _ = tauri::async_runtime::spawn_blocking(move || {
-                                generator.drain_window(&owner)
-                            })
-                            .await;
-                            let _ = closing_window.close();
-                        });
-                    }
-                    return;
-                }
-                // Work has drained and this close is now accepted. End the
-                // owned presentation windows before the Workspace disappears;
-                // their renderer cannot keep an orphan window alive.
-                directory.close_editor_windows(window.app_handle(), window.label());
-            }
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                let directory = window.state::<NativeWindowDirectory>().inner().clone();
-                directory.emit_workspace_window_event(
+        .manage(format_plugins)
+        .manage(NativeWindowDirectory::default());
+    // Plugin commands bypass the application invoke handler. A blocked
+    // startup therefore omits the dialog plugin entirely, so no picker can be
+    // opened from the failure renderer.
+    let builder = if format_commands_ready {
+        builder.plugin(tauri_plugin_dialog::init())
+    } else {
+        builder
+    };
+    let builder = builder.on_window_event(|window, event| {
+        if matches!(event, tauri::WindowEvent::Focused(true)) {
+            window
+                .state::<NativeWindowDirectory>()
+                .emit_workspace_window_event(
                     window.app_handle(),
                     window.label(),
-                    WorkspaceWindowEventKind::Closed,
+                    WorkspaceWindowEventKind::Focused,
                 );
-                // Both directions of the Editor Window registry: the Windows
-                // this one owns, then this Window's own entry if it was itself
-                // an Editor Window. Neither resolves a Workbench.
-                directory.close_editor_windows(window.app_handle(), window.label());
-                directory.forget_editor_window(window.label());
-                directory.generator().close_window(window.label());
-                // The registry is managed on every platform, so this close
-                // path needs no gate of its own: off macOS the counterpart
-                // holds no cursor and reports no change, leaving exactly the
-                // Window release below.
-                let registry = window
-                    .state::<connection_runtime::ApplicationRegistryState>()
-                    .inner()
-                    .clone();
-                let label = window.label().to_owned();
-                let app_handle = window.app_handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    registry.invalidate_window_bucket_cursors(&label).await;
-                    directory.close_window(&label).await;
-                    if let Ok(Some(snapshot)) = registry.reconcile_credential_cleanup().await {
-                        connection_runtime::emit_connection_registry_changed_from_app(
-                            &app_handle,
-                            snapshot.document_revision,
-                        );
-                    }
-                });
+        }
+        // ADR-0126: an Editor Window is moved by the same drag region and
+        // the same permission as its Workspace owner. Under the existing
+        // tear-off trace, a debug bundle started from a terminal reports
+        // that the gesture reached AppKit, rate limited so a whole drag is
+        // a handful of lines rather than one per step.
+        #[cfg(target_os = "macos")]
+        if let tauri::WindowEvent::Moved(position) = event
+            && window_runtime::is_editor_window_label(window.label())
+        {
+            native_tab_drag_reveal::trace_editor_window_moved(window.label(), *position);
+        }
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            let directory = window.state::<NativeWindowDirectory>().inner().clone();
+            if let Some(workbench) = directory.pending_open_workbench(window.label()) {
+                api.prevent_close();
+                workbench.stop_open_admission();
+                if directory.claim_open_close(window.label()) {
+                    let closing_window = window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        workbench.shutdown_opens().await;
+                        let _ = closing_window.close();
+                    });
+                }
+                return;
             }
-        });
+            if directory.generator().begin_close_window(window.label()) {
+                api.prevent_close();
+                if directory.claim_generator_close(window.label()) {
+                    let owner = window.label().to_owned();
+                    let closing_window = window.clone();
+                    let generator = directory.generator().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = tauri::async_runtime::spawn_blocking(move || {
+                            generator.drain_window(&owner)
+                        })
+                        .await;
+                        let _ = closing_window.close();
+                    });
+                }
+                return;
+            }
+            // Work has drained and this close is now accepted. End the
+            // owned presentation windows before the Workspace disappears;
+            // their renderer cannot keep an orphan window alive.
+            directory.close_editor_windows(window.app_handle(), window.label());
+        }
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            let directory = window.state::<NativeWindowDirectory>().inner().clone();
+            directory.emit_workspace_window_event(
+                window.app_handle(),
+                window.label(),
+                WorkspaceWindowEventKind::Closed,
+            );
+            // Both directions of the Editor Window registry: the Windows
+            // this one owns, then this Window's own entry if it was itself
+            // an Editor Window. Neither resolves a Workbench.
+            directory.close_editor_windows(window.app_handle(), window.label());
+            directory.forget_editor_window(window.label());
+            directory.generator().close_window(window.label());
+            // The registry is managed on every platform, so this close
+            // path needs no gate of its own: off macOS the counterpart
+            // holds no cursor and reports no change, leaving exactly the
+            // Window release below.
+            let registry = window
+                .state::<connection_runtime::ApplicationRegistryState>()
+                .inner()
+                .clone();
+            let label = window.label().to_owned();
+            let app_handle = window.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                registry.invalidate_window_bucket_cursors(&label).await;
+                directory.close_window(&label).await;
+                if let Ok(Some(snapshot)) = registry.reconcile_credential_cleanup().await {
+                    connection_runtime::emit_connection_registry_changed_from_app(
+                        &app_handle,
+                        snapshot.document_revision,
+                    );
+                }
+            });
+        }
+    });
     #[cfg(target_os = "macos")]
     let builder = builder.manage(native_credential_store);
     // The configured `main` Window is declared with `"create": false` so the
@@ -2108,11 +2139,12 @@ pub fn run() {
     // statement is removed before capture, so `setup_credential_store` is not
     // captured and does not have to exist.
     let builder = builder.setup(move |app| {
-        let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize(app.handle());
-        assert!(
-            app.manage(format_plugins),
-            "format plugin runtime must be installed exactly once"
-        );
+        let format_recognizer = app
+            .state::<format_plugin_runtime::FormatPluginRuntime>()
+            .inner()
+            .clone();
+        app.state::<NativeWindowDirectory>()
+            .install_format_recognizer(Arc::new(format_recognizer));
         #[cfg(target_os = "macos")]
         connection_runtime::install_application_registry(app, setup_credential_store.clone());
         #[cfg(not(target_os = "macos"))]
@@ -2261,7 +2293,11 @@ pub fn run() {
                     if directory.claim_open_shutdown() {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {
-                            directory.shutdown_opens().await;
+                            let open_drain = directory.clone();
+                            let _ = tauri::async_runtime::spawn(async move {
+                                open_drain.shutdown_opens().await;
+                            })
+                            .await;
                             let _ =
                                 tauri::async_runtime::spawn_blocking(move || generator.shutdown())
                                     .await;

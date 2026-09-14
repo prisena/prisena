@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Strict shared manifests and startup admission types for first-party Prisena format packages"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.94"
 
 [dependencies]
 schemars = "0.8.22"

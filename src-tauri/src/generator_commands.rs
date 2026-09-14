@@ -63,9 +63,11 @@ pub(crate) async fn start_generation<R: Runtime>(
             OutputFormat::Paimon => Some("paimon.generate"),
             _ => None,
         };
-        if function_id.is_some_and(|id| !format_plugins.is_function_available(id)) {
+        if let Some(function_id) = function_id
+            && let Err(code) = format_plugins.require_function(function_id)
+        {
             return Err(GenerationError::new(
-                super::format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE,
+                code,
                 "The selected format was not admitted at application startup.",
             ));
         }
@@ -127,8 +129,10 @@ pub(crate) async fn open_generated_target<R: Runtime>(
         OutputFormat::Paimon => Some("paimon.open"),
         _ => None,
     };
-    if function_id.is_some_and(|id| !format_plugins.is_function_available(id)) {
-        return Err(super::format_plugin_runtime::FUNCTION_UNAVAILABLE_CODE.into());
+    if let Some(function_id) = function_id {
+        format_plugins
+            .require_function(function_id)
+            .map_err(str::to_owned)?;
     }
     let overview = prisena_core::generator::open_generated_target(
         caller.inner(),

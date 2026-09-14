@@ -20,6 +20,16 @@ enum MemberSource {
     },
 }
 impl PreparedMemberOpen {
+    pub fn startup_format_id(&self) -> Option<&'static str> {
+        match &self.source {
+            MemberSource::Parquet(_) | MemberSource::Remote { format: None, .. } => Some("parquet"),
+            MemberSource::LocalFormat { .. }
+            | MemberSource::Remote {
+                format: Some(_), ..
+            } => None,
+        }
+    }
+
     pub fn access_intent(&self) -> Option<SessionAccessIntent> {
         match &self.source {
             MemberSource::Remote { object, .. } => Some(object.access_intent()),
