@@ -1,0 +1,747 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-09-13T15:06:45.586Z",
+  "host": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M2 Max",
+    "logicalCpus": 12,
+    "memoryGiB": 96,
+    "node": "v25.6.0"
+  },
+  "profile": "dev debug=1, opt-level=0",
+  "sourcePair": [
+    "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+    "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2"
+  ],
+  "semantics": [
+    "Stable roles replace machine paths: <measurement-checkout> is the one dedicated source checkout and <measurement-target> is its shared Cargo target for this sequence.",
+    "Single samples, no statistical speedup claim. Existing target and downloaded/prepared dependencies; no fresh-target cold comparison.",
+    "Same checkout, source transition, profile and native command context. Only the Tauri library crate types change. Candidate frontend hook already applied throughout.",
+    "Historical transition includes shared model changes, not just Paimon implementation.",
+    "Compiler-unit duration includes linking where applicable and units overlap; no separately measured linker-only time.",
+    "First invocations and parent-conditioning samples are retained separately, not compared as steady warm calls."
+  ],
+  "records": [
+    {
+      "label": "rlib-baseline-warm",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T14:48:19.775Z",
+      "wallSeconds": 19.006364625000003,
+      "resourceUsage": {
+        "realSeconds": 19,
+        "userSeconds": 16.18,
+        "systemSeconds": 3.9,
+        "maximumResidentSetSizeBytes": 2749923328
+      },
+      "timingHtml": "rlib-baseline-warm.cargo-timing.html",
+      "timingSha256": "265a1daaf52f124064257e117193e5f76b313f7de574e6fce7a327c3e2f91431",
+      "units": [
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 1.45,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 8.13,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.85,
+          "codegenSeconds": null
+        }
+      ]
+    },
+    {
+      "label": "rlib-baseline-warm-repeat",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T14:51:24.438Z",
+      "wallSeconds": 12.144141249999999,
+      "resourceUsage": {
+        "realSeconds": 12.14,
+        "userSeconds": 16.23,
+        "systemSeconds": 3.47,
+        "maximumResidentSetSizeBytes": 2751250432
+      },
+      "timingHtml": "rlib-baseline-warm-repeat.cargo-timing.html",
+      "timingSha256": "6b345a5c059bceeeffd76e420c4b1fccf2fa22b635e799f4953a5ffbca419cc6",
+      "units": [
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 0.89,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 3.22,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.75,
+          "codegenSeconds": null
+        }
+      ]
+    },
+    {
+      "label": "rlib-first",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T14:54:01.927Z",
+      "wallSeconds": 21.243102625,
+      "resourceUsage": {
+        "realSeconds": 21.24,
+        "userSeconds": 27.39,
+        "systemSeconds": 2.59,
+        "maximumResidentSetSizeBytes": 2747744256
+      },
+      "timingHtml": "rlib-first.cargo-timing.html",
+      "timingSha256": "1ddc2eca03068430173cc6cb1a6a459aeed75887f85867ea2e0da8a20c41ef29",
+      "units": [
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 1.49,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 11.66,
+          "codegenSeconds": 1.83
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.91,
+          "codegenSeconds": null
+        }
+      ]
+    },
+    {
+      "label": "rlib-warm",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T14:55:12.889Z",
+      "wallSeconds": 9.86635175,
+      "resourceUsage": {
+        "realSeconds": 9.86,
+        "userSeconds": 12.97,
+        "systemSeconds": 2.67,
+        "maximumResidentSetSizeBytes": 2748596224
+      },
+      "timingHtml": "rlib-warm.cargo-timing.html",
+      "timingSha256": "e88a8d57fa5023f9e0319abde237907bd311a23af724ba87d9d12e3e053e8500",
+      "units": [
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 1.05,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 1.71,
+          "codegenSeconds": 0.29000000000000004
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.76,
+          "codegenSeconds": null
+        }
+      ]
+    },
+    {
+      "label": "rlib-parent-conditioning",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T14:58:06.920Z",
+      "wallSeconds": 31.120564082999998,
+      "resourceUsage": {
+        "realSeconds": 31.11,
+        "userSeconds": 51.71,
+        "systemSeconds": 7.3,
+        "maximumResidentSetSizeBytes": 2751283200
+      },
+      "timingHtml": "rlib-parent-conditioning.cargo-timing.html",
+      "timingSha256": "b085718beced575fb8e382035a64c6266900d3d41e0ab27ce255d899e72716fb",
+      "units": [
+        {
+          "name": "prisena-model",
+          "target": "",
+          "durationSeconds": 1.05,
+          "codegenSeconds": 0.17000000000000004
+        },
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 0.85,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena-capture",
+          "target": "",
+          "durationSeconds": 0.57,
+          "codegenSeconds": 0.08999999999999997
+        },
+        {
+          "name": "prisena-parquet",
+          "target": "",
+          "durationSeconds": 1.67,
+          "codegenSeconds": 0.31999999999999984
+        },
+        {
+          "name": "prisena-delta",
+          "target": "",
+          "durationSeconds": 2.16,
+          "codegenSeconds": 0.42000000000000015
+        },
+        {
+          "name": "prisena-iceberg",
+          "target": "",
+          "durationSeconds": 2.1,
+          "codegenSeconds": 0.43000000000000016
+        },
+        {
+          "name": "prisena-query",
+          "target": "",
+          "durationSeconds": 0.76,
+          "codegenSeconds": 0.12
+        },
+        {
+          "name": "prisena-hudi",
+          "target": "",
+          "durationSeconds": 1.91,
+          "codegenSeconds": 0.26
+        },
+        {
+          "name": "prisena-orc",
+          "target": "",
+          "durationSeconds": 0.72,
+          "codegenSeconds": 0.14
+        },
+        {
+          "name": "prisena-avro",
+          "target": "",
+          "durationSeconds": 0.58,
+          "codegenSeconds": 0.13999999999999996
+        },
+        {
+          "name": "prisena-csv",
+          "target": "",
+          "durationSeconds": 0.5,
+          "codegenSeconds": 0.15999999999999998
+        },
+        {
+          "name": "prisena-paimon",
+          "target": "",
+          "durationSeconds": 2.6,
+          "codegenSeconds": 0.75
+        },
+        {
+          "name": "prisena-core",
+          "target": "",
+          "durationSeconds": 10.43,
+          "codegenSeconds": 1.67
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 10.26,
+          "codegenSeconds": 1.8499999999999996
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.81,
+          "codegenSeconds": null
+        }
+      ]
+    },
+    {
+      "label": "rlib-paimon-switch",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/Cargo.toml\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T15:00:48.884Z",
+      "wallSeconds": 30.415729875,
+      "resourceUsage": {
+        "realSeconds": 30.41,
+        "userSeconds": 51.57,
+        "systemSeconds": 7.42,
+        "maximumResidentSetSizeBytes": 2751004672
+      },
+      "timingHtml": "rlib-paimon-switch.cargo-timing.html",
+      "timingSha256": "d48a277231538ed3c2e5ad052e12fb4cf67ba65e8602d380c16516fa64f68089",
+      "units": [
+        {
+          "name": "prisena-model",
+          "target": "",
+          "durationSeconds": 0.96,
+          "codegenSeconds": 0.1499999999999999
+        },
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 1.27,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena-parquet",
+          "target": "",
+          "durationSeconds": 1.55,
+          "codegenSeconds": 0.27
+        },
+        {
+          "name": "prisena-capture",
+          "target": "",
+          "durationSeconds": 0.61,
+          "codegenSeconds": 0.07999999999999996
+        },
+        {
+          "name": "prisena-delta",
+          "target": "",
+          "durationSeconds": 2.03,
+          "codegenSeconds": 0.3899999999999999
+        },
+        {
+          "name": "prisena-iceberg",
+          "target": "",
+          "durationSeconds": 1.95,
+          "codegenSeconds": 0.3899999999999999
+        },
+        {
+          "name": "prisena-query",
+          "target": "",
+          "durationSeconds": 0.73,
+          "codegenSeconds": 0.10999999999999999
+        },
+        {
+          "name": "prisena-hudi",
+          "target": "",
+          "durationSeconds": 1.84,
+          "codegenSeconds": 0.29000000000000004
+        },
+        {
+          "name": "prisena-avro",
+          "target": "",
+          "durationSeconds": 0.49,
+          "codegenSeconds": 0.10999999999999999
+        },
+        {
+          "name": "prisena-csv",
+          "target": "",
+          "durationSeconds": 0.44,
+          "codegenSeconds": 0.14
+        },
+        {
+          "name": "prisena-orc",
+          "target": "",
+          "durationSeconds": 0.72,
+          "codegenSeconds": 0.16999999999999993
+        },
+        {
+          "name": "prisena-paimon",
+          "target": "",
+          "durationSeconds": 2.47,
+          "codegenSeconds": 0.7400000000000002
+        },
+        {
+          "name": "prisena-core",
+          "target": "",
+          "durationSeconds": 10.06,
+          "codegenSeconds": 1.6400000000000006
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 10.17,
+          "codegenSeconds": 1.8000000000000007
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.81,
+          "codegenSeconds": null
+        }
+      ]
+    },
+    {
+      "label": "alltypes-parent-conditioning",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "8b03c33b6a36e0385037c4d6df630b93ec9a8a5d",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T15:02:09.812Z",
+      "wallSeconds": 33.576165458000006,
+      "resourceUsage": {
+        "realSeconds": 33.57,
+        "userSeconds": 55.05,
+        "systemSeconds": 8.4,
+        "maximumResidentSetSizeBytes": 2747760640
+      },
+      "timingHtml": "alltypes-parent-conditioning.cargo-timing.html",
+      "timingSha256": "8979eebb5dd9a4275bb611afb81c8c7fd199973fcd313d6db6d5e6f357321ec9",
+      "units": [
+        {
+          "name": "prisena-model",
+          "target": "",
+          "durationSeconds": 0.98,
+          "codegenSeconds": 0.13
+        },
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 1.56,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena-capture",
+          "target": "",
+          "durationSeconds": 0.58,
+          "codegenSeconds": 0.10999999999999999
+        },
+        {
+          "name": "prisena-query",
+          "target": "",
+          "durationSeconds": 0.73,
+          "codegenSeconds": 0.12
+        },
+        {
+          "name": "prisena-parquet",
+          "target": "",
+          "durationSeconds": 1.67,
+          "codegenSeconds": 0.27
+        },
+        {
+          "name": "prisena-iceberg",
+          "target": "",
+          "durationSeconds": 2.07,
+          "codegenSeconds": 0.3999999999999999
+        },
+        {
+          "name": "prisena-delta",
+          "target": "",
+          "durationSeconds": 2.12,
+          "codegenSeconds": 0.41000000000000014
+        },
+        {
+          "name": "prisena-hudi",
+          "target": "",
+          "durationSeconds": 1.95,
+          "codegenSeconds": 0.31000000000000005
+        },
+        {
+          "name": "prisena-avro",
+          "target": "",
+          "durationSeconds": 0.56,
+          "codegenSeconds": 0.13000000000000006
+        },
+        {
+          "name": "prisena-csv",
+          "target": "",
+          "durationSeconds": 0.46,
+          "codegenSeconds": 0.13
+        },
+        {
+          "name": "prisena-orc",
+          "target": "",
+          "durationSeconds": 0.73,
+          "codegenSeconds": 0.14
+        },
+        {
+          "name": "prisena-paimon",
+          "target": "",
+          "durationSeconds": 2.46,
+          "codegenSeconds": 0.73
+        },
+        {
+          "name": "prisena-core",
+          "target": "",
+          "durationSeconds": 9.94,
+          "codegenSeconds": 1.5999999999999996
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 12.37,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.83,
+          "codegenSeconds": null
+        }
+      ]
+    },
+    {
+      "label": "alltypes-paimon-switch",
+      "status": "succeeded",
+      "source": {
+        "root": "<measurement-checkout>",
+        "sha": "6a02da8f4d2d1ba08c95f0f1eccd36948fbe1bd2",
+        "dirty": true,
+        "status": " M package.json\n M src-tauri/tauri.conf.json\n?? scripts/build-native-frontend.ts"
+      },
+      "command": [
+        "bun",
+        "run",
+        "tauri",
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--",
+        "--timings"
+      ],
+      "overrides": {
+        "CARGO_PROFILE_DEV_DEBUG": "1",
+        "CARGO_TARGET_DIR": "<measurement-target>"
+      },
+      "startedAt": "2026-09-13T15:04:22.262Z",
+      "wallSeconds": 33.884768333,
+      "resourceUsage": {
+        "realSeconds": 33.88,
+        "userSeconds": 55.11,
+        "systemSeconds": 8.24,
+        "maximumResidentSetSizeBytes": 2746810368
+      },
+      "timingHtml": "alltypes-paimon-switch.cargo-timing.html",
+      "timingSha256": "c73a2ee6a902e4d2a2c180c08f1d33c8ac13877e775a3b7825ddfc5c9b19ac66",
+      "units": [
+        {
+          "name": "prisena-model",
+          "target": "",
+          "durationSeconds": 0.98,
+          "codegenSeconds": 0.14
+        },
+        {
+          "name": "prisena",
+          "target": " build script (run)",
+          "durationSeconds": 0.98,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena-parquet",
+          "target": "",
+          "durationSeconds": 1.55,
+          "codegenSeconds": 0.28
+        },
+        {
+          "name": "prisena-capture",
+          "target": "",
+          "durationSeconds": 0.62,
+          "codegenSeconds": 0.10999999999999999
+        },
+        {
+          "name": "prisena-delta",
+          "target": "",
+          "durationSeconds": 2.06,
+          "codegenSeconds": 0.40000000000000013
+        },
+        {
+          "name": "prisena-hudi",
+          "target": "",
+          "durationSeconds": 1.84,
+          "codegenSeconds": 0.28
+        },
+        {
+          "name": "prisena-iceberg",
+          "target": "",
+          "durationSeconds": 2.01,
+          "codegenSeconds": 0.4099999999999997
+        },
+        {
+          "name": "prisena-query",
+          "target": "",
+          "durationSeconds": 0.74,
+          "codegenSeconds": 0.12
+        },
+        {
+          "name": "prisena-avro",
+          "target": "",
+          "durationSeconds": 0.5,
+          "codegenSeconds": 0.12
+        },
+        {
+          "name": "prisena-orc",
+          "target": "",
+          "durationSeconds": 0.7,
+          "codegenSeconds": 0.16999999999999993
+        },
+        {
+          "name": "prisena-csv",
+          "target": "",
+          "durationSeconds": 0.44,
+          "codegenSeconds": 0.14
+        },
+        {
+          "name": "prisena-paimon",
+          "target": "",
+          "durationSeconds": 2.54,
+          "codegenSeconds": 0.77
+        },
+        {
+          "name": "prisena-core",
+          "target": "",
+          "durationSeconds": 9.95,
+          "codegenSeconds": 1.5899999999999999
+        },
+        {
+          "name": "prisena",
+          "target": "",
+          "durationSeconds": 11.68,
+          "codegenSeconds": null
+        },
+        {
+          "name": "prisena",
+          "target": " bin \"prisena\"",
+          "durationSeconds": 1.88,
+          "codegenSeconds": null
+        }
+      ]
+    }
+  ]
+}

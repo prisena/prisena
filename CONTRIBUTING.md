@@ -48,6 +48,12 @@ variable/type inspection requires `CARGO_PROFILE_DEV_DEBUG=2`. For example,
 build. Optimization, assertions, overflow checks and release profiles retain
 Cargo's defaults; changing debug information once invalidates the build cache.
 
+The current macOS desktop executable consumes `prisena_lib` as an `rlib`.
+The Tauri package emits only that Rust library instead of also producing unused
+`staticlib` and `cdylib` products. A future platform or external consumer that
+requires a C/static library must explicitly restore and verify its output;
+the desktop build does not establish mobile support.
+
 Install the locked frontend dependencies:
 
 ```bash

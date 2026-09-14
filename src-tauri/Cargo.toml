@@ -8,7 +8,9 @@ rust-version = "1.91"
 
 [lib]
 name = "prisena_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# The current product is macOS desktop only: the executable consumes this Rust
+# library directly. Do not emit unused C/static library products on every build.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
