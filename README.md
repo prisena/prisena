@@ -1062,7 +1062,8 @@ exists.
   default per-Session and process retained-byte/count bounds. The native policy
   can be replaced for future Opens, but no settings panel or persistence exists
   yet. Cancellation cannot preempt a blocking dependency call already running.
-- Tauri bundling is disabled and the development configuration has no CSP.
+- Tauri can build an unsigned local application bundle, but signed/notarized
+  distribution is not accepted and the development configuration has no CSP.
 
 These limitations are intentional prototype boundaries, not supported behavior
 waiting behind hidden flags.
@@ -1081,12 +1082,15 @@ waiting behind hidden flags.
 |-- crates/                      frontend-independent Rust kernel
 |   |-- prisena-model/           shared types and pure helpers
 |   |-- prisena-capture/         Open budgets, progress, cancellation, drain, and retained accounting
+|   |-- prisena-format-plugin-contract/ closed startup schemas, catalog, and exact identities
+|   |-- prisena-format-plugin-host/ fixed inventory admission, recognition, and worker supervision
 |   |-- prisena-parquet/         Parquet evidence, Pages, and inline-data inspection
 |   |-- prisena-paimon/          validated Paimon walk and table evidence
 |   |-- prisena-query/           DataFusion execution and Plan evidence capture
 |   `-- prisena-core/            Session kernel, Workspace discovery, and format composition
 |-- src-tauri/
 |   |-- src/lib.rs               thin Tauri command façade, native pickers, and app lifecycle
+|   |-- resources/format-plugins/ generated first-party startup inventories
 |   `-- capabilities/            minimal Tauri permissions
 |-- test-data/                   tracked Parquet fixture plus tracked Paimon table fixtures
 |-- tests/                       frontend model and SSR presentation-module tests

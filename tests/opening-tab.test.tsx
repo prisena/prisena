@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
+import {
+  FormatFrontendProvider,
+  bundledFormatFrontends,
+} from "../src/formats/frontend";
 import { mockOverview, makeMockPaimonResourceVector } from "../src/mockData";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
 import { averageOpenDownloadSpeed } from "../src/workbench/openAttemptPresentation";
@@ -96,7 +100,13 @@ function driveSources(initial: InspectorWorkspaceState) {
     });
     return null;
   }
-  renderToStaticMarkup(<I18nProvider><Probe /></I18nProvider>);
+  renderToStaticMarkup(
+    <I18nProvider>
+      <FormatFrontendProvider admitted={bundledFormatFrontends}>
+        <Probe />
+      </FormatFrontendProvider>
+    </I18nProvider>,
+  );
   const actions = captured.actions;
   if (!actions) throw new Error("the probe never ran the hook");
   return { actions, state: () => workspaceRef.current };

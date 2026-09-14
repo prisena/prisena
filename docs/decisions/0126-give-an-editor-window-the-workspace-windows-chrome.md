@@ -75,8 +75,10 @@ window.
 
 **C2. Movement is the Workspace window's mechanism.** The child's capability
 gains `core:window:allow-start-dragging`, the one permission the Workspace
-window's capability holds for this, so the two differ only by the Workspace
-window's `dialog:allow-open`. Nothing else is added: double-click behaviour,
+window's capability holds for this, so the two differed only by the Workspace
+window's `dialog:allow-open` when this decision was accepted. ADR-0136 later
+removed that renderer permission from every Window and retained pickers behind
+guarded host commands. Nothing else is added here: double-click behaviour,
 clickable-element exclusion and the `deep`/`false` semantics all come from the
 same injected script both windows already run. No Prisena command, native
 mouse hook or drag-region reimplementation is introduced; a mechanism the
@@ -151,8 +153,9 @@ each the option closest to what the Workspace window already does:
   Window menu. `src-tauri/capabilities/editor-window.json` lists exactly
   `core:default` and `core:window:allow-start-dragging`;
   `tests/tauri-window-config.test.ts` asserts both capabilities' permission
-  lists exactly, so the two now differ only by the Workspace window's
-  `dialog:allow-open`.
+  lists exactly. At this decision's acceptance the two differed only by the
+  Workspace window's `dialog:allow-open`; ADR-0136 later removed that renderer
+  permission.
 - **Frontend.** `windowCapabilities` has no `nativeTitlebar` key at all:
   `tests/workbench-window-role.test.ts` asserts the exact remaining key order
   for both roles and that neither has the property, and its invariant is now
