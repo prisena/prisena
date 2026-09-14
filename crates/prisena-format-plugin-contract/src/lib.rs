@@ -5,6 +5,16 @@
 //! code. The host validates all value grammars and identities before publishing
 //! these declarations as an admitted snapshot.
 
+mod framing;
+mod operation;
+
+pub use framing::{
+    OPERATION_FRAME_FINAL, OPERATION_FRAME_HEADER_BYTES, OperationFrameContractV1,
+    OperationFrameHeaderV1, OperationFrameKindV1, OperationFrameLaneV1,
+    operation_frame_contract_v1, read_operation_frame, write_operation_frame,
+};
+pub use operation::*;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1009,14 +1019,14 @@ fn startup_contract_artifacts_with_policy_v1(
     }
 }
 
-fn named_revision(name: &str, revision: &str) -> NamedSemanticRevision {
+pub(crate) fn named_revision(name: &str, revision: &str) -> NamedSemanticRevision {
     NamedSemanticRevision {
         name: name.into(),
         revision: revision.into(),
     }
 }
 
-fn canonical_json_bytes(value: serde_json::Value) -> Vec<u8> {
+pub(crate) fn canonical_json_bytes(value: serde_json::Value) -> Vec<u8> {
     fn canonicalize(value: serde_json::Value) -> serde_json::Value {
         match value {
             serde_json::Value::Object(values) => {
@@ -1080,7 +1090,7 @@ fn function(
     }
 }
 
-fn digest_bytes(value: &[u8]) -> Sha256Digest {
+pub(crate) fn digest_bytes(value: &[u8]) -> Sha256Digest {
     let digest = Sha256::digest(value);
     let mut text = String::with_capacity(64);
     for byte in digest {

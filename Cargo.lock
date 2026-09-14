@@ -5745,9 +5745,21 @@ dependencies = [
  "getrandom 0.3.4",
  "libc",
  "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "prisena-format-worker-runtime"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "prisena-format-plugin-contract",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

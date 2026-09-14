@@ -21,3 +21,7 @@ prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 serde = "1"
 serde_json = "1"
 sha2 = "0.10.9"
+
+[dev-dependencies]
+prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
+tempfile = "3"

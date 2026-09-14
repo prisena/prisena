@@ -145,6 +145,7 @@ small standalone parser. Runtime selection is never reported as a build saving.
 The current host still embeds Parquet/Paimon implementation. #270 adds the
 commands, deterministic plan, cache roles, source manifests, receipts, reports,
 selected helper staging, and real test-worker proof. The production worker
-graph and complete matrix remain in #271 through #283. The detailed [selective
+operation primitive lands in #271; host composition, format adapters and the
+complete matrix remain in #272 through #283. The detailed [selective
 build contract](../FORMAT_PLUGIN_BUILDS.md) is the implementation acceptance
 source.

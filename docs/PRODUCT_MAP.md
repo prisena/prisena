@@ -38,9 +38,12 @@ artifacts, and paired numeric cold/edit gates. #270 now implements the strict
 commands and plan closure, closed source manifests, cache roles,
 worktree-bound receipts, complete preparation reports, streamed helper/resource
 staging, atomic activation, and one real admitted/reaped test worker. No
-production format has migrated, so the extracted operation graph, neutral host,
-selected application launch, eight-format matrix, and numeric gates remain
-pending.
+production format has migrated. #271 now adds the exact operation contract,
+dual-lane host/worker connection, bounded first-party worker runtime,
+purpose-scoped source/output/helper ports, accounting, cancel/drain and
+candidate lifecycle behind a private test adapter. The format-neutral
+Workbench/Tauri composition, production adapters, selected application launch,
+eight-format matrix, and numeric gates remain pending.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) now fix the production

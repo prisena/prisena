@@ -46,6 +46,15 @@ source repository.
   active staging behind the `bun run prisena:*` entry points. Host-only and the
   non-shipping test worker are foundation profiles; production formats remain
   in the static Compatibility Cohort until their ordered cutovers.
+- For the Format Worker operation seam, read
+  `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`. `prisena-format-plugin-contract`
+  owns the exact frame/control/port schema, fixed bounds and operation/catalog
+  identities; `prisena-format-worker-runtime` owns bounded worker-side private
+  adapter dispatch, accounting, candidates and drain; and
+  `prisena-format-plugin-host::WorkerConnection` owns host authority and ports.
+  This foundation accepts already-connected sockets only. It does not authorize
+  a common Structure DTO, a production format provider, or replacement of the
+  current `prisena-core`/Tauri dispatch before #272 and #273.
 - The root workspace dependency policy selects the published crates.io
   DataFusion `54.1.0` release, and engine-facing crates inherit it. The
   workspace `Cargo.lock` at the repository root fixes the

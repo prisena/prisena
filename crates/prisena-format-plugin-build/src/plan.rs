@@ -394,6 +394,9 @@ fn source_input_roots(
             "tools".to_owned(),
         ]);
     } else {
+        if !groups.is_empty() {
+            roots.insert("crates/prisena-format-worker-runtime".to_owned());
+        }
         roots.extend([
             "crates/prisena-core".to_owned(),
             "crates/prisena-model".to_owned(),
@@ -591,6 +594,33 @@ mod tests {
                 )
         );
         assert!(plan.can_prepare());
+    }
+
+    #[test]
+    fn worker_runtime_invalidates_worker_inputs_but_not_the_host_only_plan() {
+        let catalog = BuildCatalog::with_migrated(&["parquet"]);
+        let host =
+            resolve_with_catalog(request(BuildSelection::HostOnly), &inputs(), &catalog).unwrap();
+        assert!(
+            !host
+                .source_input_roots
+                .contains(&"crates/prisena-format-worker-runtime".into())
+        );
+
+        let worker = resolve_with_catalog(
+            request(BuildSelection::Formats(vec![RequestedFormatSelection {
+                format_id: "parquet".into(),
+                groups: vec![CoarseBuildGroupKind::Inspect],
+            }])),
+            &inputs(),
+            &catalog,
+        )
+        .unwrap();
+        assert!(
+            worker
+                .source_input_roots
+                .contains(&"crates/prisena-format-worker-runtime".into())
+        );
     }
 
     #[test]

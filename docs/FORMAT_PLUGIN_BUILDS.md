@@ -1,9 +1,10 @@
 # Selective Format Plugin development builds
 
 Status: ADR-0137's build-planning, receipt, report, and staging foundation is
-implemented by [#270](https://github.com/prisena/prisena/issues/270). Production
-format workers and the extracted format-neutral application graph remain in the
-ordered migration.
+implemented by [#270](https://github.com/prisena/prisena/issues/270). The common
+operation contract/runtime is implemented by #271; production format adapters
+and the extracted format-neutral application graph remain in the ordered
+migration.
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) records the
 decision.
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
@@ -143,6 +144,8 @@ Every selected build includes:
 - the native host, Window/Workspace/Session ownership, source authority,
   startup admission and worker supervision;
 - common contract/model/capture types required at the process seam;
+- the first-party worker runtime for every nonempty selected worker plan (but
+  not for `--host-only` source/cache closure);
 - the single React/CodeMirror frontend build and its complete format
   registrations, gated by the admitted function snapshot;
 - only the DataFusion/Arrow code required inside the resolved worker graph;
@@ -360,7 +363,7 @@ worktree-local cache roles, closed tracked-plus-dirty source manifests, exact
 worktree-bound receipts, selected helper preparation, streamed atomic staging,
 complete preparation reports, and a real admitted/reaped test worker. The
 Compatibility Cohort remains the static application. The format-neutral host,
-production operation protocol/runtime, production format workers, selected
-frontend/application launch, complete matrix, and numeric gates are still owned
-by #271 through #283. This foundation therefore makes no production
-selective-build claim.
+production format workers, selected frontend/application launch, complete
+matrix, and numeric gates are still owned by #272 through #283. The common
+operation protocol/runtime is implemented and tested. This foundation still
+makes no production selective-build claim.

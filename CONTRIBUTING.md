@@ -62,6 +62,19 @@ resources; when used with `prisena:dev` or `prisena:build`, it then delegates to
 the existing Tauri command. This is still the static Compatibility Cohort and
 makes no selective-build claim.
 
+The operation foundation has focused Rust gates. They exercise the shared
+identity/schema, reserved control lane and descriptor transfer, plus the
+host/runtime private-adapter matrix:
+
+```bash
+cargo test --locked -p prisena-format-plugin-contract
+cargo test --locked -p prisena-format-worker-runtime
+cargo test --locked -p prisena-format-plugin-host --test operation_connection -- --test-threads=1
+```
+
+These tests do not make a production format available. Production startup
+composition begins in #272 and format cutovers begin in #274.
+
 The orchestrator rejects ambient Cargo/Rust/compiler/CMake build overrides and
 owns its target directories. Use `--profile dev|release` for its current
 profile choice. Every successful prepare archives `plan.json`,

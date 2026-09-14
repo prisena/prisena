@@ -8,6 +8,14 @@ interfaces are still experimental.
 
 ### Added
 
+- A complete first-party Format Worker operation foundation: an exact
+  platform-specific contract identity and private operation-catalog digest,
+  fixed bounded dual-socket frames, host-derived operation classes and grants,
+  a bounded worker scheduler, read-only fd and contained directory/remote
+  source ports, staging-output/spill/helper ports, monotonic accounting,
+  cancellation/drain, candidate commit/release, epoch fencing and clean
+  shutdown. It is exercised through a private test adapter; production formats
+  still use the Compatibility Cohort pending their ordered cutovers.
 - Format Plugin build orchestration for strict argument-only selection,
   deterministic coarse/private closure, worktree-local cache roles, closed
   source manifests, exact receipts and execution reports, selected helper

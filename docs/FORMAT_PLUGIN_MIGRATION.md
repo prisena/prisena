@@ -3,8 +3,8 @@
 Status: accepted implementation handoff for [Decide the migration sequence and
 supersede static format composition for implementation
 handoff](https://github.com/prisena/prisena/issues/252). ADR-0138 records the
-staged supersession. Shared foundation 1 is implemented by #270; none of the
-format cutovers described here is implemented yet.
+staged supersession. Shared foundations 1 and 2 are implemented by #270 and
+#271; none of the format cutovers described here is implemented yet.
 
 ## Destination
 
@@ -157,13 +157,19 @@ cross-worktree rejection, exact selected-only trees and reproducible reports.
 
 ### 2. Production operation contract and worker runtime
 
-Implement the exact common operation identity, multiplexed bounded framing,
+**Implemented by [#271](https://github.com/prisena/prisena/issues/271).** The
+exact common operation identity, multiplexed bounded framing,
 operation registry/classes, worker runtime, fd/directory/remote source ports,
-output/helper ports, reservation settlement, cancel/drain and shutdown.
+output/helper ports, reservation settlement, cancel/drain and shutdown now
+form one production-shaped connection primitive.
 
 No format payload becomes a common structure schema. The test adapter exercises
 private JSON/schema dispatch, malformed frames, saturation with reserved control
 capacity, source revocation and worker epoch failure.
+
+The primitive accepts already-connected control/data sockets. It does not yet
+replace `prisena-core` dispatch, launch a production format adapter, or publish
+a Session; foundations 3 and 4 own those compositions and lifecycle proofs.
 
 ### 3. Format-neutral Workbench and Tauri dispatch
 
@@ -375,7 +381,7 @@ cohorts](https://github.com/prisena/prisena/issues/269). Each is blocked by its
 predecessor:
 
 1. [Implement the Format Build Plan, receipts, and selected staging](https://github.com/prisena/prisena/issues/270) — implemented
-2. [Implement the production Format Worker operation contract and runtime](https://github.com/prisena/prisena/issues/271)
+2. [Implement the production Format Worker operation contract and runtime](https://github.com/prisena/prisena/issues/271) — implemented
 3. [Make the Workbench host format-neutral behind generic dispatch](https://github.com/prisena/prisena/issues/272)
 4. [Prove multi-owner worker publication, cancellation, and teardown](https://github.com/prisena/prisena/issues/273)
 5. [Migrate Parquet to the Selected Worker Cohort](https://github.com/prisena/prisena/issues/274)
