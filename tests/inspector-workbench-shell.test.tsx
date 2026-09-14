@@ -1627,7 +1627,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain('data-format-function-id="parquet.pages"');
-    expect(markup).toContain("This format view is not included in this build.");
+    expect(markup).toContain("This format view was not selected at application startup.");
     expect(markup).not.toContain('class="account-page');
     expect(markup).not.toContain('data-data-action="preview"');
     expect(markup).not.toContain('data-data-action="introspect"');
@@ -1687,6 +1687,70 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('data-data-action="preview"');
     expect(markup).not.toContain('data-data-action="introspect"');
     expect(markup).not.toContain("Inspect bytes");
+  });
+
+  test("omits standalone Parquet Quick Look when the startup snapshot does not select it", () => {
+    const formats = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+      ],
+    });
+    const markup = renderWorkbench(
+      [pane("pane-reduced-parquet-quick-look", session(
+        "reduced-parquet-quick-look",
+        { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
+      ))],
+      { kind: "pane", paneId: "pane-reduced-parquet-quick-look" },
+      "pane-reduced-parquet-quick-look",
+      null,
+      null,
+      false,
+      false,
+      formats,
+    );
+
+    expect(markup).not.toContain("format-function-unavailable");
+    expect(markup).toContain('class="account-page');
+    expect(markup).not.toContain('id="quick-look"');
+  });
+
+  test("omits a Paimon Parquet child's Quick Look when its parent function is unselected", () => {
+    const formats = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.membership",
+        "paimon.child.parquet.structure",
+      ],
+    });
+    const route: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: fixtureReference("id-1"),
+        fileReference: "df-0",
+        within: { page: "row-group", rowGroup: 0 },
+      }),
+    };
+    const markup = renderWorkbench(
+      [pane("pane-reduced-paimon-quick-look", paimonSession(
+        "reduced-paimon-quick-look",
+        route,
+      ))],
+      { kind: "pane", paneId: "pane-reduced-paimon-quick-look" },
+      "pane-reduced-paimon-quick-look",
+      null,
+      null,
+      false,
+      false,
+      formats,
+    );
+
+    expect(markup).not.toContain("format-function-unavailable");
+    expect(markup).toContain('class="account-page');
+    expect(markup).not.toContain('id="quick-look"');
   });
 
   test("renders retained Parquet children without links to unselected routes", () => {
@@ -4115,7 +4179,7 @@ describe("Paimon session outline", () => {
     expect(outline).toContain(">pk_mor</button>");
   });
 
-  test("offers only the Bound Revision destinations included in a reduced build", () => {
+  test("offers only the Bound Revision destinations admitted by a reduced startup snapshot", () => {
     const schemaOnly = createReducedFormatFrontendsForTest({
       available: ["paimon.recognize", "paimon.open", "paimon.schema"],
     });

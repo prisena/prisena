@@ -6,6 +6,8 @@ import {
   admitFormatFrontends,
   bundledFormatFrontends,
   createReducedFormatFrontendsForTest,
+  paimonAccountFunctionId,
+  paimonChildStructureAdmission,
   paimonFrontendModule,
   parquetFrontendModule,
   projectFormatNativeAction,
@@ -105,7 +107,7 @@ function paimonDataFile(
 }
 
 describe("format frontend registry", () => {
-  test("shares one bundled registry whose defined functions have only build decisions", () => {
+  test("shares one bundled registry whose defined functions have only startup decisions", () => {
     expect(bundledFormatFrontends.snapshot.size).toBe(ALL_FORMAT_FUNCTION_IDS.length);
     expect([...bundledFormatFrontends.snapshot.values()].every(
       ({ decision }) => decision === "available" || decision === "notSelected",
@@ -148,6 +150,33 @@ describe("format frontend registry", () => {
       }),
     });
     expect(paimonPage.required.functionId).toBe("paimon.child.parquet.structure");
+  });
+
+  test("owns Paimon account and child-request capability mappings in one module", () => {
+    expect(([
+      "manifestOccurrences",
+      "manifestArtifacts",
+      "manifestEntries",
+    ] as const).map(paimonAccountFunctionId)).toEqual(Array(3).fill("paimon.manifests"));
+    expect(paimonAccountFunctionId("dataFileIdentities")).toBe("paimon.membership");
+    expect((["partitions", "bucketCoordinates"] as const).map(paimonAccountFunctionId))
+      .toEqual(["paimon.layout", "paimon.layout"]);
+    expect(paimonAccountFunctionId("changelogEntries")).toBe("paimon.changelog");
+    expect((["indexEntries", "deletionVectors"] as const).map(paimonAccountFunctionId))
+      .toEqual(["paimon.indexes", "paimon.indexes"]);
+
+    expect(paimonChildStructureAdmission("parquetPages")).toEqual({
+      functionId: "paimon.child.parquet.structure",
+      format: "parquet",
+    });
+    expect(paimonChildStructureAdmission("orcStreams")).toEqual({
+      functionId: "paimon.child.orc.structure",
+      format: "orc",
+    });
+    expect(paimonChildStructureAdmission("avroBlocks")).toEqual({
+      functionId: "paimon.child.avro.structure",
+      format: "avro",
+    });
   });
 
   test("maps Paimon logical and resolved member Preview without adding offers to routes", () => {

@@ -759,7 +759,7 @@ describe("ORC structure presentation", () => {
     expect(markup).not.toContain("account-chip--coverage is-warning");
   });
 
-  test("omits every Stream Introspect account when the Paimon child function is not built", () => {
+  test("omits every Stream Introspect account when the Paimon child function is not selected", () => {
     const before = render(
       { page: "stream", stripe: 0, stream: 1 },
       { streamDetails: {}, streamDetail: null },

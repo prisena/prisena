@@ -240,6 +240,7 @@ export function ParquetStructureView({
   fileReference,
   quickLookExpanded = NO_QUICK_LOOK_EXPANDED,
   quickLookHover = null,
+  quickLookAvailable = true,
   canOpenRoute = ALL_PARQUET_ROUTES_AVAILABLE,
   onOpenQuickLookIdentity,
   reads = SETTLED_ARENA_READS,
@@ -266,7 +267,9 @@ export function ParquetStructureView({
   /** The Tab's expanded picture subjects and its one hovered node. */
   quickLookExpanded?: readonly string[];
   quickLookHover?: string | null;
-  /** Which format-native destination this build included. */
+  /** Whether the owning target admitted its format-native Quick Look function. */
+  quickLookAvailable?: boolean;
+  /** Which format-native destination the startup snapshot admitted. */
   canOpenRoute?(route: ParquetFileRoute): boolean;
   /**
    * Where a picture node goes. The identity is typed and route-free, so the
@@ -302,7 +305,7 @@ export function ParquetStructureView({
   //
   // The folded account's key is the subject's key: it is what the Route asks
   // for, what the Tab remembers a choice against, and what every page looks up.
-  const subject = parquetQuickLookSubject(route);
+  const subject = quickLookAvailable ? parquetQuickLookSubject(route) : null;
   const foldedKey = subject === null
     ? null
     : quickLookKey({ subject, detail: "folded" }, fileReference);

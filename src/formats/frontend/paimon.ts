@@ -2,7 +2,9 @@ import type {
   AvroFileRoute,
   InspectionSessionBinding,
   OrcFileRoute,
+  PaimonAccountPageKind,
   PaimonDataFileFormat,
+  PaimonOutlineStructureRequest,
   PaimonTableRoute,
   ParquetFileRoute,
 } from "../../types";
@@ -47,6 +49,70 @@ export const PAIMON_FUNCTION_IDS = Object.freeze([
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
 type KnownPaimonChildFormat = Exclude<PaimonDataFileFormat, "unknown">;
+
+export type PaimonTableAccountFunctionId = Extract<
+  PaimonFunctionId,
+  | "paimon.manifests"
+  | "paimon.membership"
+  | "paimon.layout"
+  | "paimon.changelog"
+  | "paimon.indexes"
+>;
+
+export type PaimonChildStructureFunctionId = Extract<
+  PaimonFunctionId,
+  | "paimon.child.parquet.structure"
+  | "paimon.child.orc.structure"
+  | "paimon.child.avro.structure"
+>;
+
+/** One format-owned mapping shared by Outline projection and runtime I/O. */
+export function paimonAccountFunctionId(
+  kind: PaimonAccountPageKind,
+): PaimonTableAccountFunctionId {
+  switch (kind) {
+    case "manifestOccurrences":
+    case "manifestArtifacts":
+    case "manifestEntries":
+      return "paimon.manifests";
+    case "dataFileIdentities":
+      return "paimon.membership";
+    case "partitions":
+    case "bucketCoordinates":
+      return "paimon.layout";
+    case "changelogEntries":
+      return "paimon.changelog";
+    case "indexEntries":
+    case "deletionVectors":
+      return "paimon.indexes";
+  }
+}
+
+/** Keep child request ownership beside Paimon's Route/action projections. */
+export function paimonChildStructureAdmission(
+  kind: PaimonOutlineStructureRequest["kind"],
+): {
+  readonly functionId: PaimonChildStructureFunctionId;
+  readonly format: KnownPaimonChildFormat;
+} {
+  switch (kind) {
+    case "parquetRowGroups":
+    case "parquetColumnChunks":
+    case "parquetPages":
+      return {
+        functionId: "paimon.child.parquet.structure",
+        format: "parquet",
+      };
+    case "orcSchema":
+    case "orcStripes":
+    case "orcColumns":
+    case "orcStreams":
+      return { functionId: "paimon.child.orc.structure", format: "orc" };
+    case "avroSchema":
+    case "avroBlocks":
+      return { functionId: "paimon.child.avro.structure", format: "avro" };
+  }
+}
 
 function routeChildFormat(
   route: PaimonDataFileRoute,

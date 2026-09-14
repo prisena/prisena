@@ -42,7 +42,9 @@ export type PaimonFunctionId =
 export type FormatFunctionId = ParquetFunctionId | PaimonFunctionId;
 
 /**
- * A defined function is either in this build or deliberately left out of it.
+ * A defined function is either admitted by the frozen startup snapshot or
+ * deliberately not selected for this application lifetime. Compilation is a
+ * separate, coarser packaging decision.
  * `notProvided` is not a function decision: it means a requested native action
  * has no function counterpart and therefore carries no Function ID.
  */
@@ -67,7 +69,7 @@ export interface ProjectedFormatFunction {
 
 /**
  * Format actions stay named by their caller. A real function counterpart keeps
- * its build decision; an action with no counterpart has no synthetic ID.
+ * its startup decision; an action with no counterpart has no synthetic ID.
  */
 export type FormatNativeActionProjection<Action extends string = string> =
   | {

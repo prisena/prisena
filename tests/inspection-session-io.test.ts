@@ -22,6 +22,7 @@ import {
   browserPaimonAccountPage,
   browserPaimonCurrentRevisionRoot,
 } from "../src/api/paimonBrowserFixtures";
+import { browserParquetQuickLookAccount } from "../src/api/quickLookBrowserFixtures";
 import {
   makeMockColumnChunks,
   makeMockPaimonEntries,
@@ -29,6 +30,7 @@ import {
   makeMockParquetPageDetail,
   makeMockParquetPages,
   mockOverview,
+  mockPaimonParquetStructureFixture,
   mockPaimonOverview,
   mockRowGroups,
 } from "../src/mockData";
@@ -480,6 +482,10 @@ describe("Format function operation admission", () => {
       await harness.io.loadManifestEntryPage("session-paimon-io", "manifest-0", 0);
       await harness.io.loadPaimonCurrentRevisionText("session-paimon-io", "snapshotJson");
       await harness.io.loadPaimonCurrentRevisionText("session-paimon-io", "schemaJson");
+      await harness.io.loadPaimonCurrentRevisionRawValue(
+        "session-paimon-io",
+        "paimon-retained-value-not-retained",
+      );
 
       for (const spy of [pageSpy, locateSpy, manifestSpy, entrySpy, retainedSpy]) {
         expect(spy).not.toHaveBeenCalled();
@@ -489,6 +495,105 @@ describe("Format function operation admission", () => {
       for (const spy of [pageSpy, locateSpy, manifestSpy, entrySpy, retainedSpy]) {
         spy.mockRestore();
       }
+    }
+  });
+
+  test("admits retained raw values only from the current selected account owner", async () => {
+    const request = {
+      kind: "manifestOccurrences" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (page.kind !== "manifestOccurrences") throw new Error("manifest occurrence page");
+    const reference = page.items.find((item) => item.retainedValueReference)
+      ?.retainedValueReference;
+    if (!reference) throw new Error("retained manifest occurrence");
+    const route: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    };
+    const retain = (harness: ReturnType<typeof createHarness>) => {
+      const targetRevision = mockPaimonOverview.sourceRevision;
+      const requestId = "retained-raw-owner-page";
+      expect(harness.dispatch({
+        type: "paimon-current/page-started",
+        sessionId: "session-paimon-io",
+        targetRevision,
+        owner: "route",
+        requestId,
+        request,
+      })).toBe(true);
+      expect(harness.dispatch({
+        type: "paimon-current/page-loaded",
+        sessionId: "session-paimon-io",
+        targetRevision,
+        owner: "route",
+        requestId,
+        request,
+        page,
+      })).toBe(true);
+    };
+    const retainedSpy = spyOn(inspectorApi, "getPaimonRetainedValue")
+      .mockResolvedValue({
+        reference,
+        kind: "manifestOccurrence",
+        offset: 0,
+        limit: 4,
+        total: 4,
+        bytesBase64: "dGVzdA==",
+      });
+
+    try {
+      const unselected = createHarness(
+        paimonSeed(route, "unused"),
+        createReducedFormatFrontendsForTest({
+          available: ["paimon.recognize", "paimon.open"],
+        }),
+      );
+      retain(unselected);
+      const unselectedBefore = unselected.state;
+      await unselected.io.loadPaimonCurrentRevisionRawValue(
+        "session-paimon-io",
+        reference,
+      );
+      expect(retainedSpy).not.toHaveBeenCalled();
+      expect(unselected.state).toBe(unselectedBefore);
+
+      const selectedFunctions = createReducedFormatFrontendsForTest({
+        available: ["paimon.recognize", "paimon.open", "paimon.manifests"],
+      });
+      const wrongRoute = createHarness(
+        paimonSeed({ root: "file", file: paimonRoute({ page: "overview" }) }, "unused"),
+        selectedFunctions,
+      );
+      retain(wrongRoute);
+      await wrongRoute.io.loadPaimonCurrentRevisionRawValue(
+        "session-paimon-io",
+        reference,
+      );
+      expect(retainedSpy).not.toHaveBeenCalled();
+
+      const selected = createHarness(paimonSeed(route, "unused"), selectedFunctions);
+      retain(selected);
+      await selected.io.loadPaimonCurrentRevisionRawValue(
+        "session-paimon-io",
+        "paimon-retained-value-not-retained",
+      );
+      expect(retainedSpy).not.toHaveBeenCalled();
+      await selected.io.loadPaimonCurrentRevisionRawValue(
+        "session-paimon-io",
+        reference,
+      );
+      expect(retainedSpy).toHaveBeenCalledTimes(1);
+      expect(selected.state.sessions["session-paimon-io"]
+        .paimonCurrentRevision.rawValueWindows[reference]).toMatchObject({
+          reference,
+          bytesBase64: "dGVzdA==",
+        });
+    } finally {
+      retainedSpy.mockRestore();
     }
   });
 
@@ -1033,6 +1138,97 @@ describe("Format function operation admission", () => {
       expect(quickLookSpy).not.toHaveBeenCalled();
       expect(rowGroupSpy).not.toHaveBeenCalled();
       expect(harness.state).toBe(before);
+    } finally {
+      quickLookSpy.mockRestore();
+      rowGroupSpy.mockRestore();
+    }
+  });
+
+  test("does not hydrate a Paimon member after its awaited Quick Look Route leaves", async () => {
+    const entry = makeMockPaimonEntries("mf-0").find(
+      (candidate) => candidate.drillIn.status === "available",
+    );
+    if (!entry) throw new Error("Expected a readable mock data file");
+    const fileReference = readableReference(entry);
+    const route: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        manifest: "mf-0",
+        entry: entry.ordinal,
+        fileReference,
+        within: { page: "row-group", rowGroup: 0 },
+      }),
+    };
+    const harness = createHarness({
+      overview: { ...mockPaimonOverview, sessionId: "session-paimon-io" },
+      openedAt: "2026-09-14T00:00:00Z",
+      route,
+    });
+    await retainPaimonChildIdentity(harness, route, fileReference, "parquet");
+
+    let releaseQuickLook: (() => void) | undefined;
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount")
+      .mockImplementation((_sessionId, request) => new Promise((resolve) => {
+        releaseQuickLook = () => resolve(
+          browserParquetQuickLookAccount(mockPaimonParquetStructureFixture, request),
+        );
+      }));
+    const rowGroupSpy = spyOn(inspectorApi, "getRowGroups");
+
+    try {
+      const pending = harness.io.ensureRouteData("session-paimon-io", route);
+      for (let turn = 0; turn < 10 && !releaseQuickLook; turn += 1) {
+        await Promise.resolve();
+      }
+      expect(releaseQuickLook).toBeDefined();
+
+      harness.navigate({ root: "file", file: paimonRoute({ page: "overview" }) });
+      releaseQuickLook?.();
+      await pending;
+
+      expect(quickLookSpy).toHaveBeenCalledTimes(1);
+      expect(rowGroupSpy).not.toHaveBeenCalled();
+      expect(harness.state.sessions["session-paimon-io"].pendingMetadata).toBeNull();
+    } finally {
+      quickLookSpy.mockRestore();
+      rowGroupSpy.mockRestore();
+    }
+  });
+
+  test("does not continue standalone initialization after its Quick Look Route leaves", async () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
+    };
+    const harness = createHarness({
+      overview: { ...mockOverview, sessionId: "session-io" },
+      openedAt: "2026-09-14T00:00:00Z",
+      route,
+    });
+    let releaseQuickLook: (() => void) | undefined;
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount")
+      .mockImplementation((_sessionId, request) => new Promise((resolve) => {
+        releaseQuickLook = () => resolve(
+          browserParquetQuickLookAccount(mockPaimonParquetStructureFixture, request),
+        );
+      }));
+    const rowGroupSpy = spyOn(inspectorApi, "getRowGroups");
+
+    try {
+      const pending = harness.io.initializeSession("session-io", route);
+      for (let turn = 0; turn < 10 && !releaseQuickLook; turn += 1) {
+        await Promise.resolve();
+      }
+      expect(releaseQuickLook).toBeDefined();
+
+      harness.navigate({ root: "file", file: parquetRoute({ page: "overview" }) });
+      releaseQuickLook?.();
+      await pending;
+
+      expect(quickLookSpy).toHaveBeenCalledTimes(1);
+      expect(rowGroupSpy).not.toHaveBeenCalled();
+      expect(harness.state.sessions["session-io"].pendingMetadata).toBeNull();
     } finally {
       quickLookSpy.mockRestore();
       rowGroupSpy.mockRestore();
@@ -1895,6 +2091,7 @@ function createHarness(
   const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions });
   return {
     io,
+    dispatch,
     get state() { return state; },
     navigate(route: InspectionRoute) {
       dispatch({ type: "tab/navigate", sourceTabId: seed.overview.sessionId, route });

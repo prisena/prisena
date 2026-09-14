@@ -12,9 +12,10 @@ implemented architecture until the native prototype and migration gates pass.
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 adds the [format-native capability selection contract](FORMAT_PLUGIN_CAPABILITIES.md):
 function-level native views and operations, complete required Open capture,
-independent Generator and deterministic reader/writer/frontend/helper closure.
-Its capability availability is separate from source evidence. No conditional
-format build or native runtime selector is implemented.
+independent Generator and deterministic capability closure. ADR-0135 maps that
+fine closure onto coarse native build groups and one complete frontend build.
+Capability availability is separate from source evidence. No conditional native
+format build or startup selector is implemented.
 
 [ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
 keeps one Vite/React bundle and introduces the representative
@@ -24,10 +25,12 @@ route. Workbench Query reads the registered descriptor, while format-owned
 helpers map Preview, Page Introspect, Quick Look and actions whose semantics
 differ by format. Paimon owns its embedded Parquet/ORC/Avro presentation IDs
 without consulting standalone file-format modules. The snapshot and projections
-are immutable after admission. One React Provider shares the snapshot across
-main/Editor Window routes, navigation, Tools and operation adapters; Paimon
-member identity preflight is single-flight and latest-intent guarded. Native
-startup identity and construction of the validated snapshot remain #249 work.
+are immutable after admission. One React Provider supplies the realm-local
+registry to routes, navigation, Tools and operation adapters. Main and detached
+Editor Window realms currently construct the same all-bundled value; #249 must
+deliver one validated snapshot value to each realm. Paimon member identity
+preflight is single-flight and latest-intent guarded. Native startup identity
+and construction of that validated snapshot remain #249 work.
 
 ## Concurrent source Open requests
 

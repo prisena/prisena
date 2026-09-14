@@ -118,7 +118,7 @@ function isKnownDecision(value: unknown): value is FormatFunctionDecision {
 }
 
 /**
- * Validate the catalog graph before applying a build selection. Kept public so
+ * Validate the catalog graph before applying a startup selection. Kept public so
  * the same guard can admit a generated catalog when #249 supplies one.
  */
 export function validateFormatFunctionDependencyGraph(
@@ -481,7 +481,7 @@ export interface ReducedFormatFrontendSelection {
   readonly modules?: readonly FormatFrontendModule[];
 }
 
-/** Omitted known IDs are notSelected; intended for focused package matrices. */
+/** Omitted known IDs are notSelected; intended for focused admission matrices. */
 export function createReducedFormatFrontendsForTest({
   available = [],
   modules = BUNDLED_FORMAT_FRONTEND_MODULES,

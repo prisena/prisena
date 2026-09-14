@@ -71,6 +71,8 @@ import {
 } from "../../shared/paging";
 import {
   bundledFormatFrontends,
+  paimonAccountFunctionId,
+  paimonChildStructureAdmission,
   resolvePaimonChildFormat,
   type AdmittedFormatFunctions,
   type FormatFunctionId,
@@ -517,36 +519,16 @@ function outlineLoadIsAvailable(
     case "orcStreams":
       return formatFunctionIsAvailable("paimon.child.orc.structure", admittedFormatFunctions);
     case "paimonAccount": {
-      const functionId: FormatFunctionId = (() => {
-        switch (load.request.kind) {
-          case "manifestOccurrences":
-          case "manifestArtifacts":
-          case "manifestEntries": return "paimon.manifests";
-          case "dataFileIdentities": return "paimon.membership";
-          case "partitions":
-          case "bucketCoordinates": return "paimon.layout";
-          case "changelogEntries": return "paimon.changelog";
-          case "indexEntries":
-          case "deletionVectors": return "paimon.indexes";
-        }
-      })();
-      return formatFunctionIsAvailable(functionId, admittedFormatFunctions);
+      return formatFunctionIsAvailable(
+        paimonAccountFunctionId(load.request.kind),
+        admittedFormatFunctions,
+      );
     }
     case "paimonStructure": {
-      const functionId: FormatFunctionId = (() => {
-        switch (load.request.kind) {
-          case "parquetRowGroups":
-          case "parquetColumnChunks":
-          case "parquetPages": return "paimon.child.parquet.structure";
-          case "orcSchema":
-          case "orcStripes":
-          case "orcColumns":
-          case "orcStreams": return "paimon.child.orc.structure";
-          case "avroSchema":
-          case "avroBlocks": return "paimon.child.avro.structure";
-        }
-      })();
-      return formatFunctionIsAvailable(functionId, admittedFormatFunctions);
+      return formatFunctionIsAvailable(
+        paimonChildStructureAdmission(load.request.kind).functionId,
+        admittedFormatFunctions,
+      );
     }
     case "icebergAccount":
     case "deltaAccount":

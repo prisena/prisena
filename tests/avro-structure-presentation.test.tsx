@@ -375,7 +375,7 @@ describe("Avro structure presentation", () => {
     expect(sample).not.toContain("reading…");
   });
 
-  test("omits the Block Detail account when the Paimon child function is not built", () => {
+  test("omits the Block Detail account when the Paimon child function is not selected", () => {
     const before = render(
       { page: "block", block: 0 },
       { data: unadmitted, blockDetailAvailable: false },

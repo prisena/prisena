@@ -188,8 +188,10 @@ import {
   projectPaimonOrcStreamIntrospect,
   projectPaimonParquetPageIntrospect,
   projectPaimonPreview,
+  projectPaimonQuickLook,
   projectParquetPageIntrospect,
   projectParquetPreview,
+  projectParquetQuickLook,
   resolvePaimonChildFormat,
   useAdmittedFormatFunctions,
   type AdmittedFormatFunctions,
@@ -531,6 +533,10 @@ function SessionRouteView({
       subjectKey={subjectKey}
       quickLookExpanded={ui.quickLookExpanded}
       quickLookHover={ui.quickLookHover}
+      quickLookAvailable={formatActionIsPresented(projectParquetQuickLook(
+        admittedFormatFunctions,
+        page,
+      ))}
       canOpenRoute={canOpenParquetRoute}
       onOpenQuickLookIdentity={(identity) => {
         const level = parquetQuickLookRoute(identity);
@@ -2029,9 +2035,14 @@ function dataFileRouteContent({
     return (
       <PaimonDataFileIdentityPanel
         identity={identity}
-        // Opening the file standalone needs an admitted structure walk; the
-        // Parquet root also carries the retained-value drills.
-        actions={standaloneReference || parquetRoot ? actions : undefined}
+        // Raw retained values belong to the membership account. A child Route
+        // may temporarily fall back to this identity while its own arena is
+        // loading, but it must not expose a membership action that runtime
+        // admission will reject for that Route.
+        actions={within === null && physical === null
+          && (standaloneReference || parquetRoot)
+          ? actions
+          : undefined}
         decodedAccounts={decoded?.accounts}
         decodedClaims={decoded?.pageClaims}
         onOpenStandalone={openStandalone}
@@ -2056,6 +2067,10 @@ function dataFileRouteContent({
       fileReference={dataFilePage.fileReference ?? undefined}
       quickLookExpanded={ui.quickLookExpanded}
       quickLookHover={ui.quickLookHover}
+      quickLookAvailable={formatActionIsPresented(projectPaimonQuickLook(
+        admittedFormatFunctions,
+        dataFilePage,
+      ))}
       canOpenRoute={(destination) => {
         const target = routeToParquetLevel(route, destination);
         return target.root === "file"
@@ -2303,7 +2318,7 @@ function StructureRoutePage({
 
 /**
  * An unresolved Paimon child keeps the existing source-controlled path until
- * retained identity can name its function. Applicability and build selection
+ * retained identity can name its function. Applicability and startup selection
  * are terminal presentation decisions and therefore remove the control.
  */
 function formatActionIsPresented(
