@@ -2030,9 +2030,9 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(format_plugins)
         .manage(NativeWindowDirectory::default());
-    // Plugin commands bypass the application invoke handler. A blocked
-    // startup therefore omits the dialog plugin entirely, so no picker can be
-    // opened from the failure renderer.
+    // The renderer capabilities grant no dialog command. The plugin remains a
+    // Rust-only extension for the host picker commands behind the application
+    // invoke guard, and a blocked startup omits even that extension.
     let builder = if format_commands_ready {
         builder.plugin(tauri_plugin_dialog::init())
     } else {

@@ -46,9 +46,12 @@ implicit bundled fallback.
 
 When startup is blocked, the native window still opens so it can explain the
 failure. The application invoke handler rejects every Prisena command except
-the startup query, and the dialog plugin is not installed because Tauri routes
-plugin commands before that handler. Native Open menus are also inactive. A blocked renderer cannot start
-Workspace discovery, a picker, Open, Query, Preview or Generator work.
+the startup query, and the dialog plugin is not installed. No renderer Window
+has `dialog:allow-open`; the plugin is otherwise only a Rust extension used by
+host-owned picker commands behind that invoke guard. Native Open menus are also
+inactive. A blocked renderer cannot start Workspace discovery, a picker, Open,
+Query, Preview or Generator work, and a later worker-epoch failure cannot bypass
+the native fence through a direct dialog-plugin invocation.
 
 ## Inventory and identities
 

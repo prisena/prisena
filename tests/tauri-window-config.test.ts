@@ -80,8 +80,9 @@ describe("macOS window chrome", () => {
     expect(capability.permissions).toEqual([
       "core:default",
       "core:window:allow-start-dragging",
-      "dialog:allow-open",
     ]);
+    expect(capability.permissions).not.toContain("dialog:allow-open");
+    expect(editorCapability.permissions).not.toContain("dialog:allow-open");
   });
 
   test("keeps the macOS delivery on an exact application resource allowlist", () => {

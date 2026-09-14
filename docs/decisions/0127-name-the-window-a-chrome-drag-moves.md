@@ -10,6 +10,8 @@
   claimed here; see Verification
 - **Amends:** ADR-0126's C2, which made an Editor Window's movement a matter of
   granting the child a permission
+- **Refined by:** ADR-0136, which later removed renderer dialog permission from
+  every Window while retaining host-owned native picker commands
 - **Preserves:** ADR-0126's fused chrome, ADR-0120's controller isolation,
   ADR-0125's reveal, and the single Workspace owner
 
@@ -140,7 +142,9 @@ each the option closest to what the Workspace window already does:
   reports it unmodified. `capabilities/default.json` is untouched and still
   holds `core:default`, `core:window:allow-start-dragging` and
   `dialog:allow-open`; `tests/tauri-window-config.test.ts` asserts both lists
-  exactly. No Rust changed: N1 uses the window plugin's own `label` argument,
+  exactly. This was the capability state accepted by this decision; ADR-0136
+  later removes `dialog:allow-open` from the renderer and keeps pickers behind
+  guarded host commands. No Rust changed here: N1 uses the window plugin's own `label` argument,
   and `get_window(window, label)` in `tauri-2.11.5/src/window/plugin.rs` is
   read from the source, not exercised here.
 - **Gates**, all on 2026-09-11: `bun run build`; `bun test tests --timeout

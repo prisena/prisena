@@ -25,6 +25,12 @@ Query, Preview, Generator or format helper in that state. A damaged or
 incompatible selected package is never converted into `notSelected` and never
 falls back to an embedded implementation.
 
+Renderer capabilities grant no dialog command in any Window. The dialog plugin
+is installed only for a ready startup and is a Rust-only extension used by
+host-owned picker commands behind the application invoke guard. A renderer
+therefore cannot invoke a picker directly during startup failure or after a
+worker epoch is fenced.
+
 Package changes take effect only after application restart. This decision adds
 no runtime install, unload, upgrade or third-party compatibility promise.
 
