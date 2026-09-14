@@ -7,6 +7,8 @@
 - **Refines:** ADR-0134's function selection and ADR-0135's immutable frontend snapshot.
 - **Refined by:** ADR-0137's pre-start build selection, cache and receipt
   contract.
+- **Migration sequence:** ADR-0138 removes `embeddedMigration` entries one
+  complete format at a time and retains this admission boundary.
 - **Preserves:** first-party-only packages, restart-applied selection, host source
   authority, format-native contracts, static table children, complete Open,
   same-execution Query evidence, and host-owned publication.

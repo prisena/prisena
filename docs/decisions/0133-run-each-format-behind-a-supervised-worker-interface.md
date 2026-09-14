@@ -17,6 +17,8 @@
 - **Amended by:** ADR-0136's fixed startup inventory. One worker group may own
   one or more top-level formats; local read-only descriptors are permitted,
   while remote credentials and reads remain host-owned.
+- **Implemented in sequence by:** ADR-0138's Compatibility Cohort, eight Format
+  Cutovers and final Static Composition Retirement.
 
 ## Decision
 

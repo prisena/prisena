@@ -6,6 +6,7 @@
 - **Decision ticket:** [Define selectable format capabilities and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247)
 - **Design baseline:** `ae9c2501e1c5b94ef73f7be6b57c527b1eaf6987`
 - **Refines:** ADR-0133's selected worker capabilities and dependency closure.
+- **Implemented in sequence by:** ADR-0138's complete per-format cutovers.
 - **Future presentation amendment:** ADR-0035/0074's complete Outline applies to
   the selected route space; ADR-0040/0045's File Tool admission becomes conditional
   on selected Preview/Introspect functions. Their implemented behavior remains

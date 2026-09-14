@@ -10,6 +10,8 @@ ADR-0136 is the startup decision record. ADR-0137 and the
 [selective build contract](FORMAT_PLUGIN_BUILDS.md) define how future
 development commands will build and stage the exact inventory before this
 implemented admission path runs. Those commands are not implemented yet.
+ADR-0138 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) define when
+each temporary embedded provider is replaced and finally removed.
 This document describes the current startup operator and developer workflow.
 
 ## Startup flow

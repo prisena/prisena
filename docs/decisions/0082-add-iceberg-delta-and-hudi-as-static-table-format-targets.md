@@ -3,6 +3,10 @@
 - **Status:** Accepted 2026-08-30; implementation in progress
 - **Relates to:** ADR-0026, ADR-0039, ADR-0050 through ADR-0056,
   ADR-0070, ADR-0071, and ADR-0075 through ADR-0081
+- **Scheduled partial supersession:** ADR-0138 preserves the three sibling
+  formats, native accounts, private children and Iceberg → Delta → Hudi order,
+  while replacing `prisena-core` top-level/child composition and closed
+  dispatch after Static Composition Retirement.
 
 ## Context
 

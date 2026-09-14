@@ -6,6 +6,8 @@ implemented. [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md)
 and the [selective build contract](FORMAT_PLUGIN_BUILDS.md) now fix the native
 build-plan, cache, branch-compatibility and measurable acceptance rules; worker
 operation migration and the selective commands are not implemented.
+[ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) fix their rollout order.
 This is the contract for [Define selectable format capabilities
 and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247).
 The owner selected fine-grained native functions, independent Generator, and

@@ -4,6 +4,8 @@ Status: accepted and implemented for the representative Parquet/Paimon slice
 under [ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
 and [#248](https://github.com/prisena/prisena/issues/248). ADR-0136 and #249 now
 supply native package admission and the validated pre-render startup snapshot.
+ADR-0138 expands this boundary across all eight formats during their complete
+worker cutovers; those migrations are not implemented.
 
 ## Scope
 

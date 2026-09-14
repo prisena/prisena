@@ -3,6 +3,8 @@
 - **Status:** Implemented 2026-09-05; automated, independent physical-output, copied debug-bundle resource and focused native ORC generation/Open/Query gates pass
 - **Supersedes:** ADR-0091's Java ORC writer selection only
 - **Relates to:** ADR-0089, ADR-0091, ADR-0092; [Rust ORC gaps #228](https://github.com/prisena/prisena/issues/228), [Hudi Java removal #229](https://github.com/prisena/prisena/issues/229)
+- **Worker migration:** ADR-0138 preserves the helper protocol, provenance and
+  drain requirements while selecting this resource only with `orc:generate`.
 
 ## Context
 

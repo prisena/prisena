@@ -9,6 +9,9 @@ ORC replacement pass recorded below. The 2026-09-04 interaction refinement selec
 shows its configuration directly; earlier multi-format UI and batch API
 checks are recorded separately from acceptance of that refinement. This
 remains part of the local macOS inspection prototype.
+[ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+preserves this product behavior while scheduling each writer and helper into
+its owning selected worker; that migration is not implemented.
 [ADR-0091](decisions/0091-add-an-offline-test-data-generator.md)
 records the output authority and module decisions.
 [ADR-0093](decisions/0093-use-a-bundled-native-orc-generator-writer.md)

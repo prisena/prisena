@@ -37,6 +37,14 @@ Groups, worktree-local cache/receipt isolation, selected-only helpers and
 artifacts, and paired numeric cold/edit gates. The commands and extracted
 worker operation graph are still pending.
 
+[ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) now fix the production
+sequence and rollback boundary. The current static all-format application stays
+as a Compatibility Cohort while a separately built Selected Worker Cohort gains
+Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta and Hudi in that order. Only
+complete all-format native/remote/build acceptance permits removal of static
+composition and temporary embedded providers.
+
 ## Source loading in its own Tab
 
 ADR-0116's loading page is now composed with ADR-0117's process-wide two-reader

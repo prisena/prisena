@@ -14,6 +14,10 @@
   generic storage crate
 - **Relates to:** ADR-0001's Tauri adapter, ADR-0026's Session seam, and
   ADR-0038's parked GPUI route
+- **Scheduled partial supersession:** ADR-0138 preserves the root workspace,
+  lock/pin policy and shell-free format ownership, but replaces complete
+  `prisena-core` top-level/child composition and concrete Tauri evidence
+  dependencies only after Static Composition Retirement passes.
 
 ## Context
 

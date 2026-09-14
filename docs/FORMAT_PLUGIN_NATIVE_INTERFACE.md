@@ -3,6 +3,8 @@
 Status: accepted design under [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md),
 as amended by ADR-0136's startup inventory, worker-group and local-descriptor
 decisions. Production Open/Query/Generator migration remains unimplemented.
+ADR-0138 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) now fix the
+shared-foundation and eight-format implementation order.
 The current local inspection prototype and its existing acceptance limits still
 apply. This is the artifact for [Choose the host and native Format Plugin
 interfaces for inspection, Query, and generation](https://github.com/prisena/prisena/issues/246).

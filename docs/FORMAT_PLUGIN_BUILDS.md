@@ -6,6 +6,8 @@ gates](https://github.com/prisena/prisena/issues/251). The command and extracted
 worker build graph are not implemented yet.
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) records the
 decision.
+[ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) order its implementation.
 
 This contract makes a selected build mean one exact thing: compile the common
 host and one frontend, compile only the requested native format build groups and
