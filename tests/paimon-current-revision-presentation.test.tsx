@@ -280,6 +280,70 @@ describe("Paimon Current Revision Evidence Spine", () => {
     }));
   });
 
+  test("renders retained account rows without no-op drills when none are offered", () => {
+    const occurrences = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "manifestOccurrences", parent: null, offset: 0, limit: 100,
+    });
+    const artifacts = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "manifestArtifacts", parent: null, offset: 0, limit: 100,
+    });
+    if (artifacts.kind !== "manifestArtifacts") throw new Error("artifact page");
+    const entries = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "manifestEntries",
+      parent: {
+        kind: "manifestArtifact",
+        manifestArtifactReference: artifacts.items[0]!.manifestArtifactReference,
+      },
+      offset: 0,
+      limit: 100,
+    });
+    const pages = [
+      occurrences,
+      artifacts,
+      entries,
+      browserPaimonAccountPage(mockPaimonOverview, {
+        kind: "dataFileIdentities", parent: null, offset: 0, limit: 100,
+      }),
+      browserPaimonAccountPage(mockPaimonOverview, {
+        kind: "partitions", parent: null, offset: 0, limit: 100,
+      }),
+      browserPaimonAccountPage(mockPaimonOverview, {
+        kind: "bucketCoordinates", parent: null, offset: 0, limit: 100,
+      }),
+      browserPaimonAccountPage(mockPaimonOverview, {
+        kind: "changelogEntries", parent: null, offset: 0, limit: 100,
+      }),
+      browserPaimonAccountPage(mockPaimonOverview, {
+        kind: "indexEntries", parent: null, offset: 0, limit: 100,
+      }),
+      browserPaimonAccountPage(mockPaimonOverview, {
+        kind: "deletionVectors", parent: null, offset: 0, limit: 100,
+      }),
+    ];
+    for (const page of pages) {
+      for (const row of rowsFor(page, {})) {
+        expect(row.onActivate, page.kind).toBeUndefined();
+        expect(row.actions, page.kind).toBeUndefined();
+      }
+    }
+
+    if (entries.kind !== "manifestEntries") throw new Error("entry page");
+    const selected = entries.items.find((item) => item.dataFileIdentityReference !== null);
+    if (!selected) throw new Error("identity-linked entry");
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(entries)}
+          actions={actions}
+          drills={{}}
+          selectedManifestEntryReference={selected.manifestEntryReference}
+        />
+      </I18nProvider>,
+    );
+    expect(markup).toContain(selected.dataFileIdentityReference!);
+    expect(markup).not.toContain('aria-label="Reveal current data identity"');
+  });
+
   test("carries the exact Partition display label into Bucket routes", () => {
     const partitions = browserPaimonAccountPage(mockPaimonOverview, {
       kind: "partitions",

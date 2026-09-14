@@ -82,6 +82,7 @@ export function AvroStructureView({
   onOpenStoredPayload,
   onSchemaPageChange,
   onBlockPageChange,
+  blockDetailAvailable = true,
 }: {
   data: AvroInspectorData;
   /** What the Session's structure read is doing, so an absence can say why. */
@@ -102,6 +103,8 @@ export function AvroStructureView({
   onOpenSchema?(): void;
   onOpenBlocks?(): void;
   onOpenStoredPayload?(): void;
+  /** A Paimon host can omit its child Block Detail function. */
+  blockDetailAvailable?: boolean;
   onSchemaPageChange?(offset: number): void | Promise<void>;
   onBlockPageChange?(offset: number): void | Promise<void>;
   /**
@@ -164,7 +167,8 @@ export function AvroStructureView({
         ? data.blockDetail
         : null}
       onIntrospect={() => void actions.introspectAvroBlock(route.block)}
-      onOpenStoredPayload={onOpenStoredPayload}
+      blockDetailAvailable={blockDetailAvailable}
+      onOpenStoredPayload={blockDetailAvailable ? onOpenStoredPayload : undefined}
     />
   );
 }
@@ -578,6 +582,7 @@ function AvroBlockPage({
   detail,
   detailState,
   onIntrospect,
+  blockDetailAvailable,
   onOpenStoredPayload,
 }: {
   overview: AvroFileOverview | null;
@@ -588,6 +593,7 @@ function AvroBlockPage({
   detail?: AvroBlockDetail;
   detailState: InspectionAvroBlockDetailState | null;
   onIntrospect(): void;
+  blockDetailAvailable: boolean;
   onOpenStoredPayload?(): void;
 }) {
   const { formats, t } = useI18n();
@@ -645,7 +651,7 @@ function AvroBlockPage({
       // nothing when the read starts or fails. The Block's read state keeps its
       // own live regions — in-flight polite, failure assertive — beside the
       // chip rather than instead of it.
-      boundary={(
+      boundary={blockDetailAvailable ? (
         <>
           {detailState?.loading && (
             <span className="loading-label" role="status" aria-busy="true">
@@ -659,7 +665,7 @@ function AvroBlockPage({
             </div>
           )}
         </>
-      )}
+      ) : undefined}
     >
       <AccountCard
         id="avro-block-identity"
@@ -694,39 +700,41 @@ function AvroBlockPage({
         * that the card is the offer, not a preview of what the offer would
         * return: coverage says what admits it and the action stands beside it,
         * with no body to imply the read already happened. */}
-      <AccountCard
-        id="avro-block-sample"
-        icon="dataFile"
-        tone="data"
-        title={t("avro.boundedSample")}
-        bodyKind="facts"
-        coverage={sampleCoverage(block, detail, detailState, t)}
-        provenance="observedRead"
-        actions={detail
-          ? undefined
-          : (
-              <DataActionButton
-                kind="introspect"
-                busy={Boolean(detailState?.loading)}
-                onInvoke={onIntrospect}
-              />
-            )}
-        // Once the sample is admitted the only affordance left is a way to the
-        // typed child route that re-presents those exact bytes, which is a
-        // destination and not another read.
-        drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload
-          ? { label: t("pages.byteViewerInspect"), onActivate: onOpenStoredPayload }
-          : undefined}
-      >
-        {detail
-          ? (
-              <AccountFacts
-                label={t("avro.boundedSample")}
-                rows={blockSampleRows(block, detail, t)}
-              />
-            )
-          : undefined}
-      </AccountCard>
+      {blockDetailAvailable && (
+        <AccountCard
+          id="avro-block-sample"
+          icon="dataFile"
+          tone="data"
+          title={t("avro.boundedSample")}
+          bodyKind="facts"
+          coverage={sampleCoverage(block, detail, detailState, t)}
+          provenance="observedRead"
+          actions={detail
+            ? undefined
+            : (
+                <DataActionButton
+                  kind="introspect"
+                  busy={Boolean(detailState?.loading)}
+                  onInvoke={onIntrospect}
+                />
+              )}
+          // Once the sample is admitted the only affordance left is a way to the
+          // typed child route that re-presents those exact bytes, which is a
+          // destination and not another read.
+          drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload
+            ? { label: t("pages.byteViewerInspect"), onActivate: onOpenStoredPayload }
+            : undefined}
+        >
+          {detail
+            ? (
+                <AccountFacts
+                  label={t("avro.boundedSample")}
+                  rows={blockSampleRows(block, detail, t)}
+                />
+              )
+            : undefined}
+        </AccountCard>
+      )}
     </AccountGridPage>
   );
 }

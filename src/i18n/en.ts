@@ -373,6 +373,7 @@ export const en = {
   "contextMenu.queryCurrentTable": "Query Current Table",
   "query.quickRunBusy": "Query could not start while another query or source operation is active. Try again when it finishes.",
   "query.quickRunUnavailable": "Query is unavailable for this target. Open its Query page to see the capability details.",
+  "formatFrontend.notIncluded": "This format view was not selected at application startup.",
   "contextMenu.openFresh": "Open Fresh",
   "contextMenu.openToSide": "Open Fresh to the Side",
   "contextMenu.expand": "Expand",

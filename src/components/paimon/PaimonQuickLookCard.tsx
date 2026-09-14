@@ -68,7 +68,7 @@ export interface PaimonQuickLookCardProps extends Omit<QuickLookCardProps, "onDr
    */
   pendingFilePage: PaimonAccountPageRequest | null;
   filesError: string | null;
-  onFilePage(offset: number): void;
+  onFilePage?(offset: number): void;
 }
 
 /** Paimon's selected matrix → bucket LSM presentation, over retained accounts. */
@@ -218,6 +218,7 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
                   onSpan={setSpan}
                   onFilePage={props.onFilePage}
                   onDrill={props.onDrill}
+                  canDrill={props.canDrill}
                   onHover={props.onHover}
                 />
               )
@@ -241,6 +242,7 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
                   hoverKey={props.hoverKey}
                   onHover={props.onHover}
                   onDrill={props.onDrill}
+                  canDrill={props.canDrill}
                   metadataDestinations={props.metadataDestinations}
                   onOpenMetadata={props.onOpenMetadata}
                   identityLabel={props.identityLabel}

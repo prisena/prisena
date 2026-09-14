@@ -1,0 +1,464 @@
+import type {
+  AvroFileRoute,
+  InspectionSessionBinding,
+  OrcFileRoute,
+  PaimonAccountPageKind,
+  PaimonDataFileFormat,
+  PaimonOutlineStructureRequest,
+  PaimonTableRoute,
+  ParquetFileRoute,
+} from "../../types";
+import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
+import {
+  FormatFrontendError,
+  freezeRouteProjection,
+  notApplicableFormatNativeAction,
+  projectFormatNativeAction,
+  projectedFunction,
+  unresolvedChildFormatAction,
+  type AdmittedFormatFunctions,
+  type FormatFrontendModule,
+  type FormatNativeActionProjection,
+  type PaimonFunctionId,
+} from "./types";
+
+export const PAIMON_FUNCTION_IDS = Object.freeze([
+  "paimon.recognize",
+  "paimon.open",
+  "paimon.snapshot",
+  "paimon.schema",
+  "paimon.manifests",
+  "paimon.membership",
+  "paimon.layout",
+  "paimon.changelog",
+  "paimon.indexes",
+  "paimon.quick-look",
+  "paimon.logical-preview",
+  "paimon.query",
+  "paimon.generate",
+  "paimon.child.parquet.structure",
+  "paimon.child.parquet.preview",
+  "paimon.child.parquet.page-introspect",
+  "paimon.child.orc.structure",
+  "paimon.child.orc.preview",
+  "paimon.child.orc.stream-introspect",
+  "paimon.child.avro.structure",
+  "paimon.child.avro.preview",
+  "paimon.child.avro.block-detail",
+] satisfies readonly PaimonFunctionId[]);
+
+type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
+type KnownPaimonChildFormat = Exclude<PaimonDataFileFormat, "unknown">;
+
+export type PaimonTableAccountFunctionId = Extract<
+  PaimonFunctionId,
+  | "paimon.manifests"
+  | "paimon.membership"
+  | "paimon.layout"
+  | "paimon.changelog"
+  | "paimon.indexes"
+>;
+
+export type PaimonChildStructureFunctionId = Extract<
+  PaimonFunctionId,
+  | "paimon.child.parquet.structure"
+  | "paimon.child.orc.structure"
+  | "paimon.child.avro.structure"
+>;
+
+/** One format-owned mapping shared by Outline projection and runtime I/O. */
+export function paimonAccountFunctionId(
+  kind: PaimonAccountPageKind,
+): PaimonTableAccountFunctionId {
+  switch (kind) {
+    case "manifestOccurrences":
+    case "manifestArtifacts":
+    case "manifestEntries":
+      return "paimon.manifests";
+    case "dataFileIdentities":
+      return "paimon.membership";
+    case "partitions":
+    case "bucketCoordinates":
+      return "paimon.layout";
+    case "changelogEntries":
+      return "paimon.changelog";
+    case "indexEntries":
+    case "deletionVectors":
+      return "paimon.indexes";
+  }
+}
+
+/** Keep child request ownership beside Paimon's Route/action projections. */
+export function paimonChildStructureAdmission(
+  kind: PaimonOutlineStructureRequest["kind"],
+): {
+  readonly functionId: PaimonChildStructureFunctionId;
+  readonly format: KnownPaimonChildFormat;
+} {
+  switch (kind) {
+    case "parquetRowGroups":
+    case "parquetColumnChunks":
+    case "parquetPages":
+      return {
+        functionId: "paimon.child.parquet.structure",
+        format: "parquet",
+      };
+    case "orcSchema":
+    case "orcStripes":
+    case "orcColumns":
+    case "orcStreams":
+      return { functionId: "paimon.child.orc.structure", format: "orc" };
+    case "avroSchema":
+    case "avroBlocks":
+      return { functionId: "paimon.child.avro.structure", format: "avro" };
+  }
+}
+
+function routeChildFormat(
+  route: PaimonDataFileRoute,
+): KnownPaimonChildFormat | null {
+  if (route.within !== null && route.physical != null) {
+    throw new FormatFrontendError(
+      "conflictingChildRoute",
+      "A Paimon data-file Route cannot address Parquet and ORC/Avro children together",
+    );
+  }
+  if (route.within !== null) return "parquet";
+  if (route.physical?.kind === "orcFile") return "orc";
+  if (route.physical?.kind === "avroFile") return "avro";
+  return null;
+}
+
+function matchesPaimonDataFile(
+  route: PaimonDataFileRoute,
+  identity: {
+    readonly dataFileIdentityReference: string;
+    readonly fileReference: string | null;
+  },
+): boolean {
+  if (
+    route.dataFileIdentityReference !== undefined
+    && identity.dataFileIdentityReference !== route.dataFileIdentityReference
+  ) return false;
+  if (
+    route.fileReference !== null
+    && identity.fileReference !== route.fileReference
+  ) return false;
+  return route.dataFileIdentityReference !== undefined
+    || route.fileReference !== null;
+}
+
+/**
+ * Resolve only evidence the Session actually retained for this member.
+ * Empty Outline slots are route-shaped placeholders, so they do not authorize
+ * I/O until at least one bounded structure page has completed.
+ */
+export function resolveRetainedPaimonChildFormat(
+  session: Pick<InspectionSessionBinding, "data">,
+  route: PaimonDataFileRoute,
+): PaimonDataFileFormat | null {
+  routeChildFormat(route);
+  if (session.data.targetKind !== "paimonTable") return null;
+
+  const pages = [
+    session.data.sessionProjection.currentRevisionPage,
+    ...Object.values(session.data.sessionProjection.outlineAccountPages),
+  ];
+  for (const page of pages) {
+    if (page?.kind !== "dataFileIdentities") continue;
+    const identity = page.items.find((candidate) => (
+      matchesPaimonDataFile(route, candidate)
+    ));
+    if (identity !== undefined) {
+      resolveChildFormat(route, identity.fileFormat);
+      return identity.fileFormat;
+    }
+  }
+
+  const retained = session.data.sessionProjection.outlineStructure.files.find(
+    (candidate) => matchesPaimonDataFile(route, candidate.dataFile),
+  );
+  const structure = retained?.structure;
+  if (
+    structure?.kind === "parquetFile"
+    && (
+      structure.rowGroupPages.length > 0
+      || structure.columnChunkPages.length > 0
+      || structure.pagePages.length > 0
+    )
+  ) {
+    resolveChildFormat(route, "parquet");
+    return "parquet";
+  }
+  if (
+    structure?.kind === "orcFile"
+    && (
+      structure.schemaPages.length > 0
+      || structure.stripePages.length > 0
+      || structure.columnPages.length > 0
+      || structure.streamPages.length > 0
+    )
+  ) {
+    resolveChildFormat(route, "orc");
+    return "orc";
+  }
+  if (
+    structure?.kind === "avroFile"
+    && (structure.schemaPages.length > 0 || structure.blockPages.length > 0)
+  ) {
+    resolveChildFormat(route, "avro");
+    return "avro";
+  }
+  return null;
+}
+
+/**
+ * Presentation may use the typed Route when no retained format is visible.
+ * Runtime I/O must use `resolveRetainedPaimonChildFormat` instead.
+ */
+export function resolvePaimonChildFormat(
+  session: Pick<InspectionSessionBinding, "data">,
+  route: PaimonDataFileRoute,
+): PaimonDataFileFormat | null {
+  return resolveRetainedPaimonChildFormat(session, route)
+    ?? routeChildFormat(route);
+}
+
+function parquetChildRequired(route: ParquetFileRoute): PaimonFunctionId {
+  return route.page === "page-stored-payload"
+    ? "paimon.child.parquet.page-introspect"
+    : "paimon.child.parquet.structure";
+}
+
+function orcChildRequired(route: OrcFileRoute): PaimonFunctionId {
+  return route.page === "stream-entries" || route.page === "stream-stored-payload"
+    ? "paimon.child.orc.stream-introspect"
+    : "paimon.child.orc.structure";
+}
+
+function avroChildRequired(route: AvroFileRoute): PaimonFunctionId {
+  return route.page === "block-stored-payload"
+    ? "paimon.child.avro.block-detail"
+    : "paimon.child.avro.structure";
+}
+
+function childFormatFromRoute(route: PaimonDataFileRoute): KnownPaimonChildFormat | null {
+  return routeChildFormat(route);
+}
+
+function resolveChildFormat(
+  route: PaimonDataFileRoute,
+  resolvedChildFormat: PaimonDataFileFormat | null,
+): KnownPaimonChildFormat | null {
+  const routed = childFormatFromRoute(route);
+  // `unknown` is a retained answer, unlike `null` (no retained answer yet).
+  // Do not let Route shape turn it into a guessed child format.
+  if (resolvedChildFormat === "unknown") return null;
+  const resolved = resolvedChildFormat;
+  if (routed !== null && resolved !== null && routed !== resolved) {
+    throw new FormatFrontendError(
+      "resolvedChildFormatMismatch",
+      `Paimon child Route addresses ${routed}, but retained identity resolves ${resolved}`,
+    );
+  }
+  return routed ?? resolved;
+}
+
+function childRequired(route: PaimonDataFileRoute): PaimonFunctionId | null {
+  childFormatFromRoute(route);
+  if (route.within !== null) return parquetChildRequired(route.within);
+  if (route.physical?.kind === "orcFile") return orcChildRequired(route.physical.page);
+  if (route.physical?.kind === "avroFile") return avroChildRequired(route.physical.page);
+  return null;
+}
+
+function requiredFunction(route: PaimonTableRoute): PaimonFunctionId {
+  switch (route.page) {
+    case "overview":
+    case "capabilities": return "paimon.open";
+    case "snapshot":
+    case "current-revision": return "paimon.snapshot";
+    case "schema": return "paimon.schema";
+    case "manifests":
+    case "manifest":
+    case "manifest-entry": return "paimon.manifests";
+    case "data-files": return "paimon.membership";
+    case "data-file": return childRequired(route) ?? "paimon.membership";
+    case "layout": return "paimon.layout";
+    case "changelog": return "paimon.changelog";
+    case "index":
+    case "deletion-vector": return "paimon.indexes";
+  }
+}
+
+function isLogicalPreviewRoute(route: PaimonTableRoute): boolean {
+  return route.page === "overview"
+    || route.page === "snapshot"
+    || route.page === "schema"
+    || route.page === "current-revision"
+    || route.page === "data-files"
+    || route.page === "layout";
+}
+
+function childPreviewFunction(
+  route: PaimonDataFileRoute,
+  resolvedChildFormat: PaimonDataFileFormat | null,
+): PaimonFunctionId | null {
+  const childFormat = resolveChildFormat(route, resolvedChildFormat);
+  switch (childFormat) {
+    case "parquet": return "paimon.child.parquet.preview";
+    case "orc": return "paimon.child.orc.preview";
+    case "avro": return "paimon.child.avro.preview";
+    case null: return null;
+  }
+}
+
+/**
+ * Preview is a Paimon-native action: table scopes use the logical projection,
+ * while a member landing page needs its already-resolved retained file format.
+ */
+export function projectPaimonPreview(
+  admitted: AdmittedFormatFunctions,
+  route: PaimonTableRoute,
+  resolvedChildFormat: PaimonDataFileFormat | null = null,
+): FormatNativeActionProjection<"preview"> {
+  if (isLogicalPreviewRoute(route)) {
+    return projectFormatNativeAction(
+      admitted,
+      "paimonTable",
+      "preview",
+      "paimon.logical-preview",
+    );
+  }
+  if (route.page !== "data-file") {
+    return notApplicableFormatNativeAction("paimonTable", "preview");
+  }
+  const functionId = childPreviewFunction(route, resolvedChildFormat);
+  if (functionId === null) {
+    return unresolvedChildFormatAction("paimonTable", "preview");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "paimonTable",
+    "preview",
+    functionId,
+  );
+}
+
+/**
+ * Paimon's own Quick Look covers table scopes and nested Parquet subjects. ORC
+ * and Avro children have no Paimon Quick Look counterpart in this contract.
+ */
+export function projectPaimonQuickLook(
+  admitted: AdmittedFormatFunctions,
+  route: PaimonTableRoute,
+): FormatNativeActionProjection<"quickLook"> {
+  if (route.page === "data-file") {
+    const childFormat = childFormatFromRoute(route);
+    if (childFormat === "orc" || childFormat === "avro") {
+      return projectFormatNativeAction(
+        admitted,
+        "paimonTable",
+        "quickLook",
+        null,
+      );
+    }
+  }
+  if (paimonQuickLookSubject(route) === null) {
+    return notApplicableFormatNativeAction("paimonTable", "quickLook");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "paimonTable",
+    "quickLook",
+    "paimon.quick-look",
+  );
+}
+
+/** Explicit Parquet Page Introspect owned by a Paimon member-file route. */
+export function projectPaimonParquetPageIntrospect(
+  admitted: AdmittedFormatFunctions,
+  route: PaimonTableRoute,
+): FormatNativeActionProjection<"pageIntrospect"> {
+  let functionId: PaimonFunctionId | null = null;
+  if (route.page === "data-file") {
+    childFormatFromRoute(route);
+    if (route.within?.page === "page") {
+      functionId = "paimon.child.parquet.page-introspect";
+    }
+  }
+  if (functionId === null) {
+    return notApplicableFormatNativeAction("paimonTable", "pageIntrospect");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "paimonTable",
+    "pageIntrospect",
+    functionId,
+  );
+}
+
+/** Explicit ORC Stream Introspect owned by a Paimon member-file route. */
+export function projectPaimonOrcStreamIntrospect(
+  admitted: AdmittedFormatFunctions,
+  route: PaimonTableRoute,
+): FormatNativeActionProjection<"streamIntrospect"> {
+  if (route.page === "data-file") childFormatFromRoute(route);
+  if (
+    route.page !== "data-file"
+    || route.physical?.kind !== "orcFile"
+    || route.physical.page.page !== "stream"
+  ) {
+    return notApplicableFormatNativeAction("paimonTable", "streamIntrospect");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "paimonTable",
+    "streamIntrospect",
+    "paimon.child.orc.stream-introspect",
+  );
+}
+
+/** Explicit Avro Block Detail owned by a Paimon member-file route. */
+export function projectPaimonAvroBlockDetail(
+  admitted: AdmittedFormatFunctions,
+  route: PaimonTableRoute,
+): FormatNativeActionProjection<"blockDetail"> {
+  if (route.page === "data-file") childFormatFromRoute(route);
+  if (
+    route.page !== "data-file"
+    || route.physical?.kind !== "avroFile"
+    || route.physical.page.page !== "block"
+  ) {
+    return notApplicableFormatNativeAction("paimonTable", "blockDetail");
+  }
+  return projectFormatNativeAction(
+    admitted,
+    "paimonTable",
+    "blockDetail",
+    "paimon.child.avro.block-detail",
+  );
+}
+
+export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
+  descriptor: Object.freeze({
+    targetKind: "paimonTable",
+    functionIds: PAIMON_FUNCTION_IDS,
+    queryFunctionId: "paimon.query",
+  }),
+  projectRoute(
+    route: Parameters<FormatFrontendModule["projectRoute"]>[0],
+    admitted: AdmittedFormatFunctions,
+  ) {
+    if (route.kind !== "paimonTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Paimon frontend cannot project another Session target",
+      );
+    }
+    return freezeRouteProjection(
+      "paimonTable",
+      projectedFunction(admitted, requiredFunction(route.page)),
+    );
+  },
+});

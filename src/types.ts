@@ -3183,22 +3183,22 @@ export interface HudiInspectorActions extends SharedInspectorActions,ParquetLeve
  * and hand it straight back, so no view has to name a Route to offer a drill.
  */
 export interface PaimonAccountDrills {
-  openManifestOccurrence(item: PaimonManifestOccurrenceItem): void;
+  openManifestOccurrence?(item: PaimonManifestOccurrenceItem): void;
   /** Replaces the retained page in place; a shared artifact has no page. */
-  openManifestArtifact(item: PaimonManifestArtifactItem): void;
-  openManifestEntry(item: PaimonManifestEntryItem): void;
-  openDataFileIdentity(item: PaimonDataFileIdentityItem): void;
-  openPartition(item: PaimonPartitionItem): void;
-  openBucketCoordinate(item: PaimonBucketCoordinateItem): void;
-  openChangelogEntry(item: PaimonChangelogEntryItem): void;
-  openIndexEntry(item: PaimonIndexEntryItem): void;
-  openDeletionVector(item: PaimonDeletionVectorItem): void;
+  openManifestArtifact?(item: PaimonManifestArtifactItem): void;
+  openManifestEntry?(item: PaimonManifestEntryItem): void;
+  openDataFileIdentity?(item: PaimonDataFileIdentityItem): void;
+  openPartition?(item: PaimonPartitionItem): void;
+  openBucketCoordinate?(item: PaimonBucketCoordinateItem): void;
+  openChangelogEntry?(item: PaimonChangelogEntryItem): void;
+  openIndexEntry?(item: PaimonIndexEntryItem): void;
+  openDeletionVector?(item: PaimonDeletionVectorItem): void;
   /**
    * Resolves the identity a Manifest claim names without leaving the claim:
    * the occurrence and the identity are separate evidence, and conflating them
    * is what the Current Revision account exists to prevent.
    */
-  revealDataFileIdentity(
+  revealDataFileIdentity?(
     dataFileIdentityReference: PaimonDataFileIdentityReference,
     source?: PaimonDataFileRevealSource,
   ): void;

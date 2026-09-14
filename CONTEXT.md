@@ -432,6 +432,14 @@ _Avoid_: Selected options only, installed standalone plugins, file membership
 The planned build- and worker-scoped eligibility to invoke a Format Capability, distinct from evidence about an opened source. A function that was not selected differs from a missing required package dependency, a worker failure and a source-derived availability outcome.
 _Avoid_: Structure Availability, source corruption, supported boolean
 
+**Admitted Format Functions**:
+The application-lifetime immutable frontend snapshot of every known Format Capability as available or not selected after package admission. It gates presentation and is rechecked before dispatch, but it is neither native authority nor evidence that one source supports an operation. A requested action with no format-native Function ID is a separate `notProvided` projection rather than a fabricated entry in this snapshot.
+_Avoid_: Runtime setting, source capability evidence, worker health, renderer authority
+
+**Format Frontend Module**:
+The statically bundled presentation registration for one Inspection Target kind. It maps that kind's typed File Routes to their required Format Capability while format-owned helpers map actions with their native semantics. It preserves format-native DTOs and leaves shared roots, Workbench lifecycle, and native-operation authority with their existing owners.
+_Avoid_: Remote frontend, second React root, generic structure renderer, Format Worker
+
 **Format Candidate**:
 One unpublished worker-owned inspection subject built and prepared for host admission during an Open Attempt. It is not an Inspection Session, even after the worker acknowledges commitment but before the host publishes it.
 _Avoid_: Partial Session, published snapshot, Open Request

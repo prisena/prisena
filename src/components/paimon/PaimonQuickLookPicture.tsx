@@ -24,6 +24,11 @@ import {
 } from "./quickLookPaimon";
 import { paimonAccountPageFailureForCollection } from "../../workbench/paimonCurrentRevisionState";
 import { inspectionRouteKey, paimonAccountRequestForRoute } from "../../workbench/inspectionRoute";
+import {
+  formatFileRouteIsAvailable,
+  projectPaimonQuickLook,
+  useAdmittedFormatFunctions,
+} from "../../formats/frontend";
 
 /**
  * How long the reader has to stop typing before the Session is asked for the
@@ -76,6 +81,7 @@ export function usePaimonQuickLookPicture({
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
   const { formats, t } = useI18n();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const [openingMetadata, setOpeningMetadata] = useState<string | null>(null);
   const metadataRequestId = useRef(0);
   const routeKey = inspectionRouteKey(route);
@@ -84,8 +90,16 @@ export function usePaimonQuickLookPicture({
     return () => { metadataRequestId.current += 1; };
   }, [routeKey]);
 
-  const routeSubject = route.root === "file" && route.file.kind === "paimonTable"
-    ? paimonQuickLookSubject(route.file.page)
+  const paimonPage = route.root === "file" && route.file.kind === "paimonTable"
+    ? route.file.page
+    : null;
+  const quickLookProjection = paimonPage === null
+    ? null
+    : projectPaimonQuickLook(admittedFormatFunctions, paimonPage);
+  const quickLookAvailable = quickLookProjection?.kind === "function"
+    && quickLookProjection.decision === "available";
+  const routeSubject = quickLookAvailable && paimonPage !== null
+    ? paimonQuickLookSubject(paimonPage)
     : null;
   // A member data file's picture is Parquet's, and the Parquet host that draws
   // the member's levels already composes it under the member's own key.
@@ -181,8 +195,26 @@ export function usePaimonQuickLookPicture({
       ...(page === null ? [] : [page]),
       ...Object.values(outlinePages ?? {}),
     ]), [drawnAccount, page, outlinePages]);
+  const membershipAvailable = admittedFormatFunctions
+    .decision("paimon.membership").decision === "available";
+  const availableMetadataLinks = useMemo(() => new Map(
+    [...metadataLinks].filter(([, link]) => {
+      if (link.route?.root === "file") {
+        return formatFileRouteIsAvailable(admittedFormatFunctions, link.route.file);
+      }
+      if (link.reveal?.kind === "manifestOccurrence") {
+        return admittedFormatFunctions
+          .decision("paimon.manifests").decision === "available";
+      }
+      if (link.reveal?.kind === "indexEntry") {
+        return admittedFormatFunctions
+          .decision("paimon.indexes").decision === "available";
+      }
+      return false;
+    }),
+  ), [admittedFormatFunctions, metadataLinks]);
   const metadataDestinations = useMemo(() => new Map(
-    [...metadataLinks]
+    [...availableMetadataLinks]
       .filter(([, link]) => link.route !== null || link.reveal !== undefined)
       .map(([key, link]): [string, string | null] => [key,
         link.collection === undefined ? null : t("paimon.picture.browseMetadata", {
@@ -190,7 +222,7 @@ export function usePaimonQuickLookPicture({
             ? "paimon.manifestOccurrencesTitle" : "paimon.tableIndexesTitle"),
         }),
       ]),
-  ), [metadataLinks, t]);
+  ), [availableMetadataLinks, t]);
 
   if (
     subject === null
@@ -203,6 +235,15 @@ export function usePaimonQuickLookPicture({
   // asks a narrowed picture for the whole of it gets all the rows that matched,
   // and the Tab remembers that ask under that subject's own key.
   const drawnSubject = drawn.subject;
+  const canOpenIdentity = (
+    identity: Parameters<typeof paimonQuickLookDestination>[0],
+  ): boolean => {
+    const destination = paimonQuickLookDestination(identity, route);
+    if (destination === null) return false;
+    if (destination.kind === "reveal") return membershipAvailable;
+    return destination.route.root !== "file"
+      || formatFileRouteIsAvailable(admittedFormatFunctions, destination.route.file);
+  };
   const props = {
     folded,
     all,
@@ -216,9 +257,19 @@ export function usePaimonQuickLookPicture({
     onDrill: (identity: Parameters<typeof paimonQuickLookDestination>[0], partitionLabel?: string) => {
       const destination = paimonQuickLookDestination(identity, route, partitionLabel);
       if (destination === null) return;
-      if (destination.kind === "route") onNavigate(destination.route);
-      else void actions.revealDataFileIdentity(destination.dataFileIdentityReference, destination.revealPath);
+      if (destination.kind === "route") {
+        if (
+          destination.route.root !== "file"
+          || formatFileRouteIsAvailable(admittedFormatFunctions, destination.route.file)
+        ) onNavigate(destination.route);
+      } else if (membershipAvailable) {
+        void actions.revealDataFileIdentity(
+          destination.dataFileIdentityReference,
+          destination.revealPath,
+        );
+      }
     },
+    canDrill: canOpenIdentity,
     identityLabel: (identity: Parameters<typeof paimonIdentityLabel>[0]) => paimonIdentityLabel(identity, t, formats),
   };
   if (subject.kind === "target" || subject.kind === "paimonBucket") {
@@ -239,7 +290,7 @@ export function usePaimonQuickLookPicture({
       metadataDestinations={metadataDestinations}
       metadataPending={openingMetadata !== null}
       onOpenMetadata={(key) => {
-        const link = metadataLinks.get(key);
+        const link = availableMetadataLinks.get(key);
         if (!link) return false;
         if (link.route) {
           onNavigate(link.route);
@@ -265,12 +316,12 @@ export function usePaimonQuickLookPicture({
       // a coverage chip no window would ever answer (ADR-0128, Phase 12).
       pendingFilePage={data.sessionProjection.currentRevisionPagePending?.request ?? null}
       filesError={filesError}
-      onFilePage={(offset) => {
+      onFilePage={membershipAvailable ? (offset) => {
         if (subject.kind !== "paimonBucket" || page?.kind !== "dataFileIdentities"
           || page.parent?.kind !== "bucketCoordinate"
           || page.parent.bucketCoordinateReference !== subject.bucketCoordinateReference) return;
         void actions.loadCurrentRevisionPage({ kind: page.kind, parent: page.parent, offset, limit: page.limit });
-      }} />;
+      } : undefined} />;
   }
   return <QuickLookCard {...props} />;
 }

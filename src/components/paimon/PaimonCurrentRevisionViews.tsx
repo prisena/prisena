@@ -989,6 +989,7 @@ function manifestEntryOccurrence(
 ): SelectedOccurrence {
   const changeKind = t(`paimon.changeKind.${entry.changeKind}` as const);
   const identityReference = entry.dataFileIdentityReference;
+  const revealIdentity = drills.revealDataFileIdentity;
   const facts: EvidenceRow[] = [
     { term: t("paimon.entryFile"), rank: "lead", value: { kind: "code", value: entry.fileName } },
     { term: t("paimon.entryFormat"), value: { kind: "chips", values: [entry.fileFormat] } },
@@ -1011,14 +1012,14 @@ function manifestEntryOccurrence(
       rank: "trace",
       // The drill sits on the reference it opens, so the reader can see which
       // identity the claim resolves to before following it.
-      value: identityReference
+      value: identityReference && revealIdentity
         ? {
             kind: "rendered",
             label: identityReference,
             content: (
               <DrillLink
                 aria-label={t("paimon.revealCurrentIdentity")}
-                onClick={() => drills.revealDataFileIdentity(
+                onClick={() => revealIdentity(
                   identityReference,
                   { kind: "manifestEntry", item: entry },
                 )}
@@ -1027,7 +1028,9 @@ function manifestEntryOccurrence(
               </DrillLink>
             ),
           }
-        : { kind: "missing", label: t("paimon.noOrdinaryIdentity") },
+        : identityReference
+          ? { kind: "code", value: identityReference }
+          : { kind: "missing", label: t("paimon.noOrdinaryIdentity") },
     },
   ];
   return {
@@ -1143,6 +1146,7 @@ function deletionVectorOccurrence(
   const identityReference = declaration.association === "exact"
     ? declaration.dataFileIdentityReference
     : null;
+  const revealIdentity = drills.revealDataFileIdentity;
   const facts: EvidenceRow[] = [
     {
       term: t("paimon.entryFile"),
@@ -1184,14 +1188,14 @@ function deletionVectorOccurrence(
     {
       term: t("paimon.dataIdentityReference"),
       rank: "trace",
-      value: identityReference
+      value: identityReference && revealIdentity
         ? {
             kind: "rendered",
             label: identityReference,
             content: (
               <DrillLink
                 aria-label={t("paimon.revealCurrentIdentity")}
-                onClick={() => drills.revealDataFileIdentity(
+                onClick={() => revealIdentity(
                   identityReference,
                   { kind: "deletionVector", item: declaration },
                 )}
@@ -1200,7 +1204,9 @@ function deletionVectorOccurrence(
               </DrillLink>
             ),
           }
-        : { kind: "missing", label: t("paimon.noExactDataIdentity") },
+        : identityReference
+          ? { kind: "code", value: identityReference }
+          : { kind: "missing", label: t("paimon.noExactDataIdentity") },
     },
     {
       term: t("paimon.indexEntryReference"),
@@ -1796,6 +1802,16 @@ export function rowsForPaimonAccountPage(
   page: PaimonAccountPage,
   { t, formats, drills }: AccountRowContext,
 ): AccountRow[] {
+  const openManifestOccurrence = drills.openManifestOccurrence;
+  const openManifestArtifact = drills.openManifestArtifact;
+  const openManifestEntry = drills.openManifestEntry;
+  const openDataFileIdentity = drills.openDataFileIdentity;
+  const openPartition = drills.openPartition;
+  const openBucketCoordinate = drills.openBucketCoordinate;
+  const openChangelogEntry = drills.openChangelogEntry;
+  const openIndexEntry = drills.openIndexEntry;
+  const openDeletionVector = drills.openDeletionVector;
+  const revealIdentity = drills.revealDataFileIdentity;
   const provenanceOf = (
     item: { provenance: { class: string } },
   ): EvidenceValue => ({ kind: "code", value: item.provenance.class });
@@ -1826,7 +1842,9 @@ export function rowsForPaimonAccountPage(
         ],
         provenance: provenanceOf(item),
         rawReference: item.retainedValueReference,
-        onActivate: () => drills.openManifestOccurrence(item),
+        onActivate: openManifestOccurrence
+          ? () => openManifestOccurrence(item)
+          : undefined,
       }));
     case "manifestArtifacts":
       return page.items.map((item) => ({
@@ -1845,7 +1863,9 @@ export function rowsForPaimonAccountPage(
         ],
         provenance: provenanceOf(item),
         rawReference: item.retainedValueReference,
-        onActivate: () => drills.openManifestArtifact(item),
+        onActivate: openManifestArtifact
+          ? () => openManifestArtifact(item)
+          : undefined,
       }));
     case "manifestEntries":
       return page.items.map((item) => ({
@@ -1864,12 +1884,12 @@ export function rowsForPaimonAccountPage(
         ],
         provenance: provenanceOf(item),
         rawReference: item.retainedValueReference,
-        onActivate: () => drills.openManifestEntry(item),
-        actions: item.dataFileIdentityReference
+        onActivate: openManifestEntry ? () => openManifestEntry(item) : undefined,
+        actions: item.dataFileIdentityReference && revealIdentity
           ? [{
               key: "reveal-identity" as const,
               label: t("paimon.revealIdentityAction"),
-              onInvoke: () => drills.revealDataFileIdentity(
+              onInvoke: () => revealIdentity(
                 item.dataFileIdentityReference!,
                 { kind: "manifestEntry", item },
               ),
@@ -1915,7 +1935,9 @@ export function rowsForPaimonAccountPage(
           rawReference: "rawRetainedValueReference" in item.statistics
             ? item.statistics.rawRetainedValueReference
             : undefined,
-          onActivate: () => drills.openDataFileIdentity(item),
+          onActivate: openDataFileIdentity
+            ? () => openDataFileIdentity(item)
+            : undefined,
         };
       });
     case "partitions":
@@ -1943,7 +1965,7 @@ export function rowsForPaimonAccountPage(
         ],
         provenance: provenanceOf(item),
         rawReference: item.retainedValueReference,
-        onActivate: () => drills.openPartition(item),
+        onActivate: openPartition ? () => openPartition(item) : undefined,
       }));
     case "bucketCoordinates":
       return page.items.map((item) => ({
@@ -1964,7 +1986,9 @@ export function rowsForPaimonAccountPage(
           },
         ],
         provenance: provenanceOf(item),
-        onActivate: () => drills.openBucketCoordinate(item),
+        onActivate: openBucketCoordinate
+          ? () => openBucketCoordinate(item)
+          : undefined,
       }));
     case "changelogEntries":
       return page.items.map((item) => ({
@@ -1979,7 +2003,9 @@ export function rowsForPaimonAccountPage(
           value: numericValue(item.physicalRecords, "count", t),
         }],
         provenance: provenanceOf(item),
-        onActivate: () => drills.openChangelogEntry(item),
+        onActivate: openChangelogEntry
+          ? () => openChangelogEntry(item)
+          : undefined,
       }));
     case "indexEntries":
       return page.items.map((item) => ({
@@ -2003,7 +2029,7 @@ export function rowsForPaimonAccountPage(
         ],
         provenance: provenanceOf(item),
         rawReference: item.retainedValueReference,
-        onActivate: () => drills.openIndexEntry(item),
+        onActivate: openIndexEntry ? () => openIndexEntry(item) : undefined,
       }));
     case "deletionVectors":
       return page.items.map((item) => {
@@ -2033,12 +2059,14 @@ export function rowsForPaimonAccountPage(
             },
           ],
           provenance: provenanceOf(item),
-          onActivate: () => drills.openDeletionVector(item),
-          actions: identityReference
+          onActivate: openDeletionVector
+            ? () => openDeletionVector(item)
+            : undefined,
+          actions: identityReference && revealIdentity
             ? [{
                 key: "reveal-identity" as const,
                 label: t("paimon.revealIdentityAction"),
-                onInvoke: () => drills.revealDataFileIdentity(
+                onInvoke: () => revealIdentity(
                   identityReference,
                   { kind: "deletionVector", item },
                 ),

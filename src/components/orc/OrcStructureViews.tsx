@@ -102,6 +102,7 @@ export function OrcStructureView({
   onOpenStoredPayload,
   onOpenStripeStreams,
   onOpenStreamEntries,
+  streamIntrospectAvailable = true,
 }: {
   data: OrcInspectorData;
   /** What the Session's structure read is doing, so an absence can say why. */
@@ -124,6 +125,8 @@ export function OrcStructureView({
   onOpenStoredPayload?(): void;
   onOpenStripeStreams?(): void;
   onOpenStreamEntries?(family: OrcStreamEntryFamily): void;
+  /** A Paimon host can omit its child Stream Introspect function. */
+  streamIntrospectAvailable?: boolean;
   /**
    * The wholes a nested listing's rows are parts of, when the file itself
    * declares none. A data file inside a Paimon table is not a Target and
@@ -238,8 +241,9 @@ export function OrcStructureView({
           ? data.streamDetail
           : null}
         actions={actions}
-        onOpenStoredPayload={onOpenStoredPayload}
-        onOpenStreamEntries={onOpenStreamEntries}
+        streamIntrospectAvailable={streamIntrospectAvailable}
+        onOpenStoredPayload={streamIntrospectAvailable ? onOpenStoredPayload : undefined}
+        onOpenStreamEntries={streamIntrospectAvailable ? onOpenStreamEntries : undefined}
       />
     );
   }
@@ -987,6 +991,7 @@ function OrcStreamPage({
   detail,
   detailState,
   actions,
+  streamIntrospectAvailable,
   onOpenStoredPayload,
   onOpenStreamEntries,
 }: {
@@ -997,6 +1002,7 @@ function OrcStreamPage({
   detail?: OrcStreamDetail;
   detailState: OrcInspectorData["streamDetail"];
   actions: Pick<OrcStructureActions, "introspectOrcStream">;
+  streamIntrospectAvailable: boolean;
   onOpenStoredPayload?(): void;
   onOpenStreamEntries?(family: OrcStreamEntryFamily): void;
 }) {
@@ -1013,6 +1019,46 @@ function OrcStreamPage({
         reason={t("orc.streamOutsideWindow")}
         question={t("orc.streamMissing")}
       />
+    );
+  }
+
+  const descriptor = streamDescriptorRows(stream, t);
+  const identity = (
+    <AccountSubjectBar
+      icon="page"
+      tone="page"
+      kind={t("orc.stream")}
+      name={t("orc.streamLabel", { stream: streamOrdinal })}
+      address={t("orc.streamScope", {
+        stripe,
+        column: stream.columnId,
+        stream: streamOrdinal,
+      })}
+      tags={<OrcStreamKindBadge kind={stream.kind} />}
+    />
+  );
+  const descriptorAccount = (
+    <AccountCard
+      id="orc-stream-descriptor"
+      icon="page"
+      tone="page"
+      title={t("orc.streamDescriptor")}
+      bodyKind="facts"
+      question={t("orc.streamIdentitySubtitle", { stripe })}
+      coverage={{ kind: "complete", retained: descriptor.length }}
+      provenance="decoderNative"
+    >
+      <AccountFacts
+        label={t("orc.streamLedger", { stream: streamOrdinal })}
+        rows={descriptor}
+      />
+    </AccountCard>
+  );
+  if (!streamIntrospectAvailable) {
+    return (
+      <AccountGridPage className="orc-stream-page" identity={identity}>
+        {descriptorAccount}
+      </AccountGridPage>
     );
   }
 
@@ -1074,7 +1120,6 @@ function OrcStreamPage({
     offset,
   );
 
-  const descriptor = streamDescriptorRows(stream, t);
   const payload: AccountCoverage = detail
     ? {
         kind: "sample",
@@ -1109,20 +1154,7 @@ function OrcStreamPage({
   return (
     <AccountGridPage
       className="orc-stream-page"
-      identity={(
-        <AccountSubjectBar
-          icon="page"
-          tone="page"
-          kind={t("orc.stream")}
-          name={t("orc.streamLabel", { stream: streamOrdinal })}
-          address={t("orc.streamScope", {
-            stripe,
-            column: stream.columnId,
-            stream: streamOrdinal,
-          })}
-          tags={<OrcStreamKindBadge kind={stream.kind} />}
-        />
-      )}
+      identity={identity}
       actions={introspect}
       boundary={(
         <>
@@ -1149,21 +1181,7 @@ function OrcStreamPage({
         </>
       )}
     >
-      <AccountCard
-        id="orc-stream-descriptor"
-        icon="page"
-        tone="page"
-        title={t("orc.streamDescriptor")}
-        bodyKind="facts"
-        question={t("orc.streamIdentitySubtitle", { stripe })}
-        coverage={{ kind: "complete", retained: descriptor.length }}
-        provenance="decoderNative"
-      >
-        <AccountFacts
-          label={t("orc.streamLedger", { stream: streamOrdinal })}
-          rows={descriptor}
-        />
-      </AccountCard>
+      {descriptorAccount}
 
       <AccountCard
         id="orc-stored-payload"

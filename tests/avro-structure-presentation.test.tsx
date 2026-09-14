@@ -375,6 +375,25 @@ describe("Avro structure presentation", () => {
     expect(sample).not.toContain("reading…");
   });
 
+  test("omits the Block Detail account when the Paimon child function is not selected", () => {
+    const before = render(
+      { page: "block", block: 0 },
+      { data: unadmitted, blockDetailAvailable: false },
+    );
+    expect(before).toContain("Native OCF count and framing identity");
+    expect(before).toContain("Stored framing");
+    expect(before).not.toContain('aria-label="Bounded stored sample"');
+    expect(before).not.toContain('data-data-action="introspect"');
+
+    const retained = render(
+      { page: "block", block: 0 },
+      { blockDetailAvailable: false },
+    );
+    expect(retained).not.toContain('aria-label="Bounded stored sample"');
+    expect(retained).not.toContain("4.00 B sampled of 14.0 B");
+    expect(retained).not.toContain("Inspect bytes");
+  });
+
   test("admits the bounded sample only after Introspect, and counts what it kept", () => {
     const markup = render({ page: "block", block: 0 });
     const sample = card(markup, "Bounded stored sample");

@@ -83,6 +83,10 @@ import {
   tabBarContextMenuEntries,
   tabContextMenuEntries,
 } from "./workbenchContextMenus";
+import {
+  useAdmittedFormatFunctions,
+  type AdmittedFormatFunctions,
+} from "../../formats/frontend";
 
 export const PaneNavigation = memo(function PaneNavigation({
   onNavigate,
@@ -800,12 +804,25 @@ function Breadcrumbs({
   onNavigate(route: InspectionRoute): void;
 }) {
   const { t } = useI18n();
+  const admittedFormatFunctions = useAdmittedFormatFunctions();
   const items = breadcrumbItems(session, t);
+  const currentRouteAvailable = breadcrumbRouteAvailable(
+    session,
+    session.route,
+    admittedFormatFunctions,
+  );
   return (
     <nav className="structural-breadcrumbs" aria-label={t("workspace.breadcrumbAria")}>
       <ol>
       {items.map((item, index) => {
           const current = index === items.length - 1;
+          const route = item.route && breadcrumbRouteAvailable(
+            session,
+            item.route,
+            admittedFormatFunctions,
+          )
+            ? item.route
+            : undefined;
           const content = (
             <>
               <span className="structural-breadcrumbs__item-icon">
@@ -821,7 +838,7 @@ function Breadcrumbs({
           );
           return (
             <li key={item.key}>
-              {current ? (
+              {current && currentRouteAvailable ? (
                 <StructuralQuickNavigation
                   session={session}
                   onNavigate={onNavigate}
@@ -839,15 +856,18 @@ function Breadcrumbs({
                     </button>
                   )}
                 />
-              ) : !item.route ? (
-                <span className={`structural-breadcrumbs__item is-tone-${item.tone}`}>
+              ) : !route ? (
+                <span
+                  className={`structural-breadcrumbs__item is-tone-${item.tone}`}
+                  {...(current ? { "aria-current": "page" as const } : {})}
+                >
                   {content}
                 </span>
               ) : (
                 <button
                   type="button"
                   className={`structural-breadcrumbs__item is-tone-${item.tone}`}
-                  onClick={() => onNavigate(item.route!)}
+                  onClick={() => onNavigate(route)}
                 >
                   {content}
                 </button>
@@ -861,6 +881,26 @@ function Breadcrumbs({
       </ol>
     </nav>
   );
+}
+
+/**
+ * A frozen format selection can leave a retained historical Route visible
+ * while its owning implementation is absent from this build. Breadcrumbs
+ * still name that ancestry, but must not offer a navigation target that the
+ * Editor cannot present. Revision, Run, Query, and formats outside #248's
+ * managed boundary retain their existing Workbench-owned behavior.
+ */
+function breadcrumbRouteAvailable(
+  session: InspectionSessionBinding,
+  route: InspectionRoute,
+  admittedFormatFunctions: AdmittedFormatFunctions,
+): boolean {
+  if (route.root !== "file") return true;
+  if (
+    session.data.targetKind !== "parquetFile"
+    && session.data.targetKind !== "paimonTable"
+  ) return true;
+  return admittedFormatFunctions.projectRoute(route.file).required.decision === "available";
 }
 
 function breadcrumbIcon(

@@ -6,6 +6,7 @@ import { editorWindowId } from "./editorWindows";
 import { I18nProvider } from "./i18n";
 import { ThemeProvider } from "./theme";
 import { followEvidenceWindowSetting } from "./evidenceWindow";
+import { FormatFrontendProvider } from "./formats/frontend";
 import "@vscode/codicons/dist/codicon.css";
 import "./styles.css";
 
@@ -18,9 +19,11 @@ const editorId = editorWindowId();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <I18nProvider locale="en">
-      <ThemeProvider>
-        {editorId ? <EditorWindowApp id={editorId} /> : <App />}
-      </ThemeProvider>
+      <FormatFrontendProvider>
+        <ThemeProvider>
+          {editorId ? <EditorWindowApp id={editorId} /> : <App />}
+        </ThemeProvider>
+      </FormatFrontendProvider>
     </I18nProvider>
   </StrictMode>,
 );

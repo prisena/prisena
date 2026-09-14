@@ -1,6 +1,7 @@
 # ADR-0134: Select format-native functions with complete Open capture
 
-- **Status:** Accepted design on 2026-09-13; not implemented.
+- **Status:** Accepted design on 2026-09-13; build-closure rule amended by
+  ADR-0135 on 2026-09-14; native selection is not implemented.
 - **Decision ticket:** [Define selectable format capabilities and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247)
 - **Design baseline:** `ae9c2501e1c5b94ef73f7be6b57c527b1eaf6987`
 - **Refines:** ADR-0133's selected worker capabilities and dependency closure.
@@ -50,12 +51,15 @@ child capture is unconditional within the parent's open function; optional child
 navigation/Preview/Introspect functions can reuse it. A standalone child worker
 is required only for the optional independent-target Open action.
 
-Use the deterministic transitive closure, not just the requested IDs, to select
-Rust, frontend, helper preparation, copying and verification together. Reject
-unknown, cyclic or incomplete selected dependencies rather than silently
-downgrading the package. Keep notSelected/notProvided/package failure distinct
-from source corruption, native unsupported semantics, source drift and
-budget-derived notRetained.
+Use the deterministic transitive closure, not just the requested IDs, for
+startup registration, advertised operations, helper/resource admission and
+verification. Reject unknown, cyclic or incomplete selected dependencies rather
+than silently downgrading the package. ADR-0135 maps this fine closure onto
+coarse `format × {inspect, query, generate}` Rust build groups and keeps one
+whole frontend build; a deselected sibling need not be pruned from the compiled
+group. Keep notSelected/notProvided/package failure distinct from source
+corruption, native unsupported semantics, source drift and budget-derived
+notRetained.
 
 [The capability contract](../FORMAT_PLUGIN_CAPABILITIES.md) owns the grouping,
 dependency semantics, eight-format matrices and verification cases.

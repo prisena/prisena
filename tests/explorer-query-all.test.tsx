@@ -12,6 +12,7 @@ import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import type { InspectionRoute, WorkspaceActivation } from "../src/types";
+import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
 
 function opened(state: InspectorWorkspaceState, id: string) {
   return reduce(state, { type: "session/opened", placement: "current", session: {
@@ -183,6 +184,30 @@ test("quick query keeps each table format's unavailable-provider gate", async ()
     }
     expect(query).not.toHaveBeenCalled();
   } finally { query.mockRestore(); }
+});
+
+test("an unselected format Query never enters reducer or native execution", async () => {
+  const h = harness();
+  const formatFunctions = createReducedFormatFrontendsForTest({
+    available: ["parquet.recognize", "parquet.open"],
+  });
+  const query = spyOn(inspectorApi, "runQuery");
+  try {
+    expect(await executeSessionQuery(
+      h.workspaceRef,
+      h.dispatch,
+      "source",
+      "source",
+      SELECT_ALL_SQL,
+      formatFunctions,
+    )).toBe("unavailable");
+    expect(query).not.toHaveBeenCalled();
+    expect(runs(h.state())).toHaveLength(0);
+    expect(h.state().runningSessionId).toBeNull();
+    expect(h.state().sessions.source.error).toBeNull();
+  } finally {
+    query.mockRestore();
+  }
 });
 
 test("serial query admission refuses another quick query before doing any Open or SQL", async () => {

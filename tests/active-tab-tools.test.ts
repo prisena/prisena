@@ -22,6 +22,7 @@ import type {
   InspectionSessionBinding,
   InspectionTabBinding,
 } from "../src/types";
+import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
 
 const reference = {
   sessionId: "session-1",
@@ -173,6 +174,26 @@ describe("active Tab Tool availability", () => {
     });
   });
 
+  test("removes standalone Parquet Preview when that function is not selected", () => {
+    const active = session({
+      ...reference,
+      kind: "file",
+      tabId: "file-tab",
+      route: {
+        root: "file",
+        file: { kind: "parquetFile", page: { page: "overview" } },
+      },
+    }, null);
+    const admitted = createReducedFormatFrontendsForTest({
+      available: ["parquet.recognize", "parquet.open"],
+    });
+
+    expect(projectActiveTabTools(active, admitted)).toMatchObject({
+      availableViews: ["workspaceExplorer", "activeTabOutline", "evidence"],
+      preview: null,
+    });
+  });
+
   test("keeps an idle Preview slot and never falls back to File Latest Run", () => {
     const active = session({
       ...reference,
@@ -253,6 +274,25 @@ describe("active Tab Tool availability", () => {
         detailState: { requestId: "detail-1", loading: true },
       },
       runResult: null,
+    });
+    const withoutIntrospection = createReducedFormatFrontendsForTest({
+      available: [
+        "parquet.recognize",
+        "parquet.open",
+        "parquet.row-groups",
+        "parquet.column-chunks",
+        "parquet.pages",
+        "parquet.preview",
+      ],
+    });
+    expect(projectActiveTabTools(active, withoutIntrospection)).toMatchObject({
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+      ],
+      physicalEntries: null,
     });
 
     active.route = {

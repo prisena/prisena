@@ -24,6 +24,7 @@ import {
   projectQuickInspectionNavigation,
   type InspectionNavigationNode,
 } from "../src/components/workbench/inspectionNavigationModel";
+import { projectActiveTabTools } from "../src/components/workbench/activeTabTools";
 import {
   makeMockColumnChunks,
   makeMockParquetPages,
@@ -60,6 +61,8 @@ import {
 } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import { evidenceWindowRows } from "../src/evidenceWindow";
+import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
+import { parquetPageCollectionKey } from "../src/workbench/previewScope";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Paimon outline",
@@ -251,7 +254,284 @@ function findNavigationNode(
   return null;
 }
 
+function nestedLevels(): NonNullable<PaimonInspectorData["nested"]> {
+  const columns = makeMockColumnChunks(0);
+  const pages = makeMockParquetPages(0, 0);
+  return {
+    rowGroups: mockRowGroups,
+    rowGroupOffset: 0,
+    rowGroupLimit: 100,
+    rowGroupTotal: mockRowGroups.length,
+    columnPaths: Object.fromEntries(columns.map((column) => [
+      column.ordinal,
+      column.path,
+    ])),
+    columnChunks: {
+      0: {
+        status: "available",
+        offset: 0,
+        limit: 100,
+        total: columns.length,
+        items: columns,
+      },
+    },
+    pages: {
+      [parquetPageCollectionKey(0, 0)]: {
+        status: "available",
+        rowGroup: 0,
+        column: 0,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    },
+  };
+}
+
 describe("Bound Revision Outline projection", () => {
+  test("admits a Paimon-owned Parquet child without standalone Parquet functions", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: evidenceWindowRows(),
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => item.fileFormat === "parquet")!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: { page: "row-groups" },
+        accountRequest: request,
+      }),
+    };
+    const admitted = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.membership",
+        "paimon.child.parquet.structure",
+      ],
+    });
+    const current = session({
+      route,
+      routePage: identities,
+      nested: nestedLevels(),
+    });
+    const navigation = projectInspectionNavigation(current, labels, admitted);
+    const identityNode = findNavigationNode(
+      navigation,
+      `account-data-file:${identity.dataFileIdentityReference}`,
+    );
+
+    expect(admitted.decision("parquet.open").decision).toBe("notSelected");
+    expect(identityNode?.children[0]).toMatchObject({
+      id: "nested-row-groups",
+      route: {
+        file: {
+          kind: "paimonTable",
+          page: { within: { page: "row-groups" } },
+        },
+      },
+    });
+
+    const expandedIds = new Set([
+      "file",
+      "current-revision",
+      "current-state",
+      "data-files",
+      `account-data-file:${identity.dataFileIdentityReference}`,
+    ]);
+    const rows = projectInspectionOutline(current, labels, expandedIds, admitted);
+    expect(rows.some((row) => row.id === "query")).toBe(false);
+    expect(rows.find((row) => row.id === "current-revision")?.route).toBeNull();
+    expect(rows.find((row) => (
+      row.id === `paimon-row-groups:${identity.dataFileIdentityReference}`
+    ))).toMatchObject({
+      route: { file: { kind: "paimonTable" } },
+      expandable: true,
+    });
+
+    const membershipOnly = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.membership",
+      ],
+    });
+    const blocked = projectInspectionOutline(
+      current,
+      labels,
+      expandedIds,
+      membershipOnly,
+    );
+    expect(blocked.some((row) => (
+      row.id === `paimon-row-groups:${identity.dataFileIdentityReference}`
+    ))).toBe(false);
+    expect(blocked.find((row) => (
+      row.id === `account-data-file:${identity.dataFileIdentityReference}`
+    ))).toMatchObject({
+      expandable: false,
+      expanded: false,
+      loadOnExpand: undefined,
+    });
+  });
+
+  test("gates Paimon logical and retained-format child Preview independently", () => {
+    const logicalOnly = createReducedFormatFrontendsForTest({
+      available: ["paimon.recognize", "paimon.open"],
+    });
+    expect(projectActiveTabTools(session({
+      route: { root: "file", file: paimonRoute({ page: "overview" }) },
+    }), logicalOnly)).toMatchObject({
+      availableViews: ["workspaceExplorer", "activeTabOutline", "evidence"],
+      preview: null,
+    });
+    // Preview remains one fixed File-Tab Tool under ADR-0040 even on a route
+    // with no Preview action. `notApplicable` removes the button, not the empty
+    // Tool identity or its remembered placement.
+    expect(projectActiveTabTools(session({
+      route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+    }), logicalOnly).availableViews).toContain("preview");
+
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: evidenceWindowRows(),
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => item.fileFormat === "orc")!;
+    const topLevelOrc = session({
+      routePage: identities,
+      route: {
+        root: "file",
+        file: paimonRoute({
+          page: "data-file",
+          dataFileIdentityReference: identity.dataFileIdentityReference,
+          dataFileName: identity.fileName,
+          fileReference: identity.fileReference,
+          within: null,
+          physical: null,
+          accountRequest: request,
+        }),
+      },
+    });
+    const childStructureOnly = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.membership",
+        "paimon.child.orc.structure",
+      ],
+    });
+    const childPreview = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.membership",
+        "paimon.child.orc.structure",
+        "paimon.child.orc.preview",
+      ],
+    });
+
+    expect(projectActiveTabTools(topLevelOrc, childStructureOnly).availableViews)
+      .not.toContain("preview");
+    expect(projectActiveTabTools(topLevelOrc, childPreview).availableViews)
+      .toContain("preview");
+    expect(childPreview.decision("parquet.preview").decision).toBe("notSelected");
+
+    const contradicted = session({
+      routePage: identities,
+      route: {
+        root: "file",
+        file: paimonRoute({
+          page: "data-file",
+          dataFileIdentityReference: identity.dataFileIdentityReference,
+          dataFileName: identity.fileName,
+          fileReference: identity.fileReference,
+          within: { page: "overview" },
+          physical: null,
+          accountRequest: request,
+        }),
+      },
+    });
+    expect(() => projectActiveTabTools(contradicted, childPreview))
+      .toThrow("retained identity resolves orc");
+  });
+
+  test("removes Paimon Parquet Physical entries when child introspection is not selected", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: evidenceWindowRows(),
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => item.fileFormat === "parquet")!;
+    if (identity.fileReference === null) throw new Error("Expected readable Parquet identity");
+    const levels = nestedLevels();
+    const page = levels.pages[parquetPageCollectionKey(0, 0)]?.items[0];
+    if (!page) throw new Error("Expected retained Parquet Page");
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: {
+          page: "page",
+          rowGroup: 0,
+          column: 0,
+          parquetPage: page.ordinal,
+        },
+        accountRequest: request,
+      }),
+    };
+    const current = session({ route, routePage: identities, nested: levels });
+    if (current.data.targetKind !== "paimonTable") throw new Error("Paimon data");
+    current.data.pageDetail = {
+      requestId: "paimon-detail",
+      subjectKey: `file:${identity.fileReference}`,
+      rowGroup: 0,
+      column: 0,
+      page: page.ordinal,
+      data: null,
+      loading: true,
+      error: null,
+    };
+    const withoutIntrospection = createReducedFormatFrontendsForTest({
+      available: [
+        "paimon.recognize",
+        "paimon.open",
+        "paimon.membership",
+        "paimon.child.parquet.structure",
+        "paimon.child.parquet.preview",
+      ],
+    });
+
+    expect(projectActiveTabTools(current).physicalEntries?.kind).toBe("pageDetail");
+    expect(projectActiveTabTools(current, withoutIntrospection)).toMatchObject({
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+      ],
+      physicalEntries: null,
+    });
+  });
+
   test("uses one table hierarchy with every revision-scoped destination under Bound Revision", () => {
     const current = session({ routePage: null });
     const rows = projectInspectionOutline(
