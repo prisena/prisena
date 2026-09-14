@@ -59,6 +59,7 @@ import {
 } from "../src/workbench/inspectionRoute";
 import {
   FormatFrontendProvider,
+  bundledFormatFrontends,
   createReducedFormatFrontendsForTest,
   type AdmittedFormatFunctions,
 } from "../src/formats/frontend";
@@ -650,7 +651,7 @@ function useQuickLookPicture(page: PaimonTableRoute, hover: string | null = null
 function renderPicture(
   page: PaimonTableRoute,
   hover: string | null = null,
-  admittedFormatFunctions?: AdmittedFormatFunctions,
+  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
 ): string {
   function Picture() {
     return <>{useQuickLookPicture(page, hover)}</>;
@@ -834,7 +835,11 @@ describe("Paimon pages under the Quick Look picture", () => {
         })}</>;
       }
       return renderToStaticMarkup(
-        <I18nProvider locale="en"><Picture /></I18nProvider>,
+        <I18nProvider locale="en">
+          <FormatFrontendProvider admitted={bundledFormatFrontends}>
+            <Picture />
+          </FormatFrontendProvider>
+        </I18nProvider>,
       );
     };
 
@@ -909,7 +914,11 @@ describe("Paimon pages under the Quick Look picture", () => {
       );
     }
     const markup = renderToStaticMarkup(
-      <I18nProvider locale="en"><OverviewPage /></I18nProvider>,
+      <I18nProvider locale="en">
+        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+          <OverviewPage />
+        </FormatFrontendProvider>
+      </I18nProvider>,
     );
     const titles = cardTitles(markup);
 
@@ -967,7 +976,11 @@ describe("Paimon pages under the Quick Look picture", () => {
         );
       }
       const markup = renderToStaticMarkup(
-        <I18nProvider locale="en"><LayoutPage /></I18nProvider>,
+        <I18nProvider locale="en">
+          <FormatFrontendProvider admitted={bundledFormatFrontends}>
+            <LayoutPage />
+          </FormatFrontendProvider>
+        </I18nProvider>,
       );
       const titles = cardTitles(markup);
 
@@ -1050,7 +1063,13 @@ describe("the picture a page still owes on mount", () => {
         onNavigate: () => undefined,
       })}</>;
     }
-    renderToStaticMarkup(<I18nProvider locale="en"><Picture /></I18nProvider>);
+    renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+          <Picture />
+        </FormatFrontendProvider>
+      </I18nProvider>,
+    );
 
     // `renderToStaticMarkup` runs no effect, so the ask is asserted through the
     // request the host computes rather than through the effect that fires it.

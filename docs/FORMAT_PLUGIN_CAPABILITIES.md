@@ -1,7 +1,9 @@
 # Format-native capability selection
 
-Status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md);
-not implemented. This is the contract for [Define selectable format capabilities
+Status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md).
+Parquet/Paimon frontend selection and ADR-0136 startup closure admission are
+implemented; worker operation migration and selective Cargo builds are not.
+This is the contract for [Define selectable format capabilities
 and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247).
 The owner selected fine-grained native functions, independent Generator, and
 complete required Open capture even when a presentation function is absent.
@@ -20,11 +22,11 @@ has a different presentation and no invented Physical entries variant. The
 capability model requires neither identical names nor identical layouts.
 
 Capabilities do not create one worker, executable, Cargo feature, or frontend
-chunk per page or function. Process cardinality remains an independent native
-packaging decision; ADR-0133's current one-format package rule stays in force
-until a separate amendment accepts the #250 multi-format evidence. Table-format
-children remain static inside their parent cohort. Shared render primitives do
-not normalize format-specific DTOs into a universal Structure tree.
+chunk per page or function. ADR-0136 makes process cardinality an independent
+packaging decision: one worker group may carry one or more complete top-level
+format cohorts. Table-format children remain static inside their parent cohort.
+Shared render primitives do not normalize format-specific DTOs into a universal
+Structure tree.
 
 All IDs below are contract symbols for the selected functional grouping, not
 commands, Cargo feature names or an implemented manifest schema. Each is prefixed
@@ -385,7 +387,7 @@ workers; Paimon logical Preview without public SQL; generator-only validation/
 Reveal and unavailable Open; ORC/Hudi helper exclusivity; and measured complete
 selected builds against the [baseline](research/format-plugin-build-baseline.md).
 
-These checks are future implementation/prototype gates, not passed tests of a
-working selector. Detailed frontend registration, startup inventory, exact
-developer commands, numeric build targets and rollout remain with their
-existing tickets.
+Frontend registration and startup inventory now exercise the closure and
+notSelected distinctions. Complete worker Open accounts, omitted-presentation
+capture, helper/Generator migration and measured selected build targets remain
+future implementation gates under their existing tickets.

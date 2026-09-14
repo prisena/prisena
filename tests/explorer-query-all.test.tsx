@@ -12,7 +12,11 @@ import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import type { InspectionRoute, WorkspaceActivation } from "../src/types";
-import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
+import {
+  FormatFrontendProvider,
+  bundledFormatFrontends,
+  createReducedFormatFrontendsForTest,
+} from "../src/formats/frontend";
 
 function opened(state: InspectorWorkspaceState, id: string) {
   return reduce(state, { type: "session/opened", placement: "current", session: {
@@ -29,7 +33,13 @@ function harness(initial = opened(createInspectorWorkspaceState(), "source"), in
   };
   let actions!: ReturnType<typeof useWorkspaceSources>;
   function Probe() { actions = useWorkspaceSources({ workspaceRef, dispatch, initializeSession }); return null; }
-  renderToStaticMarkup(<I18nProvider><Probe /></I18nProvider>);
+  renderToStaticMarkup(
+    <I18nProvider>
+      <FormatFrontendProvider admitted={bundledFormatFrontends}>
+        <Probe />
+      </FormatFrontendProvider>
+    </I18nProvider>,
+  );
   return { workspaceRef, dispatch, actions, state: () => workspaceRef.current };
 }
 const options = { mode: "focusOrOpen", targetPaneId: "pane-1", query: "selectAll" } as const;

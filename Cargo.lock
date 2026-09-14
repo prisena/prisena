@@ -5590,6 +5590,7 @@ dependencies = [
  "objc2-local-authentication",
  "objc2-web-kit",
  "prisena-core",
+ "prisena-format-plugin-host",
  "rustix",
  "security-framework-sys",
  "serde",
@@ -5712,6 +5713,28 @@ dependencies = [
  "url",
  "uuid",
  "z85",
+]
+
+[[package]]
+name = "prisena-format-plugin-contract"
+version = "0.1.0"
+dependencies = [
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "prisena-format-plugin-host"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "libc",
+ "prisena-format-plugin-contract",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

@@ -1,7 +1,8 @@
 # ADR-0134: Select format-native functions with complete Open capture
 
 - **Status:** Accepted design on 2026-09-13; build-closure rule amended by
-  ADR-0135 on 2026-09-14; native selection is not implemented.
+  ADR-0135 and startup selection implemented by ADR-0136 on 2026-09-14.
+  Production worker Open/Query/Generator migration remains unimplemented.
 - **Decision ticket:** [Define selectable format capabilities and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247)
 - **Design baseline:** `ae9c2501e1c5b94ef73f7be6b57c527b1eaf6987`
 - **Refines:** ADR-0133's selected worker capabilities and dependency closure.

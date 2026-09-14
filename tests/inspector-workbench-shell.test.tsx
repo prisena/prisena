@@ -60,6 +60,7 @@ import {
 } from "../src/workbench/paimonCurrentRevisionState";
 import {
   FormatFrontendProvider,
+  bundledFormatFrontends,
   createReducedFormatFrontendsForTest,
   projectPaimonPreview,
   resolvePaimonChildFormat,
@@ -3195,7 +3196,7 @@ function renderWorkbench(
   workspaceRoot: WorkspaceRootBinding | null = null,
   browserPreview = false,
   rootSelectionInFlight = false,
-  admittedFormatFunctions?: AdmittedFormatFunctions,
+  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">

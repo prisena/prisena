@@ -279,6 +279,7 @@ pub struct Workbench {
     open_window: u64,
     open_budget_policy: RwLock<OpenBudgetPolicy>,
     workspace_roots: RwLock<workspace_root::WorkspaceRootRegistry>,
+    workspace_format_recognizer: Option<Arc<dyn workspace_root::WorkspaceFormatRecognizer>>,
     process_runtime: ProcessWorkbenchRuntime,
     session_sequence: AtomicU64,
     open_attempt_sequence: AtomicU64,
@@ -302,7 +303,7 @@ impl ProcessWorkbenchRuntime {
     /// Creates one empty Window-owned Workbench sharing process-wide Run and
     /// published-Session admission with its siblings.
     pub fn new_window_workbench(&self) -> Workbench {
-        Workbench::with_process_runtime(self.clone(), OpenBudgetPolicy::default())
+        Workbench::with_process_runtime(self.clone(), OpenBudgetPolicy::default(), None)
             .expect("the repository's default Open budget policy must be valid")
     }
 
@@ -313,7 +314,15 @@ impl ProcessWorkbenchRuntime {
         &self,
         policy: OpenBudgetPolicy,
     ) -> CommandResult<Workbench> {
-        Workbench::with_process_runtime(self.clone(), policy)
+        Workbench::with_process_runtime(self.clone(), policy, None)
+    }
+
+    pub fn new_window_workbench_with_policy_and_format_recognizer(
+        &self,
+        policy: OpenBudgetPolicy,
+        recognizer: Arc<dyn workspace_root::WorkspaceFormatRecognizer>,
+    ) -> CommandResult<Workbench> {
+        Workbench::with_process_runtime(self.clone(), policy, Some(recognizer))
     }
 }
 
@@ -451,6 +460,7 @@ impl Default for Workbench {
         Self::with_process_runtime(
             ProcessWorkbenchRuntime::default(),
             OpenBudgetPolicy::default(),
+            None,
         )
         .expect("the repository's default Open budget policy must be valid")
     }
@@ -458,12 +468,13 @@ impl Default for Workbench {
 
 impl Workbench {
     pub fn with_open_budget_policy(policy: OpenBudgetPolicy) -> CommandResult<Self> {
-        Self::with_process_runtime(ProcessWorkbenchRuntime::default(), policy)
+        Self::with_process_runtime(ProcessWorkbenchRuntime::default(), policy, None)
     }
 
     fn with_process_runtime(
         process_runtime: ProcessWorkbenchRuntime,
         policy: OpenBudgetPolicy,
+        workspace_format_recognizer: Option<Arc<dyn workspace_root::WorkspaceFormatRecognizer>>,
     ) -> CommandResult<Self> {
         policy.validate()?;
         Ok(Self {
@@ -474,6 +485,7 @@ impl Workbench {
             open_window: process_runtime.open_scheduler.window(),
             open_budget_policy: RwLock::new(policy),
             workspace_roots: RwLock::new(workspace_root::WorkspaceRootRegistry::default()),
+            workspace_format_recognizer,
             process_runtime,
             session_sequence: AtomicU64::new(0),
             open_attempt_sequence: AtomicU64::new(0),
@@ -850,6 +862,23 @@ pub async fn recognize_workspace_entries(
         &root_id,
         generation,
         limit.unwrap_or(0),
+    )
+    .await
+}
+
+pub async fn recognize_workspace_entries_with_format_selection(
+    state: &Workbench,
+    root_id: String,
+    generation: u64,
+    limit: Option<usize>,
+    managed_formats: workspace_root::ManagedFormatRecognitionSelection,
+) -> CommandResult<WorkspaceEntryRecognitionBatch> {
+    workspace_root::recognize_workspace_entries_inner_with_selection(
+        state,
+        &root_id,
+        generation,
+        limit.unwrap_or(0),
+        managed_formats,
     )
     .await
 }
@@ -1751,6 +1780,19 @@ enum InspectionSession {
 }
 
 impl InspectionSession {
+    fn startup_format_id(&self) -> Option<&'static str> {
+        match self {
+            Self::Parquet(_) => Some("parquet"),
+            Self::Paimon(_) => Some("paimon"),
+            Self::Orc(_)
+            | Self::Avro(_)
+            | Self::Csv(_)
+            | Self::Iceberg(_)
+            | Self::Delta(_)
+            | Self::Hudi(_) => None,
+        }
+    }
+
     fn overview(&self) -> FileOverview {
         match self {
             Self::Parquet(session) => session.overview.clone(),
@@ -3935,6 +3977,21 @@ fn remote_reacquisition_error(
         | ConnectionAuthorityError::Settings(_) => RemoteOperationErrorCode::AdmissionFailed,
     };
     remote_operation_error(operation, session_id, code, None)
+}
+
+/// Return the startup-managed format for one published Session. The desktop
+/// shell uses this to reject a coarse Query operation before engine admission.
+pub async fn session_startup_format_id(
+    state: &Workbench,
+    session_id: &str,
+) -> CommandResult<Option<&'static str>> {
+    state
+        .sessions
+        .read()
+        .await
+        .get(session_id)
+        .map(InspectionSession::startup_format_id)
+        .ok_or_else(|| format!("Unknown inspection session `{session_id}`"))
 }
 
 pub async fn close_inspection_session(state: &Workbench, session_id: &str) -> bool {
@@ -11170,6 +11227,10 @@ mod tests {
             let prepared = prepare_member_open(&state, parent.session_id(), &reference)
                 .await
                 .unwrap();
+            assert_eq!(
+                prepared.startup_format_id(),
+                (kind == "parquetFile").then_some("parquet")
+            );
             assert!(close_inspection_session(&state, parent.session_id()).await);
             let request = new_open_request(&state, None).unwrap();
             let opened = open_prepared_member(&state, prepared, request, None)

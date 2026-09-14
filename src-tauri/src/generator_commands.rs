@@ -3,7 +3,7 @@
 use super::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::generator::{
     GenerationDestination, GenerationDirectory, GenerationError, GenerationSnapshot,
-    GenerationSpec, JavaRuntime, OrcRuntime, StartGenerationRequest,
+    GenerationSpec, JavaRuntime, OrcRuntime, OutputFormat, StartGenerationRequest,
 };
 use prisena_core::{CommandResult, OpenFileResponse};
 use std::path::PathBuf;
@@ -53,9 +53,25 @@ pub(crate) async fn pick_generation_directory<R: Runtime>(
 pub(crate) async fn start_generation<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    format_plugins: State<'_, super::format_plugin_runtime::FormatPluginRuntime>,
     caller: CallerWorkbench,
     request: StartGenerationRequest,
 ) -> Result<GenerationSnapshot, GenerationError> {
+    for format in &request.formats {
+        let function_id = match format {
+            OutputFormat::Parquet => Some("parquet.generate"),
+            OutputFormat::Paimon => Some("paimon.generate"),
+            _ => None,
+        };
+        if let Some(function_id) = function_id
+            && let Err(code) = format_plugins.require_function(function_id)
+        {
+            return Err(GenerationError::new(
+                code,
+                "The selected format was not admitted at application startup.",
+            ));
+        }
+    }
     let generator = state.generator().clone();
     if let Some(java) = bundled_java(owner_window.app_handle()) {
         generator.configure_java(java);
@@ -98,11 +114,26 @@ pub(crate) fn cancel_generation<R: Runtime>(
 pub(crate) async fn open_generated_target<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    format_plugins: State<'_, super::format_plugin_runtime::FormatPluginRuntime>,
     caller: CallerWorkbench,
     job_id: String,
     output_id: String,
     open_request_id: String,
 ) -> CommandResult<OpenFileResponse> {
+    let target = state
+        .generator()
+        .target(owner_window.label(), &job_id, &output_id)
+        .map_err(|error| error.to_string())?;
+    let function_id = match target.format {
+        OutputFormat::Parquet => Some("parquet.open"),
+        OutputFormat::Paimon => Some("paimon.open"),
+        _ => None,
+    };
+    if let Some(function_id) = function_id {
+        format_plugins
+            .require_function(function_id)
+            .map_err(str::to_owned)?;
+    }
     let overview = prisena_core::generator::open_generated_target(
         caller.inner(),
         state.generator(),

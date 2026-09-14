@@ -35,7 +35,11 @@ import {
   projectQuickInspectionNavigation,
   type InspectionNavigationLabels,
 } from "../src/components/workbench/inspectionNavigationModel";
-import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
+import {
+  FormatFrontendProvider,
+  bundledFormatFrontends,
+  createReducedFormatFrontendsForTest,
+} from "../src/formats/frontend";
 import { parquetPageCollectionKey } from "../src/workbench/previewScope";
 import {
   createInspectionOutlineDisclosureState,
@@ -1259,11 +1263,17 @@ describe("Outline disclosure ownership and accessibility", () => {
     const markup = renderToStaticMarkup(createElement(
       I18nProvider,
       null,
-      createElement(InspectionSessionOutline, {
-        session: session(),
-        labels,
-        onNavigate: () => undefined,
-      }),
+      createElement(
+        FormatFrontendProvider,
+        {
+          admitted: bundledFormatFrontends,
+          children: createElement(InspectionSessionOutline, {
+            session: session(),
+            labels,
+            onNavigate: () => undefined,
+          }),
+        },
+      ),
     ));
     expect(markup).toContain('role="tree" aria-label="Outline"');
   });

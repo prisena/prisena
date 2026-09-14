@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "prisena-format-inventory-v1",
+  "startupContract": {
+    "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
+    "startupContractDigestSha256": "3cf847db955a83ef9423d7bebab98eece05a0671d04c062ffe2504412a67acb3"
+  },
+  "functionCatalogSha256": "eef294b9eeee3800de15e503803426b259499b87083e20cb42c0cb671936f38d",
+  "packages": [
+    {
+      "manifestPath": "packages/prisena-embedded-parquet-paimon-v1/manifest.json",
+      "expectedArtifact": {
+        "manifestSha256": "e7eec94f7d18023c8101ecc62b03a0f81eb41fbb315a9ba12ae964950fe65f6c",
+        "contentSha256": "9747639698217b151feb5b5b5f1b31c9f02c8ed5bf3630065e36ff7097279f13"
+      },
+      "selectedFunctions": [
+        "paimon.changelog",
+        "paimon.child.avro.block-detail",
+        "paimon.child.avro.preview",
+        "paimon.child.avro.structure",
+        "paimon.child.orc.preview",
+        "paimon.child.orc.stream-introspect",
+        "paimon.child.orc.structure",
+        "paimon.child.parquet.page-introspect",
+        "paimon.child.parquet.preview",
+        "paimon.child.parquet.structure",
+        "paimon.generate",
+        "paimon.indexes",
+        "paimon.layout",
+        "paimon.logical-preview",
+        "paimon.manifests",
+        "paimon.membership",
+        "paimon.open",
+        "paimon.query",
+        "paimon.quick-look",
+        "paimon.recognize",
+        "paimon.schema",
+        "paimon.snapshot",
+        "parquet.column-chunks",
+        "parquet.generate",
+        "parquet.open",
+        "parquet.page-introspect",
+        "parquet.pages",
+        "parquet.preview",
+        "parquet.query",
+        "parquet.quick-look",
+        "parquet.recognize",
+        "parquet.row-groups",
+        "parquet.schema"
+      ]
+    }
+  ]
+}
