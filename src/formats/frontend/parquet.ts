@@ -1,4 +1,5 @@
 import type { ParquetFileRoute } from "../../types";
+import { dispatchFormatOperation } from "../../api/formatOperation";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
 import {
   FormatFrontendError,
@@ -90,6 +91,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     functionIds: PARQUET_FUNCTION_IDS,
     queryFunctionId: "parquet.query",
   }),
+  dispatchOperation: dispatchFormatOperation,
   projectRoute(
     route: Parameters<FormatFrontendModule["projectRoute"]>[0],
     admitted: AdmittedFormatFunctions,

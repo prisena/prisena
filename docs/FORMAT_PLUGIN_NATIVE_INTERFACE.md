@@ -113,11 +113,16 @@ and idempotent for one operation/audit/claim; abort and subject release retain
 that operation correlation.
 
 This is the production-shaped connection primitive, exercised with a private
-test adapter. The startup supervisor does not yet pass these sockets to a
-production worker, `prisena-core` and Tauri still use their concrete static
-dispatch, and no format catalog/provider is shipped through this path. #272
-owns host composition and generic dispatch; #273 owns publication and the
-multi-owner application lifecycle proof.
+test adapter. #272 adds the separate format-neutral `prisena-core`/Tauri
+composition: a native worker registry accepts `WorkerConnection`, derives the
+operation class and owner, materializes grants, keeps private payloads opaque,
+and owns generic candidate publication and release commands. The one frontend
+decodes a prepared private Open before requesting commit and compensates a
+rejected Run payload through its host-minted release identity. Basic native
+Window destruction also retires its owner records. The startup
+supervisor does not yet attach its sockets to that registry, and no production
+format catalog/provider is shipped through this path. #273 owns that attachment
+and the correlated multi-owner application lifecycle proof.
 
 Each registered operation key has one immutable host-known class:
 

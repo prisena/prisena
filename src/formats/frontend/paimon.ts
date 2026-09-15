@@ -8,6 +8,7 @@ import type {
   PaimonTableRoute,
   ParquetFileRoute,
 } from "../../types";
+import { dispatchFormatOperation } from "../../api/formatOperation";
 import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
 import {
   FormatFrontendError,
@@ -446,6 +447,7 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
     functionIds: PAIMON_FUNCTION_IDS,
     queryFunctionId: "paimon.query",
   }),
+  dispatchOperation: dispatchFormatOperation,
   projectRoute(
     route: Parameters<FormatFrontendModule["projectRoute"]>[0],
     admitted: AdmittedFormatFunctions,

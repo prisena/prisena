@@ -55,9 +55,10 @@ bun run prisena:verify -- --host-only
 
 Before Parquet migrates, `bun run prisena:dev` deliberately fails with
 `formatNotMigrated`. Production `--select` values are plan-only until their
-format cutover; `--all` reports that no formats have migrated. Host-only and the
-non-shipping test worker prepare and verify the foundation without launching a
-Tauri app. `--compatibility-all` stages and verifies the current all-format
+format cutover; `--all` reports that no formats have migrated. `--host-only`
+and the non-shipping test worker can now prepare, verify, build, or launch the
+separate format-neutral Tauri host. They expose no production format until the
+ordered cutovers. `--compatibility-all` stages and verifies the current all-format
 resources; when used with `prisena:dev` or `prisena:build`, it then delegates to
 the existing Tauri command. This is still the static Compatibility Cohort and
 makes no selective-build claim.
@@ -72,8 +73,17 @@ cargo test --locked -p prisena-format-worker-runtime
 cargo test --locked -p prisena-format-plugin-host --test operation_connection -- --test-threads=1
 ```
 
-These tests do not make a production format available. Production startup
-composition begins in #272 and format cutovers begin in #274.
+These tests do not make a production format available. Check the extracted
+Selected Worker graph and both exclusive host feature routes with:
+
+```bash
+bun run format-host:check
+cargo test --locked -p prisena-core --no-default-features --features selected-worker --lib
+cargo test --locked -p prisena --no-default-features --features selected-worker --lib
+```
+
+Startup-to-Workbench lifecycle proof remains in #273 and format cutovers begin
+in #274.
 
 The orchestrator rejects ambient Cargo/Rust/compiler/CMake build overrides and
 owns its target directories. Use `--profile dev|release` for its current
@@ -118,6 +128,8 @@ DataFusion checkout.
 | `bun run prisena:plan -- --select FORMAT[:GROUPS]` | Resolve one Format Build Plan | Works for all eight formats without compiling; does not imply that a format has migrated |
 | `bun run prisena:prepare -- --host-only` | Selected Worker foundation | Stages an empty-format startup inventory and exact receipt/report |
 | `bun run prisena:prepare -- --test-worker` | Non-shipping worker foundation | Builds, stages, admits, handshakes, shuts down, and reaps the test sidecar |
+| `bun run prisena:build -- --host-only --profile dev` | Format-neutral Selected Worker host | Builds the one frontend and isolated host binary without any format/engine implementation |
+| `bun run format-host:check` | Selected host dependency gate | Rejects format leaves/providers, DataFusion, Query, Generator, capture, or worker runtime in the normal host graph |
 | `bun run prisena:verify -- --host-only` | Active-tree verification | Rehashes current source and every staged artifact, then repeats startup/helper admission; replace `--host-only` with the exact explicit selection being checked |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
@@ -198,9 +210,15 @@ Rust checks, run from the repository root:
 
 ```bash
 cargo fmt --all -- --check
+rustfmt --check --edition 2024 crates/prisena-core/src/{compatibility_all,selected_worker}.rs src-tauri/src/{compatibility_all,selected_worker}.rs
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
+
+The four explicit rustfmt roots are required while the two cohort facades use
+`include!`; `cargo fmt` does not discover included implementation files. The
+cohort features are intentionally mutually exclusive, so `--all-features` is
+an invalid core or Tauri invocation rather than a broader verification mode.
 
 Native smoke workflow:
 

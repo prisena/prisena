@@ -214,6 +214,14 @@ struct InFlightResultBytes {
 }
 
 impl WorkerConnection {
+    pub fn operation_declarations(&self) -> impl ExactSizeIterator<Item = &OperationDeclarationV1> {
+        self.inner.declarations.values()
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.inner.live.load(Ordering::Acquire) && !self.inner.closing.load(Ordering::Acquire)
+    }
+
     pub fn connect(
         mut control: UnixStream,
         data: UnixStream,
@@ -2577,7 +2585,7 @@ fn send_descriptor(stream: &UnixStream, descriptor: RawFd) -> io::Result<()> {
     message.msg_iov = &mut iov;
     message.msg_iovlen = 1;
     message.msg_control = control.as_mut_ptr().cast();
-    message.msg_controllen = control_bytes as libc::socklen_t;
+    message.msg_controllen = message_control_length(control_bytes)?;
     let header = unsafe { libc::CMSG_FIRSTHDR(&message) };
     if header.is_null() {
         return Err(io::Error::other("descriptor control header unavailable"));
@@ -2585,7 +2593,7 @@ fn send_descriptor(stream: &UnixStream, descriptor: RawFd) -> io::Result<()> {
     unsafe {
         (*header).cmsg_level = libc::SOL_SOCKET;
         (*header).cmsg_type = libc::SCM_RIGHTS;
-        (*header).cmsg_len = libc::CMSG_LEN(mem::size_of::<libc::c_int>() as u32);
+        (*header).cmsg_len = descriptor_control_header_length();
         ptr::write_unaligned(libc::CMSG_DATA(header).cast::<libc::c_int>(), descriptor);
     }
     loop {
@@ -2604,6 +2612,28 @@ fn send_descriptor(stream: &UnixStream, descriptor: RawFd) -> io::Result<()> {
             return Err(error);
         }
     }
+}
+
+#[cfg(target_vendor = "apple")]
+fn message_control_length(bytes: usize) -> io::Result<libc::socklen_t> {
+    bytes
+        .try_into()
+        .map_err(|_| io::Error::other("descriptor control length overflow"))
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn message_control_length(bytes: usize) -> io::Result<usize> {
+    Ok(bytes)
+}
+
+#[cfg(target_vendor = "apple")]
+fn descriptor_control_header_length() -> libc::socklen_t {
+    unsafe { libc::CMSG_LEN(mem::size_of::<libc::c_int>() as u32) }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn descriptor_control_header_length() -> usize {
+    unsafe { libc::CMSG_LEN(mem::size_of::<libc::c_int>() as u32) as usize }
 }
 
 #[derive(Clone)]

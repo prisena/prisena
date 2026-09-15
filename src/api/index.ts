@@ -2320,3 +2320,18 @@ function encodeBase64(bytes: Uint8Array): string {
 export type * from "./types";
 export { RemoteSessionCommandError } from "./decode";
 export { createOpenRequestId } from "./browserFixtures";
+export {
+  abortFormatOpen,
+  closeFormatGeneration,
+  closeFormatSession,
+  commitFormatOpen,
+  discardFormatRun,
+  dispatchFormatOperation,
+  type FormatOperationAccounting,
+  type FormatOperationDisposition,
+  type FormatOperationProgress,
+  type FormatOperationResult,
+  type FormatOperationTarget,
+  type FormatOperationTransport,
+  type PublishedFormatSession,
+} from "./formatOperation";

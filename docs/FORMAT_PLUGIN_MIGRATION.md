@@ -3,8 +3,8 @@
 Status: accepted implementation handoff for [Decide the migration sequence and
 supersede static format composition for implementation
 handoff](https://github.com/prisena/prisena/issues/252). ADR-0138 records the
-staged supersession. Shared foundations 1 and 2 are implemented by #270 and
-#271; none of the format cutovers described here is implemented yet.
+staged supersession. Shared foundations 1 through 3 are implemented by #270,
+#271, and #272; none of the format cutovers described here is implemented yet.
 
 ## Destination
 
@@ -173,7 +173,8 @@ a Session; foundations 3 and 4 own those compositions and lifecycle proofs.
 
 ### 3. Format-neutral Workbench and Tauri dispatch
 
-Move concrete format dispatch out of `prisena-core` and `src-tauri` for the
+**Implemented by [#272](https://github.com/prisena/prisena/issues/272).**
+Concrete format dispatch is excluded from `prisena-core` and `src-tauri` for the
 Selected Worker Cohort. The host stores common Session/Run ownership plus opaque
 worker handles and bounded private payloads. Tauri exposes generic format
 operations; native pickers, menus, Window identity and settings remain host
@@ -183,6 +184,25 @@ The Compatibility Cohort continues using current static behavior through the
 one transitional `compatibility-all` feature. Compile-time configuration must
 prove the Selected Worker Cohort has no dependency on the legacy composed
 kernel.
+
+The landed host registry derives operation class, Window/Opening/Session/
+Generation owner, required grants, claims, Session identities and Run
+identities natively. Open prepare/commit/abort/release and one strict JSON
+transport keep format payloads private to frontend modules. A private Open is
+decoded before candidate commit, and a rejected Run payload triggers native
+Run release before the decoder error escapes. Local Workspace listing retains
+opaque, bounded single-use cursors plus the existing process-wide path-owner
+rule: duplicate paths focus their owner and a new path from an occupied Window
+opens another Window. Durable settings, Connection metadata and Keychain
+handoff remain in the host. Run/Generation release and Window-destruction
+retirement are generic host paths; a candidate or Session owner remains
+retained until its worker acknowledges abort/release, so a failed RPC is
+retryable. The selected
+dependency gate rejects every format leaf/provider, DataFusion, Query,
+Generator, capture, and worker-runtime package and explicitly formats both
+included cohort trees. #273 still owns supervisor socket attachment, global
+arbitration, correlated cancellation/drain races, worker loss, multi-Window
+stress proof and forced descendant cleanup.
 
 ### 4. Multi-owner candidate and lifecycle proof
 

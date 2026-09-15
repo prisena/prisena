@@ -2,9 +2,9 @@
 
 Status: ADR-0137's build-planning, receipt, report, and staging foundation is
 implemented by [#270](https://github.com/prisena/prisena/issues/270). The common
-operation contract/runtime is implemented by #271; production format adapters
-and the extracted format-neutral application graph remain in the ordered
-migration.
+operation contract/runtime is implemented by #271, and #272 adds the
+format-neutral host graph plus its isolated Cargo feature and runner target.
+Production format adapters remain in the ordered migration.
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) records the
 decision.
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
@@ -23,6 +23,8 @@ The implemented task-runner entry points are:
 bun run prisena:plan -- --select paimon:inspect,query
 bun run prisena:prepare -- --host-only
 bun run prisena:verify -- --test-worker
+bun run prisena:build -- --host-only --profile dev
+bun run format-host:check
 bun run prisena:dev -- --select parquet
 bun run prisena:dev -- --select paimon:inspect,query
 bun run prisena:build -- --select orc:generate
@@ -71,9 +73,13 @@ Before the first format cutover, all eight production selections can be
 resolved and inspected with `prisena:plan`, but preparation or launch fails with
 `formatNotMigrated`. `--all` likewise reports that no format has completed its
 cutover. The runnable foundation profiles are `--host-only`, `--test-worker`,
-and the unchanged Compatibility Cohort. Host-only and test-worker `dev` /
-`build` currently complete preparation and verification without launching the
-future format-neutral Tauri application; #272 owns that host composition.
+and the unchanged Compatibility Cohort. For the first two, `dev` prepares the
+exact active tree, starts the single Vite frontend, and runs the
+`selected-worker` Tauri binary from the plan's isolated host target; `build`
+builds that frontend and binary. They remain foundation applications until
+#273 connects supervised operation sockets to the Workbench and #274 migrates
+Parquet. The preparation report is archived before this launch/build step;
+production cutovers add the paired application timing evidence required below.
 
 Selection comes only from command arguments. No environment variable, tracked
 configuration file, remembered UI setting, or ambient current directory may
@@ -100,7 +106,8 @@ Resolution is deterministic and order-independent:
    functions, local packages, external source identities, helpers, frontend
    contracts, worker grouping, and verification cases.
 
-The implemented V1 plan exposes SHA-256 identities for the root Cargo lock,
+The implemented V1 plan exposes the one exact host Cargo feature
+(`selected-worker` or `compatibility-all`) plus SHA-256 identities for the root Cargo lock,
 toolchain file, Bun lock, package-manager declaration, landed runtime function
 catalog, and complete planning catalog. The later worker cutovers add their
 actual package topology behind the already-recorded group/features and closed
@@ -143,7 +150,8 @@ Every selected build includes:
 
 - the native host, Window/Workspace/Session ownership, source authority,
   startup admission and worker supervision;
-- common contract/model/capture types required at the process seam;
+- common contract/model and host-side operation types required at the process
+  seam; format capture remains inside selected worker closure;
 - the first-party worker runtime for every nonempty selected worker plan (but
   not for `--host-only` source/cache closure);
 - the single React/CodeMirror frontend build and its complete format
@@ -362,8 +370,11 @@ Prisena now has strict selection parsing, deterministic coarse/private closure,
 worktree-local cache roles, closed tracked-plus-dirty source manifests, exact
 worktree-bound receipts, selected helper preparation, streamed atomic staging,
 complete preparation reports, and a real admitted/reaped test worker. The
-Compatibility Cohort remains the static application. The format-neutral host,
-production format workers, selected frontend/application launch, complete
-matrix, and numeric gates are still owned by #272 through #283. The common
-operation protocol/runtime is implemented and tested. This foundation still
-makes no production selective-build claim.
+Compatibility Cohort remains the default static application. #272 adds a
+separately compiled `selected-worker` host, generic operation/lifecycle
+commands, one-frontend private-payload adapter, and an executable dependency
+gate that rejects format leaves, providers, DataFusion, Query, Generator, and
+the worker runtime from the host graph. Host-only selected frontend/application
+launch is implemented. Startup-to-Workbench worker connection, production
+format workers, the complete matrix, and numeric gates remain in #273 through
+#283. This foundation still makes no production selective-build claim.

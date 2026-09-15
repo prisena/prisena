@@ -22,22 +22,24 @@ source repository.
   `prisena-paimon`, `prisena-iceberg`, `prisena-delta`, `prisena-hudi`, and
   `prisena-query` own format-native evidence, the four table-format revision
   arenas, and DataFusion execution; `prisena-capture` owns the shared bounded
-  Open lifecycle; and
-  `prisena-core` composes them into the `Workbench` Session kernel plus
-  Workspace discovery. `prisena-generator` separately owns bounded offline
+  Open lifecycle. During the ordered Format Worker migration, `prisena-core`
+  and `src-tauri` each have exactly one of two mutually exclusive features:
+  the default `compatibility-all` composition retains the complete static
+  `Workbench` Session kernel and concrete command facade, while
+  `selected-worker` contains only format-neutral owner registries, Workspace,
+  settings/Connection authority and generic private operation dispatch.
+  `prisena-generator` separately owns bounded offline
   TPC-H rows/writers and Window-owned generation, composed with normal Open
-  through `prisena-core::generator`. The format crates never call each other — `prisena-core`
-  composes them — with one honest exception: a Paimon data file is a Parquet
-  file, so `prisena-paimon` reuses the Parquet footer loader. `prisena-core`
-  selectively re-exports shell-facing evidence types so a shell can depend on
-  the kernel alone, while a narrower consumer such as a CLI can depend on one
-  leaf crate directly. `src-tauri` is one consumer of that
-  kernel and owns only the command facade, the native pickers, and the app
+  through the compatibility `prisena-core::generator`. The format crates never
+  call each other — compatibility core composes them and selected workers later
+  compose their chosen closure — with one honest exception: a Paimon data file
+  is a Parquet file, so `prisena-paimon` reuses the Parquet footer loader.
+  Compatibility core selectively re-exports shell-facing evidence types, while
+  a narrower consumer such as a CLI can depend on one leaf crate directly.
+  `src-tauri` owns only its selected command facade, native pickers and app
   lifecycle. `spikes/` is excluded from the workspace so a route evaluation can
-  pin its own dependency graph. This is a module-ownership and
-  selective-consumer split, not a lightweight-dependency claim: the Tauri
-  application depends on `prisena-core`, which composes the complete kernel
-  graph. ADR-0039 records the split.
+  pin its own dependency graph. ADR-0039 records the original static split;
+  ADR-0138 records its staged supersession.
 - For Format Plugin selection, cache/receipt work, helper staging, or an ordered
   format cutover, read `docs/FORMAT_PLUGIN_BUILDS.md` and
   `docs/FORMAT_PLUGIN_MIGRATION.md`. `prisena-format-plugin-build` owns the
@@ -52,9 +54,15 @@ source repository.
   identities; `prisena-format-worker-runtime` owns bounded worker-side private
   adapter dispatch, accounting, candidates and drain; and
   `prisena-format-plugin-host::WorkerConnection` owns host authority and ports.
-  This foundation accepts already-connected sockets only. It does not authorize
-  a common Structure DTO, a production format provider, or replacement of the
-  current `prisena-core`/Tauri dispatch before #272 and #273.
+  The mutually exclusive `selected-worker` `prisena-core`/Tauri composition now
+  stores these connections behind generic owner/dispatch/publication seams and
+  is checked by `bun run format-host:check`; the default `compatibility-all`
+  composition remains the behavior oracle. Startup socket attachment and the
+  full correlated multi-owner/failure lifecycle remain in #273; the selected
+  foundation already preserves canonical Workspace path ownership, private
+  decode-before-Open-commit, release commands and basic Window-destruction
+  cleanup. This does not authorize a common Structure DTO or a production
+  format provider.
 - The root workspace dependency policy selects the published crates.io
   DataFusion `54.1.0` release, and engine-facing crates inherit it. The
   workspace `Cargo.lock` at the repository root fixes the
@@ -963,6 +971,7 @@ workspace-member list, including every format leaf and the `src-tauri` adapter:
 
 ```bash
 cargo fmt --all -- --check
+rustfmt --check --edition 2024 crates/prisena-core/src/{compatibility_all,selected_worker}.rs src-tauri/src/{compatibility_all,selected_worker}.rs
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
