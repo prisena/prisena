@@ -27,13 +27,17 @@ pub use catalog::{
 };
 pub use operation::{
     HelperPort, HostGrant, HostOperationOutcome, HostOperationProgress, HostOperationRequest,
-    RemoteSourcePort, WorkerCall, WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
+    RemoteSourcePort, WorkerCall, WorkerCallCancellation, WorkerConnection, WorkerConnectionConfig,
+    WorkerConnectionError,
 };
 pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,
     RecognitionRoot,
 };
-pub use supervision::{FunctionRuntimeStatus, StartedInventory, StartupOutcome, start_inventory};
+pub use supervision::{
+    FunctionRuntimeStatus, StartedInventory, StartupOutcome, start_inventory,
+    start_inventory_with_operations,
+};
 
 pub use prisena_format_plugin_contract as contract;
 pub use prisena_format_plugin_contract::{

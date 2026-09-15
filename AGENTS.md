@@ -57,12 +57,13 @@ source repository.
   The mutually exclusive `selected-worker` `prisena-core`/Tauri composition now
   stores these connections behind generic owner/dispatch/publication seams and
   is checked by `bun run format-host:check`; the default `compatibility-all`
-  composition remains the behavior oracle. Startup socket attachment and the
-  full correlated multi-owner/failure lifecycle remain in #273; the selected
-  foundation already preserves canonical Workspace path ownership, private
-  decode-before-Open-commit, release commands and basic Window-destruction
-  cleanup. This does not authorize a common Structure DTO or a production
-  format provider.
+  composition remains the behavior oracle. #273 attaches the supervisor's
+  operation sockets, binds committed opaque subjects to host Session identities,
+  arbitrates Opens, Query/logical Preview and Generation across Windows, and
+  drains Window/process teardown. Its non-shipping lifecycle worker proves
+  cancellation, acknowledgement races, helper/output failure, worker loss and
+  zero-owner cleanup. This does not authorize a common Structure DTO or a
+  production format provider; format cutovers begin with Parquet in #274.
 - The root workspace dependency policy selects the published crates.io
   DataFusion `54.1.0` release, and engine-facing crates inherit it. The
   workspace `Cargo.lock` at the repository root fixes the

@@ -7,6 +7,10 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 
+[features]
+default = []
+lifecycle-test-worker = ["dep:prisena-format-worker-runtime"]
+
 [[bin]]
 # Test peer only. The generated application inventory never lists this target.
 name = "prisena-format-plugin-test-sidecar"
@@ -14,10 +18,15 @@ path = "src/bin/test_sidecar.rs"
 test = false
 bench = false
 
+[[test]]
+name = "lifecycle_sidecar"
+required-features = ["lifecycle-test-worker"]
+
 [dependencies]
 getrandom = "0.3.4"
 libc = "0.2"
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
+prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime", optional = true }
 serde = "1"
 serde_json = "1"
 sha2 = "0.10.9"

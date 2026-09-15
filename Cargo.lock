@@ -5655,6 +5655,7 @@ dependencies = [
  "prisena-delta",
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
+ "prisena-format-worker-runtime",
  "prisena-generator",
  "prisena-hudi",
  "prisena-iceberg",

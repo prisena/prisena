@@ -13,13 +13,14 @@ use prisena_format_plugin_contract::{
     ArtifactFileDeclarationV1, ArtifactFileRole, ArtifactIdentity, CoarseBuildGroup,
     CoarseBuildGroupKind, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
     INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY,
-    PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1, RecognitionCandidateKind,
-    RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1, SourceMode,
-    managed_function_catalog_sha256, managed_startup_contract_identity_v1,
+    OPERATION_CATALOG_ARTIFACT_ID_V1, PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1,
+    RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1,
+    SourceMode, lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
+    managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
     EmbeddedProviderDefinition, ExplicitInventoryProvider, HostCatalog, StartupOutcome,
-    managed_embedded_migration_provider_v1, start_inventory,
+    managed_embedded_migration_provider_v1, start_inventory, start_inventory_with_operations,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -50,6 +51,7 @@ const HUDI_HELPER_TREE: &str = "generator-runtime";
 const TEST_PACKAGE_ID: &str = "prisena.test.parquet.v1";
 const TEST_MANIFEST_PATH: &str = "packages/prisena-test-parquet-v1/manifest.json";
 const TEST_EXECUTABLE_PATH: &str = "packages/prisena-test-parquet-v1/worker-good";
+const TEST_OPERATION_CATALOG_PATH: &str = "packages/prisena-test-parquet-v1/operation-catalog.json";
 const MAX_STAGED_FILES: usize = 4_096;
 const MAX_STAGED_BYTES: u64 = MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY;
 const MAX_RECEIPT_BYTES: u64 = 32 * 1024 * 1024;
@@ -318,6 +320,8 @@ impl FormatBuildWorkspace {
                 "prisena-format-plugin-host",
                 "--bin",
                 "prisena-format-plugin-test-sidecar",
+                "--features",
+                "lifecycle-test-worker",
                 "--target-dir",
             ])
             .arg(&target);
@@ -385,6 +389,15 @@ fn render_test_worker_files(
         unix_mode: "0700".into(),
         sha256: executable_measurement.sha256.clone(),
     };
+    let operation_catalog_bytes = pretty_json(&lifecycle_test_operation_catalog_v1(platform))?;
+    let operation_catalog = ArtifactFileDeclarationV1 {
+        artifact_id: OPERATION_CATALOG_ARTIFACT_ID_V1.into(),
+        role: ArtifactFileRole::PrivateSchema,
+        path: TEST_OPERATION_CATALOG_PATH.into(),
+        bytes: operation_catalog_bytes.len().to_string(),
+        unix_mode: "0644".into(),
+        sha256: sha256(&operation_catalog_bytes),
+    };
     let manifest = FormatPackageManifestV1 {
         schema_version: PACKAGE_SCHEMA_V1.into(),
         package_id: TEST_PACKAGE_ID.into(),
@@ -399,7 +412,7 @@ fn render_test_worker_files(
             compiled_private_roles: function.uses.clone(),
             executable_path: TEST_EXECUTABLE_PATH.into(),
         },
-        artifact_files: vec![executable.clone()],
+        artifact_files: vec![executable.clone(), operation_catalog.clone()],
         formats: vec![FormatContributionV1 {
             format_id: "parquet".into(),
             frontend_contract_sha256: format.frontend_contract_sha256.clone(),
@@ -422,7 +435,7 @@ fn render_test_worker_files(
             manifest_path: TEST_MANIFEST_PATH.into(),
             expected_artifact: ArtifactIdentity {
                 manifest_sha256: sha256(&manifest_bytes),
-                content_sha256: artifact_content_identity(&[executable]),
+                content_sha256: artifact_content_identity(&[executable, operation_catalog]),
             },
             selected_functions: vec!["parquet.recognize".into()],
         }],
@@ -435,6 +448,13 @@ fn render_test_worker_files(
                     .join(TEST_EXECUTABLE_PATH),
                 content: PreparedFileContent::Copy(executable_path),
                 unix_mode: 0o700,
+            },
+            PreparedFile {
+                relative_path: Path::new(FORMAT_TREE)
+                    .join(&platform_root)
+                    .join(TEST_OPERATION_CATALOG_PATH),
+                content: PreparedFileContent::Bytes(operation_catalog_bytes),
+                unix_mode: 0o644,
             },
             PreparedFile {
                 relative_path: Path::new(FORMAT_TREE)
@@ -764,7 +784,12 @@ fn verify_admitted_tree(format_root: &Path, plan: &BuildPlanV1) -> Result<(), Bu
         catalog.sha256().clone(),
         plan.platform.clone(),
     );
-    match start_inventory(&provider, &catalog) {
+    let startup = if plan.mode == BuildModeV1::TestWorker {
+        start_inventory_with_operations(&provider, &catalog)
+    } else {
+        start_inventory(&provider, &catalog)
+    };
+    match startup {
         StartupOutcome::Ready(started) => started
             .shutdown()
             .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "worker-shutdown")),

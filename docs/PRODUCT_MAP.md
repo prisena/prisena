@@ -44,8 +44,11 @@ purpose-scoped source/output/helper ports, accounting, cancel/drain and
 candidate lifecycle behind a private test adapter. #272 adds the mutually
 exclusive format-neutral Workbench/Tauri composition, generic bounded private
 dispatch and host-owned publication lifecycle, plus an executable dependency
-gate and host-only selected application build. Supervisor attachment,
-production adapters, the eight-format matrix, and numeric gates remain pending.
+gate and host-only selected application build. #273 attaches verified operation
+catalogs and sockets, then proves multi-Window publication, cancellation,
+arbitration, worker loss, output and teardown with the non-shipping lifecycle
+worker. Production adapters, the eight-format matrix, and numeric gates remain
+pending.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) now fix the production

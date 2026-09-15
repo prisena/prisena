@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 use prisena_format_plugin_contract::{
     ArtifactFileDeclarationV1, ArtifactFileRole, ArtifactIdentity, CoarseBuildGroup,
     CoarseBuildGroupKind, FormatFunctionDecision, FormatFunctionDecisionKind,
-    FormatPackageManifestV1, FormatProviderV1, INVENTORY_SCHEMA_V1, PACKAGE_SCHEMA_V1,
-    PlatformIdentity, PluginInventoryV1, RecognitionCandidateKind, RecognitionRuleV1, Sha256Digest,
-    SourceMode, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
-    StartupAdmissionEnvelope, StartupAdmissionState, StartupContractIdentity,
+    FormatPackageManifestV1, FormatProviderV1, INVENTORY_SCHEMA_V1, MAX_OPERATION_CATALOG_BYTES,
+    OPERATION_CATALOG_ARTIFACT_ID_V1, OperationCatalogV1, PACKAGE_SCHEMA_V1, PlatformIdentity,
+    PluginInventoryV1, RecognitionCandidateKind, RecognitionRuleV1, Sha256Digest, SourceMode,
+    StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode, StartupAdmissionEnvelope,
+    StartupAdmissionState, StartupContractIdentity, managed_operation_contract_identity_v1,
+    managed_operation_protocol_policy_v1, validate_operation_catalog_v1,
 };
 use sha2::{Digest, Sha256};
 
@@ -118,14 +120,13 @@ pub(crate) struct AdmittedWorkerGroup {
 }
 
 #[derive(Debug)]
-#[allow(dead_code)] // Consumed only by the same-crate supervisor added in the next #249 slice.
 struct VerifiedWorkerArtifact {
     executable_relative_path: String,
     verified: VerifiedFile,
+    operation_catalog: Option<OperationCatalogV1>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code)] // The startup supervisor will surface these typed terminals.
 pub(crate) enum PrepareWorkerLaunchError {
     UnknownOrAlreadyPrepared,
     ArtifactChanged,
@@ -134,7 +135,6 @@ pub(crate) enum PrepareWorkerLaunchError {
 
 /// A one-shot inheritable descriptor and the exact startup facts a supervisor
 /// must bind to its fresh nonce/epoch Hello. No source path is exposed.
-#[allow(dead_code)] // An internal pre-launch handoff; no path or renderer API exposes it.
 pub(crate) struct PreparedWorkerLaunch {
     pub(crate) descriptor: File,
     pub(crate) verified_stamp: crate::secure_fs::ObjectStamp,
@@ -148,13 +148,13 @@ pub(crate) struct PreparedWorkerLaunch {
     pub(crate) selected_function_ids: Vec<String>,
     pub(crate) compiled_private_roles: Vec<String>,
     pub(crate) build_groups: Vec<CoarseBuildGroup>,
+    pub(crate) operation_catalog: Option<OperationCatalogV1>,
 }
 
 pub(crate) struct ReadyInventory {
     startup: StartupAdmissionEnvelope,
     formats: BTreeMap<String, AdmittedFormat>,
     worker_groups: BTreeMap<String, AdmittedWorkerGroup>,
-    #[allow(dead_code)] // Drained only by the same-crate startup supervisor.
     verified_workers: BTreeMap<String, VerifiedWorkerArtifact>,
     recognitions: Vec<CompiledFormatRecognition>,
     _resource_root: SecureDirectory,
@@ -211,7 +211,6 @@ impl PendingWorkerInventory {
         self.verified.worker_groups.keys().cloned().collect()
     }
 
-    #[allow(dead_code)] // Drained only by the same-crate startup supervisor.
     pub(crate) fn prepare_worker_launch(
         &mut self,
         worker_group_id: &str,
@@ -242,6 +241,7 @@ impl PendingWorkerInventory {
             selected_function_ids: group.selected_function_ids.clone(),
             compiled_private_roles: group.compiled_private_roles.clone(),
             build_groups: group.build_groups.clone(),
+            operation_catalog: verified.operation_catalog,
         })
     }
 
@@ -780,6 +780,7 @@ fn validate_artifacts(
             )
         })?;
     let mut verified_worker = None;
+    let mut operation_catalog = None;
 
     for artifact in &declarations {
         let artifact_path = Path::new(&artifact.path);
@@ -887,8 +888,56 @@ fn validate_artifacts(
             verified_worker = Some(VerifiedWorkerArtifact {
                 executable_relative_path: artifact.path.clone(),
                 verified,
+                operation_catalog: None,
             });
+        } else if artifact.role == ArtifactFileRole::PrivateSchema
+            && artifact.artifact_id == OPERATION_CATALOG_ARTIFACT_ID_V1
+        {
+            let bytes = verified
+                .read_verified_bytes(MAX_OPERATION_CATALOG_BYTES)
+                .map_err(|error| artifact_fs_diagnostic(error, &artifact.artifact_id))?;
+            let catalog: OperationCatalogV1 = serde_json::from_slice(&bytes).map_err(|_| {
+                diagnostic(
+                    StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+                    OPERATION_CATALOG_ARTIFACT_ID_V1,
+                )
+            })?;
+            validate_operation_catalog_v1(
+                &catalog,
+                &managed_operation_contract_identity_v1(&manifest.platform),
+                &managed_operation_protocol_policy_v1(),
+            )
+            .map_err(|_| {
+                diagnostic(
+                    StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+                    OPERATION_CATALOG_ARTIFACT_ID_V1,
+                )
+            })?;
+            let provided = manifest
+                .formats
+                .iter()
+                .flat_map(|format| format.provided_functions.iter())
+                .collect::<BTreeSet<_>>();
+            if catalog
+                .operations
+                .iter()
+                .any(|operation| !provided.contains(&operation.function_id))
+            {
+                return Err(diagnostic(
+                    StartupAdmissionDiagnosticCode::FunctionNotProvided,
+                    OPERATION_CATALOG_ARTIFACT_ID_V1,
+                ));
+            }
+            operation_catalog = Some(catalog);
         }
+    }
+    if let Some(worker) = &mut verified_worker {
+        worker.operation_catalog = operation_catalog;
+    } else if operation_catalog.is_some() {
+        return Err(diagnostic(
+            StartupAdmissionDiagnosticCode::InvalidManifest,
+            OPERATION_CATALOG_ARTIFACT_ID_V1,
+        ));
     }
     Ok(VerifiedArtifacts {
         content_sha256: hex_digest(&material.finalize()),

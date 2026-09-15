@@ -24,7 +24,7 @@ use prisena_format_plugin_contract::{
 use crate::candidate::CandidateRegistry;
 use crate::wire::{descriptor_is_read_only, receive_descriptor, streams_are_distinct};
 
-pub type WorkerSubject = Box<dyn Any + Send + Sync>;
+pub type WorkerSubject = Arc<dyn Any + Send + Sync>;
 
 pub struct WorkerRuntimeConfig {
     pub operation_contract: OperationContractIdentity,
@@ -902,6 +902,14 @@ fn complete_port_response(assembly: &mut PortResponseAssembly) -> Result<bool, R
 }
 
 fn execute_job(job: RuntimeJob, shared: &RuntimeWorkerShared) {
+    let subject = match &job.start.owner {
+        OperationOwnerV1::Session { session_id, .. } => shared
+            .candidates
+            .lock()
+            .ok()
+            .and_then(|candidates| candidates.subject_for_session(session_id)),
+        _ => None,
+    };
     let context = OperationContext {
         operation_id: job.operation_id,
         start: job.start.clone(),
@@ -920,8 +928,13 @@ fn execute_job(job: RuntimeJob, shared: &RuntimeWorkerShared) {
         data_writer: Arc::clone(&shared.data_writer),
         policy: shared.policy,
         connection_epoch: shared.connection_epoch,
+        subject,
     };
-    let outcome = if let Err(error) = context.check_cancelled() {
+    let session_subject_missing =
+        matches!(job.start.owner, OperationOwnerV1::Session { .. }) && context.subject.is_none();
+    let outcome = if session_subject_missing {
+        Err(failure(OperationFailureCodeV1::OwnerMismatch, "subject"))
+    } else if let Err(error) = context.check_cancelled() {
         Err(error)
     } else {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1117,6 +1130,7 @@ fn commit_candidate(
     if operation_id == 0
         || correlation_id != 0
         || !valid_owner_id(&commit.claim_id)
+        || !valid_owner_id(&commit.session_id)
         || !state
             .terminal_operations
             .lock()
@@ -1453,6 +1467,7 @@ pub struct OperationContext {
     data_writer: Arc<Mutex<UnixStream>>,
     policy: OperationProtocolPolicyV1,
     connection_epoch: u64,
+    subject: Option<WorkerSubject>,
 }
 
 struct PortReply {
@@ -1461,6 +1476,12 @@ struct PortReply {
 }
 
 impl OperationContext {
+    /// Access the committed format-private value after the runtime has checked
+    /// the host Session identity against the candidate commit.
+    pub fn subject<T: Any + Send + Sync>(&self) -> Option<&T> {
+        self.subject.as_ref()?.downcast_ref::<T>()
+    }
+
     pub fn grant_id(&self, kind: OperationGrantKindV1) -> Result<&str, OperationFailureV1> {
         let mut matches = self.start.grants.iter().filter(|grant| grant.kind == kind);
         let grant = matches

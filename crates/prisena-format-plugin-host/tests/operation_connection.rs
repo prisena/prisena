@@ -62,6 +62,7 @@ fn declaration(
         max_request_bytes: 64 * 1024,
         max_response_bytes: 1024 * 1024,
         cancellable,
+        requires_execution_permit: class == OperationClassV1::EngineExecution,
         required_grants: grants.to_vec(),
     }
 }
@@ -146,7 +147,6 @@ fn catalog() -> OperationCatalogV1 {
 
 fn connected(
     catalog: OperationCatalogV1,
-    adapter: Arc<dyn FormatWorkerAdapter>,
 ) -> (
     WorkerConnection,
     thread::JoinHandle<Result<(), RuntimeError>>,
@@ -167,7 +167,7 @@ fn connected(
             connection_epoch: 1,
             policy,
         },
-        adapter,
+        Arc::new(TestAdapter::default()),
     )
     .unwrap();
     let runtime_thread = thread::spawn(move || runtime.run());
@@ -186,6 +186,24 @@ fn connected(
         },
     )
     .unwrap();
+    let source = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(source.path(), b"bootstrap-subject").unwrap();
+    let candidate = connection
+        .call(request(
+            "test.candidate",
+            opening_owner(),
+            b"{}".to_vec(),
+            vec![HostGrant::LocalFileRead(File::open(source.path()).unwrap())],
+        ))
+        .unwrap();
+    connection
+        .commit_candidate(
+            candidate.operation_id,
+            candidate.candidate.as_ref().unwrap(),
+            "bootstrap-claim",
+            "session-1",
+        )
+        .unwrap();
     (connection, runtime_thread)
 }
 
@@ -255,7 +273,10 @@ struct DelayPayload {
     delay_millis: u64,
 }
 
-struct TestAdapter;
+#[derive(Default)]
+struct TestAdapter {
+    next_candidate: AtomicUsize,
+}
 
 impl FormatWorkerAdapter for TestAdapter {
     fn invoke(
@@ -335,15 +356,16 @@ impl FormatWorkerAdapter for TestAdapter {
                 let reservation = context.reserve(AccountingAxisV1::RetainedBytes, 16)?;
                 context.settle(&reservation, 16)?;
                 let accounting = context.accounting_snapshot()?;
+                let candidate = self.next_candidate.fetch_add(1, Ordering::Relaxed) + 1;
                 Ok(AdapterOutcome::PreparedCandidate {
                     response: bytes,
                     audit: CandidateAuditV1 {
-                        candidate_id: "candidate-1".into(),
+                        candidate_id: format!("candidate-{candidate}"),
                         current_arena_bytes: "8".into(),
                         whole_subject_bytes: "16".into(),
                         accounting_sha256: operation_accounting_sha256(&accounting),
                     },
-                    subject: Box::new("private-subject".to_owned()),
+                    subject: Arc::new("private-subject".to_owned()),
                 })
             }
             _ => Err(operation_failure(OperationFailureCodeV1::UnknownOperation)),
@@ -403,7 +425,7 @@ impl HelperPort for TestHelper {
 
 #[test]
 fn private_schema_dispatch_local_directory_remote_and_generation_ports_are_bounded() {
-    let (connection, runtime) = connected(catalog(), Arc::new(TestAdapter));
+    let (connection, runtime) = connected(catalog());
 
     assert_eq!(
         connection
@@ -423,6 +445,21 @@ fn private_schema_dispatch_local_directory_remote_and_generation_ports_are_bound
                 "test.echo",
                 opening_owner(),
                 b"{}".to_vec(),
+                Vec::new(),
+            ))
+            .unwrap_err()
+            .code,
+        OperationFailureCodeV1::OwnerMismatch
+    );
+    assert_eq!(
+        connection
+            .call(request(
+                "test.echo",
+                OperationOwnerV1::Session {
+                    window_id: "window-1".into(),
+                    session_id: "unknown-session".into(),
+                },
+                br#"{"value":"forged"}"#.to_vec(),
                 Vec::new(),
             ))
             .unwrap_err()
@@ -609,7 +646,7 @@ fn private_schema_dispatch_local_directory_remote_and_generation_ports_are_bound
 
 #[test]
 fn cancellation_revocation_candidate_and_followup_epoch_remain_correlated() {
-    let (connection, runtime) = connected(catalog(), Arc::new(TestAdapter));
+    let (connection, runtime) = connected(catalog());
     let cancelled = connection
         .begin_call(request(
             "test.cancel",
@@ -691,23 +728,23 @@ fn cancellation_revocation_candidate_and_followup_epoch_remain_correlated() {
     assert_eq!(candidate.private_response, b"candidate");
     let candidate_operation_id = candidate.operation_id;
     let audit = candidate.candidate.unwrap();
-    assert_eq!(audit.candidate_id, "candidate-1");
+    assert_eq!(audit.candidate_id, "candidate-2");
     let mut wrong_audit = audit.clone();
     wrong_audit.whole_subject_bytes = "15".into();
     assert_eq!(
         connection
-            .commit_candidate(candidate_operation_id, &wrong_audit, "claim-1")
+            .commit_candidate(candidate_operation_id, &wrong_audit, "claim-1", "session-2")
             .unwrap_err()
             .code,
         OperationFailureCodeV1::CandidateMismatch
     );
     let acknowledgement = connection
-        .commit_candidate(candidate_operation_id, &audit, "claim-1")
+        .commit_candidate(candidate_operation_id, &audit, "claim-1", "session-2")
         .unwrap();
-    assert_eq!(acknowledgement.subject_id, "subject-1-1");
+    assert_eq!(acknowledgement.subject_id, "subject-1-2");
     assert_eq!(
         connection
-            .commit_candidate(candidate_operation_id, &audit, "claim-1")
+            .commit_candidate(candidate_operation_id, &audit, "claim-1", "session-2")
             .unwrap(),
         acknowledgement
     );
@@ -741,7 +778,7 @@ fn cancellation_revocation_candidate_and_followup_epoch_remain_correlated() {
 
 #[test]
 fn concurrent_calls_complete_out_of_order_and_deadline_waits_for_drain() {
-    let (connection, runtime) = connected(catalog(), Arc::new(TestAdapter));
+    let (connection, runtime) = connected(catalog());
     let slow = connection
         .begin_call(request(
             "test.delay",
@@ -795,7 +832,7 @@ fn concurrent_calls_complete_out_of_order_and_deadline_waits_for_drain() {
 
 #[test]
 fn dropping_a_call_cancels_and_drains_without_fencing_the_connection() {
-    let (connection, runtime) = connected(catalog(), Arc::new(TestAdapter));
+    let (connection, runtime) = connected(catalog());
     let abandoned = connection
         .begin_call(request(
             "test.cancel",
@@ -825,7 +862,7 @@ fn dropping_a_call_cancels_and_drains_without_fencing_the_connection() {
 
 #[test]
 fn shutdown_keeps_control_processing_until_an_in_flight_host_port_drains() {
-    let (connection, runtime) = connected(catalog(), Arc::new(TestAdapter));
+    let (connection, runtime) = connected(catalog());
     let remote = Arc::new(TestRemote {
         bytes: b"remote-source".to_vec(),
         calls: AtomicUsize::new(0),
@@ -858,7 +895,7 @@ fn shutdown_keeps_control_processing_until_an_in_flight_host_port_drains() {
 #[test]
 fn shutdown_aborts_prepared_candidates_and_releases_committed_subjects() {
     for commit in [false, true] {
-        let (connection, runtime) = connected(catalog(), Arc::new(TestAdapter));
+        let (connection, runtime) = connected(catalog());
         let source = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(source.path(), b"candidate").unwrap();
         let candidate = connection
@@ -875,6 +912,7 @@ fn shutdown_aborts_prepared_candidates_and_releases_committed_subjects() {
                     candidate.operation_id,
                     candidate.candidate.as_ref().unwrap(),
                     "shutdown-claim",
+                    "session-shutdown",
                 )
                 .unwrap();
         }
@@ -885,7 +923,7 @@ fn shutdown_aborts_prepared_candidates_and_releases_committed_subjects() {
 
 #[test]
 fn saturated_result_data_keeps_cancel_and_drain_control_available() {
-    let (connection, runtime) = connected(catalog(), Arc::new(TestAdapter));
+    let (connection, runtime) = connected(catalog());
     let mut large_calls = Vec::new();
     for _ in 0..17 {
         large_calls.push(
@@ -935,7 +973,7 @@ fn private_catalog_rebuild_is_accepted_but_shared_contract_drift_is_rejected() {
     for schema in ['1', '4'] {
         let mut private_catalog = catalog();
         private_catalog.operations[0].request_schema_sha256 = digest(schema);
-        let (connection, runtime) = connected(private_catalog, Arc::new(TestAdapter));
+        let (connection, runtime) = connected(private_catalog);
         connection.shutdown().unwrap();
         assert_eq!(runtime.join().unwrap(), Ok(()));
     }
@@ -956,7 +994,7 @@ fn private_catalog_rebuild_is_accepted_but_shared_contract_drift_is_rejected() {
             connection_epoch: 9,
             policy: managed_operation_protocol_policy_v1(),
         },
-        Arc::new(TestAdapter),
+        Arc::new(TestAdapter::default()),
     )
     .unwrap();
     let worker = thread::spawn(move || worker.run());
@@ -1000,7 +1038,7 @@ fn runtime_rejects_a_data_frame_from_the_wrong_connection_epoch() {
             connection_epoch: 13,
             policy,
         },
-        Arc::new(TestAdapter),
+        Arc::new(TestAdapter::default()),
     )
     .unwrap();
     let runtime = thread::spawn(move || runtime.run());

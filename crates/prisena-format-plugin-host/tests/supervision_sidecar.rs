@@ -14,6 +14,7 @@ use prisena_format_plugin_host::contract::{
 use prisena_format_plugin_host::{
     EmbeddedProviderDefinition, ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog,
     StartupOutcome, managed_embedded_migration_provider_v1, start_inventory,
+    start_inventory_with_operations,
 };
 use sha2::{Digest, Sha256};
 
@@ -218,6 +219,16 @@ fn assert_blocked_code(outcome: StartupOutcome, expected: &str) {
     };
     let code = format!("{:?}", blocked.diagnostics[0].code);
     assert_eq!(code, expected);
+}
+
+#[test]
+fn operation_ready_startup_requires_the_verified_catalog_artifact() {
+    let tree = TempTree::new("missing-operation-catalog");
+    let (provider, catalog) = tree.install(&[parquet_worker("worker-good")]);
+    assert_blocked_code(
+        start_inventory_with_operations(&provider, &catalog),
+        "WorkerProtocolFailure",
+    );
 }
 
 #[test]

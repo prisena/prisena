@@ -12,8 +12,9 @@ commands build and stage the exact inventory before this
 implemented admission path runs. ADR-0137's commands are implemented by #270.
 The separate production operation handshake/runtime is implemented by #271,
 and #272 supplies the separate format-neutral host registry and generic Tauri
-operation boundary. Startup-to-registry socket attachment remains in #273, and
-no production format uses it until the later format cutovers.
+operation boundary. #273 connects each verified worker operation catalog and
+its inherited control/data sockets to that registry before Ready. No production
+format uses it until the later format cutovers.
 ADR-0138 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) define when
 each temporary embedded provider is replaced and finally removed.
 This document describes the current startup operator and developer workflow.
@@ -25,9 +26,11 @@ flowchart LR
   A[Fixed Resources inventory] --> B[Contract and artifact admission]
   B -->|embedded only| C[Ready terminal]
   B -->|worker selected| D[Supervised Request / Hello]
-  D --> C
+  D --> J[Verified operation catalog and dual-socket handshake]
+  J --> C
   B -->|any failure| E[Blocked terminal]
   D -->|any failure| E
+  J -->|any failure| E
   C --> F[Create main WebView]
   E --> F
   F --> G[Realm-local strict decoder]

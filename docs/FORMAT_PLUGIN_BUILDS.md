@@ -2,8 +2,8 @@
 
 Status: ADR-0137's build-planning, receipt, report, and staging foundation is
 implemented by [#270](https://github.com/prisena/prisena/issues/270). The common
-operation contract/runtime is implemented by #271, and #272 adds the
-format-neutral host graph plus its isolated Cargo feature and runner target.
+operation contract/runtime is implemented by #271, #272 adds the format-neutral
+host graph, and #273 connects and proves its shared multi-owner lifecycle.
 Production format adapters remain in the ordered migration.
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) records the
 decision.
@@ -46,8 +46,9 @@ Their argument contract is:
   It is mutually exclusive with `--select` and `--all`.
 - `--all` selects every implemented group and is mutually exclusive with the
   other selection inputs.
-- `--test-worker` selects the non-shipping Parquet recognition sidecar used to
-  prove real build, admission, Hello, shutdown, and reap. `--compatibility-all`
+- `--test-worker` selects the non-shipping lifecycle sidecar used to prove real
+  build, admission, Hello, operation connection, publication, shutdown, and
+  reap. `--compatibility-all`
   prepares the current static all-format oracle and delegates `dev` / `build`
   to the existing Tauri commands. Both are migration-only verification inputs.
 - Unknown, duplicate, empty, case-folded, contradictory, or out-of-closure
@@ -77,8 +78,8 @@ and the unchanged Compatibility Cohort. For the first two, `dev` prepares the
 exact active tree, starts the single Vite frontend, and runs the
 `selected-worker` Tauri binary from the plan's isolated host target; `build`
 builds that frontend and binary. They remain foundation applications until
-#273 connects supervised operation sockets to the Workbench and #274 migrates
-Parquet. The preparation report is archived before this launch/build step;
+#274 migrates Parquet. The preparation report is archived before this
+launch/build step;
 production cutovers add the paired application timing evidence required below.
 
 Selection comes only from command arguments. No environment variable, tracked
@@ -375,6 +376,7 @@ separately compiled `selected-worker` host, generic operation/lifecycle
 commands, one-frontend private-payload adapter, and an executable dependency
 gate that rejects format leaves, providers, DataFusion, Query, Generator, and
 the worker runtime from the host graph. Host-only selected frontend/application
-launch is implemented. Startup-to-Workbench worker connection, production
-format workers, the complete matrix, and numeric gates remain in #273 through
-#283. This foundation still makes no production selective-build claim.
+launch is implemented. Startup-to-Workbench worker connection and the shared
+multi-owner lifecycle are implemented by #273. Production format workers, the
+complete matrix, and numeric gates remain in #274 through #283. This foundation
+still makes no production selective-build claim.

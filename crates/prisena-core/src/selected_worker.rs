@@ -6,8 +6,14 @@ pub mod application_settings;
 #[allow(dead_code)] // Remote lease material is consumed as format cutovers add source ports.
 pub mod connection_registry;
 pub mod open_budget_config;
+#[path = "selected_lifecycle.rs"]
+mod selected_lifecycle;
 #[path = "selected_workspace.rs"]
 pub mod workspace_root;
+pub use selected_lifecycle::ProcessLifecycleSnapshot;
+#[path = "selected_output.rs"]
+mod selected_output;
+pub use selected_output::FormatOutputTransaction;
 
 pub mod model {
     pub use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy};
@@ -26,7 +32,7 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_plugin_host::{
     HelperPort, HostGrant, HostOperationOutcome, HostOperationProgress, HostOperationRequest,
-    RemoteSourcePort, WorkerConnection,
+    RemoteSourcePort, WorkerCall, WorkerCallCancellation, WorkerConnection,
 };
 use serde::{Deserialize, Serialize};
 
@@ -52,8 +58,11 @@ pub enum SelectedHostErrorCode {
     PayloadTooLarge,
     CapacityExceeded,
     OperationInFlight,
+    OperationCancelled,
     CandidateUnavailable,
     WorkerFailure,
+    WorkerEpochFailed,
+    OutputConflict,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -74,6 +83,9 @@ impl SelectedHostError {
 
 impl From<OperationFailureV1> for SelectedHostError {
     fn from(error: OperationFailureV1) -> Self {
+        if error.code == prisena_format_plugin_contract::OperationFailureCodeV1::Cancelled {
+            return Self::new(SelectedHostErrorCode::OperationCancelled, "operation");
+        }
         Self::new(
             SelectedHostErrorCode::WorkerFailure,
             &format!("{:?}", error.code),
@@ -164,6 +176,16 @@ pub struct PublishedFormatRun {
     pub private_payload: PrivateFormatPayload,
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct WorkbenchOwnershipSnapshot {
+    pub openings: usize,
+    pub sessions: usize,
+    pub generations: usize,
+    pub runs: usize,
+    pub in_flight_operations: usize,
+    pub closed: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FormatOperationDescriptor {
     pub worker_group_id: String,
@@ -172,6 +194,10 @@ pub struct FormatOperationDescriptor {
 }
 
 trait FormatWorkerClient: Send + Sync + 'static {
+    fn is_live(&self) -> bool {
+        true
+    }
+
     fn operation_declarations(&self) -> Vec<OperationDeclarationV1>;
 
     fn call(
@@ -180,11 +206,24 @@ trait FormatWorkerClient: Send + Sync + 'static {
         progress: &mut dyn FnMut(HostOperationProgress),
     ) -> Result<HostOperationOutcome, OperationFailureV1>;
 
+    fn begin_call(
+        &self,
+        request: HostOperationRequest,
+    ) -> Result<Box<dyn PendingFormatWorkerCall>, OperationFailureV1> {
+        let mut progress = Vec::new();
+        let outcome = self.call(request, &mut |update| progress.push(update))?;
+        Ok(Box::new(CompletedFormatWorkerCall {
+            outcome: Some(outcome),
+            progress,
+        }))
+    }
+
     fn commit_candidate(
         &self,
         operation_id: u64,
         audit: &CandidateAuditV1,
         claim_id: &str,
+        session_id: &str,
     ) -> Result<CommitAcknowledgedV1, OperationFailureV1>;
 
     fn abort_candidate(
@@ -200,7 +239,73 @@ trait FormatWorkerClient: Send + Sync + 'static {
     ) -> Result<(), OperationFailureV1>;
 }
 
+trait FormatWorkerCancellation: Send + Sync {
+    fn cancel(&self) -> Result<(), OperationFailureV1>;
+}
+
+trait PendingFormatWorkerCall: Send {
+    fn cancellation(&self) -> Option<Arc<dyn FormatWorkerCancellation>>;
+    fn wait(
+        self: Box<Self>,
+        progress: &mut dyn FnMut(HostOperationProgress),
+    ) -> Result<HostOperationOutcome, OperationFailureV1>;
+}
+
+struct CompletedFormatWorkerCall {
+    outcome: Option<HostOperationOutcome>,
+    progress: Vec<HostOperationProgress>,
+}
+
+impl PendingFormatWorkerCall for CompletedFormatWorkerCall {
+    fn cancellation(&self) -> Option<Arc<dyn FormatWorkerCancellation>> {
+        None
+    }
+
+    fn wait(
+        mut self: Box<Self>,
+        progress: &mut dyn FnMut(HostOperationProgress),
+    ) -> Result<HostOperationOutcome, OperationFailureV1> {
+        for update in self.progress.drain(..) {
+            progress(update);
+        }
+        Ok(self.outcome.take().expect("completed call has one outcome"))
+    }
+}
+
+struct ConnectedFormatWorkerCall {
+    call: Option<WorkerCall>,
+    cancellation: Arc<ConnectedFormatWorkerCancellation>,
+}
+
+struct ConnectedFormatWorkerCancellation(WorkerCallCancellation);
+
+impl FormatWorkerCancellation for ConnectedFormatWorkerCancellation {
+    fn cancel(&self) -> Result<(), OperationFailureV1> {
+        self.0.cancel()
+    }
+}
+
+impl PendingFormatWorkerCall for ConnectedFormatWorkerCall {
+    fn cancellation(&self) -> Option<Arc<dyn FormatWorkerCancellation>> {
+        Some(self.cancellation.clone())
+    }
+
+    fn wait(
+        mut self: Box<Self>,
+        progress: &mut dyn FnMut(HostOperationProgress),
+    ) -> Result<HostOperationOutcome, OperationFailureV1> {
+        self.call
+            .take()
+            .expect("connected call is consumed once")
+            .wait_with_progress(progress)
+    }
+}
+
 impl FormatWorkerClient for WorkerConnection {
+    fn is_live(&self) -> bool {
+        WorkerConnection::is_live(self)
+    }
+
     fn operation_declarations(&self) -> Vec<OperationDeclarationV1> {
         self.operation_declarations().cloned().collect()
     }
@@ -210,7 +315,21 @@ impl FormatWorkerClient for WorkerConnection {
         request: HostOperationRequest,
         progress: &mut dyn FnMut(HostOperationProgress),
     ) -> Result<HostOperationOutcome, OperationFailureV1> {
-        self.begin_call(request)?.wait_with_progress(progress)
+        WorkerConnection::begin_call(self, request)?.wait_with_progress(progress)
+    }
+
+    fn begin_call(
+        &self,
+        request: HostOperationRequest,
+    ) -> Result<Box<dyn PendingFormatWorkerCall>, OperationFailureV1> {
+        let call = WorkerConnection::begin_call(self, request)?;
+        let cancellation = Arc::new(ConnectedFormatWorkerCancellation(
+            call.cancellation_handle(),
+        ));
+        Ok(Box::new(ConnectedFormatWorkerCall {
+            call: Some(call),
+            cancellation,
+        }))
     }
 
     fn commit_candidate(
@@ -218,8 +337,9 @@ impl FormatWorkerClient for WorkerConnection {
         operation_id: u64,
         audit: &CandidateAuditV1,
         claim_id: &str,
+        session_id: &str,
     ) -> Result<CommitAcknowledgedV1, OperationFailureV1> {
-        self.commit_candidate(operation_id, audit, claim_id)
+        self.commit_candidate(operation_id, audit, claim_id, session_id)
     }
 
     fn abort_candidate(
@@ -382,6 +502,7 @@ struct RoutedOperation {
 #[derive(Default)]
 struct WorkerRegistryState {
     worker_groups: BTreeSet<String>,
+    failed_worker_groups: BTreeSet<String>,
     operations: BTreeMap<String, RoutedOperation>,
 }
 
@@ -483,13 +604,14 @@ impl FormatWorkerRegistry {
     }
 
     fn route(&self, operation_key: &str) -> Result<RoutedOperation, SelectedHostError> {
-        lock(&self.state)?
+        let route = lock(&self.state)?
             .operations
             .get(operation_key)
             .cloned()
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::UnknownOperation, "operation")
-            })
+            })?;
+        self.ensure_live(route)
     }
 
     fn route_for_group(
@@ -497,7 +619,7 @@ impl FormatWorkerRegistry {
         worker_group_id: &str,
         class: OperationClassV1,
     ) -> Result<RoutedOperation, SelectedHostError> {
-        lock(&self.state)?
+        let route = lock(&self.state)?
             .operations
             .values()
             .find(|route| {
@@ -506,11 +628,74 @@ impl FormatWorkerRegistry {
             .cloned()
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::UnknownOperation, "operation")
-            })
+            })?;
+        self.ensure_live(route)
     }
 
     fn has_worker(&self, worker_group_id: &str) -> Result<bool, SelectedHostError> {
-        Ok(lock(&self.state)?.worker_groups.contains(worker_group_id))
+        let state = lock(&self.state)?;
+        if !state.worker_groups.contains(worker_group_id)
+            || state.failed_worker_groups.contains(worker_group_id)
+        {
+            return Ok(false);
+        }
+        let worker = state
+            .operations
+            .values()
+            .find(|route| route.worker_group_id == worker_group_id)
+            .map(|route| Arc::clone(&route.worker));
+        drop(state);
+        let Some(worker) = worker else {
+            return Ok(false);
+        };
+        if worker.is_live() {
+            Ok(true)
+        } else {
+            lock(&self.state)?
+                .failed_worker_groups
+                .insert(worker_group_id.into());
+            Ok(false)
+        }
+    }
+
+    fn ensure_live(&self, route: RoutedOperation) -> Result<RoutedOperation, SelectedHostError> {
+        if lock(&self.state)?
+            .failed_worker_groups
+            .contains(&route.worker_group_id)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "worker-group",
+            ));
+        }
+        if route.worker.is_live() {
+            Ok(route)
+        } else {
+            lock(&self.state)?
+                .failed_worker_groups
+                .insert(route.worker_group_id.clone());
+            Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "worker-group",
+            ))
+        }
+    }
+
+    fn observe_failure(
+        &self,
+        worker_group_id: &str,
+        error: &OperationFailureV1,
+        worker_is_live: bool,
+    ) {
+        if matches!(
+            error.code,
+            prisena_format_plugin_contract::OperationFailureCodeV1::WorkerLost
+                | prisena_format_plugin_contract::OperationFailureCodeV1::Shutdown
+        ) && !worker_is_live
+            && let Ok(mut state) = self.state.lock()
+        {
+            state.failed_worker_groups.insert(worker_group_id.into());
+        }
     }
 }
 
@@ -521,6 +706,7 @@ struct OwnerBinding {
     authority: FormatOperationAuthority,
 }
 
+#[derive(Clone)]
 struct PendingOpen {
     operation_id: u64,
     audit: CandidateAuditV1,
@@ -531,6 +717,9 @@ struct PendingOpen {
 struct OpeningRecord {
     binding: OwnerBinding,
     in_flight: bool,
+    publication_claimed: bool,
+    cancellation_requested: bool,
+    active_call: Option<Arc<dyn FormatWorkerCancellation>>,
     pending: Option<PendingOpen>,
 }
 
@@ -538,11 +727,16 @@ struct SessionRecord {
     binding: OwnerBinding,
     candidate_operation_id: u64,
     subject_id: String,
+    active_operations: usize,
+    closing: bool,
 }
 
 #[derive(Clone)]
 struct GenerationRecord {
     binding: OwnerBinding,
+    in_flight: bool,
+    closing: bool,
+    active_call: Option<Arc<dyn FormatWorkerCancellation>>,
 }
 
 #[derive(Default)]
@@ -556,6 +750,7 @@ struct WorkbenchState {
 
 pub struct ProcessWorkbenchRuntime {
     workers: Arc<FormatWorkerRegistry>,
+    lifecycle: selected_lifecycle::ProcessLifecycle,
     next_identity: AtomicU64,
 }
 
@@ -569,6 +764,7 @@ impl ProcessWorkbenchRuntime {
     pub fn new(workers: Arc<FormatWorkerRegistry>) -> Self {
         Self {
             workers,
+            lifecycle: selected_lifecycle::ProcessLifecycle::default(),
             next_identity: AtomicU64::new(1),
         }
     }
@@ -587,12 +783,24 @@ impl ProcessWorkbenchRuntime {
                 "window",
             ));
         }
+        self.lifecycle
+            .register_window(window_id)
+            .map_err(lifecycle_error)?;
         Ok(Workbench {
             window_id: window_id.into(),
             process: Arc::clone(self),
             state: Mutex::new(WorkbenchState::default()),
+            state_changed: std::sync::Condvar::new(),
             workspace: workspace_root::SelectedWorkspaceRegistry::default(),
         })
+    }
+
+    pub fn lifecycle_snapshot(&self) -> ProcessLifecycleSnapshot {
+        self.lifecycle.snapshot()
+    }
+
+    pub fn shutdown(&self) {
+        self.lifecycle.shutdown();
     }
 
     fn mint(&self, prefix: &str) -> Result<String, SelectedHostError> {
@@ -612,6 +820,7 @@ pub struct Workbench {
     window_id: String,
     process: Arc<ProcessWorkbenchRuntime>,
     state: Mutex<WorkbenchState>,
+    state_changed: std::sync::Condvar,
     workspace: workspace_root::SelectedWorkspaceRegistry,
 }
 
@@ -626,6 +835,34 @@ impl Workbench {
 
     pub fn process_worker_registry(&self) -> &Arc<FormatWorkerRegistry> {
         self.process.worker_registry()
+    }
+
+    pub fn ownership_snapshot(&self) -> WorkbenchOwnershipSnapshot {
+        let Ok(state) = self.state.lock() else {
+            return WorkbenchOwnershipSnapshot::default();
+        };
+        WorkbenchOwnershipSnapshot {
+            openings: state.openings.len(),
+            sessions: state.sessions.len(),
+            generations: state.generations.len(),
+            runs: state.runs.len(),
+            in_flight_operations: state
+                .openings
+                .values()
+                .filter(|opening| opening.in_flight)
+                .count()
+                + state
+                    .sessions
+                    .values()
+                    .map(|session| session.active_operations)
+                    .sum::<usize>()
+                + state
+                    .generations
+                    .values()
+                    .filter(|generation| generation.in_flight)
+                    .count(),
+            closed: state.closed,
+        }
     }
 
     pub fn accept_open(
@@ -663,9 +900,21 @@ impl Workbench {
                     authority,
                 },
                 in_flight: false,
+                publication_claimed: false,
+                cancellation_requested: false,
+                active_call: None,
                 pending: None,
             },
         );
+        drop(state);
+        if let Err(error) = self
+            .process
+            .lifecycle
+            .register_open(&self.window_id, &open_request_id)
+        {
+            lock(&self.state)?.openings.remove(&open_request_id);
+            return Err(lifecycle_error(error));
+        }
         Ok(open_request_id)
     }
 
@@ -703,6 +952,9 @@ impl Workbench {
                     budget,
                     authority,
                 },
+                in_flight: false,
+                closing: false,
+                active_call: None,
             },
         );
         Ok(generation_id)
@@ -716,45 +968,110 @@ impl Workbench {
     ) -> Result<FormatOperationResult, SelectedHostError> {
         let route = self.process.workers.route(operation_key)?;
         let (owner, binding) = self.resolve_owner(&route, target)?;
+        let mut open_permit = if let FormatOperationTarget::Opening { open_request_id } = target {
+            match self.process.lifecycle.acquire_open(open_request_id) {
+                Ok(permit) => Some(permit),
+                Err(error) => {
+                    self.process.lifecycle.finish_open(open_request_id);
+                    self.finish_failed_dispatch(route.declaration.class, target);
+                    return Err(lifecycle_error(error));
+                }
+            }
+        } else {
+            None
+        };
+        let execution_permit = if route.declaration.requires_execution_permit {
+            match self.process.lifecycle.acquire_execution(&self.window_id) {
+                Ok(permit) => Some(permit),
+                Err(error) => {
+                    self.finish_failed_dispatch(route.declaration.class, target);
+                    return Err(lifecycle_error(error));
+                }
+            }
+        } else {
+            None
+        };
+        let generation_permit = if route.declaration.class == OperationClassV1::Generation {
+            let FormatOperationTarget::Generation { generation_id } = target else {
+                self.finish_failed_dispatch(route.declaration.class, target);
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "generation",
+                ));
+            };
+            match self
+                .process
+                .lifecycle
+                .acquire_generation(&self.window_id, generation_id)
+            {
+                Ok(permit) => Some(permit),
+                Err(error) => {
+                    self.finish_failed_dispatch(route.declaration.class, target);
+                    return Err(lifecycle_error(error));
+                }
+            }
+        } else {
+            None
+        };
         let grants = match binding
             .authority
             .materialize(&route.declaration.required_grants)
         {
             Ok(grants) => grants,
             Err(error) => {
-                self.reset_open_in_flight(target);
+                self.finish_failed_dispatch(route.declaration.class, target);
                 return Err(error);
             }
         };
         let mut progress = Vec::new();
         let mut progress_overflow = false;
-        let outcome = match route.worker.call(
-            HostOperationRequest {
-                operation_key: operation_key.into(),
-                owner,
-                private_request: private_payload.into_bytes(),
-                budget: binding.budget,
-                grants,
-                deadline: DEFAULT_OPERATION_DEADLINE,
-            },
-            &mut |update| {
-                if progress.len() < MAX_RETAINED_PROGRESS_UPDATES {
-                    progress.push(FormatOperationProgress {
-                        phase: update.phase,
-                        completed: update.completed,
-                        total: update.total,
-                    });
-                } else {
-                    progress_overflow = true;
-                }
-            },
-        ) {
-            Ok(outcome) => outcome,
+        let call = match route.worker.begin_call(HostOperationRequest {
+            operation_key: operation_key.into(),
+            owner,
+            private_request: private_payload.into_bytes(),
+            budget: binding.budget,
+            grants,
+            deadline: DEFAULT_OPERATION_DEADLINE,
+        }) {
+            Ok(call) => call,
             Err(error) => {
-                self.reset_open_in_flight(target);
+                self.process.workers.observe_failure(
+                    &route.worker_group_id,
+                    &error,
+                    route.worker.is_live(),
+                );
+                self.finish_failed_dispatch(route.declaration.class, target);
                 return Err(error.into());
             }
         };
+        let cancel_now = self.install_active_call(target, call.cancellation())?;
+        if cancel_now && let Some(cancellation) = call.cancellation() {
+            let _ = cancellation.cancel();
+        }
+        let outcome = match call.wait(&mut |update| {
+            if progress.len() < MAX_RETAINED_PROGRESS_UPDATES {
+                progress.push(FormatOperationProgress {
+                    phase: update.phase,
+                    completed: update.completed,
+                    total: update.total,
+                });
+            } else {
+                progress_overflow = true;
+            }
+        }) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                self.process.workers.observe_failure(
+                    &route.worker_group_id,
+                    &error,
+                    route.worker.is_live(),
+                );
+                self.finish_failed_dispatch(route.declaration.class, target);
+                return Err(error.into());
+            }
+        };
+        drop(generation_permit);
+        drop(execution_permit);
         let HostOperationOutcome {
             operation_id,
             private_response,
@@ -767,7 +1084,7 @@ impl Workbench {
                     .worker
                     .abort_candidate(operation_id, &candidate.candidate_id);
             }
-            self.reset_open_in_flight(target);
+            self.finish_failed_dispatch(route.declaration.class, target);
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::CapacityExceeded,
                 "progress",
@@ -781,7 +1098,7 @@ impl Workbench {
                         .worker
                         .abort_candidate(operation_id, &candidate.candidate_id);
                 }
-                self.reset_open_in_flight(target);
+                self.finish_failed_dispatch(route.declaration.class, target);
                 return Err(error);
             }
         };
@@ -790,7 +1107,7 @@ impl Workbench {
                 let candidate = match candidate {
                     Some(candidate) => candidate,
                     None => {
-                        self.reset_open_in_flight(target);
+                        self.finish_failed_dispatch(route.declaration.class, target);
                         return Err(SelectedHostError::new(
                             SelectedHostErrorCode::CandidateUnavailable,
                             "candidate",
@@ -817,8 +1134,10 @@ impl Workbench {
                     ));
                 };
                 opening.in_flight = false;
+                opening.active_call = None;
                 if opening.pending.is_some() {
                     drop(state);
+                    self.state_changed.notify_all();
                     let _ = route
                         .worker
                         .abort_candidate(operation_id, &candidate.candidate_id);
@@ -833,6 +1152,11 @@ impl Workbench {
                     response,
                     accounting: accounting.clone(),
                 });
+                drop(state);
+                self.state_changed.notify_all();
+                if let Some(permit) = open_permit.take() {
+                    permit.finish();
+                }
                 Ok(FormatOperationResult {
                     disposition: FormatOperationDisposition::Prepared,
                     private_payload: None,
@@ -842,26 +1166,47 @@ impl Workbench {
                 })
             }
             (OperationClassV1::EngineExecution, FormatOperationTarget::Session { session_id }) => {
-                let run_id = self.process.mint("run")?;
+                let run_id = match self.process.mint("run") {
+                    Ok(run_id) => run_id,
+                    Err(error) => {
+                        self.finish_failed_dispatch(route.declaration.class, target);
+                        return Err(error);
+                    }
+                };
                 let run = PublishedFormatRun {
                     run_id: run_id.clone(),
                     session_id: session_id.clone(),
                     private_payload: response.clone(),
                 };
                 let mut state = lock(&self.state)?;
-                if state.closed {
+                let closed = state.closed;
+                let Some(session) = state.sessions.get_mut(session_id) else {
+                    self.state_changed.notify_all();
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "session",
+                    ));
+                };
+                session.active_operations = session.active_operations.saturating_sub(1);
+                if closed || session.closing {
+                    drop(state);
+                    self.state_changed.notify_all();
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::OwnerMismatch,
                         "window",
                     ));
                 }
                 if state.runs.len() >= MAX_OWNER_RECORDS {
+                    drop(state);
+                    self.state_changed.notify_all();
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::CapacityExceeded,
                         "runs",
                     ));
                 }
                 state.runs.insert(run_id.clone(), run);
+                drop(state);
+                self.state_changed.notify_all();
                 Ok(FormatOperationResult {
                     disposition: FormatOperationDisposition::RunPublished,
                     private_payload: Some(response),
@@ -870,13 +1215,16 @@ impl Workbench {
                     run_id: Some(run_id),
                 })
             }
-            _ => Ok(FormatOperationResult {
-                disposition: FormatOperationDisposition::Complete,
-                private_payload: Some(response),
-                progress,
-                accounting,
-                run_id: None,
-            }),
+            _ => {
+                self.finish_successful_dispatch(route.declaration.class, target)?;
+                Ok(FormatOperationResult {
+                    disposition: FormatOperationDisposition::Complete,
+                    private_payload: Some(response),
+                    progress,
+                    accounting,
+                    run_id: None,
+                })
+            }
         }
     }
 
@@ -891,66 +1239,112 @@ impl Workbench {
             ));
         }
         let claim_id = self.process.mint("claim")?;
-        let mut opening = lock(&self.state)?
-            .openings
-            .remove(open_request_id)
-            .ok_or_else(|| {
+        let session_id = self.process.mint("session")?;
+        let (binding, pending) = {
+            let state = lock(&self.state)?;
+            if state.closed {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "window",
+                ));
+            }
+            let opening = state.openings.get(open_request_id).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
             })?;
-        if opening.in_flight {
-            lock(&self.state)?
-                .openings
-                .insert(open_request_id.into(), opening);
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OperationInFlight,
-                "opening",
-            ));
-        }
-        let Some(pending) = opening.pending.take() else {
-            lock(&self.state)?
-                .openings
-                .insert(open_request_id.into(), opening);
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::CandidateUnavailable,
-                "candidate",
-            ));
+            if opening.in_flight || opening.publication_claimed {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OperationInFlight,
+                    "opening",
+                ));
+            }
+            if opening.cancellation_requested {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OperationCancelled,
+                    "opening",
+                ));
+            }
+            let pending = opening.pending.clone().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::CandidateUnavailable, "candidate")
+            })?;
+            (opening.binding.clone(), pending)
         };
-        let route = match self
+        let route = self
             .process
             .workers
-            .route_for_group(&opening.binding.worker_group_id, OperationClassV1::Open)
+            .route_for_group(&binding.worker_group_id, OperationClassV1::Open)?;
         {
-            Ok(route) => route,
+            let mut state = lock(&self.state)?;
+            if state.closed || state.sessions.len() >= MAX_OWNER_RECORDS {
+                return Err(SelectedHostError::new(
+                    if state.closed {
+                        SelectedHostErrorCode::OwnerMismatch
+                    } else {
+                        SelectedHostErrorCode::CapacityExceeded
+                    },
+                    if state.closed { "window" } else { "sessions" },
+                ));
+            }
+            let opening = state.openings.get_mut(open_request_id).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
+            })?;
+            if opening.in_flight
+                || opening.publication_claimed
+                || opening.cancellation_requested
+                || opening
+                    .pending
+                    .as_ref()
+                    .is_none_or(|current| current.operation_id != pending.operation_id)
+            {
+                return Err(SelectedHostError::new(
+                    if opening.cancellation_requested {
+                        SelectedHostErrorCode::OperationCancelled
+                    } else {
+                        SelectedHostErrorCode::OperationInFlight
+                    },
+                    "opening",
+                ));
+            }
+            opening.publication_claimed = true;
+            opening.in_flight = true;
+        }
+        let acknowledgement = match route.worker.commit_candidate(
+            pending.operation_id,
+            &pending.audit,
+            &claim_id,
+            &session_id,
+        ) {
+            Ok(acknowledgement) => acknowledgement,
             Err(error) => {
-                opening.pending = Some(pending);
-                lock(&self.state)?
-                    .openings
-                    .insert(open_request_id.into(), opening);
-                return Err(error);
+                self.process.workers.observe_failure(
+                    &route.worker_group_id,
+                    &error,
+                    route.worker.is_live(),
+                );
+                let _ = route
+                    .worker
+                    .abort_candidate(pending.operation_id, &pending.audit.candidate_id);
+                lock(&self.state)?.openings.remove(open_request_id);
+                self.state_changed.notify_all();
+                return Err(error.into());
             }
         };
-        let acknowledgement =
-            match route
-                .worker
-                .commit_candidate(pending.operation_id, &pending.audit, &claim_id)
-            {
-                Ok(acknowledgement) => acknowledgement,
-                Err(error) => {
-                    let _ = route
-                        .worker
-                        .abort_candidate(pending.operation_id, &pending.audit.candidate_id);
-                    return Err(error.into());
-                }
-            };
-        let session_id = match self.process.mint("session") {
-            Ok(session_id) => session_id,
-            Err(error) => {
+        if acknowledgement.candidate_id != pending.audit.candidate_id
+            || acknowledgement.claim_id != claim_id
+            || acknowledgement.session_id != session_id
+            || !valid_id(&acknowledgement.subject_id)
+        {
+            if valid_id(&acknowledgement.subject_id) {
                 let _ = route
                     .worker
                     .release_subject(pending.operation_id, &acknowledgement.subject_id);
-                return Err(error);
             }
-        };
+            lock(&self.state)?.openings.remove(open_request_id);
+            self.state_changed.notify_all();
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerFailure,
+                "commit-acknowledgement",
+            ));
+        }
         let mut state = match lock(&self.state) {
             Ok(state) => state,
             Err(error) => {
@@ -960,24 +1354,36 @@ impl Workbench {
                 return Err(error);
             }
         };
-        if state.sessions.len() >= MAX_OWNER_RECORDS {
+        let publication_closed = state.closed;
+        if publication_closed || state.sessions.len() >= MAX_OWNER_RECORDS {
+            state.openings.remove(open_request_id);
             drop(state);
             let _ = route
                 .worker
                 .release_subject(pending.operation_id, &acknowledgement.subject_id);
+            self.state_changed.notify_all();
             return Err(SelectedHostError::new(
-                SelectedHostErrorCode::CapacityExceeded,
-                "sessions",
+                if publication_closed {
+                    SelectedHostErrorCode::OwnerMismatch
+                } else {
+                    SelectedHostErrorCode::CapacityExceeded
+                },
+                "publication",
             ));
         }
         state.sessions.insert(
             session_id.clone(),
             SessionRecord {
-                binding: opening.binding,
+                binding,
                 candidate_operation_id: pending.operation_id,
                 subject_id: acknowledgement.subject_id,
+                active_operations: 0,
+                closing: false,
             },
         );
+        state.openings.remove(open_request_id);
+        drop(state);
+        self.state_changed.notify_all();
         Ok(PublishedFormatSession {
             session_id,
             private_payload: pending.response,
@@ -1014,38 +1420,163 @@ impl Workbench {
     }
 
     pub fn abort_open(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
-        let mut state = lock(&self.state)?;
-        let Some(opening) = state.openings.get(open_request_id) else {
-            return Ok(false);
+        if !valid_id(open_request_id) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "opening",
+            ));
+        }
+        let active_call = {
+            let mut state = lock(&self.state)?;
+            let Some(opening) = state.openings.get_mut(open_request_id) else {
+                return Ok(false);
+            };
+            if opening.publication_claimed {
+                return Ok(false);
+            }
+            opening.cancellation_requested = true;
+            opening.active_call.clone()
         };
-        let Some(pending) = &opening.pending else {
-            state.openings.remove(open_request_id);
+        self.process
+            .lifecycle
+            .cancel_open(open_request_id)
+            .map_err(lifecycle_error)?;
+        if let Some(active_call) = active_call {
+            let _ = active_call.cancel();
+        }
+
+        let mut state = lock(&self.state)?;
+        while state
+            .openings
+            .get(open_request_id)
+            .is_some_and(|opening| opening.in_flight)
+        {
+            state = self.state_changed.wait(state).map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "host-state")
+            })?;
+        }
+        let Some(opening) = state.openings.get(open_request_id) else {
             return Ok(true);
         };
-        let route = self
+        let pending = opening.pending.as_ref().map(|pending| {
+            (
+                opening.binding.worker_group_id.clone(),
+                pending.operation_id,
+                pending.audit.candidate_id.clone(),
+            )
+        });
+        if pending.is_none() {
+            state.openings.remove(open_request_id);
+            drop(state);
+            self.process.lifecycle.finish_open(open_request_id);
+            return Ok(true);
+        }
+        drop(state);
+        let (worker_group_id, operation_id, candidate_id) = pending.unwrap();
+        let route = match self
             .process
             .workers
-            .route_for_group(&opening.binding.worker_group_id, OperationClassV1::Open)?;
-        route
-            .worker
-            .abort_candidate(pending.operation_id, &pending.audit.candidate_id)?;
-        state.openings.remove(open_request_id);
+            .route_for_group(&worker_group_id, OperationClassV1::Open)
+        {
+            Ok(route) => Some(route),
+            Err(error) if error.code == SelectedHostErrorCode::WorkerEpochFailed => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(route) = route
+            && let Err(error) = route.worker.abort_candidate(operation_id, &candidate_id)
+        {
+            self.process.workers.observe_failure(
+                &route.worker_group_id,
+                &error,
+                route.worker.is_live(),
+            );
+            if route.worker.is_live()
+                || !matches!(
+                    error.code,
+                    prisena_format_plugin_contract::OperationFailureCodeV1::WorkerLost
+                        | prisena_format_plugin_contract::OperationFailureCodeV1::Shutdown
+                )
+            {
+                return Err(error.into());
+            }
+        }
+        let mut state = lock(&self.state)?;
+        if state.openings.get(open_request_id).is_some_and(|opening| {
+            opening.pending.as_ref().is_some_and(|pending| {
+                pending.operation_id == operation_id && pending.audit.candidate_id == candidate_id
+            })
+        }) {
+            state.openings.remove(open_request_id);
+        }
+        drop(state);
+        self.process.lifecycle.finish_open(open_request_id);
         Ok(true)
     }
 
     pub fn close_session(&self, session_id: &str) -> Result<bool, SelectedHostError> {
+        if !valid_id(session_id) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "session",
+            ));
+        }
         let mut state = lock(&self.state)?;
-        let Some(session) = state.sessions.get(session_id) else {
+        let Some(session) = state.sessions.get_mut(session_id) else {
             return Ok(false);
         };
-        let route = self
+        session.closing = true;
+        while state
+            .sessions
+            .get(session_id)
+            .is_some_and(|session| session.active_operations > 0)
+        {
+            state = self.state_changed.wait(state).map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "host-state")
+            })?;
+        }
+        let session = state
+            .sessions
+            .get(session_id)
+            .expect("closing Session remains owned until worker acknowledgement");
+        let worker_group_id = session.binding.worker_group_id.clone();
+        let operation_id = session.candidate_operation_id;
+        let subject_id = session.subject_id.clone();
+        drop(state);
+        let route = match self
             .process
             .workers
-            .route_for_group(&session.binding.worker_group_id, OperationClassV1::Open)?;
-        route
-            .worker
-            .release_subject(session.candidate_operation_id, &session.subject_id)?;
-        state.sessions.remove(session_id);
+            .route_for_group(&worker_group_id, OperationClassV1::Open)
+        {
+            Ok(route) => Some(route),
+            Err(error) if error.code == SelectedHostErrorCode::WorkerEpochFailed => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(route) = route
+            && let Err(error) = route.worker.release_subject(operation_id, &subject_id)
+        {
+            self.process.workers.observe_failure(
+                &route.worker_group_id,
+                &error,
+                route.worker.is_live(),
+            );
+            if route.worker.is_live()
+                || !matches!(
+                    error.code,
+                    prisena_format_plugin_contract::OperationFailureCodeV1::WorkerLost
+                        | prisena_format_plugin_contract::OperationFailureCodeV1::Shutdown
+                )
+            {
+                return Err(error.into());
+            }
+        }
+        let mut state = lock(&self.state)?;
+        if state.sessions.get(session_id).is_some_and(|session| {
+            session.candidate_operation_id == operation_id && session.subject_id == subject_id
+        }) {
+            state.sessions.remove(session_id);
+        }
+        drop(state);
+        self.state_changed.notify_all();
         Ok(true)
     }
 
@@ -1058,22 +1589,80 @@ impl Workbench {
     }
 
     pub fn close_generation(&self, generation_id: &str) -> Result<bool, SelectedHostError> {
-        Ok(lock(&self.state)?
+        let active = {
+            let mut state = lock(&self.state)?;
+            let Some(generation) = state.generations.get_mut(generation_id) else {
+                return Ok(false);
+            };
+            generation.closing = true;
+            generation.active_call.clone()
+        };
+        if let Some(active) = active {
+            let _ = active.cancel();
+        }
+        let mut state = lock(&self.state)?;
+        while state
             .generations
-            .remove(generation_id)
-            .is_some())
+            .get(generation_id)
+            .is_some_and(|generation| generation.in_flight)
+        {
+            state = self.state_changed.wait(state).map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "host-state")
+            })?;
+        }
+        Ok(state.generations.remove(generation_id).is_some())
     }
 
-    /// Retires every owner record for one native Window. In-flight Open calls
-    /// observe the removed Opening on completion and abort their late
-    /// candidate; #273 adds correlated cancellation and drain before return.
+    /// Fence this Window, cancel the operation classes that admit cancellation,
+    /// wait for every accepted call to drain, then release worker subjects.
     pub fn shutdown(&self) -> Result<(), SelectedHostError> {
-        let (openings, sessions) = {
+        let active_cancellations = {
             let mut state = lock(&self.state)?;
             if state.closed {
                 return Ok(());
             }
             state.closed = true;
+            for opening in state.openings.values_mut() {
+                opening.cancellation_requested = true;
+            }
+            for session in state.sessions.values_mut() {
+                session.closing = true;
+            }
+            for generation in state.generations.values_mut() {
+                generation.closing = true;
+            }
+            state
+                .openings
+                .values()
+                .filter_map(|opening| opening.active_call.clone())
+                .chain(
+                    state
+                        .generations
+                        .values()
+                        .filter_map(|generation| generation.active_call.clone()),
+                )
+                .collect::<Vec<_>>()
+        };
+        self.process.lifecycle.close_window(&self.window_id);
+        for cancellation in active_cancellations {
+            let _ = cancellation.cancel();
+        }
+        let (openings, sessions) = {
+            let mut state = lock(&self.state)?;
+            while state.openings.values().any(|opening| opening.in_flight)
+                || state
+                    .sessions
+                    .values()
+                    .any(|session| session.active_operations > 0)
+                || state
+                    .generations
+                    .values()
+                    .any(|generation| generation.in_flight)
+            {
+                state = self.state_changed.wait(state).map_err(|_| {
+                    SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "host-state")
+                })?;
+            }
             state.generations.clear();
             state.runs.clear();
             (
@@ -1082,7 +1671,8 @@ impl Workbench {
             )
         };
         let mut first_error = None;
-        for opening in openings.into_values() {
+        for (open_request_id, opening) in openings {
+            self.process.lifecycle.finish_open(&open_request_id);
             let Some(pending) = opening.pending else {
                 continue;
             };
@@ -1171,8 +1761,18 @@ impl Workbench {
                 | OperationClassV1::EngineExecution,
                 FormatOperationTarget::Session { session_id },
             ) => {
-                let session = state.sessions.get(session_id).ok_or_else(mismatch)?;
+                let session = state.sessions.get_mut(session_id).ok_or_else(mismatch)?;
                 ensure_route_binding(route, &session.binding)?;
+                if session.closing {
+                    return Err(mismatch());
+                }
+                session.active_operations =
+                    session.active_operations.checked_add(1).ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::CapacityExceeded,
+                            "session-operations",
+                        )
+                    })?;
                 Ok((
                     OperationOwnerV1::Session {
                         window_id: self.window_id.clone(),
@@ -1182,8 +1782,18 @@ impl Workbench {
                 ))
             }
             (OperationClassV1::Generation, FormatOperationTarget::Generation { generation_id }) => {
-                let generation = state.generations.get(generation_id).ok_or_else(mismatch)?;
+                let generation = state
+                    .generations
+                    .get_mut(generation_id)
+                    .ok_or_else(mismatch)?;
                 ensure_route_binding(route, &generation.binding)?;
+                if generation.closing || generation.in_flight {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OperationInFlight,
+                        "generation",
+                    ));
+                }
+                generation.in_flight = true;
                 Ok((
                     OperationOwnerV1::Generation {
                         window_id: self.window_id.clone(),
@@ -1196,14 +1806,103 @@ impl Workbench {
         }
     }
 
-    fn reset_open_in_flight(&self, target: &FormatOperationTarget) {
-        let FormatOperationTarget::Opening { open_request_id } = target else {
-            return;
+    fn install_active_call(
+        &self,
+        target: &FormatOperationTarget,
+        cancellation: Option<Arc<dyn FormatWorkerCancellation>>,
+    ) -> Result<bool, SelectedHostError> {
+        let mut state = lock(&self.state)?;
+        match target {
+            FormatOperationTarget::Opening { open_request_id } => {
+                let opening = state.openings.get_mut(open_request_id).ok_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
+                })?;
+                opening.active_call = cancellation;
+                Ok(opening.cancellation_requested)
+            }
+            FormatOperationTarget::Generation { generation_id } => {
+                let generation = state.generations.get_mut(generation_id).ok_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "generation")
+                })?;
+                generation.active_call = cancellation;
+                Ok(generation.closing)
+            }
+            FormatOperationTarget::Process | FormatOperationTarget::Session { .. } => Ok(false),
+        }
+    }
+
+    fn finish_failed_dispatch(&self, class: OperationClassV1, target: &FormatOperationTarget) {
+        if let Ok(mut state) = self.state.lock() {
+            match (class, target) {
+                (OperationClassV1::Open, FormatOperationTarget::Opening { open_request_id }) => {
+                    if let Some(opening) = state.openings.get_mut(open_request_id) {
+                        opening.in_flight = false;
+                        opening.active_call = None;
+                    }
+                }
+                (
+                    OperationClassV1::RetainedProjection
+                    | OperationClassV1::LiveRead
+                    | OperationClassV1::EngineExecution,
+                    FormatOperationTarget::Session { session_id },
+                ) => {
+                    if let Some(session) = state.sessions.get_mut(session_id) {
+                        session.active_operations = session.active_operations.saturating_sub(1);
+                    }
+                }
+                (
+                    OperationClassV1::Generation,
+                    FormatOperationTarget::Generation { generation_id },
+                ) => {
+                    if let Some(generation) = state.generations.get_mut(generation_id) {
+                        generation.in_flight = false;
+                        generation.active_call = None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.state_changed.notify_all();
+    }
+
+    fn finish_successful_dispatch(
+        &self,
+        class: OperationClassV1,
+        target: &FormatOperationTarget,
+    ) -> Result<(), SelectedHostError> {
+        let mut state = lock(&self.state)?;
+        let closed = state.closed;
+        let owner_closing = match (class, target) {
+            (
+                OperationClassV1::RetainedProjection | OperationClassV1::LiveRead,
+                FormatOperationTarget::Session { session_id },
+            ) => {
+                let session = state.sessions.get_mut(session_id).ok_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
+                })?;
+                session.active_operations = session.active_operations.saturating_sub(1);
+                session.closing
+            }
+            (OperationClassV1::Generation, FormatOperationTarget::Generation { generation_id }) => {
+                let generation = state.generations.get_mut(generation_id).ok_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "generation")
+                })?;
+                generation.in_flight = false;
+                generation.active_call = None;
+                generation.closing
+            }
+            (OperationClassV1::Control, FormatOperationTarget::Process) => false,
+            _ => false,
         };
-        if let Ok(mut state) = self.state.lock()
-            && let Some(opening) = state.openings.get_mut(open_request_id)
-        {
-            opening.in_flight = false;
+        drop(state);
+        self.state_changed.notify_all();
+        if closed || owner_closing {
+            Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "operation-owner",
+            ))
+        } else {
+            Ok(())
         }
     }
 }
@@ -1220,6 +1919,18 @@ fn ensure_route_binding(
             "worker-owner",
         ))
     }
+}
+
+fn lifecycle_error(error: selected_lifecycle::LifecycleError) -> SelectedHostError {
+    let code = match error {
+        selected_lifecycle::LifecycleError::Cancelled => SelectedHostErrorCode::OperationCancelled,
+        selected_lifecycle::LifecycleError::Capacity => SelectedHostErrorCode::CapacityExceeded,
+        selected_lifecycle::LifecycleError::Closed => SelectedHostErrorCode::OwnerMismatch,
+        selected_lifecycle::LifecycleError::OperationInFlight => {
+            SelectedHostErrorCode::OperationInFlight
+        }
+    };
+    SelectedHostError::new(code, "lifecycle")
 }
 
 pub fn default_operation_budget() -> OperationBudgetV1 {
@@ -1261,7 +1972,49 @@ mod tests {
     use prisena_format_plugin_contract::{
         OperationFailureCodeV1, Sha256Digest, operation_accounting_sha256,
     };
+    use std::sync::Condvar;
     use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+    struct CommitGate {
+        started: Mutex<bool>,
+        started_changed: Condvar,
+        released: Mutex<bool>,
+        released_changed: Condvar,
+        fail: bool,
+    }
+
+    impl CommitGate {
+        fn new(fail: bool) -> Arc<Self> {
+            Arc::new(Self {
+                started: Mutex::new(false),
+                started_changed: Condvar::new(),
+                released: Mutex::new(false),
+                released_changed: Condvar::new(),
+                fail,
+            })
+        }
+
+        fn wait_started(&self) {
+            let mut started = self.started.lock().unwrap();
+            while !*started {
+                started = self.started_changed.wait(started).unwrap();
+            }
+        }
+
+        fn release(&self) {
+            *self.released.lock().unwrap() = true;
+            self.released_changed.notify_all();
+        }
+
+        fn block(&self) {
+            *self.started.lock().unwrap() = true;
+            self.started_changed.notify_all();
+            let mut released = self.released.lock().unwrap();
+            while !*released {
+                released = self.released_changed.wait(released).unwrap();
+            }
+        }
+    }
 
     #[derive(Clone, Debug, Eq, PartialEq)]
     struct ObservedCall {
@@ -1279,6 +2032,7 @@ mod tests {
         releases: Mutex<Vec<(u64, String)>>,
         fail_next_abort: AtomicBool,
         fail_next_release: AtomicBool,
+        commit_gate: Mutex<Option<Arc<CommitGate>>>,
         next_operation: AtomicUsize,
     }
 
@@ -1315,6 +2069,7 @@ mod tests {
                 releases: Mutex::new(Vec::new()),
                 fail_next_abort: AtomicBool::new(false),
                 fail_next_release: AtomicBool::new(false),
+                commit_gate: Mutex::new(None),
                 next_operation: AtomicUsize::new(1),
             }
         }
@@ -1394,7 +2149,17 @@ mod tests {
             operation_id: u64,
             audit: &CandidateAuditV1,
             claim_id: &str,
+            session_id: &str,
         ) -> Result<CommitAcknowledgedV1, OperationFailureV1> {
+            if let Some(gate) = self.commit_gate.lock().unwrap().clone() {
+                gate.block();
+                if gate.fail {
+                    return Err(OperationFailureV1 {
+                        code: OperationFailureCodeV1::WorkerLost,
+                        subject: "commit".into(),
+                    });
+                }
+            }
             self.commits
                 .lock()
                 .unwrap()
@@ -1402,6 +2167,7 @@ mod tests {
             Ok(CommitAcknowledgedV1 {
                 candidate_id: audit.candidate_id.clone(),
                 claim_id: claim_id.into(),
+                session_id: session_id.into(),
                 subject_id: format!("subject-{operation_id}"),
             })
         }
@@ -1457,6 +2223,7 @@ mod tests {
             max_request_bytes: 1024,
             max_response_bytes: 1024,
             cancellable: true,
+            requires_execution_permit: class == OperationClassV1::EngineExecution,
             required_grants: grants.to_vec(),
         }
     }
@@ -1838,6 +2605,106 @@ mod tests {
                 .code,
             SelectedHostErrorCode::OwnerMismatch
         );
+    }
+
+    #[test]
+    fn publication_claim_rejects_late_cancel_lost_ack_and_closed_owner_completion() {
+        fn prepared(
+            window_id: &str,
+        ) -> (
+            Arc<FakeWorker>,
+            Arc<Workbench>,
+            String,
+            tempfile::NamedTempFile,
+        ) {
+            let workers = Arc::new(FormatWorkerRegistry::default());
+            let fake = Arc::new(FakeWorker::new());
+            workers
+                .register_worker("test.worker".into(), fake.clone())
+                .unwrap();
+            let process = Arc::new(ProcessWorkbenchRuntime::new(workers));
+            let workbench = Arc::new(process.create_workbench(window_id).unwrap());
+            let source = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(source.path(), b"source").unwrap();
+            let opening = workbench
+                .accept_open(
+                    "test.worker",
+                    default_operation_budget(),
+                    FormatOperationAuthority::default()
+                        .with_local_file(File::open(source.path()).unwrap())
+                        .unwrap(),
+                )
+                .unwrap();
+            workbench
+                .dispatch_operation(
+                    "private.open",
+                    &FormatOperationTarget::Opening {
+                        open_request_id: opening.clone(),
+                    },
+                    payload(b"{}"),
+                )
+                .unwrap();
+            (fake, workbench, opening, source)
+        }
+
+        let (fake, workbench, opening, _source) = prepared("window-late-cancel");
+        let gate = CommitGate::new(false);
+        *fake.commit_gate.lock().unwrap() = Some(gate.clone());
+        let committing = {
+            let workbench = workbench.clone();
+            let opening = opening.clone();
+            std::thread::spawn(move || workbench.commit_open(&opening))
+        };
+        gate.wait_started();
+        assert!(!workbench.abort_open(&opening).unwrap());
+        gate.release();
+        let session = committing.join().unwrap().unwrap();
+        assert!(workbench.close_session(&session.session_id).unwrap());
+        workbench.shutdown().unwrap();
+
+        let (fake, workbench, opening, _source) = prepared("window-lost-ack");
+        let gate = CommitGate::new(true);
+        *fake.commit_gate.lock().unwrap() = Some(gate.clone());
+        let committing = {
+            let workbench = workbench.clone();
+            let opening = opening.clone();
+            std::thread::spawn(move || workbench.commit_open(&opening))
+        };
+        gate.wait_started();
+        gate.release();
+        assert_eq!(
+            committing.join().unwrap().unwrap_err().code,
+            SelectedHostErrorCode::WorkerFailure
+        );
+        assert_eq!(workbench.ownership_snapshot().openings, 0);
+        assert_eq!(fake.aborts.lock().unwrap().len(), 1);
+        workbench.shutdown().unwrap();
+
+        let (fake, workbench, opening, _source) = prepared("window-closed-owner");
+        let gate = CommitGate::new(false);
+        *fake.commit_gate.lock().unwrap() = Some(gate.clone());
+        let committing = {
+            let workbench = workbench.clone();
+            let opening = opening.clone();
+            std::thread::spawn(move || workbench.commit_open(&opening))
+        };
+        gate.wait_started();
+        let closing = {
+            let workbench = workbench.clone();
+            std::thread::spawn(move || workbench.shutdown())
+        };
+        while !workbench.ownership_snapshot().closed {
+            std::thread::yield_now();
+        }
+        gate.release();
+        assert_eq!(
+            committing.join().unwrap().unwrap_err().code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        closing.join().unwrap().unwrap();
+        assert_eq!(workbench.ownership_snapshot().openings, 0);
+        assert_eq!(workbench.ownership_snapshot().sessions, 0);
+        assert_eq!(fake.releases.lock().unwrap().len(), 1);
     }
 
     #[test]
