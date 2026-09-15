@@ -6,6 +6,11 @@ authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
 
+[features]
+default = ["compatibility-all"]
+compatibility-all = ["prisena-core/compatibility-all"]
+selected-worker = ["prisena-core/selected-worker"]
+
 [lib]
 name = "prisena_lib"
 # The current product is macOS desktop only: the executable consumes this Rust
@@ -19,9 +24,10 @@ tauri-build = { version = "2", features = [] }
 # Every inspection, evidence, and execution behaviour lives in the kernel; this
 # crate owns only the Tauri command facade, the native pickers, and the app
 # lifecycle.
-prisena-core = { path = "../crates/prisena-core" }
+prisena-core = { path = "../crates/prisena-core", default-features = false }
 prisena-format-plugin-host = { path = "../crates/prisena-format-plugin-host" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["rt"] }
@@ -44,7 +50,6 @@ objc2-local-authentication = { version = "=0.3.2", default-features = false, fea
 security-framework-sys = { version = "2.17.0", features = ["OSX_10_15"] }
 
 [dev-dependencies]
-serde_json = "1"
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }

@@ -1,4 +1,5 @@
 import type { FileRoute, TargetKind } from "../../types";
+import type { dispatchFormatOperation } from "../../api/formatOperation";
 
 export type ManagedFormatTargetKind = "parquetFile" | "paimonTable";
 
@@ -125,6 +126,11 @@ export interface AdmittedFormatFunctions {
 
 export interface FormatFrontendModule {
   readonly descriptor: FormatFrontendModuleDescriptor;
+  /**
+   * The one bounded native transport available to a format module. Operation
+   * keys and private decoders remain private to that module.
+   */
+  readonly dispatchOperation: typeof dispatchFormatOperation;
   /**
    * Keep this switch format-native. A table module maps its own embedded files
    * rather than delegating them to a standalone file module.

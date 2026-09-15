@@ -174,6 +174,11 @@ fn resolve_with_catalog(
         mode,
         platform: request.platform,
         profile: request.profile,
+        host_cargo_features: vec![if mode == BuildModeV1::CompatibilityAll {
+            "compatibility-all".into()
+        } else {
+            "selected-worker".into()
+        }],
         requested_formats: requested,
         resolved_groups,
         selected_functions,
@@ -606,6 +611,7 @@ mod tests {
                 .source_input_roots
                 .contains(&"crates/prisena-format-worker-runtime".into())
         );
+        assert_eq!(host.host_cargo_features, ["selected-worker"]);
 
         let worker = resolve_with_catalog(
             request(BuildSelection::Formats(vec![RequestedFormatSelection {
@@ -621,6 +627,15 @@ mod tests {
                 .source_input_roots
                 .contains(&"crates/prisena-format-worker-runtime".into())
         );
+        assert_eq!(worker.host_cargo_features, ["selected-worker"]);
+
+        let compatibility = resolve_with_catalog(
+            request(BuildSelection::CompatibilityAll),
+            &inputs(),
+            &catalog,
+        )
+        .unwrap();
+        assert_eq!(compatibility.host_cargo_features, ["compatibility-all"]);
     }
 
     #[test]

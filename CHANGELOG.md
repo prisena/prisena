@@ -8,6 +8,15 @@ interfaces are still experimental.
 
 ### Added
 
+- A separately compiled, format-neutral Selected Worker host behind one
+  `selected-worker` Cargo feature, while the existing application remains under
+  the mutually exclusive `compatibility-all` feature. Its generic registry
+  derives operation class, native owner, grants, claims, Session and Run
+  identities; coordinates bounded private Open/dispatch/release; preserves
+  host-owned Workspace, settings, Connection and Keychain authority; and gives
+  the one frontend a strict private JSON transport. `format-host:check` rejects
+  format leaves/providers, DataFusion, Query, Generator, capture, and worker
+  runtime from the selected host graph. No production format has cut over.
 - A complete first-party Format Worker operation foundation: an exact
   platform-specific contract identity and private operation-catalog digest,
   fixed bounded dual-socket frames, host-derived operation classes and grants,

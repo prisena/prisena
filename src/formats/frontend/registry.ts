@@ -1,3 +1,4 @@
+import { dispatchFormatOperation } from "../../api/formatOperation";
 import { PAIMON_FUNCTION_IDS, paimonFrontendModule } from "./paimon";
 import { PARQUET_FUNCTION_IDS, parquetFrontendModule } from "./parquet";
 import {
@@ -328,6 +329,12 @@ function validateModules(
         `${targetKind} Query function ${queryFunctionId} is not declared by its descriptor`,
       );
     }
+    if (moduleValue.dispatchOperation !== dispatchFormatOperation) {
+      throw new FormatFrontendError(
+        "invalidModule",
+        `${targetKind} must use the bounded format operation transport`,
+      );
+    }
     const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
     const descriptor = Object.freeze({
       targetKind,
@@ -336,6 +343,7 @@ function validateModules(
     });
     byTarget.set(targetKind, Object.freeze({
       descriptor,
+      dispatchOperation: dispatchFormatOperation,
       projectRoute: (
         route: Parameters<FormatFrontendModule["projectRoute"]>[0],
         admitted: AdmittedFormatFunctions,

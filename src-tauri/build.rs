@@ -1,4 +1,15 @@
 fn main() {
+    let selected_worker = std::env::var_os("CARGO_FEATURE_SELECTED_WORKER").is_some();
+    if selected_worker {
+        // The selected host ships only the active selected tree. Its direct
+        // Cargo compile must not require Compatibility Cohort icons or global
+        // Generator helpers. Tauri's merge uses null as deletion.
+        const CONFIG: &str = r#"{"bundle":{"resources":null,"icon":null}}"#;
+        // Safety: a Cargo build script is single-threaded, and this happens
+        // before tauri-build or another library reads the process environment.
+        unsafe { std::env::set_var("TAURI_CONFIG", CONFIG) };
+        println!("cargo:rustc-env=TAURI_CONFIG={CONFIG}");
+    }
     // Tauri's context macro requires a PNG even when icon generation has not
     // run (for example, a Rust-only test from a clean checkout). Materialize a
     // tiny fallback only when the real generated icon is absent; never replace
@@ -18,9 +29,11 @@ fn main() {
     // Rust-only checks do not need the Java writers. Tauri requires every
     // resource directory to exist even when it contains no files. Native CLI
     // builds prepare the runtime, and beforeBundleCommand verifies it in full.
-    std::fs::create_dir_all("resources/generator-runtime")
-        .expect("create generator resource directory");
-    std::fs::create_dir_all("resources/orc-generator")
-        .expect("create ORC generator resource directory");
+    if !selected_worker {
+        std::fs::create_dir_all("resources/generator-runtime")
+            .expect("create generator resource directory");
+        std::fs::create_dir_all("resources/orc-generator")
+            .expect("create ORC generator resource directory");
+    }
     tauri_build::build()
 }

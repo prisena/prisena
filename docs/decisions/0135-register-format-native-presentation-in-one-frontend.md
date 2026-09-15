@@ -2,7 +2,8 @@
 
 - **Status:** Accepted and representative Parquet/Paimon slice implemented on
   2026-09-14; ADR-0136 now supplies native startup admission and snapshot
-  delivery. Production worker operations remain unimplemented.
+  delivery, and #272 supplies their generic bounded private-operation adapter.
+  Production format operations remain unimplemented.
 - **Decision ticket:** [Choose the frontend Format Plugin interface and shared Workbench ownership](https://github.com/prisena/prisena/issues/248)
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Refines:** ADR-0133's package/frontend boundary and ADR-0134's View Modules,

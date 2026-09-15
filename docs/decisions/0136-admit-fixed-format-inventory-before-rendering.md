@@ -1,6 +1,8 @@
 # ADR-0136: Admit a fixed format inventory before rendering
 
-- **Status:** Accepted; representative startup slice implemented on 2026-09-14.
+- **Status:** Accepted; representative startup slice implemented on 2026-09-14,
+  with #272 adding the selected host's fixed active-tree path and empty
+  host-only catalog.
 - **Decision ticket:** [Define startup discovery, version admission, and plugin failure behavior](https://github.com/prisena/prisena/issues/249)
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Amends:** ADR-0133's one-process-per-format and proxy-only local-read choices.

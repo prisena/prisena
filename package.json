@@ -28,6 +28,7 @@
     "icon": "bun run scripts/generate-app-icon.ts",
     "format-plugins:check": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- check",
     "format-plugins:write": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write",
+    "format-host:check": "scripts/check-selected-host-graph.sh",
     "prisena:plan": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- plan",
     "prisena:prepare": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- prepare",
     "prisena:verify": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- verify",

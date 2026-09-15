@@ -4,8 +4,10 @@ Status: accepted and implemented for the representative Parquet/Paimon slice
 under [ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
 and [#248](https://github.com/prisena/prisena/issues/248). ADR-0136 and #249 now
 supply native package admission and the validated pre-render startup snapshot.
-ADR-0138 expands this boundary across all eight formats during their complete
-worker cutovers; those migrations are not implemented.
+#272 adds the generic bounded private-operation transport and Open/Session
+lifecycle calls to the representative Parquet/Paimon modules. ADR-0138 expands
+this boundary across all eight formats during their complete worker cutovers;
+those migrations are not implemented.
 
 ## Scope
 
@@ -47,6 +49,7 @@ interface FormatFrontendModuleDescriptor {
 
 interface FormatFrontendModule {
   readonly descriptor: FormatFrontendModuleDescriptor;
+  readonly dispatchOperation: typeof dispatchFormatOperation;
   projectRoute(
     route: FileRoute,
     admitted: AdmittedFormatFunctions,
@@ -79,6 +82,13 @@ functions, dependency cycles, invalid decisions, missing owners, mutable
 registration tricks, and route projections that return an undeclared function,
 another target, or a stale decision. The registry rebuilds and freezes module
 descriptors and returned projections instead of trusting caller-owned objects.
+
+The generic operation adapter serializes one private request to a fixed 8 MiB
+JSON string, sends only an operation key and opaque native owner identity,
+strictly decodes the common disposition/progress/accounting envelope, then
+hands the private response to the owning format decoder. Open commit/abort and
+Session close use generic host commands; the renderer never supplies an
+operation class, grant, claim, Window identity, worker group, or Run identity.
 
 A module projects only its format-native `FileRoute`. Target Revision and
 successful Run remain Workbench roots. Workbench Query reads the module's
@@ -235,8 +245,9 @@ Rust and frontend compilation. The one frontend bundle remains compiled whole.
 This slice registers only standalone Parquet and Paimon, including Paimon's
 private ORC/Avro child functions. Standalone ORC, Avro, CSV, Iceberg, Delta,
 Hudi, Generator actions, Workspace recognition/Open surfaces, and remaining
-operation paths need separate migrations. #249
-still owns native discovery, exact startup identity, artifact verification, and
-mixed-cohort rejection. Native WKWebView, packaging, signing, notarization, and
+operation paths need separate migrations. #249 owns native discovery, exact
+startup identity, artifact verification, and mixed-cohort rejection; #272 owns
+the generic private transport without claiming a format cutover. Native
+WKWebView, packaging, signing, notarization, and
 distribution acceptance remain pending. Prisena remains a local macOS
 inspection prototype, not a production-ready or official Apache project.

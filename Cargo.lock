@@ -5653,6 +5653,8 @@ dependencies = [
  "prisena-capture",
  "prisena-csv",
  "prisena-delta",
+ "prisena-format-plugin-contract",
+ "prisena-format-plugin-host",
  "prisena-generator",
  "prisena-hudi",
  "prisena-iceberg",

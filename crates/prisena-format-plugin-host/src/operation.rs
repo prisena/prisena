@@ -214,6 +214,14 @@ struct InFlightResultBytes {
 }
 
 impl WorkerConnection {
+    pub fn operation_declarations(&self) -> impl ExactSizeIterator<Item = &OperationDeclarationV1> {
+        self.inner.declarations.values()
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.inner.live.load(Ordering::Acquire) && !self.inner.closing.load(Ordering::Acquire)
+    }
+
     pub fn connect(
         mut control: UnixStream,
         data: UnixStream,

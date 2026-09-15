@@ -415,6 +415,7 @@ describe("format frontend registry", () => {
         functionIds: [...parquetFrontendModule.descriptor.functionIds],
         queryFunctionId: "parquet.query",
       },
+      dispatchOperation: parquetFrontendModule.dispatchOperation,
       projectRoute(route, admitted) {
         routeProjectionCalls += 1;
         return parquetFrontendModule.projectRoute(route, admitted);
@@ -438,6 +439,7 @@ describe("format frontend registry", () => {
         ...parquetFrontendModule.descriptor,
         queryFunctionId: "parquet.open",
       },
+      dispatchOperation: parquetFrontendModule.dispatchOperation,
       projectRoute: parquetFrontendModule.projectRoute,
     };
     expect(errorCode(() => createReducedFormatFrontendsForTest({
@@ -492,6 +494,7 @@ describe("format frontend registry", () => {
         functionIds: [],
         queryFunctionId: null,
       },
+      dispatchOperation: parquetFrontendModule.dispatchOperation,
       projectRoute: parquetFrontendModule.projectRoute,
     };
     expect(errorCode(() => admitFormatFrontends(
@@ -505,6 +508,7 @@ describe("format frontend registry", () => {
         functionIds: ["parquet.schema"],
         queryFunctionId: null,
       },
+      dispatchOperation: paimonFrontendModule.dispatchOperation,
       projectRoute: paimonFrontendModule.projectRoute,
     };
     expect(errorCode(() => admitFormatFrontends([], [wrongOwner])))
@@ -513,6 +517,16 @@ describe("format frontend registry", () => {
     expect(errorCode(() => admitFormatFrontends([
       { id: "parquet.recognize", decision: "available" },
     ], [paimonFrontendModule]))).toBe("availableWithoutFrontendOwner");
+
+    const bypassTransport: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      dispatchOperation: (async () => {
+        throw new Error("bypass");
+      }) as FormatFrontendModule["dispatchOperation"],
+    };
+    expect(errorCode(() => createReducedFormatFrontendsForTest({
+      modules: [bypassTransport, paimonFrontendModule],
+    }))).toBe("invalidModule");
   });
 
   test("defensively freezes registrations, snapshots, actions, and mutable projections", () => {
@@ -535,9 +549,11 @@ describe("format frontend registry", () => {
     };
     const mutableModule: {
       descriptor: typeof mutableDescriptor;
+      dispatchOperation: FormatFrontendModule["dispatchOperation"];
       projectRoute: FormatFrontendModule["projectRoute"];
     } = {
       descriptor: mutableDescriptor,
+      dispatchOperation: parquetFrontendModule.dispatchOperation,
       projectRoute: () => mutableProjection,
     };
     const registry = createReducedFormatFrontendsForTest({
@@ -547,6 +563,9 @@ describe("format frontend registry", () => {
     const projection = projectParquet(registry, { page: "overview" });
     ids.length = 0;
     mutableDescriptor.queryFunctionId = null;
+    mutableModule.dispatchOperation = (async () => {
+      throw new Error("mutated transport");
+    }) as FormatFrontendModule["dispatchOperation"];
     mutableModule.projectRoute = () => { throw new Error("mutated registration"); };
     mutableProjection.required = {
       functionId: "parquet.schema",
@@ -583,6 +602,7 @@ describe("format frontend registry", () => {
         ...parquetFrontendModule.descriptor,
         functionIds,
       },
+      dispatchOperation: parquetFrontendModule.dispatchOperation,
       projectRoute,
     });
 

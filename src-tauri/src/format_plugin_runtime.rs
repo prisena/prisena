@@ -11,8 +11,10 @@ use prisena_format_plugin_host::contract::{
 use prisena_format_plugin_host::{
     ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, RecognitionCatalog,
     RecognitionOutcome, RecognitionRejectionCode, RecognitionRoot, StartedInventory,
-    StartupOutcome, managed_embedded_migration_provider_v1, start_inventory,
+    StartupOutcome, start_inventory,
 };
+#[cfg(feature = "compatibility-all")]
+use prisena_format_plugin_host::managed_embedded_migration_provider_v1;
 use tauri::{Runtime, State};
 
 const INVENTORY_FILE: &str = "inventory.json";
@@ -130,7 +132,7 @@ impl FormatPluginRuntime {
     }
 
     fn from_resource_root(resource_root: PathBuf, platform: PlatformIdentity) -> Self {
-        let catalog = match HostCatalog::managed([managed_embedded_migration_provider_v1()]) {
+        let catalog = match configured_host_catalog() {
             Ok(catalog) => catalog,
             Err(_) => {
                 return Self::blocked(
@@ -208,7 +210,7 @@ impl FormatPluginRuntime {
         live
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "compatibility-all"))]
     pub(crate) fn allows_invoke(&self, command: &str) -> bool {
         self.invoke_rejection_code(command).is_none()
     }
@@ -229,7 +231,7 @@ impl FormatPluginRuntime {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "compatibility-all"))]
     pub(crate) fn is_function_available(&self, function_id: &str) -> bool {
         matches!(self.function_gate(function_id), FunctionGate::Available)
     }
@@ -273,7 +275,7 @@ impl FormatPluginRuntime {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "compatibility-all"))]
     pub(crate) fn checked_for_test() -> Self {
         let platform = host_platform();
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -342,6 +344,17 @@ impl FormatPluginRuntime {
     }
 }
 
+fn configured_host_catalog() -> Result<HostCatalog, prisena_format_plugin_host::CatalogError> {
+    #[cfg(feature = "compatibility-all")]
+    {
+        HostCatalog::managed([managed_embedded_migration_provider_v1()])
+    }
+    #[cfg(feature = "selected-worker")]
+    {
+        HostCatalog::managed(Vec::new())
+    }
+}
+
 #[tauri::command]
 pub(crate) fn get_format_plugin_startup(
     state: State<'_, FormatPluginRuntime>,
@@ -368,6 +381,7 @@ pub(crate) fn guard_invoke_handler<R: Runtime>(
     }
 }
 
+#[cfg(feature = "compatibility-all")]
 pub(crate) fn open_function_id(format_id: &str) -> Option<&'static str> {
     match format_id {
         "parquet" => Some("parquet.open"),
@@ -376,6 +390,7 @@ pub(crate) fn open_function_id(format_id: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg(feature = "compatibility-all")]
 pub(crate) fn query_function_id(format_id: &str) -> Option<&'static str> {
     match format_id {
         "parquet" => Some("parquet.query"),
@@ -394,10 +409,22 @@ fn host_platform() -> PlatformIdentity {
 fn select_resource_base(resource_dir: Option<PathBuf>, debug_build: bool) -> Option<PathBuf> {
     match resource_dir {
         Some(resource_dir) => Some(resource_dir.join("format-plugins")),
-        _ if debug_build => {
-            Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/format-plugins"))
-        }
+        _ if debug_build => Some(debug_resource_base()),
         None => None,
+    }
+}
+
+fn debug_resource_base() -> PathBuf {
+    #[cfg(feature = "compatibility-all")]
+    {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/format-plugins")
+    }
+    #[cfg(feature = "selected-worker")]
+    {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("src-tauri is directly under the repository root")
+            .join(".scratch/format-build/staging/active/format-plugins")
     }
 }
 
@@ -425,7 +452,7 @@ fn platform_directory(platform: &PlatformIdentity) -> Option<String> {
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "compatibility-all"))]
 mod tests {
     use std::fs;
 
@@ -655,5 +682,57 @@ mod tests {
 
         let rejected = get_ipc_response(&webview, request("forbidden_probe")).unwrap_err();
         assert!(rejected.to_string().contains(BLOCKED_INVOKE_CODE));
+    }
+}
+
+#[cfg(all(test, feature = "selected-worker"))]
+mod selected_tests {
+    use std::fs;
+
+    use super::*;
+    use prisena_format_plugin_host::contract::{
+        FormatFunctionDecisionKind, INVENTORY_SCHEMA_V1, PluginInventoryV1,
+    };
+
+    #[test]
+    fn empty_selected_inventory_is_ready_without_an_embedded_provider() {
+        let root = tempfile::tempdir().unwrap();
+        let platform = host_platform();
+        let catalog = configured_host_catalog().unwrap();
+        let inventory = PluginInventoryV1 {
+            schema_version: INVENTORY_SCHEMA_V1.into(),
+            startup_contract: managed_startup_contract_identity_v1(&platform),
+            function_catalog_sha256: catalog.sha256().clone(),
+            packages: Vec::new(),
+        };
+        fs::write(
+            root.path().join(INVENTORY_FILE),
+            serde_json::to_vec_pretty(&inventory).unwrap(),
+        )
+        .unwrap();
+        let runtime = FormatPluginRuntime::from_resource_root(root.path().to_path_buf(), platform);
+        let StartupAdmissionState::Ready { snapshot } = runtime.presentation() else {
+            panic!("host-only selected inventory was blocked");
+        };
+        assert_eq!(snapshot.functions.len(), 33);
+        assert!(snapshot.functions.iter().all(|function| {
+            function.decision == FormatFunctionDecisionKind::NotSelected
+        }));
+        assert!(runtime.commands_are_ready());
+        runtime.shutdown().unwrap();
+    }
+
+    #[test]
+    fn unbundled_selected_debug_uses_only_the_active_staging_tree() {
+        assert_eq!(
+            select_resource_base(None, true),
+            Some(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .parent()
+                    .unwrap()
+                    .join(".scratch/format-build/staging/active/format-plugins")
+            )
+        );
+        assert_eq!(select_resource_base(None, false), None);
     }
 }

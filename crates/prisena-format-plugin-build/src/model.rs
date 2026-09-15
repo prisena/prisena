@@ -147,6 +147,7 @@ pub struct BuildPlanV1 {
     pub mode: BuildModeV1,
     pub platform: PlatformIdentity,
     pub profile: BuildProfileV1,
+    pub host_cargo_features: Vec<String>,
     pub requested_formats: Vec<RequestedFormatSelection>,
     pub resolved_groups: Vec<ResolvedBuildGroupV1>,
     pub selected_functions: Vec<String>,
