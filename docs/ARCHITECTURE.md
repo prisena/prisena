@@ -48,6 +48,18 @@ worktree-bound receipts, execution reports, selected ORC/Hudi helper staging,
 atomic active-tree replacement, and a real admitted/reaped test worker. No
 production format or format-neutral application graph has crossed this seam.
 
+#271 implements the next shared foundation. The closed, platform-specific
+Operation Contract Identity covers the binary frame layout, typed control and
+host-port schemas, fixed policy and semantic revisions; each worker's private
+operation catalog has its own digest. `prisena-format-worker-runtime` owns the
+bounded adapter queue, two-lane transport, fd reads, host-port correlation,
+accounting cleanup and candidate lifecycle. `prisena-format-plugin-host` owns
+the matching connection, source/output/helper authority, terminal fencing and
+drain. This primitive currently accepts already-connected Unix sockets and a
+test adapter. #272 still owns its composition with the startup supervisor,
+format-neutral Workbench and generic Tauri dispatch, so the static application
+graph remains current.
+
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) order the implementation:
 four shared foundations, then Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
@@ -1180,6 +1192,13 @@ modules but no Tauri shell. Its current host-only and test-worker profiles are
 foundation evidence; the static all-format application remains the
 Compatibility Cohort.
 
+`prisena-format-plugin-contract` also owns the complete operation envelope and
+identity. `prisena-format-worker-runtime` is the first-party worker-side module;
+it invokes one format-private adapter without learning any Structure DTO.
+`prisena-format-plugin-host::WorkerConnection` is the host-side authority and
+transport seam. These modules have no Tauri dependency and do not yet replace
+the static `prisena-core` composition.
+
 [ADR-0039](decisions/0039-split-the-rust-kernel-by-concern.md) records this
 ownership split and the root Cargo workspace. It is a locality and
 selective-consumer decision, not a claim that the complete application has a
@@ -1198,6 +1217,9 @@ to the implementation.
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Format frontend registration | `FormatFrontendModule` and the application-lifetime `AdmittedFormatFunctions` registry under `src/formats/frontend/` | Keep one frontend bundle; validate one owner per known Parquet/Paimon function; project each selected format-native File Route from one immutable `available` / `notSelected` snapshot; map actions through format-owned helpers, with `notProvided` carrying no fabricated Function ID; keep Paimon child routes parent-owned; perform no discovery, native authority or Workbench lifecycle transition |
 | Format build orchestration | `FormatBuildWorkspace` and `prisena-format-build` in `crates/prisena-format-plugin-build` | Resolve one argument-only Format Build Selection into exact coarse groups, private roles, functions, helpers, worker grouping, cache roles, and source roots; hash the closed current source closure; build the test worker or retain the Compatibility Cohort; stream and atomically replace one worktree-local active tree; independently re-admit it; bind it to an exact receipt; and archive commands, cache state, Cargo Fresh units and timings, helper/frontend work, artifacts, and resource counters. Own no runtime format operation or Tauri lifecycle |
+| Format operation contract | Operation catalog, frame and control/port types in `crates/prisena-format-plugin-contract` | Derive one platform-specific exact identity from the closed schema, binary frame descriptor, fixed bounds and semantic revisions; digest each format-private operation catalog independently; define classes, grants, accounting, candidates and stable failures without defining a common format evidence shape |
+| Format worker runtime | `WorkerRuntime`, `FormatWorkerAdapter`, and `OperationContext` in `crates/prisena-format-worker-runtime` | Handshake an admitted identity over separate control/data sockets; schedule bounded private calls; own local-fd reads, host-port correlation, monotonic accounting, cancellation cleanup, candidate promotion/release, terminal IDs and clean shutdown. Own no host source credential, Session publication or format DTO |
+| Format worker host connection | `WorkerConnection`, `HostOperationRequest`, and purpose-specific grant/port interfaces in `crates/prisena-format-plugin-host` | Derive class/schema/authority from the immutable catalog; proxy contained directory/remote reads, staging output, spill and helpers; validate accounting and candidate closeout; fence epochs and wait for host-port drain. It currently composes only with the private test adapter; #272/#273 own application dispatch and publication |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |

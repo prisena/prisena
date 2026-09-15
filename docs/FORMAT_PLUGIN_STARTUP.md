@@ -7,9 +7,11 @@ while the startup, selection and frontend seams are installed. This state does
 not claim that those two implementations are isolated or selectively built yet.
 
 ADR-0136 is the startup decision record. ADR-0137 and the
-[selective build contract](FORMAT_PLUGIN_BUILDS.md) define how future
-development commands will build and stage the exact inventory before this
-implemented admission path runs. Those commands are not implemented yet.
+[selective build contract](FORMAT_PLUGIN_BUILDS.md) define how development
+commands build and stage the exact inventory before this
+implemented admission path runs. ADR-0137's commands are implemented by #270.
+The separate production operation handshake/runtime is implemented by #271,
+but no production format uses it until the later host and format cutovers.
 ADR-0138 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) define when
 each temporary embedded provider is replaced and finally removed.
 This document describes the current startup operator and developer workflow.

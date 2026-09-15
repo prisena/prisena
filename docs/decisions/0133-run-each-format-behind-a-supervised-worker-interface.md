@@ -1,8 +1,9 @@
 # ADR-0133: Run formats behind supervised worker interfaces
 
 - **Status:** Accepted design on 2026-09-13; worker cardinality and local-read
-  transport amended by ADR-0136 on 2026-09-14. Production migration and native
-  gates remain open.
+  transport amended by ADR-0136 on 2026-09-14; common operation contract and
+  runtime foundation implemented by #271 on 2026-09-15. Production adapter,
+  host-composition and native gates remain open.
 - **Decision ticket:** [Choose the host and native Format Plugin interfaces for inspection, Query, and generation](https://github.com/prisena/prisena/issues/246)
 - **Map:** [Chart independently built format plugins loaded at Prisena startup](https://github.com/prisena/prisena/issues/242)
 - **Design baseline:** `09411eb9da3aefc0f825c14f110efb1a6754b9ba`

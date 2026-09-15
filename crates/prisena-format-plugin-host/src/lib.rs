@@ -10,6 +10,7 @@
 mod admission;
 mod catalog;
 mod diagnostic;
+mod operation;
 mod recognition;
 mod secure_fs;
 mod supervision;
@@ -23,6 +24,10 @@ pub use catalog::{
     CatalogError, CatalogErrorCode, EmbeddedFormatDefinition, EmbeddedProviderDefinition,
     HostCatalog, HostFormatDefinition, HostFunctionDefinition,
     MANAGED_EMBEDDED_MIGRATION_REVISION_V1, managed_embedded_migration_provider_v1,
+};
+pub use operation::{
+    HelperPort, HostGrant, HostOperationOutcome, HostOperationProgress, HostOperationRequest,
+    RemoteSourcePort, WorkerCall, WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
 };
 pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,

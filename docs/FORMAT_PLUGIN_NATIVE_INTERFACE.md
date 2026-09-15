@@ -2,7 +2,9 @@
 
 Status: accepted design under [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md),
 as amended by ADR-0136's startup inventory, worker-group and local-descriptor
-decisions. Production Open/Query/Generator migration remains unimplemented.
+decisions. The common operation contract, host connection and first-party
+worker runtime are implemented by #271; no production format adapter or
+Open/Query/Generator route uses them yet.
 ADR-0138 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) now fix the
 shared-foundation and eight-format implementation order.
 The current local inspection prototype and its existing acceptance limits still
@@ -76,6 +78,46 @@ JSON metadata uses a strict schema; source/binary chunks are bytes, not
 base64-wrapped unbounded objects. Protocol limits and chunk sizes are fixed
 versioned SDK policy and must be frozen in the native prototype; they cannot
 weaken existing operation limits or be chosen by a plugin message.
+
+### Implemented operation foundation
+
+`prisena-format-plugin-contract` now derives a platform-specific Operation
+Contract Identity from the closed schema, the exact 40-byte `PFO1` big-endian
+frame layout, semantic revisions and fixed policy. A separately digested
+operation catalog binds each private operation key to one Function ID, class,
+request/response schema digest, byte limits, cancellation policy and exact
+grant closure. Reordering declarations or grants does not change that catalog
+identity; changing a private schema does. This identity is deliberately
+separate from the narrower startup identity and from package Artifact Identity.
+
+`prisena-format-plugin-host::WorkerConnection` and
+`prisena-format-worker-runtime::WorkerRuntime` perform a second, exact
+artifact/launch/process/connection-correlated handshake over caller-supplied
+Unix sockets. They use physically separate control and data lanes. The fixed
+V1 limits are a 256 KiB catalog, 64 KiB control frame, 256 KiB data chunk,
+8 MiB private request or response, 16 MiB aggregate in-flight data, eight
+running operations, 64 queued operations, 128 host-port requests per operation,
+4,096 retained terminal identities, a 30 second operation deadline ceiling and
+a 5 second drain deadline. Progress is coalesced at a 250 ms interval while an
+exact terminal update may pass immediately. Reaching terminal capacity refuses
+another operation for that worker epoch; identities are never reused.
+
+The runtime owns bounded dispatch, private adapter invocation, cancellation,
+reservation cleanup, candidates and shutdown. The host derives authority from
+the admitted catalog, transfers only a read-only local file descriptor, keeps
+directory traversal behind an allowlisted descriptor-relative `openat` walk,
+and proxies bounded remote range/list, staging-output, spill and exact-helper
+requests. Revocation signals remote/helper owners and host completion waits for
+their in-flight calls before reporting worker drain. Candidate commit is exact
+and idempotent for one operation/audit/claim; abort and subject release retain
+that operation correlation.
+
+This is the production-shaped connection primitive, exercised with a private
+test adapter. The startup supervisor does not yet pass these sockets to a
+production worker, `prisena-core` and Tauri still use their concrete static
+dispatch, and no format catalog/provider is shipped through this path. #272
+owns host composition and generic dispatch; #273 owns publication and the
+multi-owner application lifecycle proof.
 
 Each registered operation key has one immutable host-known class:
 
@@ -452,8 +494,9 @@ Required native proof includes:
 - Contract mismatch and a private plugin rebuild accepted by an unchanged
   host, with a common semantic change rejected by the old host.
 
-These are prototype and implementation gates, not tests executed by this
-documentation PR. Existing tickets separately own frontend attachment,
-startup inventory and presentation, numerical wire/runtime limits, build
-acceptance and migration sequencing. This document fixes the native ownership
-and operation semantics on which those decisions depend.
+The common framing/runtime subset above now has automated contract, saturation,
+fd/directory/remote/output/helper, accounting, cancellation/drain, candidate,
+epoch and worker-loss coverage. The listed production-format, multi-owner,
+native UI, helper-process and performance gates remain assigned to later
+migration issues. This document fixes the native ownership and operation
+semantics on which those decisions depend.
