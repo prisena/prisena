@@ -1014,25 +1014,28 @@ impl Workbench {
     }
 
     pub fn abort_open(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
-        let opening = lock(&self.state)?.openings.remove(open_request_id);
-        let Some(opening) = opening else {
+        let mut state = lock(&self.state)?;
+        let Some(opening) = state.openings.get(open_request_id) else {
             return Ok(false);
         };
-        if let Some(pending) = opening.pending {
-            let route = self
-                .process
-                .workers
-                .route_for_group(&opening.binding.worker_group_id, OperationClassV1::Open)?;
-            route
-                .worker
-                .abort_candidate(pending.operation_id, &pending.audit.candidate_id)?;
-        }
+        let Some(pending) = &opening.pending else {
+            state.openings.remove(open_request_id);
+            return Ok(true);
+        };
+        let route = self
+            .process
+            .workers
+            .route_for_group(&opening.binding.worker_group_id, OperationClassV1::Open)?;
+        route
+            .worker
+            .abort_candidate(pending.operation_id, &pending.audit.candidate_id)?;
+        state.openings.remove(open_request_id);
         Ok(true)
     }
 
     pub fn close_session(&self, session_id: &str) -> Result<bool, SelectedHostError> {
-        let session = lock(&self.state)?.sessions.remove(session_id);
-        let Some(session) = session else {
+        let mut state = lock(&self.state)?;
+        let Some(session) = state.sessions.get(session_id) else {
             return Ok(false);
         };
         let route = self
@@ -1042,6 +1045,7 @@ impl Workbench {
         route
             .worker
             .release_subject(session.candidate_operation_id, &session.subject_id)?;
+        state.sessions.remove(session_id);
         Ok(true)
     }
 
@@ -1257,7 +1261,7 @@ mod tests {
     use prisena_format_plugin_contract::{
         OperationFailureCodeV1, Sha256Digest, operation_accounting_sha256,
     };
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
 
     #[derive(Clone, Debug, Eq, PartialEq)]
     struct ObservedCall {
@@ -1273,6 +1277,8 @@ mod tests {
         commits: Mutex<Vec<(u64, String)>>,
         aborts: Mutex<Vec<(u64, String)>>,
         releases: Mutex<Vec<(u64, String)>>,
+        fail_next_abort: AtomicBool,
+        fail_next_release: AtomicBool,
         next_operation: AtomicUsize,
     }
 
@@ -1307,6 +1313,8 @@ mod tests {
                 commits: Mutex::new(Vec::new()),
                 aborts: Mutex::new(Vec::new()),
                 releases: Mutex::new(Vec::new()),
+                fail_next_abort: AtomicBool::new(false),
+                fail_next_release: AtomicBool::new(false),
                 next_operation: AtomicUsize::new(1),
             }
         }
@@ -1403,6 +1411,12 @@ mod tests {
             operation_id: u64,
             candidate_id: &str,
         ) -> Result<(), OperationFailureV1> {
+            if self.fail_next_abort.swap(false, Ordering::AcqRel) {
+                return Err(OperationFailureV1 {
+                    code: OperationFailureCodeV1::WorkerLost,
+                    subject: "candidate".into(),
+                });
+            }
             self.aborts
                 .lock()
                 .unwrap()
@@ -1415,6 +1429,12 @@ mod tests {
             operation_id: u64,
             subject_id: &str,
         ) -> Result<(), OperationFailureV1> {
+            if self.fail_next_release.swap(false, Ordering::AcqRel) {
+                return Err(OperationFailureV1 {
+                    code: OperationFailureCodeV1::WorkerLost,
+                    subject: "subject".into(),
+                });
+            }
             self.releases
                 .lock()
                 .unwrap()
@@ -1548,6 +1568,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(retained_run.session_id, published.session_id);
+        fake.fail_next_release.store(true, Ordering::Release);
+        assert_eq!(
+            first.close_session(&published.session_id).unwrap_err().code,
+            SelectedHostErrorCode::WorkerFailure
+        );
         assert!(first.close_session(&published.session_id).unwrap());
         assert!(first.run(&retained_run.run_id).unwrap().is_some());
         assert!(first.discard_run(&retained_run.run_id).unwrap());
@@ -1704,6 +1729,12 @@ mod tests {
             )
             .unwrap();
         assert_eq!(prepared.disposition, FormatOperationDisposition::Prepared);
+        fake.fail_next_abort.store(true, Ordering::Release);
+        assert_eq!(
+            workbench.abort_open(&opening).unwrap_err().code,
+            SelectedHostErrorCode::WorkerFailure
+        );
+        assert!(workbench.prepared_open(&opening).is_ok());
         assert!(workbench.abort_open(&opening).unwrap());
         assert_eq!(fake.aborts.lock().unwrap().len(), 2);
     }

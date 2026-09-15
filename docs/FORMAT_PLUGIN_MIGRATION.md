@@ -195,7 +195,9 @@ opaque, bounded single-use cursors plus the existing process-wide path-owner
 rule: duplicate paths focus their owner and a new path from an occupied Window
 opens another Window. Durable settings, Connection metadata and Keychain
 handoff remain in the host. Run/Generation release and Window-destruction
-retirement are generic host paths. The selected
+retirement are generic host paths; a candidate or Session owner remains
+retained until its worker acknowledges abort/release, so a failed RPC is
+retryable. The selected
 dependency gate rejects every format leaf/provider, DataFusion, Query,
 Generator, capture, and worker-runtime package and explicitly formats both
 included cohort trees. #273 still owns supervisor socket attachment, global
