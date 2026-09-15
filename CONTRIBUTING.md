@@ -71,6 +71,8 @@ host/runtime private-adapter matrix:
 cargo test --locked -p prisena-format-plugin-contract
 cargo test --locked -p prisena-format-worker-runtime
 cargo test --locked -p prisena-format-plugin-host --test operation_connection -- --test-threads=1
+cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-worker --test lifecycle_sidecar
+cargo test --locked -p prisena-core --no-default-features --features selected-worker --test selected_worker_lifecycle
 ```
 
 These tests do not make a production format available. Check the extracted
@@ -82,8 +84,8 @@ cargo test --locked -p prisena-core --no-default-features --features selected-wo
 cargo test --locked -p prisena --no-default-features --features selected-worker --lib
 ```
 
-Startup-to-Workbench lifecycle proof remains in #273 and format cutovers begin
-in #274.
+The startup-to-Workbench lifecycle proof is implemented by #273. Format
+cutovers begin with Parquet in #274.
 
 The orchestrator rejects ambient Cargo/Rust/compiler/CMake build overrides and
 owns its target directories. Use `--profile dev|release` for its current
@@ -127,7 +129,7 @@ DataFusion checkout.
 | `bun run tauri dev` | Native Tauri development app | Real local Parquet and DataFusion execution |
 | `bun run prisena:plan -- --select FORMAT[:GROUPS]` | Resolve one Format Build Plan | Works for all eight formats without compiling; does not imply that a format has migrated |
 | `bun run prisena:prepare -- --host-only` | Selected Worker foundation | Stages an empty-format startup inventory and exact receipt/report |
-| `bun run prisena:prepare -- --test-worker` | Non-shipping worker foundation | Builds, stages, admits, handshakes, shuts down, and reaps the test sidecar |
+| `bun run prisena:prepare -- --test-worker` | Non-shipping worker foundation | Builds, stages, admits, connects operation lanes, shuts down, and reaps the lifecycle sidecar |
 | `bun run prisena:build -- --host-only --profile dev` | Format-neutral Selected Worker host | Builds the one frontend and isolated host binary without any format/engine implementation |
 | `bun run format-host:check` | Selected host dependency gate | Rejects format leaves/providers, DataFusion, Query, Generator, capture, or worker runtime in the normal host graph |
 | `bun run prisena:verify -- --host-only` | Active-tree verification | Rehashes current source and every staged artifact, then repeats startup/helper admission; replace `--host-only` with the exact explicit selection being checked |

@@ -22,8 +22,8 @@ use prisena_core::workspace_root::{
 };
 use prisena_core::{
     FormatOperationAuthority, FormatOperationDisposition, FormatOperationTarget,
-    PrivateFormatPayload, ProcessWorkbenchRuntime, SelectedHostError, Workbench,
-    default_operation_budget,
+    FormatWorkerRegistry, PrivateFormatPayload, ProcessWorkbenchRuntime, SelectedHostError,
+    Workbench, default_operation_budget,
 };
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
@@ -68,6 +68,22 @@ impl Default for SelectedHostState {
 }
 
 impl SelectedHostState {
+    fn with_worker_connections(
+        connections: Vec<(String, Arc<prisena_format_plugin_host::WorkerConnection>)>,
+    ) -> Result<Self, SelectedHostError> {
+        let workers = Arc::new(FormatWorkerRegistry::default());
+        for (worker_group_id, connection) in connections {
+            workers.register_connection(worker_group_id, connection)?;
+        }
+        Ok(Self {
+            inner: Arc::new(SelectedHostStateInner {
+                process: Arc::new(ProcessWorkbenchRuntime::new(workers)),
+                windows: Mutex::new(SelectedWindowRegistry::default()),
+                next_window: AtomicU64::new(1),
+            }),
+        })
+    }
+
     fn workbench(&self, window_id: &str) -> Result<Arc<Workbench>, String> {
         let mut windows = self
             .inner
@@ -100,6 +116,24 @@ impl SelectedHostState {
             tauri::async_runtime::spawn_blocking(move || {
                 let _ = workbench.shutdown();
             });
+        }
+    }
+
+    fn shutdown(&self) {
+        self.inner.process.shutdown();
+        let workbenches = self
+            .inner
+            .windows
+            .lock()
+            .map(|mut windows| {
+                windows.workspace_paths.clear();
+                std::mem::take(&mut windows.workbenches)
+                    .into_values()
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for workbench in workbenches {
+            let _ = workbench.shutdown();
         }
     }
 
@@ -753,9 +787,17 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
 pub fn run() {
     let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
     let format_shutdown = format_plugins.clone();
-    let host = SelectedHostState::default();
+    let host = match SelectedHostState::with_worker_connections(format_plugins.worker_connections())
+    {
+        Ok(host) => host,
+        Err(_) => {
+            format_plugins.mark_epoch_failed();
+            SelectedHostState::default()
+        }
+    };
     let setup_host = host.clone();
     let window_host = host.clone();
+    let shutdown_host = host.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(format_plugins)
@@ -834,9 +876,14 @@ pub fn run() {
                 api.prevent_exit();
                 let app = app.clone();
                 let shutdown = format_shutdown.clone();
+                let host = shutdown_host.clone();
                 tauri::async_runtime::spawn(async move {
                     let terminal = shutdown.clone();
-                    let _ = tauri::async_runtime::spawn_blocking(move || terminal.shutdown()).await;
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        host.shutdown();
+                        terminal.shutdown()
+                    })
+                    .await;
                     shutdown.ensure_shutdown_terminal();
                     app.exit(code.unwrap_or(0));
                 });

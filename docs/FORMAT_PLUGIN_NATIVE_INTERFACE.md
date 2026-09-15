@@ -109,8 +109,8 @@ directory traversal behind an allowlisted descriptor-relative `openat` walk,
 and proxies bounded remote range/list, staging-output, spill and exact-helper
 requests. Revocation signals remote/helper owners and host completion waits for
 their in-flight calls before reporting worker drain. Candidate commit is exact
-and idempotent for one operation/audit/claim; abort and subject release retain
-that operation correlation.
+and idempotent for one operation/audit/claim/reserved-Session identity; abort
+and subject release retain that operation correlation.
 
 This is the production-shaped connection primitive, exercised with a private
 test adapter. #272 adds the separate format-neutral `prisena-core`/Tauri
@@ -118,11 +118,23 @@ composition: a native worker registry accepts `WorkerConnection`, derives the
 operation class and owner, materializes grants, keeps private payloads opaque,
 and owns generic candidate publication and release commands. The one frontend
 decodes a prepared private Open before requesting commit and compensates a
-rejected Run payload through its host-minted release identity. Basic native
-Window destruction also retires its owner records. The startup
-supervisor does not yet attach its sockets to that registry, and no production
-format catalog/provider is shipped through this path. #273 owns that attachment
-and the correlated multi-owner application lifecycle proof.
+rejected Run payload through its host-minted release identity.
+
+#273 completes the shared lifecycle. Every worker package used by this path
+contains one verified `worker.operation-catalog` private-schema artifact. The
+supervisor passes separate startup, operation-control, and operation-data Unix
+sockets to the fixed executable, completes both correlated handshakes, and
+registers that same `WorkerConnection` in the selected Workbench before Ready.
+Candidate commit now binds the preallocated host Session identity to the opaque
+worker subject, so later Session calls resolve the exact committed arena and a
+forged or stale Session fails before adapter dispatch. A catalog declaration
+marks only engine-backed logical Preview as requiring the shared execution
+permit; ordinary physical live reads remain independent. The process scheduler
+retains two Open readers, one Query/logical-Preview execution, and one
+Generation across all Windows. Window and application shutdown fence new work,
+cancel only cancellable classes, wait for drain, release subjects, then stop and
+reap the worker group. No production format catalog/provider is shipped through
+this path yet.
 
 Each registered operation key has one immutable host-known class:
 
@@ -130,7 +142,7 @@ Each registered operation key has one immutable host-known class:
 | --- | --- |
 | Open | Accepted source grant, queued then admitted Open Attempt |
 | Retained projection | Session/epoch validation; no live source operation |
-| Live read | Fresh purpose-scoped source operation and matching live budget |
+| Live read | Fresh purpose-scoped source operation and matching live budget; a catalog flag adds the execution permit only for engine-backed logical Preview |
 | Engine execution | Global execution permit plus exact source/settings binding |
 | Generation | Owned output transaction and global generation permit |
 | Control | Correlation-bound cancel, audit, commit, abort, release or shutdown |
@@ -294,8 +306,8 @@ Worker commitment alone never creates a visible Session.
    wins, subsequent cancel requests report too-late; the Session is still
    invisible. Budget sealing is not this claim.
 7. **Commit acknowledgement.** Host sends CommitCandidate for the exact
-   candidate identity/audit digest, epoch, operation and claim. Worker promotes
-   only that frozen candidate,
+   candidate identity/audit digest, epoch, operation, claim and preallocated
+   host Session identity. Worker promotes only that frozen candidate,
    without new source I/O, arena growth or decoder work, and acknowledges the
    exact handle. Repeated control delivery can acknowledge the same decision;
    it cannot create another Session.
@@ -501,7 +513,9 @@ Required native proof includes:
 
 The common framing/runtime subset above now has automated contract, saturation,
 fd/directory/remote/output/helper, accounting, cancellation/drain, candidate,
-epoch and worker-loss coverage. The listed production-format, multi-owner,
-native UI, helper-process and performance gates remain assigned to later
-migration issues. This document fixes the native ownership and operation
-semantics on which those decisions depend.
+epoch and worker-loss coverage. #273 adds automated shared multi-owner,
+publication-race, process-arbitration and teardown coverage with the
+non-shipping worker. The listed production-format, native UI, real format
+helper-process and performance gates remain assigned to later migration issues.
+This document fixes the native ownership and operation semantics on which those
+decisions depend.

@@ -45,7 +45,6 @@ pub(crate) struct SecureDirectory {
 }
 
 #[derive(Debug)]
-#[allow(dead_code)] // Descriptor/stamp fields feed the next same-crate supervisor slice.
 pub(crate) struct VerifiedFile {
     pub descriptor: File,
     pub stamp: ObjectStamp,
@@ -81,6 +80,36 @@ impl VerifiedFile {
             });
         }
         Ok(descriptor)
+    }
+
+    pub(crate) fn read_verified_bytes(&self, maximum: u64) -> Result<Vec<u8>, FsError> {
+        self.verify_unchanged()?;
+        if self.bytes > maximum {
+            return Err(FsError {
+                kind: FsErrorKind::TooLarge,
+            });
+        }
+        let capacity = usize::try_from(self.bytes).map_err(|_| FsError {
+            kind: FsErrorKind::TooLarge,
+        })?;
+        let mut bytes = vec![0_u8; capacity];
+        let mut offset = 0usize;
+        while offset < bytes.len() {
+            let read = std::os::unix::fs::FileExt::read_at(
+                &self.descriptor,
+                &mut bytes[offset..],
+                offset as u64,
+            )
+            .map_err(FsError::io)?;
+            if read == 0 {
+                return Err(FsError {
+                    kind: FsErrorKind::Changed,
+                });
+            }
+            offset += read;
+        }
+        self.verify_unchanged()?;
+        Ok(bytes)
     }
 }
 

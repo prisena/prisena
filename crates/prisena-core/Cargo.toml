@@ -83,6 +83,7 @@ url = "2.5.8"
 zeroize = "1.9"
 
 [dev-dependencies]
+prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 http-body = "1"
@@ -136,6 +137,10 @@ required-features = ["compatibility-all"]
 [[test]]
 name = "silo_remote_workbench"
 required-features = ["compatibility-all"]
+
+[[test]]
+name = "selected_worker_lifecycle"
+required-features = ["selected-worker"]
 
 [[example]]
 name = "generate_demo_parquet"

@@ -1,8 +1,7 @@
 # ADR-0138: Migrate formats through selected worker cohorts
 
-- **Status:** Accepted migration sequence on 2026-09-14; shared foundations 1
-  through 3 implemented by #270, #271, and #272, lifecycle proof and cutovers
-  pending.
+- **Status:** Accepted migration sequence on 2026-09-14; all four shared
+  foundations implemented by #270 through #273, format cutovers pending.
 - **Decision ticket:** [Decide the migration sequence and supersede static
   format composition for implementation
   handoff](https://github.com/prisena/prisena/issues/252)

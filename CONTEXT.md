@@ -424,6 +424,10 @@ _Avoid_: Complete Format Plugin Contract Identity, Artifact Identity, worker ope
 The host-recomputed identity of one selected package's exact manifest and declared byte tree, including normalized path, role, mode, size and content digest. The startup inventory pins it independently from Contract compatibility.
 _Avoid_: Contract Identity, self-reported worker hash, package version, repository revision
 
+**Format Operation Catalog**:
+The immutable, artifact-bound declaration of one Format Worker's private operation keys, owning Format Capabilities, operation classes, schema identities, bounds, cancellation behavior, execution arbitration, and exact host-grant closure. It lets the host derive authority without learning a format's evidence model.
+_Avoid_: Format Capability catalog, frontend route registry, universal format DTO, renderer command list
+
 **Format Plugin Startup Inventory**:
 The fixed Resources document that explicitly selects package manifests, function sets and expected Artifact identities for one application start. Unlisted directories are never candidates, and any selected-package failure blocks publication of the whole snapshot.
 _Avoid_: PATH search, plugin-directory scan, runtime setting, best-effort provider list
@@ -495,6 +499,10 @@ _Avoid_: Remote frontend, second React root, generic structure renderer, Format 
 **Format Candidate**:
 One unpublished worker-owned inspection subject built and prepared for host admission during an Open Attempt. It is not an Inspection Session, even after the worker acknowledges commitment but before the host publishes it.
 _Avoid_: Partial Session, published snapshot, Open Request
+
+**Format Worker Subject**:
+The opaque worker-owned retained value promoted from one Format Candidate and bound to exactly one host-minted Inspection Session identity at commit acknowledgement. The host may release its handle but cannot inspect its format-native representation; worker loss destroys it without erasing bounded evidence already delivered to the host.
+_Avoid_: Inspection Session, Format Candidate, source authority, host evidence DTO
 
 **Source Port**:
 A planned purpose-scoped access capability through which a Format Worker requests source operations authorized by the host. Retained structure alone grants no Source Port, and an output grant for Generator is a separate capability.

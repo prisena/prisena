@@ -20,7 +20,7 @@ fn send_descriptor(stream: &UnixStream, descriptor: RawFd) -> io::Result<()> {
     message.msg_iov = &mut iov;
     message.msg_iovlen = 1;
     message.msg_control = control.as_mut_ptr().cast();
-    message.msg_controllen = control_bytes as libc::socklen_t;
+    message.msg_controllen = message_control_length(control_bytes)?;
     let header = unsafe { libc::CMSG_FIRSTHDR(&message) };
     if header.is_null() {
         return Err(io::Error::other("descriptor control header unavailable"));
@@ -28,7 +28,7 @@ fn send_descriptor(stream: &UnixStream, descriptor: RawFd) -> io::Result<()> {
     unsafe {
         (*header).cmsg_level = libc::SOL_SOCKET;
         (*header).cmsg_type = libc::SCM_RIGHTS;
-        (*header).cmsg_len = libc::CMSG_LEN(mem::size_of::<libc::c_int>() as u32);
+        (*header).cmsg_len = descriptor_control_header_length();
         ptr::write_unaligned(libc::CMSG_DATA(header).cast::<libc::c_int>(), descriptor);
     }
     loop {
@@ -61,7 +61,7 @@ pub(crate) fn receive_descriptor(stream: &UnixStream) -> io::Result<OwnedFd> {
     message.msg_iov = &mut iov;
     message.msg_iovlen = 1;
     message.msg_control = control.as_mut_ptr().cast();
-    message.msg_controllen = control_bytes as libc::socklen_t;
+    message.msg_controllen = message_control_length(control_bytes)?;
     loop {
         let read = unsafe { libc::recvmsg(stream.as_raw_fd(), &mut message, 0) };
         if read == 1 {
@@ -146,6 +146,27 @@ pub(crate) fn receive_descriptor(stream: &UnixStream) -> io::Result<OwnedFd> {
         return Err(io::Error::last_os_error());
     }
     Ok(owned)
+}
+
+#[cfg(target_vendor = "apple")]
+fn message_control_length(bytes: usize) -> io::Result<libc::socklen_t> {
+    libc::socklen_t::try_from(bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "control buffer too large"))
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn message_control_length(bytes: usize) -> io::Result<usize> {
+    Ok(bytes)
+}
+
+#[cfg(all(test, target_vendor = "apple"))]
+fn descriptor_control_header_length() -> libc::socklen_t {
+    unsafe { libc::CMSG_LEN(mem::size_of::<libc::c_int>() as u32) }
+}
+
+#[cfg(all(test, not(target_vendor = "apple")))]
+fn descriptor_control_header_length() -> usize {
+    unsafe { libc::CMSG_LEN(mem::size_of::<libc::c_int>() as u32) as usize }
 }
 
 pub(crate) fn descriptor_is_read_only(descriptor: RawFd) -> io::Result<bool> {

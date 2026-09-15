@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
@@ -6,6 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::ptr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -13,7 +14,7 @@ use prisena_format_plugin_contract::{
     MAX_STARTUP_FRAME_BYTES, STARTUP_HELLO_TIMEOUT_MILLIS, STARTUP_SHUTDOWN_TIMEOUT_MILLIS,
     StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode, StartupAdmissionEnvelope,
     StartupAdmissionState, WorkerStartupHelloV1, WorkerStartupRequestV1, WorkerStartupShutdownV1,
-    WorkerStartupStoppedV1,
+    WorkerStartupStoppedV1, managed_operation_protocol_policy_v1,
 };
 
 use crate::admission::{
@@ -24,10 +25,14 @@ use crate::catalog::HostCatalog;
 use crate::diagnostic::diagnostic;
 use crate::secure_fs::verify_open_file_stamp;
 use crate::{RecognitionOutcome, RecognitionRoot};
+use crate::{WorkerConnection, WorkerConnectionConfig};
 
 static NEXT_PROCESS_EPOCH: AtomicU64 = AtomicU64::new(1);
+static NEXT_CONNECTION_EPOCH: AtomicU64 = AtomicU64::new(1);
 const NONCE_BYTES: usize = 32;
 const CHILD_CONTROL_FD: libc::c_int = 198;
+const CHILD_OPERATION_CONTROL_FD: libc::c_int = 199;
+const CHILD_OPERATION_DATA_FD: libc::c_int = 200;
 
 /// The only public startup terminal. A caller can publish the application
 /// after `Ready`; every admission or worker failure is represented by
@@ -143,9 +148,24 @@ impl StartedInventory {
         self.inner.workers.values_mut().all(WorkerProcess::is_live)
     }
 
+    /// Connected operation lanes keyed by their admitted worker group. The
+    /// returned Arcs share the exact supervised epoch; callers cannot attach a
+    /// replacement process or alter its catalog.
+    pub fn worker_connections(&self) -> Vec<(String, Arc<WorkerConnection>)> {
+        self.inner
+            .workers
+            .iter()
+            .filter_map(|(worker_group_id, worker)| {
+                worker
+                    .operation
+                    .as_ref()
+                    .map(|connection| (worker_group_id.clone(), Arc::clone(connection)))
+            })
+            .collect()
+    }
+
     pub fn shutdown(mut self) -> Result<(), StartupAdmissionDiagnostic> {
-        let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
-        let clean = shutdown_workers(&mut self.inner.workers, deadline);
+        let clean = shutdown_workers(&mut self.inner.workers);
         self.inner.workers.clear();
         if clean {
             Ok(())
@@ -169,33 +189,52 @@ impl Drop for StartedInventory {
 /// Admit the fixed inventory and start every selected worker as one cohort.
 /// There is deliberately no embedded fallback after a selected worker fails.
 pub fn start_inventory(provider: &impl InventoryProvider, catalog: &HostCatalog) -> StartupOutcome {
+    start_inventory_inner(provider, catalog, false)
+}
+
+/// Admit, start and attach the operation sockets for every worker package.
+/// Worker packages without the verified operation-catalog artifact block the
+/// entire selected cohort before application publication.
+pub fn start_inventory_with_operations(
+    provider: &impl InventoryProvider,
+    catalog: &HostCatalog,
+) -> StartupOutcome {
+    start_inventory_inner(provider, catalog, true)
+}
+
+fn start_inventory_inner(
+    provider: &impl InventoryProvider,
+    catalog: &HostCatalog,
+    attach_operations: bool,
+) -> StartupOutcome {
     match admit_inventory(provider, catalog) {
         AdmissionOutcome::Ready(ready) => {
             StartupOutcome::Ready(StartedInventory::new(ready, BTreeMap::new()))
         }
-        AdmissionOutcome::PendingWorkers(pending) => match supervise_pending_workers(pending) {
-            Ok(started) => StartupOutcome::Ready(started),
-            Err(blocked) => StartupOutcome::Blocked(blocked),
-        },
+        AdmissionOutcome::PendingWorkers(pending) => {
+            match supervise_pending_workers(pending, attach_operations) {
+                Ok(started) => StartupOutcome::Ready(started),
+                Err(blocked) => StartupOutcome::Blocked(blocked),
+            }
+        }
         AdmissionOutcome::Blocked(blocked) => StartupOutcome::Blocked(blocked),
     }
 }
 
 fn supervise_pending_workers(
     mut pending: PendingWorkerInventory,
+    attach_operations: bool,
 ) -> Result<StartedInventory, BlockedInventory> {
     let worker_group_ids = pending.worker_group_ids();
     let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
     let mut workers = BTreeMap::new();
     for worker_group_id in worker_group_ids {
-        match start_worker(&mut pending, &worker_group_id, deadline) {
+        match start_worker(&mut pending, &worker_group_id, deadline, attach_operations) {
             Ok(worker) => {
                 workers.insert(worker_group_id, worker);
             }
             Err(code) => {
-                let cleanup_deadline =
-                    Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
-                let clean = shutdown_workers(&mut workers, cleanup_deadline);
+                let clean = shutdown_workers(&mut workers);
                 let mut diagnostics = vec![diagnostic(code, &worker_group_id)];
                 if !clean {
                     diagnostics.push(diagnostic(
@@ -211,9 +250,7 @@ fn supervise_pending_workers(
         .iter_mut()
         .find_map(|(worker_group_id, worker)| (!worker.is_live()).then(|| worker_group_id.clone()));
     if let Some(failed_group) = failed_group {
-        let cleanup_deadline =
-            Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
-        let clean = shutdown_workers(&mut workers, cleanup_deadline);
+        let clean = shutdown_workers(&mut workers);
         let mut diagnostics = vec![diagnostic(
             StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
             &failed_group,
@@ -222,6 +259,29 @@ fn supervise_pending_workers(
             diagnostics.push(diagnostic(
                 StartupAdmissionDiagnosticCode::WorkerShutdownFailure,
                 &failed_group,
+            ));
+        }
+        return Err(BlockedInventory { diagnostics });
+    }
+    let mut operation_keys = BTreeSet::new();
+    let duplicate_operation_group = workers.iter().find_map(|(worker_group_id, worker)| {
+        worker.operation.as_ref().and_then(|connection| {
+            connection
+                .operation_declarations()
+                .any(|declaration| !operation_keys.insert(declaration.operation_key.clone()))
+                .then(|| worker_group_id.clone())
+        })
+    });
+    if let Some(worker_group_id) = duplicate_operation_group {
+        let clean = shutdown_workers(&mut workers);
+        let mut diagnostics = vec![diagnostic(
+            StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+            &worker_group_id,
+        )];
+        if !clean {
+            diagnostics.push(diagnostic(
+                StartupAdmissionDiagnosticCode::WorkerShutdownFailure,
+                &worker_group_id,
             ));
         }
         return Err(BlockedInventory { diagnostics });
@@ -236,12 +296,42 @@ fn start_worker(
     pending: &mut PendingWorkerInventory,
     worker_group_id: &str,
     deadline: Instant,
+    attach_operations: bool,
 ) -> Result<WorkerProcess, StartupAdmissionDiagnosticCode> {
     let launch = pending
         .prepare_worker_launch(worker_group_id)
         .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
     let launch_nonce = random_nonce()?;
     let process_epoch = next_process_epoch()?;
+    let operation_catalog = if attach_operations {
+        Some(
+            launch
+                .operation_catalog
+                .clone()
+                .ok_or(StartupAdmissionDiagnosticCode::WorkerProtocolFailure)?,
+        )
+    } else {
+        None
+    };
+    let connection_epoch = operation_catalog
+        .as_ref()
+        .map(|_| next_connection_epoch())
+        .transpose()?;
+    let (operation_control, child_operation_control, operation_data, child_operation_data) =
+        if operation_catalog.is_some() {
+            let (control, child_control) = UnixStream::pair()
+                .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
+            let (data, child_data) = UnixStream::pair()
+                .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
+            (
+                Some(control),
+                Some(child_control),
+                Some(data),
+                Some(child_data),
+            )
+        } else {
+            (None, None, None, None)
+        };
     let request = WorkerStartupRequestV1 {
         startup_contract: launch.startup_contract.clone(),
         function_catalog_sha256: launch.function_catalog_sha256.clone(),
@@ -285,15 +375,24 @@ fn start_worker(
     let executable_path = pending
         .executable_path_if_unchanged(&launch)
         .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-    let process = spawn_worker(&executable_path, &child_control)
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
+    let process = spawn_worker(
+        &executable_path,
+        &child_control,
+        child_operation_control.as_ref(),
+        child_operation_data.as_ref(),
+        connection_epoch,
+    )
+    .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
     drop(child_control);
+    drop(child_operation_control);
+    drop(child_operation_data);
     let mut worker = WorkerProcess {
         process,
         control,
         launch_nonce,
         process_epoch,
         pending_shutdown_nonce: None,
+        operation: None,
     };
     if let Err(error) = write_all_until(&mut worker.control, &request_frame, deadline) {
         let code = timeout_or_protocol(error);
@@ -332,6 +431,28 @@ fn start_worker(
         worker.abort();
         return Err(StartupAdmissionDiagnosticCode::WorkerProtocolFailure);
     }
+    if let Some(operation_catalog) = operation_catalog {
+        let connection = WorkerConnection::connect(
+            operation_control.expect("operation control exists with its catalog"),
+            operation_data.expect("operation data exists with its catalog"),
+            WorkerConnectionConfig {
+                operation_contract: operation_catalog.operation_contract.clone(),
+                operation_catalog,
+                artifact: request.artifact.clone(),
+                launch_nonce: request.launch_nonce.clone(),
+                process_epoch: request.process_epoch.clone(),
+                connection_epoch: connection_epoch.expect("operation epoch exists"),
+                selected_function_ids: request
+                    .selected_function_ids
+                    .iter()
+                    .cloned()
+                    .collect::<BTreeSet<_>>(),
+                policy: managed_operation_protocol_policy_v1(),
+            },
+        )
+        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerProtocolFailure)?;
+        worker.operation = Some(Arc::new(connection));
+    }
     drop(launch);
     Ok(worker)
 }
@@ -344,8 +465,19 @@ fn timeout_or_protocol(error: io::Error) -> StartupAdmissionDiagnosticCode {
     }
 }
 
-fn shutdown_workers(workers: &mut BTreeMap<String, WorkerProcess>, deadline: Instant) -> bool {
+fn shutdown_workers(workers: &mut BTreeMap<String, WorkerProcess>) -> bool {
     let mut clean = true;
+    let operation_shutdowns = workers
+        .values()
+        .filter_map(|worker| worker.operation.as_ref().map(Arc::clone))
+        .map(|operation| std::thread::spawn(move || operation.shutdown()))
+        .collect::<Vec<_>>();
+    for shutdown in operation_shutdowns {
+        if !matches!(shutdown.join(), Ok(Ok(()))) {
+            clean = false;
+        }
+    }
+    let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
     for worker in workers.values_mut() {
         if worker.begin_shutdown(deadline).is_err() {
             clean = false;
@@ -370,12 +502,17 @@ struct WorkerProcess {
     launch_nonce: String,
     process_epoch: String,
     pending_shutdown_nonce: Option<String>,
+    operation: Option<Arc<WorkerConnection>>,
 }
 
 impl WorkerProcess {
     fn is_live(&mut self) -> bool {
         self.process.is_running().unwrap_or(false)
             && control_is_idle(&self.control).unwrap_or(false)
+            && self
+                .operation
+                .as_ref()
+                .is_none_or(|connection| connection.is_live())
     }
 
     fn begin_shutdown(&mut self, deadline: Instant) -> io::Result<()> {
@@ -418,6 +555,9 @@ impl WorkerProcess {
     }
 
     fn abort(&mut self) {
+        if let Some(operation) = &self.operation {
+            operation.abort();
+        }
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         self.process.kill_group_and_reap();
     }
@@ -580,11 +720,29 @@ impl Drop for SpawnAttributes {
     }
 }
 
-fn spawn_worker(path: &Path, child_control: &UnixStream) -> io::Result<ProcessHandle> {
+fn spawn_worker(
+    path: &Path,
+    child_control: &UnixStream,
+    child_operation_control: Option<&UnixStream>,
+    child_operation_data: Option<&UnixStream>,
+    connection_epoch: Option<u64>,
+) -> io::Result<ProcessHandle> {
     let executable = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "worker path contains NUL"))?;
     let startup_flag = CString::new("--startup-fd").expect("static argument has no NUL");
     let startup_fd = CString::new(CHILD_CONTROL_FD.to_string()).expect("fd has no NUL");
+    let operation_control_flag =
+        CString::new("--operation-control-fd").expect("static argument has no NUL");
+    let operation_control_fd =
+        CString::new(CHILD_OPERATION_CONTROL_FD.to_string()).expect("fd has no NUL");
+    let operation_data_flag =
+        CString::new("--operation-data-fd").expect("static argument has no NUL");
+    let operation_data_fd =
+        CString::new(CHILD_OPERATION_DATA_FD.to_string()).expect("fd has no NUL");
+    let connection_epoch_flag =
+        CString::new("--connection-epoch").expect("static argument has no NUL");
+    let connection_epoch_value = CString::new(connection_epoch.unwrap_or_default().to_string())
+        .expect("numeric epoch has no NUL");
     let dev_null = CString::new("/dev/null").expect("static path has no NUL");
     let root_directory = CString::new("/").expect("static path has no NUL");
     let mut actions = SpawnFileActions::new()?;
@@ -615,6 +773,25 @@ fn spawn_worker(path: &Path, child_control: &UnixStream) -> io::Result<ProcessHa
             libc::posix_spawn_file_actions_addclose(&mut actions.value, child_control.as_raw_fd())
         })?;
     }
+    for (stream, target) in [
+        (child_operation_control, CHILD_OPERATION_CONTROL_FD),
+        (child_operation_data, CHILD_OPERATION_DATA_FD),
+    ] {
+        if let Some(stream) = stream {
+            spawn_result(unsafe {
+                libc::posix_spawn_file_actions_adddup2(
+                    &mut actions.value,
+                    stream.as_raw_fd(),
+                    target,
+                )
+            })?;
+            if stream.as_raw_fd() != target {
+                spawn_result(unsafe {
+                    libc::posix_spawn_file_actions_addclose(&mut actions.value, stream.as_raw_fd())
+                })?;
+            }
+        }
+    }
     spawn_result(unsafe {
         posix_spawn_file_actions_addchdir_np(&mut actions.value, root_directory.as_ptr())
     })?;
@@ -628,8 +805,29 @@ fn spawn_worker(path: &Path, child_control: &UnixStream) -> io::Result<ProcessHa
         executable.as_ptr().cast_mut(),
         startup_flag.as_ptr().cast_mut(),
         startup_fd.as_ptr().cast_mut(),
-        ptr::null_mut(),
     ];
+    match (
+        child_operation_control,
+        child_operation_data,
+        connection_epoch,
+    ) {
+        (Some(_), Some(_), Some(_)) => argv.extend([
+            operation_control_flag.as_ptr().cast_mut(),
+            operation_control_fd.as_ptr().cast_mut(),
+            operation_data_flag.as_ptr().cast_mut(),
+            operation_data_fd.as_ptr().cast_mut(),
+            connection_epoch_flag.as_ptr().cast_mut(),
+            connection_epoch_value.as_ptr().cast_mut(),
+        ]),
+        (None, None, None) => {}
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "partial operation lanes",
+            ));
+        }
+    }
+    argv.push(ptr::null_mut());
     let mut envp = [ptr::null_mut::<libc::c_char>()];
     let mut pid = 0;
     spawn_result(unsafe {
@@ -829,6 +1027,14 @@ fn next_process_epoch() -> Result<String, StartupAdmissionDiagnosticCode> {
         })
         .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
     Ok(format!("epoch-{value}"))
+}
+
+fn next_connection_epoch() -> Result<u64, StartupAdmissionDiagnosticCode> {
+    NEXT_CONNECTION_EPOCH
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+            value.checked_add(1)
+        })
+        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -3,8 +3,8 @@
 Status: accepted implementation handoff for [Decide the migration sequence and
 supersede static format composition for implementation
 handoff](https://github.com/prisena/prisena/issues/252). ADR-0138 records the
-staged supersession. Shared foundations 1 through 3 are implemented by #270,
-#271, and #272; none of the format cutovers described here is implemented yet.
+staged supersession. All four shared foundations are implemented by #270
+through #273; none of the format cutovers described here is implemented yet.
 
 ## Destination
 
@@ -197,16 +197,14 @@ opens another Window. Durable settings, Connection metadata and Keychain
 handoff remain in the host. Run/Generation release and Window-destruction
 retirement are generic host paths; a candidate or Session owner remains
 retained until its worker acknowledges abort/release, so a failed RPC is
-retryable. The selected
-dependency gate rejects every format leaf/provider, DataFusion, Query,
-Generator, capture, and worker-runtime package and explicitly formats both
-included cohort trees. #273 still owns supervisor socket attachment, global
-arbitration, correlated cancellation/drain races, worker loss, multi-Window
-stress proof and forced descendant cleanup.
+retryable. The selected dependency gate rejects every format leaf/provider,
+DataFusion, Query, Generator, capture, and worker-runtime package and explicitly
+formats both included cohort trees.
 
 ### 4. Multi-owner candidate and lifecycle proof
 
-Before Parquet, pass one nondefault production-shaped test worker through:
+**Implemented by [#273](https://github.com/prisena/prisena/issues/273).** The
+non-shipping lifecycle worker now passes:
 
 - two active Opens plus a queue across several Windows;
 - candidate measurement, host closeout, claim, commit acknowledgement and
@@ -218,7 +216,15 @@ Before Parquet, pass one nondefault production-shaped test worker through:
 - output helper crash, cancellation, cleanup and no-replace publication;
 - normal application shutdown and forced descendant reap.
 
-The test worker is not a shipped format provider.
+Its verified `worker.operation-catalog` artifact is connected through inherited
+control/data sockets before startup publishes Ready. Host-minted Session
+identities bind committed worker subjects, the process scheduler retains two
+Open slots plus the existing execution and Generation gates, and Window/process
+shutdown drains accepted work before releasing subjects or reaping the worker
+group. Focused tests cover ambiguous commit acknowledgement, closed-owner late
+completion, stale epoch rejection and zero host ownership after cleanup. The
+test worker is not a shipped format provider and no production format is
+available through this proof.
 
 ## Format Cutover order
 
@@ -402,8 +408,8 @@ predecessor:
 
 1. [Implement the Format Build Plan, receipts, and selected staging](https://github.com/prisena/prisena/issues/270) — implemented
 2. [Implement the production Format Worker operation contract and runtime](https://github.com/prisena/prisena/issues/271) — implemented
-3. [Make the Workbench host format-neutral behind generic dispatch](https://github.com/prisena/prisena/issues/272)
-4. [Prove multi-owner worker publication, cancellation, and teardown](https://github.com/prisena/prisena/issues/273)
+3. [Make the Workbench host format-neutral behind generic dispatch](https://github.com/prisena/prisena/issues/272) — implemented
+4. [Prove multi-owner worker publication, cancellation, and teardown](https://github.com/prisena/prisena/issues/273) — implemented
 5. [Migrate Parquet to the Selected Worker Cohort](https://github.com/prisena/prisena/issues/274)
 6. [Migrate CSV to the Selected Worker Cohort](https://github.com/prisena/prisena/issues/275)
 7. [Migrate Avro OCF to the Selected Worker Cohort](https://github.com/prisena/prisena/issues/276)

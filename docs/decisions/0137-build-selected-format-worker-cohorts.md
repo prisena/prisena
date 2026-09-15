@@ -147,8 +147,8 @@ The default Compatibility host still embeds every current implementation. #270 a
 commands, deterministic plan, cache roles, source manifests, receipts, reports,
 selected helper staging, and real test-worker proof. The production worker
 operation primitive lands in #271; #272 adds the mutually exclusive
-`selected-worker` host composition and exact host Cargo feature to each plan.
-Supervisor attachment, format adapters and the complete matrix remain in #273
-through #283. The detailed [selective
+`selected-worker` host composition and exact host Cargo feature to each plan;
+#273 connects and proves its shared lifecycle. Format adapters and the complete
+matrix remain in #274 through #283. The detailed [selective
 build contract](../FORMAT_PLUGIN_BUILDS.md) is the implementation acceptance
 source.

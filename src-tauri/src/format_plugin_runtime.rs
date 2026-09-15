@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 use prisena_core::workspace_root::{
     BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition, WorkspaceFormatRecognizer,
 };
+#[cfg(feature = "selected-worker")]
+use prisena_format_plugin_host::WorkerConnection;
 use prisena_format_plugin_host::contract::{
     PlatformIdentity, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
     StartupAdmissionState, managed_startup_contract_identity_v1,
@@ -13,7 +15,7 @@ use prisena_format_plugin_host::managed_embedded_migration_provider_v1;
 use prisena_format_plugin_host::{
     ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, RecognitionCatalog,
     RecognitionOutcome, RecognitionRejectionCode, RecognitionRoot, StartedInventory,
-    StartupOutcome, start_inventory,
+    StartupOutcome, start_inventory_with_operations,
 };
 use tauri::{Runtime, State};
 
@@ -148,7 +150,7 @@ impl FormatPluginRuntime {
             catalog.sha256().clone(),
             platform,
         );
-        match start_inventory(&provider, &catalog) {
+        match start_inventory_with_operations(&provider, &catalog) {
             StartupOutcome::Ready(started) => {
                 let presentation = started.presentation();
                 let recognition_catalog = started.recognition_catalog();
@@ -189,6 +191,33 @@ impl FormatPluginRuntime {
         self.inner.presentation.clone()
     }
 
+    #[cfg(feature = "selected-worker")]
+    pub(crate) fn worker_connections(&self) -> Vec<(String, Arc<WorkerConnection>)> {
+        let owner = self
+            .inner
+            .owner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &*owner {
+            RuntimeOwner::Started(started) => started.worker_connections(),
+            RuntimeOwner::EpochFailed | RuntimeOwner::Draining | RuntimeOwner::Drained => {
+                Vec::new()
+            }
+        }
+    }
+
+    #[cfg(feature = "selected-worker")]
+    pub(crate) fn mark_epoch_failed(&self) {
+        let mut owner = self
+            .inner
+            .owner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let failed = std::mem::replace(&mut *owner, RuntimeOwner::EpochFailed);
+        drop(owner);
+        drop(failed);
+    }
+
     pub(crate) fn commands_are_ready(&self) -> bool {
         if !matches!(self.inner.presentation, StartupAdmissionState::Ready { .. }) {
             return false;
@@ -216,7 +245,15 @@ impl FormatPluginRuntime {
     }
 
     fn invoke_rejection_code(&self, command: &str) -> Option<&'static str> {
-        if command == "get_format_plugin_startup" || self.commands_are_ready() {
+        if command == "get_format_plugin_startup" {
+            return None;
+        }
+        #[cfg(feature = "selected-worker")]
+        if selected_owner_cleanup_command(command) {
+            let _ = self.commands_are_ready();
+            return None;
+        }
+        if self.commands_are_ready() {
             return None;
         }
         let owner = self
@@ -342,6 +379,21 @@ impl FormatPluginRuntime {
         let previous = std::mem::replace(&mut *owner, RuntimeOwner::Drained);
         drop(previous);
     }
+}
+
+#[cfg(feature = "selected-worker")]
+fn selected_owner_cleanup_command(command: &str) -> bool {
+    matches!(
+        command,
+        "abort_format_open"
+            | "cancel_open_attempt"
+            | "cancel_open_request"
+            | "close_format_session"
+            | "close_inspection_session"
+            | "discard_format_run"
+            | "close_format_generation"
+            | "close_workbench_window"
+    )
 }
 
 fn configured_host_catalog() -> Result<HostCatalog, prisena_format_plugin_host::CatalogError> {
@@ -737,5 +789,26 @@ mod selected_tests {
             )
         );
         assert_eq!(select_resource_base(None, false), None);
+    }
+
+    #[test]
+    fn owner_cleanup_remains_callable_after_worker_epoch_failure() {
+        let runtime = FormatPluginRuntime::blocked(
+            StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
+            "worker",
+        );
+        for command in [
+            "abort_format_open",
+            "close_format_session",
+            "discard_format_run",
+            "close_format_generation",
+            "close_workbench_window",
+        ] {
+            assert_eq!(runtime.invoke_rejection_code(command), None);
+        }
+        assert_eq!(
+            runtime.invoke_rejection_code("dispatch_format_operation"),
+            Some(BLOCKED_INVOKE_CODE)
+        );
     }
 }

@@ -10,6 +10,8 @@ use crate::{
 
 pub const OPERATION_CATALOG_SCHEMA_V1: &str = "prisena-format-operation-catalog-v1";
 pub const OPERATION_CONTRACT_VERSION_V1: &str = "prisena-format-operation-contract-v1";
+/// Reserved artifact identity for the verified per-worker operation catalog.
+pub const OPERATION_CATALOG_ARTIFACT_ID_V1: &str = "worker.operation-catalog";
 
 pub const MAX_OPERATION_CATALOG_BYTES: u64 = 256 * 1024;
 pub const MAX_OPERATION_DECLARATIONS: usize = 512;
@@ -120,6 +122,10 @@ pub struct OperationDeclarationV1 {
     pub max_request_bytes: u32,
     pub max_response_bytes: u32,
     pub cancellable: bool,
+    /// Engine-backed logical projections share the process execution permit
+    /// without becoming Query Runs. Engine executions always set this flag;
+    /// ordinary retained and physical live projections leave it false.
+    pub requires_execution_permit: bool,
     pub required_grants: Vec<OperationGrantKindV1>,
 }
 
@@ -129,6 +135,81 @@ pub struct OperationCatalogV1 {
     pub schema_version: String,
     pub operation_contract: OperationContractIdentity,
     pub operations: Vec<OperationDeclarationV1>,
+}
+
+/// Catalog for the non-shipping lifecycle worker used before the first format
+/// cutover. Keeping this one description in the contract crate lets the build
+/// preparer and the test executable prove that the staged bytes match without
+/// adding worker-runtime code to the application host graph.
+#[doc(hidden)]
+pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> OperationCatalogV1 {
+    let operation_contract = managed_operation_contract_identity_v1(platform);
+    let declaration = |operation_key: &str,
+                       class: OperationClassV1,
+                       cancellable: bool,
+                       requires_execution_permit: bool,
+                       required_grants: Vec<OperationGrantKindV1>| {
+        OperationDeclarationV1 {
+            operation_key: operation_key.into(),
+            function_id: "parquet.recognize".into(),
+            class,
+            request_schema_sha256: digest_bytes(
+                format!("prisena-lifecycle-test-request-v1:{operation_key}").as_bytes(),
+            ),
+            response_schema_sha256: digest_bytes(
+                format!("prisena-lifecycle-test-response-v1:{operation_key}").as_bytes(),
+            ),
+            max_request_bytes: 4 * 1024,
+            max_response_bytes: 64 * 1024,
+            cancellable,
+            requires_execution_permit,
+            required_grants,
+        }
+    };
+    OperationCatalogV1 {
+        schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
+        operation_contract,
+        operations: vec![
+            declaration(
+                "lifecycle.open",
+                OperationClassV1::Open,
+                true,
+                false,
+                vec![OperationGrantKindV1::LocalFileRead],
+            ),
+            declaration(
+                "lifecycle.project",
+                OperationClassV1::RetainedProjection,
+                false,
+                false,
+                Vec::new(),
+            ),
+            declaration(
+                "lifecycle.logical-preview",
+                OperationClassV1::LiveRead,
+                true,
+                true,
+                vec![OperationGrantKindV1::LocalFileRead],
+            ),
+            declaration(
+                "lifecycle.query",
+                OperationClassV1::EngineExecution,
+                false,
+                true,
+                vec![OperationGrantKindV1::LocalFileRead],
+            ),
+            declaration(
+                "lifecycle.generate",
+                OperationClassV1::Generation,
+                true,
+                false,
+                vec![
+                    OperationGrantKindV1::OutputTransaction,
+                    OperationGrantKindV1::Helper,
+                ],
+            ),
+        ],
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -195,6 +276,13 @@ pub fn validate_operation_catalog_v1(
             || operation.max_request_bytes > policy.max_private_payload_bytes
             || operation.max_response_bytes > policy.max_private_payload_bytes
             || operation.required_grants.len() > policy.max_grants_per_operation
+            || (operation.class == OperationClassV1::EngineExecution
+                && !operation.requires_execution_permit)
+            || (operation.requires_execution_permit
+                && !matches!(
+                    operation.class,
+                    OperationClassV1::LiveRead | OperationClassV1::EngineExecution
+                ))
         {
             return Err(catalog_error(
                 OperationCatalogErrorCodeV1::InvalidDeclaration,
@@ -513,6 +601,10 @@ pub struct CommitCandidateV1 {
     pub candidate_id: String,
     pub audit_sha256: Sha256Digest,
     pub claim_id: String,
+    /// Host-minted identity reserved before the publication claim. The worker
+    /// binds its committed subject to this identity for later Session calls,
+    /// but the Session remains invisible until the host publishes atomically.
+    pub session_id: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -520,6 +612,7 @@ pub struct CommitCandidateV1 {
 pub struct CommitAcknowledgedV1 {
     pub candidate_id: String,
     pub claim_id: String,
+    pub session_id: String,
     pub subject_id: String,
 }
 
@@ -658,6 +751,8 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("local-readonly-fd-scm-rights", "v1"),
         named_revision("monotonic-reservation-settlement", "v1"),
         named_revision("operation-owner-epoch-fencing", "v1"),
+        named_revision("published-session-opaque-subject-routing", "v1"),
+        named_revision("shared-engine-execution-permit", "v1"),
         named_revision("output-grant-no-replace-publication", "v1"),
         named_revision("remote-range-list-host-proxy", "v1"),
         named_revision("retained-projection-zero-source-authority", "v1"),
@@ -736,6 +831,7 @@ mod tests {
             max_request_bytes: 1024,
             max_response_bytes: 2048,
             cancellable: true,
+            requires_execution_permit: false,
             required_grants: vec![
                 OperationGrantKindV1::RemoteRead,
                 OperationGrantKindV1::LocalFileRead,
@@ -833,6 +929,24 @@ mod tests {
         oversized.operations[0].max_response_bytes = policy.max_private_payload_bytes + 1;
         assert_eq!(
             validate_operation_catalog_v1(&oversized, &identity, &policy)
+                .unwrap_err()
+                .code,
+            OperationCatalogErrorCodeV1::InvalidDeclaration
+        );
+
+        let mut missing_execution_permit = valid.clone();
+        missing_execution_permit.operations[0].class = OperationClassV1::EngineExecution;
+        assert_eq!(
+            validate_operation_catalog_v1(&missing_execution_permit, &identity, &policy)
+                .unwrap_err()
+                .code,
+            OperationCatalogErrorCodeV1::InvalidDeclaration
+        );
+
+        let mut invalid_execution_permit = valid.clone();
+        invalid_execution_permit.operations[0].requires_execution_permit = true;
+        assert_eq!(
+            validate_operation_catalog_v1(&invalid_execution_permit, &identity, &policy)
                 .unwrap_err()
                 .code,
             OperationCatalogErrorCodeV1::InvalidDeclaration

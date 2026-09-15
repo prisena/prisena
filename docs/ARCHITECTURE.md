@@ -68,14 +68,20 @@ frontend. Candidate payloads are decoded before Open commit, while rejected
 Run payloads are released through their host-minted identity. Host-owned local
 Workspace pagination/recognition preserves process-wide canonical-path
 ownership, and the durable settings/Connection/Keychain authority remains
-available. Native Window destruction retires its basic owner registry;
-correlated cancellation/drain remains #273 work. `format-host:check` proves the
+available. Native Window destruction retires its basic owner registry.
+`format-host:check` proves the
 normal selected host graph contains no format leaf/provider, DataFusion, Query,
 Generator, capture, or worker runtime and explicitly formats both `include!`
-trees. The default
-`compatibility-all` composition remains the current product oracle. #273 still
-must connect the startup supervisor's sockets to this registry and prove the
-multi-owner, arbitration, cancellation, worker-loss and shutdown lifecycle.
+trees. The default `compatibility-all` composition remains the current product
+oracle.
+
+#273 connects one verified operation catalog and inherited control/data socket
+pair for each supervised worker before Ready. Commit binds a preallocated host
+Session identity to the opaque worker subject. The selected process scheduler
+then owns two Open slots, one Query/logical-Preview execution and one Generation
+across Windows; cancel, delayed/lost acknowledgement, closed-owner completion,
+worker loss, no-replace output and normal/forced teardown have a non-shipping
+lifecycle-worker proof. Production format adapters still begin with Parquet.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) order the implementation:
@@ -1237,8 +1243,8 @@ to the implementation.
 | Format build orchestration | `FormatBuildWorkspace` and `prisena-format-build` in `crates/prisena-format-plugin-build` | Resolve one argument-only Format Build Selection into exact coarse groups, private roles, functions, helpers, worker grouping, cache roles, and source roots; hash the closed current source closure; build the test worker or retain the Compatibility Cohort; stream and atomically replace one worktree-local active tree; independently re-admit it; bind it to an exact receipt; and archive commands, cache state, Cargo Fresh units and timings, helper/frontend work, artifacts, and resource counters. Own no runtime format operation or Tauri lifecycle |
 | Format operation contract | Operation catalog, frame and control/port types in `crates/prisena-format-plugin-contract` | Derive one platform-specific exact identity from the closed schema, binary frame descriptor, fixed bounds and semantic revisions; digest each format-private operation catalog independently; define classes, grants, accounting, candidates and stable failures without defining a common format evidence shape |
 | Format worker runtime | `WorkerRuntime`, `FormatWorkerAdapter`, and `OperationContext` in `crates/prisena-format-worker-runtime` | Handshake an admitted identity over separate control/data sockets; schedule bounded private calls; own local-fd reads, host-port correlation, monotonic accounting, cancellation cleanup, candidate promotion/release, terminal IDs and clean shutdown. Own no host source credential, Session publication or format DTO |
-| Selected Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, and `FormatOperationAuthority` in the `selected-worker` composition of `prisena-core` | Own Window-local Opening/Session/Generation/Run identities, derive operation class and worker route from the admitted catalog, materialize only native grants, retain bounded private payloads, and coordinate candidate commit/abort/release without importing format evidence. #273 adds supervisor attachment and full concurrent lifecycle proof |
-| Format worker host connection | `WorkerConnection`, `HostOperationRequest`, and purpose-specific grant/port interfaces in `crates/prisena-format-plugin-host` | Derive class/schema/authority from the immutable catalog; proxy contained directory/remote reads, staging output, spill and helpers; validate accounting and candidate closeout; fence epochs and wait for host-port drain. The generic Selected Workbench registry now accepts this connection; #273 owns startup attachment and multi-owner application proof |
+| Selected Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatOperationAuthority`, and `FormatOutputTransaction` in the `selected-worker` composition of `prisena-core` | Own Window-local Opening/Session/Generation/Run identities; derive operation class and worker route from the admitted catalog; materialize only native grants; bind committed opaque subjects; retain bounded private payloads; arbitrate process Open/execution/Generation work; coordinate candidate commit/abort/release, no-replace output, worker-loss fencing and drained teardown without importing format evidence |
+| Format worker host connection | `WorkerConnection`, `HostOperationRequest`, and purpose-specific grant/port interfaces in `crates/prisena-format-plugin-host` | Derive class/schema/authority from the immutable catalog; proxy contained directory/remote reads, staging output, spill and helpers; validate accounting and candidate closeout; expose correlated cancellation; fence epochs and wait for host-port drain. The startup supervisor connects its inherited operation sockets to the same registry before Ready |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |

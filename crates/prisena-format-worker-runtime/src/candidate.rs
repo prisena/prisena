@@ -22,6 +22,7 @@ enum CandidateState<T> {
     Prepared(T),
     Committed {
         claim_id: String,
+        session_id: String,
         subject_id: String,
         value: T,
     },
@@ -37,8 +38,10 @@ struct CandidateEntry<T> {
 pub(crate) struct CandidateRegistry<T> {
     candidates: BTreeMap<String, CandidateEntry<T>>,
     subjects: BTreeMap<String, String>,
+    sessions: BTreeMap<String, String>,
     used: BTreeSet<String>,
     used_subjects: BTreeSet<String>,
+    used_sessions: BTreeSet<String>,
     aborted: BTreeMap<String, u64>,
     maximum: usize,
 }
@@ -48,8 +51,10 @@ impl<T> Default for CandidateRegistry<T> {
         Self {
             candidates: BTreeMap::new(),
             subjects: BTreeMap::new(),
+            sessions: BTreeMap::new(),
             used: BTreeSet::new(),
             used_subjects: BTreeSet::new(),
+            used_sessions: BTreeSet::new(),
             aborted: BTreeMap::new(),
             maximum: MAX_OPERATION_TERMINAL_HANDLES,
         }
@@ -109,21 +114,28 @@ impl<T> CandidateRegistry<T> {
         match &entry.state {
             CandidateState::Committed {
                 claim_id,
+                session_id,
                 subject_id: existing_subject,
                 ..
             } => {
-                if claim_id != &request.claim_id || existing_subject != &subject_id {
+                if claim_id != &request.claim_id
+                    || session_id != &request.session_id
+                    || existing_subject != &subject_id
+                {
                     return Err(CandidateRegistryError::ClaimMismatch);
                 }
                 return Ok(CommitAcknowledgedV1 {
                     candidate_id: request.candidate_id.clone(),
                     claim_id: request.claim_id.clone(),
+                    session_id: request.session_id.clone(),
                     subject_id,
                 });
             }
             CandidateState::Prepared(_) => {}
         }
-        if self.used_subjects.contains(&subject_id) {
+        if self.used_subjects.contains(&subject_id)
+            || self.used_sessions.contains(&request.session_id)
+        {
             return Err(CandidateRegistryError::DuplicateSubject);
         }
         let entry = self
@@ -140,6 +152,7 @@ impl<T> CandidateRegistry<T> {
                 audit: entry.audit,
                 state: CandidateState::Committed {
                     claim_id: request.claim_id.clone(),
+                    session_id: request.session_id.clone(),
                     subject_id: subject_id.clone(),
                     value,
                 },
@@ -147,10 +160,14 @@ impl<T> CandidateRegistry<T> {
         );
         self.subjects
             .insert(subject_id.clone(), request.candidate_id.clone());
+        self.sessions
+            .insert(request.session_id.clone(), request.candidate_id.clone());
         self.used_subjects.insert(subject_id.clone());
+        self.used_sessions.insert(request.session_id.clone());
         Ok(CommitAcknowledgedV1 {
             candidate_id: request.candidate_id.clone(),
             claim_id: request.claim_id.clone(),
+            session_id: request.session_id.clone(),
             subject_id,
         })
     }
@@ -177,13 +194,17 @@ impl<T> CandidateRegistry<T> {
             CandidateState::Prepared(_) => Ok(None),
             CandidateState::Committed {
                 claim_id,
+                session_id,
                 subject_id,
                 ..
-            } if claim_id == &request.claim_id => Ok(Some(CommitAcknowledgedV1 {
-                candidate_id: request.candidate_id.clone(),
-                claim_id: request.claim_id.clone(),
-                subject_id: subject_id.clone(),
-            })),
+            } if claim_id == &request.claim_id && session_id == &request.session_id => {
+                Ok(Some(CommitAcknowledgedV1 {
+                    candidate_id: request.candidate_id.clone(),
+                    claim_id: request.claim_id.clone(),
+                    session_id: session_id.clone(),
+                    subject_id: subject_id.clone(),
+                }))
+            }
             CandidateState::Committed { .. } => Err(CandidateRegistryError::ClaimMismatch),
         }
     }
@@ -236,6 +257,7 @@ impl<T> CandidateRegistry<T> {
             return Err(CandidateRegistryError::OperationMismatch);
         }
         let CandidateState::Committed {
+            session_id,
             subject_id: committed_subject,
             value,
             ..
@@ -246,7 +268,20 @@ impl<T> CandidateRegistry<T> {
         if committed_subject != subject_id {
             return Err(CandidateRegistryError::ClaimMismatch);
         }
+        self.sessions.remove(&session_id);
         Ok(value)
+    }
+
+    pub(crate) fn subject_for_session(&self, session_id: &str) -> Option<T>
+    where
+        T: Clone,
+    {
+        let candidate_id = self.sessions.get(session_id)?;
+        let entry = self.candidates.get(candidate_id)?;
+        match &entry.state {
+            CandidateState::Committed { value, .. } => Some(value.clone()),
+            CandidateState::Prepared(_) => None,
+        }
     }
 
     pub(crate) fn prepared_count(&self) -> usize {
@@ -284,6 +319,7 @@ mod tests {
             candidate_id: first.candidate_id.clone(),
             audit_sha256: candidate_audit_sha256(&first),
             claim_id: "claim-1".into(),
+            session_id: "session-1".into(),
         };
         assert_eq!(
             registry.committed_acknowledgement(8, &commit),
@@ -316,6 +352,7 @@ mod tests {
                     candidate_id: second.candidate_id,
                     audit_sha256: second_digest,
                     claim_id: "claim-2".into(),
+                    session_id: "session-2".into(),
                 },
                 "subject-1".into(),
             ),
@@ -329,6 +366,21 @@ mod tests {
         assert_eq!(
             registry.prepare(7, audit("candidate-1"), "replacement"),
             Err(CandidateRegistryError::DuplicateCandidate)
+        );
+        let third = audit("candidate-3");
+        registry.prepare(9, third.clone(), "value-3").unwrap();
+        assert_eq!(
+            registry.commit(
+                9,
+                &CommitCandidateV1 {
+                    candidate_id: third.candidate_id.clone(),
+                    audit_sha256: candidate_audit_sha256(&third),
+                    claim_id: "claim-3".into(),
+                    session_id: "session-1".into(),
+                },
+                "subject-3".into(),
+            ),
+            Err(CandidateRegistryError::DuplicateSubject)
         );
     }
 

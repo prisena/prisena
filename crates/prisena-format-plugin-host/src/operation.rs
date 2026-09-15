@@ -119,7 +119,7 @@ pub enum WorkerConnectionError {
 
 pub struct WorkerConnection {
     inner: Arc<ConnectionInner>,
-    readers: Vec<thread::JoinHandle<()>>,
+    readers: Mutex<Vec<thread::JoinHandle<()>>>,
 }
 
 struct ConnectionInner {
@@ -342,7 +342,10 @@ impl WorkerConnection {
             thread::spawn(move || host_control_loop(control_reader, control_inner)),
             thread::spawn(move || host_data_loop(data_reader, data_inner)),
         ];
-        Ok(Self { inner, readers })
+        Ok(Self {
+            inner,
+            readers: Mutex::new(readers),
+        })
     }
 
     pub fn begin_call(
@@ -537,6 +540,7 @@ impl WorkerConnection {
         operation_id: u64,
         audit: &CandidateAuditV1,
         claim_id: &str,
+        session_id: &str,
     ) -> Result<CommitAcknowledgedV1, OperationFailureV1> {
         let _admission = self
             .inner
@@ -546,7 +550,7 @@ impl WorkerConnection {
         if self.inner.closing.load(Ordering::Acquire) {
             return Err(failure(OperationFailureCodeV1::Shutdown, "worker"));
         }
-        if !valid_owner_id(claim_id) {
+        if !valid_owner_id(claim_id) || !valid_owner_id(session_id) {
             return Err(failure(OperationFailureCodeV1::CandidateMismatch, "claim"));
         }
         let operation = operation(&self.inner, operation_id)
@@ -563,7 +567,9 @@ impl WorkerConnection {
                 .lock()
                 .map_err(|_| failure(OperationFailureCodeV1::WorkerLost, "candidate"))?
                 .as_ref()
-                .is_some_and(|committed| committed.claim_id != claim_id)
+                .is_some_and(|committed| {
+                    committed.claim_id != claim_id || committed.session_id != session_id
+                })
         {
             return Err(failure(
                 OperationFailureCodeV1::CandidateMismatch,
@@ -584,6 +590,7 @@ impl WorkerConnection {
             candidate_id: audit.candidate_id.clone(),
             audit_sha256: candidate_audit_sha256(audit),
             claim_id: claim_id.into(),
+            session_id: session_id.into(),
         };
         if let Err(error) = send_control(
             &self.inner,
@@ -614,6 +621,7 @@ impl WorkerConnection {
         };
         if acknowledgement.candidate_id != commit.candidate_id
             || acknowledgement.claim_id != commit.claim_id
+            || acknowledgement.session_id != commit.session_id
             || !valid_owner_id(&acknowledgement.subject_id)
         {
             return Err(failure(OperationFailureCodeV1::CandidateMismatch, "commit"));
@@ -774,14 +782,18 @@ impl WorkerConnection {
         )
     }
 
-    pub fn shutdown(mut self) -> Result<(), WorkerConnectionError> {
+    pub fn shutdown(&self) -> Result<(), WorkerConnectionError> {
         let admission = self
             .inner
             .admission
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
         if self.inner.closing.swap(true, Ordering::AcqRel) {
-            return Err(WorkerConnectionError::ProtocolFailure);
+            return if self.inner.live.load(Ordering::Acquire) {
+                Err(WorkerConnectionError::ProtocolFailure)
+            } else {
+                Ok(())
+            };
         }
         revoke_active_operations(&self.inner);
         release_terminal_subjects_for_shutdown(&self.inner)
@@ -820,7 +832,15 @@ impl WorkerConnection {
         Ok(())
     }
 
-    fn close_and_join(&mut self, graceful: bool) {
+    /// Fence this connection immediately. The startup supervisor uses this
+    /// before killing a failed worker process group so other host owners cannot
+    /// retain a callable stale epoch.
+    pub fn abort(&self) {
+        self.inner.closing.store(true, Ordering::Release);
+        self.close_and_join(false);
+    }
+
+    fn close_and_join(&self, graceful: bool) {
         if graceful {
             self.inner.live.store(false, Ordering::Release);
             self.inner.in_flight_result_bytes.available.notify_all();
@@ -833,8 +853,10 @@ impl WorkerConnection {
         if let Ok(data) = self.inner.data_writer.lock() {
             let _ = data.shutdown(std::net::Shutdown::Both);
         }
-        for reader in self.readers.drain(..) {
-            let _ = reader.join();
+        if let Ok(mut readers) = self.readers.lock() {
+            for reader in readers.drain(..) {
+                let _ = reader.join();
+            }
         }
     }
 }
@@ -856,40 +878,38 @@ pub struct WorkerCall {
     retain_operation: bool,
 }
 
-impl WorkerCall {
+#[derive(Clone)]
+pub struct WorkerCallCancellation {
+    inner: Arc<ConnectionInner>,
+    operation_id: u64,
+    cancellable: bool,
+}
+
+impl WorkerCallCancellation {
     pub fn operation_id(&self) -> u64 {
         self.operation_id
     }
 
     pub fn cancel(&self) -> Result<(), OperationFailureV1> {
-        let _admission = self
-            .inner
-            .admission
-            .lock()
-            .map_err(|_| failure(OperationFailureCodeV1::WorkerLost, "worker"))?;
-        if self.inner.closing.load(Ordering::Acquire) {
-            return Err(failure(OperationFailureCodeV1::Shutdown, "worker"));
+        cancel_worker_operation(&self.inner, self.operation_id, self.cancellable)
+    }
+}
+
+impl WorkerCall {
+    pub fn operation_id(&self) -> u64 {
+        self.operation_id
+    }
+
+    pub fn cancellation_handle(&self) -> WorkerCallCancellation {
+        WorkerCallCancellation {
+            inner: Arc::clone(&self.inner),
+            operation_id: self.operation_id,
+            cancellable: self.declaration.cancellable,
         }
-        if !self.declaration.cancellable {
-            return Err(failure(OperationFailureCodeV1::CancelTooLate, "operation"));
-        }
-        let operation = operation(&self.inner, self.operation_id)
-            .map_err(|_| failure(OperationFailureCodeV1::WorkerLost, "worker"))?;
-        if operation.terminal.load(Ordering::Acquire) {
-            return Err(failure(OperationFailureCodeV1::CancelTooLate, "operation"));
-        }
-        operation.revoked.store(true, Ordering::Release);
-        let sent = send_control(
-            &self.inner,
-            self.operation_id,
-            0,
-            &OperationControlMessageV1::Cancel {
-                cancellation_nonce: random_nonce()
-                    .map_err(|_| failure(OperationFailureCodeV1::WorkerLost, "worker"))?,
-            },
-        );
-        revoke_grants(&operation);
-        sent
+    }
+
+    pub fn cancel(&self) -> Result<(), OperationFailureV1> {
+        self.cancellation_handle().cancel()
     }
 
     pub fn revoke(&self) -> Result<(), OperationFailureV1> {
@@ -1097,6 +1117,40 @@ impl WorkerCall {
             }
         }
     }
+}
+
+fn cancel_worker_operation(
+    inner: &Arc<ConnectionInner>,
+    operation_id: u64,
+    cancellable: bool,
+) -> Result<(), OperationFailureV1> {
+    let _admission = inner
+        .admission
+        .lock()
+        .map_err(|_| failure(OperationFailureCodeV1::WorkerLost, "worker"))?;
+    if inner.closing.load(Ordering::Acquire) {
+        return Err(failure(OperationFailureCodeV1::Shutdown, "worker"));
+    }
+    if !cancellable {
+        return Err(failure(OperationFailureCodeV1::CancelTooLate, "operation"));
+    }
+    let operation = operation(inner, operation_id)
+        .map_err(|_| failure(OperationFailureCodeV1::WorkerLost, "worker"))?;
+    if operation.terminal.load(Ordering::Acquire) {
+        return Err(failure(OperationFailureCodeV1::CancelTooLate, "operation"));
+    }
+    operation.revoked.store(true, Ordering::Release);
+    let sent = send_control(
+        inner,
+        operation_id,
+        0,
+        &OperationControlMessageV1::Cancel {
+            cancellation_nonce: random_nonce()
+                .map_err(|_| failure(OperationFailureCodeV1::WorkerLost, "worker"))?,
+        },
+    );
+    revoke_grants(&operation);
+    sent
 }
 
 fn wait_for_host_drain(

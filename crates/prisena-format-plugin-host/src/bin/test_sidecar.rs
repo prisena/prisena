@@ -4,13 +4,29 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::fd::FromRawFd;
 use std::os::unix::net::UnixStream;
+#[cfg(feature = "lifecycle-test-worker")]
+use std::sync::Arc;
+#[cfg(feature = "lifecycle-test-worker")]
+use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(feature = "lifecycle-test-worker")]
+use prisena_format_plugin_contract::{
+    AccountingAxisV1, CandidateAuditV1, OperationFailureCodeV1, OperationFailureV1,
+    OperationGrantKindV1, OperationOwnerV1, lifecycle_test_operation_catalog_v1,
+    managed_operation_protocol_policy_v1, operation_accounting_sha256,
+};
 use prisena_format_plugin_contract::{
     CoarseBuildGroup, CoarseBuildGroupKind, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES,
     PlatformIdentity, STARTUP_HELLO_TIMEOUT_MILLIS, WorkerStartupHelloV1, WorkerStartupRequestV1,
     WorkerStartupShutdownV1, WorkerStartupStoppedV1, managed_function_catalog_sha256,
     managed_startup_contract_identity_v1,
 };
+#[cfg(feature = "lifecycle-test-worker")]
+use prisena_format_worker_runtime::{
+    AdapterOutcome, FormatWorkerAdapter, OperationContext, WorkerRuntime, WorkerRuntimeConfig,
+};
+#[cfg(feature = "lifecycle-test-worker")]
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 fn main() {
@@ -38,16 +54,38 @@ fn run() -> io::Result<()> {
         .and_then(|value| value.parse::<i32>().ok())
         .filter(|value| *value >= 3)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid startup fd"))?;
-    if arguments.next().is_some() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "unexpected argument",
-        ));
-    }
+    let remaining = arguments.collect::<Vec<_>>();
+    let operation_descriptors = parse_operation_arguments(&remaining)?;
     let mut control = unsafe { UnixStream::from_raw_fd(descriptor) };
     set_close_on_exec(&control)?;
     validate_control_socket(&control)?;
-    reject_unexpected_inherited_fds(descriptor)?;
+    #[cfg(feature = "lifecycle-test-worker")]
+    let operation_streams =
+        if let Some((control_fd, data_fd, connection_epoch)) = operation_descriptors {
+            let operation_control = unsafe { UnixStream::from_raw_fd(control_fd) };
+            let operation_data = unsafe { UnixStream::from_raw_fd(data_fd) };
+            set_close_on_exec(&operation_control)?;
+            set_close_on_exec(&operation_data)?;
+            validate_control_socket(&operation_control)?;
+            validate_control_socket(&operation_data)?;
+            Some((operation_control, operation_data, connection_epoch))
+        } else {
+            None
+        };
+    #[cfg(not(feature = "lifecycle-test-worker"))]
+    let operation_streams: Option<()> = if operation_descriptors.is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "operation runtime was not compiled",
+        ));
+    } else {
+        None
+    };
+    let mut allowed_descriptors = vec![descriptor];
+    if let Some((control_fd, data_fd, _)) = operation_descriptors {
+        allowed_descriptors.extend([control_fd, data_fd]);
+    }
+    reject_unexpected_inherited_fds(&allowed_descriptors)?;
     if mode.contains("early-exit") {
         return Ok(());
     }
@@ -59,6 +97,32 @@ fn run() -> io::Result<()> {
     }
     let request: WorkerStartupRequestV1 = read_json_frame(&mut control)?;
     validate_request(&request, mode)?;
+    #[cfg(feature = "lifecycle-test-worker")]
+    let operation_runtime = operation_streams
+        .map(|(operation_control, operation_data, connection_epoch)| {
+            let operation_catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            });
+            WorkerRuntime::new(
+                operation_control,
+                operation_data,
+                WorkerRuntimeConfig {
+                    operation_contract: operation_catalog.operation_contract.clone(),
+                    operation_catalog,
+                    artifact: request.artifact.clone(),
+                    launch_nonce: request.launch_nonce.clone(),
+                    process_epoch: request.process_epoch.clone(),
+                    connection_epoch,
+                    policy: managed_operation_protocol_policy_v1(),
+                },
+                Arc::new(LifecycleAdapter::default()),
+            )
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operation runtime"))
+        })
+        .transpose()?;
+    #[cfg(not(feature = "lifecycle-test-worker"))]
+    let _ = operation_streams;
     if mode.contains("rebind-root") {
         replace_resource_root(&executable)?;
     }
@@ -104,6 +168,9 @@ fn run() -> io::Result<()> {
         return Ok(());
     }
     write_json_frame(&mut control, &hello)?;
+    #[cfg(feature = "lifecycle-test-worker")]
+    let operation_thread =
+        operation_runtime.map(|runtime| std::thread::spawn(move || runtime.run()));
     if mode.contains("exit-after-ready") {
         std::thread::sleep(std::time::Duration::from_millis(100));
         return Ok(());
@@ -152,6 +219,12 @@ fn run() -> io::Result<()> {
         shutdown_nonce: shutdown.shutdown_nonce,
         clean: true,
     };
+    #[cfg(feature = "lifecycle-test-worker")]
+    if operation_thread.map(|thread| thread.join().is_ok_and(|outcome| outcome.is_ok()))
+        == Some(false)
+    {
+        stopped.clean = false;
+    }
     if mode.contains("bad-stopped") {
         stopped.shutdown_nonce.push('0');
     }
@@ -175,6 +248,103 @@ fn replace_resource_root(executable: &std::ffi::OsStr) -> io::Result<()> {
     std::fs::create_dir(resource_root)
 }
 
+#[cfg(feature = "lifecycle-test-worker")]
+#[derive(Default)]
+struct LifecycleAdapter {
+    next_candidate: AtomicU64,
+}
+
+#[cfg(feature = "lifecycle-test-worker")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LifecycleRequest {
+    mode: String,
+    delay_millis: u64,
+    value: String,
+}
+
+#[cfg(feature = "lifecycle-test-worker")]
+impl FormatWorkerAdapter for LifecycleAdapter {
+    fn invoke(
+        &self,
+        operation_key: &str,
+        _owner: &OperationOwnerV1,
+        request: &[u8],
+        context: &OperationContext,
+    ) -> Result<AdapterOutcome, OperationFailureV1> {
+        let request: LifecycleRequest = serde_json::from_slice(request).map_err(|_| {
+            lifecycle_failure(OperationFailureCodeV1::PrivateSchemaMismatch, "request")
+        })?;
+        if request.mode == "worker-crash" {
+            unsafe { libc::_exit(91) };
+        }
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_millis(request.delay_millis);
+        while std::time::Instant::now() < deadline {
+            context.check_cancelled()?;
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        match operation_key {
+            "lifecycle.open" => {
+                let grant = context.grant_id(OperationGrantKindV1::LocalFileRead)?;
+                let bytes = context.read_local_file(grant, 0, 64)?;
+                let retained = bytes.len().max(1) as u64;
+                let reservation = context.reserve(AccountingAxisV1::RetainedBytes, retained)?;
+                context.settle(&reservation, retained)?;
+                let accounting = context.accounting_snapshot()?;
+                let sequence = self.next_candidate.fetch_add(1, Ordering::Relaxed) + 1;
+                Ok(AdapterOutcome::PreparedCandidate {
+                    response: request.value.into_bytes(),
+                    audit: CandidateAuditV1 {
+                        candidate_id: format!("lifecycle-candidate-{sequence}"),
+                        current_arena_bytes: retained.to_string(),
+                        whole_subject_bytes: retained.to_string(),
+                        accounting_sha256: operation_accounting_sha256(&accounting),
+                    },
+                    subject: Arc::new(bytes),
+                })
+            }
+            "lifecycle.project" => {
+                let subject = context.subject::<Vec<u8>>().ok_or_else(|| {
+                    lifecycle_failure(OperationFailureCodeV1::OwnerMismatch, "subject")
+                })?;
+                Ok(AdapterOutcome::Result(subject.clone()))
+            }
+            "lifecycle.logical-preview" | "lifecycle.query" => {
+                let subject = context.subject::<Vec<u8>>().ok_or_else(|| {
+                    lifecycle_failure(OperationFailureCodeV1::OwnerMismatch, "subject")
+                })?;
+                let grant = context.grant_id(OperationGrantKindV1::LocalFileRead)?;
+                let mut response = subject.clone();
+                response.extend(context.read_local_file(grant, 0, 1)?);
+                response.extend(request.value.as_bytes());
+                Ok(AdapterOutcome::Result(response))
+            }
+            "lifecycle.generate" => {
+                let output = context.grant_id(OperationGrantKindV1::OutputTransaction)?;
+                let helper = context.grant_id(OperationGrantKindV1::Helper)?;
+                let helper_response =
+                    context.invoke_helper(helper, "lifecycle.helper", request.value.as_bytes())?;
+                context.check_cancelled()?;
+                context.write_output(output, "part-00000.bin", &helper_response)?;
+                Ok(AdapterOutcome::Result(helper_response))
+            }
+            _ => Err(lifecycle_failure(
+                OperationFailureCodeV1::UnknownOperation,
+                "operation",
+            )),
+        }
+    }
+}
+
+#[cfg(feature = "lifecycle-test-worker")]
+fn lifecycle_failure(code: OperationFailureCodeV1, subject: &str) -> OperationFailureV1 {
+    OperationFailureV1 {
+        code,
+        subject: subject.into(),
+    }
+}
+
 fn set_close_on_exec(stream: &UnixStream) -> io::Result<()> {
     let flags = unsafe { libc::fcntl(stream.as_raw_fd(), libc::F_GETFD) };
     if flags < 0
@@ -186,9 +356,48 @@ fn set_close_on_exec(stream: &UnixStream) -> io::Result<()> {
     }
 }
 
-fn reject_unexpected_inherited_fds(control_fd: i32) -> io::Result<()> {
+fn parse_operation_arguments(
+    arguments: &[std::ffi::OsString],
+) -> io::Result<Option<(i32, i32, u64)>> {
+    if arguments.is_empty() {
+        return Ok(None);
+    }
+    if arguments.len() != 6
+        || arguments[0] != "--operation-control-fd"
+        || arguments[2] != "--operation-data-fd"
+        || arguments[4] != "--connection-epoch"
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid operation arguments",
+        ));
+    }
+    let integer = |index: usize| {
+        arguments[index]
+            .to_str()
+            .and_then(|value| value.parse::<i32>().ok())
+            .filter(|value| *value >= 3)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid operation fd"))
+    };
+    let control = integer(1)?;
+    let data = integer(3)?;
+    let epoch = arguments[5]
+        .to_str()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid connection epoch"))?;
+    if control == data {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "operation lanes must be distinct",
+        ));
+    }
+    Ok(Some((control, data, epoch)))
+}
+
+fn reject_unexpected_inherited_fds(allowed: &[i32]) -> io::Result<()> {
     for descriptor in 3..512 {
-        if descriptor == control_fd {
+        if allowed.contains(&descriptor) {
             continue;
         }
         let result = unsafe { libc::fcntl(descriptor, libc::F_GETFD) };
