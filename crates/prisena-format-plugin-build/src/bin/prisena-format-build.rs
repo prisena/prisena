@@ -112,6 +112,21 @@ fn run_selected_host(
             )
             .is_ok()
             {
+                // A stale listener can win the connect just before the new
+                // strict-port Vite child reports EADDRINUSE.
+                thread::sleep(Duration::from_millis(50));
+                if frontend
+                    .as_mut()
+                    .is_some_and(|child| child.try_wait().ok().flatten().is_some())
+                {
+                    if let Some(mut child) = frontend {
+                        let _ = child.wait();
+                    }
+                    return Err(BuildFailure::new(
+                        BuildFailureCode::CommandFailed,
+                        "frontend",
+                    ));
+                }
                 break;
             }
             if Instant::now() >= deadline {
@@ -139,7 +154,6 @@ fn run_selected_host(
         })
         .args([
             "--locked",
-            "--offline",
             "-p",
             "prisena",
             "--bin",

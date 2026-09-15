@@ -93,9 +93,26 @@ export async function dispatchFormatOperation<T>(
   if ((disposition === "prepared") !== (privateJson === undefined)) {
     throw new Error("Prepared format operation exposed a private result prematurely");
   }
-  const payload = privateJson === undefined
-    ? undefined
-    : decode(JSON.parse(privateJson));
+  let payload: T | undefined;
+  try {
+    payload = privateJson === undefined
+      ? undefined
+      : decode(JSON.parse(privateJson));
+  } catch (error) {
+    if (runId !== undefined) {
+      try {
+        if (!await discardFormatRun(runId, transport)) {
+          throw new Error("Native Run was not retained for cleanup");
+        }
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [error, cleanupError],
+          "Format operation decoder failed and Run cleanup did not complete",
+        );
+      }
+    }
+    throw error;
+  }
   return Object.freeze({ disposition, payload, progress, accounting, runId });
 }
 
@@ -105,22 +122,43 @@ export async function commitFormatOpen<T>(
   transport: FormatOperationTransport = invoke,
 ): Promise<PublishedFormatSession<T>> {
   id(openRequestId, "openRequestId");
+  let payload: T;
+  try {
+    const raw = await transport<unknown>("read_prepared_format_open", {
+      openRequestId,
+    });
+    const prepared = exactRecord(raw, "prepared format Open", [
+      "privatePayloadJson",
+    ]);
+    const privatePayloadJson = optionalString(
+      prepared.privatePayloadJson,
+      "privatePayloadJson",
+    );
+    if (privatePayloadJson === undefined) {
+      throw new Error("Prepared format Open has no private payload");
+    }
+    payload = decode(JSON.parse(privatePayloadJson));
+  } catch (error) {
+    try {
+      if (!await abortFormatOpen(openRequestId, transport)) {
+        throw new Error("Native Open candidate was not retained for cleanup");
+      }
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        "Format Open decoder failed and candidate cleanup did not complete",
+      );
+    }
+    throw error;
+  }
   const raw = await transport<unknown>("commit_format_open", { openRequestId });
   const envelope = exactRecord(raw, "format Open publication", [
     "sessionId",
-    "privatePayloadJson",
     "accounting",
   ]);
-  const privatePayloadJson = optionalString(
-    envelope.privatePayloadJson,
-    "privatePayloadJson",
-  );
-  if (privatePayloadJson === undefined) {
-    throw new Error("Format Open publication has no private payload");
-  }
   return Object.freeze({
     sessionId: id(envelope.sessionId, "sessionId"),
-    payload: decode(JSON.parse(privatePayloadJson)),
+    payload,
     accounting: accountingValue(envelope.accounting),
   });
 }
@@ -144,6 +182,28 @@ export async function closeFormatSession(
   return booleanResult(
     await transport<unknown>("close_format_session", { sessionId }),
     "Session close",
+  );
+}
+
+export async function discardFormatRun(
+  runId: string,
+  transport: FormatOperationTransport = invoke,
+): Promise<boolean> {
+  id(runId, "runId");
+  return booleanResult(
+    await transport<unknown>("discard_format_run", { runId }),
+    "Run discard",
+  );
+}
+
+export async function closeFormatGeneration(
+  generationId: string,
+  transport: FormatOperationTransport = invoke,
+): Promise<boolean> {
+  id(generationId, "generationId");
+  return booleanResult(
+    await transport<unknown>("close_format_generation", { generationId }),
+    "Generation close",
   );
 }
 
@@ -190,7 +250,7 @@ function progressValue(value: unknown): readonly FormatOperationProgress[] {
       "total",
     ], ["total"]);
     const completed = decimal(progress.completed, "completed");
-    const total = progress.total === undefined
+    const total = progress.total === undefined || progress.total === null
       ? undefined
       : decimal(progress.total, "total");
     if (total !== undefined && BigInt(completed) > BigInt(total)) {
@@ -199,7 +259,7 @@ function progressValue(value: unknown): readonly FormatOperationProgress[] {
     return Object.freeze({
       phase: id(progress.phase, "phase"),
       completed,
-      total,
+      ...(total === undefined ? {} : { total }),
     });
   }));
 }

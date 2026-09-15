@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,6 +13,8 @@ const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
 const MAX_DIRECTORY_SCAN_ENTRIES: usize = 10_000;
 const MAX_VISIBLE_ENTRIES_PER_DIRECTORY: usize = 5_000;
 const MAX_ACTIVE_CURSORS: usize = 1_024;
+const MAX_CACHED_DIRECTORIES_PER_ROOT: usize = 256;
+const MAX_CACHED_ENTRIES_PER_ROOT: usize = 20_000;
 const MAX_RECOGNITION_ITEMS: usize = 64;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -116,7 +118,8 @@ struct RootRecord {
     root_listed: bool,
     recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
     entries: BTreeMap<String, EntryRecord>,
-    cursors: BTreeMap<String, CursorRecord>,
+    cursors: BTreeMap<u64, CursorRecord>,
+    listed_directories: BTreeSet<Option<String>>,
 }
 
 struct CursorRecord {
@@ -156,12 +159,8 @@ impl Default for SelectedWorkspaceRegistry {
 }
 
 impl SelectedWorkspaceRegistry {
-    pub fn bind_local(
-        &self,
-        selected_path: PathBuf,
-        recognizer: &dyn WorkspaceFormatRecognizer,
-    ) -> Result<WorkspaceRootSummary, SelectedHostError> {
-        let metadata = fs::symlink_metadata(&selected_path).map_err(|_| {
+    pub fn canonical_local_path(selected_path: &Path) -> Result<PathBuf, SelectedHostError> {
+        let metadata = fs::symlink_metadata(selected_path).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
         })?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
@@ -170,9 +169,17 @@ impl SelectedWorkspaceRegistry {
                 "workspace-root",
             ));
         }
-        let path = selected_path.canonicalize().map_err(|_| {
+        selected_path.canonicalize().map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
-        })?;
+        })
+    }
+
+    pub fn bind_local(
+        &self,
+        selected_path: PathBuf,
+        recognizer: &dyn WorkspaceFormatRecognizer,
+    ) -> Result<WorkspaceRootSummary, SelectedHostError> {
+        let path = Self::canonical_local_path(&selected_path)?;
         let bound = recognizer.bind_local_root(&path).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
         })?;
@@ -197,14 +204,13 @@ impl SelectedWorkspaceRegistry {
             recognizer: bound,
             entries: BTreeMap::new(),
             cursors: BTreeMap::new(),
+            listed_directories: BTreeSet::new(),
         });
         Ok(summary)
     }
 
     pub fn current(&self) -> Result<Option<WorkspaceRootSummary>, SelectedHostError> {
-        Ok(lock(&self.root)?
-            .as_ref()
-            .map(|root| root.summary.clone()))
+        Ok(lock(&self.root)?.as_ref().map(|root| root.summary.clone()))
     }
 
     pub fn list(
@@ -228,8 +234,21 @@ impl SelectedWorkspaceRegistry {
             .unwrap_or(DEFAULT_WORKSPACE_PAGE_LIMIT)
             .clamp(1, MAX_WORKSPACE_PAGE_LIMIT);
         let fresh_listing = cursor.is_none();
+        let parent_key = parent_entry_id.map(str::to_owned);
+        if fresh_listing
+            && !root.listed_directories.contains(&parent_key)
+            && root.listed_directories.len() >= MAX_CACHED_DIRECTORIES_PER_ROOT
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::CapacityExceeded,
+                "workspace-directories",
+            ));
+        }
         let (mut continuation, consumed_cursor) = if let Some(cursor_id) = cursor {
-            let record = root.cursors.remove(cursor_id).ok_or_else(|| {
+            let cursor_sequence = parse_cursor_sequence(cursor_id).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-cursor")
+            })?;
+            let record = root.cursors.remove(&cursor_sequence).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-cursor")
             })?;
             if record.generation != root.generation
@@ -240,7 +259,7 @@ impl SelectedWorkspaceRegistry {
                     "workspace-cursor",
                 ));
             }
-            (record.continuation, Some(cursor_id))
+            (record.continuation, Some(cursor_sequence))
         } else {
             let (directory, parent_relative) = workspace_directory(root, parent_entry_id)?;
             validate_workspace_directory(&root.path, &directory)?;
@@ -263,7 +282,8 @@ impl SelectedWorkspaceRegistry {
                 None,
             )
         };
-        let (entries, has_more, truncated) = scan_local_directory_page(&mut continuation, limit)?;
+        let (mut entries, mut has_more, mut truncated) =
+            scan_local_directory_page(&mut continuation, limit)?;
         if fresh_listing {
             if parent_entry_id.is_none() {
                 if root.root_listed {
@@ -278,7 +298,14 @@ impl SelectedWorkspaceRegistry {
                 }
             }
             remove_listing_descendants(root, parent_entry_id);
+            root.listed_directories.insert(parent_key);
         }
+        truncate_to_cache_capacity(
+            &mut entries,
+            root.entries.len(),
+            &mut has_more,
+            &mut truncated,
+        );
         let mut items = Vec::with_capacity(entries.len());
         for entry in entries {
             let entry_id = self.mint("entry")?;
@@ -301,14 +328,12 @@ impl SelectedWorkspaceRegistry {
         }
         let next_cursor = if has_more {
             while root.cursors.len() >= MAX_ACTIVE_CURSORS {
-                let Some(oldest) = root.cursors.keys().next().cloned() else {
-                    break;
-                };
-                root.cursors.remove(&oldest);
+                root.cursors.pop_first();
             }
-            let next = self.mint("cursor")?;
+            let sequence = self.next_sequence()?;
+            let next = format!("cursor-{sequence}");
             root.cursors.insert(
-                next.clone(),
+                sequence,
                 CursorRecord {
                     generation: root.generation,
                     parent_entry_id: parent_entry_id.map(str::to_owned),
@@ -319,8 +344,8 @@ impl SelectedWorkspaceRegistry {
         } else {
             None
         };
-        if let Some(cursor_id) = consumed_cursor {
-            debug_assert!(!root.cursors.contains_key(cursor_id));
+        if let Some(cursor_sequence) = consumed_cursor {
+            debug_assert!(!root.cursors.contains_key(&cursor_sequence));
         }
         Ok(WorkspaceEntryPage {
             root_id: root_id.into(),
@@ -352,9 +377,7 @@ impl SelectedWorkspaceRegistry {
         let pending = root
             .entries
             .iter()
-            .filter(|(_, record)| {
-                record.entry.recognition == WorkspaceEntryRecognition::Checking
-            })
+            .filter(|(_, record)| record.entry.recognition == WorkspaceEntryRecognition::Checking)
             .map(|(id, record)| (id.clone(), record.relative_path.clone()))
             .take(limit)
             .collect::<Vec<_>>();
@@ -371,7 +394,10 @@ impl SelectedWorkspaceRegistry {
                     WorkspaceEntryRecognition::Unavailable { code, retryable }
                 }
             };
-            let record = root.entries.get_mut(&entry_id).expect("pending entry exists");
+            let record = root
+                .entries
+                .get_mut(&entry_id)
+                .expect("pending entry exists");
             record.entry.recognition = recognition;
             items.push(record.entry.clone());
         }
@@ -402,16 +428,23 @@ impl SelectedWorkspaceRegistry {
     }
 
     fn mint(&self, prefix: &str) -> Result<String, SelectedHostError> {
-        let sequence = self
-            .next_identity
+        Ok(format!("{prefix}-{}", self.next_sequence()?))
+    }
+
+    fn next_sequence(&self) -> Result<u64, SelectedHostError> {
+        self.next_identity
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
             })
             .map_err(|_| {
                 SelectedHostError::new(SelectedHostErrorCode::CapacityExceeded, "workspace-id")
-            })?;
-        Ok(format!("{prefix}-{sequence}"))
+            })
     }
+}
+
+fn parse_cursor_sequence(value: &str) -> Option<u64> {
+    let sequence = value.strip_prefix("cursor-")?.parse::<u64>().ok()?;
+    (sequence > 0 && value == format!("cursor-{sequence}")).then_some(sequence)
 }
 
 fn workspace_directory(
@@ -498,6 +531,28 @@ fn remove_listing_descendants(root: &mut RootRecord, parent_entry_id: Option<&st
                 .as_ref()
                 .is_some_and(|parent| removed.contains(parent))
     });
+    root.listed_directories.retain(|listed| {
+        listed
+            .as_ref()
+            .is_none_or(|parent| !removed.contains(parent))
+    });
+}
+
+fn truncate_to_cache_capacity<T>(
+    entries: &mut Vec<T>,
+    retained: usize,
+    has_more: &mut bool,
+    truncated: &mut bool,
+) {
+    let available = MAX_CACHED_ENTRIES_PER_ROOT.saturating_sub(retained);
+    if entries.len() > available {
+        entries.truncate(available);
+        *has_more = false;
+        *truncated = true;
+    } else if *has_more && entries.len() == available {
+        *has_more = false;
+        *truncated = true;
+    }
 }
 
 fn scan_local_directory_page(
@@ -584,7 +639,10 @@ mod tests {
 
     impl BoundWorkspaceFormatRecognizer for Bound {
         fn recognize(&self, path: &Path) -> WorkspaceFormatRecognition {
-            if path.extension().is_some_and(|extension| extension == "test") {
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "test")
+            {
                 WorkspaceFormatRecognition::Candidate {
                     format_id: "parquet".into(),
                 }
@@ -631,9 +689,7 @@ mod tests {
         let root = registry
             .bind_local(directory.path().to_path_buf(), &Recognizer)
             .unwrap();
-        let first = registry
-            .list(&root.root_id, None, None, Some(2))
-            .unwrap();
+        let first = registry.list(&root.root_id, None, None, Some(2)).unwrap();
         assert_eq!(first.items.len(), 2);
         assert!(!first.truncated);
         let cursor = first.next_cursor.expect("first page has a continuation");
@@ -649,9 +705,7 @@ mod tests {
                 .code,
             SelectedHostErrorCode::OwnerMismatch
         );
-        let refreshed = registry
-            .list(&root.root_id, None, None, Some(2))
-            .unwrap();
+        let refreshed = registry.list(&root.root_id, None, None, Some(2)).unwrap();
         assert_eq!(refreshed.generation, first.generation + 1);
         assert_eq!(
             registry
@@ -660,5 +714,21 @@ mod tests {
                 .code,
             SelectedHostErrorCode::OwnerMismatch
         );
+    }
+
+    #[test]
+    fn aggregate_workspace_entry_capacity_truncates_before_retention() {
+        let mut entries = vec![1, 2];
+        let mut has_more = true;
+        let mut truncated = false;
+        truncate_to_cache_capacity(
+            &mut entries,
+            MAX_CACHED_ENTRIES_PER_ROOT - 1,
+            &mut has_more,
+            &mut truncated,
+        );
+        assert_eq!(entries, [1]);
+        assert!(!has_more);
+        assert!(truncated);
     }
 }

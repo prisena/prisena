@@ -6,16 +6,19 @@ mod format_plugin_runtime;
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
 mod macos_keychain;
+mod native_shell_copy;
 mod selected_connection_runtime;
 mod workspace_webview;
 
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use prisena_core::workspace_root::{
-    WorkspaceEntryPage, WorkspaceEntryRecognitionBatch, WorkspaceRootSummary,
+    SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
+    WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
     FormatOperationAuthority, FormatOperationDisposition, FormatOperationTarget,
@@ -42,8 +45,14 @@ struct SelectedHostState {
 
 struct SelectedHostStateInner {
     process: Arc<ProcessWorkbenchRuntime>,
-    workbenches: Mutex<BTreeMap<String, Arc<Workbench>>>,
+    windows: Mutex<SelectedWindowRegistry>,
     next_window: AtomicU64,
+}
+
+#[derive(Default)]
+struct SelectedWindowRegistry {
+    workbenches: BTreeMap<String, Arc<Workbench>>,
+    workspace_paths: BTreeMap<PathBuf, String>,
 }
 
 impl Default for SelectedHostState {
@@ -51,7 +60,7 @@ impl Default for SelectedHostState {
         Self {
             inner: Arc::new(SelectedHostStateInner {
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
-                workbenches: Mutex::new(BTreeMap::new()),
+                windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
             }),
         }
@@ -60,12 +69,12 @@ impl Default for SelectedHostState {
 
 impl SelectedHostState {
     fn workbench(&self, window_id: &str) -> Result<Arc<Workbench>, String> {
-        let mut workbenches = self
+        let mut windows = self
             .inner
-            .workbenches
+            .windows
             .lock()
             .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
-        if let Some(workbench) = workbenches.get(window_id) {
+        if let Some(workbench) = windows.workbenches.get(window_id) {
             return Ok(Arc::clone(workbench));
         }
         let workbench = Arc::new(
@@ -74,14 +83,104 @@ impl SelectedHostState {
                 .create_workbench(window_id)
                 .map_err(command_error)?,
         );
-        workbenches.insert(window_id.into(), Arc::clone(&workbench));
+        windows
+            .workbenches
+            .insert(window_id.into(), Arc::clone(&workbench));
         Ok(workbench)
     }
 
-    fn remove_window(&self, window_id: &str) {
-        if let Ok(mut workbenches) = self.inner.workbenches.lock() {
-            workbenches.remove(window_id);
+    fn retire_window(&self, window_id: &str) {
+        let workbench = self.inner.windows.lock().ok().and_then(|mut windows| {
+            windows
+                .workspace_paths
+                .retain(|_, owner| owner != window_id);
+            windows.workbenches.remove(window_id)
+        });
+        if let Some(workbench) = workbench {
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = workbench.shutdown();
+            });
         }
+    }
+
+    fn release_workspace(&self, window_id: &str) {
+        if let Ok(mut windows) = self.inner.windows.lock() {
+            windows
+                .workspace_paths
+                .retain(|_, owner| owner != window_id);
+        }
+    }
+
+    fn bind_local_workspace<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        caller_window_id: &str,
+        selected_path: PathBuf,
+        recognizer: &dyn WorkspaceFormatRecognizer,
+    ) -> Result<PickWorkspaceRootResponse, String> {
+        let canonical = SelectedWorkspaceRegistry::canonical_local_path(&selected_path)
+            .map_err(command_error)?;
+        let mut windows = self
+            .inner
+            .windows
+            .lock()
+            .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
+        if let Some(owner) = windows.workspace_paths.get(&canonical).cloned() {
+            let owner_window = app
+                .get_webview_window(&owner)
+                .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
+            owner_window
+                .set_focus()
+                .map_err(|_| "selectedWorkspaceFocusFailed".to_owned())?;
+            return Ok(PickWorkspaceRootResponse::FocusedExisting { window_id: owner });
+        }
+        let caller = windows
+            .workbenches
+            .get(caller_window_id)
+            .cloned()
+            .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
+        if caller
+            .workspace()
+            .current()
+            .map_err(command_error)?
+            .is_none()
+        {
+            let root = caller
+                .workspace()
+                .bind_local(canonical.clone(), recognizer)
+                .map_err(command_error)?;
+            windows
+                .workspace_paths
+                .insert(canonical, caller_window_id.into());
+            return Ok(PickWorkspaceRootResponse::BoundCaller { root });
+        }
+
+        let window_id = self.next_window_label()?;
+        let window = build_workbench_window(app, &window_id)
+            .map_err(|_| "selectedWindowCreateFailed".to_owned())?;
+        let workbench = match self.inner.process.create_workbench(&window_id) {
+            Ok(workbench) => Arc::new(workbench),
+            Err(error) => {
+                drop(windows);
+                let _ = window.close();
+                return Err(command_error(error));
+            }
+        };
+        let root = match workbench
+            .workspace()
+            .bind_local(canonical.clone(), recognizer)
+            .map_err(command_error)
+        {
+            Ok(root) => root,
+            Err(error) => {
+                drop(windows);
+                let _ = window.close();
+                return Err(error);
+            }
+        };
+        windows.workbenches.insert(window_id.clone(), workbench);
+        windows.workspace_paths.insert(canonical, window_id.clone());
+        Ok(PickWorkspaceRootResponse::OpenedWindow { window_id, root })
     }
 
     fn next_window_label(&self) -> Result<String, String> {
@@ -120,8 +219,13 @@ struct FormatOperationCommandResponse {
 #[serde(rename_all = "camelCase")]
 struct FormatOpenPublicationResponse {
     session_id: String,
-    private_payload_json: String,
     accounting: prisena_format_plugin_host::contract::OperationAccountingV1,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreparedFormatOpenResponse {
+    private_payload_json: String,
 }
 
 #[tauri::command]
@@ -160,9 +264,9 @@ async fn dispatch_format_operation<R: Runtime>(
         .transpose();
     let private_payload_json = match private_payload_json {
         Ok(payload)
-            if payload
-                .as_ref()
-                .is_none_or(|payload| serde_json::from_str::<serde_json::Value>(payload).is_ok()) =>
+            if payload.as_ref().is_none_or(|payload| {
+                serde_json::from_str::<serde_json::Value>(payload).is_ok()
+            }) =>
         {
             payload
         }
@@ -206,12 +310,14 @@ async fn begin_local_format_open<R: Runtime>(
         app.dialog()
             .file()
             .set_parent(&parent)
-            .set_title("Open a format target")
+            .set_title(native_shell_copy::OPEN_FORMAT_TARGET)
             .blocking_pick_file()
     })
     .await
     .map_err(|_| "formatPluginPickerFailed".to_owned())?;
-    let Some(path) = selected else { return Ok(None) };
+    let Some(path) = selected else {
+        return Ok(None);
+    };
     let path = path
         .into_path()
         .map_err(|_| "formatPluginPickerNonLocal".to_owned())?;
@@ -230,6 +336,32 @@ async fn begin_local_format_open<R: Runtime>(
 }
 
 #[tauri::command]
+async fn read_prepared_format_open<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    open_request_id: String,
+) -> Result<PreparedFormatOpenResponse, String> {
+    let workbench = state.workbench(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let prepared = workbench
+            .prepared_open(&open_request_id)
+            .map_err(command_error)?;
+        let private_payload_json = match String::from_utf8(prepared.private_payload.into_bytes()) {
+            Ok(payload) if serde_json::from_str::<serde_json::Value>(&payload).is_ok() => payload,
+            _ => {
+                let _ = workbench.abort_open(&open_request_id);
+                return Err("formatPluginPrivateResponseInvalid".to_owned());
+            }
+        };
+        Ok(PreparedFormatOpenResponse {
+            private_payload_json,
+        })
+    })
+    .await
+    .map_err(|_| "formatPluginPreparedOpenReadFailed".to_owned())?
+}
+
+#[tauri::command]
 async fn commit_format_open<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -243,22 +375,8 @@ async fn commit_format_open<R: Runtime>(
     .await
     .map_err(|_| "formatPluginCommitFailed".to_owned())?
     .map_err(command_error)?;
-    let session_id = published.session_id;
-    let private_payload_json = match String::from_utf8(published.private_payload.into_bytes()) {
-        Ok(payload) if serde_json::from_str::<serde_json::Value>(&payload).is_ok() => payload,
-        _ => {
-            let close_workbench = Arc::clone(&workbench);
-            let close_session_id = session_id.clone();
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                close_workbench.close_session(&close_session_id)
-            })
-            .await;
-            return Err("formatPluginPrivateResponseInvalid".to_owned());
-        }
-    };
     Ok(FormatOpenPublicationResponse {
-        session_id,
-        private_payload_json,
+        session_id: published.session_id,
         accounting: published.accounting,
     })
 }
@@ -277,6 +395,30 @@ async fn abort_format_open<R: Runtime>(
 }
 
 #[tauri::command]
+async fn cancel_open_attempt<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    open_request_id: String,
+) -> Result<bool, String> {
+    abort_format_open(window, state, open_request_id).await
+}
+
+#[tauri::command]
+async fn cancel_open_request<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    open_request_id: String,
+) -> Result<&'static str, String> {
+    Ok(
+        if abort_format_open(window, state, open_request_id).await? {
+            "accepted"
+        } else {
+            "notRegistered"
+        },
+    )
+}
+
+#[tauri::command]
 async fn close_format_session<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -289,11 +431,57 @@ async fn close_format_session<R: Runtime>(
         .map_err(command_error)
 }
 
+#[tauri::command]
+async fn close_inspection_session<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    session_id: String,
+) -> Result<bool, String> {
+    close_format_session(window, state, session_id).await
+}
+
+#[tauri::command]
+fn discard_format_run<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    run_id: String,
+) -> Result<bool, String> {
+    state
+        .workbench(window.label())?
+        .discard_run(&run_id)
+        .map_err(command_error)
+}
+
+#[tauri::command]
+fn close_format_generation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    generation_id: String,
+) -> Result<bool, String> {
+    state
+        .workbench(window.label())?
+        .close_generation(&generation_id)
+        .map_err(command_error)
+}
+
 #[derive(Clone, Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum PickWorkspaceRootResponse {
     Canceled,
-    BoundCaller { root: WorkspaceRootSummary },
+    BoundCaller {
+        root: WorkspaceRootSummary,
+    },
+    FocusedExisting {
+        window_id: String,
+    },
+    OpenedWindow {
+        window_id: String,
+        root: WorkspaceRootSummary,
+    },
 }
 
 #[tauri::command]
@@ -308,7 +496,7 @@ async fn pick_local_workspace_root<R: Runtime>(
         app.dialog()
             .file()
             .set_parent(&parent)
-            .set_title("Open Workspace Folder")
+            .set_title(native_shell_copy::OPEN_WORKSPACE_ROOT)
             .blocking_pick_folder()
     })
     .await
@@ -319,12 +507,12 @@ async fn pick_local_workspace_root<R: Runtime>(
     let path = path
         .into_path()
         .map_err(|_| "workspacePickerNonLocal".to_owned())?;
-    let workbench = state.workbench(window.label())?;
-    let root = workbench
-        .workspace()
-        .bind_local(path, format_plugins.inner())
-        .map_err(command_error)?;
-    Ok(PickWorkspaceRootResponse::BoundCaller { root })
+    state.bind_local_workspace(
+        window.app_handle(),
+        window.label(),
+        path,
+        format_plugins.inner(),
+    )
 }
 
 #[tauri::command]
@@ -381,11 +569,15 @@ fn remove_workspace_root<R: Runtime>(
     state: State<'_, SelectedHostState>,
     root_id: String,
 ) -> Result<bool, String> {
-    state
+    let removed = state
         .workbench(window.label())?
         .workspace()
         .remove(&root_id)
-        .map_err(command_error)
+        .map_err(command_error)?;
+    if removed {
+        state.release_workspace(window.label());
+    }
+    Ok(removed)
 }
 
 #[tauri::command]
@@ -397,10 +589,14 @@ fn close_workspace_path<R: Runtime>(
     let Some(root) = workbench.workspace().current().map_err(command_error)? else {
         return Ok(false);
     };
-    workbench
+    let removed = workbench
         .workspace()
         .remove(&root.root_id)
-        .map_err(command_error)
+        .map_err(command_error)?;
+    if removed {
+        state.release_workspace(window.label());
+    }
+    Ok(removed)
 }
 
 macro_rules! unavailable_command {
@@ -420,6 +616,14 @@ unavailable_command!(
     check_mounted_root,
     open_mounted_root,
     activate_workspace_entry,
+    get_open_attempt,
+    get_open_requests,
+    get_quick_look_account,
+    get_workspace_window_geometry,
+    present_editor_window,
+    focus_workspace_window,
+    close_editor_window,
+    open_latest_revision,
 );
 
 #[tauri::command]
@@ -428,17 +632,20 @@ fn new_workbench_window<R: Runtime>(
     state: State<'_, SelectedHostState>,
 ) -> Result<String, String> {
     let label = state.next_window_label()?;
-    build_workbench_window(&app, &label).map_err(|_| "selectedWindowCreateFailed".to_owned())?;
-    state.workbench(&label)?;
+    let window = build_workbench_window(&app, &label)
+        .map_err(|_| "selectedWindowCreateFailed".to_owned())?;
+    if let Err(error) = state.workbench(&label) {
+        let _ = window.close();
+        return Err(error);
+    }
     Ok(label)
 }
 
 #[tauri::command]
 fn close_workbench_window<R: Runtime>(
     window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
+    _state: State<'_, SelectedHostState>,
 ) -> Result<(), String> {
-    state.remove_window(window.label());
     window
         .close()
         .map_err(|_| "selectedWindowCloseFailed".to_owned())
@@ -453,7 +660,7 @@ fn build_workbench_window<R: Runtime>(
     label: &str,
 ) -> tauri::Result<WebviewWindow<R>> {
     let builder = workspace_webview::workspace_webview_builder(app, label, WebviewUrl::default())
-        .title("Prisena — Selected Worker Prototype")
+        .title(native_shell_copy::SELECTED_HOST_TITLE)
         .inner_size(1440.0, 920.0)
         .min_inner_size(1080.0, 700.0)
         .resizable(true)
@@ -468,40 +675,47 @@ fn build_workbench_window<R: Runtime>(
 
 fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::default(app)?;
-    let file = menu
-        .items()?
-        .into_iter()
-        .find_map(|item| match item {
-            MenuItemKind::Submenu(menu) if menu.text().ok().as_deref() == Some("File") => Some(menu),
-            _ => None,
-        });
+    let file = menu.items()?.into_iter().find_map(|item| match item {
+        MenuItemKind::Submenu(menu)
+            if menu.text().ok().as_deref() == Some(native_shell_copy::FILE) =>
+        {
+            Some(menu)
+        }
+        _ => None,
+    });
     let file = match file {
         Some(file) => file,
         None => {
-            let file = Submenu::new(app, "File", true)?;
+            let file = Submenu::new(app, native_shell_copy::FILE, true)?;
             menu.insert(&file, usize::from(cfg!(target_os = "macos")))?;
             file
         }
     };
-    let open_file = MenuItem::with_id(app, OPEN_FILE_MENU_ID, "Open File…", true, Some("CmdOrCtrl+O"))?;
+    let open_file = MenuItem::with_id(
+        app,
+        OPEN_FILE_MENU_ID,
+        native_shell_copy::OPEN_FILE,
+        true,
+        Some("CmdOrCtrl+O"),
+    )?;
     let open_folder = MenuItem::with_id(
         app,
         OPEN_FOLDER_MENU_ID,
-        "Open Folder…",
+        native_shell_copy::OPEN_FOLDER,
         true,
         Some("CmdOrCtrl+Shift+O"),
     )?;
     let new_window = MenuItem::with_id(
         app,
         NEW_WINDOW_MENU_ID,
-        "New Window",
+        native_shell_copy::NEW_WINDOW,
         true,
         Some("CmdOrCtrl+Shift+N"),
     )?;
     let settings = MenuItem::with_id(
         app,
         OPEN_SETTINGS_MENU_ID,
-        "Settings…",
+        native_shell_copy::SETTINGS,
         true,
         Some("CmdOrCtrl+,"),
     )?;
@@ -514,9 +728,10 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if id == NEW_WINDOW_MENU_ID {
         let state = app.state::<SelectedHostState>();
         if let Ok(label) = state.next_window_label()
-            && build_workbench_window(app, &label).is_ok()
+            && let Ok(window) = build_workbench_window(app, &label)
+            && state.workbench(&label).is_err()
         {
-            let _ = state.workbench(&label);
+            let _ = window.close();
         }
         return;
     }
@@ -526,7 +741,11 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         OPEN_SETTINGS_MENU_ID => OPEN_SETTINGS_EVENT,
         _ => return,
     };
-    if let Some(window) = app.webview_windows().values().find(|window| window.is_focused().unwrap_or(false)) {
+    if let Some(window) = app
+        .webview_windows()
+        .values()
+        .find(|window| window.is_focused().unwrap_or(false))
+    {
         let _ = window.emit(event, ());
     }
 }
@@ -535,33 +754,51 @@ pub fn run() {
     let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
     let format_shutdown = format_plugins.clone();
     let host = SelectedHostState::default();
+    let setup_host = host.clone();
+    let window_host = host.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(format_plugins)
-        .manage(host.clone())
+        .manage(host)
         .setup(move |app| {
             selected_connection_runtime::install_application_registry(app);
             build_workbench_window(app.handle(), "main")?;
-            host.workbench("main").map_err(std::io::Error::other)?;
+            setup_host
+                .workbench("main")
+                .map_err(std::io::Error::other)?;
             Ok(())
         })
         .menu(application_menu)
         .on_menu_event(|app, event| dispatch_menu(app, event.id().as_ref()))
+        .on_window_event(move |window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window_host.retire_window(window.label());
+            }
+        })
         .invoke_handler({
             let commands: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
                 Box::new(tauri::generate_handler![
                     format_plugin_runtime::get_format_plugin_startup,
                     dispatch_format_operation,
                     begin_local_format_open,
+                    read_prepared_format_open,
                     commit_format_open,
                     abort_format_open,
+                    cancel_open_attempt,
+                    cancel_open_request,
                     close_format_session,
+                    close_inspection_session,
+                    discard_format_run,
+                    close_format_generation,
                     pick_local_workspace_root,
                     get_window_workspace_root,
                     list_workspace_entries,
                     recognize_workspace_entries,
                     remove_workspace_root,
                     close_workspace_path,
+                    get_open_attempt,
+                    get_open_requests,
+                    get_quick_look_account,
                     open_mounted_root,
                     activate_workspace_entry,
                     selected_connection_runtime::read_application_settings,
@@ -579,6 +816,11 @@ pub fn run() {
                     selected_connection_runtime::import_connection_settings,
                     selected_connection_runtime::reset_application_settings,
                     new_workbench_window,
+                    get_workspace_window_geometry,
+                    present_editor_window,
+                    focus_workspace_window,
+                    close_editor_window,
+                    open_latest_revision,
                     close_workbench_window,
                 ]);
             format_plugin_runtime::guard_invoke_handler(commands)
@@ -605,6 +847,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_core::workspace_root::{
+        BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition,
+    };
+    use std::path::Path;
+
+    struct NoFormats;
+    struct NoFormatsBound;
+
+    impl WorkspaceFormatRecognizer for NoFormats {
+        fn bind_local_root(
+            &self,
+            _root: &Path,
+        ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String> {
+            Ok(Arc::new(NoFormatsBound))
+        }
+    }
+
+    impl BoundWorkspaceFormatRecognizer for NoFormatsBound {
+        fn recognize(&self, _candidate_relative_path: &Path) -> WorkspaceFormatRecognition {
+            WorkspaceFormatRecognition::NotTarget
+        }
+    }
 
     #[test]
     fn generic_command_request_is_closed_and_carries_no_operation_class() {
@@ -631,6 +895,24 @@ mod tests {
     }
 
     #[test]
+    fn progress_without_a_total_omits_the_optional_wire_field() {
+        let response = FormatOperationCommandResponse {
+            disposition: FormatOperationDisposition::Complete,
+            private_payload_json: Some("{}".into()),
+            progress: vec![prisena_core::FormatOperationProgress {
+                phase: "capture".into(),
+                completed: "1".into(),
+                total: None,
+            }],
+            accounting: prisena_format_plugin_host::contract::OperationAccountingV1::zero(),
+            run_id: None,
+        };
+        let value = serde_json::to_value(response).unwrap();
+        assert_eq!(value["progress"][0]["phase"], "capture");
+        assert!(value["progress"][0].get("total").is_none());
+    }
+
+    #[test]
     fn each_native_window_gets_one_isolated_format_neutral_workbench() {
         let state = SelectedHostState::default();
         let first = state.workbench("window-a").unwrap();
@@ -640,5 +922,54 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &second));
         assert_eq!(first.window_id(), "window-a");
         assert_eq!(second.window_id(), "window-b");
+    }
+
+    #[test]
+    fn workspace_paths_focus_their_owner_and_an_occupied_window_opens_another() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let _main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let state = SelectedHostState::default();
+        let main = state.workbench("main").unwrap();
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+
+        assert!(matches!(
+            state
+                .bind_local_workspace(app.handle(), "main", first.path().to_path_buf(), &NoFormats,)
+                .unwrap(),
+            PickWorkspaceRootResponse::BoundCaller { .. }
+        ));
+        let opened_window = match state
+            .bind_local_workspace(
+                app.handle(),
+                "main",
+                second.path().to_path_buf(),
+                &NoFormats,
+            )
+            .unwrap()
+        {
+            PickWorkspaceRootResponse::OpenedWindow { window_id, .. } => window_id,
+            _ => panic!("an occupied Window replaced its Workspace Root"),
+        };
+        assert_eq!(
+            main.workspace().current().unwrap().unwrap().display_path,
+            first.path().canonicalize().unwrap().to_string_lossy()
+        );
+        assert!(matches!(
+            state
+                .bind_local_workspace(
+                    app.handle(),
+                    &opened_window,
+                    first.path().to_path_buf(),
+                    &NoFormats,
+                )
+                .unwrap(),
+            PickWorkspaceRootResponse::FocusedExisting { ref window_id } if window_id == "main"
+        ));
     }
 }

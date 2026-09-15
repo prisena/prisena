@@ -210,9 +210,15 @@ Rust checks, run from the repository root:
 
 ```bash
 cargo fmt --all -- --check
+rustfmt --check --edition 2024 crates/prisena-core/src/{compatibility_all,selected_worker}.rs src-tauri/src/{compatibility_all,selected_worker}.rs
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
+
+The four explicit rustfmt roots are required while the two cohort facades use
+`include!`; `cargo fmt` does not discover included implementation files. The
+cohort features are intentionally mutually exclusive, so `--all-features` is
+an invalid core or Tauri invocation rather than a broader verification mode.
 
 Native smoke workflow:
 

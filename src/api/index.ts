@@ -2322,8 +2322,10 @@ export { RemoteSessionCommandError } from "./decode";
 export { createOpenRequestId } from "./browserFixtures";
 export {
   abortFormatOpen,
+  closeFormatGeneration,
   closeFormatSession,
   commitFormatOpen,
+  discardFormatRun,
   dispatchFormatOperation,
   type FormatOperationAccounting,
   type FormatOperationDisposition,

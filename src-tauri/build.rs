@@ -3,12 +3,31 @@ fn main() {
     if selected_worker {
         // The selected host ships only the active selected tree. Its direct
         // Cargo compile must not require Compatibility Cohort icons or global
-        // Generator helpers. Tauri's merge uses null as deletion.
-        const CONFIG: &str = r#"{"bundle":{"resources":null,"icon":null}}"#;
+        // Generator helpers. Preserve a Tauri CLI --config merge while forcing
+        // the two Compatibility-only bundle fields out of this composition.
+        let mut config = match std::env::var("TAURI_CONFIG") {
+            Ok(value) => serde_json::from_str::<serde_json::Value>(&value)
+                .expect("TAURI_CONFIG must contain a JSON object"),
+            Err(std::env::VarError::NotPresent) => serde_json::json!({}),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                panic!("TAURI_CONFIG must contain UTF-8 JSON")
+            }
+        };
+        let root = config
+            .as_object_mut()
+            .expect("TAURI_CONFIG must contain a JSON object");
+        let bundle = root
+            .entry("bundle")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .expect("TAURI_CONFIG bundle must be a JSON object");
+        bundle.insert("resources".into(), serde_json::Value::Null);
+        bundle.insert("icon".into(), serde_json::Value::Null);
+        let config = serde_json::to_string(&config).expect("selected Tauri config is serializable");
         // Safety: a Cargo build script is single-threaded, and this happens
         // before tauri-build or another library reads the process environment.
-        unsafe { std::env::set_var("TAURI_CONFIG", CONFIG) };
-        println!("cargo:rustc-env=TAURI_CONFIG={CONFIG}");
+        unsafe { std::env::set_var("TAURI_CONFIG", &config) };
+        println!("cargo:rustc-env=TAURI_CONFIG={config}");
     }
     // Tauri's context macro requires a PNG even when icon generation has not
     // run (for example, a Rust-only test from a clean checkout). Materialize a

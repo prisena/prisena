@@ -64,10 +64,15 @@ records, opaque worker connections, common budgets/accounting, and bounded
 private bytes. One generic command derives operation class, function, Window,
 Opening/Session/Generation owner, grants, claim and Run identity from native
 registries; format modules retain strict private JSON decoders in the one
-frontend. Host-owned local Workspace pagination/recognition and the durable
-settings/Connection/Keychain authority remain available. `format-host:check`
-proves the normal selected host graph contains no format leaf/provider,
-DataFusion, Query, Generator, capture, or worker runtime. The default
+frontend. Candidate payloads are decoded before Open commit, while rejected
+Run payloads are released through their host-minted identity. Host-owned local
+Workspace pagination/recognition preserves process-wide canonical-path
+ownership, and the durable settings/Connection/Keychain authority remains
+available. Native Window destruction retires its basic owner registry;
+correlated cancellation/drain remains #273 work. `format-host:check` proves the
+normal selected host graph contains no format leaf/provider, DataFusion, Query,
+Generator, capture, or worker runtime and explicitly formats both `include!`
+trees. The default
 `compatibility-all` composition remains the current product oracle. #273 still
 must connect the startup supervisor's sockets to this registry and prove the
 multi-owner, arbitration, cancellation, worker-loss and shutdown lifecycle.

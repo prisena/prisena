@@ -8,13 +8,13 @@ use prisena_format_plugin_host::contract::{
     PlatformIdentity, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
     StartupAdmissionState, managed_startup_contract_identity_v1,
 };
+#[cfg(feature = "compatibility-all")]
+use prisena_format_plugin_host::managed_embedded_migration_provider_v1;
 use prisena_format_plugin_host::{
     ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, RecognitionCatalog,
     RecognitionOutcome, RecognitionRejectionCode, RecognitionRoot, StartedInventory,
     StartupOutcome, start_inventory,
 };
-#[cfg(feature = "compatibility-all")]
-use prisena_format_plugin_host::managed_embedded_migration_provider_v1;
 use tauri::{Runtime, State};
 
 const INVENTORY_FILE: &str = "inventory.json";
@@ -715,9 +715,12 @@ mod selected_tests {
             panic!("host-only selected inventory was blocked");
         };
         assert_eq!(snapshot.functions.len(), 33);
-        assert!(snapshot.functions.iter().all(|function| {
-            function.decision == FormatFunctionDecisionKind::NotSelected
-        }));
+        assert!(
+            snapshot
+                .functions
+                .iter()
+                .all(|function| { function.decision == FormatFunctionDecisionKind::NotSelected })
+        );
         assert!(runtime.commands_are_ready());
         runtime.shutdown().unwrap();
     }

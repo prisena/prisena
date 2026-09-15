@@ -620,7 +620,7 @@ fn spawn_worker(path: &Path, child_control: &UnixStream) -> io::Result<ProcessHa
     })?;
 
     let mut attributes = SpawnAttributes::new()?;
-    let flags = (libc::POSIX_SPAWN_CLOEXEC_DEFAULT | libc::POSIX_SPAWN_SETPGROUP) as libc::c_short;
+    let flags = spawn_attribute_flags();
     spawn_result(unsafe { libc::posix_spawnattr_setflags(&mut attributes.value, flags) })?;
     spawn_result(unsafe { libc::posix_spawnattr_setpgroup(&mut attributes.value, 0) })?;
 
@@ -646,6 +646,17 @@ fn spawn_worker(path: &Path, child_control: &UnixStream) -> io::Result<ProcessHa
         pid: Some(pid),
         process_group: Some(pid),
     })
+}
+
+fn spawn_attribute_flags() -> libc::c_short {
+    // CLOEXEC_DEFAULT is an Apple extension and is the shipping macOS path.
+    // Other Unix targets compile the host/runtime integration tests and rely
+    // on Rust-owned descriptors already carrying FD_CLOEXEC.
+    #[cfg(target_vendor = "apple")]
+    let flags = libc::POSIX_SPAWN_CLOEXEC_DEFAULT | libc::POSIX_SPAWN_SETPGROUP;
+    #[cfg(not(target_vendor = "apple"))]
+    let flags = libc::POSIX_SPAWN_SETPGROUP;
+    flags as libc::c_short
 }
 
 unsafe extern "C" {

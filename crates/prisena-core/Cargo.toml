@@ -5,8 +5,6 @@ description = "Prisena Workbench host with mutually exclusive static-compatibili
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
-autotests = false
-autoexamples = false
 
 [features]
 default = ["compatibility-all"]

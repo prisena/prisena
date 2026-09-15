@@ -86,9 +86,12 @@ descriptors and returned projections instead of trusting caller-owned objects.
 The generic operation adapter serializes one private request to a fixed 8 MiB
 JSON string, sends only an operation key and opaque native owner identity,
 strictly decodes the common disposition/progress/accounting envelope, then
-hands the private response to the owning format decoder. Open commit/abort and
-Session close use generic host commands; the renderer never supplies an
-operation class, grant, claim, Window identity, worker group, or Run identity.
+hands the private response to the owning format decoder. A prepared Open is
+read and decoded before its generic commit; decoder failure aborts the candidate.
+A rejected Engine Execution payload discards its host-minted Run before the
+error escapes. Open abort, Session close, Run discard, and Generation close use
+generic host commands; the renderer never supplies an operation class, grant,
+claim, Window identity, worker group, or Run identity.
 
 A module projects only its format-native `FileRoute`. Target Revision and
 successful Run remain Workbench roots. Workbench Query reads the module's

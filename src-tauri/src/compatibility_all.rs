@@ -22,6 +22,7 @@ mod generator_commands;
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
 mod macos_keychain;
+mod native_shell_copy;
 #[cfg(target_os = "macos")]
 mod native_tab_drag_reveal;
 #[cfg(target_os = "macos")]
@@ -109,13 +110,13 @@ struct NativeFileMenuItem {
 const NATIVE_FILE_MENU_ITEMS: [NativeFileMenuItem; 2] = [
     NativeFileMenuItem {
         id: OPEN_FILE_MENU_ID,
-        label: "Open File…",
+        label: native_shell_copy::OPEN_FILE,
         accelerator: "CmdOrCtrl+O",
         event: OPEN_FILE_EVENT,
     },
     NativeFileMenuItem {
         id: OPEN_FOLDER_MENU_ID,
-        label: "Open Folder…",
+        label: native_shell_copy::OPEN_FOLDER,
         accelerator: "CmdOrCtrl+Shift+O",
         event: OPEN_FOLDER_EVENT,
     },
@@ -162,7 +163,7 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let mut file_menu = None;
     for item in menu.items()? {
         if let MenuItemKind::Submenu(submenu) = item
-            && submenu.text()? == "File"
+            && submenu.text()? == native_shell_copy::FILE
         {
             file_menu = Some(submenu);
             break;
@@ -171,7 +172,7 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let file_menu = match file_menu {
         Some(file_menu) => file_menu,
         None => {
-            let file_menu = Submenu::new(app, "File", true)?;
+            let file_menu = Submenu::new(app, native_shell_copy::FILE, true)?;
             menu.insert(&file_menu, usize::from(cfg!(target_os = "macos")))?;
             file_menu
         }
@@ -195,7 +196,7 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let new_window = MenuItem::with_id(
         app,
         NEW_WINDOW_MENU_ID,
-        "New Window",
+        native_shell_copy::NEW_WINDOW,
         true,
         Some("CmdOrCtrl+Shift+N"),
     )?;
@@ -223,7 +224,7 @@ fn install_settings_menu_item<R: Runtime>(
     let settings = MenuItem::with_id(
         app,
         OPEN_SETTINGS_MENU_ID,
-        "Settings…",
+        native_shell_copy::SETTINGS,
         true,
         Some("CmdOrCtrl+,"),
     )?;

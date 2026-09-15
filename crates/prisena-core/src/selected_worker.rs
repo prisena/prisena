@@ -20,9 +20,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use prisena_format_plugin_contract::{
-    CandidateAuditV1, CommitAcknowledgedV1, OperationAccountingV1, OperationBudgetV1,
-    OperationClassV1, OperationDeclarationV1, OperationFailureV1, OperationGrantKindV1,
-    OperationOwnerV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES,
+    CandidateAuditV1, CommitAcknowledgedV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES,
+    OperationAccountingV1, OperationBudgetV1, OperationClassV1, OperationDeclarationV1,
+    OperationFailureV1, OperationGrantKindV1, OperationOwnerV1,
 };
 use prisena_format_plugin_host::{
     HelperPort, HostGrant, HostOperationOutcome, HostOperationProgress, HostOperationRequest,
@@ -42,6 +42,7 @@ const MAX_RETAINED_PROGRESS_UPDATES: usize = 128;
 #[serde(rename_all = "camelCase")]
 pub enum SelectedHostErrorCode {
     InvalidIdentity,
+    InvalidCatalog,
     DuplicateWorker,
     DuplicateOperation,
     UnknownWorker,
@@ -123,6 +124,7 @@ pub enum FormatOperationTarget {
 pub struct FormatOperationProgress {
     pub phase: String,
     pub completed: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<String>,
 }
 
@@ -148,6 +150,11 @@ pub struct PublishedFormatSession {
     pub session_id: String,
     pub private_payload: PrivateFormatPayload,
     pub accounting: OperationAccountingV1,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PreparedFormatOpen {
+    pub private_payload: PrivateFormatPayload,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -318,10 +325,7 @@ impl FormatOperationAuthority {
         })
     }
 
-    pub fn with_remote(
-        self,
-        remote: Arc<dyn RemoteSourcePort>,
-    ) -> Result<Self, SelectedHostError> {
+    pub fn with_remote(self, remote: Arc<dyn RemoteSourcePort>) -> Result<Self, SelectedHostError> {
         self.insert(GrantAuthority::Remote(remote))
     }
 
@@ -417,7 +421,13 @@ impl FormatWorkerRegistry {
             .iter()
             .map(|declaration| declaration.operation_key.as_str())
             .collect::<BTreeSet<_>>();
-        if declarations.is_empty() || declaration_keys.len() != declarations.len() {
+        if declarations.is_empty() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidCatalog,
+                "worker-catalog",
+            ));
+        }
+        if declaration_keys.len() != declarations.len() {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::DuplicateOperation,
                 "worker-catalog",
@@ -462,10 +472,7 @@ impl FormatWorkerRegistry {
             .map(|route| route.declaration.class)
     }
 
-    pub fn operation_descriptor(
-        &self,
-        operation_key: &str,
-    ) -> Option<FormatOperationDescriptor> {
+    pub fn operation_descriptor(&self, operation_key: &str) -> Option<FormatOperationDescriptor> {
         let state = self.state.lock().ok()?;
         let route = state.operations.get(operation_key)?;
         Some(FormatOperationDescriptor {
@@ -481,10 +488,7 @@ impl FormatWorkerRegistry {
             .get(operation_key)
             .cloned()
             .ok_or_else(|| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::UnknownOperation,
-                    "operation",
-                )
+                SelectedHostError::new(SelectedHostErrorCode::UnknownOperation, "operation")
             })
     }
 
@@ -506,9 +510,7 @@ impl FormatWorkerRegistry {
     }
 
     fn has_worker(&self, worker_group_id: &str) -> Result<bool, SelectedHostError> {
-        Ok(lock(&self.state)?
-            .worker_groups
-            .contains(worker_group_id))
+        Ok(lock(&self.state)?.worker_groups.contains(worker_group_id))
     }
 }
 
@@ -545,6 +547,7 @@ struct GenerationRecord {
 
 #[derive(Default)]
 struct WorkbenchState {
+    closed: bool,
     openings: BTreeMap<String, OpeningRecord>,
     sessions: BTreeMap<String, SessionRecord>,
     generations: BTreeMap<String, GenerationRecord>,
@@ -599,10 +602,7 @@ impl ProcessWorkbenchRuntime {
                 current.checked_add(1)
             })
             .map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::CapacityExceeded,
-                    "identity",
-                )
+                SelectedHostError::new(SelectedHostErrorCode::CapacityExceeded, "identity")
             })?;
         Ok(format!("{prefix}-{sequence}"))
     }
@@ -642,6 +642,12 @@ impl Workbench {
         }
         let open_request_id = self.process.mint("open")?;
         let mut state = lock(&self.state)?;
+        if state.closed {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "window",
+            ));
+        }
         if state.openings.len() >= MAX_OWNER_RECORDS {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::CapacityExceeded,
@@ -677,6 +683,12 @@ impl Workbench {
         }
         let generation_id = self.process.mint("generation")?;
         let mut state = lock(&self.state)?;
+        if state.closed {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "window",
+            ));
+        }
         if state.generations.len() >= MAX_OWNER_RECORDS {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::CapacityExceeded,
@@ -780,8 +792,8 @@ impl Workbench {
                     None => {
                         self.reset_open_in_flight(target);
                         return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::CandidateUnavailable,
-                        "candidate",
+                            SelectedHostErrorCode::CandidateUnavailable,
+                            "candidate",
                         ));
                     }
                 };
@@ -837,6 +849,12 @@ impl Workbench {
                     private_payload: response.clone(),
                 };
                 let mut state = lock(&self.state)?;
+                if state.closed {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "window",
+                    ));
+                }
                 if state.runs.len() >= MAX_OWNER_RECORDS {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::CapacityExceeded,
@@ -897,10 +915,11 @@ impl Workbench {
                 "candidate",
             ));
         };
-        let route = match self.process.workers.route_for_group(
-            &opening.binding.worker_group_id,
-            OperationClassV1::Open,
-        ) {
+        let route = match self
+            .process
+            .workers
+            .route_for_group(&opening.binding.worker_group_id, OperationClassV1::Open)
+        {
             Ok(route) => route,
             Err(error) => {
                 opening.pending = Some(pending);
@@ -910,20 +929,19 @@ impl Workbench {
                 return Err(error);
             }
         };
-        let acknowledgement = match route.worker.commit_candidate(
-            pending.operation_id,
-            &pending.audit,
-            &claim_id,
-        ) {
-            Ok(acknowledgement) => acknowledgement,
-            Err(error) => {
-                let _ = route.worker.abort_candidate(
-                    pending.operation_id,
-                    &pending.audit.candidate_id,
-                );
-                return Err(error.into());
-            }
-        };
+        let acknowledgement =
+            match route
+                .worker
+                .commit_candidate(pending.operation_id, &pending.audit, &claim_id)
+            {
+                Ok(acknowledgement) => acknowledgement,
+                Err(error) => {
+                    let _ = route
+                        .worker
+                        .abort_candidate(pending.operation_id, &pending.audit.candidate_id);
+                    return Err(error.into());
+                }
+            };
         let session_id = match self.process.mint("session") {
             Ok(session_id) => session_id,
             Err(error) => {
@@ -967,20 +985,47 @@ impl Workbench {
         })
     }
 
+    pub fn prepared_open(
+        &self,
+        open_request_id: &str,
+    ) -> Result<PreparedFormatOpen, SelectedHostError> {
+        if !valid_id(open_request_id) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "opening",
+            ));
+        }
+        let state = lock(&self.state)?;
+        let opening = state.openings.get(open_request_id).ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
+        })?;
+        if opening.in_flight {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OperationInFlight,
+                "opening",
+            ));
+        }
+        let pending = opening.pending.as_ref().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::CandidateUnavailable, "candidate")
+        })?;
+        Ok(PreparedFormatOpen {
+            private_payload: pending.response.clone(),
+        })
+    }
+
     pub fn abort_open(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
         let opening = lock(&self.state)?.openings.remove(open_request_id);
         let Some(opening) = opening else {
             return Ok(false);
         };
         if let Some(pending) = opening.pending {
-            let route = self.process.workers.route_for_group(
-                &opening.binding.worker_group_id,
-                OperationClassV1::Open,
-            )?;
-            route.worker.abort_candidate(
-                pending.operation_id,
-                &pending.audit.candidate_id,
-            )?;
+            let route = self
+                .process
+                .workers
+                .route_for_group(&opening.binding.worker_group_id, OperationClassV1::Open)?;
+            route
+                .worker
+                .abort_candidate(pending.operation_id, &pending.audit.candidate_id)?;
         }
         Ok(true)
     }
@@ -990,14 +1035,13 @@ impl Workbench {
         let Some(session) = session else {
             return Ok(false);
         };
-        let route = self.process.workers.route_for_group(
-            &session.binding.worker_group_id,
-            OperationClassV1::Open,
-        )?;
-        route.worker.release_subject(
-            session.candidate_operation_id,
-            &session.subject_id,
-        )?;
+        let route = self
+            .process
+            .workers
+            .route_for_group(&session.binding.worker_group_id, OperationClassV1::Open)?;
+        route
+            .worker
+            .release_subject(session.candidate_operation_id, &session.subject_id)?;
         Ok(true)
     }
 
@@ -1009,15 +1053,82 @@ impl Workbench {
         Ok(lock(&self.state)?.runs.remove(run_id).is_some())
     }
 
+    pub fn close_generation(&self, generation_id: &str) -> Result<bool, SelectedHostError> {
+        Ok(lock(&self.state)?
+            .generations
+            .remove(generation_id)
+            .is_some())
+    }
+
+    /// Retires every owner record for one native Window. In-flight Open calls
+    /// observe the removed Opening on completion and abort their late
+    /// candidate; #273 adds correlated cancellation and drain before return.
+    pub fn shutdown(&self) -> Result<(), SelectedHostError> {
+        let (openings, sessions) = {
+            let mut state = lock(&self.state)?;
+            if state.closed {
+                return Ok(());
+            }
+            state.closed = true;
+            state.generations.clear();
+            state.runs.clear();
+            (
+                std::mem::take(&mut state.openings),
+                std::mem::take(&mut state.sessions),
+            )
+        };
+        let mut first_error = None;
+        for opening in openings.into_values() {
+            let Some(pending) = opening.pending else {
+                continue;
+            };
+            let result = self
+                .process
+                .workers
+                .route_for_group(&opening.binding.worker_group_id, OperationClassV1::Open)
+                .and_then(|route| {
+                    route
+                        .worker
+                        .abort_candidate(pending.operation_id, &pending.audit.candidate_id)
+                        .map_err(SelectedHostError::from)
+                });
+            if let Err(error) = result
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+        }
+        for session in sessions.into_values() {
+            let result = self
+                .process
+                .workers
+                .route_for_group(&session.binding.worker_group_id, OperationClassV1::Open)
+                .and_then(|route| {
+                    route
+                        .worker
+                        .release_subject(session.candidate_operation_id, &session.subject_id)
+                        .map_err(SelectedHostError::from)
+                });
+            if let Err(error) = result
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
     fn resolve_owner(
         &self,
         route: &RoutedOperation,
         target: &FormatOperationTarget,
     ) -> Result<(OperationOwnerV1, OwnerBinding), SelectedHostError> {
         let mut state = lock(&self.state)?;
-        let mismatch = || {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "operation-owner")
-        };
+        let mismatch =
+            || SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "operation-owner");
+        if state.closed {
+            return Err(mismatch());
+        }
         match (route.declaration.class, target) {
             (OperationClassV1::Control, FormatOperationTarget::Process) => Ok((
                 OperationOwnerV1::Process {
@@ -1030,7 +1141,10 @@ impl Workbench {
                 },
             )),
             (OperationClassV1::Open, FormatOperationTarget::Opening { open_request_id }) => {
-                let opening = state.openings.get_mut(open_request_id).ok_or_else(mismatch)?;
+                let opening = state
+                    .openings
+                    .get_mut(open_request_id)
+                    .ok_or_else(mismatch)?;
                 ensure_route_binding(route, &opening.binding)?;
                 if opening.in_flight || opening.pending.is_some() {
                     return Err(SelectedHostError::new(
@@ -1063,10 +1177,7 @@ impl Workbench {
                     session.binding.clone(),
                 ))
             }
-            (
-                OperationClassV1::Generation,
-                FormatOperationTarget::Generation { generation_id },
-            ) => {
+            (OperationClassV1::Generation, FormatOperationTarget::Generation { generation_id }) => {
                 let generation = state.generations.get(generation_id).ok_or_else(mismatch)?;
                 ensure_route_binding(route, &generation.binding)?;
                 Ok((
@@ -1118,9 +1229,9 @@ pub fn default_operation_budget() -> OperationBudgetV1 {
 }
 
 fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>, SelectedHostError> {
-    value.lock().map_err(|_| {
-        SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "host-state")
-    })
+    value
+        .lock()
+        .map_err(|_| SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "host-state"))
 }
 
 fn valid_id(value: &str) -> bool {
@@ -1381,9 +1492,20 @@ mod tests {
         assert_eq!(prepared.disposition, FormatOperationDisposition::Prepared);
         assert!(prepared.private_payload.is_none());
         assert_eq!(prepared.progress.len(), 1);
+        assert_eq!(
+            first
+                .prepared_open(&opening)
+                .unwrap()
+                .private_payload
+                .as_bytes(),
+            br#"{"kind":"privateOverview"}"#
+        );
 
         let published = first.commit_open(&opening).unwrap();
-        assert_eq!(published.private_payload.as_bytes(), br#"{"kind":"privateOverview"}"#);
+        assert_eq!(
+            published.private_payload.as_bytes(),
+            br#"{"kind":"privateOverview"}"#
+        );
         assert_eq!(
             second
                 .dispatch_operation(
@@ -1421,11 +1543,36 @@ mod tests {
             )
             .unwrap();
         assert_eq!(query.disposition, FormatOperationDisposition::RunPublished);
-        let retained_run = first.run(query.run_id.as_deref().unwrap()).unwrap().unwrap();
+        let retained_run = first
+            .run(query.run_id.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
         assert_eq!(retained_run.session_id, published.session_id);
         assert!(first.close_session(&published.session_id).unwrap());
         assert!(first.run(&retained_run.run_id).unwrap().is_some());
         assert!(first.discard_run(&retained_run.run_id).unwrap());
+
+        let output = tempfile::tempdir().unwrap();
+        let generation_id = first
+            .accept_generation(
+                "test.worker",
+                default_operation_budget(),
+                FormatOperationAuthority::default()
+                    .with_output(File::open(output.path()).unwrap())
+                    .unwrap(),
+            )
+            .unwrap();
+        let generated = first
+            .dispatch_operation(
+                "private.generate",
+                &FormatOperationTarget::Generation {
+                    generation_id: generation_id.clone(),
+                },
+                payload(b"{}"),
+            )
+            .unwrap();
+        assert_eq!(generated.disposition, FormatOperationDisposition::Complete);
+        assert!(first.close_generation(&generation_id).unwrap());
 
         let calls = fake.calls.lock().unwrap();
         assert!(matches!(
@@ -1451,6 +1598,15 @@ mod tests {
     #[test]
     fn registry_and_payload_bounds_fail_before_worker_dispatch() {
         let workers = Arc::new(FormatWorkerRegistry::default());
+        let mut empty = FakeWorker::new();
+        empty.declarations.clear();
+        assert_eq!(
+            workers
+                .register_worker("empty.worker".into(), Arc::new(empty))
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::InvalidCatalog
+        );
         let first = Arc::new(FakeWorker::new());
         workers
             .register_worker("test.worker".into(), first.clone())
@@ -1550,6 +1706,107 @@ mod tests {
         assert_eq!(prepared.disposition, FormatOperationDisposition::Prepared);
         assert!(workbench.abort_open(&opening).unwrap());
         assert_eq!(fake.aborts.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn window_shutdown_releases_published_and_prepared_worker_owners() {
+        let workers = Arc::new(FormatWorkerRegistry::default());
+        let fake = Arc::new(FakeWorker::new());
+        workers
+            .register_worker("test.worker".into(), fake.clone())
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(workers));
+        let workbench = process.create_workbench("window-a").unwrap();
+        let source = tempfile::NamedTempFile::new().unwrap();
+        let authority = || {
+            FormatOperationAuthority::default()
+                .with_local_file(File::open(source.path()).unwrap())
+                .unwrap()
+        };
+
+        let published_open = workbench
+            .accept_open("test.worker", default_operation_budget(), authority())
+            .unwrap();
+        workbench
+            .dispatch_operation(
+                "private.open",
+                &FormatOperationTarget::Opening {
+                    open_request_id: published_open.clone(),
+                },
+                payload(b"{}"),
+            )
+            .unwrap();
+        let session = workbench.commit_open(&published_open).unwrap();
+        let pending_open = workbench
+            .accept_open("test.worker", default_operation_budget(), authority())
+            .unwrap();
+        workbench
+            .dispatch_operation(
+                "private.open",
+                &FormatOperationTarget::Opening {
+                    open_request_id: pending_open,
+                },
+                payload(b"{}"),
+            )
+            .unwrap();
+        let run = workbench
+            .dispatch_operation(
+                "private.query",
+                &FormatOperationTarget::Session {
+                    session_id: session.session_id.clone(),
+                },
+                payload(b"{}"),
+            )
+            .unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let generation = workbench
+            .accept_generation(
+                "test.worker",
+                default_operation_budget(),
+                FormatOperationAuthority::default()
+                    .with_output(File::open(output.path()).unwrap())
+                    .unwrap(),
+            )
+            .unwrap();
+
+        workbench.shutdown().unwrap();
+
+        assert_eq!(
+            fake.aborts.lock().unwrap().as_slice(),
+            &[(2, "candidate-2".into())]
+        );
+        assert_eq!(
+            fake.releases.lock().unwrap().as_slice(),
+            &[(1, "subject-1".into())]
+        );
+        assert!(
+            workbench
+                .run(run.run_id.as_deref().unwrap())
+                .unwrap()
+                .is_none()
+        );
+        assert!(!workbench.close_generation(&generation).unwrap());
+        workbench.shutdown().unwrap();
+        assert_eq!(
+            workbench
+                .accept_open("test.worker", default_operation_budget(), authority())
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        assert_eq!(
+            workbench
+                .dispatch_operation(
+                    "private.project",
+                    &FormatOperationTarget::Session {
+                        session_id: session.session_id,
+                    },
+                    payload(b"{}"),
+                )
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
     }
 
     #[test]

@@ -58,8 +58,11 @@ source repository.
   stores these connections behind generic owner/dispatch/publication seams and
   is checked by `bun run format-host:check`; the default `compatibility-all`
   composition remains the behavior oracle. Startup socket attachment and the
-  full multi-owner/failure lifecycle remain in #273. This does not authorize a
-  common Structure DTO or a production format provider.
+  full correlated multi-owner/failure lifecycle remain in #273; the selected
+  foundation already preserves canonical Workspace path ownership, private
+  decode-before-Open-commit, release commands and basic Window-destruction
+  cleanup. This does not authorize a common Structure DTO or a production
+  format provider.
 - The root workspace dependency policy selects the published crates.io
   DataFusion `54.1.0` release, and engine-facing crates inherit it. The
   workspace `Cargo.lock` at the repository root fixes the
@@ -968,6 +971,7 @@ workspace-member list, including every format leaf and the `src-tauri` adapter:
 
 ```bash
 cargo fmt --all -- --check
+rustfmt --check --edition 2024 crates/prisena-core/src/{compatibility_all,selected_worker}.rs src-tauri/src/{compatibility_all,selected_worker}.rs
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```

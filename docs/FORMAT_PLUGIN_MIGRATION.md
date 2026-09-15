@@ -188,13 +188,19 @@ kernel.
 The landed host registry derives operation class, Window/Opening/Session/
 Generation owner, required grants, claims, Session identities and Run
 identities natively. Open prepare/commit/abort/release and one strict JSON
-transport keep format payloads private to frontend modules. Local Workspace
-listing retains opaque, bounded single-use cursors; durable settings,
-Connection metadata and Keychain handoff remain in the host. The selected
+transport keep format payloads private to frontend modules. A private Open is
+decoded before candidate commit, and a rejected Run payload triggers native
+Run release before the decoder error escapes. Local Workspace listing retains
+opaque, bounded single-use cursors plus the existing process-wide path-owner
+rule: duplicate paths focus their owner and a new path from an occupied Window
+opens another Window. Durable settings, Connection metadata and Keychain
+handoff remain in the host. Run/Generation release and Window-destruction
+retirement are generic host paths. The selected
 dependency gate rejects every format leaf/provider, DataFusion, Query,
-Generator, capture, and worker-runtime package. #273 still owns supervisor
-socket attachment, global arbitration, cancellation/drain races, worker loss,
-multi-Window proof and descendant cleanup.
+Generator, capture, and worker-runtime package and explicitly formats both
+included cohort trees. #273 still owns supervisor socket attachment, global
+arbitration, correlated cancellation/drain races, worker loss, multi-Window
+stress proof and forced descendant cleanup.
 
 ### 4. Multi-owner candidate and lifecycle proof
 

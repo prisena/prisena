@@ -10,9 +10,9 @@ use prisena_core::application_preferences::{
     QueryEngineSetting, SettingsDomain,
 };
 use prisena_core::application_settings::{
-    Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, RecoverableSettings,
-    RegionBinding, SettingsRecoveryError, SettingsStartup, TransportSecurity, UnsupportedSettings,
-    PORTABLE_SETTINGS_MAX_BYTES,
+    Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES,
+    RecoverableSettings, RegionBinding, SettingsRecoveryError, SettingsStartup, TransportSecurity,
+    UnsupportedSettings,
 };
 use prisena_core::connection_registry::{
     ConnectionAuthority, ConnectionAuthorityError, ConnectionChangeIntent, ConnectionCheckOutcome,
@@ -335,7 +335,9 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     #[cfg(target_os = "macos")]
     let mut authority = ConnectionAuthority::new_with_native_credential_store(
         recovered,
-        settings.1.expect("macOS recovery retains its credential store"),
+        settings
+            .1
+            .expect("macOS recovery retains its credential store"),
     );
     #[cfg(not(target_os = "macos"))]
     let mut authority = ConnectionAuthority::new(recovered);
@@ -651,9 +653,7 @@ fn project_runtime(runtime: &ApplicationRegistryRuntime) -> ConnectionRegistryRu
                 document_revision: settings.snapshot().document_revision(),
             }
         }
-        ApplicationRegistryRuntime::Damaged { .. } => {
-            ConnectionRegistryRuntimeProjection::Damaged
-        }
+        ApplicationRegistryRuntime::Damaged { .. } => ConnectionRegistryRuntimeProjection::Damaged,
         ApplicationRegistryRuntime::Unavailable => ConnectionRegistryRuntimeProjection::Unavailable,
     }
 }
@@ -825,11 +825,9 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
                     setting: OpenBudgetSetting::ProcessRetainedMib(value),
                 }
             }
-            PreferenceMutationRequest::SetProcessSessions { value } => {
-                Self::SetOpenBudgetSetting {
-                    setting: OpenBudgetSetting::ProcessSessions(value),
-                }
-            }
+            PreferenceMutationRequest::SetProcessSessions { value } => Self::SetOpenBudgetSetting {
+                setting: OpenBudgetSetting::ProcessSessions(value),
+            },
             PreferenceMutationRequest::SetOpenDeadlineSeconds { value } => {
                 Self::SetOpenBudgetSetting {
                     setting: OpenBudgetSetting::OpenDeadlineSeconds(value),
