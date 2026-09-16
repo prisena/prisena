@@ -456,6 +456,7 @@ struct RuntimeState {
     jobs: BTreeMap<String, JobRecord>,
     queue: VecDeque<String>,
     staged_inputs: BTreeMap<String, StagedInput>,
+    staged_transfer_active: u32,
     queued_parameter_bytes: u64,
     terminal_reservations: usize,
     result_reserved_bytes: u64,
@@ -512,6 +513,7 @@ impl JobRuntime {
                 jobs: BTreeMap::new(),
                 queue: VecDeque::new(),
                 staged_inputs: BTreeMap::new(),
+                staged_transfer_active: 0,
                 queued_parameter_bytes: 0,
                 terminal_reservations: 0,
                 result_reserved_bytes: 0,
@@ -561,6 +563,10 @@ impl JobRuntime {
             ));
         }
         let expires_at = Instant::now() + state.policy.staged_input_ttl;
+        state.staged_transfer_active = state
+            .staged_transfer_active
+            .checked_add(1)
+            .ok_or_else(|| Status::resource_exhausted("staged transfer count overflow"))?;
         state.queued_parameter_bytes = next;
         state.staged_inputs.insert(
             transfer_id.into(),
@@ -597,6 +603,9 @@ impl JobRuntime {
         }
         staged.state = StagedInputState::Ready(bytes);
         staged.expires_at = Instant::now() + staged_input_ttl;
+        state.staged_transfer_active = state.staged_transfer_active.saturating_sub(1);
+        drop(state);
+        self.state_changed.notify_waiters();
         Ok(())
     }
 
@@ -604,8 +613,13 @@ impl JobRuntime {
         if let Ok(mut state) = self.state.lock()
             && let Some(staged) = state.staged_inputs.remove(transfer_id)
         {
+            if matches!(staged.state, StagedInputState::Receiving) {
+                state.staged_transfer_active = state.staged_transfer_active.saturating_sub(1);
+            }
             state.queued_parameter_bytes =
                 state.queued_parameter_bytes.saturating_sub(staged.total);
+            drop(state);
+            self.state_changed.notify_waiters();
         }
     }
 
@@ -1159,6 +1173,9 @@ impl JobRuntime {
             .ok_or_else(|| Status::invalid_argument("result Job id is required"))?;
         let result_id = required_id(&reference.result_id, "result id")?;
         let mut state = self.lock()?;
+        if state.shutting_down {
+            return Err(Status::unavailable("Worker is shutting down"));
+        }
         let now = Instant::now();
         self.reap_locked(&mut state, now);
         let transfer_allowance = state.policy.result_transfer_allowance;
@@ -1251,6 +1268,7 @@ impl JobRuntime {
             self.reap_locked(&mut state, Instant::now());
             self.collect_releasable_locked(&mut state);
         }
+        self.state_changed.notify_waiters();
     }
 
     pub(crate) fn acknowledge_result(
@@ -1343,7 +1361,7 @@ impl JobRuntime {
                 "Session release owner does not match the Session",
             ));
         }
-        let (launches, orphan_released) = {
+        let launches = {
             let mut state = self.lock()?;
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
@@ -1372,12 +1390,14 @@ impl JobRuntime {
                 })
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
-            self.release_jobs_locked(&mut state, jobs)?
+            let (launches, orphan_released) = self.release_jobs_locked(&mut state, jobs)?;
+            if !orphan_released {
+                self.reserve_cleanup_locked(&state)?;
+                self.spawn_session_release_reserved(session_id.clone());
+            }
+            launches
         };
         self.spawn_launches(launches);
-        if !orphan_released {
-            self.spawn_session_release(session_id);
-        }
         Ok(ack(AckDisposition::Released, "session"))
     }
 
@@ -1424,10 +1444,12 @@ impl JobRuntime {
                 })
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
-            self.release_jobs_locked(&mut state, jobs)?.0
+            let launches = self.release_jobs_locked(&mut state, jobs)?.0;
+            self.reserve_cleanup_locked(&state)?;
+            self.spawn_owner_release_reserved(owner.clone());
+            launches
         };
         self.spawn_launches(launches);
-        self.spawn_owner_release(owner);
         Ok(ack(AckDisposition::Released, "owner"))
     }
 
@@ -1545,6 +1567,18 @@ impl JobRuntime {
                 Err(_) => return false,
             };
             state.shutting_down = true;
+            let abandoned_staged_bytes = state
+                .staged_inputs
+                .values()
+                .filter(|staged| !matches!(staged.state, StagedInputState::Receiving))
+                .map(|staged| staged.total)
+                .sum::<u64>();
+            state
+                .staged_inputs
+                .retain(|_, staged| matches!(staged.state, StagedInputState::Receiving));
+            state.queued_parameter_bytes = state
+                .queued_parameter_bytes
+                .saturating_sub(abandoned_staged_bytes);
             let jobs = state
                 .jobs
                 .values()
@@ -1558,6 +1592,9 @@ impl JobRuntime {
         };
         let deadline = tokio::time::Instant::now() + cancel_drain;
         loop {
+            if self.worker_shutdown.is_cancelled() {
+                return false;
+            }
             let notified = self.state_changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
@@ -1566,6 +1603,12 @@ impl JobRuntime {
                 .lock()
                 .map(|state| {
                     state.jobs.values().all(JobRecord::terminal)
+                        && state.jobs.values().all(|job| {
+                            job.result
+                                .as_ref()
+                                .is_none_or(|result| result.transfers == 0)
+                        })
+                        && state.staged_transfer_active == 0
                         && state.retained_projection_active == 0
                         && self.cleanup_active.load(Ordering::Acquire) == 0
                 })
@@ -1788,8 +1831,10 @@ impl JobRuntime {
             }
         };
         if result.private_result.len() as u64 > result_reservation {
-            if let Some(session_id) = published_session_id {
-                self.spawn_session_release(session_id);
+            if let Some(session_id) = published_session_id
+                && self.reserve_cleanup_locked(state).is_ok()
+            {
+                self.spawn_session_release_reserved(session_id);
             }
             self.finish_failure_locked(
                 state,
@@ -1833,31 +1878,40 @@ impl JobRuntime {
         job.terminal_at = Some(Instant::now());
     }
 
-    fn spawn_session_release(&self, session_id: String) {
-        let adapter = Arc::clone(&self.adapter);
-        self.spawn_cleanup(move || adapter.release_session(&session_id));
-    }
-
-    fn spawn_owner_release(&self, owner: OwnerReference) {
-        let adapter = Arc::clone(&self.adapter);
-        self.spawn_cleanup(move || adapter.release_owner(&owner));
-    }
-
-    fn spawn_cleanup(&self, cleanup: impl FnOnce() + Send + 'static) {
-        if self
-            .cleanup_active
+    fn reserve_cleanup_locked(&self, state: &RuntimeState) -> Result<(), Status> {
+        if state.shutting_down {
+            return Err(Status::unavailable("Worker is shutting down"));
+        }
+        self.cleanup_active
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 active.checked_add(1)
             })
-            .is_err()
-        {
-            self.worker_shutdown.cancel();
-            return;
-        }
+            .map(|_| ())
+            .map_err(|_| {
+                self.worker_shutdown.cancel();
+                Status::unavailable("cleanup accounting exhausted")
+            })
+    }
+
+    fn spawn_session_release_reserved(&self, session_id: String) {
+        let adapter = Arc::clone(&self.adapter);
+        self.spawn_cleanup_reserved(move || adapter.release_session(&session_id));
+    }
+
+    fn spawn_owner_release_reserved(&self, owner: OwnerReference) {
+        let adapter = Arc::clone(&self.adapter);
+        self.spawn_cleanup_reserved(move || adapter.release_owner(&owner));
+    }
+
+    fn spawn_cleanup_reserved(&self, cleanup: impl FnOnce() + Send + 'static) {
         let cleanup_active = Arc::clone(&self.cleanup_active);
         let state_changed = Arc::clone(&self.state_changed);
+        let worker_shutdown = self.worker_shutdown.clone();
         tokio::task::spawn_blocking(move || {
-            cleanup();
+            let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(cleanup)).is_err();
+            if failed {
+                worker_shutdown.cancel();
+            }
             cleanup_active.fetch_sub(1, Ordering::AcqRel);
             state_changed.notify_waiters();
         });
@@ -2088,8 +2142,12 @@ impl JobRuntime {
             {
                 state.session_owners.remove(&session_id);
             }
-            self.spawn_session_release(session_id);
-            true
+            if self.reserve_cleanup_locked(state).is_ok() {
+                self.spawn_session_release_reserved(session_id);
+                true
+            } else {
+                false
+            }
         } else {
             false
         }
@@ -2107,6 +2165,9 @@ impl JobRuntime {
             .ok_or_else(|| Status::invalid_argument("result Job id is required"))?;
         let result_id = required_id(&reference.result_id, "result id")?;
         let mut state = self.lock()?;
+        if state.shutting_down {
+            return Err(Status::unavailable("Worker is shutting down"));
+        }
         let now = Instant::now();
         self.reap_locked(&mut state, now);
         let receipt_allowance = state.policy.result_transfer_allowance;
