@@ -178,6 +178,7 @@ Worker enforces the selected policy locally and reports it to the host.
 | `queryConcurrency` | 1 | Active Query slots per Worker, still at most one unfinished Query per Session. |
 | `generateConcurrency` | 1 | Active Generate slots per Worker. |
 | `liveReadConcurrency` | 2 | Shared Preview/Introspect slots per Worker. |
+| `retainedProjectionConcurrency` | 4 | Zero-source-I/O retained projections admitted independently from Job execution. |
 | `queuedJobs` | 64 | Queued Jobs per Worker. |
 | `queuedJobsPerWindow` | 32 | One Window's share of that Worker's queue. |
 | `queuedParametersMib` | 64 | Aggregate encoded queued/staged input bytes per Worker. |
@@ -194,6 +195,8 @@ Worker enforces the selected policy locally and reports it to the host.
 | `unclaimedResultSeconds` | 600 | Unclaimed terminal-result lifetime, starting at terminal completion. |
 | `unclaimedResults` | 64 | Unclaimed outcomes plus accepted terminal-record reservations per Worker. |
 | `unclaimedResultMib` | 64 | Encoded retained outcomes plus reserved result-payload capacity per Worker. |
+| `unretiredSubmissions` | 4,096 | Submission records plus bounded owner/window close fences retained above the contiguous retirement watermark. |
+| `stagedInputSeconds` | 30 | Complete staged request bytes expire if no matching Job or projection claims them. |
 
 Select the **oldest eligible Job** under class, Session and resource capacity,
 so a blocked class does not stop unrelated work. Preserve FIFO among jobs
@@ -212,6 +215,12 @@ new pool limit. This prevents a reduction from stranding accepted work; new
 reservations wait for drain-down. Queued inputs, encoded results, retained
 Session accounts, execution memory and transport buffers are distinct scopes,
 not interchangeable memory totals.
+
+The fixed common control projection admits at most 256 Job IDs in one poll.
+One retained progress phase is at most 64 ASCII bytes; failure code and subject
+are each at most 96 ASCII bytes. Overlong or non-ASCII adapter diagnostics are
+replaced with `invalid` rather than truncated or echoed. These wire-safety caps
+are protocol bounds, not editable Job Settings.
 
 The host bounds requests waiting for readiness using the same per-target-Worker
 queue count, per-Window share and encoded-input defaults. That is a pending

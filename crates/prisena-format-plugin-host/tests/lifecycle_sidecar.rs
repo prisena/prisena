@@ -62,6 +62,13 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
         ResultDisposition::try_from(terminal.result_disposition).unwrap(),
         ResultDisposition::Available
     );
+    assert_eq!(
+        terminal
+            .progress
+            .as_ref()
+            .and_then(|progress| progress.completed.as_deref()),
+        Some("1")
+    );
     let result = terminal.result.unwrap();
     let session_1 = result
         .published_session
@@ -149,7 +156,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
         .unwrap();
     assert_eq!(
         connection.submit_prepared(&same_session).unwrap_err(),
-        WorkerConnectionError::InvalidRequest
+        WorkerConnectionError::Conflict
     );
     let session_3 = open_session(connection, "window-3", "open-3");
     let remote = connection
@@ -317,7 +324,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
         connection
             .project_retained("lifecycle.project", session_2, br#"{}"#.to_vec(),)
             .unwrap_err(),
-        WorkerConnectionError::InvalidRequest
+        WorkerConnectionError::NotFound
     );
     let uncertain = connection
         .prepare_job(HostJobRequest {
@@ -411,6 +418,31 @@ fn timed_out_submit_reconciles_and_retries_the_same_job() {
 }
 
 #[test]
+fn staged_input_can_be_restaged_under_the_same_immutable_submission() {
+    let (_root, started) = started_sidecar("worker-short-staged-input");
+    let connection = started.worker_connections().pop().unwrap().1;
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-staged-retry"),
+            session_id: None,
+            private_request: request_with_sizes("staged-retry", 0, 128 * 1024, 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    prepared.expire_staged_input_for_test();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    assert_eq!(
+        JobState::try_from(connection.wait_for_terminal(&job).unwrap().state).unwrap(),
+        JobState::Succeeded
+    );
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
 fn host_pending_requests_are_bounded_per_window_before_submit() {
     let (_root, started) = started_sidecar("worker-good");
     let connections = started.worker_connections();
@@ -494,6 +526,53 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
 }
 
 #[test]
+fn retirement_rejects_an_unresolved_earlier_submission() {
+    let (_root, started) = started_sidecar("worker-good");
+    let connection = started.worker_connections().pop().unwrap().1;
+    let unresolved = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-unresolved"),
+            session_id: None,
+            private_request: request("unresolved", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let resolved = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-2", "open-resolved"),
+            session_id: None,
+            private_request: request("resolved", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    connection.submit_prepared(&resolved).unwrap();
+    assert_eq!(
+        connection
+            .retire_submissions(resolved.submission().sequence)
+            .unwrap_err(),
+        WorkerConnectionError::FailedPrecondition
+    );
+    assert_eq!(
+        connection
+            .cancel_job(Some(unresolved.submission().clone()), None)
+            .unwrap(),
+        AckDisposition::Fenced
+    );
+    assert_eq!(
+        connection
+            .retire_submissions(resolved.submission().sequence)
+            .unwrap(),
+        AckDisposition::Retired
+    );
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
 fn missing_cancel_acknowledgement_fails_the_worker_epoch() {
     let (_root, started) = started_sidecar("worker-slow-cancel-ack");
     let connections = started.worker_connections();
@@ -521,6 +600,47 @@ fn missing_cancel_acknowledgement_fails_the_worker_epoch() {
     let ((_, control_supplied), (_, bulk_supplied)) = connection.connector_counts();
     assert_eq!((control_supplied, bulk_supplied), (1, 1));
     let _ = started.shutdown();
+}
+
+#[test]
+fn shutdown_gives_running_jobs_their_cancel_drain_before_process_reap() {
+    let (_root, started) = started_sidecar("worker-good");
+    let connection = started.worker_connections().pop().unwrap().1;
+    let session_id = open_session(&connection, "window-1", "open-shutdown");
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.query".into(),
+            owner: owner(OwnerKind::Session, "window-1", &session_id),
+            session_id: Some(session_id),
+            private_request: serde_json::to_vec(&serde_json::json!({
+                "value": "shutdown",
+                "delayMillis": 10_000,
+                "cancelDrainMillis": 2_500,
+            }))
+            .unwrap(),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(
+        JobState::try_from(
+            connection
+                .poll_jobs(vec![job])
+                .unwrap()
+                .jobs
+                .pop()
+                .unwrap()
+                .state
+        )
+        .unwrap(),
+        JobState::Running
+    );
+    let started_at = Instant::now();
+    started.shutdown().unwrap();
+    assert!(started_at.elapsed() >= Duration::from_secs(2));
+    assert!(started_at.elapsed() < Duration::from_secs(5));
 }
 
 #[test]

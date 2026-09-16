@@ -200,6 +200,17 @@ has at most one unfinished Generation Request. Credential wait and cancel drain
 keep their reserved execution slots. Control and retained projection capacity
 remain independent.
 
+The typed in-memory defaults admit four concurrent retained projections, retain
+at most 4,096 unretired submission/fence identities and expire unclaimed staged
+input after 30 seconds. A poll carries at most 256 Job IDs. Progress phase text
+is bounded to 64 ASCII bytes, and failure code/subject text to 96 ASCII bytes;
+invalid adapter text is replaced rather than truncated. Durable settings for
+the configurable values land in the Settings issue.
+
+Normal process shutdown first allows the default 30-second Job cancel drain
+plus the 5-second control acknowledgement allowance. Only after that phase does
+the separate 2-second startup-protocol stop/reap grace begin.
+
 Terminal execution outcome is separate from result availability
 (`available`, `claimed`, `discarded`, `expired`). Fetch is repeatable while
 retained. The host stores the complete bounded result and any handle

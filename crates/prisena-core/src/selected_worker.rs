@@ -44,6 +44,10 @@ pub enum SelectedHostErrorCode {
     UnknownOperation,
     OwnerMismatch,
     InvalidAuthority,
+    RequestConflict,
+    ReferenceNotFound,
+    InvalidState,
+    PermissionDenied,
     PayloadTooLarge,
     CapacityExceeded,
     OperationInFlight,
@@ -70,19 +74,37 @@ impl SelectedHostError {
 
 impl From<WorkerConnectionError> for SelectedHostError {
     fn from(error: WorkerConnectionError) -> Self {
-        let code = match error {
+        let (code, subject) = match error {
             WorkerConnectionError::InvalidConfiguration
             | WorkerConnectionError::InvalidRequest
-            | WorkerConnectionError::HandshakeMismatch => SelectedHostErrorCode::InvalidIdentity,
-            WorkerConnectionError::CapacityExceeded => SelectedHostErrorCode::CapacityExceeded,
+            | WorkerConnectionError::HandshakeMismatch => {
+                (SelectedHostErrorCode::InvalidIdentity, "worker-request")
+            }
+            WorkerConnectionError::Conflict => {
+                (SelectedHostErrorCode::RequestConflict, "job-conflict")
+            }
+            WorkerConnectionError::NotFound => {
+                (SelectedHostErrorCode::ReferenceNotFound, "worker-reference")
+            }
+            WorkerConnectionError::FailedPrecondition => {
+                (SelectedHostErrorCode::InvalidState, "worker-state")
+            }
+            WorkerConnectionError::PermissionDenied => {
+                (SelectedHostErrorCode::PermissionDenied, "worker-owner")
+            }
+            WorkerConnectionError::CapacityExceeded => {
+                (SelectedHostErrorCode::CapacityExceeded, "worker-capacity")
+            }
             WorkerConnectionError::ControlTimeout | WorkerConnectionError::TransferTimeout => {
-                SelectedHostErrorCode::OperationInFlight
+                (SelectedHostErrorCode::OperationInFlight, "worker-deadline")
             }
             WorkerConnectionError::HandshakeTimeout
             | WorkerConnectionError::ProtocolFailure
-            | WorkerConnectionError::WorkerLost => SelectedHostErrorCode::WorkerEpochFailed,
+            | WorkerConnectionError::WorkerLost => {
+                (SelectedHostErrorCode::WorkerEpochFailed, "worker-epoch")
+            }
         };
-        Self::new(code, "worker-job")
+        Self::new(code, subject)
     }
 }
 
@@ -321,6 +343,8 @@ struct JobRecord {
     route: RoutedOperation,
     submission_sequence: u64,
     retirable: bool,
+    fetched_result: Option<HostJobResult>,
+    result_validated: bool,
 }
 
 #[derive(Clone)]
@@ -460,11 +484,22 @@ impl Workbench {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
             })?;
-        record
+        let snapshot = record
             .route
             .worker
             .lookup_submission(&record.prepared)
-            .map_err(Into::into)
+            .map_err(SelectedHostError::from)?;
+        if let Some(job_id) = snapshot.job.as_ref().and_then(|job| job.job_id.clone()) {
+            let retirable = snapshot_is_retirable(&snapshot);
+            lock(&self.state)?.jobs.entry(job_id).or_insert(JobRecord {
+                route: record.route,
+                submission_sequence: sequence,
+                retirable,
+                fetched_result: None,
+                result_validated: false,
+            });
+        }
+        Ok(snapshot)
     }
 
     pub fn poll_job(&self, job_id: &str) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
@@ -550,6 +585,13 @@ impl Workbench {
     }
 
     pub fn fetch_result(&self, job_id: &str) -> Result<Option<HostJobResult>, SelectedHostError> {
+        if let Some(result) = lock(&self.state)?
+            .jobs
+            .get(job_id)
+            .and_then(|job| job.fetched_result.clone())
+        {
+            return Ok(Some(result));
+        }
         let Some(snapshot) = self.poll_job(job_id)? else {
             return Ok(None);
         };
@@ -598,12 +640,32 @@ impl Workbench {
             }
             _ => {}
         }
-        record
+        let result = record
             .route
             .worker
             .fetch_result(reference)
-            .map(Some)
-            .map_err(Into::into)
+            .map_err(SelectedHostError::from)?;
+        if let Some(job) = lock(&self.state)?.jobs.get_mut(job_id) {
+            job.fetched_result = Some(result.clone());
+            job.result_validated = false;
+        }
+        Ok(Some(result))
+    }
+
+    pub fn validate_fetched_result(&self, job_id: &str) -> Result<(), SelectedHostError> {
+        let mut state = lock(&self.state)?;
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        if job.fetched_result.is_none() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "result-not-fetched",
+            ));
+        }
+        job.result_validated = true;
+        Ok(())
     }
 
     pub fn acknowledge_result(
@@ -616,6 +678,17 @@ impl Workbench {
             .get(job_id)
             .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        if !record.result_validated
+            || record
+                .fetched_result
+                .as_ref()
+                .is_none_or(|result| result.reference != reference)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "result-not-validated",
+            ));
+        }
         let published_session_id = reference
             .published_session
             .as_ref()
@@ -648,6 +721,14 @@ impl Workbench {
             {
                 state.sessions.remove(&session_id);
             }
+        }
+        if matches!(
+            disposition,
+            AckDisposition::Discarded | AckDisposition::Unavailable
+        ) && let Some(job) = lock(&self.state)?.jobs.get_mut(job_id)
+        {
+            job.fetched_result = None;
+            job.result_validated = false;
         }
         self.mark_job_retirable(job_id)?;
         Ok(disposition)
@@ -682,6 +763,14 @@ impl Workbench {
             {
                 state.sessions.remove(&session_id);
             }
+        }
+        if matches!(
+            disposition,
+            AckDisposition::Discarded | AckDisposition::Unavailable
+        ) && let Some(job) = lock(&self.state)?.jobs.get_mut(job_id)
+        {
+            job.fetched_result = None;
+            job.result_validated = false;
         }
         self.mark_job_retirable(job_id)?;
         Ok(disposition)
@@ -728,7 +817,7 @@ impl Workbench {
         let worker = Arc::clone(&session.route.worker);
         let session_id = session_id.to_owned();
         std::thread::spawn(move || {
-            let _ = worker.release_session(owner, session_id);
+            release_session_until_resolved(worker, owner, session_id);
         });
         Ok(true)
     }
@@ -750,11 +839,13 @@ impl Workbench {
         let mut released = BTreeSet::new();
         for route in workers {
             if released.insert(route.worker_group_id.clone()) {
-                let _ = route.worker.release_owner(OwnerReference {
+                let worker = Arc::clone(&route.worker);
+                let owner = OwnerReference {
                     kind: OwnerKind::Process as i32,
                     window_id: Some(self.window_id.clone()),
                     owner_id: Some(self.window_id.clone()),
-                });
+                };
+                std::thread::spawn(move || release_owner_until_resolved(worker, owner));
             }
         }
         if let Ok(mut state) = self.state.lock() {
@@ -779,6 +870,8 @@ impl Workbench {
                     route: record.route.clone(),
                     submission_sequence: submitted.submission.sequence,
                     retirable: false,
+                    fetched_result: None,
+                    result_validated: false,
                 },
             );
         }
@@ -837,6 +930,30 @@ fn snapshot_is_retirable(snapshot: &SubmissionSnapshot) -> bool {
         && ResultDisposition::try_from(snapshot.result_disposition)
             .ok()
             .is_none_or(|disposition| disposition != ResultDisposition::Available)
+}
+
+fn release_session_until_resolved(
+    worker: Arc<WorkerConnection>,
+    owner: OwnerReference,
+    session_id: String,
+) {
+    while worker.is_live() {
+        match worker.release_session(owner.clone(), session_id.clone()) {
+            Ok(_) | Err(WorkerConnectionError::WorkerLost) => return,
+            Err(WorkerConnectionError::ControlTimeout) => continue,
+            Err(_) => return,
+        }
+    }
+}
+
+fn release_owner_until_resolved(worker: Arc<WorkerConnection>, owner: OwnerReference) {
+    while worker.is_live() {
+        match worker.release_owner(owner.clone()) {
+            Ok(_) | Err(WorkerConnectionError::WorkerLost) => return,
+            Err(WorkerConnectionError::ControlTimeout) => continue,
+            Err(_) => return,
+        }
+    }
 }
 
 fn owner_for_target(
@@ -915,6 +1032,19 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[test]
+    fn worker_failures_keep_actionable_state_and_owner_categories() {
+        let conflict = SelectedHostError::from(WorkerConnectionError::Conflict);
+        assert_eq!(conflict.code, SelectedHostErrorCode::RequestConflict);
+        assert_eq!(conflict.subject, "job-conflict");
+        let missing = SelectedHostError::from(WorkerConnectionError::NotFound);
+        assert_eq!(missing.code, SelectedHostErrorCode::ReferenceNotFound);
+        assert_eq!(missing.subject, "worker-reference");
+        let denied = SelectedHostError::from(WorkerConnectionError::PermissionDenied);
+        assert_eq!(denied.code, SelectedHostErrorCode::PermissionDenied);
+        assert_eq!(denied.subject, "worker-owner");
     }
 
     #[test]

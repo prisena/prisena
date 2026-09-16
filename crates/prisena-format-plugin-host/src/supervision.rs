@@ -472,26 +472,27 @@ fn timeout_or_protocol(error: io::Error) -> StartupAdmissionDiagnosticCode {
 
 fn shutdown_workers(workers: &mut BTreeMap<String, WorkerProcess>) -> bool {
     let mut clean = true;
-    let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
+    let job_deadline = Instant::now() + Duration::from_secs(35);
     let operation_shutdowns = workers
         .values()
         .filter_map(|worker| worker.operation.as_ref().map(Arc::clone))
         .map(|operation| {
             let (finished, completion) = std::sync::mpsc::sync_channel(1);
             std::thread::spawn(move || {
-                let _ = finished.send(operation.shutdown_until(deadline));
+                let _ = finished.send(operation.shutdown_until(job_deadline));
             });
             completion
         })
         .collect::<Vec<_>>();
     for completion in operation_shutdowns {
-        let remaining = deadline
+        let remaining = job_deadline
             .checked_duration_since(Instant::now())
             .unwrap_or(Duration::ZERO);
         if !matches!(completion.recv_timeout(remaining), Ok(Ok(()))) {
             clean = false;
         }
     }
+    let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
     for worker in workers.values_mut() {
         if worker.begin_shutdown(deadline).is_err() {
             clean = false;

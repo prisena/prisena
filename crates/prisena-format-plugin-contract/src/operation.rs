@@ -415,9 +415,9 @@ fn operation_contract_artifacts_with_policy_v1(
     let protobuf_descriptor_sha256 = digest_bytes(&protobuf_descriptor_set);
     let sdk_identity = managed_worker_sdk_identity_v2();
     let mut semantic_revisions = vec![
-        named_revision("bounded-bulk-chunk-exact-total", "v2"),
+        named_revision("bounded-bulk-chunk-exact-total", "v3"),
         named_revision("cancel-acknowledge-then-drain", "v2"),
-        named_revision("constant-size-coalesced-progress", "v1"),
+        named_revision("constant-size-coalesced-progress", "v2"),
         named_revision("credential-readiness-available-unavailable", "v2"),
         named_revision("dual-inherited-unix-grpc-lanes", "v2"),
         named_revision("format-private-schema-digest-routing", "v1"),
@@ -428,11 +428,12 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("owner-release-and-window-fence", "v2"),
         named_revision("per-call-worker-epoch-correlation", "v2"),
         named_revision("protobuf-presence-enum-and-bound-validation", "v2"),
-        named_revision("retained-projection-bulk-admission", "v2"),
+        named_revision("retained-projection-bulk-admission", "v3"),
         named_revision("result-pool-reservation-before-admission", "v1"),
-        named_revision("result-fetch-receipt-expiry", "v3"),
+        named_revision("result-fetch-receipt-expiry", "v4"),
         named_revision("scope-labelled-resource-report", "v2"),
-        named_revision("submission-digest-idempotency-retirement", "v2"),
+        named_revision("shutdown-job-drain-before-process-reap", "v1"),
+        named_revision("submission-digest-idempotency-retirement", "v3"),
         named_revision("target-platform-sdk-identity", "v2"),
         named_revision("typed-control-ack-disposition", "v2"),
         named_revision("worker-epoch-owner-authority-correlation", "v2"),

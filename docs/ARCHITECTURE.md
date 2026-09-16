@@ -49,6 +49,12 @@ budgets. The production contract crate, host connector, Worker server, common
 Job runtime and non-shipping lifecycle adapter pass focused gates; durable
 Settings and product integration remain pending.
 
+The in-memory Job defaults include four retained projections, 4,096 unretired
+submission/fence identities and a 30-second staged-input expiry. Common poll
+pages carry at most 256 Job IDs; progress phase text is bounded to 64 ASCII
+bytes and failure code/subject text to 96 ASCII bytes. ADR-0142 owns these
+defaults and distinguishes editable values from fixed wire-safety caps.
+
 The transport fixes encoded control messages at 64 KiB and encoded
 bulk messages at 256 KiB. One transferred object is at most 64 MiB and 4,096
 chunks. Control and bulk admit at most 16 and 8 concurrent streams with 1 MiB

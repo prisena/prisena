@@ -250,6 +250,8 @@ struct FormatOperationCommandResponse {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FormatJobPollResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job_id: Option<String>,
     state: &'static str,
     result_disposition: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -483,6 +485,9 @@ async fn fetch_format_job_result<R: Runtime>(
                 let _ = workbench.discard_result(&request.job_id, result.reference);
                 "formatPluginPrivateResponseInvalid".to_owned()
             })?;
+        workbench
+            .validate_fetched_result(&request.job_id)
+            .map_err(command_error)?;
         Ok(Some(FormatJobResultResponse {
             private_payload_json,
             published_session_id,
@@ -787,6 +792,7 @@ fn project_job_snapshot(
     let result_disposition = ResultDisposition::try_from(snapshot.result_disposition)
         .map_err(|_| "formatPluginResultStateInvalid".to_owned())?;
     Ok(FormatJobPollResponse {
+        job_id: snapshot.job.and_then(|job| job.job_id),
         state: job_state_name(state),
         result_disposition: result_disposition_name(result_disposition),
         phase: snapshot

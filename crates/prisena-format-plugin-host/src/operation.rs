@@ -18,7 +18,7 @@ use std::{
 use hyper_util::rt::TokioIo;
 use prisena_format_plugin_contract::{
     ArtifactIdentity, OperationCatalogV1, OperationContractIdentity, OperationDeclarationV1,
-    OperationProtocolPolicyV1, STARTUP_SHUTDOWN_TIMEOUT_MILLIS,
+    OperationProtocolPolicyV1,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_ENCODED_MESSAGE_BYTES, CONTROL_ENCODED_MESSAGE_BYTES,
         HANDSHAKE_TIMEOUT_MILLIS, HTTP2_FLOW_CONTROL_WINDOW_BYTES, MAX_TRANSFER_OBJECT_BYTES,
@@ -51,9 +51,13 @@ use tower::service_fn;
 const NONCE_BYTES: usize = 32;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(30);
+const JOB_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(35);
 const INLINE_PRIVATE_JSON_BYTES: usize = 32 * 1024;
 const MAX_PENDING_REQUESTS: usize = 64;
 const MAX_PENDING_REQUESTS_PER_WINDOW: usize = 32;
+const MAX_PENDING_PARAMETER_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_UNRETIRED_SUBMISSIONS: usize = 4_096;
+const STAGED_INPUT_TTL: Duration = Duration::from_secs(30);
 static NEXT_HOST_SUBMISSION: AtomicU64 = AtomicU64::new(1);
 
 pub struct WorkerConnectionConfig {
@@ -77,9 +81,17 @@ pub struct HostJobRequest {
     pub connection_revision: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct PreparedHostJob {
     request: SubmitJobRequest,
+    retryable_staged_input: Option<Arc<RetryableStagedInput>>,
+}
+
+#[derive(Debug)]
+struct RetryableStagedInput {
+    transfer_id: String,
+    bytes: Mutex<Option<Arc<Vec<u8>>>>,
+    staged_at: Mutex<Instant>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +121,16 @@ impl PreparedHostJob {
             .as_deref()
             .expect("prepared Job has one operation key")
     }
+
+    #[doc(hidden)]
+    pub fn expire_staged_input_for_test(&self) {
+        if let Some(retryable) = &self.retryable_staged_input
+            && let Ok(mut staged_at) = retryable.staged_at.lock()
+            && let Some(expired) = Instant::now().checked_sub(STAGED_INPUT_TTL)
+        {
+            *staged_at = expired;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -119,6 +141,10 @@ pub enum WorkerConnectionError {
     ControlTimeout,
     TransferTimeout,
     InvalidRequest,
+    Conflict,
+    NotFound,
+    FailedPrecondition,
+    PermissionDenied,
     CapacityExceeded,
     ProtocolFailure,
     WorkerLost,
@@ -143,7 +169,27 @@ struct ConnectionInner {
     bulk_abort: Mutex<Option<StdUnixStream>>,
     monitor_stop: CancellationToken,
     next_transfer: AtomicU64,
-    pending_requests: Mutex<BTreeMap<u64, OwnerReference>>,
+    retirement_watermark: AtomicU64,
+    submissions: Mutex<BTreeMap<u64, HostSubmissionRecord>>,
+}
+
+struct HostSubmissionRecord {
+    owner: OwnerReference,
+    reconciled: bool,
+    encoded_bytes: u64,
+    retryable_staged_input: Option<Arc<RetryableStagedInput>>,
+}
+
+impl HostSubmissionRecord {
+    fn reconcile(&mut self) {
+        self.reconciled = true;
+        self.encoded_bytes = 0;
+        if let Some(retryable) = &self.retryable_staged_input
+            && let Ok(mut bytes) = retryable.bytes.lock()
+        {
+            *bytes = None;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -341,7 +387,8 @@ impl WorkerConnection {
             bulk_abort: Mutex::new(Some(bulk_abort)),
             monitor_stop: monitor_stop.clone(),
             next_transfer: AtomicU64::new(1),
-            pending_requests: Mutex::new(BTreeMap::new()),
+            retirement_watermark: AtomicU64::new(0),
+            submissions: Mutex::new(BTreeMap::new()),
         });
         monitor_lane(Arc::downgrade(&inner), control_watch, monitor_stop.clone());
         monitor_lane(Arc::downgrade(&inner), bulk_watch, monitor_stop);
@@ -369,18 +416,46 @@ impl WorkerConnection {
             return Err(WorkerConnectionError::InvalidRequest);
         }
         let sequence = next_identity(&NEXT_HOST_SUBMISSION)?;
-        self.reserve_pending_request(sequence, &request.owner)?;
-        let staged_input = if request.private_request.len() > INLINE_PRIVATE_JSON_BYTES {
-            match self.stage_private_input(sequence, &request.private_request) {
+        let retryable_staged_input = (request.private_request.len() > INLINE_PRIVATE_JSON_BYTES)
+            .then(|| {
+                Arc::new(RetryableStagedInput {
+                    transfer_id: format!(
+                        "input-{}-{sequence}",
+                        self.inner.call_context.connection_epoch
+                    ),
+                    bytes: Mutex::new(Some(Arc::new(request.private_request.clone()))),
+                    staged_at: Mutex::new(Instant::now()),
+                })
+            });
+        self.reserve_pending_request(
+            sequence,
+            &request.owner,
+            request.private_request.len() as u64,
+            retryable_staged_input.clone(),
+        )?;
+        let staged_input = if let Some(retryable) = &retryable_staged_input {
+            let bytes = retryable
+                .bytes
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+                .clone()
+                .ok_or(WorkerConnectionError::ProtocolFailure)?;
+            match self.stage_input(retryable.transfer_id.clone(), bytes.as_slice()) {
                 Ok(reference) => Some(reference),
                 Err(error) => {
-                    self.release_pending_request(sequence);
+                    self.abandon_submission(sequence);
                     return Err(error);
                 }
             }
         } else {
             None
         };
+        if let Some(retryable) = &retryable_staged_input {
+            *retryable
+                .staged_at
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)? = Instant::now();
+        }
         let mut wire = SubmitJobRequest {
             context: None,
             submission: Some(SubmissionReference {
@@ -409,7 +484,10 @@ impl WorkerConnection {
             connection_revision: request.connection_revision,
         };
         wire.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&wire);
-        Ok(PreparedHostJob { request: wire })
+        Ok(PreparedHostJob {
+            request: wire,
+            retryable_staged_input,
+        })
     }
 
     pub fn submit_prepared(
@@ -425,6 +503,7 @@ impl WorkerConnection {
         prepared: &PreparedHostJob,
         timeout: Duration,
     ) -> Result<HostSubmission, WorkerConnectionError> {
+        self.refresh_staged_input(prepared)?;
         let mut request = prepared.request.clone();
         request.context = Some(self.inner.call_context.clone());
         let outcome = self.control_rpc(timeout, |mut client, timeout| {
@@ -434,12 +513,12 @@ impl WorkerConnection {
         });
         match outcome {
             Ok(reply) => {
-                self.release_pending_request(prepared.submission().sequence);
+                self.reconcile_submission(prepared.submission().sequence);
                 decode_submission(prepared, reply).inspect_err(|_| self.fail_protocol())
             }
             Err(error @ WorkerConnectionError::ControlTimeout) => Err(error),
             Err(error) => {
-                self.release_pending_request(prepared.submission().sequence);
+                self.reconcile_submission(prepared.submission().sequence);
                 Err(error)
             }
         }
@@ -475,7 +554,7 @@ impl WorkerConnection {
                 .and_then(|failure| failure.code.as_deref())
                 .is_some_and(|code| matches!(code, "retired" | "fenced"));
         if terminal_observation {
-            self.release_pending_request(prepared.submission().sequence);
+            self.reconcile_submission(prepared.submission().sequence);
         }
         Ok(snapshot)
     }
@@ -526,6 +605,27 @@ impl WorkerConnection {
         &self,
         contiguous_through: u64,
     ) -> Result<AckDisposition, WorkerConnectionError> {
+        let current = self.inner.retirement_watermark.load(Ordering::Acquire);
+        if contiguous_through < current {
+            return Err(WorkerConnectionError::FailedPrecondition);
+        }
+        if contiguous_through > current {
+            let submissions = self
+                .inner
+                .submissions
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+            if submissions
+                .keys()
+                .next_back()
+                .is_none_or(|highest| *highest < contiguous_through)
+                || submissions
+                    .range(..=contiguous_through)
+                    .any(|(_, submission)| !submission.reconciled)
+            {
+                return Err(WorkerConnectionError::FailedPrecondition);
+            }
+        }
         let acknowledgement = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
             let mut request = tonic::Request::new(RetireSubmissionsRequest {
                 context: Some(self.inner.call_context.clone()),
@@ -534,11 +634,20 @@ impl WorkerConnection {
             request.set_timeout(timeout);
             async move { client.retire_submissions(request).await }
         })?;
-        let disposition = decode_ack(acknowledgement)?;
-        if disposition == AckDisposition::Retired
-            && let Ok(mut pending) = self.inner.pending_requests.lock()
-        {
-            pending.retain(|sequence, _| *sequence > contiguous_through);
+        let disposition = match decode_ack(acknowledgement) {
+            Ok(disposition) => disposition,
+            Err(_) => {
+                self.fail_protocol();
+                return Err(WorkerConnectionError::WorkerLost);
+            }
+        };
+        if disposition == AckDisposition::Retired {
+            self.inner
+                .retirement_watermark
+                .store(contiguous_through, Ordering::Release);
+            if let Ok(mut submissions) = self.inner.submissions.lock() {
+                submissions.retain(|sequence, _| *sequence > contiguous_through);
+            }
         }
         Ok(disposition)
     }
@@ -574,15 +683,36 @@ impl WorkerConnection {
             async move { client.cancel_job(request).await }
         });
         let acknowledgement = match acknowledgement {
-            Err(WorkerConnectionError::ControlTimeout) => {
+            Err(_) => {
                 self.fail_protocol();
                 return Err(WorkerConnectionError::WorkerLost);
             }
-            outcome => outcome?,
+            Ok(acknowledgement) => acknowledgement,
         };
-        let disposition = decode_ack(acknowledgement)?;
+        let disposition = match decode_ack(acknowledgement) {
+            Ok(disposition) => disposition,
+            Err(_) => {
+                self.fail_protocol();
+                return Err(WorkerConnectionError::WorkerLost);
+            }
+        };
+        let expected = if submission_sequence.is_some() {
+            matches!(
+                disposition,
+                AckDisposition::Fenced | AckDisposition::AlreadyApplied
+            )
+        } else {
+            matches!(
+                disposition,
+                AckDisposition::Fenced | AckDisposition::AlreadyApplied | AckDisposition::NotFound
+            )
+        };
+        if !expected {
+            self.fail_protocol();
+            return Err(WorkerConnectionError::WorkerLost);
+        }
         if let Some(sequence) = submission_sequence {
-            self.release_pending_request(sequence);
+            self.reconcile_submission(sequence);
         }
         Ok(disposition)
     }
@@ -691,11 +821,11 @@ impl WorkerConnection {
         let pending_session = session_id.clone();
         let submission_fence_through = self
             .inner
-            .pending_requests
+            .submissions
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?
             .iter()
-            .filter(|(_, candidate)| *candidate == &pending_owner)
+            .filter(|(_, submission)| !submission.reconciled && submission.owner == pending_owner)
             .map(|(sequence, _)| *sequence)
             .max()
             .unwrap_or(0);
@@ -715,12 +845,14 @@ impl WorkerConnection {
         if matches!(
             disposition,
             AckDisposition::Released | AckDisposition::NotFound | AckDisposition::AlreadyApplied
-        ) && let Ok(mut pending) = self.inner.pending_requests.lock()
+        ) && let Ok(mut submissions) = self.inner.submissions.lock()
         {
-            pending.retain(|_, owner| {
-                owner.window_id != pending_owner.window_id
-                    || owner.owner_id.as_deref() != Some(pending_session.as_str())
-            });
+            for submission in submissions.values_mut().filter(|submission| {
+                submission.owner.window_id == pending_owner.window_id
+                    && submission.owner.owner_id.as_deref() == Some(pending_session.as_str())
+            }) {
+                submission.reconcile();
+            }
         }
         Ok(disposition)
     }
@@ -734,15 +866,18 @@ impl WorkerConnection {
             == prisena_format_plugin_contract::grpc_wire::OwnerKind::Process as i32;
         let submission_fence_through = self
             .inner
-            .pending_requests
+            .submissions
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?
             .iter()
-            .filter(|(_, candidate)| {
+            .filter(|(_, submission)| {
+                if submission.reconciled {
+                    return false;
+                }
                 if process_release {
-                    candidate.window_id == pending_owner.window_id
+                    submission.owner.window_id == pending_owner.window_id
                 } else {
-                    *candidate == &pending_owner
+                    submission.owner == pending_owner
                 }
             })
             .map(|(sequence, _)| *sequence)
@@ -761,15 +896,17 @@ impl WorkerConnection {
         if matches!(
             disposition,
             AckDisposition::Released | AckDisposition::AlreadyApplied
-        ) && let Ok(mut pending) = self.inner.pending_requests.lock()
+        ) && let Ok(mut submissions) = self.inner.submissions.lock()
         {
-            pending.retain(|_, owner| {
+            for submission in submissions.values_mut().filter(|submission| {
                 if process_release {
-                    owner.window_id != pending_owner.window_id
+                    submission.owner.window_id == pending_owner.window_id
                 } else {
-                    owner != &pending_owner
+                    submission.owner == pending_owner
                 }
-            });
+            }) {
+                submission.reconcile();
+            }
         }
         Ok(disposition)
     }
@@ -778,7 +915,11 @@ impl WorkerConnection {
         &self,
         revision: String,
     ) -> Result<ApplyAdmissionPolicyReply, WorkerConnectionError> {
-        self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
+        if !valid_wire_id(&revision, 128) {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let expected_revision = revision.clone();
+        let reply = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
             let mut request = tonic::Request::new(ApplyAdmissionPolicyRequest {
                 context: Some(self.inner.call_context.clone()),
                 policy_revision: Some(revision),
@@ -786,7 +927,37 @@ impl WorkerConnection {
             });
             request.set_timeout(timeout);
             async move { client.apply_admission_policy(request).await }
-        })
+        })?;
+        let mut resources = BTreeSet::new();
+        let valid = reply
+            .acknowledgement
+            .as_ref()
+            .is_some_and(|acknowledgement| {
+                matches!(
+                    AckDisposition::try_from(acknowledgement.disposition).ok(),
+                    Some(AckDisposition::Accepted | AckDisposition::AlreadyApplied)
+                ) && acknowledgement.state_revision.as_deref() == Some(expected_revision.as_str())
+            })
+            && reply.resources.as_ref().is_some_and(|report| {
+                report.policy_revision.as_deref() == Some(expected_revision.as_str())
+                    && report.usage.len() <= 64
+                    && report.usage.iter().all(|usage| {
+                        let Some(scope) = usage.scope.as_deref() else {
+                            return false;
+                        };
+                        let Some(resource) = usage.resource.as_deref() else {
+                            return false;
+                        };
+                        valid_wire_id(scope, 96)
+                            && valid_wire_id(resource, 96)
+                            && resources.insert((scope.to_owned(), resource.to_owned()))
+                    })
+            });
+        if !valid {
+            self.fail_protocol();
+            return Err(WorkerConnectionError::ProtocolFailure);
+        }
+        Ok(reply)
     }
 
     pub fn project_retained(
@@ -848,7 +1019,7 @@ impl WorkerConnection {
                 .runtime
                 .block_on(async { tokio::time::timeout(remaining, stream.message()).await })
                 .map_err(|_| WorkerConnectionError::TransferTimeout)?
-                .map_err(map_rpc_status)?;
+                .map_err(map_bulk_status)?;
             let Some(projected) = projected else {
                 break;
             };
@@ -913,6 +1084,8 @@ impl WorkerConnection {
         &self,
         sequence: u64,
         owner: &OwnerReference,
+        encoded_bytes: u64,
+        retryable_staged_input: Option<Arc<RetryableStagedInput>>,
     ) -> Result<(), WorkerConnectionError> {
         let window_id = owner
             .window_id
@@ -926,40 +1099,94 @@ impl WorkerConnection {
         {
             return Err(WorkerConnectionError::InvalidRequest);
         }
-        let mut pending = self
+        let mut submissions = self
             .inner
-            .pending_requests
+            .submissions
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        if pending.len() >= MAX_PENDING_REQUESTS
-            || pending
+        if submissions.len() >= MAX_UNRETIRED_SUBMISSIONS
+            || submissions
                 .values()
-                .filter(|owner| owner.window_id.as_deref() == Some(window_id))
+                .filter(|submission| !submission.reconciled)
+                .map(|submission| submission.encoded_bytes)
+                .sum::<u64>()
+                .checked_add(encoded_bytes)
+                .is_none_or(|total| total > MAX_PENDING_PARAMETER_BYTES)
+            || submissions
+                .values()
+                .filter(|submission| !submission.reconciled)
+                .count()
+                >= MAX_PENDING_REQUESTS
+            || submissions
+                .values()
+                .filter(|submission| {
+                    !submission.reconciled
+                        && submission.owner.window_id.as_deref() == Some(window_id)
+                })
                 .count()
                 >= MAX_PENDING_REQUESTS_PER_WINDOW
-            || pending.insert(sequence, owner.clone()).is_some()
+            || submissions.contains_key(&sequence)
         {
             return Err(WorkerConnectionError::CapacityExceeded);
         }
+        submissions.insert(
+            sequence,
+            HostSubmissionRecord {
+                owner: owner.clone(),
+                reconciled: false,
+                encoded_bytes,
+                retryable_staged_input,
+            },
+        );
         Ok(())
     }
 
-    fn release_pending_request(&self, sequence: u64) {
-        if let Ok(mut pending) = self.inner.pending_requests.lock() {
-            pending.remove(&sequence);
+    fn reconcile_submission(&self, sequence: u64) {
+        if let Ok(mut submissions) = self.inner.submissions.lock()
+            && let Some(submission) = submissions.get_mut(&sequence)
+        {
+            submission.reconcile();
         }
     }
 
-    fn stage_private_input(
+    fn abandon_submission(&self, sequence: u64) {
+        if let Ok(mut submissions) = self.inner.submissions.lock() {
+            submissions.remove(&sequence);
+        }
+    }
+
+    fn refresh_staged_input(
         &self,
-        sequence: u64,
-        bytes: &[u8],
-    ) -> Result<TransferReference, WorkerConnectionError> {
-        let transfer_id = format!(
-            "input-{}-{sequence}",
-            self.inner.call_context.connection_epoch
-        );
-        self.stage_input(transfer_id, bytes)
+        prepared: &PreparedHostJob,
+    ) -> Result<(), WorkerConnectionError> {
+        let Some(retryable) = &prepared.retryable_staged_input else {
+            return Ok(());
+        };
+        let staged_at = *retryable
+            .staged_at
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if staged_at.elapsed() < STAGED_INPUT_TTL {
+            return Ok(());
+        }
+        let bytes = retryable
+            .bytes
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .clone();
+        let Some(bytes) = bytes else {
+            return Ok(());
+        };
+        let reference = self.stage_input(retryable.transfer_id.clone(), bytes.as_slice())?;
+        if prepared.request.staged_input.as_ref() != Some(&reference) {
+            self.fail_protocol();
+            return Err(WorkerConnectionError::ProtocolFailure);
+        }
+        *retryable
+            .staged_at
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)? = Instant::now();
+        Ok(())
     }
 
     fn stage_input(
@@ -1056,7 +1283,7 @@ impl WorkerConnection {
             .runtime
             .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
             .map_err(|_| WorkerConnectionError::TransferTimeout)?
-            .map_err(map_rpc_status)
+            .map_err(map_bulk_status)
             .map(tonic::Response::into_inner)
     }
 
@@ -1066,7 +1293,7 @@ impl WorkerConnection {
     }
 
     pub fn shutdown(&self) -> Result<(), WorkerConnectionError> {
-        self.shutdown_until(Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS))
+        self.shutdown_until(Instant::now() + JOB_SHUTDOWN_TIMEOUT)
     }
 
     pub(crate) fn shutdown_until(&self, deadline: Instant) -> Result<(), WorkerConnectionError> {
@@ -1212,7 +1439,7 @@ impl HostResultStream {
             .runtime
             .block_on(async { tokio::time::timeout(remaining, self.stream.message()).await })
             .map_err(|_| WorkerConnectionError::TransferTimeout)?
-            .map_err(map_rpc_status)?;
+            .map_err(map_bulk_status)?;
         let Some(chunk) = chunk else {
             let validator = self
                 .validator
@@ -1398,15 +1625,22 @@ fn map_rpc_status(status: Status) -> WorkerConnectionError {
     match status.code() {
         Code::DeadlineExceeded | Code::Cancelled => WorkerConnectionError::ControlTimeout,
         Code::ResourceExhausted | Code::OutOfRange => WorkerConnectionError::CapacityExceeded,
-        Code::InvalidArgument
-        | Code::FailedPrecondition
-        | Code::NotFound
-        | Code::AlreadyExists
-        | Code::PermissionDenied => WorkerConnectionError::InvalidRequest,
+        Code::InvalidArgument => WorkerConnectionError::InvalidRequest,
+        Code::AlreadyExists => WorkerConnectionError::Conflict,
+        Code::NotFound => WorkerConnectionError::NotFound,
+        Code::FailedPrecondition => WorkerConnectionError::FailedPrecondition,
+        Code::PermissionDenied => WorkerConnectionError::PermissionDenied,
         Code::Unavailable | Code::Unknown | Code::Internal | Code::DataLoss => {
             WorkerConnectionError::WorkerLost
         }
         _ => WorkerConnectionError::ProtocolFailure,
+    }
+}
+
+fn map_bulk_status(status: Status) -> WorkerConnectionError {
+    match status.code() {
+        Code::DeadlineExceeded | Code::Cancelled => WorkerConnectionError::TransferTimeout,
+        _ => map_rpc_status(status),
     }
 }
 

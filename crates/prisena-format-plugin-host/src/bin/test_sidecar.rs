@@ -102,6 +102,10 @@ fn run() -> io::Result<()> {
                 operating_system: std::env::consts::OS.into(),
                 architecture: std::env::consts::ARCH.into(),
             });
+            let mut job_policy = JobRuntimePolicy::default();
+            if mode.contains("short-staged-input") {
+                job_policy.staged_input_ttl = std::time::Duration::from_millis(25);
+            }
             GrpcWorkerRuntime::with_adapter(
                 operation_control,
                 operation_data,
@@ -119,7 +123,7 @@ fn run() -> io::Result<()> {
                         .contains("slow-cancel-ack")
                         .then_some(std::time::Duration::from_millis(200)),
                 },
-                JobRuntimePolicy::default(),
+                job_policy,
                 std::sync::Arc::new(LifecycleAdapter),
             )
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operation runtime"))
@@ -255,6 +259,8 @@ struct LifecycleRequest {
     padding: String,
     #[serde(default)]
     result_bytes: usize,
+    #[serde(default)]
+    cancel_drain_millis: u64,
 }
 
 #[cfg(feature = "lifecycle-test-worker")]
@@ -271,7 +277,12 @@ impl FormatWorkerAdapter for LifecycleAdapter {
             .ok_or_else(|| AdapterFailure::new("invalidRequest", "delay"))?;
         context.report_progress("running", 0, Some(1));
         while std::time::Instant::now() < deadline {
-            context.check_cancelled()?;
+            if context.is_cancelled() {
+                std::thread::sleep(std::time::Duration::from_millis(
+                    request.cancel_drain_millis,
+                ));
+                return Err(AdapterFailure::canceled());
+            }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         context.check_cancelled()?;

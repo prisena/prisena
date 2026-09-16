@@ -261,7 +261,7 @@ impl ScheduleClass {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct OwnerKey {
-    kind: i32,
+    kind: OwnerKind,
     window_id: String,
     owner_id: String,
 }
@@ -275,7 +275,7 @@ impl OwnerKey {
         let window_id = required_id(&owner.window_id, "window id")?;
         let owner_id = required_id(&owner.owner_id, "owner id")?;
         Ok(Self {
-            kind: kind as i32,
+            kind,
             window_id: window_id.into(),
             owner_id: owner_id.into(),
         })
@@ -339,7 +339,9 @@ struct JobRecord {
     state: JobState,
     result_disposition: ResultDisposition,
     progress: Option<JobProgress>,
+    pending_progress: Option<JobProgress>,
     progress_updated_at: Option<Instant>,
+    progress_flush_scheduled: bool,
     failure: Option<JobFailure>,
     result: Option<ResultData>,
     credential_request: Option<CredentialRequest>,
@@ -832,7 +834,9 @@ impl JobRuntime {
                     state: JobState::Queued,
                     result_disposition: ResultDisposition::Unspecified,
                     progress: None,
+                    pending_progress: None,
                     progress_updated_at: None,
+                    progress_flush_scheduled: false,
                     failure: None,
                     result: None,
                     credential_request: None,
@@ -996,8 +1000,9 @@ impl JobRuntime {
                     .saturating_add(state.window_fences.len())
                     >= state.policy.unretired_submissions
                 {
+                    self.worker_shutdown.cancel();
                     return Err(Status::unavailable(
-                        "owner fence could not enter the unretired window",
+                        "cancel fence could not enter the unretired window",
                     ));
                 }
                 if submission.envelope_sha256.len() != 32 {
@@ -1124,7 +1129,8 @@ impl JobRuntime {
             .ok_or_else(|| Status::invalid_argument("result Job id is required"))?;
         let result_id = required_id(&reference.result_id, "result id")?;
         let mut state = self.lock()?;
-        self.reap_locked(&mut state, Instant::now());
+        let now = Instant::now();
+        self.reap_locked(&mut state, now);
         let transfer_allowance = state.policy.result_transfer_allowance;
         let job = state
             .jobs
@@ -1138,10 +1144,15 @@ impl JobRuntime {
             .as_mut()
             .filter(|result| result.result_id == result_id)
             .ok_or_else(|| Status::not_found("unknown result"))?;
+        if now >= result.expires_at {
+            return Err(Status::failed_precondition(
+                "new result transfer window expired",
+            ));
+        }
         let deadline = result
             .transfer_allowance_deadline
             .get_or_insert(result.expires_at + transfer_allowance);
-        if Instant::now() > *deadline {
+        if now >= *deadline {
             return Err(Status::failed_precondition(
                 "result transfer allowance expired",
             ));
@@ -1215,6 +1226,72 @@ impl JobRuntime {
         self.change_result_disposition(reference, false)
     }
 
+    fn install_owner_fence_locked(
+        &self,
+        state: &mut RuntimeState,
+        owner: OwnerKey,
+        through: u64,
+    ) -> Result<(), Status> {
+        if through <= state.retirement_watermark {
+            return Ok(());
+        }
+        if !state.owner_fences.contains_key(&owner)
+            && unretired_identity_count(state) >= state.policy.unretired_submissions
+        {
+            self.worker_shutdown.cancel();
+            return Err(Status::unavailable(
+                "owner fence could not enter the unretired window",
+            ));
+        }
+        state
+            .owner_fences
+            .entry(owner)
+            .and_modify(|current| *current = (*current).max(through))
+            .or_insert(through);
+        Ok(())
+    }
+
+    fn install_window_fence_locked(
+        &self,
+        state: &mut RuntimeState,
+        window_id: String,
+        through: u64,
+    ) -> Result<(), Status> {
+        if through <= state.retirement_watermark {
+            return Ok(());
+        }
+        if !state.window_fences.contains_key(&window_id)
+            && unretired_identity_count(state) >= state.policy.unretired_submissions
+        {
+            self.worker_shutdown.cancel();
+            return Err(Status::unavailable(
+                "window fence could not enter the unretired window",
+            ));
+        }
+        state
+            .window_fences
+            .entry(window_id)
+            .and_modify(|current| *current = (*current).max(through))
+            .or_insert(through);
+        Ok(())
+    }
+
+    fn release_jobs_locked(
+        self: &Arc<Self>,
+        state: &mut RuntimeState,
+        jobs: Vec<String>,
+    ) -> Result<(Vec<ExecutionLaunch>, bool), Status> {
+        let mut orphan_released = false;
+        for job_id in jobs {
+            if state.jobs.get(&job_id).is_some_and(JobRecord::terminal) {
+                orphan_released |= self.discard_for_release_locked(state, &job_id);
+            } else {
+                self.cancel_for_release_locked(state, &job_id);
+            }
+        }
+        Ok((self.select_launches_locked(state)?, orphan_released))
+    }
+
     pub(crate) fn release_session(
         self: &Arc<Self>,
         owner: OwnerReference,
@@ -1223,9 +1300,7 @@ impl JobRuntime {
     ) -> Result<ControlAck, Status> {
         let session_id = required_id(&session.session_id, "session id")?.to_owned();
         let owner_key = OwnerKey::parse(&owner)?;
-        if OwnerKind::try_from(owner_key.kind).ok() != Some(OwnerKind::Session)
-            || owner_key.owner_id != session_id
-        {
+        if owner_key.kind != OwnerKind::Session || owner_key.owner_id != session_id {
             return Err(Status::failed_precondition(
                 "Session release owner does not match the Session",
             ));
@@ -1239,21 +1314,11 @@ impl JobRuntime {
             {
                 return Ok(ack(AckDisposition::NotFound, "session"));
             }
-            if submission_fence_through > state.retirement_watermark {
-                if !state.owner_fences.contains_key(&owner_key)
-                    && unretired_identity_count(&state) >= state.policy.unretired_submissions
-                {
-                    self.worker_shutdown.cancel();
-                    return Err(Status::resource_exhausted(
-                        "unretired submission window is full",
-                    ));
-                }
-                state
-                    .owner_fences
-                    .entry(owner_key.clone())
-                    .and_modify(|through| *through = (*through).max(submission_fence_through))
-                    .or_insert(submission_fence_through);
-            }
+            self.install_owner_fence_locked(
+                &mut state,
+                owner_key.clone(),
+                submission_fence_through,
+            )?;
             state.session_owners.remove(&session_id);
             let jobs = state
                 .jobs
@@ -1266,15 +1331,7 @@ impl JobRuntime {
                 })
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
-            let mut orphan_released = false;
-            for job_id in jobs {
-                if state.jobs.get(&job_id).is_some_and(JobRecord::terminal) {
-                    orphan_released |= self.discard_for_release_locked(&mut state, &job_id);
-                } else {
-                    self.cancel_for_release_locked(&mut state, &job_id);
-                }
-            }
-            (self.select_launches_locked(&mut state)?, orphan_released)
+            self.release_jobs_locked(&mut state, jobs)?
         };
         self.spawn_launches(launches);
         if !orphan_released {
@@ -1292,44 +1349,23 @@ impl JobRuntime {
         let owner_key = OwnerKey::parse(&owner)?;
         let launches = {
             let mut state = self.lock()?;
-            let process_release =
-                OwnerKind::try_from(owner_key.kind).ok() == Some(OwnerKind::Process);
+            let process_release = owner_key.kind == OwnerKind::Process;
             if process_release {
-                if submission_fence_through > state.retirement_watermark {
-                    if !state.window_fences.contains_key(&owner_key.window_id)
-                        && unretired_identity_count(&state) >= state.policy.unretired_submissions
-                    {
-                        self.worker_shutdown.cancel();
-                        return Err(Status::unavailable(
-                            "owner fence could not enter the unretired window",
-                        ));
-                    }
-                    state
-                        .window_fences
-                        .entry(owner_key.window_id.clone())
-                        .and_modify(|through| *through = (*through).max(submission_fence_through))
-                        .or_insert(submission_fence_through);
-                }
+                self.install_window_fence_locked(
+                    &mut state,
+                    owner_key.window_id.clone(),
+                    submission_fence_through,
+                )?;
                 state
                     .session_owners
                     .retain(|_, session| session.window_id != owner_key.window_id);
             } else {
-                if submission_fence_through > state.retirement_watermark {
-                    if !state.owner_fences.contains_key(&owner_key)
-                        && unretired_identity_count(&state) >= state.policy.unretired_submissions
-                    {
-                        self.worker_shutdown.cancel();
-                        return Err(Status::unavailable(
-                            "owner fence could not enter the unretired window",
-                        ));
-                    }
-                    state
-                        .owner_fences
-                        .entry(owner_key.clone())
-                        .and_modify(|through| *through = (*through).max(submission_fence_through))
-                        .or_insert(submission_fence_through);
-                }
-                if OwnerKind::try_from(owner_key.kind).ok() == Some(OwnerKind::Session) {
+                self.install_owner_fence_locked(
+                    &mut state,
+                    owner_key.clone(),
+                    submission_fence_through,
+                )?;
+                if owner_key.kind == OwnerKind::Session {
                     state.session_owners.remove(&owner_key.owner_id);
                 }
             }
@@ -1345,14 +1381,7 @@ impl JobRuntime {
                 })
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
-            for job_id in jobs {
-                if state.jobs.get(&job_id).is_some_and(JobRecord::terminal) {
-                    let _ = self.discard_for_release_locked(&mut state, &job_id);
-                } else {
-                    self.cancel_for_release_locked(&mut state, &job_id);
-                }
-            }
-            self.select_launches_locked(&mut state)?
+            self.release_jobs_locked(&mut state, jobs)?.0
         };
         self.spawn_launches(launches);
         let adapter = Arc::clone(&self.adapter);
@@ -1409,6 +1438,9 @@ impl JobRuntime {
         }
         let private_request = {
             let mut state = self.lock()?;
+            if state.shutting_down {
+                return Err(Status::unavailable("Worker is shutting down"));
+            }
             if state
                 .session_owners
                 .get(&session_id)
@@ -1447,6 +1479,7 @@ impl JobRuntime {
         let mut state = self.lock()?;
         state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
+        self.state_changed.notify_waiters();
         let result = outcome.map_err(adapter_status)?;
         if result.published_session_id.is_some() {
             self.worker_shutdown.cancel();
@@ -1486,7 +1519,10 @@ impl JobRuntime {
             let drained = self
                 .state
                 .lock()
-                .map(|state| state.jobs.values().all(JobRecord::terminal))
+                .map(|state| {
+                    state.jobs.values().all(JobRecord::terminal)
+                        && state.retained_projection_active == 0
+                })
                 .unwrap_or(false);
             if drained {
                 return true;
@@ -1731,6 +1767,7 @@ impl JobRuntime {
         let Some(job) = state.jobs.get_mut(job_id) else {
             return;
         };
+        flush_pending_progress(job, Instant::now());
         let object_sha256 = Sha256::digest(&result.private_result).to_vec();
         let result_id = format!("result-{}", job.id);
         job.state = JobState::Succeeded;
@@ -1767,6 +1804,7 @@ impl JobRuntime {
         let Some(job) = state.jobs.get_mut(job_id) else {
             return;
         };
+        flush_pending_progress(job, Instant::now());
         job.state = JobState::Failed;
         job.failure = Some(JobFailure {
             code: Some(failure.code),
@@ -1784,6 +1822,7 @@ impl JobRuntime {
         let Some(job) = state.jobs.get_mut(job_id) else {
             return;
         };
+        flush_pending_progress(job, Instant::now());
         job.state = JobState::Canceled;
         job.failure = None;
         job.terminal_at = Some(Instant::now());
@@ -1793,18 +1832,61 @@ impl JobRuntime {
         job.result_reservation = 0;
     }
 
-    fn update_progress(&self, job_id: &str, progress: JobProgress) {
+    fn update_progress(self: &Arc<Self>, job_id: &str, progress: JobProgress) {
         let now = Instant::now();
+        let mut flush_after = None;
+        let mut published = false;
         if let Ok(mut state) = self.state.lock()
             && let Some(job) = state.jobs.get_mut(job_id)
             && !job.terminal()
-            && job
-                .progress_updated_at
-                .is_none_or(|last| now.duration_since(last) >= PROGRESS_INTERVAL)
         {
-            job.progress = Some(progress);
-            job.progress_updated_at = Some(now);
+            match job.progress_updated_at {
+                None => {
+                    job.progress = Some(progress);
+                    job.progress_updated_at = Some(now);
+                    published = true;
+                }
+                Some(last) if now.duration_since(last) >= PROGRESS_INTERVAL => {
+                    job.progress = Some(progress);
+                    job.pending_progress = None;
+                    job.progress_updated_at = Some(now);
+                    published = true;
+                }
+                Some(last) => {
+                    job.pending_progress = Some(progress);
+                    if !job.progress_flush_scheduled {
+                        job.progress_flush_scheduled = true;
+                        flush_after = Some(PROGRESS_INTERVAL - now.duration_since(last));
+                    }
+                }
+            }
+        }
+        if published {
             self.state_changed.notify_waiters();
+        }
+        if let Some(delay) = flush_after {
+            let runtime = Arc::downgrade(self);
+            let job_id = job_id.to_owned();
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                let Some(runtime) = runtime.upgrade() else {
+                    return;
+                };
+                let published = runtime.state.lock().ok().is_some_and(|mut state| {
+                    let Some(job) = state.jobs.get_mut(&job_id) else {
+                        return false;
+                    };
+                    job.progress_flush_scheduled = false;
+                    if job.terminal() || job.pending_progress.is_none() {
+                        return false;
+                    }
+                    flush_pending_progress(job, Instant::now());
+                    true
+                });
+                if published {
+                    runtime.state_changed.notify_waiters();
+                }
+            });
         }
     }
 
@@ -2109,77 +2191,77 @@ impl JobRuntime {
             usage: vec![
                 resource_usage(
                     "worker",
-                    "activeOpenJobs",
+                    "active-open-jobs",
                     u64::from(state.active.open),
                     0,
                     u64::from(state.policy.open_concurrency),
                 ),
                 resource_usage(
                     "worker",
-                    "activeQueryJobs",
+                    "active-query-jobs",
                     u64::from(state.active.query),
                     0,
                     u64::from(state.policy.query_concurrency),
                 ),
                 resource_usage(
                     "worker",
-                    "activeGenerationJobs",
+                    "active-generation-jobs",
                     u64::from(state.active.generate),
                     0,
                     u64::from(state.policy.generate_concurrency),
                 ),
                 resource_usage(
                     "worker",
-                    "activeLiveReadJobs",
+                    "active-live-read-jobs",
                     u64::from(state.active.live_read),
                     0,
                     u64::from(state.policy.live_read_concurrency),
                 ),
                 resource_usage(
                     "worker",
-                    "executionPermits",
+                    "execution-permits",
                     u64::from(state.active.execution_permits),
                     0,
                     u64::from(state.policy.query_concurrency),
                 ),
                 resource_usage(
                     "worker",
-                    "queuedJobs",
+                    "queued-jobs",
                     state.queue.len() as u64,
                     0,
                     state.policy.queued_jobs as u64,
                 ),
                 resource_usage(
                     "worker",
-                    "queuedParametersBytes",
+                    "queued-parameter-bytes",
                     state.queued_parameter_bytes,
                     0,
                     state.policy.queued_parameter_bytes,
                 ),
                 resource_usage(
                     "worker",
-                    "resultReservedBytes",
+                    "result-reserved-bytes",
                     state.result_reserved_bytes,
                     0,
                     state.policy.unclaimed_result_bytes,
                 ),
                 resource_usage(
                     "worker",
-                    "terminalReservations",
+                    "terminal-reservations",
                     state.terminal_reservations as u64,
                     0,
                     state.policy.unclaimed_results as u64,
                 ),
                 resource_usage(
                     "worker",
-                    "unretiredIdentities",
+                    "unretired-identities",
                     unretired_identity_count(state) as u64,
                     0,
                     state.policy.unretired_submissions as u64,
                 ),
                 resource_usage(
                     "worker",
-                    "retainedProjections",
+                    "retained-projections",
                     u64::from(state.retained_projection_active),
                     0,
                     u64::from(state.policy.retained_projection_concurrency),
@@ -2228,12 +2310,11 @@ fn validate_owner_for_class(
     owner: &OwnerKey,
     session: Option<&SessionReference>,
 ) -> Result<(), Status> {
-    let kind = OwnerKind::try_from(owner.kind).unwrap_or(OwnerKind::Unspecified);
     let valid = match class {
-        ScheduleClass::Open => kind == OwnerKind::Open && session.is_none(),
-        ScheduleClass::Generate => kind == OwnerKind::Generation && session.is_none(),
+        ScheduleClass::Open => owner.kind == OwnerKind::Open && session.is_none(),
+        ScheduleClass::Generate => owner.kind == OwnerKind::Generation && session.is_none(),
         ScheduleClass::Query | ScheduleClass::LiveRead => {
-            kind == OwnerKind::Session
+            owner.kind == OwnerKind::Session
                 && session
                     .and_then(|session| session.session_id.as_deref())
                     .is_some_and(|session_id| session_id == owner.owner_id)
@@ -2396,6 +2477,14 @@ fn release_running_resources(state: &mut RuntimeState, job_id: &str) {
     }
     job.credential_request = None;
     job.credential = None;
+}
+
+fn flush_pending_progress(job: &mut JobRecord, now: Instant) {
+    if let Some(progress) = job.pending_progress.take() {
+        job.progress = Some(progress);
+        job.progress_updated_at = Some(now);
+    }
+    job.progress_flush_scheduled = false;
 }
 
 fn decode_credential(
@@ -2595,6 +2684,11 @@ mod tests {
             &self,
             request: RetainedProjectionRequest,
         ) -> Result<AdapterResult, AdapterFailure> {
+            if request.private_request == b"block-projection" {
+                while !self.released.load(Ordering::Acquire) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
             Ok(AdapterResult {
                 private_result: request.private_request,
                 published_session_id: None,
@@ -3208,6 +3302,10 @@ mod tests {
             .unwrap(),
             ResultDisposition::Available
         );
+        assert_eq!(
+            runtime.result_reference(&result).unwrap_err().code(),
+            tonic::Code::FailedPrecondition
+        );
         runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
         assert_eq!(
             AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
@@ -3267,6 +3365,85 @@ mod tests {
         wait_for_state(&runtime, &live_id, JobState::Succeeded).await;
     }
 
+    #[test]
+    fn poll_page_and_diagnostic_text_bounds_are_exact() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, _) = runtime(JobRuntimePolicy::default(), adapter);
+        let mut jobs = (0..MAX_POLL_JOBS)
+            .map(|index| JobReference {
+                job_id: Some(format!("job-{index}")),
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            runtime
+                .poll(PollJobsRequest {
+                    context: None,
+                    jobs: jobs.clone(),
+                })
+                .is_ok()
+        );
+        jobs.push(JobReference {
+            job_id: Some("job-overflow".into()),
+        });
+        assert_eq!(
+            runtime
+                .poll(PollJobsRequest {
+                    context: None,
+                    jobs,
+                })
+                .unwrap_err()
+                .code(),
+            tonic::Code::ResourceExhausted
+        );
+        assert_eq!(safe_value(&"p".repeat(64), 64), "p".repeat(64));
+        assert_eq!(safe_value(&"p".repeat(65), 64), "invalid");
+        assert_eq!(
+            AdapterFailure::new(&"f".repeat(96), &"s".repeat(96)).code,
+            "f".repeat(96)
+        );
+        assert_eq!(
+            AdapterFailure::new(&"f".repeat(97), "subject").code,
+            "invalid"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn staged_input_expiry_releases_its_parameter_reservation() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, _) = runtime(
+            JobRuntimePolicy {
+                staged_input_ttl: Duration::from_millis(20),
+                ..JobRuntimePolicy::default()
+            },
+            adapter,
+        );
+        let bytes = b"staged".to_vec();
+        let digest = Sha256::digest(&bytes).to_vec();
+        runtime
+            .reserve_staged_input("input-1", bytes.len() as u64, &digest)
+            .unwrap();
+        runtime
+            .commit_staged_input(
+                &TransferReference {
+                    transfer_id: Some("input-1".into()),
+                    encoded_bytes: bytes.len() as u64,
+                    object_sha256: digest,
+                },
+                bytes,
+            )
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: Vec::new(),
+            })
+            .unwrap();
+        let state = runtime.state.lock().unwrap();
+        assert!(state.staged_inputs.is_empty());
+        assert_eq!(state.queued_parameter_bytes, 0);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn owner_release_fences_only_the_bounded_unretired_submission_range() {
         let adapter = TestAdapter::new();
@@ -3317,6 +3494,45 @@ mod tests {
             .unwrap(),
             SubmissionDisposition::Accepted
         );
+    }
+
+    #[test]
+    fn cancel_fence_capacity_failure_fails_the_worker_epoch() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, _) = runtime(
+            JobRuntimePolicy {
+                unretired_submissions: 1,
+                ..JobRuntimePolicy::default()
+            },
+            adapter,
+        );
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                submission: Some(SubmissionReference {
+                    sequence: 1,
+                    envelope_sha256: vec![1; 32],
+                }),
+                job: None,
+                cancellation_nonce: Some("cancel-1".into()),
+            })
+            .unwrap();
+        assert_eq!(
+            runtime
+                .cancel(CancelJobRequest {
+                    context: None,
+                    submission: Some(SubmissionReference {
+                        sequence: 2,
+                        envelope_sha256: vec![2; 32],
+                    }),
+                    job: None,
+                    cancellation_nonce: Some("cancel-2".into()),
+                })
+                .unwrap_err()
+                .code(),
+            tonic::Code::Unavailable
+        );
+        assert!(shutdown.is_cancelled());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -3522,6 +3738,104 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_stops_projection_admission_and_waits_for_an_admitted_projection() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(
+            JobRuntimePolicy {
+                cancel_drain: Duration::from_secs(1),
+                retained_projection_concurrency: 1,
+                ..JobRuntimePolicy::default()
+            },
+            Arc::clone(&adapter),
+        );
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        let projection_schema = catalog
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == "lifecycle.project")
+            .unwrap()
+            .request_schema_sha256
+            .0
+            .clone();
+        let projection_runtime = Arc::clone(&runtime);
+        let projection_session = session_id.clone();
+        let first_projection_schema = projection_schema.clone();
+        let projection = std::thread::spawn(move || {
+            projection_runtime.project_retained(ProjectRetainedRequest {
+                context: None,
+                session: Some(SessionReference {
+                    session_id: Some(projection_session),
+                }),
+                operation_key: Some("lifecycle.project".into()),
+                private_request_schema_sha256: Some(first_projection_schema),
+                inline_private_json: b"block-projection".to_vec(),
+                staged_input: None,
+                transfer_id: Some("projection-test".into()),
+            })
+        });
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if runtime.state.lock().unwrap().retained_projection_active == 1 {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            runtime
+                .project_retained(ProjectRetainedRequest {
+                    context: None,
+                    session: Some(SessionReference {
+                        session_id: Some(session_id.clone()),
+                    }),
+                    operation_key: Some("lifecycle.project".into()),
+                    private_request_schema_sha256: Some(projection_schema.clone()),
+                    inline_private_json: br#"{}"#.to_vec(),
+                    staged_input: None,
+                    transfer_id: Some("projection-saturated".into()),
+                })
+                .unwrap_err()
+                .code(),
+            tonic::Code::ResourceExhausted
+        );
+        let shutdown_runtime = Arc::clone(&runtime);
+        let shutdown = tokio::spawn(async move { shutdown_runtime.shutdown().await });
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if runtime.state.lock().unwrap().shutting_down {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            runtime
+                .project_retained(ProjectRetainedRequest {
+                    context: None,
+                    session: Some(SessionReference {
+                        session_id: Some(session_id),
+                    }),
+                    operation_key: Some("lifecycle.project".into()),
+                    private_request_schema_sha256: Some(projection_schema),
+                    inline_private_json: br#"{}"#.to_vec(),
+                    staged_input: None,
+                    transfer_id: Some("projection-late".into()),
+                })
+                .unwrap_err()
+                .code(),
+            tonic::Code::Unavailable
+        );
+        assert!(!shutdown.is_finished());
+        adapter.release();
+        projection.join().unwrap().unwrap();
+        assert!(shutdown.await.unwrap());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

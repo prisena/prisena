@@ -886,8 +886,11 @@ impl BulkLane for BulkService {
             .result_id
             .clone()
             .ok_or_else(|| Status::invalid_argument("result id is required"))?;
-        let bytes = self.0.jobs.result_reference(&result)?;
         let transfer_id = required(&request.transfer_id, "transfer id")?.to_owned();
+        if !valid_wire_id(&transfer_id, 96) {
+            return Err(Status::invalid_argument("transfer id is invalid"));
+        }
+        let bytes = self.0.jobs.result_reference(&result)?;
         let receiver = transfer_stream(
             bytes,
             transfer_id,
