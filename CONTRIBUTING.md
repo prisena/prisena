@@ -44,9 +44,10 @@ in project scratch and generated bundle resources stay untracked.
 
 ## Format Worker redirect
 
-ADR-0139 through ADR-0146 are the accepted target. The exact gRPC transport
-foundation is implemented; Jobs, Sessions, authority, adapters and cutover are
-still pending.
+ADR-0139 through ADR-0146 are the accepted target. The exact gRPC transport and
+bounded asynchronous Job runtime are implemented; delegated authority,
+production Session arenas, adapters and cutover are still pending. The
+lifecycle adapter covers the common published-Session handle and orphan cleanup.
 Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing
@@ -60,9 +61,9 @@ candidate commit or `available/notSelected` behavior.
 
 Ordinary `bun run tauri dev/build` still runs the static all-format
 application. The older `prisena:*` selection modes remain a non-shipping build
-foundation until replacement. The Worker transport uses tonic/prost over two
-inherited Unix streams, but its Job methods deliberately fail closed until the
-next ordered implementation. Its focused Rust gates are:
+foundation until replacement. The Worker uses tonic/prost over two inherited
+Unix streams and the non-shipping lifecycle adapter exercises its common Job
+state, scheduling, cancellation and result receipt. Its focused Rust gates are:
 
 ```bash
 cargo test --locked -p prisena-format-plugin-contract
@@ -73,7 +74,7 @@ bun run format-host:check
 ```
 
 These tests do not make a production format Worker available and do not satisfy
-the target gRPC/Session/Job/generation/frontend gates. Keep the current host
+the target Session/generation/frontend gates. Keep the current host
 dependency regression green with:
 
 ```bash

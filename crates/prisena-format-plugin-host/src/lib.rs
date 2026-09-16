@@ -26,8 +26,7 @@ pub use catalog::{
     MANAGED_EMBEDDED_MIGRATION_REVISION_V1, managed_embedded_migration_provider_v1,
 };
 pub use operation::{
-    HelperPort, HostGrant, HostOperationOutcome, HostOperationProgress, HostOperationRequest,
-    RemoteSourcePort, TransportProbeStatus, WorkerBulkStream, WorkerCall, WorkerCallCancellation,
+    HostJobRequest, HostJobResult, HostResultStream, HostSubmission, PreparedHostJob,
     WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
 };
 pub use recognition::{

@@ -1,0 +1,3534 @@
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use prisena_format_plugin_contract::grpc::{
+    MAX_TRANSFER_OBJECT_BYTES, in_memory_job_policy_schema_sha256, submission_envelope_sha256,
+    valid_sha256_hex, valid_wire_id,
+};
+use prisena_format_plugin_contract::grpc_wire::{
+    AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
+    CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind, CredentialRequest,
+    JobFailure, JobPolicySnapshot, JobProgress, JobReference, JobState, LookupSubmissionRequest,
+    OwnerKind, OwnerReference, PollJobsReply, PollJobsRequest, ProjectRetainedRequest,
+    ResourceReport, ResourceUsage, ResultDisposition, ResultReference, RetireSubmissionsRequest,
+    SessionReference, SubmissionDisposition, SubmissionReference, SubmissionSnapshot,
+    SubmitJobReply, SubmitJobRequest, SupplyCredentialsRequest, TransferReference,
+};
+use prisena_format_plugin_contract::{
+    OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, OperationDeclarationV1,
+};
+use sha2::{Digest, Sha256};
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
+use tonic::Status;
+use zeroize::Zeroizing;
+
+pub(crate) const MAX_POLL_JOBS: usize = 256;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+const MAX_PROGRESS_VALUE_BYTES: usize = 64;
+const MAX_FAILURE_VALUE_BYTES: usize = 96;
+const MAX_CREDENTIAL_ACCESS_KEY_BYTES: usize = 8 * 1024;
+const MAX_CREDENTIAL_SECRET_BYTES: usize = 16 * 1024;
+const MAX_CREDENTIAL_TOKEN_BYTES: usize = 32 * 1024;
+const RESULT_RECEIPT_ALLOWANCE: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JobRuntimePolicy {
+    pub open_concurrency: u32,
+    pub query_concurrency: u32,
+    pub generate_concurrency: u32,
+    pub live_read_concurrency: u32,
+    pub retained_projection_concurrency: u32,
+    pub queued_jobs: usize,
+    pub queued_jobs_per_window: usize,
+    pub queued_parameter_bytes: u64,
+    pub credential_wait: Duration,
+    pub cancel_drain: Duration,
+    pub query_execution: Option<Duration>,
+    pub generate_execution: Option<Duration>,
+    pub result_payload_bytes: u64,
+    pub unclaimed_result_ttl: Duration,
+    pub result_transfer_allowance: Duration,
+    pub unclaimed_results: usize,
+    pub unclaimed_result_bytes: u64,
+    pub unretired_submissions: usize,
+    pub staged_input_ttl: Duration,
+}
+
+impl Default for JobRuntimePolicy {
+    fn default() -> Self {
+        Self {
+            open_concurrency: 2,
+            query_concurrency: 1,
+            generate_concurrency: 1,
+            live_read_concurrency: 2,
+            retained_projection_concurrency: 4,
+            queued_jobs: 64,
+            queued_jobs_per_window: 32,
+            queued_parameter_bytes: 64 * 1024 * 1024,
+            credential_wait: Duration::from_secs(15),
+            cancel_drain: Duration::from_secs(30),
+            query_execution: None,
+            generate_execution: None,
+            result_payload_bytes: 8 * 1024 * 1024,
+            unclaimed_result_ttl: Duration::from_secs(600),
+            result_transfer_allowance: Duration::from_secs(35),
+            unclaimed_results: 64,
+            unclaimed_result_bytes: 64 * 1024 * 1024,
+            unretired_submissions: 4_096,
+            staged_input_ttl: Duration::from_secs(30),
+        }
+    }
+}
+
+impl JobRuntimePolicy {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.open_concurrency == 0
+            || self.query_concurrency == 0
+            || self.generate_concurrency == 0
+            || self.live_read_concurrency == 0
+            || self.retained_projection_concurrency == 0
+            || self.queued_jobs == 0
+            || self.queued_jobs_per_window == 0
+            || self.queued_jobs_per_window > self.queued_jobs
+            || self.queued_parameter_bytes == 0
+            || self.queued_parameter_bytes > MAX_TRANSFER_OBJECT_BYTES
+            || self.credential_wait.is_zero()
+            || self.cancel_drain.is_zero()
+            || self
+                .query_execution
+                .is_some_and(|timeout| timeout.is_zero())
+            || self
+                .generate_execution
+                .is_some_and(|timeout| timeout.is_zero())
+            || self.result_payload_bytes == 0
+            || self.unclaimed_result_ttl.is_zero()
+            || self.result_transfer_allowance.is_zero()
+            || self.unclaimed_results == 0
+            || self.unclaimed_result_bytes == 0
+            || self.result_payload_bytes > self.unclaimed_result_bytes
+            || self.unretired_submissions == 0
+            || self.staged_input_ttl.is_zero()
+        {
+            Err("job-runtime-policy")
+        } else {
+            Ok(())
+        }
+    }
+}
+
+pub enum AdapterCredential {
+    Anonymous {
+        generation: String,
+        expires_unix_seconds: Option<u64>,
+    },
+    AwsStatic {
+        generation: String,
+        access_key_id: Zeroizing<Vec<u8>>,
+        secret_access_key: Zeroizing<Vec<u8>>,
+        session_token: Zeroizing<Vec<u8>>,
+        expires_unix_seconds: Option<u64>,
+    },
+}
+
+pub struct AdapterJob {
+    pub job_id: String,
+    pub operation_key: String,
+    pub function_id: String,
+    pub owner: OwnerReference,
+    pub session_id: Option<String>,
+    pub private_request: Vec<u8>,
+    pub policy_revision: String,
+    pub credential: Option<AdapterCredential>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdapterResult {
+    pub private_result: Vec<u8>,
+    pub published_session_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdapterFailure {
+    pub code: String,
+    pub subject: String,
+}
+
+impl AdapterFailure {
+    pub fn new(code: &str, subject: &str) -> Self {
+        Self {
+            code: safe_value(code, MAX_FAILURE_VALUE_BYTES),
+            subject: safe_value(subject, MAX_FAILURE_VALUE_BYTES),
+        }
+    }
+
+    pub fn canceled() -> Self {
+        Self::new("canceled", "job")
+    }
+}
+
+pub struct RetainedProjectionRequest {
+    pub operation_key: String,
+    pub session_id: String,
+    pub private_request: Vec<u8>,
+}
+
+pub trait FormatWorkerAdapter: Send + Sync + 'static {
+    fn execute(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    fn project_retained(
+        &self,
+        _request: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new("unsupported", "projection"))
+    }
+
+    fn release_session(&self, _session_id: &str) {}
+
+    fn release_owner(&self, _owner: &OwnerReference) {}
+}
+
+struct RejectingAdapter;
+
+impl FormatWorkerAdapter for RejectingAdapter {
+    fn execute(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new("adapterUnavailable", "operation"))
+    }
+}
+
+pub(crate) fn rejecting_adapter() -> Arc<dyn FormatWorkerAdapter> {
+    Arc::new(RejectingAdapter)
+}
+
+#[derive(Clone)]
+pub struct JobExecutionContext {
+    cancellation: CancellationToken,
+    progress: Arc<dyn Fn(JobProgress) + Send + Sync>,
+}
+
+impl JobExecutionContext {
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
+
+    pub fn check_cancelled(&self) -> Result<(), AdapterFailure> {
+        if self.is_cancelled() {
+            Err(AdapterFailure::canceled())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn report_progress(&self, phase: &str, completed: u64, total: Option<u64>) {
+        (self.progress)(JobProgress {
+            phase: Some(safe_value(phase, MAX_PROGRESS_VALUE_BYTES)),
+            completed: Some(completed.to_string()),
+            total: total.map(|value| value.to_string()),
+        });
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ScheduleClass {
+    Open,
+    Query,
+    Generate,
+    LiveRead,
+}
+
+impl ScheduleClass {
+    fn from_declaration(declaration: &OperationDeclarationV1) -> Result<Self, Status> {
+        match declaration.class {
+            OperationClassV1::Open => Ok(Self::Open),
+            OperationClassV1::EngineExecution => Ok(Self::Query),
+            OperationClassV1::Generation => Ok(Self::Generate),
+            OperationClassV1::LiveRead => Ok(Self::LiveRead),
+            OperationClassV1::RetainedProjection | OperationClassV1::Control => Err(
+                Status::failed_precondition("operation is not an asynchronous Job"),
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct OwnerKey {
+    kind: i32,
+    window_id: String,
+    owner_id: String,
+}
+
+impl OwnerKey {
+    fn parse(owner: &OwnerReference) -> Result<Self, Status> {
+        let kind = OwnerKind::try_from(owner.kind)
+            .ok()
+            .filter(|kind| *kind != OwnerKind::Unspecified)
+            .ok_or_else(|| Status::invalid_argument("owner kind is required"))?;
+        let window_id = required_id(&owner.window_id, "window id")?;
+        let owner_id = required_id(&owner.owner_id, "owner id")?;
+        Ok(Self {
+            kind: kind as i32,
+            window_id: window_id.into(),
+            owner_id: owner_id.into(),
+        })
+    }
+}
+
+struct SubmissionRecord {
+    digest: Vec<u8>,
+    job_id: Option<String>,
+    fenced: bool,
+}
+
+enum StagedInputState {
+    Receiving,
+    Ready(Vec<u8>),
+}
+
+struct StagedInput {
+    total: u64,
+    digest: Vec<u8>,
+    expires_at: Instant,
+    state: StagedInputState,
+}
+
+struct ClaimedPrivateRequest {
+    bytes: Vec<u8>,
+    total: u64,
+    staged: bool,
+}
+
+struct ResultData {
+    result_id: String,
+    schema_sha256: String,
+    bytes: Option<Arc<Vec<u8>>>,
+    encoded_bytes: u64,
+    object_sha256: Vec<u8>,
+    expires_at: Instant,
+    transfer_allowance_deadline: Option<Instant>,
+    receipt_deadline: Option<Instant>,
+    transfers: u32,
+    transfer_completed: bool,
+    published_session_id: Option<String>,
+    orphan_session_released: bool,
+}
+
+struct JobRecord {
+    id: String,
+    submission_sequence: u64,
+    submission_digest: Vec<u8>,
+    owner: OwnerReference,
+    owner_key: OwnerKey,
+    session_id: Option<String>,
+    source_binding: Option<String>,
+    connection_revision: Option<String>,
+    declaration: OperationDeclarationV1,
+    class: ScheduleClass,
+    private_request: Option<Vec<u8>>,
+    parameter_bytes: u64,
+    result_reservation: u64,
+    policy_revision: String,
+    state: JobState,
+    result_disposition: ResultDisposition,
+    progress: Option<JobProgress>,
+    progress_updated_at: Option<Instant>,
+    failure: Option<JobFailure>,
+    result: Option<ResultData>,
+    credential_request: Option<CredentialRequest>,
+    credential: Option<AdapterCredential>,
+    cancellation: CancellationToken,
+    slot_reserved: bool,
+    submission_retired: bool,
+    terminal_at: Option<Instant>,
+}
+
+impl JobRecord {
+    fn terminal(&self) -> bool {
+        matches!(
+            self.state,
+            JobState::Succeeded | JobState::Failed | JobState::Canceled
+        )
+    }
+
+    fn snapshot(&self, context: &CallContext, admission_revision: &str) -> SubmissionSnapshot {
+        let result = self.result.as_ref().map(|result| ResultReference {
+            context: Some(context.clone()),
+            job: Some(JobReference {
+                job_id: Some(self.id.clone()),
+            }),
+            result_id: Some(result.result_id.clone()),
+            private_result_schema_sha256: Some(result.schema_sha256.clone()),
+            encoded_bytes: result.encoded_bytes,
+            object_sha256: result.object_sha256.clone(),
+            published_session: result.published_session_id.as_ref().map(|session_id| {
+                SessionReference {
+                    session_id: Some(session_id.clone()),
+                }
+            }),
+        });
+        SubmissionSnapshot {
+            submission: Some(SubmissionReference {
+                sequence: self.submission_sequence,
+                envelope_sha256: self.submission_digest.clone(),
+            }),
+            job: Some(JobReference {
+                job_id: Some(self.id.clone()),
+            }),
+            state: self.state as i32,
+            result_disposition: self.result_disposition as i32,
+            progress: self.progress.clone(),
+            failure: self.failure.clone(),
+            result,
+            credential_request: self.credential_request.clone(),
+            job_policy_revision: Some(self.policy_revision.clone()),
+            admission_policy_revision: Some(admission_revision.into()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct ActiveCounts {
+    open: u32,
+    query: u32,
+    generate: u32,
+    live_read: u32,
+    execution_permits: u32,
+}
+
+struct SessionOwner {
+    window_id: String,
+    claimed: bool,
+}
+
+impl ActiveCounts {
+    fn get(&self, class: ScheduleClass) -> u32 {
+        match class {
+            ScheduleClass::Open => self.open,
+            ScheduleClass::Query => self.query,
+            ScheduleClass::Generate => self.generate,
+            ScheduleClass::LiveRead => self.live_read,
+        }
+    }
+
+    fn increment(&mut self, class: ScheduleClass) {
+        match class {
+            ScheduleClass::Open => self.open += 1,
+            ScheduleClass::Query => self.query += 1,
+            ScheduleClass::Generate => self.generate += 1,
+            ScheduleClass::LiveRead => self.live_read += 1,
+        }
+    }
+
+    fn decrement(&mut self, class: ScheduleClass) {
+        let value = match class {
+            ScheduleClass::Open => &mut self.open,
+            ScheduleClass::Query => &mut self.query,
+            ScheduleClass::Generate => &mut self.generate,
+            ScheduleClass::LiveRead => &mut self.live_read,
+        };
+        *value = value.saturating_sub(1);
+    }
+}
+
+struct RuntimeState {
+    policy: JobRuntimePolicy,
+    admission_revision: String,
+    next_job: u64,
+    next_readiness: u64,
+    retirement_watermark: u64,
+    submissions: BTreeMap<u64, SubmissionRecord>,
+    jobs: BTreeMap<String, JobRecord>,
+    queue: VecDeque<String>,
+    staged_inputs: BTreeMap<String, StagedInput>,
+    queued_parameter_bytes: u64,
+    terminal_reservations: usize,
+    result_reserved_bytes: u64,
+    active: ActiveCounts,
+    owner_fences: BTreeMap<OwnerKey, u64>,
+    window_fences: BTreeMap<String, u64>,
+    session_owners: BTreeMap<String, SessionOwner>,
+    retained_projection_active: u32,
+    shutting_down: bool,
+}
+
+pub(crate) struct JobRuntime {
+    state: Mutex<RuntimeState>,
+    adapter: Arc<dyn FormatWorkerAdapter>,
+    declarations: BTreeMap<String, OperationDeclarationV1>,
+    context: CallContext,
+    worker_shutdown: CancellationToken,
+    state_changed: Notify,
+}
+
+struct ExecutionLaunch {
+    job: AdapterJob,
+    cancellation: CancellationToken,
+    class: ScheduleClass,
+}
+
+impl JobRuntime {
+    pub(crate) fn new(
+        catalog: &OperationCatalogV1,
+        policy: JobRuntimePolicy,
+        adapter: Arc<dyn FormatWorkerAdapter>,
+        context: CallContext,
+        worker_shutdown: CancellationToken,
+    ) -> Result<Arc<Self>, &'static str> {
+        policy.validate()?;
+        let declarations = catalog
+            .operations
+            .iter()
+            .cloned()
+            .map(|declaration| (declaration.operation_key.clone(), declaration))
+            .collect::<BTreeMap<_, _>>();
+        if declarations.len() != catalog.operations.len() {
+            return Err("job-runtime-catalog");
+        }
+        Ok(Arc::new(Self {
+            state: Mutex::new(RuntimeState {
+                policy,
+                admission_revision: "in-memory-default-v1".into(),
+                next_job: 1,
+                next_readiness: 1,
+                retirement_watermark: 0,
+                submissions: BTreeMap::new(),
+                jobs: BTreeMap::new(),
+                queue: VecDeque::new(),
+                staged_inputs: BTreeMap::new(),
+                queued_parameter_bytes: 0,
+                terminal_reservations: 0,
+                result_reserved_bytes: 0,
+                active: ActiveCounts::default(),
+                owner_fences: BTreeMap::new(),
+                window_fences: BTreeMap::new(),
+                session_owners: BTreeMap::new(),
+                retained_projection_active: 0,
+                shutting_down: false,
+            }),
+            adapter,
+            declarations,
+            context,
+            worker_shutdown,
+            state_changed: Notify::new(),
+        }))
+    }
+
+    pub(crate) fn reserve_staged_input(
+        &self,
+        transfer_id: &str,
+        total: u64,
+        digest: &[u8],
+    ) -> Result<(), Status> {
+        if !valid_wire_id(transfer_id, 96)
+            || digest.len() != 32
+            || total > MAX_TRANSFER_OBJECT_BYTES
+        {
+            return Err(Status::invalid_argument("invalid staged input identity"));
+        }
+        let mut state = self.lock()?;
+        self.reap_locked(&mut state, Instant::now());
+        if state.shutting_down {
+            return Err(Status::unavailable("Worker is shutting down"));
+        }
+        if state.staged_inputs.contains_key(transfer_id) {
+            return Err(Status::already_exists("staged input already exists"));
+        }
+        let next = state
+            .queued_parameter_bytes
+            .checked_add(total)
+            .ok_or_else(|| Status::resource_exhausted("queued parameter bytes overflow"))?;
+        if next > state.policy.queued_parameter_bytes {
+            return Err(Status::resource_exhausted(
+                "queued parameter byte capacity is full",
+            ));
+        }
+        let expires_at = Instant::now() + state.policy.staged_input_ttl;
+        state.queued_parameter_bytes = next;
+        state.staged_inputs.insert(
+            transfer_id.into(),
+            StagedInput {
+                total,
+                digest: digest.to_vec(),
+                expires_at,
+                state: StagedInputState::Receiving,
+            },
+        );
+        Ok(())
+    }
+
+    pub(crate) fn commit_staged_input(
+        &self,
+        reference: &TransferReference,
+        bytes: Vec<u8>,
+    ) -> Result<(), Status> {
+        let transfer_id = required_id(&reference.transfer_id, "transfer id")?;
+        let mut state = self.lock()?;
+        let staged_input_ttl = state.policy.staged_input_ttl;
+        let staged = state
+            .staged_inputs
+            .get_mut(transfer_id)
+            .ok_or_else(|| Status::not_found("staged input reservation is absent"))?;
+        if !matches!(staged.state, StagedInputState::Receiving)
+            || staged.total != reference.encoded_bytes
+            || staged.digest != reference.object_sha256
+            || bytes.len() as u64 != reference.encoded_bytes
+        {
+            return Err(Status::failed_precondition(
+                "staged input does not match its reservation",
+            ));
+        }
+        staged.state = StagedInputState::Ready(bytes);
+        staged.expires_at = Instant::now() + staged_input_ttl;
+        Ok(())
+    }
+
+    pub(crate) fn abandon_staged_input(&self, transfer_id: &str) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(staged) = state.staged_inputs.remove(transfer_id)
+        {
+            state.queued_parameter_bytes =
+                state.queued_parameter_bytes.saturating_sub(staged.total);
+        }
+    }
+
+    pub(crate) fn submit(
+        self: &Arc<Self>,
+        request: SubmitJobRequest,
+    ) -> Result<SubmitJobReply, Status> {
+        let launch = {
+            let mut state = self.lock()?;
+            self.reap_locked(&mut state, Instant::now());
+            if state.shutting_down {
+                return Err(Status::unavailable("Worker is shutting down"));
+            }
+            let submission = request
+                .submission
+                .as_ref()
+                .ok_or_else(|| Status::invalid_argument("submission is required"))?;
+            if submission.sequence == 0 || submission.envelope_sha256.len() != 32 {
+                return Err(Status::invalid_argument("invalid submission identity"));
+            }
+            let observed_digest = submission_envelope_sha256(&request);
+            if submission.envelope_sha256 != observed_digest {
+                return Err(Status::invalid_argument(
+                    "submission envelope digest mismatch",
+                ));
+            }
+            if submission.sequence <= state.retirement_watermark {
+                return Ok(SubmitJobReply {
+                    disposition: SubmissionDisposition::Fenced as i32,
+                    job: None,
+                });
+            }
+            if let Some(existing) = state.submissions.get(&submission.sequence) {
+                if existing.digest != submission.envelope_sha256 {
+                    self.worker_shutdown.cancel();
+                    return Err(Status::failed_precondition(
+                        "submission identity was reused with changed bytes",
+                    ));
+                }
+                return Ok(SubmitJobReply {
+                    disposition: if existing.fenced {
+                        SubmissionDisposition::Fenced as i32
+                    } else {
+                        SubmissionDisposition::Duplicate as i32
+                    },
+                    job: existing.job_id.as_ref().map(|job_id| JobReference {
+                        job_id: Some(job_id.clone()),
+                    }),
+                });
+            }
+            if state
+                .submissions
+                .len()
+                .saturating_add(state.owner_fences.len())
+                .saturating_add(state.window_fences.len())
+                >= state.policy.unretired_submissions
+            {
+                return Err(Status::resource_exhausted(
+                    "unretired submission window is full",
+                ));
+            }
+            let owner = request
+                .owner
+                .clone()
+                .ok_or_else(|| Status::invalid_argument("owner is required"))?;
+            let owner_key = OwnerKey::parse(&owner)?;
+            if state
+                .owner_fences
+                .get(&owner_key)
+                .is_some_and(|through| submission.sequence <= *through)
+                || state
+                    .window_fences
+                    .get(&owner_key.window_id)
+                    .is_some_and(|through| submission.sequence <= *through)
+            {
+                return Ok(SubmitJobReply {
+                    disposition: SubmissionDisposition::Fenced as i32,
+                    job: None,
+                });
+            }
+            let operation_key = required_id(&request.operation_key, "operation key")?;
+            let declaration = self
+                .declarations
+                .get(operation_key)
+                .cloned()
+                .ok_or_else(|| Status::not_found("unknown operation"))?;
+            if request.function_id.as_deref() != Some(declaration.function_id.as_str())
+                || request.private_request_schema_sha256.as_deref()
+                    != Some(declaration.request_schema_sha256.0.as_str())
+            {
+                return Err(Status::failed_precondition(
+                    "operation declaration identity mismatch",
+                ));
+            }
+            let class = ScheduleClass::from_declaration(&declaration)?;
+            validate_owner_for_class(class, &owner_key, request.session.as_ref())?;
+            let requires_credentials = declaration
+                .required_authority
+                .contains(&OperationAuthorityKindV1::RemoteRead);
+            let (source_binding, connection_revision) = if requires_credentials {
+                (
+                    Some(required_id(&request.source_binding, "source binding")?.to_owned()),
+                    Some(
+                        required_id(&request.connection_revision, "connection revision")?
+                            .to_owned(),
+                    ),
+                )
+            } else {
+                if request.source_binding.is_some() || request.connection_revision.is_some() {
+                    return Err(Status::invalid_argument(
+                        "non-remote Job carries source credential correlation",
+                    ));
+                }
+                (None, None)
+            };
+            let session_id = request
+                .session
+                .as_ref()
+                .and_then(|session| session.session_id.clone());
+            if let Some(session_id) = &session_id {
+                match state.session_owners.get(session_id) {
+                    Some(session) if session.window_id != owner_key.window_id => {
+                        return Err(Status::permission_denied(
+                            "Session belongs to another Window",
+                        ));
+                    }
+                    Some(session) if !session.claimed => {
+                        return Err(Status::failed_precondition(
+                            "Session result has not been claimed",
+                        ));
+                    }
+                    Some(_) => {}
+                    None => return Err(Status::not_found("unknown Session")),
+                }
+            }
+            if class == ScheduleClass::Query
+                && state.jobs.values().any(|job| {
+                    job.class == ScheduleClass::Query
+                        && !job.terminal()
+                        && job.session_id == session_id
+                })
+            {
+                return Err(Status::already_exists(
+                    "Session already has an unfinished Query",
+                ));
+            }
+            if class == ScheduleClass::Generate
+                && state.jobs.values().any(|job| {
+                    job.class == ScheduleClass::Generate
+                        && !job.terminal()
+                        && job.owner_key.window_id == owner_key.window_id
+                })
+            {
+                return Err(Status::already_exists(
+                    "Window already has an unfinished Generation",
+                ));
+            }
+            let queued = state
+                .jobs
+                .values()
+                .filter(|job| job.state == JobState::Queued)
+                .count();
+            let queued_for_window = state
+                .jobs
+                .values()
+                .filter(|job| {
+                    job.state == JobState::Queued && job.owner_key.window_id == owner_key.window_id
+                })
+                .count();
+            if queued >= state.policy.queued_jobs
+                || queued_for_window >= state.policy.queued_jobs_per_window
+            {
+                return Err(Status::resource_exhausted("Job queue is full"));
+            }
+            if declaration.max_response_bytes as u64 > state.policy.result_payload_bytes {
+                return Err(Status::resource_exhausted(
+                    "operation result maximum exceeds the selected policy",
+                ));
+            }
+            if state.terminal_reservations >= state.policy.unclaimed_results
+                || state
+                    .result_reserved_bytes
+                    .checked_add(declaration.max_response_bytes as u64)
+                    .is_none_or(|bytes| bytes > state.policy.unclaimed_result_bytes)
+            {
+                return Err(Status::resource_exhausted("result pool is full"));
+            }
+            let policy_revision = validate_job_policy(request.policy.as_ref())?;
+            let job_id = format!("job-{}", state.next_job);
+            let next_job = state
+                .next_job
+                .checked_add(1)
+                .ok_or_else(|| Status::resource_exhausted("Job identity exhausted"))?;
+            let claim = claim_private_request(&mut state, &request, &declaration)?;
+            let was_staged = claim.staged;
+            let parameter_bytes = claim.total;
+            let private_request = claim.bytes;
+            state.next_job = next_job;
+            let cancellation = CancellationToken::new();
+            state.terminal_reservations += 1;
+            state.result_reserved_bytes += declaration.max_response_bytes as u64;
+            if !was_staged {
+                state.queued_parameter_bytes += parameter_bytes;
+            }
+            state.submissions.insert(
+                submission.sequence,
+                SubmissionRecord {
+                    digest: submission.envelope_sha256.clone(),
+                    job_id: Some(job_id.clone()),
+                    fenced: false,
+                },
+            );
+            state.jobs.insert(
+                job_id.clone(),
+                JobRecord {
+                    id: job_id.clone(),
+                    submission_sequence: submission.sequence,
+                    submission_digest: submission.envelope_sha256.clone(),
+                    owner,
+                    owner_key,
+                    session_id,
+                    source_binding,
+                    connection_revision,
+                    declaration,
+                    class,
+                    private_request: Some(private_request),
+                    parameter_bytes,
+                    result_reservation: request
+                        .operation_key
+                        .as_ref()
+                        .and_then(|key| self.declarations.get(key))
+                        .map_or(0, |declaration| declaration.max_response_bytes as u64),
+                    policy_revision,
+                    state: JobState::Queued,
+                    result_disposition: ResultDisposition::Unspecified,
+                    progress: None,
+                    progress_updated_at: None,
+                    failure: None,
+                    result: None,
+                    credential_request: None,
+                    credential: None,
+                    cancellation,
+                    slot_reserved: false,
+                    submission_retired: false,
+                    terminal_at: None,
+                },
+            );
+            state.queue.push_back(job_id.clone());
+            let reply = SubmitJobReply {
+                disposition: SubmissionDisposition::Accepted as i32,
+                job: Some(JobReference {
+                    job_id: Some(job_id),
+                }),
+            };
+            let launches = self.select_launches_locked(&mut state)?;
+            (reply, launches)
+        };
+        self.spawn_launches(launch.1);
+        self.state_changed.notify_waiters();
+        Ok(launch.0)
+    }
+
+    pub(crate) fn lookup(
+        &self,
+        request: LookupSubmissionRequest,
+    ) -> Result<SubmissionSnapshot, Status> {
+        let submission = request
+            .submission
+            .ok_or_else(|| Status::invalid_argument("submission is required"))?;
+        if submission.sequence == 0 || submission.envelope_sha256.len() != 32 {
+            return Err(Status::invalid_argument("invalid submission identity"));
+        }
+        let mut state = self.lock()?;
+        self.reap_locked(&mut state, Instant::now());
+        if submission.sequence <= state.retirement_watermark {
+            return Ok(unseen_snapshot(submission, "retired"));
+        }
+        let Some(record) = state.submissions.get(&submission.sequence) else {
+            return Ok(unseen_snapshot(submission, "unseen"));
+        };
+        if record.digest != submission.envelope_sha256 {
+            self.worker_shutdown.cancel();
+            return Err(Status::failed_precondition(
+                "submission identity was reused with changed bytes",
+            ));
+        }
+        if record.fenced {
+            return Ok(unseen_snapshot(submission, "fenced"));
+        }
+        let job_id = record
+            .job_id
+            .as_ref()
+            .ok_or_else(|| Status::internal("accepted submission has no Job"))?;
+        let job = state
+            .jobs
+            .get(job_id)
+            .ok_or_else(|| Status::not_found("Job was retired"))?;
+        Ok(job.snapshot(&self.context, &state.admission_revision))
+    }
+
+    pub(crate) fn poll(&self, request: PollJobsRequest) -> Result<PollJobsReply, Status> {
+        if request.jobs.len() > MAX_POLL_JOBS {
+            return Err(Status::resource_exhausted("poll page is too large"));
+        }
+        let mut state = self.lock()?;
+        self.reap_locked(&mut state, Instant::now());
+        let jobs = request
+            .jobs
+            .iter()
+            .filter_map(|reference| reference.job_id.as_deref())
+            .filter_map(|job_id| state.jobs.get(job_id))
+            .map(|job| job.snapshot(&self.context, &state.admission_revision))
+            .collect();
+        Ok(PollJobsReply { jobs })
+    }
+
+    pub(crate) fn retire(&self, request: RetireSubmissionsRequest) -> Result<ControlAck, Status> {
+        let mut state = self.lock()?;
+        if request.contiguous_through < state.retirement_watermark {
+            return Err(Status::failed_precondition(
+                "submission retirement watermark moved backwards",
+            ));
+        }
+        state.retirement_watermark = request.contiguous_through;
+        let retired = state
+            .submissions
+            .range(..=request.contiguous_through)
+            .map(|(sequence, record)| (*sequence, record.job_id.clone()))
+            .collect::<Vec<_>>();
+        for (sequence, job_id) in retired {
+            state.submissions.remove(&sequence);
+            if let Some(job_id) = job_id
+                && let Some(job) = state.jobs.get_mut(&job_id)
+            {
+                job.submission_retired = true;
+            }
+        }
+        let watermark = state.retirement_watermark;
+        state.owner_fences.retain(|_, through| *through > watermark);
+        state
+            .window_fences
+            .retain(|_, through| *through > watermark);
+        self.collect_releasable_locked(&mut state);
+        Ok(ack(
+            AckDisposition::Retired,
+            request.contiguous_through.to_string(),
+        ))
+    }
+
+    pub(crate) fn cancel(
+        self: &Arc<Self>,
+        request: CancelJobRequest,
+    ) -> Result<ControlAck, Status> {
+        required_id(&request.cancellation_nonce, "cancellation nonce")?;
+        let launches = {
+            let mut state = self.lock()?;
+            self.reap_locked(&mut state, Instant::now());
+            if let Some(submission) = request.submission.as_ref() {
+                if submission.sequence == 0 || submission.envelope_sha256.len() != 32 {
+                    return Err(Status::invalid_argument("invalid submission identity"));
+                }
+                if let Some(record) = state.submissions.get(&submission.sequence)
+                    && record.digest != submission.envelope_sha256
+                {
+                    self.worker_shutdown.cancel();
+                    return Err(Status::failed_precondition(
+                        "cancel reused a submission identity with changed bytes",
+                    ));
+                }
+            }
+            let requested_job_id = request.job.as_ref().and_then(|job| job.job_id.clone());
+            let submitted_job_id = request.submission.as_ref().and_then(|submission| {
+                state
+                    .submissions
+                    .get(&submission.sequence)
+                    .and_then(|record| record.job_id.clone())
+            });
+            if let (Some(requested), Some(submitted)) =
+                (requested_job_id.as_ref(), submitted_job_id.as_ref())
+                && requested != submitted
+            {
+                return Err(Status::failed_precondition(
+                    "cancel Job and submission do not match",
+                ));
+            }
+            let job_id = requested_job_id.or(submitted_job_id);
+            let Some(job_id) = job_id else {
+                let submission = request.submission.ok_or_else(|| {
+                    Status::invalid_argument("submission or Job is required for cancel")
+                })?;
+                if submission.sequence <= state.retirement_watermark {
+                    return Ok(ack(AckDisposition::AlreadyApplied, "retired"));
+                }
+                if state
+                    .submissions
+                    .len()
+                    .saturating_add(state.owner_fences.len())
+                    .saturating_add(state.window_fences.len())
+                    >= state.policy.unretired_submissions
+                {
+                    return Err(Status::unavailable(
+                        "owner fence could not enter the unretired window",
+                    ));
+                }
+                if submission.envelope_sha256.len() != 32 {
+                    return Err(Status::invalid_argument("invalid submission identity"));
+                }
+                state.submissions.insert(
+                    submission.sequence,
+                    SubmissionRecord {
+                        digest: submission.envelope_sha256,
+                        job_id: None,
+                        fenced: true,
+                    },
+                );
+                return Ok(ack(AckDisposition::Fenced, "submission"));
+            };
+            let Some(job) = state.jobs.get_mut(&job_id) else {
+                return Ok(ack(AckDisposition::NotFound, "job"));
+            };
+            if job.terminal() {
+                return Ok(ack(AckDisposition::AlreadyApplied, "terminal"));
+            }
+            if job.state == JobState::Canceling {
+                return Ok(ack(AckDisposition::AlreadyApplied, "canceling"));
+            }
+            let active_execution = job.state == JobState::Running;
+            job.cancellation.cancel();
+            job.state = JobState::Canceling;
+            job.credential_request = None;
+            if !active_execution {
+                self.finish_canceled_locked(&mut state, &job_id);
+            } else {
+                self.spawn_cancel_deadline(job_id.clone(), state.policy.cancel_drain);
+            }
+            let launches = self.select_launches_locked(&mut state)?;
+            (ack(AckDisposition::Fenced, "job"), launches)
+        };
+        self.spawn_launches(launches.1);
+        self.state_changed.notify_waiters();
+        Ok(launches.0)
+    }
+
+    pub(crate) fn supply_credentials(
+        self: &Arc<Self>,
+        request: SupplyCredentialsRequest,
+    ) -> Result<ControlAck, Status> {
+        let (acknowledgement, launch) = {
+            let mut state = self.lock()?;
+            self.reap_locked(&mut state, Instant::now());
+            let job_id = request
+                .job
+                .as_ref()
+                .and_then(|job| job.job_id.as_deref())
+                .ok_or_else(|| Status::invalid_argument("Job id is required"))?;
+            let job = state
+                .jobs
+                .get_mut(job_id)
+                .ok_or_else(|| Status::not_found("unknown Job"))?;
+            if job.state != JobState::AwaitingCredentials {
+                return Ok(ack(AckDisposition::AlreadyApplied, "credentials"));
+            }
+            let expected = job
+                .credential_request
+                .as_ref()
+                .ok_or_else(|| Status::internal("credential request is absent"))?;
+            if request.readiness_nonce != expected.readiness_nonce
+                || request.source_binding != expected.source_binding
+                || request.connection_revision != expected.connection_revision
+            {
+                return Err(Status::failed_precondition(
+                    "credential readiness correlation mismatch",
+                ));
+            }
+            match CredentialAvailability::try_from(request.availability)
+                .ok()
+                .filter(|availability| *availability != CredentialAvailability::Unspecified)
+                .ok_or_else(|| Status::invalid_argument("credential availability is required"))?
+            {
+                CredentialAvailability::Unavailable => {
+                    if request.material.is_some() {
+                        return Err(Status::invalid_argument(
+                            "unavailable credentials carry material",
+                        ));
+                    }
+                    self.finish_failure_locked(
+                        &mut state,
+                        job_id,
+                        AdapterFailure::new("credentialUnavailable", "credential"),
+                    );
+                    return Ok(ack(AckDisposition::Unavailable, "credentials"));
+                }
+                CredentialAvailability::Available => {}
+                CredentialAvailability::Unspecified => unreachable!(),
+            }
+            let generation = required_id(&request.credential_generation, "credential generation")?;
+            let credential = decode_credential(
+                generation,
+                request
+                    .material
+                    .ok_or_else(|| Status::invalid_argument("credential material is required"))?,
+            )?;
+            job.credential = Some(credential);
+            job.credential_request = None;
+            job.state = JobState::Running;
+            let launch = take_execution_locked(&mut state, job_id)?;
+            (ack(AckDisposition::Installed, "credentials"), launch)
+        };
+        self.spawn_execution(launch);
+        self.state_changed.notify_waiters();
+        Ok(acknowledgement)
+    }
+
+    pub(crate) fn result_reference(
+        &self,
+        reference: &ResultReference,
+    ) -> Result<Arc<Vec<u8>>, Status> {
+        let job_id = reference
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.as_deref())
+            .ok_or_else(|| Status::invalid_argument("result Job id is required"))?;
+        let result_id = required_id(&reference.result_id, "result id")?;
+        let mut state = self.lock()?;
+        self.reap_locked(&mut state, Instant::now());
+        let transfer_allowance = state.policy.result_transfer_allowance;
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .ok_or_else(|| Status::not_found("unknown Job"))?;
+        if job.result_disposition != ResultDisposition::Available {
+            return Err(Status::failed_precondition("result is not available"));
+        }
+        let result = job
+            .result
+            .as_mut()
+            .filter(|result| result.result_id == result_id)
+            .ok_or_else(|| Status::not_found("unknown result"))?;
+        let deadline = result
+            .transfer_allowance_deadline
+            .get_or_insert(result.expires_at + transfer_allowance);
+        if Instant::now() > *deadline {
+            return Err(Status::failed_precondition(
+                "result transfer allowance expired",
+            ));
+        }
+        if !result_reference_matches(result, reference) {
+            return Err(Status::failed_precondition("result identity mismatch"));
+        }
+        if result.transfers == 0 {
+            result.receipt_deadline = None;
+            result.transfer_completed = false;
+        }
+        result.transfers = result
+            .transfers
+            .checked_add(1)
+            .ok_or_else(|| Status::resource_exhausted("result transfer count overflow"))?;
+        result
+            .bytes
+            .as_ref()
+            .map(Arc::clone)
+            .ok_or_else(|| Status::failed_precondition("result bytes were released"))
+    }
+
+    pub(crate) fn finish_result_transfer(&self, job_id: &str, result_id: &str, completed: bool) {
+        if let Ok(mut state) = self.state.lock() {
+            let mut released = 0;
+            if let Some(job) = state.jobs.get_mut(job_id)
+                && let Some(result) = job.result.as_mut()
+                && result.result_id == result_id
+            {
+                result.transfer_completed |= completed;
+                result.transfers = result.transfers.saturating_sub(1);
+                if result.transfers == 0 && Instant::now() >= result.expires_at {
+                    let receipt_deadline = if result.transfer_completed {
+                        Instant::now() + RESULT_RECEIPT_ALLOWANCE
+                    } else {
+                        Instant::now()
+                    };
+                    result.receipt_deadline = Some(
+                        result
+                            .transfer_allowance_deadline
+                            .map_or(receipt_deadline, |absolute| absolute.min(receipt_deadline)),
+                    );
+                }
+                if result.transfers == 0
+                    && matches!(
+                        job.result_disposition,
+                        ResultDisposition::Claimed
+                            | ResultDisposition::Discarded
+                            | ResultDisposition::Expired
+                    )
+                {
+                    result.bytes = None;
+                    released = job.result_reservation;
+                    job.result_reservation = 0;
+                }
+            }
+            state.result_reserved_bytes = state.result_reserved_bytes.saturating_sub(released);
+            self.reap_locked(&mut state, Instant::now());
+            self.collect_releasable_locked(&mut state);
+        }
+    }
+
+    pub(crate) fn acknowledge_result(
+        &self,
+        reference: ResultReference,
+    ) -> Result<ControlAck, Status> {
+        self.change_result_disposition(reference, true)
+    }
+
+    pub(crate) fn discard_result(&self, reference: ResultReference) -> Result<ControlAck, Status> {
+        self.change_result_disposition(reference, false)
+    }
+
+    pub(crate) fn release_session(
+        self: &Arc<Self>,
+        owner: OwnerReference,
+        session: SessionReference,
+        submission_fence_through: u64,
+    ) -> Result<ControlAck, Status> {
+        let session_id = required_id(&session.session_id, "session id")?.to_owned();
+        let owner_key = OwnerKey::parse(&owner)?;
+        if OwnerKind::try_from(owner_key.kind).ok() != Some(OwnerKind::Session)
+            || owner_key.owner_id != session_id
+        {
+            return Err(Status::failed_precondition(
+                "Session release owner does not match the Session",
+            ));
+        }
+        let (launches, orphan_released) = {
+            let mut state = self.lock()?;
+            if state
+                .session_owners
+                .get(&session_id)
+                .is_none_or(|session| session.window_id != owner_key.window_id)
+            {
+                return Ok(ack(AckDisposition::NotFound, "session"));
+            }
+            if submission_fence_through > state.retirement_watermark {
+                if !state.owner_fences.contains_key(&owner_key)
+                    && unretired_identity_count(&state) >= state.policy.unretired_submissions
+                {
+                    self.worker_shutdown.cancel();
+                    return Err(Status::resource_exhausted(
+                        "unretired submission window is full",
+                    ));
+                }
+                state
+                    .owner_fences
+                    .entry(owner_key.clone())
+                    .and_modify(|through| *through = (*through).max(submission_fence_through))
+                    .or_insert(submission_fence_through);
+            }
+            state.session_owners.remove(&session_id);
+            let jobs = state
+                .jobs
+                .values()
+                .filter(|job| {
+                    job.session_id.as_deref() == Some(session_id.as_str())
+                        || job.result.as_ref().is_some_and(|result| {
+                            result.published_session_id.as_deref() == Some(session_id.as_str())
+                        })
+                })
+                .map(|job| job.id.clone())
+                .collect::<Vec<_>>();
+            let mut orphan_released = false;
+            for job_id in jobs {
+                if state.jobs.get(&job_id).is_some_and(JobRecord::terminal) {
+                    orphan_released |= self.discard_for_release_locked(&mut state, &job_id);
+                } else {
+                    self.cancel_for_release_locked(&mut state, &job_id);
+                }
+            }
+            (self.select_launches_locked(&mut state)?, orphan_released)
+        };
+        self.spawn_launches(launches);
+        if !orphan_released {
+            let adapter = Arc::clone(&self.adapter);
+            tokio::task::spawn_blocking(move || adapter.release_session(&session_id));
+        }
+        Ok(ack(AckDisposition::Released, "session"))
+    }
+
+    pub(crate) fn release_owner(
+        self: &Arc<Self>,
+        owner: OwnerReference,
+        submission_fence_through: u64,
+    ) -> Result<ControlAck, Status> {
+        let owner_key = OwnerKey::parse(&owner)?;
+        let launches = {
+            let mut state = self.lock()?;
+            let process_release =
+                OwnerKind::try_from(owner_key.kind).ok() == Some(OwnerKind::Process);
+            if process_release {
+                if submission_fence_through > state.retirement_watermark {
+                    if !state.window_fences.contains_key(&owner_key.window_id)
+                        && unretired_identity_count(&state) >= state.policy.unretired_submissions
+                    {
+                        self.worker_shutdown.cancel();
+                        return Err(Status::unavailable(
+                            "owner fence could not enter the unretired window",
+                        ));
+                    }
+                    state
+                        .window_fences
+                        .entry(owner_key.window_id.clone())
+                        .and_modify(|through| *through = (*through).max(submission_fence_through))
+                        .or_insert(submission_fence_through);
+                }
+                state
+                    .session_owners
+                    .retain(|_, session| session.window_id != owner_key.window_id);
+            } else {
+                if submission_fence_through > state.retirement_watermark {
+                    if !state.owner_fences.contains_key(&owner_key)
+                        && unretired_identity_count(&state) >= state.policy.unretired_submissions
+                    {
+                        self.worker_shutdown.cancel();
+                        return Err(Status::unavailable(
+                            "owner fence could not enter the unretired window",
+                        ));
+                    }
+                    state
+                        .owner_fences
+                        .entry(owner_key.clone())
+                        .and_modify(|through| *through = (*through).max(submission_fence_through))
+                        .or_insert(submission_fence_through);
+                }
+                if OwnerKind::try_from(owner_key.kind).ok() == Some(OwnerKind::Session) {
+                    state.session_owners.remove(&owner_key.owner_id);
+                }
+            }
+            let jobs = state
+                .jobs
+                .values()
+                .filter(|job| {
+                    if process_release {
+                        job.owner_key.window_id == owner_key.window_id
+                    } else {
+                        job.owner_key == owner_key
+                    }
+                })
+                .map(|job| job.id.clone())
+                .collect::<Vec<_>>();
+            for job_id in jobs {
+                if state.jobs.get(&job_id).is_some_and(JobRecord::terminal) {
+                    let _ = self.discard_for_release_locked(&mut state, &job_id);
+                } else {
+                    self.cancel_for_release_locked(&mut state, &job_id);
+                }
+            }
+            self.select_launches_locked(&mut state)?
+        };
+        self.spawn_launches(launches);
+        let adapter = Arc::clone(&self.adapter);
+        tokio::task::spawn_blocking(move || adapter.release_owner(&owner));
+        Ok(ack(AckDisposition::Released, "owner"))
+    }
+
+    pub(crate) fn apply_policy(
+        &self,
+        request: ApplyAdmissionPolicyRequest,
+    ) -> Result<ApplyAdmissionPolicyReply, Status> {
+        if !request.values.is_empty() {
+            return Err(Status::invalid_argument(
+                "custom admission values land with Settings in the next issue",
+            ));
+        }
+        let revision = required_id(&request.policy_revision, "policy revision")?.to_owned();
+        let mut state = self.lock()?;
+        let disposition = if state.admission_revision == revision {
+            AckDisposition::AlreadyApplied
+        } else {
+            state.admission_revision = revision.clone();
+            AckDisposition::Accepted
+        };
+        Ok(ApplyAdmissionPolicyReply {
+            acknowledgement: Some(ack(disposition, revision.clone())),
+            resources: Some(self.resource_report_locked(&state, revision)),
+        })
+    }
+
+    pub(crate) fn project_retained(
+        self: &Arc<Self>,
+        request: ProjectRetainedRequest,
+    ) -> Result<(String, Vec<u8>), Status> {
+        let session_id = request
+            .session
+            .as_ref()
+            .and_then(|session| session.session_id.as_deref())
+            .ok_or_else(|| Status::invalid_argument("session id is required"))?;
+        let operation_key = required_id(&request.operation_key, "operation key")?;
+        let declaration = self
+            .declarations
+            .get(operation_key)
+            .filter(|declaration| declaration.class == OperationClassV1::RetainedProjection)
+            .ok_or_else(|| Status::failed_precondition("operation is not a retained projection"))?;
+        if request.private_request_schema_sha256.as_deref()
+            != Some(declaration.request_schema_sha256.0.as_str())
+            || request.staged_input.is_some()
+            || request.inline_private_json.len() > declaration.max_request_bytes as usize
+        {
+            return Err(Status::invalid_argument("invalid projection request"));
+        }
+        {
+            let mut state = self.lock()?;
+            if state
+                .session_owners
+                .get(session_id)
+                .is_none_or(|session| !session.claimed)
+            {
+                return Err(Status::not_found("unknown Session"));
+            }
+            if state.retained_projection_active >= state.policy.retained_projection_concurrency {
+                return Err(Status::resource_exhausted(
+                    "retained projection capacity is full",
+                ));
+            }
+            state.retained_projection_active += 1;
+        }
+        let outcome = self.adapter.project_retained(RetainedProjectionRequest {
+            operation_key: operation_key.into(),
+            session_id: session_id.into(),
+            private_request: request.inline_private_json,
+        });
+        let mut state = self.lock()?;
+        state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
+        drop(state);
+        let result = outcome.map_err(adapter_status)?;
+        if result.published_session_id.is_some() {
+            self.worker_shutdown.cancel();
+            return Err(Status::failed_precondition(
+                "retained projection published a Session",
+            ));
+        }
+        if result.private_result.len() > declaration.max_response_bytes as usize {
+            return Err(Status::resource_exhausted("projection result is too large"));
+        }
+        Ok((
+            declaration.response_schema_sha256.0.clone(),
+            result.private_result,
+        ))
+    }
+
+    pub(crate) async fn shutdown(self: &Arc<Self>) -> bool {
+        let cancel_drain = {
+            let mut state = match self.state.lock() {
+                Ok(state) => state,
+                Err(_) => return false,
+            };
+            state.shutting_down = true;
+            let jobs = state
+                .jobs
+                .values()
+                .filter(|job| !job.terminal())
+                .map(|job| job.id.clone())
+                .collect::<Vec<_>>();
+            for job_id in jobs {
+                self.cancel_for_release_locked(&mut state, &job_id);
+            }
+            state.policy.cancel_drain
+        };
+        let deadline = tokio::time::Instant::now() + cancel_drain;
+        loop {
+            let drained = self
+                .state
+                .lock()
+                .map(|state| state.jobs.values().all(JobRecord::terminal))
+                .unwrap_or(false);
+            if drained {
+                return true;
+            }
+            if tokio::time::timeout_at(deadline, self.state_changed.notified())
+                .await
+                .is_err()
+            {
+                self.worker_shutdown.cancel();
+                return false;
+            }
+        }
+    }
+
+    fn select_launches_locked(
+        self: &Arc<Self>,
+        state: &mut RuntimeState,
+    ) -> Result<Vec<ExecutionLaunch>, Status> {
+        let mut launches = Vec::new();
+        let mut index = 0;
+        while index < state.queue.len() {
+            let job_id = state.queue[index].clone();
+            let Some(job) = state.jobs.get(&job_id) else {
+                state.queue.remove(index);
+                continue;
+            };
+            if job.state != JobState::Queued {
+                state.queue.remove(index);
+                continue;
+            }
+            if state.active.get(job.class) >= class_limit(&state.policy, job.class) {
+                index += 1;
+                continue;
+            }
+            if job.declaration.requires_execution_permit
+                && state.active.execution_permits >= state.policy.query_concurrency
+            {
+                index += 1;
+                continue;
+            }
+            let requires_credentials = job
+                .declaration
+                .required_authority
+                .contains(&OperationAuthorityKindV1::RemoteRead);
+            state.queue.remove(index);
+            state.active.increment(job.class);
+            if job.declaration.requires_execution_permit {
+                state.active.execution_permits += 1;
+            }
+            let job = state
+                .jobs
+                .get_mut(&job_id)
+                .ok_or_else(|| Status::internal("queued Job disappeared"))?;
+            job.slot_reserved = true;
+            if requires_credentials {
+                let source_binding = job
+                    .source_binding
+                    .clone()
+                    .ok_or_else(|| Status::internal("remote Job source binding is absent"))?;
+                let connection_revision = job
+                    .connection_revision
+                    .clone()
+                    .ok_or_else(|| Status::internal("remote Job Connection Revision is absent"))?;
+                let readiness_nonce = format!("readiness-{}", state.next_readiness);
+                state.next_readiness = state
+                    .next_readiness
+                    .checked_add(1)
+                    .ok_or_else(|| Status::resource_exhausted("readiness identity exhausted"))?;
+                job.state = JobState::AwaitingCredentials;
+                job.credential_request = Some(CredentialRequest {
+                    job: Some(JobReference {
+                        job_id: Some(job.id.clone()),
+                    }),
+                    readiness_nonce: Some(readiness_nonce),
+                    source_binding: Some(source_binding),
+                    connection_revision: Some(connection_revision),
+                });
+                self.spawn_credential_deadline(job.id.clone(), state.policy.credential_wait);
+                continue;
+            }
+            job.state = JobState::Running;
+            launches.push(take_execution_locked(state, &job_id)?);
+        }
+        Ok(launches)
+    }
+
+    fn spawn_launches(self: &Arc<Self>, launches: Vec<ExecutionLaunch>) {
+        for launch in launches {
+            self.spawn_execution(launch);
+        }
+    }
+
+    fn spawn_execution(self: &Arc<Self>, launch: ExecutionLaunch) {
+        let runtime = Arc::clone(self);
+        let adapter = Arc::clone(&self.adapter);
+        let job_id = launch.job.job_id.clone();
+        let weak = Arc::downgrade(self);
+        let progress_job = job_id.clone();
+        let context = JobExecutionContext {
+            cancellation: launch.cancellation.clone(),
+            progress: Arc::new(move |progress| {
+                if let Some(runtime) = weak.upgrade() {
+                    runtime.update_progress(&progress_job, progress);
+                }
+            }),
+        };
+        let (execution_timeout, cancel_drain) = {
+            let state = self.state.lock().ok();
+            (
+                state.as_ref().and_then(|state| match launch.class {
+                    ScheduleClass::Query => state.policy.query_execution,
+                    ScheduleClass::Generate => state.policy.generate_execution,
+                    ScheduleClass::Open | ScheduleClass::LiveRead => None,
+                }),
+                state
+                    .as_ref()
+                    .map_or(Duration::from_secs(30), |state| state.policy.cancel_drain),
+            )
+        };
+        let cancellation = launch.cancellation.clone();
+        tokio::spawn(async move {
+            let mut task =
+                tokio::task::spawn_blocking(move || adapter.execute(launch.job, context));
+            let outcome = match execution_timeout {
+                Some(timeout) => match tokio::time::timeout(timeout, &mut task).await {
+                    Ok(Ok(outcome)) => outcome,
+                    Ok(Err(_)) => Err(AdapterFailure::new("adapterPanic", "operation")),
+                    Err(_) => {
+                        cancellation.cancel();
+                        match tokio::time::timeout(cancel_drain, &mut task).await {
+                            Ok(_) => Err(AdapterFailure::new("executionTimeout", "operation")),
+                            Err(_) => {
+                                runtime.worker_shutdown.cancel();
+                                return;
+                            }
+                        }
+                    }
+                },
+                None => match task.await {
+                    Ok(outcome) => outcome,
+                    Err(_) => Err(AdapterFailure::new("adapterPanic", "operation")),
+                },
+            };
+            runtime.finish_execution(&job_id, outcome);
+        });
+    }
+
+    fn finish_execution(
+        self: &Arc<Self>,
+        job_id: &str,
+        outcome: Result<AdapterResult, AdapterFailure>,
+    ) {
+        let launches = {
+            let Ok(mut state) = self.state.lock() else {
+                self.worker_shutdown.cancel();
+                return;
+            };
+            let canceled = state
+                .jobs
+                .get(job_id)
+                .is_some_and(|job| job.state == JobState::Canceling);
+            if canceled {
+                self.finish_canceled_locked(&mut state, job_id);
+            } else {
+                match outcome {
+                    Ok(result) => self.finish_success_locked(&mut state, job_id, result),
+                    Err(failure) => self.finish_failure_locked(&mut state, job_id, failure),
+                }
+            }
+            self.select_launches_locked(&mut state).unwrap_or_else(|_| {
+                self.worker_shutdown.cancel();
+                Vec::new()
+            })
+        };
+        self.spawn_launches(launches);
+        self.state_changed.notify_waiters();
+    }
+
+    fn finish_success_locked(&self, state: &mut RuntimeState, job_id: &str, result: AdapterResult) {
+        release_running_resources(state, job_id);
+        let Some(job) = state.jobs.get(job_id) else {
+            return;
+        };
+        let class = job.class;
+        let result_reservation = job.result_reservation;
+        let window_id = job.owner_key.window_id.clone();
+        let published_session_id = match (class, result.published_session_id) {
+            (ScheduleClass::Open, Some(session_id))
+                if valid_wire_id(&session_id, 128)
+                    && !state.session_owners.contains_key(&session_id) =>
+            {
+                Some(session_id)
+            }
+            (ScheduleClass::Open, Some(_)) => {
+                self.worker_shutdown.cancel();
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("invalidSessionPublication", "session"),
+                );
+                return;
+            }
+            (ScheduleClass::Open, None) => {
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("missingSessionPublication", "session"),
+                );
+                return;
+            }
+            (_, None) => None,
+            (_, Some(_)) => {
+                self.worker_shutdown.cancel();
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("unexpectedSessionPublication", "session"),
+                );
+                return;
+            }
+        };
+        if result.private_result.len() as u64 > result_reservation {
+            if let Some(session_id) = published_session_id {
+                self.spawn_session_release(session_id);
+            }
+            self.finish_failure_locked(
+                state,
+                job_id,
+                AdapterFailure::new("resultTooLarge", "result"),
+            );
+            return;
+        }
+        if let Some(session_id) = &published_session_id {
+            state.session_owners.insert(
+                session_id.clone(),
+                SessionOwner {
+                    window_id,
+                    claimed: false,
+                },
+            );
+        }
+        let Some(job) = state.jobs.get_mut(job_id) else {
+            return;
+        };
+        let object_sha256 = Sha256::digest(&result.private_result).to_vec();
+        let result_id = format!("result-{}", job.id);
+        job.state = JobState::Succeeded;
+        job.result_disposition = ResultDisposition::Available;
+        job.result = Some(ResultData {
+            result_id,
+            schema_sha256: job.declaration.response_schema_sha256.0.clone(),
+            encoded_bytes: result.private_result.len() as u64,
+            bytes: Some(Arc::new(result.private_result)),
+            object_sha256,
+            expires_at: Instant::now() + state.policy.unclaimed_result_ttl,
+            transfer_allowance_deadline: None,
+            receipt_deadline: None,
+            transfers: 0,
+            transfer_completed: false,
+            published_session_id,
+            orphan_session_released: false,
+        });
+        job.terminal_at = Some(Instant::now());
+    }
+
+    fn spawn_session_release(&self, session_id: String) {
+        let adapter = Arc::clone(&self.adapter);
+        tokio::task::spawn_blocking(move || adapter.release_session(&session_id));
+    }
+
+    fn finish_failure_locked(
+        &self,
+        state: &mut RuntimeState,
+        job_id: &str,
+        failure: AdapterFailure,
+    ) {
+        release_running_resources(state, job_id);
+        let Some(job) = state.jobs.get_mut(job_id) else {
+            return;
+        };
+        job.state = JobState::Failed;
+        job.failure = Some(JobFailure {
+            code: Some(failure.code),
+            subject: Some(failure.subject),
+        });
+        job.terminal_at = Some(Instant::now());
+        state.result_reserved_bytes = state
+            .result_reserved_bytes
+            .saturating_sub(job.result_reservation);
+        job.result_reservation = 0;
+    }
+
+    fn finish_canceled_locked(&self, state: &mut RuntimeState, job_id: &str) {
+        release_running_resources(state, job_id);
+        let Some(job) = state.jobs.get_mut(job_id) else {
+            return;
+        };
+        job.state = JobState::Canceled;
+        job.failure = None;
+        job.terminal_at = Some(Instant::now());
+        state.result_reserved_bytes = state
+            .result_reserved_bytes
+            .saturating_sub(job.result_reservation);
+        job.result_reservation = 0;
+    }
+
+    fn update_progress(&self, job_id: &str, progress: JobProgress) {
+        let now = Instant::now();
+        if let Ok(mut state) = self.state.lock()
+            && let Some(job) = state.jobs.get_mut(job_id)
+            && !job.terminal()
+            && job
+                .progress_updated_at
+                .is_none_or(|last| now.duration_since(last) >= PROGRESS_INTERVAL)
+        {
+            job.progress = Some(progress);
+            job.progress_updated_at = Some(now);
+            self.state_changed.notify_waiters();
+        }
+    }
+
+    fn spawn_credential_deadline(self: &Arc<Self>, job_id: String, timeout: Duration) {
+        let runtime = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(timeout).await;
+            let Some(runtime) = runtime.upgrade() else {
+                return;
+            };
+            let launches = {
+                let Ok(mut state) = runtime.state.lock() else {
+                    runtime.worker_shutdown.cancel();
+                    return;
+                };
+                if state
+                    .jobs
+                    .get(&job_id)
+                    .is_some_and(|job| job.state == JobState::AwaitingCredentials)
+                {
+                    runtime.finish_failure_locked(
+                        &mut state,
+                        &job_id,
+                        AdapterFailure::new("credentialTimeout", "credential"),
+                    );
+                }
+                runtime
+                    .select_launches_locked(&mut state)
+                    .unwrap_or_default()
+            };
+            runtime.spawn_launches(launches);
+            runtime.state_changed.notify_waiters();
+        });
+    }
+
+    fn spawn_cancel_deadline(self: &Arc<Self>, job_id: String, timeout: Duration) {
+        let runtime = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(timeout).await;
+            if let Some(runtime) = runtime.upgrade()
+                && runtime
+                    .state
+                    .lock()
+                    .ok()
+                    .and_then(|state| state.jobs.get(&job_id).map(|job| job.state))
+                    == Some(JobState::Canceling)
+            {
+                runtime.worker_shutdown.cancel();
+            }
+        });
+    }
+
+    fn cancel_for_release_locked(&self, state: &mut RuntimeState, job_id: &str) {
+        let active_execution = if let Some(job) = state.jobs.get_mut(job_id) {
+            let active_execution = matches!(job.state, JobState::Running | JobState::Canceling);
+            job.cancellation.cancel();
+            job.state = JobState::Canceling;
+            job.credential_request = None;
+            active_execution
+        } else {
+            return;
+        };
+        if !active_execution {
+            self.finish_canceled_locked(state, job_id);
+        }
+    }
+
+    fn discard_for_release_locked(&self, state: &mut RuntimeState, job_id: &str) -> bool {
+        let mut released = 0;
+        if let Some(job) = state.jobs.get_mut(job_id) {
+            if job.result_disposition == ResultDisposition::Available {
+                job.result_disposition = ResultDisposition::Discarded;
+            }
+            if let Some(result) = job.result.as_mut()
+                && result.transfers == 0
+            {
+                result.bytes = None;
+                released = job.result_reservation;
+                job.result_reservation = 0;
+            }
+        }
+        state.result_reserved_bytes = state.result_reserved_bytes.saturating_sub(released);
+        let orphan_released = self.release_orphan_session_locked(state, job_id);
+        self.collect_releasable_locked(state);
+        orphan_released
+    }
+
+    fn release_orphan_session_locked(&self, state: &mut RuntimeState, job_id: &str) -> bool {
+        let release = state.jobs.get_mut(job_id).and_then(|job| {
+            if job.class != ScheduleClass::Open
+                || job.result_disposition == ResultDisposition::Claimed
+            {
+                return None;
+            }
+            let result = job.result.as_mut()?;
+            if result.orphan_session_released {
+                return None;
+            }
+            let session_id = result.published_session_id.clone()?;
+            result.orphan_session_released = true;
+            Some((session_id, job.owner_key.window_id.clone()))
+        });
+        if let Some((session_id, window_id)) = release {
+            if state
+                .session_owners
+                .get(&session_id)
+                .is_some_and(|session| session.window_id == window_id && !session.claimed)
+            {
+                state.session_owners.remove(&session_id);
+            }
+            self.spawn_session_release(session_id);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn change_result_disposition(
+        &self,
+        reference: ResultReference,
+        acknowledge: bool,
+    ) -> Result<ControlAck, Status> {
+        let job_id = reference
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.as_deref())
+            .ok_or_else(|| Status::invalid_argument("result Job id is required"))?;
+        let result_id = required_id(&reference.result_id, "result id")?;
+        let mut state = self.lock()?;
+        self.reap_locked(&mut state, Instant::now());
+        let (disposition, released) = {
+            let job = state
+                .jobs
+                .get_mut(job_id)
+                .ok_or_else(|| Status::not_found("unknown Job"))?;
+            let result = job
+                .result
+                .as_ref()
+                .filter(|result| result.result_id == result_id)
+                .ok_or_else(|| Status::not_found("unknown result"))?;
+            if !result_reference_matches(result, &reference) {
+                return Err(Status::failed_precondition("result identity mismatch"));
+            }
+            let disposition = if acknowledge {
+                match job.result_disposition {
+                    ResultDisposition::Available => {
+                        job.result_disposition = ResultDisposition::Claimed;
+                        AckDisposition::Claimed
+                    }
+                    ResultDisposition::Claimed => AckDisposition::AlreadyApplied,
+                    ResultDisposition::Discarded | ResultDisposition::Expired => {
+                        AckDisposition::Unavailable
+                    }
+                    ResultDisposition::Unspecified => AckDisposition::Unavailable,
+                }
+            } else {
+                match job.result_disposition {
+                    ResultDisposition::Available => {
+                        job.result_disposition = ResultDisposition::Discarded;
+                        AckDisposition::Discarded
+                    }
+                    ResultDisposition::Discarded | ResultDisposition::Claimed => {
+                        AckDisposition::AlreadyApplied
+                    }
+                    ResultDisposition::Expired | ResultDisposition::Unspecified => {
+                        AckDisposition::Unavailable
+                    }
+                }
+            };
+            let released = if matches!(
+                job.result_disposition,
+                ResultDisposition::Claimed
+                    | ResultDisposition::Discarded
+                    | ResultDisposition::Expired
+            ) && job
+                .result
+                .as_ref()
+                .is_some_and(|result| result.transfers == 0)
+            {
+                let reservation = job.result_reservation;
+                if let Some(result) = job.result.as_mut() {
+                    result.bytes = None;
+                }
+                job.result_reservation = 0;
+                reservation
+            } else {
+                0
+            };
+            (disposition, released)
+        };
+        state.result_reserved_bytes = state.result_reserved_bytes.saturating_sub(released);
+        if acknowledge
+            && matches!(
+                disposition,
+                AckDisposition::Claimed | AckDisposition::AlreadyApplied
+            )
+            && let Some((session_id, window_id)) = state.jobs.get(job_id).and_then(|job| {
+                job.result.as_ref().and_then(|result| {
+                    result
+                        .published_session_id
+                        .as_ref()
+                        .map(|session_id| (session_id.clone(), job.owner_key.window_id.clone()))
+                })
+            })
+        {
+            match state.session_owners.get_mut(&session_id) {
+                Some(session) if session.window_id == window_id => session.claimed = true,
+                None if disposition == AckDisposition::AlreadyApplied => {}
+                _ => {
+                    self.worker_shutdown.cancel();
+                    return Err(Status::failed_precondition(
+                        "published Session ownership changed before receipt",
+                    ));
+                }
+            }
+        }
+        let _ = self.release_orphan_session_locked(&mut state, job_id);
+        self.collect_releasable_locked(&mut state);
+        Ok(ack(disposition, result_id))
+    }
+
+    fn reap_locked(&self, state: &mut RuntimeState, now: Instant) {
+        let expired_staged = state
+            .staged_inputs
+            .iter()
+            .filter(|(_, staged)| staged.expires_at <= now)
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        for id in expired_staged {
+            if let Some(staged) = state.staged_inputs.remove(&id) {
+                state.queued_parameter_bytes =
+                    state.queued_parameter_bytes.saturating_sub(staged.total);
+            }
+        }
+        let mut expired_results = Vec::new();
+        for job in state.jobs.values_mut() {
+            if job.result_disposition == ResultDisposition::Available
+                && job.result.as_ref().is_some_and(|result| {
+                    result.expires_at <= now
+                        && (if result.transfers > 0 {
+                            result
+                                .transfer_allowance_deadline
+                                .is_some_and(|deadline| deadline <= now)
+                        } else {
+                            result
+                                .receipt_deadline
+                                .is_none_or(|deadline| deadline <= now)
+                        })
+                })
+            {
+                job.result_disposition = ResultDisposition::Expired;
+                expired_results.push(job.id.clone());
+                if job
+                    .result
+                    .as_ref()
+                    .is_some_and(|result| result.transfers == 0)
+                {
+                    let reservation = job.result_reservation;
+                    if let Some(result) = job.result.as_mut() {
+                        result.bytes = None;
+                    }
+                    job.result_reservation = 0;
+                    state.result_reserved_bytes =
+                        state.result_reserved_bytes.saturating_sub(reservation);
+                }
+            }
+        }
+        for job_id in expired_results {
+            let _ = self.release_orphan_session_locked(state, &job_id);
+        }
+        self.collect_releasable_locked(state);
+    }
+
+    fn collect_releasable_locked(&self, state: &mut RuntimeState) {
+        let removable = state
+            .jobs
+            .iter()
+            .filter(|(_, job)| {
+                job.submission_retired
+                    && job.terminal()
+                    && job
+                        .result
+                        .as_ref()
+                        .is_none_or(|result| result.bytes.is_none())
+                    && job.result_disposition != ResultDisposition::Available
+            })
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        for id in removable {
+            if let Some(job) = state.jobs.remove(&id) {
+                state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+                state.result_reserved_bytes = state
+                    .result_reserved_bytes
+                    .saturating_sub(job.result_reservation);
+            }
+        }
+    }
+
+    fn resource_report_locked(&self, state: &RuntimeState, revision: String) -> ResourceReport {
+        ResourceReport {
+            policy_revision: Some(revision),
+            usage: vec![
+                resource_usage(
+                    "worker",
+                    "activeOpenJobs",
+                    u64::from(state.active.open),
+                    0,
+                    u64::from(state.policy.open_concurrency),
+                ),
+                resource_usage(
+                    "worker",
+                    "activeQueryJobs",
+                    u64::from(state.active.query),
+                    0,
+                    u64::from(state.policy.query_concurrency),
+                ),
+                resource_usage(
+                    "worker",
+                    "activeGenerationJobs",
+                    u64::from(state.active.generate),
+                    0,
+                    u64::from(state.policy.generate_concurrency),
+                ),
+                resource_usage(
+                    "worker",
+                    "activeLiveReadJobs",
+                    u64::from(state.active.live_read),
+                    0,
+                    u64::from(state.policy.live_read_concurrency),
+                ),
+                resource_usage(
+                    "worker",
+                    "executionPermits",
+                    u64::from(state.active.execution_permits),
+                    0,
+                    u64::from(state.policy.query_concurrency),
+                ),
+                resource_usage(
+                    "worker",
+                    "queuedJobs",
+                    state.queue.len() as u64,
+                    0,
+                    state.policy.queued_jobs as u64,
+                ),
+                resource_usage(
+                    "worker",
+                    "queuedParametersBytes",
+                    state.queued_parameter_bytes,
+                    0,
+                    state.policy.queued_parameter_bytes,
+                ),
+                resource_usage(
+                    "worker",
+                    "resultReservedBytes",
+                    state.result_reserved_bytes,
+                    0,
+                    state.policy.unclaimed_result_bytes,
+                ),
+                resource_usage(
+                    "worker",
+                    "terminalReservations",
+                    state.terminal_reservations as u64,
+                    0,
+                    state.policy.unclaimed_results as u64,
+                ),
+                resource_usage(
+                    "worker",
+                    "unretiredIdentities",
+                    unretired_identity_count(state) as u64,
+                    0,
+                    state.policy.unretired_submissions as u64,
+                ),
+                resource_usage(
+                    "worker",
+                    "retainedProjections",
+                    u64::from(state.retained_projection_active),
+                    0,
+                    u64::from(state.policy.retained_projection_concurrency),
+                ),
+            ],
+        }
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, RuntimeState>, Status> {
+        self.state
+            .lock()
+            .map_err(|_| Status::internal("Job runtime state is unavailable"))
+    }
+}
+
+fn class_limit(policy: &JobRuntimePolicy, class: ScheduleClass) -> u32 {
+    match class {
+        ScheduleClass::Open => policy.open_concurrency,
+        ScheduleClass::Query => policy.query_concurrency,
+        ScheduleClass::Generate => policy.generate_concurrency,
+        ScheduleClass::LiveRead => policy.live_read_concurrency,
+    }
+}
+
+fn unretired_identity_count(state: &RuntimeState) -> usize {
+    state
+        .submissions
+        .len()
+        .saturating_add(state.owner_fences.len())
+        .saturating_add(state.window_fences.len())
+}
+
+fn result_reference_matches(result: &ResultData, reference: &ResultReference) -> bool {
+    reference.encoded_bytes == result.encoded_bytes
+        && reference.object_sha256 == result.object_sha256
+        && reference.private_result_schema_sha256.as_deref() == Some(result.schema_sha256.as_str())
+        && reference
+            .published_session
+            .as_ref()
+            .and_then(|session| session.session_id.as_deref())
+            == result.published_session_id.as_deref()
+}
+
+fn validate_owner_for_class(
+    class: ScheduleClass,
+    owner: &OwnerKey,
+    session: Option<&SessionReference>,
+) -> Result<(), Status> {
+    let kind = OwnerKind::try_from(owner.kind).unwrap_or(OwnerKind::Unspecified);
+    let valid = match class {
+        ScheduleClass::Open => kind == OwnerKind::Open && session.is_none(),
+        ScheduleClass::Generate => kind == OwnerKind::Generation && session.is_none(),
+        ScheduleClass::Query | ScheduleClass::LiveRead => {
+            kind == OwnerKind::Session
+                && session
+                    .and_then(|session| session.session_id.as_deref())
+                    .is_some_and(|session_id| session_id == owner.owner_id)
+        }
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(Status::failed_precondition(
+            "owner does not match the operation class",
+        ))
+    }
+}
+
+fn claim_private_request(
+    state: &mut RuntimeState,
+    request: &SubmitJobRequest,
+    declaration: &OperationDeclarationV1,
+) -> Result<ClaimedPrivateRequest, Status> {
+    if let Some(reference) = &request.staged_input {
+        if !request.inline_private_json.is_empty() {
+            return Err(Status::invalid_argument(
+                "inline and staged private input are mutually exclusive",
+            ));
+        }
+        let transfer_id = required_id(&reference.transfer_id, "transfer id")?;
+        let staged = state
+            .staged_inputs
+            .remove(transfer_id)
+            .ok_or_else(|| Status::not_found("staged input is absent"))?;
+        if staged.total != reference.encoded_bytes || staged.digest != reference.object_sha256 {
+            state.staged_inputs.insert(transfer_id.into(), staged);
+            return Err(Status::failed_precondition("staged input identity changed"));
+        }
+        let (total, digest, expires_at, bytes) = match staged {
+            StagedInput {
+                total,
+                digest,
+                expires_at,
+                state: StagedInputState::Ready(bytes),
+            } => (total, digest, expires_at, bytes),
+            staged => {
+                state.staged_inputs.insert(transfer_id.into(), staged);
+                return Err(Status::failed_precondition("staged input is incomplete"));
+            }
+        };
+        if bytes.len() > declaration.max_request_bytes as usize {
+            state.staged_inputs.insert(
+                transfer_id.into(),
+                StagedInput {
+                    total,
+                    digest,
+                    expires_at,
+                    state: StagedInputState::Ready(bytes),
+                },
+            );
+            return Err(Status::resource_exhausted("private request is too large"));
+        }
+        return Ok(ClaimedPrivateRequest {
+            bytes,
+            total,
+            staged: true,
+        });
+    }
+    if request.inline_private_json.len() > declaration.max_request_bytes as usize {
+        return Err(Status::resource_exhausted("private request is too large"));
+    }
+    let bytes = request.inline_private_json.clone();
+    let total = bytes.len() as u64;
+    let next = state
+        .queued_parameter_bytes
+        .checked_add(total)
+        .ok_or_else(|| Status::resource_exhausted("queued parameter byte overflow"))?;
+    if next > state.policy.queued_parameter_bytes {
+        return Err(Status::resource_exhausted(
+            "queued parameter byte capacity is full",
+        ));
+    }
+    Ok(ClaimedPrivateRequest {
+        bytes,
+        total,
+        staged: false,
+    })
+}
+
+fn validate_job_policy(policy: Option<&JobPolicySnapshot>) -> Result<String, Status> {
+    let policy = policy.ok_or_else(|| Status::invalid_argument("Job policy is required"))?;
+    let revision = required_id(&policy.settings_revision, "settings revision")?;
+    let schema = policy
+        .policy_schema_sha256
+        .as_deref()
+        .filter(|schema| valid_sha256_hex(schema))
+        .ok_or_else(|| Status::invalid_argument("policy schema identity is required"))?;
+    let expected = in_memory_job_policy_schema_sha256();
+    if schema != expected || !policy.values.is_empty() {
+        return Err(Status::failed_precondition(
+            "only the typed in-memory default policy is supported in this issue",
+        ));
+    }
+    Ok(revision.into())
+}
+
+fn take_execution_locked(
+    state: &mut RuntimeState,
+    job_id: &str,
+) -> Result<ExecutionLaunch, Status> {
+    let job = state
+        .jobs
+        .get_mut(job_id)
+        .ok_or_else(|| Status::not_found("unknown Job"))?;
+    let private_request = job
+        .private_request
+        .take()
+        .ok_or_else(|| Status::internal("Job parameters were already consumed"))?;
+    state.queued_parameter_bytes = state
+        .queued_parameter_bytes
+        .saturating_sub(job.parameter_bytes);
+    job.parameter_bytes = 0;
+    Ok(ExecutionLaunch {
+        job: AdapterJob {
+            job_id: job.id.clone(),
+            operation_key: job.declaration.operation_key.clone(),
+            function_id: job.declaration.function_id.clone(),
+            owner: job.owner.clone(),
+            session_id: job.session_id.clone(),
+            private_request,
+            policy_revision: job.policy_revision.clone(),
+            credential: job.credential.take(),
+        },
+        cancellation: job.cancellation.clone(),
+        class: job.class,
+    })
+}
+
+fn release_running_resources(state: &mut RuntimeState, job_id: &str) {
+    let Some(job) = state.jobs.get_mut(job_id) else {
+        return;
+    };
+    if job.slot_reserved {
+        state.active.decrement(job.class);
+        if job.declaration.requires_execution_permit {
+            state.active.execution_permits = state.active.execution_permits.saturating_sub(1);
+        }
+        job.slot_reserved = false;
+    }
+    if job.parameter_bytes > 0 {
+        state.queued_parameter_bytes = state
+            .queued_parameter_bytes
+            .saturating_sub(job.parameter_bytes);
+        job.parameter_bytes = 0;
+        job.private_request = None;
+    }
+    job.credential_request = None;
+    job.credential = None;
+}
+
+fn decode_credential(
+    generation: &str,
+    material: prisena_format_plugin_contract::grpc_wire::CredentialMaterial,
+) -> Result<AdapterCredential, Status> {
+    match CredentialKind::try_from(material.kind)
+        .ok()
+        .filter(|kind| *kind != CredentialKind::Unspecified)
+        .ok_or_else(|| Status::invalid_argument("credential kind is required"))?
+    {
+        CredentialKind::Anonymous => {
+            if !material.access_key_id.is_empty()
+                || !material.secret_access_key.is_empty()
+                || !material.session_token.is_empty()
+            {
+                return Err(Status::invalid_argument(
+                    "anonymous credentials carry secret material",
+                ));
+            }
+            if material
+                .expires_unix_seconds
+                .is_some_and(|expires| expires <= unix_seconds())
+            {
+                return Err(Status::failed_precondition("credentials are expired"));
+            }
+            Ok(AdapterCredential::Anonymous {
+                generation: generation.into(),
+                expires_unix_seconds: material.expires_unix_seconds,
+            })
+        }
+        CredentialKind::AwsStatic => {
+            if material.access_key_id.is_empty()
+                || material.access_key_id.len() > MAX_CREDENTIAL_ACCESS_KEY_BYTES
+                || material.secret_access_key.is_empty()
+                || material.secret_access_key.len() > MAX_CREDENTIAL_SECRET_BYTES
+                || material.session_token.len() > MAX_CREDENTIAL_TOKEN_BYTES
+            {
+                return Err(Status::invalid_argument(
+                    "static credential component is invalid",
+                ));
+            }
+            if material
+                .expires_unix_seconds
+                .is_some_and(|expires| expires <= unix_seconds())
+            {
+                return Err(Status::failed_precondition("credentials are expired"));
+            }
+            Ok(AdapterCredential::AwsStatic {
+                generation: generation.into(),
+                access_key_id: Zeroizing::new(material.access_key_id),
+                secret_access_key: Zeroizing::new(material.secret_access_key),
+                session_token: Zeroizing::new(material.session_token),
+                expires_unix_seconds: material.expires_unix_seconds,
+            })
+        }
+        CredentialKind::Unspecified => unreachable!(),
+    }
+}
+
+fn unseen_snapshot(submission: SubmissionReference, reason: &str) -> SubmissionSnapshot {
+    SubmissionSnapshot {
+        submission: Some(submission),
+        job: None,
+        state: JobState::Unspecified as i32,
+        result_disposition: ResultDisposition::Unspecified as i32,
+        progress: None,
+        failure: Some(JobFailure {
+            code: Some(reason.into()),
+            subject: Some("submission".into()),
+        }),
+        result: None,
+        credential_request: None,
+        job_policy_revision: None,
+        admission_policy_revision: None,
+    }
+}
+
+fn ack(disposition: AckDisposition, revision: impl Into<String>) -> ControlAck {
+    ControlAck {
+        disposition: disposition as i32,
+        state_revision: Some(revision.into()),
+    }
+}
+
+fn resource_usage(
+    scope: &str,
+    resource: &str,
+    in_use: u64,
+    reserved: u64,
+    limit: u64,
+) -> ResourceUsage {
+    ResourceUsage {
+        scope: Some(scope.into()),
+        resource: Some(resource.into()),
+        in_use,
+        reserved,
+        limit: Some(limit),
+    }
+}
+
+fn adapter_status(failure: AdapterFailure) -> Status {
+    Status::failed_precondition(format!("{}:{}", failure.code, failure.subject))
+}
+
+fn required_id<'a>(value: &'a Option<String>, subject: &str) -> Result<&'a str, Status> {
+    required_id_from_string(value.as_ref(), subject)
+}
+
+fn required_id_from_string<'a>(
+    value: Option<&'a String>,
+    subject: &str,
+) -> Result<&'a str, Status> {
+    value
+        .map(String::as_str)
+        .filter(|value| valid_wire_id(value, 128))
+        .ok_or_else(|| Status::invalid_argument(format!("{subject} is required")))
+}
+
+fn safe_value(value: &str, maximum: usize) -> String {
+    if !value.is_empty() && value.len() <= maximum && value.is_ascii() {
+        value.into()
+    } else {
+        "invalid".into()
+    }
+}
+
+fn unix_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prisena_format_plugin_contract::grpc_wire::{
+        CredentialMaterial, PollJobsRequest, SubmissionReference,
+    };
+    use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct TestAdapter {
+        released: AtomicBool,
+        ignore_cancel: AtomicBool,
+        executions: AtomicUsize,
+        released_sessions: Mutex<Vec<String>>,
+    }
+
+    impl TestAdapter {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                released: AtomicBool::new(false),
+                ignore_cancel: AtomicBool::new(false),
+                executions: AtomicUsize::new(0),
+                released_sessions: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn release(&self) {
+            self.released.store(true, Ordering::Release);
+        }
+    }
+
+    impl FormatWorkerAdapter for TestAdapter {
+        fn execute(
+            &self,
+            job: AdapterJob,
+            context: JobExecutionContext,
+        ) -> Result<AdapterResult, AdapterFailure> {
+            self.executions.fetch_add(1, Ordering::Relaxed);
+            context.report_progress("running", 1, Some(2));
+            if matches!(
+                job.private_request.as_slice(),
+                b"block" | b"slow-cancel" | b"ignore-cancel"
+            ) {
+                while !self.released.load(Ordering::Acquire) {
+                    if job.private_request != b"ignore-cancel" && context.is_cancelled() {
+                        if job.private_request == b"slow-cancel" {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                        return Err(AdapterFailure::canceled());
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+            context.check_cancelled()?;
+            let published_session_id =
+                (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));
+            Ok(AdapterResult {
+                private_result: job.private_request,
+                published_session_id,
+            })
+        }
+
+        fn project_retained(
+            &self,
+            request: RetainedProjectionRequest,
+        ) -> Result<AdapterResult, AdapterFailure> {
+            Ok(AdapterResult {
+                private_result: request.private_request,
+                published_session_id: None,
+            })
+        }
+
+        fn release_session(&self, session_id: &str) {
+            self.released_sessions
+                .lock()
+                .unwrap()
+                .push(session_id.into());
+        }
+    }
+
+    fn catalog() -> OperationCatalogV1 {
+        lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: "macos".into(),
+            architecture: "aarch64".into(),
+        })
+    }
+
+    fn runtime(
+        policy: JobRuntimePolicy,
+        adapter: Arc<TestAdapter>,
+    ) -> (Arc<JobRuntime>, CancellationToken, OperationCatalogV1) {
+        let catalog = catalog();
+        let shutdown = CancellationToken::new();
+        let runtime = JobRuntime::new(
+            &catalog,
+            policy,
+            adapter,
+            CallContext {
+                worker_epoch: Some("test-epoch".into()),
+                connection_epoch: 1,
+            },
+            shutdown.clone(),
+        )
+        .unwrap();
+        (runtime, shutdown, catalog)
+    }
+
+    fn owner(kind: OwnerKind, window: &str, id: &str) -> OwnerReference {
+        OwnerReference {
+            kind: kind as i32,
+            window_id: Some(window.into()),
+            owner_id: Some(id.into()),
+        }
+    }
+
+    fn request(
+        catalog: &OperationCatalogV1,
+        sequence: u64,
+        operation_key: &str,
+        owner: OwnerReference,
+        session_id: Option<&str>,
+        payload: &[u8],
+    ) -> SubmitJobRequest {
+        let declaration = catalog
+            .operations
+            .iter()
+            .find(|declaration| declaration.operation_key == operation_key)
+            .unwrap();
+        let mut request = SubmitJobRequest {
+            context: None,
+            submission: Some(SubmissionReference {
+                sequence,
+                envelope_sha256: Vec::new(),
+            }),
+            owner: Some(owner),
+            session: session_id.map(|session_id| SessionReference {
+                session_id: Some(session_id.into()),
+            }),
+            operation_key: Some(operation_key.into()),
+            function_id: Some(declaration.function_id.clone()),
+            private_request_schema_sha256: Some(declaration.request_schema_sha256.0.clone()),
+            inline_private_json: payload.to_vec(),
+            staged_input: None,
+            policy: Some(JobPolicySnapshot {
+                settings_revision: Some("settings-1".into()),
+                policy_schema_sha256: Some(in_memory_job_policy_schema_sha256()),
+                values: Vec::new(),
+            }),
+            source_binding: None,
+            connection_revision: None,
+        };
+        request.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&request);
+        request
+    }
+
+    fn job_id(reply: &SubmitJobReply) -> String {
+        reply.job.as_ref().unwrap().job_id.clone().unwrap()
+    }
+
+    async fn wait_for_state(runtime: &JobRuntime, job_id: &str, expected: JobState) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let reply = runtime
+                    .poll(PollJobsRequest {
+                        context: None,
+                        jobs: vec![JobReference {
+                            job_id: Some(job_id.into()),
+                        }],
+                    })
+                    .unwrap();
+                if reply
+                    .jobs
+                    .first()
+                    .and_then(|job| JobState::try_from(job.state).ok())
+                    == Some(expected)
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn open_session(
+        runtime: &Arc<JobRuntime>,
+        catalog: &OperationCatalogV1,
+        sequence: u64,
+        window_id: &str,
+    ) -> String {
+        let reply = runtime
+            .submit(request(
+                catalog,
+                sequence,
+                "lifecycle.open",
+                owner(OwnerKind::Open, window_id, &format!("open-{sequence}")),
+                None,
+                b"open",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(runtime, &id, JobState::Succeeded).await;
+        let result = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference { job_id: Some(id) }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .result
+            .unwrap();
+        let session_id = result
+            .published_session
+            .as_ref()
+            .and_then(|session| session.session_id.clone())
+            .unwrap();
+        assert_eq!(
+            AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
+                .unwrap(),
+            AckDisposition::Claimed
+        );
+        session_id
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn duplicate_submit_reuses_one_job_and_changed_bytes_fail_the_epoch() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let request = request(
+            &catalog,
+            1,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-1", "open-1"),
+            None,
+            b"echo",
+        );
+        let first = runtime.submit(request.clone()).unwrap();
+        let duplicate = runtime.submit(request.clone()).unwrap();
+        assert_eq!(
+            SubmissionDisposition::try_from(first.disposition).unwrap(),
+            SubmissionDisposition::Accepted
+        );
+        assert_eq!(
+            SubmissionDisposition::try_from(duplicate.disposition).unwrap(),
+            SubmissionDisposition::Duplicate
+        );
+        assert_eq!(job_id(&first), job_id(&duplicate));
+        let snapshot = runtime
+            .lookup(LookupSubmissionRequest {
+                context: None,
+                submission: request.submission.clone(),
+            })
+            .unwrap();
+        assert_eq!(snapshot.submission, request.submission);
+
+        let mut changed = request;
+        changed.inline_private_json = b"changed".to_vec();
+        changed.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&changed);
+        assert_eq!(
+            runtime.submit(changed).unwrap_err().code(),
+            tonic::Code::FailedPrecondition
+        );
+        assert!(shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn one_unfinished_query_per_session_and_fifo_capacity_survive_cancel_drain() {
+        let adapter = TestAdapter::new();
+        let policy = JobRuntimePolicy {
+            query_concurrency: 1,
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
+        let first_session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let second_session = open_session(&runtime, &catalog, 2, "window-2").await;
+        let first = runtime
+            .submit(request(
+                &catalog,
+                3,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &first_session),
+                Some(&first_session),
+                b"slow-cancel",
+            ))
+            .unwrap();
+        let first_id = job_id(&first);
+        wait_for_state(&runtime, &first_id, JobState::Running).await;
+        let duplicate_session = request(
+            &catalog,
+            4,
+            "lifecycle.query",
+            owner(OwnerKind::Session, "window-1", &first_session),
+            Some(&first_session),
+            b"echo",
+        );
+        assert_eq!(
+            runtime.submit(duplicate_session).unwrap_err().code(),
+            tonic::Code::AlreadyExists
+        );
+        let second = runtime
+            .submit(request(
+                &catalog,
+                5,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-2", &second_session),
+                Some(&second_session),
+                b"echo",
+            ))
+            .unwrap();
+        let second_id = job_id(&second);
+        wait_for_state(&runtime, &second_id, JobState::Queued).await;
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                submission: None,
+                job: Some(JobReference {
+                    job_id: Some(first_id.clone()),
+                }),
+                cancellation_nonce: Some("cancel-1".into()),
+            })
+            .unwrap();
+        assert_eq!(
+            AckDisposition::try_from(
+                runtime
+                    .cancel(CancelJobRequest {
+                        context: None,
+                        submission: None,
+                        job: Some(JobReference {
+                            job_id: Some(first_id.clone()),
+                        }),
+                        cancellation_nonce: Some("cancel-2".into()),
+                    })
+                    .unwrap()
+                    .disposition
+            )
+            .unwrap(),
+            AckDisposition::AlreadyApplied
+        );
+        let canceling = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(first_id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        assert_eq!(
+            JobState::try_from(canceling.state).unwrap(),
+            JobState::Canceling
+        );
+        wait_for_state(&runtime, &first_id, JobState::Canceled).await;
+        wait_for_state(&runtime, &second_id, JobState::Succeeded).await;
+        assert_eq!(adapter.executions.load(Ordering::Acquire), 4);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn one_unfinished_generation_per_window_preserves_another_windows_fifo_place() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let first = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.generate",
+                owner(OwnerKind::Generation, "window-1", "generation-1"),
+                None,
+                b"block",
+            ))
+            .unwrap();
+        let first_id = job_id(&first);
+        wait_for_state(&runtime, &first_id, JobState::Running).await;
+        assert_eq!(
+            runtime
+                .submit(request(
+                    &catalog,
+                    2,
+                    "lifecycle.generate",
+                    owner(OwnerKind::Generation, "window-1", "generation-2"),
+                    None,
+                    b"echo",
+                ))
+                .unwrap_err()
+                .code(),
+            tonic::Code::AlreadyExists
+        );
+        let peer = runtime
+            .submit(request(
+                &catalog,
+                3,
+                "lifecycle.generate",
+                owner(OwnerKind::Generation, "window-2", "generation-3"),
+                None,
+                b"echo",
+            ))
+            .unwrap();
+        let peer_id = job_id(&peer);
+        wait_for_state(&runtime, &peer_id, JobState::Queued).await;
+        adapter.release();
+        wait_for_state(&runtime, &first_id, JobState::Succeeded).await;
+        wait_for_state(&runtime, &peer_id, JobState::Succeeded).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn logical_preview_shares_the_query_execution_permit() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        let query = runtime
+            .submit(request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session_id),
+                Some(&session_id),
+                b"block",
+            ))
+            .unwrap();
+        let query_id = job_id(&query);
+        wait_for_state(&runtime, &query_id, JobState::Running).await;
+        let preview = runtime
+            .submit(request(
+                &catalog,
+                3,
+                "lifecycle.logical-preview",
+                owner(OwnerKind::Session, "window-1", &session_id),
+                Some(&session_id),
+                b"echo",
+            ))
+            .unwrap();
+        let preview_id = job_id(&preview);
+        wait_for_state(&runtime, &preview_id, JobState::Queued).await;
+        adapter.release();
+        wait_for_state(&runtime, &query_id, JobState::Succeeded).await;
+        wait_for_state(&runtime, &preview_id, JobState::Succeeded).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn result_fetch_is_repeatable_and_receipt_is_idempotent() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"result",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let snapshot = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        let result = snapshot.result.unwrap();
+        let session_id = result
+            .published_session
+            .as_ref()
+            .and_then(|session| session.session_id.clone())
+            .unwrap();
+        assert_eq!(
+            runtime
+                .submit(request(
+                    &catalog,
+                    2,
+                    "lifecycle.query",
+                    owner(OwnerKind::Session, "window-1", &session_id),
+                    Some(&session_id),
+                    b"query",
+                ))
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+        assert_eq!(
+            runtime.result_reference(&result).unwrap().as_slice(),
+            b"result"
+        );
+        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        assert_eq!(
+            runtime.result_reference(&result).unwrap().as_slice(),
+            b"result"
+        );
+        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        assert_eq!(
+            AckDisposition::try_from(
+                runtime
+                    .acknowledge_result(result.clone())
+                    .unwrap()
+                    .disposition
+            )
+            .unwrap(),
+            AckDisposition::Claimed
+        );
+        assert_eq!(
+            AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
+                .unwrap(),
+            AckDisposition::AlreadyApplied
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn discarding_an_open_result_releases_its_orphan_session_once() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"result",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let result = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference { job_id: Some(id) }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .result
+            .unwrap();
+        assert_eq!(
+            AckDisposition::try_from(runtime.discard_result(result.clone()).unwrap().disposition)
+                .unwrap(),
+            AckDisposition::Discarded
+        );
+        assert_eq!(
+            AckDisposition::try_from(runtime.discard_result(result.clone()).unwrap().disposition)
+                .unwrap(),
+            AckDisposition::AlreadyApplied
+        );
+        assert_eq!(
+            AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
+                .unwrap(),
+            AckDisposition::Unavailable
+        );
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if adapter.released_sessions.lock().unwrap().len() == 1 {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(runtime.state.lock().unwrap().session_owners.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unclaimed_result_expiry_does_not_renew_on_poll() {
+        let adapter = TestAdapter::new();
+        let policy = JobRuntimePolicy {
+            unclaimed_result_ttl: Duration::from_millis(25),
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"result",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        let snapshot = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference { job_id: Some(id) }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        assert_eq!(
+            ResultDisposition::try_from(snapshot.result_disposition).unwrap(),
+            ResultDisposition::Expired
+        );
+        assert_eq!(
+            runtime
+                .result_reference(&snapshot.result.unwrap())
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if adapter.released_sessions.lock().unwrap().len() == 1 {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(runtime.state.lock().unwrap().session_owners.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_transfer_crossing_expiry_gets_one_bounded_receipt_allowance() {
+        let adapter = TestAdapter::new();
+        let policy = JobRuntimePolicy {
+            unclaimed_result_ttl: Duration::from_millis(25),
+            result_transfer_allowance: Duration::from_millis(100),
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, _, catalog) = runtime(policy, adapter);
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"result",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let result = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .result
+            .unwrap();
+        runtime.result_reference(&result).unwrap();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        assert_eq!(
+            ResultDisposition::try_from(
+                runtime
+                    .poll(PollJobsRequest {
+                        context: None,
+                        jobs: vec![JobReference {
+                            job_id: Some(id.clone()),
+                        }],
+                    })
+                    .unwrap()
+                    .jobs
+                    .pop()
+                    .unwrap()
+                    .result_disposition
+            )
+            .unwrap(),
+            ResultDisposition::Available
+        );
+        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        assert_eq!(
+            AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
+                .unwrap(),
+            AckDisposition::Claimed
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn retirement_sustains_more_than_4096_submissions_around_one_live_job() {
+        let adapter = TestAdapter::new();
+        let policy = JobRuntimePolicy {
+            unretired_submissions: 8,
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
+        let live = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"block",
+            ))
+            .unwrap();
+        let live_id = job_id(&live);
+        wait_for_state(&runtime, &live_id, JobState::Running).await;
+        runtime
+            .retire(RetireSubmissionsRequest {
+                context: None,
+                contiguous_through: 1,
+            })
+            .unwrap();
+        for sequence in 2..=5_000 {
+            let reference = SubmissionReference {
+                sequence,
+                envelope_sha256: vec![sequence as u8; 32],
+            };
+            runtime
+                .cancel(CancelJobRequest {
+                    context: None,
+                    submission: Some(reference),
+                    job: None,
+                    cancellation_nonce: Some(format!("cancel-{sequence}")),
+                })
+                .unwrap();
+            runtime
+                .retire(RetireSubmissionsRequest {
+                    context: None,
+                    contiguous_through: sequence,
+                })
+                .unwrap();
+        }
+        wait_for_state(&runtime, &live_id, JobState::Running).await;
+        adapter.release();
+        wait_for_state(&runtime, &live_id, JobState::Succeeded).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn owner_release_fences_only_the_bounded_unretired_submission_range() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let released_owner = owner(OwnerKind::Open, "window-1", "open-released");
+        runtime
+            .release_owner(released_owner.clone(), 5_000)
+            .unwrap();
+        assert_eq!(runtime.state.lock().unwrap().owner_fences.len(), 1);
+        assert_eq!(
+            SubmissionDisposition::try_from(
+                runtime
+                    .submit(request(
+                        &catalog,
+                        4_000,
+                        "lifecycle.open",
+                        released_owner.clone(),
+                        None,
+                        b"old",
+                    ))
+                    .unwrap()
+                    .disposition
+            )
+            .unwrap(),
+            SubmissionDisposition::Fenced
+        );
+        runtime
+            .retire(RetireSubmissionsRequest {
+                context: None,
+                contiguous_through: 5_000,
+            })
+            .unwrap();
+        assert!(runtime.state.lock().unwrap().owner_fences.is_empty());
+        assert_eq!(
+            SubmissionDisposition::try_from(
+                runtime
+                    .submit(request(
+                        &catalog,
+                        5_001,
+                        "lifecycle.open",
+                        released_owner,
+                        None,
+                        b"new",
+                    ))
+                    .unwrap()
+                    .disposition
+            )
+            .unwrap(),
+            SubmissionDisposition::Accepted
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn credential_unavailable_fails_only_its_remote_job() {
+        let adapter = TestAdapter::new();
+        let mut catalog = catalog();
+        let remote = catalog
+            .operations
+            .iter_mut()
+            .find(|operation| operation.operation_key == "lifecycle.open")
+            .unwrap();
+        remote.required_authority = vec![OperationAuthorityKindV1::RemoteRead];
+        let shutdown = CancellationToken::new();
+        let runtime = JobRuntime::new(
+            &catalog,
+            JobRuntimePolicy::default(),
+            adapter,
+            CallContext {
+                worker_epoch: Some("test-epoch".into()),
+                connection_epoch: 1,
+            },
+            shutdown.clone(),
+        )
+        .unwrap();
+        let mut remote_request = request(
+            &catalog,
+            1,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-1", "open-1"),
+            None,
+            b"remote",
+        );
+        remote_request.source_binding = Some("source-1".into());
+        remote_request.connection_revision = Some("revision-1".into());
+        remote_request.submission.as_mut().unwrap().envelope_sha256 =
+            submission_envelope_sha256(&remote_request);
+        let reply = runtime.submit(remote_request).unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::AwaitingCredentials).await;
+        let snapshot = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        let readiness = snapshot.credential_request.unwrap();
+        runtime
+            .supply_credentials(SupplyCredentialsRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                readiness_nonce: readiness.readiness_nonce,
+                source_binding: readiness.source_binding,
+                connection_revision: readiness.connection_revision,
+                credential_generation: None,
+                availability: CredentialAvailability::Unavailable as i32,
+                material: None,
+                unavailable_code: Some("locked".into()),
+            })
+            .unwrap();
+        wait_for_state(&runtime, &id, JobState::Failed).await;
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn result_capacity_is_reserved_before_a_job_enters_the_queue() {
+        let adapter = TestAdapter::new();
+        let policy = JobRuntimePolicy {
+            result_payload_bytes: 2 * 1024 * 1024,
+            unclaimed_result_bytes: 2 * 1024 * 1024,
+            unclaimed_results: 1,
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
+        let first = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"block",
+            ))
+            .unwrap();
+        wait_for_state(&runtime, &job_id(&first), JobState::Running).await;
+        assert_eq!(
+            runtime
+                .submit(request(
+                    &catalog,
+                    2,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-2", "open-2"),
+                    None,
+                    b"echo",
+                ))
+                .unwrap_err()
+                .code(),
+            tonic::Code::ResourceExhausted
+        );
+        adapter.release();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancel_drain_timeout_fails_the_worker_epoch() {
+        let adapter = TestAdapter::new();
+        adapter.ignore_cancel.store(true, Ordering::Release);
+        let policy = JobRuntimePolicy {
+            cancel_drain: Duration::from_millis(30),
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, shutdown, catalog) = runtime(policy, Arc::clone(&adapter));
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"ignore-cancel",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Running).await;
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                submission: None,
+                job: Some(JobReference { job_id: Some(id) }),
+                cancellation_nonce: Some("cancel-1".into()),
+            })
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), shutdown.cancelled())
+            .await
+            .unwrap();
+        adapter.release();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ordinary_session_release_waits_for_cleanup_without_inheriting_cancel_kill_scope() {
+        let adapter = TestAdapter::new();
+        let policy = JobRuntimePolicy {
+            cancel_drain: Duration::from_millis(10),
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, shutdown, catalog) = runtime(policy, Arc::clone(&adapter));
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        let query = runtime
+            .submit(request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session_id),
+                Some(&session_id),
+                b"slow-cancel",
+            ))
+            .unwrap();
+        let query_id = job_id(&query);
+        wait_for_state(&runtime, &query_id, JobState::Running).await;
+        runtime
+            .release_session(
+                owner(OwnerKind::Session, "window-1", &session_id),
+                SessionReference {
+                    session_id: Some(session_id),
+                },
+                0,
+            )
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!shutdown.is_cancelled());
+        wait_for_state(&runtime, &query_id, JobState::Canceled).await;
+        assert!(!shutdown.is_cancelled());
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if adapter.released_sessions.lock().unwrap().len() == 1 {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn optional_execution_timeout_cancels_drains_and_fails_only_the_job() {
+        let adapter = TestAdapter::new();
+        let policy = JobRuntimePolicy {
+            query_execution: Some(Duration::from_millis(20)),
+            cancel_drain: Duration::from_millis(100),
+            ..JobRuntimePolicy::default()
+        };
+        let (runtime, shutdown, catalog) = runtime(policy, adapter);
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session_id),
+                Some(&session_id),
+                b"block",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Failed).await;
+        let snapshot = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference { job_id: Some(id) }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        assert_eq!(
+            snapshot.failure.and_then(|failure| failure.code).as_deref(),
+            Some("executionTimeout")
+        );
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[test]
+    fn static_credential_bounds_are_checked_before_adapter_dispatch() {
+        let credential = decode_credential(
+            "generation-1",
+            CredentialMaterial {
+                kind: CredentialKind::AwsStatic as i32,
+                access_key_id: vec![b'a'; MAX_CREDENTIAL_ACCESS_KEY_BYTES + 1],
+                secret_access_key: vec![b's'; 1],
+                session_token: Vec::new(),
+                expires_unix_seconds: None,
+            },
+        );
+        assert_eq!(
+            credential.err().unwrap().code(),
+            tonic::Code::InvalidArgument
+        );
+    }
+}

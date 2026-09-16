@@ -135,6 +135,8 @@ message SubmitJobRequest {
   bytes inline_private_json = 8;
   optional TransferReference staged_input = 9;
   optional JobPolicySnapshot policy = 10;
+  optional string source_binding = 11;
+  optional string connection_revision = 12;
 }
 
 enum SubmissionDisposition {
@@ -193,6 +195,10 @@ message ResultReference {
   optional CallContext context = 1;
   optional JobReference job = 2;
   optional string result_id = 3;
+  optional string private_result_schema_sha256 = 4;
+  uint64 encoded_bytes = 5;
+  bytes object_sha256 = 6;
+  optional SessionReference published_session = 7;
 }
 
 message CredentialRequest {
@@ -211,6 +217,8 @@ message SubmissionSnapshot {
   optional JobFailure failure = 6;
   optional ResultReference result = 7;
   optional CredentialRequest credential_request = 8;
+  optional string job_policy_revision = 9;
+  optional string admission_policy_revision = 10;
 }
 
 message PollJobsRequest {
@@ -284,6 +292,7 @@ message ProjectRetainedRequest {
   optional string private_request_schema_sha256 = 4;
   bytes inline_private_json = 5;
   optional TransferReference staged_input = 6;
+  optional string transfer_id = 7;
 }
 
 message ProjectionChunk {
@@ -295,11 +304,13 @@ message ReleaseSessionRequest {
   optional CallContext context = 1;
   optional OwnerReference owner = 2;
   optional SessionReference session = 3;
+  uint64 submission_fence_through = 4;
 }
 
 message ReleaseOwnerRequest {
   optional CallContext context = 1;
   optional OwnerReference owner = 2;
+  uint64 submission_fence_through = 3;
 }
 
 message RevokeConnectionRevisionRequest {

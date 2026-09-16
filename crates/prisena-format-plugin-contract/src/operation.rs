@@ -23,17 +23,17 @@ pub const OPERATION_CATALOG_ARTIFACT_ID_V1: &str = "worker.operation-catalog";
 
 pub const MAX_OPERATION_CATALOG_BYTES: u64 = 256 * 1024;
 pub const MAX_OPERATION_DECLARATIONS: usize = 512;
-pub const MAX_OPERATION_GRANTS: usize = 16;
+pub const MAX_OPERATION_AUTHORITIES: usize = 16;
 pub const MAX_OPERATION_ID_BYTES: usize = 96;
 pub const MAX_OPERATION_KEY_BYTES: usize = 128;
-pub const MAX_OPERATION_PRIVATE_PAYLOAD_BYTES: u32 = 8 * 1024 * 1024;
+pub const MAX_OPERATION_PRIVATE_PAYLOAD_BYTES: u32 = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationProtocolPolicyV1 {
     pub max_catalog_bytes: u64,
     pub max_declarations: usize,
-    pub max_grants_per_operation: usize,
+    pub max_authorities_per_operation: usize,
     pub max_id_bytes: usize,
     pub max_operation_key_bytes: usize,
     pub max_control_message_bytes: usize,
@@ -54,7 +54,7 @@ pub const fn managed_operation_protocol_policy_v1() -> OperationProtocolPolicyV1
     OperationProtocolPolicyV1 {
         max_catalog_bytes: MAX_OPERATION_CATALOG_BYTES,
         max_declarations: MAX_OPERATION_DECLARATIONS,
-        max_grants_per_operation: MAX_OPERATION_GRANTS,
+        max_authorities_per_operation: MAX_OPERATION_AUTHORITIES,
         max_id_bytes: MAX_OPERATION_ID_BYTES,
         max_operation_key_bytes: MAX_OPERATION_KEY_BYTES,
         max_control_message_bytes: CONTROL_ENCODED_MESSAGE_BYTES,
@@ -122,13 +122,11 @@ pub enum OperationClassV1 {
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(rename_all = "camelCase")]
-pub enum OperationGrantKindV1 {
+pub enum OperationAuthorityKindV1 {
     LocalFileRead,
     LocalDirectoryRead,
     RemoteRead,
     OutputTransaction,
-    Helper,
-    Spill,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -146,7 +144,7 @@ pub struct OperationDeclarationV1 {
     /// without becoming Query Runs. Engine executions always set this flag;
     /// ordinary retained and physical live projections leave it false.
     pub requires_execution_permit: bool,
-    pub required_grants: Vec<OperationGrantKindV1>,
+    pub required_authority: Vec<OperationAuthorityKindV1>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -168,7 +166,7 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
                        class: OperationClassV1,
                        cancellable: bool,
                        requires_execution_permit: bool,
-                       required_grants: Vec<OperationGrantKindV1>| {
+                       required_authority: Vec<OperationAuthorityKindV1>| {
         OperationDeclarationV1 {
             operation_key: operation_key.into(),
             function_id: "parquet.recognize".into(),
@@ -179,11 +177,11 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
             response_schema_sha256: digest_bytes(
                 format!("prisena-lifecycle-test-response-v1:{operation_key}").as_bytes(),
             ),
-            max_request_bytes: 4 * 1024,
-            max_response_bytes: 64 * 1024,
+            max_request_bytes: 1024 * 1024,
+            max_response_bytes: 2 * 1024 * 1024,
             cancellable,
             requires_execution_permit,
-            required_grants,
+            required_authority,
         }
     };
     OperationCatalogV1 {
@@ -195,7 +193,7 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
                 OperationClassV1::Open,
                 true,
                 false,
-                vec![OperationGrantKindV1::LocalFileRead],
+                vec![OperationAuthorityKindV1::LocalFileRead],
             ),
             declaration(
                 "lifecycle.project",
@@ -209,24 +207,28 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
                 OperationClassV1::LiveRead,
                 true,
                 true,
-                vec![OperationGrantKindV1::LocalFileRead],
+                vec![OperationAuthorityKindV1::LocalFileRead],
+            ),
+            declaration(
+                "lifecycle.remote-read",
+                OperationClassV1::LiveRead,
+                true,
+                false,
+                vec![OperationAuthorityKindV1::RemoteRead],
             ),
             declaration(
                 "lifecycle.query",
                 OperationClassV1::EngineExecution,
                 false,
                 true,
-                vec![OperationGrantKindV1::LocalFileRead],
+                vec![OperationAuthorityKindV1::LocalFileRead],
             ),
             declaration(
                 "lifecycle.generate",
                 OperationClassV1::Generation,
                 true,
                 false,
-                vec![
-                    OperationGrantKindV1::OutputTransaction,
-                    OperationGrantKindV1::Helper,
-                ],
+                vec![OperationAuthorityKindV1::OutputTransaction],
             ),
         ],
     }
@@ -239,7 +241,7 @@ pub enum OperationCatalogErrorCodeV1 {
     BoundsExceeded,
     DuplicateOperation,
     InvalidDeclaration,
-    InvalidGrantClosure,
+    InvalidAuthorityClosure,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -295,7 +297,7 @@ pub fn validate_operation_catalog_v1(
             || operation.max_response_bytes == 0
             || operation.max_request_bytes > policy.max_private_payload_bytes
             || operation.max_response_bytes > policy.max_private_payload_bytes
-            || operation.required_grants.len() > policy.max_grants_per_operation
+            || operation.required_authority.len() > policy.max_authorities_per_operation
             || (operation.class == OperationClassV1::EngineExecution
                 && !operation.requires_execution_permit)
             || (operation.requires_execution_permit
@@ -309,48 +311,46 @@ pub fn validate_operation_catalog_v1(
                 "operation-declaration",
             ));
         }
-        let grants = operation
-            .required_grants
+        let authority = operation
+            .required_authority
             .iter()
             .copied()
             .collect::<BTreeSet<_>>();
-        if grants.len() != operation.required_grants.len()
-            || !valid_grant_closure(operation.class, &grants)
+        if authority.len() != operation.required_authority.len()
+            || !valid_authority_closure(operation.class, &authority)
         {
             return Err(catalog_error(
-                OperationCatalogErrorCodeV1::InvalidGrantClosure,
-                "grant-closure",
+                OperationCatalogErrorCodeV1::InvalidAuthorityClosure,
+                "authority-closure",
             ));
         }
     }
     Ok(())
 }
 
-fn valid_grant_closure(class: OperationClassV1, grants: &BTreeSet<OperationGrantKindV1>) -> bool {
+fn valid_authority_closure(
+    class: OperationClassV1,
+    authority: &BTreeSet<OperationAuthorityKindV1>,
+) -> bool {
     let source = [
-        OperationGrantKindV1::LocalFileRead,
-        OperationGrantKindV1::LocalDirectoryRead,
-        OperationGrantKindV1::RemoteRead,
+        OperationAuthorityKindV1::LocalFileRead,
+        OperationAuthorityKindV1::LocalDirectoryRead,
+        OperationAuthorityKindV1::RemoteRead,
     ];
     match class {
         OperationClassV1::Open | OperationClassV1::LiveRead => {
-            !grants.is_empty() && grants.iter().all(|grant| source.contains(grant))
+            !authority.is_empty() && authority.iter().all(|value| source.contains(value))
         }
-        OperationClassV1::RetainedProjection | OperationClassV1::Control => grants.is_empty(),
+        OperationClassV1::RetainedProjection | OperationClassV1::Control => authority.is_empty(),
         OperationClassV1::EngineExecution => {
-            grants.iter().any(|grant| source.contains(grant))
-                && grants
-                    .iter()
-                    .all(|grant| source.contains(grant) || *grant == OperationGrantKindV1::Spill)
+            authority.iter().any(|value| source.contains(value))
+                && authority.iter().all(|value| source.contains(value))
         }
         OperationClassV1::Generation => {
-            grants.contains(&OperationGrantKindV1::OutputTransaction)
-                && grants.iter().all(|grant| {
-                    matches!(
-                        grant,
-                        OperationGrantKindV1::OutputTransaction | OperationGrantKindV1::Helper
-                    )
-                })
+            authority.contains(&OperationAuthorityKindV1::OutputTransaction)
+                && authority
+                    .iter()
+                    .all(|value| *value == OperationAuthorityKindV1::OutputTransaction)
         }
     }
 }
@@ -368,125 +368,6 @@ fn catalog_error(
     subject: &'static str,
 ) -> OperationCatalogErrorV1 {
     OperationCatalogErrorV1 { code, subject }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum OperationOwnerV1 {
-    Process {
-        process_id: String,
-    },
-    Opening {
-        window_id: String,
-        open_request_id: String,
-    },
-    Session {
-        window_id: String,
-        session_id: String,
-    },
-    Generation {
-        window_id: String,
-        generation_id: String,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OperationBudgetV1 {
-    pub source_bytes: String,
-    pub working_bytes: String,
-    pub retained_bytes: String,
-    pub output_bytes: String,
-    pub host_requests: u16,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OperationAccountingV1 {
-    pub source_requested_bytes: String,
-    pub source_completed_bytes: String,
-    pub working_reserved_bytes: String,
-    pub retained_reserved_bytes: String,
-    pub output_completed_bytes: String,
-    pub host_requests: u16,
-    pub open_reservations: u16,
-}
-
-impl OperationAccountingV1 {
-    pub fn zero() -> Self {
-        Self {
-            source_requested_bytes: "0".into(),
-            source_completed_bytes: "0".into(),
-            working_reserved_bytes: "0".into(),
-            retained_reserved_bytes: "0".into(),
-            output_completed_bytes: "0".into(),
-            host_requests: 0,
-            open_reservations: 0,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum OperationFailureCodeV1 {
-    ContractMismatch,
-    CatalogMismatch,
-    ArtifactMismatch,
-    MalformedFrame,
-    MalformedMetadata,
-    UnknownOperation,
-    OperationNotSelected,
-    OperationClassMismatch,
-    PrivateSchemaMismatch,
-    OwnerMismatch,
-    EpochMismatch,
-    DuplicateOperation,
-    DuplicateRequest,
-    InvalidGrant,
-    GrantRevoked,
-    SourceRejected,
-    SourceChanged,
-    AccountingRejected,
-    ResourceExhausted,
-    DeadlineExceeded,
-    Cancelled,
-    CancelTooLate,
-    CandidateMismatch,
-    OutputConflict,
-    HelperFailed,
-    AdapterFailed,
-    WorkerLost,
-    Shutdown,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OperationFailureV1 {
-    pub code: OperationFailureCodeV1,
-    pub subject: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CandidateAuditV1 {
-    pub candidate_id: String,
-    pub current_arena_bytes: String,
-    pub whole_subject_bytes: String,
-    pub accounting_sha256: Sha256Digest,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CommitAcknowledgedV1 {
-    pub candidate_id: String,
-    pub claim_id: String,
-    pub session_id: String,
-    pub subject_id: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -536,14 +417,20 @@ fn operation_contract_artifacts_with_policy_v1(
     let mut semantic_revisions = vec![
         named_revision("bounded-bulk-chunk-exact-total", "v2"),
         named_revision("cancel-acknowledge-then-drain", "v2"),
+        named_revision("constant-size-coalesced-progress", "v1"),
         named_revision("credential-readiness-available-unavailable", "v2"),
         named_revision("dual-inherited-unix-grpc-lanes", "v2"),
         named_revision("format-private-schema-digest-routing", "v1"),
         named_revision("grpc-rpc-lifetime-independent-job", "v2"),
+        named_revision("job-execution-time-excludes-queue-and-readiness", "v1"),
+        named_revision("oldest-eligible-capacity-scheduling", "v1"),
+        named_revision("open-result-session-orphan-release", "v1"),
+        named_revision("owner-release-and-window-fence", "v2"),
         named_revision("per-call-worker-epoch-correlation", "v2"),
         named_revision("protobuf-presence-enum-and-bound-validation", "v2"),
         named_revision("retained-projection-bulk-admission", "v2"),
-        named_revision("result-fetch-receipt-expiry", "v2"),
+        named_revision("result-pool-reservation-before-admission", "v1"),
+        named_revision("result-fetch-receipt-expiry", "v3"),
         named_revision("scope-labelled-resource-report", "v2"),
         named_revision("submission-digest-idempotency-retirement", "v2"),
         named_revision("target-platform-sdk-identity", "v2"),
@@ -609,20 +496,12 @@ fn operation_contract_artifacts_with_policy_v1(
 pub fn operation_catalog_sha256(catalog: &OperationCatalogV1) -> Sha256Digest {
     let mut catalog = catalog.clone();
     for operation in &mut catalog.operations {
-        operation.required_grants.sort();
+        operation.required_authority.sort();
     }
     catalog
         .operations
         .sort_by(|left, right| left.operation_key.cmp(&right.operation_key));
     digest_bytes(&serde_json::to_vec(&catalog).expect("operation catalog is serializable"))
-}
-
-pub fn candidate_audit_sha256(audit: &CandidateAuditV1) -> Sha256Digest {
-    digest_bytes(&serde_json::to_vec(audit).expect("candidate audit is serializable"))
-}
-
-pub fn operation_accounting_sha256(accounting: &OperationAccountingV1) -> Sha256Digest {
-    digest_bytes(&serde_json::to_vec(accounting).expect("operation accounting is serializable"))
 }
 
 #[cfg(test)]
@@ -648,9 +527,9 @@ mod tests {
             max_response_bytes: 2048,
             cancellable: true,
             requires_execution_permit: false,
-            required_grants: vec![
-                OperationGrantKindV1::RemoteRead,
-                OperationGrantKindV1::LocalFileRead,
+            required_authority: vec![
+                OperationAuthorityKindV1::RemoteRead,
+                OperationAuthorityKindV1::LocalFileRead,
             ],
         }
     }
@@ -789,6 +668,18 @@ mod tests {
                 .into_iter()
                 .all(|field| message_fields["ResourceUsage"].contains(field))
         );
+        assert!(
+            [
+                "job",
+                "result_id",
+                "private_result_schema_sha256",
+                "encoded_bytes",
+                "object_sha256",
+                "published_session",
+            ]
+            .into_iter()
+            .all(|field| message_fields["ResultReference"].contains(field))
+        );
 
         let maximal_chunk = crate::grpc::wire::TransferChunk {
             context: Some(crate::grpc::wire::CallContext {
@@ -812,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_digest_ignores_declaration_and_grant_order_but_covers_private_schema() {
+    fn catalog_digest_ignores_declaration_and_authority_order_but_covers_private_schema() {
         let identity = managed_operation_contract_identity_v1(&platform());
         let mut first = OperationCatalogV1 {
             schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
@@ -822,7 +713,7 @@ mod tests {
         let mut second = first.clone();
         second.operations.reverse();
         for operation in &mut second.operations {
-            operation.required_grants.reverse();
+            operation.required_authority.reverse();
         }
         assert_eq!(
             operation_catalog_sha256(&first),
@@ -892,13 +783,13 @@ mod tests {
         );
 
         let mut write_through_open = valid;
-        write_through_open.operations[0].required_grants =
-            vec![OperationGrantKindV1::OutputTransaction];
+        write_through_open.operations[0].required_authority =
+            vec![OperationAuthorityKindV1::OutputTransaction];
         assert_eq!(
             validate_operation_catalog_v1(&write_through_open, &identity, &policy)
                 .unwrap_err()
                 .code,
-            OperationCatalogErrorCodeV1::InvalidGrantClosure
+            OperationCatalogErrorCodeV1::InvalidAuthorityClosure
         );
     }
 }

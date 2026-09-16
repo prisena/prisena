@@ -34,7 +34,8 @@ state and immutable delivered Run evidence. Failed File Tabs reopen explicitly
 in their existing slots with fresh Session references; old Run provenance stays
 unchanged. Default Workers enforce supported local Open/Session limits and
 report their scope and use. The host owns no structure-resource audit or
-cross-Worker admission ledger. This Session model also remains unimplemented.
+cross-Worker admission ledger. The production format Session model remains
+unimplemented.
 
 [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md) selects
 private tonic/prost gRPC with Protobuf common messages and bounded private JSON.
@@ -44,11 +45,11 @@ with one unfinished Query per Session, explicit cancel/drain, bounded result
 receipt/expiry and safe submission retirement. The agreed capacities, deadlines
 and result bounds are editable Settings defaults: Job snapshots stay frozen,
 shared limits drain down after reductions and calls keep their starting
-budgets. The production contract crate, host connector, Worker server and
-non-shipping lifecycle peer now pass focused transport gates; Job/Settings
-implementation and acceptance are pending.
+budgets. The production contract crate, host connector, Worker server, common
+Job runtime and non-shipping lifecycle adapter pass focused gates; durable
+Settings and product integration remain pending.
 
-The implemented transport fixes encoded control messages at 64 KiB and encoded
+The transport fixes encoded control messages at 64 KiB and encoded
 bulk messages at 256 KiB. One transferred object is at most 64 MiB and 4,096
 chunks. Control and bulk admit at most 16 and 8 concurrent streams with 1 MiB
 and 16 MiB aggregate buffer ceilings respectively; these parser and transport
@@ -154,27 +155,19 @@ worktree-bound receipts, execution reports, selected ORC/Hudi helper staging,
 atomic active-tree replacement, and a real admitted/reaped test worker. No
 production format or format-neutral application graph has crossed this seam.
 
-#271 implements the operation foundation. The closed, platform-specific
-Operation Contract Identity covers the binary frame layout, typed control and
-host-port schemas, fixed policy and semantic revisions; each worker's private
-operation catalog has its own digest. `prisena-format-worker-runtime` owns the
-bounded adapter queue, two-lane transport, fd reads, host-port correlation,
-accounting cleanup and candidate lifecycle. `prisena-format-plugin-host` owns
-the matching connection, source/output/helper authority, terminal fencing and
-drain. This primitive accepts already-connected Unix sockets and a test
-adapter.
+#271 implemented the superseded PFO1 operation foundation. #303 and #304 remove
+its frames, host ports/accounting, candidate commitment and permanent terminal
+handles. The current non-shipping foundation uses the exact generated gRPC
+contract and Worker-owned bounded Jobs described above.
 
-#272 adds a second, mutually exclusive `selected-worker` composition for
-`prisena-core` and the Tauri shell. Its Workbench stores only native owner
-records, opaque worker connections, common budgets/accounting, and bounded
-private bytes. One generic command derives operation class, function, Window,
-Opening/Session/Generation owner, grants, claim and Run identity from native
-registries; format modules retain strict private JSON decoders in the one
-frontend. Candidate payloads are decoded before Open commit, while rejected
-Run payloads are released through their host-minted identity. Host-owned local
-Workspace pagination/recognition preserves process-wide canonical-path
-ownership, and the durable settings/Connection/Keychain authority remains
-available. Native Window destruction retires its basic owner registry.
+#272 added the mutually exclusive `selected-worker` composition for
+`prisena-core` and the Tauri shell. Its current Workbench stores Window-scoped
+prepared submissions and Job/result handles behind generic submit, lookup,
+retry, poll, cancel, fetch, receipt, retirement, projection and release
+commands. Host-owned Workspace pagination/recognition and durable
+settings/Connection/Keychain authority remain available. The common host records
+Worker-minted Session references before result receipt and releases them on
+discard; source delegation and production Session attachment follow later.
 `format-host:check` proves the
 normal selected host graph contains no format leaf/provider, DataFusion, Query,
 Generator, capture, or worker runtime and explicitly formats both `include!`
@@ -1375,9 +1368,9 @@ to the implementation.
 | Format frontend registration | `FormatFrontendModule` and the application-lifetime `AdmittedFormatFunctions` registry under `src/formats/frontend/` | Keep one frontend bundle; validate one owner per known Parquet/Paimon function; project each selected format-native File Route from one immutable `available` / `notSelected` snapshot; map actions through format-owned helpers, with `notProvided` carrying no fabricated Function ID; keep Paimon child routes parent-owned; perform no discovery, native authority or Workbench lifecycle transition |
 | Format build orchestration | `FormatBuildWorkspace` and `prisena-format-build` in `crates/prisena-format-plugin-build` | Resolve one argument-only Format Build Selection into exact coarse groups, private roles, functions, helpers, worker grouping, cache roles, and source roots; hash the closed current source closure; build the test worker or retain the Compatibility Cohort; stream and atomically replace one worktree-local active tree; independently re-admit it; bind it to an exact receipt; and archive commands, cache state, Cargo Fresh units and timings, helper/frontend work, artifacts, and resource counters. Own no runtime format operation or Tauri lifecycle |
 | Format operation contract | Generated Protobuf descriptor, exact contract/catalog identities and fixed gRPC bounds in `crates/prisena-format-plugin-contract` | Define the two common gRPC services and typed identity/lifecycle/authority/policy/transfer messages; derive one platform/SDK-specific identity from the descriptor set, RPC modes, fixed bounds and semantic revisions; keep format-private JSON behind exact schema digests without defining a common evidence shape |
-| Format worker runtime | `GrpcWorkerRuntime` in `crates/prisena-format-worker-runtime` | Serve two one-shot inherited tonic connections, bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity, enforce message/stream/flow bounds, validate exact chunk totals and stop both lanes together. The asynchronous Job state machine and adapter dispatch are the next implementation step |
-| Selected Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatOperationAuthority`, and `FormatOutputTransaction` in the `selected-worker` composition of `prisena-core` | Own Window-local Opening/Session/Generation/Run identities; derive operation class and worker route from the admitted catalog; materialize only native grants; bind committed opaque subjects; retain bounded private payloads; arbitrate process Open/execution/Generation work; coordinate candidate commit/abort/release, no-replace output, worker-loss fencing and drained teardown without importing format evidence |
-| Format worker host connection | `WorkerConnection` in `crates/prisena-format-plugin-host` | Consume each inherited Unix stream once through a custom tonic connector; validate matching control/bulk Hellos, encoded-message limits and exact artifact/catalog/descriptor/semantic/epoch/bootstrap identity; refuse reconnect and fail closed for legacy calls until the Job dispatcher lands. The startup supervisor attaches both lanes before Ready |
+| Format worker runtime | `GrpcWorkerRuntime` and its private `JobRuntime` in `crates/prisena-format-worker-runtime` | Serve two one-shot inherited tonic connections; bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity; own bounded submission retirement, oldest-eligible queues, class/Session/Window capacity, credential readiness, coalesced progress, cancel drain, repeatable result fetch/receipt/expiry, orphan Open Session release, retained projection admission, owner release and shutdown around one private adapter seam |
+| Selected Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatJobTarget` and `PrivateFormatPayload` in the `selected-worker` composition of `prisena-core` | Own Window-scoped prepared submissions and Job/result bindings; derive Worker/function/private schema from the admitted catalog; expose generic submit/reconcile/poll/cancel/fetch/receipt/retire/project/release operations; retain no source byte port, candidate, host scheduler or format evidence |
+| Format worker host connection | `WorkerConnection` in `crates/prisena-format-plugin-host` | Consume each inherited Unix stream once through a custom tonic connector; validate matching control/bulk Hellos and exact identities; stage bounded inputs; submit/reconcile/poll/cancel Jobs; fetch and receipt immutable results; issue retained projections and owner release; refuse reconnect. The startup supervisor attaches both lanes before Ready |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |

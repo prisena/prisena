@@ -385,13 +385,13 @@ impl FormatPluginRuntime {
 fn selected_owner_cleanup_command(command: &str) -> bool {
     matches!(
         command,
-        "abort_format_open"
-            | "cancel_open_attempt"
-            | "cancel_open_request"
+        "cancel_format_job"
+            | "cancel_format_submission"
+            | "retire_format_submissions"
+            | "acknowledge_format_job_result"
+            | "discard_format_job_result"
             | "close_format_session"
             | "close_inspection_session"
-            | "discard_format_run"
-            | "close_format_generation"
             | "close_workbench_window"
     )
 }
@@ -798,10 +798,13 @@ mod selected_tests {
             "worker",
         );
         for command in [
-            "abort_format_open",
+            "cancel_format_job",
+            "cancel_format_submission",
+            "retire_format_submissions",
+            "acknowledge_format_job_result",
+            "discard_format_job_result",
             "close_format_session",
-            "discard_format_run",
-            "close_format_generation",
+            "close_inspection_session",
             "close_workbench_window",
         ] {
             assert_eq!(runtime.invoke_rejection_code(command), None);

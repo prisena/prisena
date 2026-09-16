@@ -1,12 +1,15 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport foundation implemented.** ADR-0139 through
+> **Accepted target; transport and common Job foundation implemented.** ADR-0139 through
 > ADR-0146 define this interface. The non-shipping Worker now uses the exact
 > Protobuf descriptor identity and two bounded tonic/prost gRPC connections over
-> inherited Unix streams. The application still defaults to the static
-> `compatibility-all` composition; Job execution, delegated authority,
-> Worker-owned Sessions/generation and the final cutover remain pending.
+> inherited Unix streams, and the non-shipping lifecycle adapter exercises the
+> bounded asynchronous Job scheduler, cancellation, result store and owner
+> release, including common Worker-minted Session references and orphan cleanup.
+> The application still defaults to the static `compatibility-all`
+> composition; delegated authority, production Session arenas/generation and
+> the final cutover remain pending.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
 Jobs, Query, generation, source/output authority, Worker loss or native
@@ -309,8 +312,8 @@ owner/process teardown; and every local/contained-remote/native resource matrix.
 
 The [Application Worker Cutover](decisions/0144-build-one-default-format-worker-with-the-application.md)
 occurs once after all eight adapters pass. It removes `compatibility-all`,
-`selected-worker`, remaining host ports/accounting/candidates, static direct
-dispatch, `embeddedMigration` and host format/engine/writer/helper dependencies
+`selected-worker`, static direct dispatch, `embeddedMigration` and host
+format/engine/writer/helper dependencies
 in the same product switch. Foundations may land earlier, but no shipping format
 mixes providers or falls back to static execution.
 

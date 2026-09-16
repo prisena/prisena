@@ -18,9 +18,11 @@
   behavior and numeric defaults below, and required those defaults to be
   configurable in Settings. [Replace PFO1 with the exact gRPC Format Worker
   contract](https://github.com/prisena/prisena/issues/303) implements the exact
-  Protobuf identity, bounded inherited control/bulk lanes and non-shipping
-  lifecycle peer. Job state, dispatch, Settings and product integration remain
-  pending; the transport gates do not claim those behaviors.
+  Protobuf identity and bounded inherited control/bulk lanes. [Implement
+  bounded asynchronous Worker Jobs and generic host dispatch](https://github.com/prisena/prisena/issues/304)
+  implements the common Job state, scheduling, cancellation, result and owner
+  lifecycle through the non-shipping adapter. Settings and product integration
+  remain pending; these foundation gates do not claim those behaviors.
 - **Decision ticket:** [Decide the asynchronous Worker Job model and operation
   catalog](https://github.com/prisena/prisena/issues/293)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing
