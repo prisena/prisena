@@ -207,6 +207,10 @@ is bounded to 64 ASCII bytes, and failure code/subject text to 96 ASCII bytes;
 invalid adapter text is replaced rather than truncated. Durable settings for
 the configurable values land in the Settings issue.
 
+Post-retirement result receipt reconciliation uses a separate bounded set of
+at most 4,096 lightweight records. A record carries no result bytes and is
+reaped after the 35-second transfer-plus-control allowance.
+
 Normal process shutdown first allows the default 30-second Job cancel drain
 plus the 5-second control acknowledgement allowance. Only after that phase does
 the separate 2-second startup-protocol stop/reap grace begin.

@@ -353,6 +353,7 @@ struct JobRecord {
     cancellation: CancellationToken,
     slot_reserved: bool,
     terminal_reserved: bool,
+    owner_released: bool,
     submission_retired: bool,
     terminal_at: Option<Instant>,
 }
@@ -868,6 +869,7 @@ impl JobRuntime {
                     cancellation,
                     slot_reserved: false,
                     terminal_reserved: true,
+                    owner_released: false,
                     submission_retired: false,
                     terminal_at: None,
                 },
@@ -1206,6 +1208,7 @@ impl JobRuntime {
     pub(crate) fn finish_result_transfer(&self, job_id: &str, result_id: &str, completed: bool) {
         if let Ok(mut state) = self.state.lock() {
             let mut released = 0;
+            let mut terminal_released = false;
             if let Some(job) = state.jobs.get_mut(job_id)
                 && let Some(result) = job.result.as_mut()
                 && result.result_id == result_id
@@ -1236,8 +1239,15 @@ impl JobRuntime {
                     released = job.result_reservation;
                     job.result_reservation = 0;
                 }
+                if result.transfers == 0 && job.owner_released && job.terminal_reserved {
+                    job.terminal_reserved = false;
+                    terminal_released = true;
+                }
             }
             state.result_reserved_bytes = state.result_reserved_bytes.saturating_sub(released);
+            if terminal_released {
+                state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+            }
             self.reap_locked(&mut state, Instant::now());
             self.collect_releasable_locked(&mut state);
         }
@@ -1548,6 +1558,9 @@ impl JobRuntime {
         };
         let deadline = tokio::time::Instant::now() + cancel_drain;
         loop {
+            let notified = self.state_changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             let drained = self
                 .state
                 .lock()
@@ -1560,10 +1573,7 @@ impl JobRuntime {
             if drained {
                 return true;
             }
-            if tokio::time::timeout_at(deadline, self.state_changed.notified())
-                .await
-                .is_err()
-            {
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
                 self.worker_shutdown.cancel();
                 return false;
             }
@@ -1824,27 +1834,16 @@ impl JobRuntime {
     }
 
     fn spawn_session_release(&self, session_id: String) {
-        if self
-            .cleanup_active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
-                active.checked_add(1)
-            })
-            .is_err()
-        {
-            self.worker_shutdown.cancel();
-            return;
-        }
         let adapter = Arc::clone(&self.adapter);
-        let cleanup_active = Arc::clone(&self.cleanup_active);
-        let state_changed = Arc::clone(&self.state_changed);
-        tokio::task::spawn_blocking(move || {
-            adapter.release_session(&session_id);
-            cleanup_active.fetch_sub(1, Ordering::AcqRel);
-            state_changed.notify_waiters();
-        });
+        self.spawn_cleanup(move || adapter.release_session(&session_id));
     }
 
     fn spawn_owner_release(&self, owner: OwnerReference) {
+        let adapter = Arc::clone(&self.adapter);
+        self.spawn_cleanup(move || adapter.release_owner(&owner));
+    }
+
+    fn spawn_cleanup(&self, cleanup: impl FnOnce() + Send + 'static) {
         if self
             .cleanup_active
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
@@ -1855,11 +1854,10 @@ impl JobRuntime {
             self.worker_shutdown.cancel();
             return;
         }
-        let adapter = Arc::clone(&self.adapter);
         let cleanup_active = Arc::clone(&self.cleanup_active);
         let state_changed = Arc::clone(&self.state_changed);
         tokio::task::spawn_blocking(move || {
-            adapter.release_owner(&owner);
+            cleanup();
             cleanup_active.fetch_sub(1, Ordering::AcqRel);
             state_changed.notify_waiters();
         });
@@ -1886,6 +1884,10 @@ impl JobRuntime {
             .result_reserved_bytes
             .saturating_sub(job.result_reservation);
         job.result_reservation = 0;
+        if job.owner_released && job.terminal_reserved {
+            job.terminal_reserved = false;
+            state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+        }
     }
 
     fn finish_canceled_locked(&self, state: &mut RuntimeState, job_id: &str) {
@@ -1901,6 +1903,10 @@ impl JobRuntime {
             .result_reserved_bytes
             .saturating_sub(job.result_reservation);
         job.result_reservation = 0;
+        if job.owner_released && job.terminal_reserved {
+            job.terminal_reserved = false;
+            state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+        }
     }
 
     fn update_progress(self: &Arc<Self>, job_id: &str, progress: JobProgress) {
@@ -2013,6 +2019,7 @@ impl JobRuntime {
     fn cancel_for_release_locked(&self, state: &mut RuntimeState, job_id: &str) {
         let active_execution = if let Some(job) = state.jobs.get_mut(job_id) {
             let active_execution = matches!(job.state, JobState::Running | JobState::Canceling);
+            job.owner_released = true;
             job.cancellation.cancel();
             job.state = JobState::Canceling;
             job.credential_request = None;
@@ -2027,7 +2034,9 @@ impl JobRuntime {
 
     fn discard_for_release_locked(&self, state: &mut RuntimeState, job_id: &str) -> bool {
         let mut released = 0;
+        let mut terminal_released = false;
         if let Some(job) = state.jobs.get_mut(job_id) {
+            job.owner_released = true;
             if job.result_disposition == ResultDisposition::Available {
                 job.result_disposition = ResultDisposition::Discarded;
             }
@@ -2038,8 +2047,19 @@ impl JobRuntime {
                 released = job.result_reservation;
                 job.result_reservation = 0;
             }
+            let cleanup_complete = job
+                .result
+                .as_ref()
+                .is_none_or(|result| result.transfers == 0);
+            if cleanup_complete && job.terminal_reserved {
+                job.terminal_reserved = false;
+                terminal_released = true;
+            }
         }
         state.result_reserved_bytes = state.result_reserved_bytes.saturating_sub(released);
+        if terminal_released {
+            state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+        }
         let orphan_released = self.release_orphan_session_locked(state, job_id);
         self.collect_releasable_locked(state);
         orphan_released
@@ -3304,6 +3324,85 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn receipt_reconciliation_records_are_bounded_and_reaped_after_their_deadline() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(
+            JobRuntimePolicy {
+                unretired_submissions: 1,
+                result_transfer_allowance: Duration::from_millis(20),
+                ..JobRuntimePolicy::default()
+            },
+            adapter,
+        );
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"first",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let result = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .result
+            .unwrap();
+        runtime.result_reference(&result).unwrap();
+        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        runtime
+            .retire(RetireSubmissionsRequest {
+                context: None,
+                contiguous_through: 1,
+            })
+            .unwrap();
+        runtime.acknowledge_result(result).unwrap();
+        assert_eq!(
+            runtime
+                .submit(request(
+                    &catalog,
+                    2,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-2", "open-2"),
+                    None,
+                    b"second",
+                ))
+                .unwrap_err()
+                .code(),
+            tonic::Code::ResourceExhausted
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(
+            SubmissionDisposition::try_from(
+                runtime
+                    .submit(request(
+                        &catalog,
+                        2,
+                        "lifecycle.open",
+                        owner(OwnerKind::Open, "window-2", "open-2"),
+                        None,
+                        b"second",
+                    ))
+                    .unwrap()
+                    .disposition
+            )
+            .unwrap(),
+            SubmissionDisposition::Accepted
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn discarding_an_open_result_releases_its_orphan_session_once() {
         let adapter = TestAdapter::new();
         let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
@@ -3892,6 +3991,20 @@ mod tests {
         assert!(!shutdown.is_cancelled());
         wait_for_state(&runtime, &query_id, JobState::Canceled).await;
         assert!(!shutdown.is_cancelled());
+        {
+            let state = runtime.state.lock().unwrap();
+            assert_eq!(state.terminal_reservations, 0);
+            let report = runtime.resource_report_locked(&state, "policy-1".into());
+            assert_eq!(
+                report
+                    .usage
+                    .iter()
+                    .find(|usage| usage.resource.as_deref() == Some("terminal-reservations"))
+                    .unwrap()
+                    .in_use,
+                0
+            );
+        }
         tokio::time::timeout(Duration::from_secs(1), async {
             loop {
                 if adapter.released_sessions.lock().unwrap().len() == 1 {

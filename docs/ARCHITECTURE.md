@@ -54,6 +54,9 @@ submission/fence identities and a 30-second staged-input expiry. Common poll
 pages carry at most 256 Job IDs; progress phase text is bounded to 64 ASCII
 bytes and failure code/subject text to 96 ASCII bytes. ADR-0142 owns these
 defaults and distinguishes editable values from fixed wire-safety caps.
+The Worker separately retains at most 4,096 lightweight post-retirement result
+receipt reconciliation records; each expires after the fixed 35-second
+transfer-plus-control allowance and carries no result bytes.
 
 The transport fixes encoded control messages at 64 KiB and encoded
 bulk messages at 256 KiB. One transferred object is at most 64 MiB and 4,096
