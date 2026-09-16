@@ -5,14 +5,18 @@
 > [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md).**
 > The accepted transport is tonic/prost gRPC over private inherited Unix
 > streams with bounded private JSON payloads. Source and credential authority
-> decisions remain current; production implementation is pending.
+> decisions remain current. The common delegated-authority seam is implemented;
+> production format adapters and the application cutover remain pending.
 
 - **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above.
   The remaining decisions were accepted after the owner confirmed all five
-  proposed choices; implementation is pending. No runtime or release
+  proposed choices. The common selected-Worker authority, credential and
+  revocation seam was implemented on 2026-09-17; no product cutover or release
   acceptance is claimed.
 - **Decision ticket:** [Decide the Delegated Source Authority
   contract](https://github.com/prisena/prisena/issues/291)
+- **Implementation ticket:** [Delegate exact Session source and credential
+  authority to the selected Worker](https://github.com/prisena/prisena/issues/308)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing
   Format Workers](https://github.com/prisena/prisena/issues/288)
 - **Partially supersedes:** ADR-0133 clause 5 and ADR-0136's local-descriptor and
@@ -25,10 +29,12 @@
 
 ## Context and evidence
 
-The host currently keeps source access behind process-local Access Leases,
-descriptor grants and remote read ports. The parent map instead delegates a
-resolved source to a trusted first-party Worker that owns its Session and
-execution engine. This removes per-read host mediation.
+The default `compatibility-all` composition keeps source access behind its
+process-local Access Leases, descriptor grants and remote read ports. The
+`selected-worker` composition now delegates a resolved source to a trusted
+first-party Worker through the common Job interface. Production format adapters
+and Worker-owned Session publication are later cutover work, so the static
+composition remains the behavior oracle rather than evidence of delegation.
 
 [Research credential handoff and revocation for object_store and opendal inside
 a worker process](https://github.com/prisena/prisena/issues/289) established the
@@ -295,11 +301,42 @@ shipping claim is introduced. Signed credentials, native presentation,
 notarization and remote release gates remain separate and unaccepted.
 
 This record adds scoped notices to the native/startup contracts, ADR-0133 and
-ADR-0136, and an accepted-but-unimplemented posture in `SECURITY.md`. The full
+ADR-0136, and the implemented common-seam posture in `SECURITY.md`. The full
 coordinated rewrite remains [Archive superseded decisions and revise the
 glossary](https://github.com/prisena/prisena/issues/299).
 
-## Handoff and implementation gates
+## Implementation and remaining gates
+
+The 2026-09-17 implementation adds the versioned Protobuf source authority,
+credential request/supply and Revision-revocation records; host-owned local and
+remote source grants bound to one Window/Open request and Worker epoch; runtime
+scope, expiry, retry and late-completion gates; and bounded revocation
+acknowledgement that fails the affected Worker epoch when confirmation is lost.
+The native authority reserves the exact retained binding before releasing the
+registry lock for asynchronous credential I/O, so revocation and settings work
+remain live during a slow resolver and reject its late result. Connection
+mutation drains exact-nonce Revision fences to every selected Workbench.
+Session and owner release remove host authority immediately while Worker cleanup
+continues in the background, and Worker shutdown closes all source read gates
+before draining admitted work.
+
+Deterministic tests cover standalone-file and table-root scope, explicit
+metadata containment, path substitution, object/table prefix boundaries,
+Explorer generation drift, owner and Worker-epoch isolation, fresh credential
+resolution, known/unknown expiry, Generation collision, prepared-Open revoke
+races, acknowledged and missing revocation, retained zero-I/O projection, and
+source release. Native and adapter-owned credential values use short-lived
+zeroizing buffers; bounded protobuf transport buffers are discarded after
+handoff and excluded from `Debug`, while common diagnostics carry only safe
+identities. Library-owned copies prevent a stronger erasure claim.
+
+This implementation supplies the common authority seam only. Production
+format adapters must call the read-attempt and completion gates around every
+cache, request and retry, preserve their format-native closure checks, and
+publish Worker-owned Sessions under the follow-on cutover. Native signing,
+notarization and remote release acceptance remain separate gates.
+
+The related decision handoffs remain:
 
 - [Decide worker-owned Sessions and the host handle
   model](https://github.com/prisena/prisena/issues/292) owns retained host records,
@@ -316,7 +353,7 @@ glossary](https://github.com/prisena/prisena/issues/299).
   processes](https://github.com/prisena/prisena/issues/298) owns the separate
   delegated output-directory and helper lifecycle.
 
-Required future evidence includes:
+Required evidence for the common seam and later adapter cutovers includes:
 
 | Scenario | Required observation |
 | --- | --- |
@@ -336,6 +373,6 @@ Required future evidence includes:
 | Table closure damage/drift or out-of-scope member | Existing format-specific rejection remains; no partial-result fallback |
 | Payload/log/renderer inspection | No credential leak or unbounded payload; old epoch/grant/job references fail |
 
-Run deterministic fake-clock, fake-credential and injected-transport tests before
-native integration; retain the format-specific remote/adversarial gates. These
-are implementation requirements, not tests run for this documentation change.
+The common fake-clock, fake-credential and injected-source gates now run in the
+contract, host, runtime, core and selected-Tauri suites. Retain the
+format-specific remote/adversarial gates for each production adapter cutover.

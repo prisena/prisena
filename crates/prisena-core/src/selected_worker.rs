@@ -6,8 +6,11 @@ pub mod application_settings;
 #[allow(dead_code)]
 pub mod connection_registry;
 pub mod open_budget_config;
+#[path = "selected_source_authority.rs"]
+mod source_authority;
 #[path = "selected_workspace.rs"]
 pub mod workspace_root;
+pub use source_authority::{LocalSourceSelection, RemoteSourceSelection};
 
 pub mod model {
     pub use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy};
@@ -21,8 +24,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
-    AckDisposition, JobReference, JobState, OwnerKind, OwnerReference, ResultDisposition,
-    ResultReference, SubmissionDisposition, SubmissionSnapshot,
+    AckDisposition, CredentialAvailability, JobReference, JobState, OwnerKind, OwnerReference,
+    ResultDisposition, ResultReference, SubmissionDisposition, SubmissionSnapshot,
+    SupplyCredentialsRequest,
 };
 use prisena_format_plugin_contract::{
     MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, OperationClassV1, OperationDeclarationV1,
@@ -35,6 +39,8 @@ use prisena_format_plugin_host::{
 use serde::{Deserialize, Serialize};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
+use crate::connection_registry::{AccessLease, SessionAccessIntent, SessionSourceAuthority};
+use crate::source_authority::{DelegatedSource, ResolvedCredential};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,6 +152,45 @@ pub enum FormatJobTarget {
     Opening { open_request_id: String },
     Session { session_id: String },
     Generation { generation_id: String },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WorkspaceSourceSelection {
+    StandaloneFile {
+        root_id: String,
+        entry_id: String,
+    },
+    TableRoot {
+        root_id: String,
+        entry_id: String,
+    },
+    TableRootWithMetadata {
+        root_id: String,
+        root_entry_id: String,
+        metadata_entry_id: String,
+    },
+}
+
+#[derive(Clone)]
+pub struct PendingCredentialResolution {
+    job_id: String,
+    readiness_nonce: String,
+    source_reference: String,
+    connection_revision: String,
+    intent: SessionAccessIntent,
+    route: RoutedOperation,
+}
+
+impl PendingCredentialResolution {
+    pub fn intent(&self) -> SessionAccessIntent {
+        self.intent.clone()
+    }
+}
+
+impl std::fmt::Debug for PendingCredentialResolution {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PendingCredentialResolution([REDACTED])")
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -464,6 +509,7 @@ struct PreparedRecord {
     route: RoutedOperation,
     prepared: PreparedHostJob,
     session_id: Option<String>,
+    source: Option<DelegatedSource>,
 }
 
 #[derive(Clone)]
@@ -474,12 +520,15 @@ struct JobRecord {
     fetched_result: Option<HostJobResult>,
     result_validated: bool,
     session_id: Option<String>,
+    source: Option<DelegatedSource>,
+    credential_resolution_nonce: Option<String>,
 }
 
 struct DeliveredResult {
     route: RoutedOperation,
     result: HostJobResult,
     session_id: Option<String>,
+    source: Option<DelegatedSource>,
 }
 
 #[derive(Clone)]
@@ -487,6 +536,14 @@ struct SessionRecord {
     route: RoutedOperation,
     opening_job_id: String,
     claimed: bool,
+    source: DelegatedSource,
+}
+
+#[derive(Clone)]
+struct SourceRecord {
+    route: RoutedOperation,
+    open_request_id: String,
+    source: DelegatedSource,
 }
 
 #[derive(Default)]
@@ -495,6 +552,8 @@ struct WorkbenchState {
     jobs: BTreeMap<String, JobRecord>,
     sessions: BTreeMap<String, SessionRecord>,
     delivered_results: BTreeMap<String, DeliveredResult>,
+    sources: BTreeMap<String, SourceRecord>,
+    revoked_connection_revisions: BTreeSet<String>,
     retirement_watermarks: Vec<(Arc<WorkerConnection>, u64)>,
 }
 
@@ -533,6 +592,154 @@ impl Workbench {
         }
     }
 
+    pub fn accept_local_source(
+        &self,
+        operation_key: &str,
+        open_request_id: &str,
+        selection: LocalSourceSelection<'_>,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let route = self.process.workers.route(operation_key)?;
+        ensure_open_route(&route)?;
+        let reference = mint_private_identity("source")?;
+        let source = DelegatedSource::local(reference.clone(), selection)?;
+        self.install_source(open_request_id, route, source)?;
+        Ok(reference)
+    }
+
+    pub fn accept_workspace_source(
+        &self,
+        operation_key: &str,
+        open_request_id: &str,
+        selection: WorkspaceSourceSelection,
+    ) -> Result<String, SelectedHostError> {
+        match selection {
+            WorkspaceSourceSelection::StandaloneFile { root_id, entry_id } => {
+                let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
+                if entry.structural_kind != workspace_root::WorkspaceStructuralKind::File {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidAuthority,
+                        "workspace-file",
+                    ));
+                }
+                self.accept_local_source(
+                    operation_key,
+                    open_request_id,
+                    LocalSourceSelection::StandaloneFile(&entry.path),
+                )
+            }
+            WorkspaceSourceSelection::TableRoot { root_id, entry_id } => {
+                let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
+                if entry.structural_kind != workspace_root::WorkspaceStructuralKind::Directory {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidAuthority,
+                        "workspace-table",
+                    ));
+                }
+                self.accept_local_source(
+                    operation_key,
+                    open_request_id,
+                    LocalSourceSelection::TableRoot(&entry.path),
+                )
+            }
+            WorkspaceSourceSelection::TableRootWithMetadata {
+                root_id,
+                root_entry_id,
+                metadata_entry_id,
+            } => {
+                let root = self.workspace.resolve_entry(&root_id, &root_entry_id)?;
+                let metadata = self.workspace.resolve_entry(&root_id, &metadata_entry_id)?;
+                if root.structural_kind != workspace_root::WorkspaceStructuralKind::Directory
+                    || metadata.structural_kind != workspace_root::WorkspaceStructuralKind::File
+                {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidAuthority,
+                        "workspace-metadata",
+                    ));
+                }
+                self.accept_local_source(
+                    operation_key,
+                    open_request_id,
+                    LocalSourceSelection::TableRootWithMetadata {
+                        root: &root.path,
+                        metadata: &metadata.path,
+                    },
+                )
+            }
+        }
+    }
+
+    pub fn accept_remote_source(
+        &self,
+        operation_key: &str,
+        open_request_id: &str,
+        authority: Arc<SessionSourceAuthority>,
+        selection: RemoteSourceSelection,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let route = self.process.workers.route(operation_key)?;
+        ensure_open_route(&route)?;
+        let reference = mint_private_identity("source")?;
+        let source = DelegatedSource::remote(reference.clone(), authority, selection)?;
+        if source.connection_revision().is_some_and(|revision| {
+            lock(&self.state)
+                .ok()
+                .is_some_and(|state| state.revoked_connection_revisions.contains(revision))
+        }) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "connection-revoked",
+            ));
+        }
+        self.install_source(open_request_id, route, source)?;
+        Ok(reference)
+    }
+
+    fn install_source(
+        &self,
+        open_request_id: &str,
+        route: RoutedOperation,
+        source: DelegatedSource,
+    ) -> Result<(), SelectedHostError> {
+        if !valid_id(open_request_id) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "open-request",
+            ));
+        }
+        let mut state = lock(&self.state)?;
+        if source
+            .connection_revision()
+            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "connection-revoked",
+            ));
+        }
+        if self.closed.load(Ordering::Acquire)
+            || state.sources.contains_key(open_request_id)
+            || state
+                .sources
+                .values()
+                .any(|record| record.source.source_reference() == source.source_reference())
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::RequestConflict,
+                "source-authority",
+            ));
+        }
+        state.sources.insert(
+            open_request_id.into(),
+            SourceRecord {
+                route,
+                open_request_id: open_request_id.into(),
+                source,
+            },
+        );
+        Ok(())
+    }
+
     pub fn prepare_job(
         &self,
         operation_key: &str,
@@ -542,30 +749,87 @@ impl Workbench {
     ) -> Result<u64, SelectedHostError> {
         self.ensure_open()?;
         let route = self.process.workers.route(operation_key)?;
-        if let FormatJobTarget::Session { session_id } = target {
-            let session = lock(&self.state)?
-                .sessions
-                .get(session_id)
-                .cloned()
-                .ok_or_else(|| {
-                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
-                })?;
-            if !session.claimed || !same_worker_epoch(&session.route, &route) {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::OwnerMismatch,
-                    "session-worker",
-                ));
+        let source = match target {
+            FormatJobTarget::Opening { open_request_id } => {
+                let record = lock(&self.state)?
+                    .sources
+                    .get(open_request_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidAuthority,
+                            "open-source",
+                        )
+                    })?;
+                if record.open_request_id != *open_request_id
+                    || record.route.declaration.operation_key != route.declaration.operation_key
+                    || !same_worker_epoch(&record.route, &route)
+                {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "source-worker",
+                    ));
+                }
+                Some(record.source)
             }
+            FormatJobTarget::Session { session_id } => {
+                let session = lock(&self.state)?
+                    .sessions
+                    .get(session_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
+                    })?;
+                if !session.claimed || !same_worker_epoch(&session.route, &route) {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "session-worker",
+                    ));
+                }
+                Some(session.source)
+            }
+            FormatJobTarget::Generation { .. } => None,
+        };
+        if source
+            .as_ref()
+            .and_then(DelegatedSource::connection_revision)
+            .is_some_and(|revision| {
+                lock(&self.state)
+                    .ok()
+                    .is_some_and(|state| state.revoked_connection_revisions.contains(revision))
+            })
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "connection-revoked",
+            ));
         }
         let (owner, session_id) = owner_for_target(&self.window_id, target)?;
+        let opening = matches!(target, FormatJobTarget::Opening { .. });
         let prepared = route.worker.prepare_job_with_policy(
             HostJobRequest {
                 operation_key: operation_key.into(),
                 owner: owner.clone(),
                 session_id: session_id.clone(),
                 private_request: private_payload.into_bytes(),
-                source_binding: None,
-                connection_revision: None,
+                source_reference: (!opening)
+                    .then(|| {
+                        source
+                            .as_ref()
+                            .map(|source| source.source_reference().to_owned())
+                    })
+                    .flatten(),
+                connection_revision: (!opening)
+                    .then(|| {
+                        source
+                            .as_ref()
+                            .and_then(DelegatedSource::connection_revision)
+                            .map(str::to_owned)
+                    })
+                    .flatten(),
+                source_authority: opening
+                    .then(|| source.as_ref().map(DelegatedSource::wire))
+                    .flatten(),
             },
             policy,
         )?;
@@ -583,6 +847,22 @@ impl Workbench {
                 "window-closed",
             ));
         }
+        if source
+            .as_ref()
+            .and_then(DelegatedSource::connection_revision)
+            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+        {
+            drop(state);
+            let worker = Arc::clone(&route.worker);
+            let submission = prepared.submission().clone();
+            std::thread::spawn(move || {
+                let _ = worker.cancel_job(Some(submission), None);
+            });
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "connection-revoked",
+            ));
+        }
         if state
             .prepared
             .insert(
@@ -591,6 +871,7 @@ impl Workbench {
                     route,
                     prepared,
                     session_id,
+                    source,
                 },
             )
             .is_some()
@@ -600,30 +881,66 @@ impl Workbench {
                 "submission",
             ));
         }
+        if let FormatJobTarget::Opening { open_request_id } = target {
+            state.sources.remove(open_request_id);
+        }
         Ok(sequence)
     }
 
     pub fn submit_prepared(&self, sequence: u64) -> Result<FormatJobSubmission, SelectedHostError> {
         self.ensure_open()?;
-        let mut state = lock(&self.state)?;
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "window-closed",
-            ));
-        }
-        let record = state.prepared.get(&sequence).cloned().ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
-        })?;
+        let record = {
+            let state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
+            let record = state.prepared.get(&sequence).cloned().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
+            })?;
+            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
+            record
+        };
         let submitted = match record.route.worker.submit_prepared(&record.prepared) {
             Ok(submitted) => submitted,
             Err(error) => {
                 if error != WorkerConnectionError::ControlTimeout {
-                    state.prepared.remove(&sequence);
+                    lock(&self.state)?.prepared.remove(&sequence);
                 }
                 return Err(error.into());
             }
         };
+        let mut state = lock(&self.state)?;
+        let revoked = record
+            .source
+            .as_ref()
+            .and_then(DelegatedSource::connection_revision)
+            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision));
+        if self.closed.load(Ordering::Acquire) || revoked || !state.prepared.contains_key(&sequence)
+        {
+            state.prepared.remove(&sequence);
+            drop(state);
+            let worker = Arc::clone(&record.route.worker);
+            let submission = submitted.submission.clone();
+            let job = submitted.job.clone();
+            std::thread::spawn(move || {
+                let _ = worker.cancel_job(Some(submission), job);
+            });
+            return Err(SelectedHostError::new(
+                if revoked {
+                    SelectedHostErrorCode::PermissionDenied
+                } else {
+                    SelectedHostErrorCode::InvalidState
+                },
+                if revoked {
+                    "connection-revoked"
+                } else {
+                    "window-closed"
+                },
+            ));
+        }
         Self::record_submission(&mut state, &record, submitted)
     }
 
@@ -643,13 +960,14 @@ impl Workbench {
         sequence: u64,
     ) -> Result<SubmissionSnapshot, SelectedHostError> {
         self.ensure_open()?;
-        let record = lock(&self.state)?
-            .prepared
-            .get(&sequence)
-            .cloned()
-            .ok_or_else(|| {
+        let record = {
+            let state = lock(&self.state)?;
+            let record = state.prepared.get(&sequence).cloned().ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
             })?;
+            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
+            record
+        };
         let snapshot = record
             .route
             .worker
@@ -664,6 +982,7 @@ impl Workbench {
                     "window-closed",
                 ));
             }
+            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
             state.jobs.entry(job_id).or_insert(JobRecord {
                 route: record.route,
                 submission_sequence: sequence,
@@ -671,6 +990,8 @@ impl Workbench {
                 fetched_result: None,
                 result_validated: false,
                 session_id: record.session_id,
+                source: record.source,
+                credential_resolution_nonce: None,
             });
         }
         Ok(snapshot)
@@ -693,12 +1014,220 @@ impl Workbench {
                 "window-closed",
             ));
         }
+        if !state.jobs.contains_key(job_id)
+            || record
+                .source
+                .as_ref()
+                .and_then(DelegatedSource::connection_revision)
+                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "source-fenced",
+            ));
+        }
         if snapshot.as_ref().is_some_and(snapshot_is_retirable)
             && let Some(job) = state.jobs.get_mut(job_id)
         {
             job.retirable = true;
         }
         Ok(snapshot)
+    }
+
+    pub fn begin_credential_resolution(
+        &self,
+        job_id: &str,
+    ) -> Result<Option<PendingCredentialResolution>, SelectedHostError> {
+        let Some(snapshot) = self.poll_job(job_id)? else {
+            return Ok(None);
+        };
+        let Some(request) = snapshot.credential_request else {
+            return Ok(None);
+        };
+        let readiness_nonce = request
+            .readiness_nonce
+            .filter(|value| valid_id(value))
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidIdentity, "credential-ready")
+            })?;
+        let source_reference = request
+            .source_reference
+            .filter(|value| valid_id(value))
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidIdentity, "source-reference")
+            })?;
+        let connection_revision = request
+            .connection_revision
+            .filter(|value| valid_id(value))
+            .ok_or_else(|| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidIdentity,
+                    "connection-revision",
+                )
+            })?;
+        let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire)
+            || state
+                .revoked_connection_revisions
+                .contains(&connection_revision)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "connection-revoked",
+            ));
+        }
+        let job = state.jobs.get_mut(job_id).ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "credential-job")
+        })?;
+        let source = job.source.as_ref().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "credential-source")
+        })?;
+        if source.source_reference() != source_reference
+            || source.connection_revision() != Some(connection_revision.as_str())
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "credential-source",
+            ));
+        }
+        if job.credential_resolution_nonce.as_deref() == Some(readiness_nonce.as_str()) {
+            return Ok(None);
+        }
+        let intent = source.credential_intent().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "credential-source")
+        })?;
+        job.credential_resolution_nonce = Some(readiness_nonce.clone());
+        Ok(Some(PendingCredentialResolution {
+            job_id: job_id.into(),
+            readiness_nonce,
+            source_reference,
+            connection_revision,
+            intent,
+            route: job.route.clone(),
+        }))
+    }
+
+    pub fn supply_resolved_credentials(
+        &self,
+        pending: PendingCredentialResolution,
+        lease: AccessLease,
+    ) -> Result<AckDisposition, SelectedHostError> {
+        let source = self.validate_pending_credential(&pending)?;
+        let resolved = source.resolve_credential(&lease)?;
+        self.supply_credential_request(
+            pending,
+            CredentialAvailability::Available,
+            Some(resolved),
+            None,
+        )
+    }
+
+    pub fn supply_unavailable_credentials(
+        &self,
+        pending: PendingCredentialResolution,
+        unavailable_code: &str,
+    ) -> Result<AckDisposition, SelectedHostError> {
+        if !valid_id(unavailable_code) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "credential-availability",
+            ));
+        }
+        self.validate_pending_credential(&pending)?;
+        self.supply_credential_request(
+            pending,
+            CredentialAvailability::Unavailable,
+            None,
+            Some(unavailable_code.into()),
+        )
+    }
+
+    fn validate_pending_credential(
+        &self,
+        pending: &PendingCredentialResolution,
+    ) -> Result<DelegatedSource, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        if state
+            .revoked_connection_revisions
+            .contains(&pending.connection_revision)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "connection-revoked",
+            ));
+        }
+        let job = state.jobs.get(&pending.job_id).ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "credential-job")
+        })?;
+        if !same_worker_epoch(&job.route, &pending.route)
+            || job.credential_resolution_nonce.as_deref() != Some(pending.readiness_nonce.as_str())
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "credential-readiness",
+            ));
+        }
+        let source = job.source.clone().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "credential-source")
+        })?;
+        if source.source_reference() != pending.source_reference
+            || source.connection_revision() != Some(pending.connection_revision.as_str())
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "credential-source",
+            ));
+        }
+        Ok(source)
+    }
+
+    fn supply_credential_request(
+        &self,
+        pending: PendingCredentialResolution,
+        availability: CredentialAvailability,
+        resolved: Option<ResolvedCredential>,
+        unavailable_code: Option<String>,
+    ) -> Result<AckDisposition, SelectedHostError> {
+        self.validate_pending_credential(&pending)?;
+        let request = SupplyCredentialsRequest {
+            context: None,
+            job: Some(JobReference {
+                job_id: Some(pending.job_id.clone()),
+            }),
+            readiness_nonce: Some(pending.readiness_nonce.clone()),
+            source_reference: Some(pending.source_reference.clone()),
+            connection_revision: Some(pending.connection_revision.clone()),
+            credential_generation: (availability == CredentialAvailability::Available)
+                .then(|| mint_private_identity("generation"))
+                .transpose()?,
+            availability: availability as i32,
+            material: resolved.map(|resolved| resolved.material),
+            unavailable_code,
+        };
+        let disposition = pending.route.worker.supply_credentials(request)?;
+        let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
+        if state
+            .revoked_connection_revisions
+            .contains(&pending.connection_revision)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "connection-revoked",
+            ));
+        }
+        if let Some(job) = state.jobs.get_mut(&pending.job_id)
+            && job.credential_resolution_nonce.as_deref() == Some(pending.readiness_nonce.as_str())
+        {
+            job.credential_resolution_nonce = None;
+        }
+        Ok(disposition)
     }
 
     pub fn cancel_job(&self, job_id: &str) -> Result<AckDisposition, SelectedHostError> {
@@ -773,19 +1302,24 @@ impl Workbench {
 
     pub fn fetch_result(&self, job_id: &str) -> Result<Option<HostJobResult>, SelectedHostError> {
         self.ensure_open()?;
-        if let Some(result) = lock(&self.state)?
-            .delivered_results
-            .get(job_id)
-            .map(|delivered| delivered.result.clone())
         {
-            return Ok(Some(result));
-        }
-        if let Some(result) = lock(&self.state)?
-            .jobs
-            .get(job_id)
-            .and_then(|job| job.fetched_result.clone())
-        {
-            return Ok(Some(result));
+            let state = lock(&self.state)?;
+            if let Some(delivered) = state.delivered_results.get(job_id) {
+                ensure_source_not_revoked(
+                    delivered.source.as_ref(),
+                    &state.revoked_connection_revisions,
+                )?;
+                return Ok(Some(delivered.result.clone()));
+            }
+            if let Some(job) = state.jobs.get(job_id)
+                && let Some(result) = &job.fetched_result
+            {
+                ensure_source_not_revoked(
+                    job.source.as_ref(),
+                    &state.revoked_connection_revisions,
+                )?;
+                return Ok(Some(result.clone()));
+            }
         }
         let Some(snapshot) = self.poll_job(job_id)? else {
             return Ok(None);
@@ -822,12 +1356,19 @@ impl Workbench {
                         ));
                     }
                     None => {
+                        let source = record.source.clone().ok_or_else(|| {
+                            SelectedHostError::new(
+                                SelectedHostErrorCode::InvalidAuthority,
+                                "published-source",
+                            )
+                        })?;
                         state.sessions.insert(
                             session_id,
                             SessionRecord {
                                 route: record.route.clone(),
                                 opening_job_id: job_id.into(),
                                 claimed: false,
+                                source,
                             },
                         );
                     }
@@ -853,6 +1394,7 @@ impl Workbench {
                 "window-closed",
             ));
         }
+        ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
         if let Some(job) = state.jobs.get_mut(job_id) {
             job.fetched_result = Some(result.clone());
             job.result_validated = false;
@@ -862,6 +1404,13 @@ impl Workbench {
 
     pub fn validate_fetched_result(&self, job_id: &str) -> Result<(), SelectedHostError> {
         let mut state = lock(&self.state)?;
+        let source = state
+            .jobs
+            .get(job_id)
+            .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?
+            .source
+            .clone();
+        ensure_source_not_revoked(source.as_ref(), &state.revoked_connection_revisions)?;
         let job = state
             .jobs
             .get_mut(job_id)
@@ -887,6 +1436,10 @@ impl Workbench {
             .get(job_id)
             .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        {
+            let state = lock(&self.state)?;
+            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
+        }
         if !record.result_validated
             || record
                 .fetched_result
@@ -916,6 +1469,10 @@ impl Workbench {
                 SelectedHostErrorCode::InvalidState,
                 "window-closed",
             ));
+        }
+        {
+            let state = lock(&self.state)?;
+            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
         }
         if let Some(session_id) = published_session_id {
             let mut state = lock(&self.state)?;
@@ -971,6 +1528,7 @@ impl Workbench {
                     route: record.route.clone(),
                     result: delivered_result,
                     session_id: delivered_session_id,
+                    source: record.source.clone(),
                 },
             );
         }
@@ -1065,28 +1623,35 @@ impl Workbench {
     ) -> Result<PrivateFormatPayload, SelectedHostError> {
         self.ensure_open()?;
         let route = self.process.workers.route(operation_key)?;
-        let state = lock(&self.state)?;
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "window-closed",
-            ));
-        }
-        let session = state.sessions.get(session_id).cloned().ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
-        })?;
-        if !session.claimed || !same_worker_epoch(&session.route, &route) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "session-worker",
-            ));
+        {
+            let state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
+            let session = state.sessions.get(session_id).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
+            })?;
+            if !session.claimed || !same_worker_epoch(&session.route, &route) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "session-worker",
+                ));
+            }
         }
         let bytes = route.worker.project_retained(
             operation_key,
             session_id.into(),
             private_payload.into_bytes(),
         )?;
-        drop(state);
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
         PrivateFormatPayload::new(bytes)
     }
 
@@ -1113,6 +1678,104 @@ impl Workbench {
             release_session_until_resolved(worker, owner, session_id);
         });
         Ok(true)
+    }
+
+    pub fn revoke_connection_revision(
+        &self,
+        connection_revision: &str,
+    ) -> Result<usize, SelectedHostError> {
+        if !valid_id(connection_revision) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "connection-revision",
+            ));
+        }
+        let workers = {
+            let mut state = lock(&self.state)?;
+            state
+                .revoked_connection_revisions
+                .insert(connection_revision.into());
+            let mut workers = Vec::<Arc<WorkerConnection>>::new();
+            for record in state.sources.values() {
+                if record.source.connection_revision() == Some(connection_revision)
+                    && !workers
+                        .iter()
+                        .any(|worker| Arc::ptr_eq(worker, &record.route.worker))
+                {
+                    workers.push(Arc::clone(&record.route.worker));
+                }
+            }
+            for record in state.prepared.values() {
+                if record
+                    .source
+                    .as_ref()
+                    .and_then(DelegatedSource::connection_revision)
+                    == Some(connection_revision)
+                    && !workers
+                        .iter()
+                        .any(|worker| Arc::ptr_eq(worker, &record.route.worker))
+                {
+                    workers.push(Arc::clone(&record.route.worker));
+                }
+            }
+            for session in state.sessions.values() {
+                if session.source.connection_revision() == Some(connection_revision)
+                    && !workers
+                        .iter()
+                        .any(|worker| Arc::ptr_eq(worker, &session.route.worker))
+                {
+                    workers.push(Arc::clone(&session.route.worker));
+                }
+            }
+            for job in state.jobs.values_mut() {
+                if job
+                    .source
+                    .as_ref()
+                    .and_then(DelegatedSource::connection_revision)
+                    == Some(connection_revision)
+                {
+                    job.credential_resolution_nonce = None;
+                    if !workers
+                        .iter()
+                        .any(|worker| Arc::ptr_eq(worker, &job.route.worker))
+                    {
+                        workers.push(Arc::clone(&job.route.worker));
+                    }
+                }
+            }
+            for result in state.delivered_results.values() {
+                if result
+                    .source
+                    .as_ref()
+                    .and_then(DelegatedSource::connection_revision)
+                    == Some(connection_revision)
+                    && !workers
+                        .iter()
+                        .any(|worker| Arc::ptr_eq(worker, &result.route.worker))
+                {
+                    workers.push(Arc::clone(&result.route.worker));
+                }
+            }
+            workers
+        };
+        let mut first_error = None;
+        for worker in &workers {
+            let outcome = mint_private_identity("revoke").and_then(|nonce| {
+                worker
+                    .revoke_connection_revision(connection_revision.into(), nonce)
+                    .map(|_| ())
+                    .map_err(SelectedHostError::from)
+            });
+            if let Err(error) = outcome
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+        }
+        if let Some(error) = first_error {
+            return Err(error);
+        }
+        Ok(workers.len())
     }
 
     pub fn shutdown(&self) -> Result<(), SelectedHostError> {
@@ -1157,13 +1820,13 @@ impl Workbench {
             state.jobs.clear();
             state.sessions.clear();
             state.delivered_results.clear();
+            state.sources.clear();
         }
         self.process.release_window(&self.window_id);
         Ok(())
     }
 
     pub fn fence(&self) {
-        let _state = self.state.lock().ok();
         self.closed.store(true, Ordering::Release);
     }
 
@@ -1183,6 +1846,8 @@ impl Workbench {
                     fetched_result: None,
                     result_validated: false,
                     session_id: record.session_id.clone(),
+                    source: record.source.clone(),
+                    credential_resolution_nonce: None,
                 },
             );
         }
@@ -1311,6 +1976,48 @@ fn valid_id(value: &str) -> bool {
     valid_wire_id(value, 96)
 }
 
+fn ensure_open_route(route: &RoutedOperation) -> Result<(), SelectedHostError> {
+    if route.declaration.class == OperationClassV1::Open {
+        Ok(())
+    } else {
+        Err(SelectedHostError::new(
+            SelectedHostErrorCode::InvalidAuthority,
+            "source-operation",
+        ))
+    }
+}
+
+fn ensure_source_not_revoked(
+    source: Option<&DelegatedSource>,
+    revoked: &BTreeSet<String>,
+) -> Result<(), SelectedHostError> {
+    if source
+        .and_then(DelegatedSource::connection_revision)
+        .is_some_and(|revision| revoked.contains(revision))
+    {
+        Err(SelectedHostError::new(
+            SelectedHostErrorCode::PermissionDenied,
+            "connection-revoked",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn mint_private_identity(prefix: &str) -> Result<String, SelectedHostError> {
+    let mut random = [0u8; 18];
+    getrandom::fill(&mut random)
+        .map_err(|_| SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "identity"))?;
+    let mut identity = String::with_capacity(prefix.len() + 1 + random.len() * 2);
+    identity.push_str(prefix);
+    identity.push('-');
+    for byte in random {
+        use std::fmt::Write as _;
+        write!(&mut identity, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    Ok(identity)
+}
+
 fn safe_subject(value: &str) -> String {
     if valid_id(value) {
         value.into()
@@ -1322,6 +2029,7 @@ fn safe_subject(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::os::unix::net::UnixStream;
+    use std::path::Path;
     use std::thread::JoinHandle;
 
     use prisena_format_plugin_contract::{
@@ -1334,6 +2042,110 @@ mod tests {
     };
 
     use super::*;
+    use crate::application_settings::{
+        Addressing, ConnectionEndpoint, NativeSettings, RegionBinding, SettingsStartup,
+        TransportSecurity,
+    };
+    use crate::connection_registry::{
+        AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
+        ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
+    };
+
+    struct WorkspaceRecognizer;
+    struct BoundWorkspaceRecognizer;
+
+    impl workspace_root::WorkspaceFormatRecognizer for WorkspaceRecognizer {
+        fn bind_local_root(
+            &self,
+            _root: &Path,
+        ) -> Result<Arc<dyn workspace_root::BoundWorkspaceFormatRecognizer>, String> {
+            Ok(Arc::new(BoundWorkspaceRecognizer))
+        }
+    }
+
+    impl workspace_root::BoundWorkspaceFormatRecognizer for BoundWorkspaceRecognizer {
+        fn recognize(
+            &self,
+            candidate_relative_path: &Path,
+        ) -> workspace_root::WorkspaceFormatRecognition {
+            if candidate_relative_path
+                .extension()
+                .is_some_and(|extension| extension == "test")
+            {
+                workspace_root::WorkspaceFormatRecognition::Candidate {
+                    format_id: "parquet".into(),
+                }
+            } else {
+                workspace_root::WorkspaceFormatRecognition::NotTarget
+            }
+        }
+    }
+
+    fn frozen_policy() -> FrozenHostJobPolicy {
+        FrozenHostJobPolicy::new(
+            0,
+            WorkerJobSettingsV1::default(),
+            WorkerOpenReadPolicyV1::default(),
+        )
+        .unwrap()
+    }
+
+    fn bound_remote_source() -> (Arc<SessionSourceAuthority>, String) {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = match NativeSettings::open(directory.path()).unwrap() {
+            SettingsStartup::FirstRun(settings) => settings,
+            _ => panic!("isolated settings start empty"),
+        };
+        let mut authority = ConnectionAuthority::new(settings);
+        let created = authority
+            .apply(ConnectionChangeIntent::CreateConnection {
+                expected_document_revision: 0,
+                display_name: "Remote".into(),
+                presentation_order: 0,
+                endpoint: ConnectionEndpoint::AwsRegional {
+                    region: "us-east-1".into(),
+                },
+                addressing: Addressing::VirtualHostedStyle,
+                transport: TransportSecurity::HttpsSystemTrust,
+                credential_source: CredentialSourceIntent::Anonymous,
+            })
+            .unwrap();
+        let ConnectionMutationOutcome::Applied(created) = created else {
+            panic!("anonymous connection is applied directly")
+        };
+        let ConnectionMutationTarget::Connection {
+            connection_id,
+            connection_revision,
+            ..
+        } = created.target
+        else {
+            panic!("connection mutation returns identities")
+        };
+        let mounted = authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: connection_id.clone(),
+                display_name: "Remote root".into(),
+                bucket: "bucket".into(),
+                prefix: String::new(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .unwrap();
+        let ConnectionMutationOutcome::Applied(mounted) = mounted else {
+            panic!("mount is applied directly")
+        };
+        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
+            panic!("mount mutation returns identity")
+        };
+        let source = authority
+            .bind_session_source(AccessIntent {
+                connection_id,
+                connection_revision: connection_revision.clone(),
+                target: RegistryDerivedTarget::MountedRoot { mount_id },
+            })
+            .unwrap();
+        (Arc::new(source), connection_revision)
+    }
 
     #[test]
     fn private_payload_and_job_target_are_closed_and_bounded() {
@@ -1418,6 +2230,168 @@ mod tests {
     }
 
     #[test]
+    fn accepted_workspace_source_survives_refresh_and_remove_but_not_another_window() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-source", 1);
+        registry
+            .register_connection("test.parquet.worker".into(), Arc::clone(&worker))
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process.create_workbench("window-source").unwrap();
+        let peer = process.create_workbench("window-peer").unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("selected.test"), b"selected").unwrap();
+        let root = workbench
+            .workspace()
+            .bind_local(directory.path().to_path_buf(), &WorkspaceRecognizer)
+            .unwrap();
+        let first = workbench
+            .workspace()
+            .list(&root.root_id, None, None, None)
+            .unwrap();
+        let entry_id = first
+            .items
+            .iter()
+            .find(|entry| entry.name == "selected.test")
+            .unwrap()
+            .entry_id
+            .clone();
+        workbench
+            .accept_workspace_source(
+                "lifecycle.open",
+                "open-source",
+                WorkspaceSourceSelection::StandaloneFile {
+                    root_id: root.root_id.clone(),
+                    entry_id,
+                },
+            )
+            .unwrap();
+
+        workbench
+            .workspace()
+            .list(&root.root_id, None, None, None)
+            .unwrap();
+        assert!(workbench.workspace().remove(&root.root_id).unwrap());
+        let peer_error = peer
+            .prepare_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "open-source".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(peer_error.code, SelectedHostErrorCode::InvalidAuthority);
+
+        let sequence = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "open-source".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let submitted = workbench.submit_prepared(sequence).unwrap();
+        assert_eq!(submitted.disposition, SubmissionDisposition::Accepted);
+        assert!(submitted.job_id.is_some());
+
+        workbench.fence();
+        peer.fence();
+        let _ = workbench.shutdown();
+        let _ = peer.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
+    fn accepted_source_reference_cannot_cross_a_worker_epoch() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (old_worker, old_runtime) = connected_worker("worker-source-old", 1);
+        registry
+            .register_connection("test.parquet.worker".into(), Arc::clone(&old_worker))
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-source-epoch").unwrap();
+        let executable = std::env::current_exe().unwrap().canonicalize().unwrap();
+        workbench
+            .accept_local_source(
+                "lifecycle.open",
+                "open-old-epoch",
+                LocalSourceSelection::StandaloneFile(&executable),
+            )
+            .unwrap();
+
+        old_worker.abort();
+        let (new_worker, new_runtime) = connected_worker("worker-source-new", 2);
+        registry
+            .register_connection("test.parquet.worker".into(), Arc::clone(&new_worker))
+            .unwrap();
+        let error = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "open-old-epoch".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(error.code, SelectedHostErrorCode::OwnerMismatch);
+        assert_eq!(error.subject, "source-worker");
+
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = new_worker.shutdown();
+        let _ = old_runtime.join();
+        let _ = new_runtime.join();
+    }
+
+    #[test]
+    fn revision_revocation_fences_a_prepared_open_before_submit() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-prepared-revoke", 1);
+        registry
+            .register_connection("test.parquet.worker".into(), Arc::clone(&worker))
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process.create_workbench("window-prepared-revoke").unwrap();
+        let (authority, revision) = bound_remote_source();
+        workbench
+            .accept_remote_source(
+                "lifecycle.open",
+                "open-prepared-revoke",
+                authority,
+                RemoteSourceSelection::Object {
+                    relative_key: "data.parquet".into(),
+                },
+            )
+            .unwrap();
+        let sequence = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "open-prepared-revoke".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+
+        assert_eq!(workbench.revoke_connection_revision(&revision).unwrap(), 1);
+        let error = workbench.submit_prepared(sequence).unwrap_err();
+        assert_eq!(error.code, SelectedHostErrorCode::PermissionDenied);
+        assert_eq!(error.subject, "connection-revoked");
+
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
     fn claimed_session_rejects_replacement_epoch_even_when_private_id_is_reused() {
         let registry = Arc::new(FormatWorkerRegistry::default());
         let (old_worker, old_runtime) = connected_worker("worker-epoch-old", 1);
@@ -1433,6 +2407,13 @@ mod tests {
                 route: old_route,
                 opening_job_id: "opening-job-old".into(),
                 claimed: true,
+                source: DelegatedSource::local(
+                    "source-reused".into(),
+                    LocalSourceSelection::StandaloneFile(
+                        &std::env::current_exe().unwrap().canonicalize().unwrap(),
+                    ),
+                )
+                .unwrap(),
             },
         );
 
@@ -1442,12 +2423,7 @@ mod tests {
             .register_connection("test.parquet.worker".into(), Arc::clone(&new_worker))
             .unwrap();
 
-        let policy = FrozenHostJobPolicy::new(
-            0,
-            WorkerJobSettingsV1::default(),
-            WorkerOpenReadPolicyV1::default(),
-        )
-        .unwrap();
+        let policy = frozen_policy();
         let query = workbench
             .prepare_job(
                 "lifecycle.query",
@@ -1509,6 +2485,8 @@ mod tests {
                 connection_epoch,
                 submit_reply_delay: None,
                 cancel_reply_delay: None,
+                revoke_reply_delay: None,
+                revoke_reply_nonce_override: None,
             },
         )
         .unwrap();

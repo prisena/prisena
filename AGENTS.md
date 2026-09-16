@@ -32,11 +32,14 @@ source repository.
   selected host freezes connection-independent per-Job and explicit per-call
   snapshots, reports saved/pending versus applied policy revisions, waits for
   versioned admission acknowledgement, and drains reductions without rewriting
-  accepted work or retained results. The static product still does not dispatch those
-  Jobs.
-  common Open result carries a Worker-minted Session reference and releases it
-  on discard or expiry; production Session arenas, delegated authority and
-  adapters remain pending. Preserve the static product
+  accepted work or retained results. The common delegated-source seam now binds
+  exact local or remote authority to one Window/Open request and Worker epoch,
+  requests fresh job credentials only after capacity, gates expiry and late
+  completion, and fans Connection Revision revocation to every selected
+  Workbench with finite acknowledgement. The static product still does not
+  dispatch those Jobs. A common Open result carries a Worker-minted Session
+  reference and releases it on discard or expiry; production Session arenas and
+  format adapters remain pending. Preserve the static product
   for regression until the one Application Worker Cutover, but do not extend
   it as the destination. ADR-0139 through
   ADR-0146 accept a featureless format/engine-free host, one complete

@@ -129,6 +129,12 @@ fn run() -> io::Result<()> {
                     cancel_reply_delay: mode
                         .contains("slow-cancel-ack")
                         .then_some(std::time::Duration::from_millis(200)),
+                    revoke_reply_delay: mode
+                        .contains("slow-revoke-ack")
+                        .then_some(std::time::Duration::from_millis(200)),
+                    revoke_reply_nonce_override: mode
+                        .contains("wrong-revoke-nonce")
+                        .then(|| "wrong-revoke-nonce".to_owned()),
                 },
                 job_policy,
                 std::sync::Arc::new(LifecycleAdapter),
@@ -282,6 +288,9 @@ impl FormatWorkerAdapter for LifecycleAdapter {
         let deadline = std::time::Instant::now()
             .checked_add(std::time::Duration::from_millis(request.delay_millis))
             .ok_or_else(|| AdapterFailure::new("invalidRequest", "delay"))?;
+        if job.source.is_some() {
+            context.authorize_read_attempt()?;
+        }
         context.report_progress("running", 0, Some(1));
         while std::time::Instant::now() < deadline {
             if context.is_cancelled() {
@@ -293,6 +302,9 @@ impl FormatWorkerAdapter for LifecycleAdapter {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         context.check_cancelled()?;
+        if job.source.is_some() {
+            context.admit_read_completion()?;
+        }
         context.report_progress("running", 1, Some(1));
         let published_session_id =
             (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));

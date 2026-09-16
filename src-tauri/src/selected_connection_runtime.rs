@@ -337,6 +337,35 @@ impl ApplicationRegistryState {
         .map_err(|_| "workerJobPolicyInvalid".to_owned())
     }
 
+    #[allow(dead_code)] // Consumed by the ordered remote Open cutover in #309.
+    pub(crate) async fn bind_worker_session_source(
+        &self,
+        intent: prisena_core::connection_registry::AccessIntent,
+    ) -> Result<Arc<prisena_core::connection_registry::SessionSourceAuthority>, String> {
+        let mut runtime = self.runtime.lock().await;
+        ready_authority(&mut runtime)?
+            .bind_session_source(intent)
+            .map(Arc::new)
+            .map_err(|_| "workerSourceBindingUnavailable".to_owned())
+    }
+
+    pub(crate) async fn resolve_worker_job_credentials(
+        &self,
+        intent: prisena_core::connection_registry::SessionAccessIntent,
+    ) -> Result<prisena_core::connection_registry::AccessLease, &'static str> {
+        let resolution = {
+            let mut runtime = self.runtime.lock().await;
+            let authority = ready_authority(&mut runtime).map_err(|_| "registry-unavailable")?;
+            authority
+                .begin_reacquire_session(intent)
+                .map_err(|error| worker_credential_resolution_code(&error))?
+        };
+        resolution
+            .resolve()
+            .await
+            .map_err(|error| worker_credential_resolution_code(&error))
+    }
+
     pub(crate) async fn reconcile_credential_cleanup(
         &self,
     ) -> Result<Option<ConnectionRegistrySnapshot>, String> {
@@ -348,6 +377,26 @@ impl ApplicationRegistryState {
             .await
             .map_err(|_| "credentialCleanupFailed".to_owned())?;
         Ok((outcome.document_revision != before).then(|| authority.snapshot()))
+    }
+}
+
+fn worker_credential_resolution_code(error: &ConnectionAuthorityError) -> &'static str {
+    use prisena_core::connection_registry::ConnectionAvailability;
+
+    match error {
+        ConnectionAuthorityError::CredentialResolutionUnavailable { availability } => {
+            match availability {
+                ConnectionAvailability::Missing => "credential-missing",
+                ConnectionAvailability::Locked => "credential-locked",
+                ConnectionAvailability::Expired => "credential-expired",
+                ConnectionAvailability::Misconfigured => "credential-misconfigured",
+                ConnectionAvailability::Revoked => "connection-revoked",
+                ConnectionAvailability::Unchecked
+                | ConnectionAvailability::Ready
+                | ConnectionAvailability::Unavailable => "credential-unavailable",
+            }
+        }
+        _ => "credential-unavailable",
     }
 }
 
@@ -499,8 +548,11 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
         let _ = requires_native_static;
         authority.apply(intent)
     };
-    let outcome = outcome.map_err(safe_registry_mutation_error)?;
+    let revision_fences = authority.take_worker_revision_fences();
     drop(runtime);
+    let fence_result = host.install_worker_revision_fences(&revision_fences);
+    let outcome = outcome.map_err(safe_registry_mutation_error)?;
+    fence_result?;
     if let ConnectionMutationOutcome::Applied(receipt) = &outcome
         && receipt.changed
     {
@@ -538,15 +590,20 @@ pub(crate) async fn check_connection(
 #[tauri::command]
 pub(crate) async fn revoke_previous_connection_revisions(
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
     connection_id: String,
     current_connection_revision: String,
     request_id: String,
 ) -> Result<ConnectionRevocationResponse, String> {
     validate_request_id(&request_id)?;
     let mut runtime = state.runtime.lock().await;
-    let outcome = ready_authority(&mut runtime)?
+    let authority = ready_authority(&mut runtime)?;
+    let outcome = authority
         .revoke_previous(&connection_id, &current_connection_revision)
         .map_err(|_| "connectionRevocationFailed".to_owned())?;
+    let revision_fences = authority.take_worker_revision_fences();
+    drop(runtime);
+    host.install_worker_revision_fences(&revision_fences)?;
     Ok(ConnectionRevocationResponse {
         request_id,
         outcome,
@@ -610,15 +667,17 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
     let bytes = tauri::async_runtime::spawn_blocking(move || read_portable_settings_file(&path))
         .await
         .map_err(|_| "portableSettingsReadFailed".to_owned())??;
-    let (before, registry) = {
+    let (before, registry, revision_fences) = {
         let mut runtime = state.runtime.lock().await;
         let authority = ready_authority(&mut runtime)?;
         let before = authority.snapshot();
-        let registry = authority
-            .import_portable_settings(expected_document_revision, &bytes)
-            .map_err(safe_registry_mutation_error)?;
-        (before, registry)
+        let registry = authority.import_portable_settings(expected_document_revision, &bytes);
+        let revision_fences = authority.take_worker_revision_fences();
+        (before, registry, revision_fences)
     };
+    let fence_result = host.install_worker_revision_fences(&revision_fences);
+    let registry = registry.map_err(safe_registry_mutation_error)?;
+    fence_result?;
     Ok(Some(
         finalize_registry_replacement(&owner_window, &state, &host, before, registry).await?,
     ))
@@ -631,15 +690,17 @@ pub(crate) async fn reset_application_settings<R: Runtime>(
     host: State<'_, crate::SelectedHostState>,
     expected_document_revision: u64,
 ) -> Result<RegistryReplacementResponse, String> {
-    let (before, registry) = {
+    let (before, registry, revision_fences) = {
         let mut runtime = state.runtime.lock().await;
         let authority = ready_authority(&mut runtime)?;
         let before = authority.snapshot();
-        let registry = authority
-            .reset_settings(expected_document_revision)
-            .map_err(safe_registry_mutation_error)?;
-        (before, registry)
+        let registry = authority.reset_settings(expected_document_revision);
+        let revision_fences = authority.take_worker_revision_fences();
+        (before, registry, revision_fences)
     };
+    let fence_result = host.install_worker_revision_fences(&revision_fences);
+    let registry = registry.map_err(safe_registry_mutation_error)?;
+    fence_result?;
     finalize_registry_replacement(&owner_window, &state, &host, before, registry).await
 }
 

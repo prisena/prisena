@@ -33,6 +33,10 @@ pub trait DefaultFormatAdapter: Send + Sync + 'static {
     fn release_session(&self, _session_id: &str) {}
 
     fn release_owner(&self, _owner: &OwnerReference) {}
+
+    fn revoke_connection_revision(&self, _connection_revision: &str) -> Result<(), AdapterFailure> {
+        Ok(())
+    }
 }
 
 pub struct WorkerAssembly {
@@ -202,6 +206,13 @@ impl FormatWorkerAdapter for AdapterSet {
         for adapter in &self.adapters {
             adapter.release_owner(owner);
         }
+    }
+
+    fn revoke_connection_revision(&self, connection_revision: &str) -> Result<(), AdapterFailure> {
+        for adapter in &self.adapters {
+            adapter.revoke_connection_revision(connection_revision)?;
+        }
+        Ok(())
     }
 }
 

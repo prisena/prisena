@@ -88,7 +88,7 @@ fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
         selected_function_ids: vec!["parquet.recognize".into()],
         compiled_private_roles: vec![
             "adapter.parquet.lifecycle-test.v1".into(),
-            "private-catalog.21f4b9253645b403da480eb982ef2017e14657e402a78d1ed77aee82e9f0475e"
+            "private-catalog.1ac20fbe8b1bf9fd72a00de3906f7194dc79966c375b479ce8352b2407d75290"
                 .into(),
         ],
         build_groups: vec![

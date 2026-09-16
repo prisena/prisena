@@ -152,7 +152,7 @@ mod tests {
             assembly.catalog().compiled_private_roles(),
             [
                 "adapter.parquet.lifecycle-test.v1",
-                "private-catalog.21f4b9253645b403da480eb982ef2017e14657e402a78d1ed77aee82e9f0475e"
+                "private-catalog.1ac20fbe8b1bf9fd72a00de3906f7194dc79966c375b479ce8352b2407d75290"
             ]
         );
     }

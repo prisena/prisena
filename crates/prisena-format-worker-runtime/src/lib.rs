@@ -6,6 +6,7 @@
 mod grpc;
 mod job;
 mod native;
+mod source;
 
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
 pub use job::{
@@ -14,3 +15,7 @@ pub use job::{
     RetainedProjectionRequest,
 };
 pub use native::{NativeWorkerProcessConfig, NativeWorkerProcessError, run_native_worker_process};
+pub use source::{
+    AdapterLocalSourceForm, AdapterRemoteSelectionKind, AdapterSourceAccessError,
+    AdapterSourceAuthority,
+};

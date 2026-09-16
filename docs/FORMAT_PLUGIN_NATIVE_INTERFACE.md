@@ -1,7 +1,7 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport, common Jobs, native availability and the default package seam implemented.** ADR-0139 through
+> **Accepted target; transport, common Jobs, native availability, delegated source authority and the default package seam implemented.** ADR-0139 through
 > ADR-0146 define this interface. The `selected-worker` host now owns the
 > independent per-entry supervisor, bounded capability-directory read/retry
 > commands and application-wide revision event. The non-shipping Worker uses the exact
@@ -9,13 +9,16 @@
 > inherited Unix streams, and the non-shipping lifecycle adapter exercises the
 > bounded asynchronous Job scheduler, cancellation, result store and owner
 > release, including common Worker-minted Session references and orphan cleanup.
+> The selected host and runtime also implement exact local/remote source grants,
+> post-capacity credential request/supply, expiry/read gates and correlated
+> Connection Revision revocation with epoch failure on a missing acknowledgement.
 > `prisena-default-worker` owns one executable, unconditional DataFusion,
 > eight exact internal format-feature closures and catalog validation before
 > Hello. No production adapter is registered yet, so the `all-formats` binary
 > and every isolated-feature binary fail closed before startup publication.
 > The frontend capability store and availability presentation are still pending.
 > The application still defaults to the static `compatibility-all`
-> composition; delegated authority, production Session arenas/generation and
+> composition; production Session arenas/adapters, generation and
 > the final cutover remain pending.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
@@ -139,10 +142,15 @@ Copied paths and credentials are not technically retractable.
 
 Each remote reading Job reserves Worker capacity, then asks the host for a
 fresh Credential Generation through the Session's original binding. Correlate
-the envelope by Worker epoch, Job, source binding, Connection Revision and
+the envelope by Worker epoch, Job, source reference, Connection Revision and
 readiness nonce. The Worker has no ambient/default credential resolver and no
 environment/profile fallback. Late, duplicate, expired, revoked or reordered
 credentials cannot authorize work.
+
+The native registry first reserves the exact retained binding, then releases
+its application mutex before awaiting Keychain, environment or profile I/O.
+That reservation delays credential cleanup without delaying Connection
+revocation; a resolver completion after revocation is rejected.
 
 Connection revocation immediately fences host dispatch and late reading-job
 results. The Worker acknowledges only after installing the exact revision's
@@ -150,6 +158,16 @@ read fence. Missing acknowledgement within the configured control deadline
 fails the Worker epoch. Retained zero-source-I/O structure may remain readable
 after acknowledged revocation; the fence does not claim to recall copied
 secrets or already-sent service requests.
+
+The common implementation is split across four narrow owners. The Protobuf
+contract defines bounded source, credential and revocation records;
+`prisena-core` keeps Window/Open/Session correlations and exact retained remote
+bindings; `prisena-format-plugin-host::WorkerConnection` owns finite control RPCs
+and epoch failure; and `prisena-format-worker-runtime` exposes only the decoded
+read-attempt/completion gates to adapters. Tauri resolves credentials from the
+retained native binding and drains Connection mutation fences to all selected
+Workbenches. Production adapters must use these gates around every cache lookup,
+request and retry before their Session cutover.
 
 ## Worker-owned Inspection Sessions
 

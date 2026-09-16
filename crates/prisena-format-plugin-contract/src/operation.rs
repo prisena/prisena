@@ -193,7 +193,10 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
                 OperationClassV1::Open,
                 true,
                 false,
-                vec![OperationAuthorityKindV1::LocalFileRead],
+                vec![
+                    OperationAuthorityKindV1::LocalFileRead,
+                    OperationAuthorityKindV1::RemoteRead,
+                ],
             ),
             declaration(
                 "lifecycle.project",
@@ -465,6 +468,7 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("per-call-worker-epoch-correlation", "v2"),
         named_revision("protobuf-presence-enum-and-bound-validation", "v2"),
         named_revision("retained-projection-bulk-admission", "v3"),
+        named_revision("session-source-authority-and-job-credentials", "v1"),
         named_revision("result-pool-reservation-before-admission", "v1"),
         named_revision("result-fetch-receipt-expiry", "v4"),
         named_revision("scope-labelled-resource-report", "v2"),
@@ -693,7 +697,7 @@ mod tests {
                 "context",
                 "job",
                 "readiness_nonce",
-                "source_binding",
+                "source_reference",
                 "connection_revision",
                 "credential_generation",
                 "availability",
@@ -702,6 +706,48 @@ mod tests {
             ]
             .into_iter()
             .all(|field| message_fields["SupplyCredentialsRequest"].contains(field))
+        );
+        assert!(
+            [
+                "context",
+                "submission",
+                "owner",
+                "session",
+                "operation_key",
+                "function_id",
+                "private_request_schema_sha256",
+                "inline_private_json",
+                "staged_input",
+                "policy",
+                "source_reference",
+                "connection_revision",
+                "source_authority",
+            ]
+            .into_iter()
+            .all(|field| message_fields["SubmitJobRequest"].contains(field))
+        );
+        assert!(
+            ["source_reference", "local", "remote"]
+                .into_iter()
+                .all(|field| message_fields["SourceAuthority"].contains(field))
+        );
+        assert!(
+            [
+                "connection_id",
+                "connection_revision",
+                "credential_binding_id",
+                "mount_id",
+                "endpoint",
+                "addressing",
+                "transport",
+                "region_binding",
+                "bucket",
+                "authorized_prefix",
+                "selection_kind",
+                "selected_key",
+            ]
+            .into_iter()
+            .all(|field| message_fields["RemoteSourceAuthority"].contains(field))
         );
         assert!(
             ["scope", "resource", "in_use", "reserved", "limit"]
