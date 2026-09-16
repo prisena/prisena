@@ -818,7 +818,6 @@ impl WorkerConnection {
         session_id: String,
     ) -> Result<AckDisposition, WorkerConnectionError> {
         let pending_owner = owner.clone();
-        let pending_session = session_id.clone();
         let submission_fence_through = self
             .inner
             .submissions
@@ -847,10 +846,10 @@ impl WorkerConnection {
             AckDisposition::Released | AckDisposition::NotFound | AckDisposition::AlreadyApplied
         ) && let Ok(mut submissions) = self.inner.submissions.lock()
         {
-            for submission in submissions.values_mut().filter(|submission| {
-                submission.owner.window_id == pending_owner.window_id
-                    && submission.owner.owner_id.as_deref() == Some(pending_session.as_str())
-            }) {
+            for submission in submissions
+                .values_mut()
+                .filter(|submission| submission.owner == pending_owner)
+            {
                 submission.reconcile();
             }
         }
