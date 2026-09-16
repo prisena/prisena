@@ -3,34 +3,33 @@ use std::{
     io,
     os::unix::net::UnixStream as StdUnixStream,
     pin::Pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU32, Ordering},
-    },
+    sync::{Arc, Weak},
     task::{Context, Poll},
 };
 
 use futures_util::{Stream, StreamExt, stream};
 use prisena_format_plugin_contract::{
-    ArtifactIdentity, OperationContractIdentity, Sha256Digest,
+    ArtifactIdentity, OperationCatalogV1, OperationContractIdentity, Sha256Digest,
     grpc::{
-        AGGREGATE_BULK_BUFFER_BYTES, BULK_CONCURRENT_STREAMS, BULK_ENCODED_MESSAGE_BYTES,
-        CONTROL_CONCURRENT_STREAMS, CONTROL_ENCODED_MESSAGE_BYTES, HTTP2_FLOW_CONTROL_WINDOW_BYTES,
-        TransferValidationError, TransferValidator, valid_sha256_hex, valid_wire_id,
+        AGGREGATE_BULK_BUFFER_BYTES, BULK_CHUNK_PAYLOAD_BYTES, BULK_CONCURRENT_STREAMS,
+        BULK_ENCODED_MESSAGE_BYTES, CONTROL_CONCURRENT_STREAMS, CONTROL_ENCODED_MESSAGE_BYTES,
+        HTTP2_FLOW_CONTROL_WINDOW_BYTES, TransferValidationError, TransferValidator,
+        valid_sha256_hex, valid_wire_id,
     },
     grpc_wire::{
-        AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
-        CancelJobRequest, ControlAck, FetchResultRequest, JobProgress, JobReference, JobState,
-        Lane, LaneBinding, LaneHelloReply, LaneHelloRequest, LaneWatchEvent,
-        LookupSubmissionRequest, PollJobsReply, PollJobsRequest, ProjectRetainedRequest,
-        ProjectionChunk, ReleaseOwnerRequest, ReleaseSessionRequest, ResourceReport, ResourceUsage,
+        ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext, CancelJobRequest,
+        ControlAck, FetchResultRequest, Lane, LaneBinding, LaneHelloReply, LaneHelloRequest,
+        LaneWatchEvent, LookupSubmissionRequest, PollJobsReply, PollJobsRequest,
+        ProjectRetainedRequest, ProjectionChunk, ReleaseOwnerRequest, ReleaseSessionRequest,
         ResultReference, RetireSubmissionsRequest, RevokeConnectionRevisionRequest, ShutdownReply,
         ShutdownRequest, SubmissionSnapshot, SubmitJobReply, SubmitJobRequest,
         SupplyCredentialsRequest, TransferChunk, TransferReceipt, WatchLaneRequest,
         bulk_lane_server::{BulkLane, BulkLaneServer},
         control_lane_server::{ControlLane, ControlLaneServer},
     },
+    managed_operation_protocol_policy_v1, operation_catalog_sha256, validate_operation_catalog_v1,
 };
+use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     net::UnixStream,
@@ -40,13 +39,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, transport::Server};
 
-const TRANSPORT_PROBE_RESULT_ID: &str = "transport-probe";
-const TRANSPORT_PROBE_CHUNKS: u32 = 256;
-const TRANSPORT_PROBE_CHUNK_BYTES: usize = 128 * 1024;
-const TRANSPORT_PROBE_SHA256: [u8; 32] = [
-    0xed, 0xea, 0xde, 0xc8, 0xf6, 0x38, 0x05, 0x56, 0x89, 0xd5, 0xbe, 0x63, 0xb4, 0xbc, 0xf2, 0x65,
-    0x4f, 0xb6, 0x4b, 0xf9, 0x1f, 0xb6, 0x65, 0x1e, 0x9a, 0x92, 0x4f, 0x05, 0x2a, 0x9c, 0x7d, 0xb0,
-];
+use crate::job::{FormatWorkerAdapter, JobRuntime, JobRuntimePolicy, rejecting_adapter};
 
 const _: () = assert!(
     CONTROL_CONCURRENT_STREAMS as usize * CONTROL_ENCODED_MESSAGE_BYTES
@@ -59,14 +52,15 @@ const _: () = assert!(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GrpcWorkerRuntimeConfig {
     pub operation_contract: OperationContractIdentity,
-    pub operation_catalog_sha256: Sha256Digest,
+    pub operation_catalog: OperationCatalogV1,
     pub artifact: ArtifactIdentity,
     pub launch_nonce: String,
     pub process_epoch: String,
     pub connection_epoch: u64,
-    /// Enables the non-shipping bounded bulk stream used by the lifecycle
-    /// sidecar. Production workers leave this false.
-    pub transport_probe: bool,
+    #[doc(hidden)]
+    pub submit_reply_delay: Option<std::time::Duration>,
+    #[doc(hidden)]
+    pub cancel_reply_delay: Option<std::time::Duration>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,6 +73,8 @@ pub struct GrpcWorkerRuntime {
     control: StdUnixStream,
     bulk: StdUnixStream,
     config: GrpcWorkerRuntimeConfig,
+    policy: JobRuntimePolicy,
+    adapter: Arc<dyn FormatWorkerAdapter>,
 }
 
 struct ObservedUnixStream {
@@ -183,17 +179,40 @@ impl GrpcWorkerRuntime {
         bulk: StdUnixStream,
         config: GrpcWorkerRuntimeConfig,
     ) -> Result<Self, GrpcRuntimeError> {
+        Self::with_adapter(
+            control,
+            bulk,
+            config,
+            JobRuntimePolicy::default(),
+            rejecting_adapter(),
+        )
+    }
+
+    pub fn with_adapter(
+        control: StdUnixStream,
+        bulk: StdUnixStream,
+        config: GrpcWorkerRuntimeConfig,
+        policy: JobRuntimePolicy,
+        adapter: Arc<dyn FormatWorkerAdapter>,
+    ) -> Result<Self, GrpcRuntimeError> {
         if control.peer_addr().and_then(|_| bulk.peer_addr()).is_err()
             || !valid_wire_id(&config.operation_contract.operation_contract_version, 96)
             || !valid_digest(&config.operation_contract.operation_contract_digest_sha256)
             || !valid_digest(&config.operation_contract.protobuf_descriptor_sha256)
             || !valid_digest(&config.operation_contract.semantic_revisions_sha256)
-            || !valid_digest(&config.operation_catalog_sha256)
+            || config.operation_catalog.operation_contract != config.operation_contract
+            || validate_operation_catalog_v1(
+                &config.operation_catalog,
+                &config.operation_contract,
+                &managed_operation_protocol_policy_v1(),
+            )
+            .is_err()
             || !valid_digest(&config.artifact.manifest_sha256)
             || !valid_digest(&config.artifact.content_sha256)
             || !valid_sha256_hex(&config.launch_nonce)
             || !valid_wire_id(&config.process_epoch, 96)
             || config.connection_epoch == 0
+            || policy.validate().is_err()
         {
             return Err(GrpcRuntimeError::InvalidConfiguration);
         }
@@ -201,6 +220,8 @@ impl GrpcWorkerRuntime {
             control,
             bulk,
             config,
+            policy,
+            adapter,
         })
     }
 
@@ -237,16 +258,24 @@ impl GrpcWorkerRuntime {
             let _ = control_abort.shutdown(std::net::Shutdown::Both);
             let _ = bulk_abort.shutdown(std::net::Shutdown::Both);
         });
+        let call_context = CallContext {
+            worker_epoch: Some(self.config.process_epoch.clone()),
+            connection_epoch: self.config.connection_epoch,
+        };
+        let jobs = JobRuntime::new(
+            &self.config.operation_catalog,
+            self.policy,
+            self.adapter,
+            call_context,
+            shutdown.clone(),
+        )
+        .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
         let shared = Arc::new(SharedState {
             expected: self.config,
             binding: tokio::sync::Mutex::new(BindingState::default()),
             shutdown: shutdown.clone(),
-            cancel_calls: AtomicU32::new(0),
-            revoke_calls: AtomicU32::new(0),
+            jobs,
             bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
-            bulk_generated: AtomicU32::new(0),
-            bulk_waiting: AtomicBool::new(false),
-            bulk_done: AtomicBool::new(false),
         });
         let control_incoming = stream::iter([Ok::<_, io::Error>(ObservedUnixStream {
             stream: control,
@@ -299,12 +328,8 @@ struct SharedState {
     expected: GrpcWorkerRuntimeConfig,
     binding: tokio::sync::Mutex<BindingState>,
     shutdown: CancellationToken,
-    cancel_calls: AtomicU32,
-    revoke_calls: AtomicU32,
+    jobs: Arc<JobRuntime>,
     bulk_buffer: Arc<Semaphore>,
-    bulk_generated: AtomicU32,
-    bulk_waiting: AtomicBool,
-    bulk_done: AtomicBool,
 }
 
 impl SharedState {
@@ -392,7 +417,7 @@ impl SharedState {
                     .0
             || !valid_sha256_hex(required(&binding.catalog_sha256, "catalog digest")?)
             || required(&binding.catalog_sha256, "catalog digest")?
-                != expected.operation_catalog_sha256.0
+                != operation_catalog_sha256(&expected.operation_catalog).0
             || !valid_sha256_hex(required(&artifact.manifest_sha256, "manifest digest")?)
             || required(&artifact.manifest_sha256, "manifest digest")?
                 != expected.artifact.manifest_sha256.0
@@ -553,7 +578,11 @@ impl ControlLane for ControlService {
     ) -> Result<Response<SubmitJobReply>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented("Job runtime lands in the next issue"))
+        let reply = self.0.jobs.submit(request)?;
+        if let Some(delay) = self.0.expected.submit_reply_delay {
+            tokio::time::sleep(delay).await;
+        }
+        Ok(Response::new(reply))
     }
 
     async fn lookup_submission(
@@ -562,7 +591,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<SubmissionSnapshot>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented("Job runtime lands in the next issue"))
+        self.0.jobs.lookup(request).map(Response::new)
     }
 
     async fn retire_submissions(
@@ -571,7 +600,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented("Job runtime lands in the next issue"))
+        self.0.jobs.retire(request).map(Response::new)
     }
 
     async fn poll_jobs(
@@ -580,35 +609,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<PollJobsReply>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        if !self.0.expected.transport_probe {
-            return Err(Status::unimplemented("Job runtime lands in the next issue"));
-        }
-        let jobs = vec![SubmissionSnapshot {
-            submission: None,
-            job: Some(JobReference {
-                job_id: Some(TRANSPORT_PROBE_RESULT_ID.into()),
-            }),
-            state: JobState::Running as i32,
-            result_disposition: 0,
-            progress: Some(JobProgress {
-                phase: Some(
-                    if self.0.bulk_done.load(Ordering::Acquire) {
-                        "released"
-                    } else if self.0.bulk_waiting.load(Ordering::Acquire) {
-                        "waiting"
-                    } else {
-                        "flowing"
-                    }
-                    .into(),
-                ),
-                completed: Some(self.0.bulk_generated.load(Ordering::Acquire).to_string()),
-                total: Some(TRANSPORT_PROBE_CHUNKS.to_string()),
-            }),
-            failure: None,
-            result: None,
-            credential_request: None,
-        }];
-        Ok(Response::new(PollJobsReply { jobs }))
+        self.0.jobs.poll(request).map(Response::new)
     }
 
     async fn supply_credentials(
@@ -617,9 +618,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented(
-            "credential jobs land in a later issue",
-        ))
+        self.0.jobs.supply_credentials(request).map(Response::new)
     }
 
     async fn cancel_job(
@@ -628,14 +627,11 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        if !self.0.expected.transport_probe {
-            return Err(Status::unimplemented("Job runtime lands in the next issue"));
+        let acknowledgement = self.0.jobs.cancel(request)?;
+        if let Some(delay) = self.0.expected.cancel_reply_delay {
+            tokio::time::sleep(delay).await;
         }
-        self.0.cancel_calls.fetch_add(1, Ordering::Relaxed);
-        Ok(Response::new(ControlAck {
-            disposition: AckDisposition::NotFound as i32,
-            state_revision: None,
-        }))
+        Ok(Response::new(acknowledgement))
     }
 
     async fn acknowledge_result(
@@ -644,9 +640,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented(
-            "result ownership lands in the next issue",
-        ))
+        self.0.jobs.acknowledge_result(request).map(Response::new)
     }
 
     async fn discard_result(
@@ -655,9 +649,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented(
-            "result ownership lands in the next issue",
-        ))
+        self.0.jobs.discard_result(request).map(Response::new)
     }
 
     async fn release_session(
@@ -666,9 +658,16 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented(
-            "Session ownership lands in a later issue",
-        ))
+        let owner = request
+            .owner
+            .ok_or_else(|| Status::invalid_argument("owner is required"))?;
+        let session = request
+            .session
+            .ok_or_else(|| Status::invalid_argument("Session is required"))?;
+        self.0
+            .jobs
+            .release_session(owner, session, request.submission_fence_through)
+            .map(Response::new)
     }
 
     async fn release_owner(
@@ -677,9 +676,13 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented(
-            "owner release lands in the next issue",
-        ))
+        let owner = request
+            .owner
+            .ok_or_else(|| Status::invalid_argument("owner is required"))?;
+        self.0
+            .jobs
+            .release_owner(owner, request.submission_fence_through)
+            .map(Response::new)
     }
 
     async fn revoke_connection_revision(
@@ -688,16 +691,9 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        if !self.0.expected.transport_probe {
-            return Err(Status::unimplemented(
-                "source revocation lands in a later issue",
-            ));
-        }
-        self.0.revoke_calls.fetch_add(1, Ordering::Relaxed);
-        Ok(Response::new(ControlAck {
-            disposition: AckDisposition::Installed as i32,
-            state_revision: None,
-        }))
+        Err(Status::unimplemented(
+            "source revocation lands with delegated authority",
+        ))
     }
 
     async fn apply_admission_policy(
@@ -706,27 +702,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ApplyAdmissionPolicyReply>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        if !self.0.expected.transport_probe {
-            return Err(Status::unimplemented(
-                "admission policy lands in the next issue",
-            ));
-        }
-        Ok(Response::new(ApplyAdmissionPolicyReply {
-            acknowledgement: Some(ControlAck {
-                disposition: AckDisposition::Accepted as i32,
-                state_revision: None,
-            }),
-            resources: Some(ResourceReport {
-                policy_revision: request.policy_revision,
-                usage: vec![ResourceUsage {
-                    scope: Some("transport-probe".into()),
-                    resource: Some("bulk-chunks".into()),
-                    in_use: u64::from(self.0.bulk_generated.load(Ordering::Acquire)),
-                    reserved: 0,
-                    limit: Some(u64::from(TRANSPORT_PROBE_CHUNKS)),
-                }],
-            }),
-        }))
+        self.0.jobs.apply_policy(request).map(Response::new)
     }
 
     async fn shutdown(
@@ -739,17 +715,17 @@ impl ControlLane for ControlService {
         if !valid_sha256_hex(&nonce) {
             return Err(Status::invalid_argument("shutdown nonce is invalid"));
         }
+        let clean = self.0.jobs.shutdown().await;
         let shutdown = self.0.shutdown.clone();
         tokio::spawn(async move {
             // Let tonic encode and enqueue the acknowledgement before closing
-            // both watched lanes. The Job runtime will replace this transport
-            // grace with its explicit shutdown/drain state machine.
+            // both watched lanes after the Job runtime has drained.
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             shutdown.cancel();
         });
         Ok(Response::new(ShutdownReply {
             shutdown_nonce: Some(nonce),
-            clean: true,
+            clean,
         }))
     }
 }
@@ -757,9 +733,57 @@ impl ControlLane for ControlService {
 #[derive(Clone)]
 struct BulkService(Arc<SharedState>);
 
+struct ResultTransferGuard {
+    jobs: Weak<JobRuntime>,
+    job_id: String,
+    result_id: String,
+    completed: bool,
+}
+
+impl Drop for ResultTransferGuard {
+    fn drop(&mut self) {
+        if let Some(jobs) = self.jobs.upgrade() {
+            jobs.finish_result_transfer(&self.job_id, &self.result_id, self.completed);
+        }
+    }
+}
+
+struct GuardedTransferStream {
+    inner: ReceiverStream<Result<TransferChunk, Status>>,
+    _guard: ResultTransferGuard,
+}
+
+impl Stream for GuardedTransferStream {
+    type Item = Result<TransferChunk, Status>;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let next = Pin::new(&mut self.inner).poll_next(context);
+        if matches!(next, Poll::Ready(None)) {
+            self._guard.completed = true;
+        }
+        next
+    }
+}
+
 type ResultStream = Pin<Box<dyn Stream<Item = Result<TransferChunk, Status>> + Send + 'static>>;
 type ProjectionStream =
     Pin<Box<dyn Stream<Item = Result<ProjectionChunk, Status>> + Send + 'static>>;
+
+struct StagedInputGuard {
+    jobs: Weak<JobRuntime>,
+    transfer_id: String,
+    committed: bool,
+}
+
+impl Drop for StagedInputGuard {
+    fn drop(&mut self) {
+        if !self.committed
+            && let Some(jobs) = self.jobs.upgrade()
+        {
+            jobs.abandon_staged_input(&self.transfer_id);
+        }
+    }
+}
 
 #[tonic::async_trait]
 impl BulkLane for BulkService {
@@ -790,11 +814,23 @@ impl BulkLane for BulkService {
             .as_ref()
             .ok_or_else(|| Status::invalid_argument("transfer requires at least one chunk"))?;
         self.0.require_call(first.context.as_ref()).await?;
-        if !self.0.expected.transport_probe {
-            return Err(Status::unimplemented(
-                "staged Job input lands in the next issue",
-            ));
-        }
+        let transfer_id = required(&first.transfer_id, "transfer id")?.to_owned();
+        self.0.jobs.reserve_staged_input(
+            &transfer_id,
+            first.encoded_total,
+            &first.object_sha256,
+        )?;
+        let mut reservation = StagedInputGuard {
+            jobs: Arc::downgrade(&self.0.jobs),
+            transfer_id,
+            committed: false,
+        };
+        let capacity = usize::try_from(first.encoded_total)
+            .map_err(|_| Status::resource_exhausted("staged input is too large"))?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(capacity)
+            .map_err(|_| Status::resource_exhausted("staged input allocation failed"))?;
         let expected_context = self.0.call_context();
         let mut validator = TransferValidator::default();
         while let Some(chunk) = next.take() {
@@ -812,17 +848,19 @@ impl BulkLane for BulkService {
             validator
                 .observe(&chunk, &expected_context)
                 .map_err(transfer_status)?;
+            bytes.extend_from_slice(&chunk.payload);
             next = stream.message().await?;
         }
         let transfer = validator.finish().map_err(transfer_status)?;
+        let reference = prisena_format_plugin_contract::grpc_wire::TransferReference {
+            transfer_id: Some(transfer.transfer_id),
+            encoded_bytes: transfer.encoded_bytes,
+            object_sha256: transfer.object_sha256,
+        };
+        self.0.jobs.commit_staged_input(&reference, bytes)?;
+        reservation.committed = true;
         Ok(Response::new(TransferReceipt {
-            transfer: Some(
-                prisena_format_plugin_contract::grpc_wire::TransferReference {
-                    transfer_id: Some(transfer.transfer_id),
-                    encoded_bytes: transfer.encoded_bytes,
-                    object_sha256: transfer.object_sha256,
-                },
-            ),
+            transfer: Some(reference),
             chunks: transfer.chunks,
         }))
     }
@@ -835,58 +873,39 @@ impl BulkLane for BulkService {
     ) -> Result<Response<Self::FetchResultStream>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        if !self.0.expected.transport_probe {
-            return Err(Status::unimplemented(
-                "result storage lands in the next issue",
-            ));
-        }
         let result = request
             .result
             .ok_or_else(|| Status::invalid_argument("result reference is required"))?;
         self.0.require_call(result.context.as_ref()).await?;
-        let result = result
+        let job_id = result
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.clone())
+            .ok_or_else(|| Status::invalid_argument("result Job id is required"))?;
+        let result_id = result
             .result_id
+            .clone()
             .ok_or_else(|| Status::invalid_argument("result id is required"))?;
-        if result != TRANSPORT_PROBE_RESULT_ID {
-            return Err(Status::not_found("unknown result"));
-        }
         let transfer_id = required(&request.transfer_id, "transfer id")?.to_owned();
-        let (sender, receiver) = mpsc::channel(1);
-        let state = Arc::clone(&self.0);
-        state.bulk_generated.store(0, Ordering::Release);
-        state.bulk_waiting.store(false, Ordering::Release);
-        state.bulk_done.store(false, Ordering::Release);
-        tokio::spawn(async move {
-            let encoded_total = (TRANSPORT_PROBE_CHUNK_BYTES as u64)
-                .saturating_mul(u64::from(TRANSPORT_PROBE_CHUNKS));
-            let payload = vec![0xa5; TRANSPORT_PROBE_CHUNK_BYTES];
-            let object_sha256 = TRANSPORT_PROBE_SHA256.to_vec();
-            for ordinal in 0..TRANSPORT_PROBE_CHUNKS {
-                state.bulk_waiting.store(true, Ordering::Release);
-                let permit = tokio::select! {
-                    _ = state.shutdown.cancelled() => break,
-                    permit = sender.reserve() => match permit {
-                        Ok(permit) => permit,
-                        Err(_) => break,
-                    },
-                };
-                state.bulk_waiting.store(false, Ordering::Release);
-                permit.send(Ok(TransferChunk {
-                    context: Some(state.call_context()),
-                    transfer_id: Some(transfer_id.clone()),
-                    ordinal,
-                    offset: u64::from(ordinal) * TRANSPORT_PROBE_CHUNK_BYTES as u64,
-                    encoded_total,
-                    payload: payload.clone(),
-                    final_chunk: ordinal + 1 == TRANSPORT_PROBE_CHUNKS,
-                    object_sha256: object_sha256.clone(),
-                }));
-                state.bulk_generated.fetch_add(1, Ordering::Release);
-            }
-            state.bulk_waiting.store(false, Ordering::Release);
-            state.bulk_done.store(true, Ordering::Release);
-        });
-        Ok(Response::new(Box::pin(ReceiverStream::new(receiver))))
+        if !valid_wire_id(&transfer_id, 96) {
+            return Err(Status::invalid_argument("transfer id is invalid"));
+        }
+        let bytes = self.0.jobs.result_reference(&result)?;
+        let receiver = transfer_stream(
+            bytes,
+            transfer_id,
+            self.0.call_context(),
+            self.0.shutdown.clone(),
+        );
+        Ok(Response::new(Box::pin(GuardedTransferStream {
+            inner: receiver,
+            _guard: ResultTransferGuard {
+                jobs: Arc::downgrade(&self.0.jobs),
+                job_id,
+                result_id,
+                completed: false,
+            },
+        })))
     }
 
     type ProjectRetainedStream = ProjectionStream;
@@ -897,10 +916,123 @@ impl BulkLane for BulkService {
     ) -> Result<Response<Self::ProjectRetainedStream>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        Err(Status::unimplemented(
-            "Session projections land in a later issue",
-        ))
+        let transfer_id = required(&request.transfer_id, "transfer id")?.to_owned();
+        let jobs = Arc::clone(&self.0.jobs);
+        let (schema, bytes) = tokio::task::spawn_blocking(move || jobs.project_retained(request))
+            .await
+            .map_err(|_| Status::internal("projection task failed"))??;
+        let receiver = projection_stream(
+            bytes,
+            transfer_id,
+            schema,
+            self.0.call_context(),
+            self.0.shutdown.clone(),
+        );
+        Ok(Response::new(Box::pin(receiver)))
     }
+}
+
+fn transfer_stream(
+    bytes: Arc<Vec<u8>>,
+    transfer_id: String,
+    context: CallContext,
+    shutdown: CancellationToken,
+) -> ReceiverStream<Result<TransferChunk, Status>> {
+    let (sender, receiver) = mpsc::channel(1);
+    tokio::spawn(async move {
+        let total = bytes.len() as u64;
+        let digest = Sha256::digest(bytes.as_slice()).to_vec();
+        if bytes.is_empty() {
+            let _ = sender
+                .send(Ok(TransferChunk {
+                    context: Some(context),
+                    transfer_id: Some(transfer_id),
+                    ordinal: 0,
+                    offset: 0,
+                    encoded_total: 0,
+                    payload: Vec::new(),
+                    final_chunk: true,
+                    object_sha256: digest,
+                }))
+                .await;
+            return;
+        }
+        for (ordinal, offset) in (0..bytes.len())
+            .step_by(BULK_CHUNK_PAYLOAD_BYTES)
+            .enumerate()
+        {
+            let end = offset
+                .saturating_add(BULK_CHUNK_PAYLOAD_BYTES)
+                .min(bytes.len());
+            let chunk = TransferChunk {
+                context: Some(context.clone()),
+                transfer_id: Some(transfer_id.clone()),
+                ordinal: ordinal as u32,
+                offset: offset as u64,
+                encoded_total: total,
+                payload: bytes[offset..end].to_vec(),
+                final_chunk: end == bytes.len(),
+                object_sha256: digest.clone(),
+            };
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                result = sender.send(Ok(chunk)) => {
+                    if result.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+    ReceiverStream::new(receiver)
+}
+
+fn projection_stream(
+    bytes: Vec<u8>,
+    transfer_id: String,
+    schema: String,
+    context: CallContext,
+    shutdown: CancellationToken,
+) -> ReceiverStream<Result<ProjectionChunk, Status>> {
+    let (sender, receiver) = mpsc::channel(1);
+    tokio::spawn(async move {
+        let total = bytes.len() as u64;
+        let digest = Sha256::digest(&bytes).to_vec();
+        let offsets = if bytes.is_empty() {
+            vec![0]
+        } else {
+            (0..bytes.len())
+                .step_by(BULK_CHUNK_PAYLOAD_BYTES)
+                .collect::<Vec<_>>()
+        };
+        for (ordinal, offset) in offsets.into_iter().enumerate() {
+            let end = offset
+                .saturating_add(BULK_CHUNK_PAYLOAD_BYTES)
+                .min(bytes.len());
+            let chunk = ProjectionChunk {
+                private_result_schema_sha256: Some(schema.clone()),
+                transfer: Some(TransferChunk {
+                    context: Some(context.clone()),
+                    transfer_id: Some(transfer_id.clone()),
+                    ordinal: ordinal as u32,
+                    offset: offset as u64,
+                    encoded_total: total,
+                    payload: bytes[offset..end].to_vec(),
+                    final_chunk: end == bytes.len(),
+                    object_sha256: digest.clone(),
+                }),
+            };
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                result = sender.send(Ok(chunk)) => {
+                    if result.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+    ReceiverStream::new(receiver)
 }
 
 #[cfg(test)]
@@ -909,20 +1041,22 @@ mod tests {
     use prisena_format_plugin_contract::grpc_wire::{
         ArtifactIdentity as WireArtifactIdentity, ContractIdentity,
     };
+    use prisena_format_plugin_contract::{
+        PlatformIdentity, Sha256Digest, lifecycle_test_operation_catalog_v1,
+    };
 
     fn digest(byte: char) -> Sha256Digest {
         Sha256Digest(byte.to_string().repeat(64))
     }
 
     fn config() -> GrpcWorkerRuntimeConfig {
+        let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: "macos".into(),
+            architecture: "aarch64".into(),
+        });
         GrpcWorkerRuntimeConfig {
-            operation_contract: OperationContractIdentity {
-                operation_contract_version: "contract-v2".into(),
-                operation_contract_digest_sha256: digest('a'),
-                protobuf_descriptor_sha256: digest('b'),
-                semantic_revisions_sha256: digest('c'),
-            },
-            operation_catalog_sha256: digest('d'),
+            operation_contract: catalog.operation_contract.clone(),
+            operation_catalog: catalog,
             artifact: ArtifactIdentity {
                 manifest_sha256: digest('e'),
                 content_sha256: digest('f'),
@@ -930,19 +1064,39 @@ mod tests {
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch".into(),
             connection_epoch: 1,
-            transport_probe: false,
+            submit_reply_delay: None,
+            cancel_reply_delay: None,
         }
     }
 
     fn binding(lane: Lane, bootstrap: &str) -> LaneBinding {
+        let config = config();
         LaneBinding {
             contract: Some(ContractIdentity {
-                version: Some("contract-v2".into()),
-                descriptor_sha256: Some("b".repeat(64)),
-                semantic_sha256: Some("c".repeat(64)),
-                contract_sha256: Some("a".repeat(64)),
+                version: Some(config.operation_contract.operation_contract_version.clone()),
+                descriptor_sha256: Some(
+                    config
+                        .operation_contract
+                        .protobuf_descriptor_sha256
+                        .0
+                        .clone(),
+                ),
+                semantic_sha256: Some(
+                    config
+                        .operation_contract
+                        .semantic_revisions_sha256
+                        .0
+                        .clone(),
+                ),
+                contract_sha256: Some(
+                    config
+                        .operation_contract
+                        .operation_contract_digest_sha256
+                        .0
+                        .clone(),
+                ),
             }),
-            catalog_sha256: Some("d".repeat(64)),
+            catalog_sha256: Some(operation_catalog_sha256(&config.operation_catalog).0),
             artifact: Some(WireArtifactIdentity {
                 manifest_sha256: Some("e".repeat(64)),
                 content_sha256: Some("f".repeat(64)),
@@ -956,16 +1110,25 @@ mod tests {
     }
 
     fn new_state() -> Arc<SharedState> {
+        let expected = config();
+        let shutdown = CancellationToken::new();
+        let jobs = JobRuntime::new(
+            &expected.operation_catalog,
+            JobRuntimePolicy::default(),
+            rejecting_adapter(),
+            CallContext {
+                worker_epoch: Some(expected.process_epoch.clone()),
+                connection_epoch: expected.connection_epoch,
+            },
+            shutdown.clone(),
+        )
+        .unwrap();
         Arc::new(SharedState {
-            expected: config(),
+            expected,
             binding: tokio::sync::Mutex::new(BindingState::default()),
-            shutdown: CancellationToken::new(),
-            cancel_calls: AtomicU32::new(0),
-            revoke_calls: AtomicU32::new(0),
+            shutdown,
+            jobs,
             bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
-            bulk_generated: AtomicU32::new(0),
-            bulk_waiting: AtomicBool::new(false),
-            bulk_done: AtomicBool::new(false),
         })
     }
 
@@ -1072,7 +1235,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_control_call_checks_epoch_before_pending_job_behavior() {
+    async fn every_control_call_checks_epoch_before_job_behavior() {
         let state = new_state();
         bind_both(&state).await;
         let service = ControlService(Arc::clone(&state));
@@ -1092,14 +1255,14 @@ mod tests {
         let state = new_state();
         bind_both(&state).await;
         let service = ControlService(Arc::clone(&state));
-        let error = service
+        let response = service
             .poll_jobs(Request::new(PollJobsRequest {
                 context: Some(state.call_context()),
                 jobs: Vec::new(),
             }))
             .await
-            .unwrap_err();
-        assert_eq!(error.code(), tonic::Code::Unimplemented);
+            .unwrap();
+        assert!(response.into_inner().jobs.is_empty());
         assert!(!state.shutdown.is_cancelled());
     }
 }

@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, os::unix::net::UnixStream, sync::mpsc, thread, 
 
 use prisena_format_plugin_contract::{
     ArtifactIdentity, PlatformIdentity, Sha256Digest, lifecycle_test_operation_catalog_v1,
-    managed_operation_protocol_policy_v1, operation_catalog_sha256,
+    managed_operation_protocol_policy_v1,
 };
 use prisena_format_plugin_host::{WorkerConnection, WorkerConnectionConfig, WorkerConnectionError};
 use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
@@ -45,12 +45,13 @@ fn mismatched_artifact_fences_the_two_lane_handshake() {
         worker_bulk,
         GrpcWorkerRuntimeConfig {
             operation_contract: catalog.operation_contract.clone(),
-            operation_catalog_sha256: operation_catalog_sha256(&catalog),
+            operation_catalog: catalog,
             artifact: artifact('a'),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch-grpc-test".into(),
             connection_epoch: 1,
-            transport_probe: false,
+            submit_reply_delay: None,
+            cancel_reply_delay: None,
         },
     )
     .unwrap();
@@ -88,12 +89,13 @@ fn dropping_the_host_connection_closes_both_required_lanes() {
         worker_bulk,
         GrpcWorkerRuntimeConfig {
             operation_contract: catalog.operation_contract.clone(),
-            operation_catalog_sha256: operation_catalog_sha256(&catalog),
+            operation_catalog: catalog,
             artifact: artifact('a'),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch-grpc-test".into(),
             connection_epoch: 1,
-            transport_probe: false,
+            submit_reply_delay: None,
+            cancel_reply_delay: None,
         },
     )
     .unwrap();
@@ -120,12 +122,13 @@ fn losing_one_lane_before_hello_retires_the_worker_epoch() {
         worker_bulk,
         GrpcWorkerRuntimeConfig {
             operation_contract: catalog.operation_contract.clone(),
-            operation_catalog_sha256: operation_catalog_sha256(&catalog),
+            operation_catalog: catalog,
             artifact: artifact('a'),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch-grpc-test".into(),
             connection_epoch: 1,
-            transport_probe: false,
+            submit_reply_delay: None,
+            cancel_reply_delay: None,
         },
     )
     .unwrap();

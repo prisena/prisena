@@ -7,13 +7,17 @@ use prisena_format_plugin_contract::{
     INVENTORY_SCHEMA_V1, OPERATION_CATALOG_ARTIFACT_ID_V1, PACKAGE_SCHEMA_V1, PlatformIdentity,
     PluginInventoryV1, RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1,
     SelectedPackageV1, Sha256Digest, SourceMode,
-    grpc::{BULK_ENCODED_MESSAGE_BYTES, MAX_TRANSFER_OBJECT_BYTES},
-    grpc_wire::{AckDisposition, TransferChunk},
+    grpc_wire::{
+        AckDisposition, CredentialAvailability, CredentialKind, CredentialMaterial, JobState,
+        OwnerKind, OwnerReference, ResultDisposition, SubmissionDisposition,
+        SupplyCredentialsRequest,
+    },
     lifecycle_test_operation_catalog_v1, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
-    ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, StartedInventory,
-    StartupOutcome, WorkerConnectionError, start_inventory_with_operations,
+    ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, HostJobRequest,
+    StartedInventory, StartupOutcome, WorkerConnection, WorkerConnectionError,
+    start_inventory_with_operations,
 };
 use sha2::{Digest, Sha256};
 
@@ -28,162 +32,344 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     assert_eq!(connections.len(), 1);
     let connection = &connections[0].1;
 
-    assert_eq!(connection.operation_declarations().len(), 5);
+    assert_eq!(connection.operation_declarations().len(), 6);
     assert_eq!(
-        connection.pending_job_probe().unwrap(),
-        tonic::Code::Unimplemented
+        connection.cancel_job(None, None).unwrap_err(),
+        WorkerConnectionError::InvalidRequest
     );
-    connection.poll_transport().unwrap();
+    assert!(connection.is_live());
+    let policy = connection
+        .apply_default_admission_policy("policy-1".into())
+        .unwrap();
     assert_eq!(
-        connection.oversized_control_probe().unwrap(),
-        tonic::Code::OutOfRange
+        AckDisposition::try_from(policy.acknowledgement.unwrap().disposition).unwrap(),
+        AckDisposition::Accepted
     );
-
-    let input = vec![0x5a; 128 * 1024];
-    let input_sha256 = Sha256::digest(&input).to_vec();
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-1"),
+            session_id: None,
+            private_request: request("open-result", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let submitted = connection.submit_prepared(&prepared).unwrap();
+    assert_eq!(submitted.disposition, SubmissionDisposition::Accepted);
+    let job = submitted.job.unwrap();
+    let terminal = connection.wait_for_terminal(&job).unwrap();
+    assert_eq!(
+        JobState::try_from(terminal.state).unwrap(),
+        JobState::Succeeded
+    );
+    assert_eq!(
+        ResultDisposition::try_from(terminal.result_disposition).unwrap(),
+        ResultDisposition::Available
+    );
+    assert_eq!(
+        terminal
+            .progress
+            .as_ref()
+            .and_then(|progress| progress.completed.as_deref()),
+        Some("1")
+    );
+    let result = terminal.result.unwrap();
+    let session_1 = result
+        .published_session
+        .as_ref()
+        .and_then(|session| session.session_id.clone())
+        .unwrap();
+    let first = connection.fetch_result(result.clone()).unwrap();
+    let second = connection.fetch_result(result.clone()).unwrap();
+    assert_eq!(first.private_result, second.private_result);
+    let decoded: serde_json::Value = serde_json::from_slice(&first.private_result).unwrap();
+    assert_eq!(decoded["value"], "open-result");
+    assert_eq!(
+        connection.acknowledge_result(result.clone()).unwrap(),
+        AckDisposition::Claimed
+    );
+    assert_eq!(
+        connection.acknowledge_result(result).unwrap(),
+        AckDisposition::AlreadyApplied
+    );
     assert_eq!(
         connection
-            .stage_transport_input(vec![TransferChunk {
-                context: None,
-                transfer_id: Some("input-1".into()),
-                ordinal: 0,
-                offset: 0,
-                encoded_total: input.len() as u64,
-                payload: input,
-                final_chunk: true,
-                object_sha256: input_sha256,
-            }])
+            .retire_submissions(prepared.submission().sequence)
             .unwrap(),
-        1
+        AckDisposition::Retired
     );
-    assert_eq!(
-        connection
-            .stage_transport_input(vec![TransferChunk {
-                context: None,
-                transfer_id: Some("input-incomplete".into()),
-                ordinal: 0,
-                offset: 0,
-                encoded_total: 2,
-                payload: vec![1],
-                final_chunk: true,
-                object_sha256: Sha256::digest([1]).to_vec(),
-            }])
-            .unwrap_err(),
-        WorkerConnectionError::ProtocolFailure
-    );
-    assert_eq!(
-        connection
-            .stage_transport_input(vec![TransferChunk {
-                context: None,
-                transfer_id: Some("input-declared-too-large".into()),
-                ordinal: 0,
-                offset: 0,
-                encoded_total: MAX_TRANSFER_OBJECT_BYTES + 1,
-                payload: vec![1],
-                final_chunk: false,
-                object_sha256: Sha256::digest([1]).to_vec(),
-            }])
-            .unwrap_err(),
-        WorkerConnectionError::ProtocolFailure
-    );
-    assert_eq!(
-        connection
-            .stage_transport_input(vec![TransferChunk {
-                context: None,
-                transfer_id: Some("input-bad-digest".into()),
-                ordinal: 0,
-                offset: 0,
-                encoded_total: 1,
-                payload: vec![1],
-                final_chunk: true,
-                object_sha256: vec![0; 32],
-            }])
-            .unwrap_err(),
-        WorkerConnectionError::ProtocolFailure
-    );
-    let oversized = vec![0x5a; BULK_ENCODED_MESSAGE_BYTES];
-    assert_eq!(
-        connection
-            .stage_transport_input(vec![TransferChunk {
-                context: None,
-                transfer_id: Some("input-oversized".into()),
-                ordinal: 0,
-                offset: 0,
-                encoded_total: oversized.len() as u64,
-                object_sha256: Sha256::digest(&oversized).to_vec(),
-                payload: oversized,
-                final_chunk: true,
-            }])
-            .unwrap_err(),
-        WorkerConnectionError::ProtocolFailure
-    );
-    connection.poll_transport().unwrap();
 
-    let mut complete_stream = connection.fetch_transport_probe().unwrap();
-    let mut complete_chunks = 0_u32;
-    let mut complete_bytes = 0_u64;
-    while let Some(chunk) = complete_stream.next_chunk().unwrap() {
-        complete_chunks += 1;
-        complete_bytes += chunk.payload.len() as u64;
-    }
-    assert_eq!(complete_chunks, 256);
-    assert_eq!(complete_bytes, 256 * 128 * 1024);
-
-    let mut stream = connection.fetch_transport_probe().unwrap();
-    let first = stream.next_chunk().unwrap().unwrap();
-    assert_eq!(first.ordinal, 0);
-    assert_eq!(first.payload.len(), 128 * 1024);
-    assert_eq!(
-        first.object_sha256,
-        [
-            0xed, 0xea, 0xde, 0xc8, 0xf6, 0x38, 0x05, 0x56, 0x89, 0xd5, 0xbe, 0x63, 0xb4, 0xbc,
-            0xf2, 0x65, 0x4f, 0xb6, 0x4b, 0xf9, 0x1f, 0xb6, 0x65, 0x1e, 0x9a, 0x92, 0x4f, 0x05,
-            0x2a, 0x9c, 0x7d, 0xb0,
-        ]
-    );
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let stalled = loop {
-        let before = connection.transport_probe_status().unwrap();
-        std::thread::sleep(Duration::from_millis(150));
-        let after = connection.transport_probe_status().unwrap();
-        if before.phase == "waiting"
-            && after.phase == "waiting"
-            && before.completed == after.completed
-            && after.completed > 0
-            && after.completed < 256
-        {
-            break after;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "bulk producer never backpressured"
-        );
-    };
+    let staged = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-2"),
+            session_id: None,
+            private_request: request_with_sizes("staged", 0, 128 * 1024, 1024 * 1024),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let staged_job = connection.submit_prepared(&staged).unwrap().job.unwrap();
+    let staged_terminal = connection.wait_for_terminal(&staged_job).unwrap();
+    let staged_reference = staged_terminal.result.unwrap();
+    let staged_result = connection.fetch_result(staged_reference.clone()).unwrap();
+    let staged_value: serde_json::Value =
+        serde_json::from_slice(&staged_result.private_result).unwrap();
+    assert_eq!(staged_value["inputBytes"], 128 * 1024);
+    assert_eq!(staged_value["payload"].as_str().unwrap().len(), 1024 * 1024);
+    let mut stalled_bulk = connection
+        .begin_fetch_result(staged_reference.clone())
+        .unwrap();
+    assert!(stalled_bulk.next_chunk().unwrap().is_some());
     let control_started = Instant::now();
-    connection.poll_transport().unwrap();
+    connection
+        .apply_default_admission_policy("policy-2".into())
+        .unwrap();
+    assert!(control_started.elapsed() < Duration::from_secs(1));
+    drop(stalled_bulk);
     assert_eq!(
-        connection.cancel_transport_probe().unwrap(),
-        AckDisposition::NotFound
+        connection
+            .fetch_result(staged_reference)
+            .unwrap()
+            .private_result,
+        staged_result.private_result
+    );
+
+    let query = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.query".into(),
+            owner: owner(OwnerKind::Session, "window-1", &session_1),
+            session_id: Some(session_1.clone()),
+            private_request: request("query", 250),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let query = connection.submit_prepared(&query).unwrap();
+    let query_job = query.job.unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let same_session = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.query".into(),
+            owner: owner(OwnerKind::Session, "window-1", &session_1),
+            session_id: Some(session_1.clone()),
+            private_request: request("duplicate", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    assert_eq!(
+        connection.submit_prepared(&same_session).unwrap_err(),
+        WorkerConnectionError::Conflict
+    );
+    let session_3 = open_session(connection, "window-3", "open-3");
+    let remote = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.remote-read".into(),
+            owner: owner(OwnerKind::Session, "window-3", &session_3),
+            session_id: Some(session_3),
+            private_request: request("remote", 0),
+            source_binding: Some("source-3".into()),
+            connection_revision: Some("revision-3".into()),
+        })
+        .unwrap();
+    let remote_job = connection.submit_prepared(&remote).unwrap().job.unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let readiness = connection
+        .poll_jobs(vec![remote_job.clone()])
+        .unwrap()
+        .jobs
+        .pop()
+        .unwrap()
+        .credential_request
+        .unwrap();
+    assert_eq!(
+        connection
+            .supply_credentials(SupplyCredentialsRequest {
+                context: None,
+                job: Some(remote_job.clone()),
+                readiness_nonce: readiness.readiness_nonce,
+                source_binding: readiness.source_binding,
+                connection_revision: readiness.connection_revision,
+                credential_generation: None,
+                availability: CredentialAvailability::Unavailable as i32,
+                material: None,
+                unavailable_code: Some("deviceLocked".into()),
+            })
+            .unwrap(),
+        AckDisposition::Unavailable
     );
     assert_eq!(
-        connection.revoke_transport_probe().unwrap(),
+        JobState::try_from(connection.wait_for_terminal(&remote_job).unwrap().state).unwrap(),
+        JobState::Failed
+    );
+
+    let session_4 = open_session(connection, "window-4", "open-4");
+    let remote_ready = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.remote-read".into(),
+            owner: owner(OwnerKind::Session, "window-4", &session_4),
+            session_id: Some(session_4),
+            private_request: request("remote-ready", 0),
+            source_binding: Some("source-4".into()),
+            connection_revision: Some("revision-4".into()),
+        })
+        .unwrap();
+    let remote_ready_job = connection
+        .submit_prepared(&remote_ready)
+        .unwrap()
+        .job
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let readiness = connection
+        .poll_jobs(vec![remote_ready_job.clone()])
+        .unwrap()
+        .jobs
+        .pop()
+        .unwrap()
+        .credential_request
+        .unwrap();
+    assert_eq!(
+        connection
+            .supply_credentials(SupplyCredentialsRequest {
+                context: None,
+                job: Some(remote_ready_job.clone()),
+                readiness_nonce: readiness.readiness_nonce,
+                source_binding: readiness.source_binding,
+                connection_revision: readiness.connection_revision,
+                credential_generation: Some("generation-4".into()),
+                availability: CredentialAvailability::Available as i32,
+                material: Some(CredentialMaterial {
+                    kind: CredentialKind::Anonymous as i32,
+                    access_key_id: Vec::new(),
+                    secret_access_key: Vec::new(),
+                    session_token: Vec::new(),
+                    expires_unix_seconds: None,
+                }),
+                unavailable_code: None,
+            })
+            .unwrap(),
         AckDisposition::Installed
     );
-    assert!(control_started.elapsed() < Duration::from_secs(1));
     assert_eq!(
-        connection.transport_probe_status().unwrap().completed,
-        stalled.completed
+        JobState::try_from(
+            connection
+                .wait_for_terminal(&remote_ready_job)
+                .unwrap()
+                .state
+        )
+        .unwrap(),
+        JobState::Succeeded
     );
-
-    drop(stream);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while connection.transport_probe_status().unwrap().phase != "released" {
-        assert!(
-            Instant::now() < deadline,
-            "dropping bulk stream did not release producer"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let session_2 = open_session(connection, "window-2", "open-peer");
+    let peer = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.query".into(),
+            owner: owner(OwnerKind::Session, "window-2", &session_2),
+            session_id: Some(session_2.clone()),
+            private_request: request("peer", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let peer_job = connection.submit_prepared(&peer).unwrap().job.unwrap();
+    assert_eq!(
+        connection
+            .cancel_job(None, Some(query_job.clone()))
+            .unwrap(),
+        AckDisposition::Fenced
+    );
+    assert_eq!(
+        JobState::try_from(connection.wait_for_terminal(&query_job).unwrap().state).unwrap(),
+        JobState::Canceled
+    );
+    assert_eq!(
+        JobState::try_from(connection.wait_for_terminal(&peer_job).unwrap().state).unwrap(),
+        JobState::Succeeded
+    );
+    let projection = connection
+        .project_retained(
+            "lifecycle.project",
+            session_2.clone(),
+            br#"{"page":1}"#.to_vec(),
+        )
+        .unwrap();
+    let projection: serde_json::Value = serde_json::from_slice(&projection).unwrap();
+    assert_eq!(projection["sessionId"], session_2);
+    let staged_projection_request = serde_json::to_vec(&serde_json::json!({
+        "padding": "p".repeat(128 * 1024),
+    }))
+    .unwrap();
+    let staged_projection = connection
+        .project_retained(
+            "lifecycle.project",
+            session_2.clone(),
+            staged_projection_request,
+        )
+        .unwrap();
+    let staged_projection: serde_json::Value = serde_json::from_slice(&staged_projection).unwrap();
+    assert_eq!(
+        staged_projection["request"]["padding"]
+            .as_str()
+            .unwrap()
+            .len(),
+        128 * 1024
+    );
+    assert_eq!(
+        connection
+            .release_session(
+                owner(OwnerKind::Session, "window-2", &session_2),
+                session_2.clone(),
+            )
+            .unwrap(),
+        AckDisposition::Released
+    );
+    assert_eq!(
+        connection
+            .project_retained("lifecycle.project", session_2, br#"{}"#.to_vec(),)
+            .unwrap_err(),
+        WorkerConnectionError::NotFound
+    );
+    let uncertain = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-uncertain"),
+            session_id: None,
+            private_request: request("never-run", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    assert_eq!(
+        connection
+            .cancel_job(Some(uncertain.submission().clone()), None)
+            .unwrap(),
+        AckDisposition::Fenced
+    );
+    assert_eq!(
+        connection.submit_prepared(&uncertain).unwrap().disposition,
+        SubmissionDisposition::Fenced
+    );
+    let released_owner = owner(OwnerKind::Open, "window-1", "open-released");
+    let released = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: released_owner.clone(),
+            session_id: None,
+            private_request: request("never-run", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    assert_eq!(
+        connection.release_owner(released_owner).unwrap(),
+        AckDisposition::Released
+    );
+    assert_eq!(
+        connection.submit_prepared(&released).unwrap().disposition,
+        SubmissionDisposition::Fenced
+    );
     let ((_, control_supplied), (_, bulk_supplied)) = connection.connector_counts();
     assert_eq!((control_supplied, bulk_supplied), (1, 1));
     connection.shutdown().unwrap();
@@ -191,12 +377,275 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     assert!(!connection.is_live());
     for _ in 0..3 {
         assert_eq!(
-            connection.poll_transport().unwrap_err(),
+            connection
+                .apply_default_admission_policy("policy-after-shutdown".into())
+                .unwrap_err(),
             WorkerConnectionError::WorkerLost
         );
     }
     let ((_, control_supplied), (_, bulk_supplied)) = connection.connector_counts();
     assert_eq!((control_supplied, bulk_supplied), (1, 1));
+}
+
+#[test]
+fn timed_out_submit_reconciles_and_retries_the_same_job() {
+    let (_root, started) = started_sidecar("worker-slow-submit");
+    let connections = started.worker_connections();
+    let connection = &connections[0].1;
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-uncertain"),
+            session_id: None,
+            private_request: request("uncertain", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    assert_eq!(
+        connection
+            .submit_prepared_with_timeout(&prepared, Duration::from_millis(25))
+            .unwrap_err(),
+        WorkerConnectionError::ControlTimeout
+    );
+    std::thread::sleep(Duration::from_millis(250));
+    let reconciled = connection.lookup_submission(&prepared).unwrap();
+    let reconciled_job = reconciled.job.unwrap();
+    let retried = connection.submit_prepared(&prepared).unwrap();
+    assert_eq!(retried.disposition, SubmissionDisposition::Duplicate);
+    assert_eq!(retried.job, Some(reconciled_job.clone()));
+    assert_eq!(
+        JobState::try_from(connection.wait_for_terminal(&reconciled_job).unwrap().state).unwrap(),
+        JobState::Succeeded
+    );
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
+fn staged_input_can_be_restaged_under_the_same_immutable_submission() {
+    let (_root, started) = started_sidecar("worker-short-staged-input");
+    let connection = started.worker_connections().pop().unwrap().1;
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-staged-retry"),
+            session_id: None,
+            private_request: request_with_sizes("staged-retry", 0, 128 * 1024, 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    prepared.expire_staged_input_for_test();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    assert_eq!(
+        JobState::try_from(connection.wait_for_terminal(&job).unwrap().state).unwrap(),
+        JobState::Succeeded
+    );
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
+fn host_pending_requests_are_bounded_per_window_before_submit() {
+    let (_root, started) = started_sidecar("worker-good");
+    let connections = started.worker_connections();
+    let connection = &connections[0].1;
+    for index in 0..32 {
+        connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, "window-capacity", &format!("open-{index}")),
+                session_id: None,
+                private_request: request("queued", 0),
+                source_binding: None,
+                connection_revision: None,
+            })
+            .unwrap();
+    }
+    assert_eq!(
+        connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, "window-capacity", "open-overflow"),
+                session_id: None,
+                private_request: request("queued", 0),
+                source_binding: None,
+                connection_revision: None,
+            })
+            .unwrap_err(),
+        WorkerConnectionError::CapacityExceeded
+    );
+    for index in 0..32 {
+        connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(
+                    OwnerKind::Open,
+                    "window-capacity-2",
+                    &format!("open-{index}"),
+                ),
+                session_id: None,
+                private_request: request("queued", 0),
+                source_binding: None,
+                connection_revision: None,
+            })
+            .unwrap();
+    }
+    assert_eq!(
+        connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, "window-capacity-3", "open-overflow"),
+                session_id: None,
+                private_request: request("queued", 0),
+                source_binding: None,
+                connection_revision: None,
+            })
+            .unwrap_err(),
+        WorkerConnectionError::CapacityExceeded
+    );
+    assert_eq!(
+        connection
+            .release_owner(owner(
+                OwnerKind::Process,
+                "window-capacity",
+                "window-capacity",
+            ))
+            .unwrap(),
+        AckDisposition::Released
+    );
+    assert_eq!(
+        connection
+            .release_owner(owner(
+                OwnerKind::Process,
+                "window-capacity-2",
+                "window-capacity-2",
+            ))
+            .unwrap(),
+        AckDisposition::Released
+    );
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
+fn retirement_rejects_an_unresolved_earlier_submission() {
+    let (_root, started) = started_sidecar("worker-good");
+    let connection = started.worker_connections().pop().unwrap().1;
+    let unresolved = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-1", "open-unresolved"),
+            session_id: None,
+            private_request: request("unresolved", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let resolved = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, "window-2", "open-resolved"),
+            session_id: None,
+            private_request: request("resolved", 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    connection.submit_prepared(&resolved).unwrap();
+    assert_eq!(
+        connection
+            .retire_submissions(resolved.submission().sequence)
+            .unwrap_err(),
+        WorkerConnectionError::FailedPrecondition
+    );
+    assert_eq!(
+        connection
+            .cancel_job(Some(unresolved.submission().clone()), None)
+            .unwrap(),
+        AckDisposition::Fenced
+    );
+    assert_eq!(
+        connection
+            .retire_submissions(resolved.submission().sequence)
+            .unwrap(),
+        AckDisposition::Retired
+    );
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
+fn missing_cancel_acknowledgement_fails_the_worker_epoch() {
+    let (_root, started) = started_sidecar("worker-slow-cancel-ack");
+    let connections = started.worker_connections();
+    let connection = &connections[0].1;
+    let session_id = open_session(connection, "window-1", "open-cancel");
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.query".into(),
+            owner: owner(OwnerKind::Session, "window-1", &session_id),
+            session_id: Some(session_id),
+            private_request: request("cancel", 1_000),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(
+        connection
+            .cancel_job_with_timeout(None, Some(job), Duration::from_millis(25))
+            .unwrap_err(),
+        WorkerConnectionError::WorkerLost
+    );
+    assert!(!connection.is_live());
+    let ((_, control_supplied), (_, bulk_supplied)) = connection.connector_counts();
+    assert_eq!((control_supplied, bulk_supplied), (1, 1));
+    let _ = started.shutdown();
+}
+
+#[test]
+fn shutdown_gives_running_jobs_their_cancel_drain_before_process_reap() {
+    let (_root, started) = started_sidecar("worker-good");
+    let connection = started.worker_connections().pop().unwrap().1;
+    let session_id = open_session(&connection, "window-1", "open-shutdown");
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.query".into(),
+            owner: owner(OwnerKind::Session, "window-1", &session_id),
+            session_id: Some(session_id),
+            private_request: serde_json::to_vec(&serde_json::json!({
+                "value": "shutdown",
+                "delayMillis": 10_000,
+                "cancelDrainMillis": 2_500,
+            }))
+            .unwrap(),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(
+        JobState::try_from(
+            connection
+                .poll_jobs(vec![job])
+                .unwrap()
+                .jobs
+                .pop()
+                .unwrap()
+                .state
+        )
+        .unwrap(),
+        JobState::Running
+    );
+    let started_at = Instant::now();
+    started.shutdown().unwrap();
+    assert!(started_at.elapsed() >= Duration::from_secs(2));
+    assert!(started_at.elapsed() < Duration::from_secs(5));
 }
 
 #[test]
@@ -210,7 +659,9 @@ fn unexpected_child_loss_never_reconnects_either_grpc_lane() {
     );
     for _ in 0..3 {
         assert_eq!(
-            connection.poll_transport().unwrap_err(),
+            connection
+                .apply_default_admission_policy("policy-after-loss".into())
+                .unwrap_err(),
             WorkerConnectionError::WorkerLost
         );
     }
@@ -219,30 +670,57 @@ fn unexpected_child_loss_never_reconnects_either_grpc_lane() {
     assert!(started.shutdown().is_err());
 }
 
-#[test]
-fn abort_closes_both_lanes_while_a_bulk_stream_is_still_owned() {
-    let (_root, started) = started_sidecar("worker-good");
-    let connections = started.worker_connections();
-    let connection = &connections[0].1;
-    let mut stream = connection.fetch_transport_probe().unwrap();
-    assert!(stream.next_chunk().unwrap().is_some());
-
-    connection.abort();
-    assert!(!connection.is_live());
-    let deadline = Instant::now() + Duration::from_secs(1);
-    loop {
-        match stream.next_chunk() {
-            Err(_) | Ok(None) => break,
-            Ok(Some(_)) => {}
-        }
-        assert!(
-            Instant::now() < deadline,
-            "bulk lane remained readable after host abort"
-        );
+fn owner(kind: OwnerKind, window_id: &str, owner_id: &str) -> OwnerReference {
+    OwnerReference {
+        kind: kind as i32,
+        window_id: Some(window_id.into()),
+        owner_id: Some(owner_id.into()),
     }
-    let ((_, control_supplied), (_, bulk_supplied)) = connection.connector_counts();
-    assert_eq!((control_supplied, bulk_supplied), (1, 1));
-    started.shutdown().unwrap();
+}
+
+fn request(value: &str, delay_millis: u64) -> Vec<u8> {
+    request_with_sizes(value, delay_millis, 0, 0)
+}
+
+fn request_with_sizes(
+    value: &str,
+    delay_millis: u64,
+    input_bytes: usize,
+    result_bytes: usize,
+) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "value": value,
+        "delayMillis": delay_millis,
+        "padding": "p".repeat(input_bytes),
+        "resultBytes": result_bytes,
+    }))
+    .unwrap()
+}
+
+fn open_session(connection: &WorkerConnection, window_id: &str, open_id: &str) -> String {
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, window_id, open_id),
+            session_id: None,
+            private_request: request(open_id, 0),
+            source_binding: None,
+            connection_revision: None,
+        })
+        .unwrap();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    let result = connection.wait_for_terminal(&job).unwrap().result.unwrap();
+    let session_id = result
+        .published_session
+        .as_ref()
+        .and_then(|session| session.session_id.clone())
+        .unwrap();
+    connection.fetch_result(result.clone()).unwrap();
+    assert_eq!(
+        connection.acknowledge_result(result).unwrap(),
+        AckDisposition::Claimed
+    );
+    session_id
 }
 
 fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventory) {

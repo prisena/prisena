@@ -22,8 +22,8 @@ discovery. Source delegation is not implemented or release-accepted.
 
 All Worker destination decisions are accepted, the superseded documents and
 glossary are consolidated, and the replacement implementation chain is active.
-Its first runtime slice implements the exact Protobuf contract and bounded dual
-gRPC lanes; asynchronous Jobs and every later product behavior remain pending.
+Its first two runtime slices implement the exact Protobuf contract, bounded dual
+gRPC lanes and common asynchronous Jobs; later product behavior remains pending.
 
 [ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) accepts
 Worker-owned Sessions, bounded host presentation and separate Tab attachment.
@@ -41,9 +41,10 @@ waits for drain, and receipt/expiry governs undelivered results and orphan Opens
 All agreed concurrency, queue, timeout and result-retention values are editable
 in Opening & Resources. Existing Jobs keep their accepted policy; lowering
 shared capacity affects later admission without canceling them. The new Job and
-Settings behavior remains unimplemented. The exact production transport
-foundation and non-shipping lifecycle peer now pass focused native tests; that
-evidence does not establish Job semantics.
+result lifecycle is implemented with typed in-memory defaults. Durable Settings
+and product integration remain pending. The exact transport and common Job
+foundation plus non-shipping lifecycle adapter pass focused native tests; that
+evidence does not establish format, production Session or product integration.
 
 [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md) accepts
 Query capability declarations separate from Inspection ownership. Current
@@ -144,6 +145,13 @@ catalogs and sockets, then proves multi-Window publication, cancellation,
 arbitration, worker loss, output and teardown with the non-shipping lifecycle
 worker. Production adapters, the eight-format matrix, and numeric gates remain
 pending.
+
+#303 and #304 supersede that operation path: PFO1, host ports/accounting,
+candidate commitment, pushed-result calls and permanent terminal handles are
+removed. The current foundation uses two exact gRPC lanes and bounded
+Worker-owned Jobs with stable submission reconciliation, polling, cancellation,
+result receipt/expiry, orphan Open Session cleanup, retained projections and
+owner release.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically fixed the production

@@ -1,9 +1,13 @@
-//! Bounded gRPC transport runtime for first-party Format Workers.
+//! Bounded asynchronous Job runtime for first-party Format Workers.
 //!
-//! The asynchronous Job state machine and adapter dispatch land in the next
-//! ordered issue. This crate currently owns the exact inherited-lane server,
-//! common message bounds, lane correlation and transport-only lifecycle probe.
+//! This crate owns the exact inherited-lane server, common message bounds,
+//! submission and result lifecycle, scheduling and private adapter dispatch.
 
 mod grpc;
+mod job;
 
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
+pub use job::{
+    AdapterCredential, AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter,
+    JobExecutionContext, JobRuntimePolicy, RetainedProjectionRequest,
+};

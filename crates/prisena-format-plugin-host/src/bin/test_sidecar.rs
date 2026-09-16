@@ -1,5 +1,7 @@
 //! Executable protocol peer used only by the format-plugin host tests.
 
+#[cfg(feature = "lifecycle-test-worker")]
+use prisena_format_plugin_contract::lifecycle_test_operation_catalog_v1;
 use prisena_format_plugin_contract::{
     CoarseBuildGroup, CoarseBuildGroupKind, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES,
     PlatformIdentity, STARTUP_HELLO_TIMEOUT_MILLIS, WorkerStartupHelloV1, WorkerStartupRequestV1,
@@ -7,8 +9,9 @@ use prisena_format_plugin_contract::{
     managed_startup_contract_identity_v1,
 };
 #[cfg(feature = "lifecycle-test-worker")]
-use prisena_format_plugin_contract::{
-    lifecycle_test_operation_catalog_v1, operation_catalog_sha256,
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, JobExecutionContext,
+    JobRuntimePolicy, RetainedProjectionRequest,
 };
 #[cfg(feature = "lifecycle-test-worker")]
 use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
@@ -99,18 +102,29 @@ fn run() -> io::Result<()> {
                 operating_system: std::env::consts::OS.into(),
                 architecture: std::env::consts::ARCH.into(),
             });
-            GrpcWorkerRuntime::new(
+            let mut job_policy = JobRuntimePolicy::default();
+            if mode.contains("short-staged-input") {
+                job_policy.staged_input_ttl = std::time::Duration::from_millis(25);
+            }
+            GrpcWorkerRuntime::with_adapter(
                 operation_control,
                 operation_data,
                 GrpcWorkerRuntimeConfig {
                     operation_contract: operation_catalog.operation_contract.clone(),
-                    operation_catalog_sha256: operation_catalog_sha256(&operation_catalog),
+                    operation_catalog,
                     artifact: request.artifact.clone(),
                     launch_nonce: request.launch_nonce.clone(),
                     process_epoch: request.process_epoch.clone(),
                     connection_epoch,
-                    transport_probe: true,
+                    submit_reply_delay: mode
+                        .contains("slow-submit")
+                        .then_some(std::time::Duration::from_millis(200)),
+                    cancel_reply_delay: mode
+                        .contains("slow-cancel-ack")
+                        .then_some(std::time::Duration::from_millis(200)),
                 },
+                job_policy,
+                std::sync::Arc::new(LifecycleAdapter),
             )
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operation runtime"))
         })
@@ -227,6 +241,84 @@ fn run() -> io::Result<()> {
         Err(io::Error::other("requested nonzero test exit"))
     } else {
         Ok(())
+    }
+}
+
+#[cfg(feature = "lifecycle-test-worker")]
+struct LifecycleAdapter;
+
+#[cfg(feature = "lifecycle-test-worker")]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LifecycleRequest {
+    #[serde(default)]
+    value: String,
+    #[serde(default)]
+    delay_millis: u64,
+    #[serde(default)]
+    padding: String,
+    #[serde(default)]
+    result_bytes: usize,
+    #[serde(default)]
+    cancel_drain_millis: u64,
+}
+
+#[cfg(feature = "lifecycle-test-worker")]
+impl FormatWorkerAdapter for LifecycleAdapter {
+    fn execute(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let request: LifecycleRequest = serde_json::from_slice(&job.private_request)
+            .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "request"))?;
+        let deadline = std::time::Instant::now()
+            .checked_add(std::time::Duration::from_millis(request.delay_millis))
+            .ok_or_else(|| AdapterFailure::new("invalidRequest", "delay"))?;
+        context.report_progress("running", 0, Some(1));
+        while std::time::Instant::now() < deadline {
+            if context.is_cancelled() {
+                std::thread::sleep(std::time::Duration::from_millis(
+                    request.cancel_drain_millis,
+                ));
+                return Err(AdapterFailure::canceled());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        context.check_cancelled()?;
+        context.report_progress("running", 1, Some(1));
+        let published_session_id =
+            (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));
+        let result = serde_json::to_vec(&serde_json::json!({
+            "operationKey": job.operation_key,
+            "value": request.value,
+            "sessionId": published_session_id.as_ref().or(job.session_id.as_ref()),
+            "inputBytes": request.padding.len(),
+            "payload": "x".repeat(request.result_bytes),
+        }))
+        .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+        Ok(AdapterResult {
+            private_result: result,
+            published_session_id,
+        })
+    }
+
+    fn project_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let request_value: serde_json::Value = serde_json::from_slice(&request.private_request)
+            .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "projection"))?;
+        let private_result = serde_json::to_vec(&serde_json::json!({
+            "operationKey": request.operation_key,
+            "sessionId": request.session_id,
+            "request": request_value,
+        }))
+        .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: None,
+        })
     }
 }
 

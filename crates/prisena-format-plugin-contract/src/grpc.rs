@@ -1,6 +1,7 @@
 //! Generated gRPC interface and fixed transport bounds for the private
 //! host/Format Worker connection.
 
+use prost::Message;
 use sha2::{Digest, Sha256};
 
 pub const CONTROL_ENCODED_MESSAGE_BYTES: usize = 64 * 1024;
@@ -39,6 +40,22 @@ pub mod wire {
 
 pub const FILE_DESCRIPTOR_SET: &[u8] =
     tonic::include_file_descriptor_set!("prisena_format_worker_descriptor");
+
+pub fn submission_envelope_sha256(request: &wire::SubmitJobRequest) -> Vec<u8> {
+    let mut canonical = request.clone();
+    canonical.context = None;
+    if let Some(submission) = canonical.submission.as_mut() {
+        submission.envelope_sha256.clear();
+    }
+    Sha256::digest(canonical.encode_to_vec()).to_vec()
+}
+
+pub fn in_memory_job_policy_schema_sha256() -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(b"prisena-worker-job-policy-in-memory-v1")
+    )
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransferValidationError {
@@ -226,5 +243,39 @@ mod tests {
                 .unwrap_err(),
             TransferValidationError::BoundsExceeded
         );
+    }
+
+    #[test]
+    fn submission_digest_covers_the_immutable_envelope_but_not_rpc_context_or_itself() {
+        let mut request = wire::SubmitJobRequest {
+            context: Some(context()),
+            submission: Some(wire::SubmissionReference {
+                sequence: 7,
+                envelope_sha256: vec![1; 32],
+            }),
+            owner: Some(wire::OwnerReference {
+                kind: wire::OwnerKind::Open as i32,
+                window_id: Some("window-1".into()),
+                owner_id: Some("open-1".into()),
+            }),
+            session: None,
+            operation_key: Some("lifecycle.open".into()),
+            function_id: Some("parquet.recognize".into()),
+            private_request_schema_sha256: Some("a".repeat(64)),
+            inline_private_json: br#"{"value":"first"}"#.to_vec(),
+            staged_input: None,
+            policy: None,
+            source_binding: None,
+            connection_revision: None,
+        };
+        let first = submission_envelope_sha256(&request);
+        request.context = Some(wire::CallContext {
+            worker_epoch: Some("other-epoch".into()),
+            connection_epoch: 99,
+        });
+        request.submission.as_mut().unwrap().envelope_sha256 = vec![2; 32];
+        assert_eq!(first, submission_envelope_sha256(&request));
+        request.inline_private_json = br#"{"value":"second"}"#.to_vec();
+        assert_ne!(first, submission_envelope_sha256(&request));
     }
 }

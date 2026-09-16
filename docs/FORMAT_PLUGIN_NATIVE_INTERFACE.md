@@ -1,12 +1,15 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport foundation implemented.** ADR-0139 through
+> **Accepted target; transport and common Job foundation implemented.** ADR-0139 through
 > ADR-0146 define this interface. The non-shipping Worker now uses the exact
 > Protobuf descriptor identity and two bounded tonic/prost gRPC connections over
-> inherited Unix streams. The application still defaults to the static
-> `compatibility-all` composition; Job execution, delegated authority,
-> Worker-owned Sessions/generation and the final cutover remain pending.
+> inherited Unix streams, and the non-shipping lifecycle adapter exercises the
+> bounded asynchronous Job scheduler, cancellation, result store and owner
+> release, including common Worker-minted Session references and orphan cleanup.
+> The application still defaults to the static `compatibility-all`
+> composition; delegated authority, production Session arenas/generation and
+> the final cutover remain pending.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
 Jobs, Query, generation, source/output authority, Worker loss or native
@@ -197,6 +200,21 @@ has at most one unfinished Generation Request. Credential wait and cancel drain
 keep their reserved execution slots. Control and retained projection capacity
 remain independent.
 
+The typed in-memory defaults admit four concurrent retained projections, retain
+at most 4,096 unretired submission/fence identities and expire unclaimed staged
+input after 30 seconds. A poll carries at most 256 Job IDs. Progress phase text
+is bounded to 64 ASCII bytes, and failure code/subject text to 96 ASCII bytes;
+invalid adapter text is replaced rather than truncated. Durable settings for
+the configurable values land in the Settings issue.
+
+Post-retirement result receipt reconciliation uses a separate bounded set of
+at most 4,096 lightweight records. A record carries no result bytes and is
+reaped after the 35-second transfer-plus-control allowance.
+
+Normal process shutdown first allows the default 30-second Job cancel drain
+plus the 5-second control acknowledgement allowance. Only after that phase does
+the separate 2-second startup-protocol stop/reap grace begin.
+
 Terminal execution outcome is separate from result availability
 (`available`, `claimed`, `discarded`, `expired`). Fetch is repeatable while
 retained. The host stores the complete bounded result and any handle
@@ -309,8 +327,8 @@ owner/process teardown; and every local/contained-remote/native resource matrix.
 
 The [Application Worker Cutover](decisions/0144-build-one-default-format-worker-with-the-application.md)
 occurs once after all eight adapters pass. It removes `compatibility-all`,
-`selected-worker`, remaining host ports/accounting/candidates, static direct
-dispatch, `embeddedMigration` and host format/engine/writer/helper dependencies
+`selected-worker`, static direct dispatch, `embeddedMigration` and host
+format/engine/writer/helper dependencies
 in the same product switch. Foundations may land earlier, but no shipping format
 mixes providers or falls back to static execution.
 

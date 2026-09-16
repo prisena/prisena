@@ -22,14 +22,17 @@ source repository.
 - **Current baseline versus accepted target:** `prisena-core` and Tauri still
   default to the static `compatibility-all` composition. The non-shipping
   Worker foundation now uses the exact tonic/prost contract, two inherited
-  gRPC lanes and the bounded lifecycle sidecar; asynchronous Job execution,
-  delegated authority and Worker-owned Sessions remain pending. Preserve the
-  static product for regression until the one Application Worker Cutover, but
-  do not extend it as the destination. ADR-0139 through
+  gRPC lanes and the bounded asynchronous Job runtime exercised by the
+  lifecycle sidecar. The common Open result carries a Worker-minted Session
+  reference and releases it on discard or expiry; production Session arenas,
+  delegated authority and adapters remain pending. Preserve the static product
+  for regression until the one Application Worker Cutover, but do not extend
+  it as the destination. ADR-0139 through
   ADR-0146 accept a featureless format/engine-free host, one complete
   DataFusion/all-format Default Worker, private tonic/prost gRPC Jobs, live
-  per-Worker availability and Worker-owned generation. The transport foundation
-  alone does not make those target behaviors current runtime behavior.
+  per-Worker availability and Worker-owned generation. The transport/Job
+  foundation alone does not make those later target behaviors current product
+  behavior.
 - For changes to Worker source/output authority, Sessions, Jobs, Query,
   generation, helpers, failure or teardown, read
   `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`. For inventory, package verification,
