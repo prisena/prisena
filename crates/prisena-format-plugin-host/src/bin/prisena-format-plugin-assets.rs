@@ -110,12 +110,16 @@ fn render_generated_files() -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
             startup_contract: managed_startup_contract_identity_v1(&platform),
             function_catalog_sha256: managed_function_catalog_sha256(),
             packages: vec![SelectedPackageV1 {
+                entry_id: "compatibility-formats".into(),
+                display_name: "Compatibility Formats".into(),
+                launch_policy: prisena_format_plugin_contract::WorkerLaunchPolicyV1::Eager,
                 manifest_path: EMBEDDED_MANIFEST_PATH.into(),
                 expected_artifact: ArtifactIdentity {
                     manifest_sha256: digest(&manifest_bytes),
                     content_sha256: empty_artifact_content_identity(),
                 },
                 selected_functions: selected_functions(),
+                expected_worker: None,
             }],
         };
 
@@ -715,7 +719,7 @@ mod tests {
     #[test]
     fn generated_frontend_diagnostics_come_from_the_rust_schema() {
         let codes = startup_diagnostic_codes().unwrap();
-        assert_eq!(codes.len(), 57);
+        assert_eq!(codes.len(), 58);
         assert_eq!(codes.first().unwrap(), "invalidInventoryLocation");
         assert_eq!(codes.last().unwrap(), "workerShutdownFailure");
         assert_eq!(codes.iter().collect::<BTreeSet<_>>().len(), codes.len());

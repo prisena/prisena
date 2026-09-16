@@ -900,12 +900,16 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
         startup_contract: managed_startup_contract_identity_v1(&platform),
         function_catalog_sha256: host_catalog.sha256().clone(),
         packages: vec![SelectedPackageV1 {
+            entry_id: "lifecycle-test-worker".into(),
+            display_name: "Lifecycle Test Worker".into(),
+            launch_policy: prisena_format_plugin_host::contract::WorkerLaunchPolicyV1::Eager,
             manifest_path: MANIFEST_PATH.into(),
             expected_artifact: ArtifactIdentity {
                 manifest_sha256: digest(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[worker, operation_catalog_artifact]),
             },
             selected_functions: vec!["parquet.recognize".into()],
+            expected_worker: None,
         }],
     };
     std::fs::write(

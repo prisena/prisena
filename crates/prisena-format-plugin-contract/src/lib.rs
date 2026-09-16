@@ -23,6 +23,7 @@ pub const STARTUP_CONTRACT_VERSION_V1: &str = "prisena-format-plugin-startup-con
 pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contract-v1";
 pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
 pub const MAX_DIAGNOSTIC_SUBJECT_BYTES: usize = 96;
+pub const MAX_WORKER_DISPLAY_NAME_BYTES: usize = 96;
 pub const SHA256_HEX_LENGTH: usize = 64;
 
 pub const MAX_INVENTORY_BYTES: u64 = 64 * 1024;
@@ -56,10 +57,14 @@ pub const MAX_ENTRY_NAME_AFFIX_BYTES: usize = 128;
 pub const MAX_LAUNCH_NONCE_BYTES: usize = 96;
 pub const MAX_PROCESS_EPOCH_BYTES: usize = 96;
 pub const MAX_DIAGNOSTICS: usize = 64;
+pub const MAX_CAPABILITY_DIRECTORY_BYTES: usize = 1024 * 1024;
+pub const MAX_FUNCTION_IMPLEMENTATIONS: usize = 512;
 pub const MAX_FRONTEND_SEMANTIC_INPUTS_PER_FORMAT: usize = 16;
 pub const MAX_STARTUP_FRAME_BYTES: usize = 256 * 1024;
+pub const PACKAGE_VERIFICATION_TIMEOUT_MILLIS: u64 = 30_000;
 pub const STARTUP_HELLO_TIMEOUT_MILLIS: u64 = 5_000;
 pub const STARTUP_SHUTDOWN_TIMEOUT_MILLIS: u64 = 2_000;
+pub const CAPABILITY_DIRECTORY_SCHEMA_V1: &str = "prisena-format-capability-directory-v1";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -95,10 +100,14 @@ pub struct StartupAdmissionPolicyV1 {
     pub max_launch_nonce_bytes: usize,
     pub max_process_epoch_bytes: usize,
     pub max_diagnostic_subject_bytes: usize,
+    pub max_worker_display_name_bytes: usize,
     pub max_diagnostics: usize,
+    pub max_capability_directory_bytes: usize,
+    pub max_function_implementations: usize,
     pub max_frontend_semantic_inputs_per_format: usize,
     pub sha256_hex_length: usize,
     pub max_startup_frame_bytes: usize,
+    pub package_verification_timeout_millis: u64,
     pub startup_hello_timeout_millis: u64,
     pub startup_shutdown_timeout_millis: u64,
 }
@@ -136,10 +145,14 @@ pub const fn managed_startup_admission_policy_v1() -> StartupAdmissionPolicyV1 {
         max_launch_nonce_bytes: MAX_LAUNCH_NONCE_BYTES,
         max_process_epoch_bytes: MAX_PROCESS_EPOCH_BYTES,
         max_diagnostic_subject_bytes: MAX_DIAGNOSTIC_SUBJECT_BYTES,
+        max_worker_display_name_bytes: MAX_WORKER_DISPLAY_NAME_BYTES,
         max_diagnostics: MAX_DIAGNOSTICS,
+        max_capability_directory_bytes: MAX_CAPABILITY_DIRECTORY_BYTES,
+        max_function_implementations: MAX_FUNCTION_IMPLEMENTATIONS,
         max_frontend_semantic_inputs_per_format: MAX_FRONTEND_SEMANTIC_INPUTS_PER_FORMAT,
         sha256_hex_length: SHA256_HEX_LENGTH,
         max_startup_frame_bytes: MAX_STARTUP_FRAME_BYTES,
+        package_verification_timeout_millis: PACKAGE_VERIFICATION_TIMEOUT_MILLIS,
         startup_hello_timeout_millis: STARTUP_HELLO_TIMEOUT_MILLIS,
         startup_shutdown_timeout_millis: STARTUP_SHUTDOWN_TIMEOUT_MILLIS,
     }
@@ -240,6 +253,7 @@ pub enum StartupAdmissionDiagnosticCode {
     ManifestIdentityMismatch,
     InvalidManifest,
     ManifestSchemaMismatch,
+    PackageVerificationTimeout,
     InvalidIdentifier,
     InvalidDigest,
     InvalidArtifactPath,
@@ -295,9 +309,159 @@ pub struct PluginInventoryV1 {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SelectedPackageV1 {
+    /// Trusted fixed-inventory identity. It remains usable when the manifest is
+    /// missing or rejected and is never supplied by package bytes.
+    pub entry_id: String,
+    /// Trusted bounded presentation text. Native projections never borrow a
+    /// rejected manifest's package or worker-group name.
+    pub display_name: String,
+    pub launch_policy: WorkerLaunchPolicyV1,
     pub manifest_path: String,
     pub expected_artifact: ArtifactIdentity,
     pub selected_functions: Vec<String>,
+    /// Trusted ownership and fixed-bound facts for a selected Worker package.
+    /// The availability supervisor validates this declaration without reading
+    /// package bytes, then requires complete package verification to reproduce
+    /// it exactly before the entry can launch or publish capabilities.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_worker: Option<SelectedWorkerDeclarationV1>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SelectedWorkerDeclarationV1 {
+    pub package_id: String,
+    pub worker_group_id: String,
+    pub format_ids: Vec<String>,
+    pub provided_function_ids: Vec<String>,
+    pub operations: Vec<SelectedWorkerOperationV1>,
+    /// Trusted root-relative artifact ownership. The host validates this list
+    /// before reading any package manifest so path and case-fold collisions
+    /// cannot be hidden in unavailable or rejected package bytes.
+    pub artifact_paths: Vec<String>,
+    pub artifact_file_count: usize,
+    /// Decimal total byte length. A string preserves exact `u64` semantics in
+    /// JSON and keeps aggregate admission independent from package I/O.
+    pub artifact_total_bytes: String,
+    pub recognition_rule_count: usize,
+    pub recognition_magic_bytes: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SelectedWorkerOperationV1 {
+    pub operation_key: String,
+    pub function_id: String,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerLaunchPolicyV1 {
+    Eager,
+    Lazy,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerAvailabilityStatusV1 {
+    Checking,
+    NotStarted,
+    Starting,
+    Ready,
+    Failed,
+    Stopping,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerRecoveryStateV1 {
+    None,
+    CleanupPending,
+    Retryable,
+    RepairRequired,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum CapabilityDirectoryRootStatusV1 {
+    Ready,
+    Failed,
+    Stopping,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CapabilityDirectoryRootV1 {
+    pub status: CapabilityDirectoryRootStatusV1,
+    pub startup_contract: StartupContractIdentity,
+    pub function_catalog_sha256: Sha256Digest,
+    pub diagnostics: Vec<StartupAdmissionDiagnostic>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerCapabilityEntryV1 {
+    pub entry_reference: String,
+    pub entry_id: String,
+    pub display_name: String,
+    /// Decimal monotonic value scoped to this fixed entry.
+    pub state_revision: String,
+    pub launch_policy: WorkerLaunchPolicyV1,
+    pub status: WorkerAvailabilityStatusV1,
+    pub recovery: WorkerRecoveryStateV1,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub epoch_reference: Option<String>,
+    /// Trusted inventory expectations remain present even when package bytes
+    /// are rejected.
+    pub expected_function_ids: Vec<String>,
+    /// These values exist only after complete package verification.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified_package_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified_worker_group_id: Option<String>,
+    pub verified_format_ids: Vec<String>,
+    pub verified_function_ids: Vec<String>,
+    pub diagnostics: Vec<StartupAdmissionDiagnostic>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QualifiedFunctionImplementationV1 {
+    pub entry_reference: String,
+    pub worker_group_id: String,
+    pub operation_key: String,
+    pub function_id: String,
+    pub class: OperationClassV1,
+    pub operation_contract: OperationContractIdentity,
+    pub request_schema_sha256: Sha256Digest,
+    pub response_schema_sha256: Sha256Digest,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormatCapabilityDirectoryV1 {
+    pub schema_version: String,
+    pub stream_id: String,
+    /// Decimal monotonic process-lifetime value.
+    pub revision: String,
+    pub root: CapabilityDirectoryRootV1,
+    pub workers: Vec<WorkerCapabilityEntryV1>,
+    pub implementations: Vec<QualifiedFunctionImplementationV1>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CapabilityDirectoryInvalidationV1 {
+    pub stream_id: String,
+    pub revision: String,
 }
 
 /// One package currently contains one worker group and one or more top-level
@@ -939,6 +1103,8 @@ fn startup_contract_artifacts_with_policy_v1(
     #[allow(dead_code)]
     struct ContractSchema {
         startup_admission: StartupAdmissionState,
+        capability_directory: FormatCapabilityDirectoryV1,
+        capability_directory_invalidation: CapabilityDirectoryInvalidationV1,
         inventory: PluginInventoryV1,
         package: FormatPackageManifestV1,
         function_catalog: FunctionCatalogV1,
@@ -955,7 +1121,9 @@ fn startup_contract_artifacts_with_policy_v1(
     let schema_sha256 = digest_bytes(&canonical_schema_json);
     let mut semantic_revisions = vec![
         named_revision("artifact-identity", "v1"),
-        named_revision("atomic-startup-admission", "v1"),
+        named_revision("independent-worker-availability", "v1"),
+        named_revision("revisioned-capability-directory", "v1"),
+        named_revision("trusted-inventory-entry-identity", "v1"),
         named_revision("declarative-host-recognition", "v1"),
         named_revision("format-function-closure", "v1"),
         named_revision("local-fd-source-mode", "v1"),

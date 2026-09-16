@@ -7,8 +7,11 @@
 > never replays a batch; received current output bindings may survive loss.
 
 - **Status:** Accepted on 2026-09-16. The owner directed the map to adopt the
-  recommended design without another per-question approval round. Native,
-  frontend and Browser Mock implementation/acceptance remain pending.
+  recommended design without another per-question approval round. The native
+  bounded directory, full-read command, revision event and retry command were
+  implemented in the `selected-worker` composition on 2026-09-17. The generated
+  frontend registry, observable store, Status Bar, lost-Session/Reopen behavior
+  and Browser Mock acceptance remain pending.
 - **Decision ticket:** [Decide frontend availability derived from live worker
   catalogs](https://github.com/prisena/prisena/issues/297)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

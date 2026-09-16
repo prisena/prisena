@@ -22,6 +22,10 @@ bench = false
 name = "lifecycle_sidecar"
 required-features = ["lifecycle-test-worker"]
 
+[[test]]
+name = "availability_supervisor"
+required-features = ["lifecycle-test-worker"]
+
 [dependencies]
 hyper-util.workspace = true
 getrandom = "0.3.4"

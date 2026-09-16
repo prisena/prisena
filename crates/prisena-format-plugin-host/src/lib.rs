@@ -3,11 +3,13 @@
 //! The caller supplies one explicit inventory location under an application
 //! resource root. This crate never scans a plugin directory, searches `PATH`,
 //! accepts renderer-selected paths, or falls back after a blocked admission.
-//! Its supervisor rechecks each retained descriptor against its private package
-//! path immediately before startup. A successful value is complete and immutable; any
-//! selected-package or worker failure produces only [`StartupOutcome::Blocked`].
+//! Its supervisors recheck each retained descriptor against its private package
+//! path immediately before startup. [`FormatCapabilitySupervisor`] owns the
+//! independent per-entry availability model; the legacy [`StartupOutcome`]
+//! remains only for the static compatibility composition.
 
 mod admission;
+mod availability;
 mod catalog;
 mod diagnostic;
 mod operation;
@@ -19,6 +21,10 @@ mod validation;
 pub use admission::{
     AdmittedFormat, AdmittedProvider, BlockedInventory, ExplicitInventoryProvider,
     InventoryProvider,
+};
+pub use availability::{
+    AvailabilityError, AvailabilityErrorCode, AvailabilitySupervisorConfig,
+    FormatCapabilitySupervisor, ReadyWorker, WorkerAvailabilityRequest,
 };
 pub use catalog::{
     CatalogError, CatalogErrorCode, EmbeddedFormatDefinition, EmbeddedProviderDefinition,

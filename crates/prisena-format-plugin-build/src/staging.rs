@@ -15,7 +15,8 @@ use prisena_format_plugin_contract::{
     INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY,
     OPERATION_CATALOG_ARTIFACT_ID_V1, PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1,
     RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1,
-    SourceMode, lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
+    SelectedWorkerDeclarationV1, SelectedWorkerOperationV1, SourceMode,
+    lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
     managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
@@ -389,7 +390,8 @@ fn render_test_worker_files(
         unix_mode: "0700".into(),
         sha256: executable_measurement.sha256.clone(),
     };
-    let operation_catalog_bytes = pretty_json(&lifecycle_test_operation_catalog_v1(platform))?;
+    let operation_catalog_value = lifecycle_test_operation_catalog_v1(platform);
+    let operation_catalog_bytes = pretty_json(&operation_catalog_value)?;
     let operation_catalog = ArtifactFileDeclarationV1 {
         artifact_id: OPERATION_CATALOG_ARTIFACT_ID_V1.into(),
         role: ArtifactFileRole::PrivateSchema,
@@ -432,12 +434,39 @@ fn render_test_worker_files(
         startup_contract: managed_startup_contract_identity_v1(platform),
         function_catalog_sha256: managed_function_catalog_sha256(),
         packages: vec![SelectedPackageV1 {
+            entry_id: "default-format-worker".into(),
+            display_name: "Default Format Worker".into(),
+            launch_policy: prisena_format_plugin_contract::WorkerLaunchPolicyV1::Lazy,
             manifest_path: TEST_MANIFEST_PATH.into(),
             expected_artifact: ArtifactIdentity {
                 manifest_sha256: sha256(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[executable, operation_catalog]),
             },
             selected_functions: vec!["parquet.recognize".into()],
+            expected_worker: Some(SelectedWorkerDeclarationV1 {
+                package_id: TEST_PACKAGE_ID.into(),
+                worker_group_id: "test.parquet.worker".into(),
+                format_ids: vec!["parquet".into()],
+                provided_function_ids: vec!["parquet.recognize".into()],
+                operations: operation_catalog_value
+                    .operations
+                    .iter()
+                    .map(|operation| SelectedWorkerOperationV1 {
+                        operation_key: operation.operation_key.clone(),
+                        function_id: operation.function_id.clone(),
+                    })
+                    .collect(),
+                artifact_paths: vec![
+                    TEST_EXECUTABLE_PATH.into(),
+                    TEST_OPERATION_CATALOG_PATH.into(),
+                ],
+                artifact_file_count: 2,
+                artifact_total_bytes: (executable_measurement.bytes
+                    + operation_catalog_bytes.len() as u64)
+                    .to_string(),
+                recognition_rule_count: 1,
+                recognition_magic_bytes: 0,
+            }),
         }],
     };
     Ok(PreparedTree {

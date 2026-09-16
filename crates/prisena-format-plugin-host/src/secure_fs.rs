@@ -152,6 +152,13 @@ impl OpenedCandidate {
 }
 
 impl SecureDirectory {
+    pub(crate) fn try_clone(&self) -> Result<Self, FsError> {
+        Ok(Self {
+            descriptor: self.descriptor.try_clone().map_err(FsError::io)?,
+            canonical_path: self.canonical_path.clone(),
+        })
+    }
+
     pub(crate) fn open_root(path: &Path) -> Result<Self, FsError> {
         if !path.is_absolute() {
             return Err(FsError {

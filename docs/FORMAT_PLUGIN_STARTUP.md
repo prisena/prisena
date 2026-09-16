@@ -1,13 +1,14 @@
 # Format Worker startup and availability
 
 > [!IMPORTANT]
-> **Accepted target; startup behavior pending.** The current runtime still
-> validates/starts one selected cohort before rendering and turns any Worker
-> loss into a global epoch failure. Its supervised operation lanes now use the
-> exact bounded gRPC transport; the target below instead keeps the ordinary
-> host usable, verifies each fixed Worker Package independently, starts lazily
-> and supports explicit failed-Worker retry. Current code is regression evidence,
-> not implementation guidance for the redirect.
+> **Native availability implemented; frontend and product cutover pending.**
+> The `selected-worker` composition now validates the fixed inventory before a
+> renderer exists, verifies entries independently, starts eager and first-use
+> lazy Workers, publishes the bounded revisioned capability directory, keeps
+> offline recognition, isolates epoch loss and supports exact-revision retry.
+> The application still defaults to the static `compatibility-all` composition.
+> The observable frontend store, Status Bar recovery surface, lost-Session
+> presentation and final provider cutover remain later tickets.
 
 Read this document for inventory admission, package verification, Worker
 Availability, lazy start/retry, recognition, frontend status publication and
@@ -34,6 +35,15 @@ manifest. Diagnostics can therefore name a rejected/missing package without
 trusting its bytes. Inventory root parse/global identity/bounds failure admits
 no Worker, but still mounts the ordinary Workbench with one installation-level
 availability outcome.
+
+Each Worker entry also carries its expected package/group/format/Function,
+operation and root-relative artifact-path ownership plus aggregate artifact,
+implementation and recognition counts. The host validates that bounded graph,
+including exact and ASCII case-folded resource-path collisions, directly from
+the fixed inventory before rendering or launching. Complete manifest and
+artifact verification then runs independently per entry and must reproduce the
+same declaration exactly; the host does not read the operation-catalog artifact
+on the render path.
 
 ## Independent package verification
 
