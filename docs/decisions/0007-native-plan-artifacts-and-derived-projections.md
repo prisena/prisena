@@ -1,5 +1,14 @@
 # ADR-0007: Preserve native Plan Artifacts and derive versioned projections
 
+> [!NOTE]
+> **Engine-routing follow-up:**
+> [ADR-0143](0143-route-query-by-target-kind-and-capability.md) preserves this
+> record's native evidence and same-execution rules while adding independent
+> Run engine provenance and explicit metrics-only/unavailable Plan outcomes.
+> It adds no native EngineAdapter trait and does not require future engines
+> to imitate DataFusion phases. The new routing/evidence work is unimplemented;
+> the original decision body remains unchanged.
+
 - **Status:** Accepted
 - **Date:** 2026-07-30
 - **Decision owners:** Repository owner and prototype maintainers

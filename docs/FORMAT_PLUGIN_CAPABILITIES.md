@@ -1,6 +1,17 @@
 # Format-native capability selection
 
-Status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md).
+> [!WARNING]
+> **Archived and partially superseded on 2026-09-16 by
+> [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md),
+> [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
+> and [ADR-0145](decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md).**
+> Preserve semantic Function IDs, prerequisites and format-native route meanings.
+> Do not follow the build/function selection, `available/notSelected`,
+> same-provider Query prerequisite or compiler-pruning instructions below. The
+> fixed Worker packages every current capability; live Callability comes from
+> its Worker and source applicability. The body is historical design/evidence.
+
+Historical status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md).
 Parquet/Paimon frontend selection and ADR-0136 startup closure admission are
 implemented. [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md)
 and the [selective build contract](FORMAT_PLUGIN_BUILDS.md) now fix the native

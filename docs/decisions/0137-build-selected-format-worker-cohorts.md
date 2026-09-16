@@ -1,6 +1,17 @@
 # ADR-0137: Build selected format worker cohorts before startup
 
-- **Status:** Accepted on 2026-09-14; build-plan/receipt/staging foundation
+> [!WARNING]
+> **Superseded by
+> [ADR-0144](0144-build-one-default-format-worker-with-the-application.md).**
+> The application now has one fixed Default Format Worker rather than
+> selectable format/group builds. Closed source manifests, worktree-local
+> cache separation, exact receipts/reports and atomic staging are retained and
+> corrected for the complete application; the selection language, old numeric
+> gates and compatibility profiles are retired. The body below records the
+> implemented historical foundation.
+
+- **Status:** Superseded by ADR-0144 on 2026-09-16. Historical status: accepted
+  on 2026-09-14; build-plan/receipt/staging foundation
   implemented by #270 and the isolated format-neutral host target implemented
   by #272; production format migration pending.
 - **Decision ticket:** [Lock selective development builds, branch compatibility,

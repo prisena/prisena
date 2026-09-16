@@ -1,6 +1,17 @@
 # ADR-0135: Register format-native presentation in one frontend
 
-- **Status:** Accepted and representative Parquet/Paimon slice implemented on
+> [!WARNING]
+> **Partially superseded on 2026-09-16 by ADR-0144 and ADR-0145.** Keep one
+> compiled frontend with one semantic owner/module/profile registry. The fixed
+> build no longer removes Functions, and every realm derives live Callability
+> from the revisioned native Format Capability Directory. The immutable
+> `available/notSelected` startup snapshot and full-screen native package block
+> below are historical; format-native presentation remains.
+
+- **Status:** Build-selection and availability model partially superseded by
+  ADR-0144/0145 on
+  2026-09-16. Historical status: accepted and representative Parquet/Paimon
+  slice implemented on
   2026-09-14; ADR-0136 now supplies native startup admission and snapshot
   delivery, and #272 supplies their generic bounded private-operation adapter.
   Production format operations remain unimplemented.

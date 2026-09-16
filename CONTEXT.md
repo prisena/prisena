@@ -2,6 +2,11 @@
 
 Prisena is an environment for examining data-storage structure and query evidence. This glossary names the concepts used to discuss its evolving multi-Window, multi-Session Workspace.
 
+> **Status note:** Terms introduced by ADR-0139 through ADR-0146 describe the
+> accepted Format Worker target and do not claim that redirect is implemented.
+> The current application remains on the static compatibility baseline until
+> the Application Worker Cutover passes its acceptance gates.
+
 ## Language
 
 **Workspace**:
@@ -85,15 +90,15 @@ The monotonic optimistic-concurrency token of one durably committed Application 
 _Avoid_: schema version, Connection Revision, Root generation
 
 **Settings Domain**:
-One of the three admitted groups of application-wide settings — Appearance, Query Engine, and Opening & Resources — each bound to one Application Settings Document section and one primary Effect Timing Class. Fixed implementation policy, parser-safety limits, evidence bounds, and the read-only SQL guard are never settings and belong to no domain.
+A named group of typed, non-secret application-wide settings in the Application Settings Document, such as Appearance, Query Engine, Opening & Resources or Evidence. Worker Job capacities, deadlines and retained-result limits belong to Opening & Resources under ADR-0142; fixed parser/wire safety and the read-only SQL guard remain outside configurable policy.
 _Avoid_: preference category, fixed policy, Connection settings, theme pack
 
 **Effect Timing Class**:
-The closed vocabulary declaring when one committed application setting becomes observable: `immediate` in every Prisena Window on commit, `nextRun` at the next query Run construction, or `nextOpen` at the next Open Attempt. Every admitted setting declares exactly one class; no restart class exists, and introducing one amends the settings decision rather than defaulting into it.
+The declared boundary at which a committed setting applies: `immediate`, `nextRun`, `nextOpen`, or ADR-0142’s `nextJob`, `nextAdmission` and `nextCall`. Job policies freeze at native request acceptance, shared admission changes drain down without rewriting existing work, and calls keep their starting deadlines; no restart class exists.
 _Avoid_: restart required, hot reload, eventual consistency, debounce
 
 **Connection Revocation**:
-The native decision that forbids every new remote I/O attempt and Credential Generation refresh through selected Connection Revisions. Explicit prior-Revision revocation preserves the current Revision and is process-local because old Revisions and their Sessions are never restored; Connection deletion durably revokes every Revision through its tombstone and removes discovery Roots. Neither form closes an existing Inspection Session nor discards evidence already retained by one; an already-sent request cannot be retracted, but its late result is not admitted.
+The native decision that denies new reads and late reading-job results through selected Connection Revisions and requires affected Workers to confirm their read fences. Retained evidence can remain accessible in an acknowledging Worker, but missing confirmation fails that Worker's epoch; neither outcome recalls an already-sent request or copied secret.
 _Avoid_: Session close, Connection edit, credential expiry
 
 **Connection Deletion Tombstone**:
@@ -101,7 +106,7 @@ A durable, non-secret transitional record containing only a deleted Connection I
 _Avoid_: deleted Connection, recoverable Connection, credential secret
 
 **Credential Cleanup Tombstone**:
-A durable, non-secret V1 obligation identifying one owning Connection ID and one superseded Keychain-static Binding ID to remove after its final Access Lease ends. It grants no access and may refer only to a current Connection or that Connection's Deletion Tombstone.
+A durable, non-secret obligation identifying one owning Connection and one superseded Keychain-static Binding to remove after no live Session authority, job or host access needs that Binding. It grants no access and may refer only to a current Connection or that Connection's Deletion Tombstone.
 _Avoid_: Credential Binding, Connection Revision, retained credential, authorization grant
 
 **Credential Source**:
@@ -113,7 +118,7 @@ The opaque, uniformly identified association from one Connection to its explicit
 _Avoid_: credential, secret, access key
 
 **Credential Generation**:
-One process-local resolution of authorization material from a Credential Binding, with its observed availability and optional expiry. Each Connection Check or newly acquired Access Lease resolves a fresh Generation; the first supported Sources do not watch or automatically refresh, so an existing lease never adopts later environment or profile-file changes. A future refreshable Source may use one bounded single-flight refresh to replace its Generation without changing the Binding or Connection Revision; failure may retain an unexpired Generation but never falls back to another Source, and revocation discards a late refresh result. A Generation is never persisted or exposed to the WebView.
+One resolution of authorization material from an exact Credential Binding, with observed availability and explicit known or unknown expiry, frozen for one consuming job or host access operation. Each new reading job resolves a fresh Generation without changing its Session's source binding; a Generation is never persisted or exposed to the WebView.
 _Avoid_: Connection Revision, Credential Binding, persisted credential version
 
 **Credential Availability**:
@@ -121,11 +126,11 @@ The sanitized process-local observation of whether a Credential Binding can curr
 _Avoid_: Connection Check, remote authentication result, persisted status
 
 **Credential Secret**:
-The complete authorization material obtained from a Credential Source, such as an access-key identifier, secret key, optional session token, and optional declared expiry. A static Credential Secret is stored only as one Keychain secret value and may remain in best-effort zeroizing native memory for the bounded lifetime of its Access Lease; it never enters the Application Settings Document, WebView, IPC payloads, logs, errors, filenames, or searchable Keychain attributes. A known expiry forbids later requests after that instant; an absent expiry remains unknown rather than being inferred from token contents or a remote authorization failure.
+The complete authorization material obtained from a Credential Source, such as an access-key identifier, secret key, optional session token and declared expiry. A delegated copy belongs only to its native host/Worker job, remains excluded from settings, WebView messages and diagnostics, and has no claim of technically retractable bytes or complete erasure.
 _Avoid_: Credential Binding, Connection metadata, persisted settings field
 
 **Access Lease**:
-A non-serializable, process-local capability that binds one native access scope to an exact Connection Revision, resolved target location, Credential Binding, independent Credential Generation, and revocation gate. Acquisition is noninteractive; a Keychain-backed lease may continue after the device locks because it already owns its Generation, while a new lease must read the Keychain again and can report locked. Separate leases never share a secret cache, and closing the final owner erases their owned secret buffers on a best-effort basis.
+A non-serializable, host-local capability binding one native access scope to an exact Connection Revision, resolved location, Credential Binding, Credential Generation and revocation state. It serves host access and credential ownership, and does not cross into a Worker or substitute for Delegated Source Authority.
 _Avoid_: Connection Revision, persisted authorization grant, shared credential cache, Inspection Session
 
 **Remote Read Budget Policy**:
@@ -153,15 +158,39 @@ The test-data creation surface selected from a Prisena Window's Activity Bar and
 _Avoid_: Query Run, Connections Activity, Generator Editor Tab, Tool View
 
 **Generation Profile**:
-A named output-format configuration used to materialize generated logical tables as inspectable files or complete table targets. Its admitted format-specific controls define output shape and value/type mapping and freeze with the Generation Attempt, separately from dataset, scale, selected tables, and destination.
+A named output-format configuration used to materialize generated logical tables as inspectable files or complete table targets. Its admitted format-specific controls define output shape and value/type mapping and freeze with the accepted Generation Request, separately from dataset, scale, selected tables, and destination.
 _Avoid_: Capture Profile, Inspection Session, dataset scale, universal table format
 
+**Generation Request**:
+One Window-owned intent to create selected tables with one Generation Profile under a newly named local child, from host acceptance and Worker waiting through a bound Generate Job or terminal pre-dispatch outcome. It can own a Tab before a Worker Job ID exists but owns no published filesystem result.
+_Avoid_: Generation Attempt, Worker Job, output directory, saved job history
+
 **Generation Attempt**:
-One Window-owned attempt to create the selected tables and Generation Profiles in a new local output directory. The Data Generator Activity submits one Profile per attempt; the native batch API can retain several. It publishes the complete set together or ends with cancellation/failure after its writers drain; it owns no Inspection Session or Execution Run.
+The Worker-owned Generate Job execution for one accepted Generation Request, including writers, helper processes, staging, validation, publication and cleanup. It publishes the complete set together or reaches a drained terminal outcome and owns no Inspection Session or Execution Run.
 _Avoid_: Open Attempt, Query Run, saved job history, dataset Revision
 
+**Delegated Output Authority**:
+The host's job-bound permission for a Format Worker to create one named child under an explicitly authorized local parent, write only its new staging tree and publish it with no replacement. It is cooperative path scope, carries no opened-Session write or remote credential authority, and cannot retract path knowledge already sent.
+_Avoid_: arbitrary directory path, Output Port, Access Lease, table write permission
+
+**Generator Helper**:
+One private one-shot ORC or Hudi writer process launched and reaped by the owning Format Worker for a single generated table output. It owns no Generation Attempt, publication, directory grant or reusable runtime Session.
+_Avoid_: host helper proxy, daemon, installed JVM, Format Worker, shell command
+
+**Generation Publication Claim**:
+The Worker-local atomic winner between cancellation/owner release and the final no-replace rename of a completely validated staging tree. It is independent of host Job Result Receipt; once rename succeeds, the directory is user-owned and never subject to automatic cleanup.
+_Avoid_: candidate commit, Result Receipt, partial output, host publication permission
+
+**Generation Output Disposition**:
+The terminal evidence that a Generation Attempt's final child is `notPublished`, `published`, or `unknown` after an interrupted publication race. An unknown disposition authorizes no retry, adoption, deletion or overwrite.
+_Avoid_: Job phase, output binding availability, filesystem existence guess
+
+**Published Generation Binding**:
+The host-owned current Window record created after accepting a bounded successful Generate result, mapping opaque output references to paths derived inside the original delegated parent. It supports Finder Reveal and ordinary fresh Open without owning or deleting the published files.
+_Avoid_: Worker Job Result, durable generation history, filesystem ownership, Inspection Session
+
 **Generated Output Reference**:
-An opaque reference to one file or complete table target published by a particular Generation Attempt in its owning Window. It permits explicit fresh inspection of that result and carries no Session, Revision, or mutable source authority of its own.
+An opaque member of one Published Generation Binding naming a file or complete table target from that batch. It permits explicit fresh inspection while the binding remains current and carries no Session, Revision, renderer path or deletion authority.
 _Avoid_: file path, File Reference, Workspace Entry, Inspection Session
 
 **Workspace Explorer**:
@@ -305,19 +334,27 @@ The zero-based Page-local occurrence order among decoded positions whose levels 
 _Avoid_: Dictionary ID, dictionary index, unique value ordinal, byte offset
 
 **Run Tab**:
-The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Query Scan Account when available, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
+The stable Pane-local work item for one successful Execution Run, with its original binding and already-delivered bounded evidence preserved through Worker loss. It owns a mutable Run Route through that immutable evidence; a later query or reopened File Session never rewrites the Run.
 _Avoid_: Latest Run pointer, Query editor Tab, route Tab
 
 **Inspection Session**:
-One independently opened Inspection Target bound once to one Target Revision. A remote Session also owns the immutable access lease for the exact Connection Revision and resolved target location captured at Open, without consulting its discovery Mount again; a later Connection edit does not rebind it, while explicit revocation of that Revision or deletion of the Connection forbids later remote I/O without discarding retained evidence. It composes source and Purpose-bound Read Operation ownership beside, never inside, the format's pure retained inspection subject. It owns retained inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
+One Worker-owned inspection state bound to an independently opened Target Revision, with its native identity scoped to that Worker's epoch. It owns retained structure and source/provider execution state while the host owns its presentation record; epoch loss ends the native Session without restoring it automatically.
 _Avoid_: Inspection Document, Execution Run, shared source session
 
+**Host Session Handle**:
+A Window-owned opaque host reference resolving to one Worker, Worker Epoch and Worker-minted Session identity. It permits only the operations authorized through that owner's native mapping and is not another native Session identity.
+_Avoid_: Display path, unqualified Worker Session ID, transferable Session, native Session owner
+
+**Session Presentation Record**:
+The host-owned association of Session identity and authorized source intent with bounded display evidence, SQL draft, Latest Run pointer and File/Run Tab references. It can preserve drafts and delivered Run evidence after native Session loss without making the old handle callable.
+_Avoid_: Worker arena, provider, restored Inspection Session, complete structure cache
+
 **Purpose-bound Read Operation**:
-One core-owned, non-serializable Live Source Read authority for an exact Inspection Session, Target Revision, purpose, budget, cancellation or revocation state, and final admission. It may mint several fresh format-native readers that share one operation ledger for a Run, but grants no reusable source authority to a provider or retained evidence.
+One Worker-local use of Delegated Source Authority for a Session, Target Revision and reading job, with its fixed purpose, policy, credentials and live cancellation/revocation state. Its readers cannot reuse that job's authority for later jobs or turn retained evidence into a new source grant.
 _Avoid_: reader session, source factory, query handle
 
 **Standalone ORC Source Binding**:
-The core-owned association from one standalone ORC Inspection Session to either its canonical local Revision Witness or its guarded remote Object Revision, exact Connection Revision, and retained Access Lease. It remains beside the pure ORC Inspection Subject; a fresh Preview, Stream Introspect, or Run operation reuses this exact binding and does not silently adopt a newer source or Connection Revision.
+The Worker-owned association from a standalone ORC Inspection Session to its delegated location and exact local or remote Revision witnesses. It remains beside the pure ORC Inspection Subject; new reading jobs obtain their own credentials without changing that source or Connection binding.
 _Avoid_: ORC subject, path handle, object URL
 
 **ORC Inspection Subject**:
@@ -333,23 +370,23 @@ The complete, revision-bound structural outcome captured while an Inspection Ses
 _Avoid_: WebView preload, complete file copy, data cache, query snapshot
 
 **Open Request**:
-One Window-owned intent to open an authorized source, from selection through waiting, capture and terminal outcome. It has its own Opening Tab and cancellation; it becomes an Open Attempt only when a reader is assigned.
+One Window-owned intent to open an authorized source, from selection and waiting through a Worker attempt and host attachment or terminal failure. Its destination slot and cancellation remain identifiable before any native Session exists.
 _Avoid_: Inspection Session, Query Run, partial file
 
 **Open Queue**:
-The bounded waiting order of authorized source requests competing for the application's available readers. It owns neither source evidence nor a Target Revision, and its positions are not completion estimates.
+The bounded waiting order of accepted Open Requests for their declared Worker capacity. It owns neither Session evidence nor a Target Revision, and its positions are not completion estimates.
 _Avoid_: Session history, query queue, progress percentage
 
 **Open Attempt**:
-One admitted effort to capture and publish an Open-time Structure Snapshot for a new Inspection Session. It starts when its source request receives a reader, owns progress and cancellation through drain or publication, and contains no queued waiting time or partial Session.
+One Worker's effort to capture and locally publish a complete Open-time Structure Snapshot inside an Open job. Its capture lifetime excludes host startup/queue waiting and is distinct from later attachment of a successful result to a Tab.
 _Avoid_: Open Session, background job, open queue item
 
 **Open Budget Policy**:
-The versioned capacity policy frozen by one Open Attempt and used to decide whether its complete Open-time Structure Snapshot may be captured and admitted. Its process Session-count and retained-byte allowances apply to the aggregate published accounts across all Prisena Windows; capture and Session limits keep their own scopes. Its adjustable limits are distinct from fixed parser-safety and bounded-projection protocol rules.
+The versioned limits frozen for an Open and applied by its Worker within a declared capture, Session or Worker scope. The host supplies the settings and displays the applied policy without a cross-Worker resource ledger; fixed parser/protocol bounds remain distinct.
 _Avoid_: hard-coded format limit, Retained Account, RSS limit, parser safety rule
 
 **Run Evidence Budget Policy**:
-The versioned capacity policy frozen when one Execution Run is accepted and used only to bound its optional Query Scan Account and the process-wide retained Account pool. It grants no source authority and is neither DataFusion execution memory nor the Open Budget Policy.
+The versioned limits frozen for optional Run evidence and its declared Worker-local retention scope. It grants no source authority and is neither engine execution memory, Open Budget Policy nor a host-wide resource ledger.
 _Avoid_: query memory limit, Open Budget Policy, Run timeout, Session retention
 
 **Physical Detail Budget Policy**:
@@ -357,15 +394,19 @@ The versioned capacity policy frozen for one explicit Physical Artifact Detail r
 _Avoid_: Open Budget Policy, artifact byte range, Preview budget, parser safety rule
 
 **Session Publication Point**:
-The one boundary at which a complete, coherent, and admitted Open-time Structure Snapshot becomes an Inspection Session. Before it an Open Attempt owns no Session and cannot publish partial evidence; after it source drift may change Live Read Availability but never the retained structure snapshot.
-_Avoid_: partial registration, first visible metadata page, UI completion
+The Worker's local transition at which one complete, coherent Open outcome becomes a retained Inspection Session. It follows native validation and does not depend on host resource admission or Tab attachment.
+_Avoid_: Host Session Attachment, partial registration, first visible metadata page, UI completion
+
+**Host Session Attachment**:
+The association of a successful Worker Open result with its exact live host owner and destination Tab after bounded contract and private display validation. It creates no second Session publication or candidate commitment.
+_Avoid_: Session Publication Point, Worker commit, source capture, automatic recovery
 
 **Retained Account**:
-The audited representation-accounted resource ownership carried by one published Inspection Session until its final close. Its process admission permit contributes to the shared count and byte ledger while the Session and evidence remain Window-owned; closing the Session or dropping its Window's Workbench releases that permit. Shared backing buffers and unique Paimon Physical Children are charged once at their real owner rather than once per view, slice, occurrence, or File Reference. It measures the retained native snapshot contract rather than allocator overhead, operating-system cache, WebView memory, or process RSS.
-_Avoid_: RSS, heap profile, Open Budget Policy, query memory
+The Worker's report of a Session's retained structure representation under a declared measurement policy and scope. It distinguishes reported, unavailable and historical values without asserting a host audit, admission permit, total Worker memory or process RSS.
+_Avoid_: Host resource ledger, verified process total, RSS, heap profile, Open Budget Policy, query memory
 
 **Operation Resource Account**:
-The transaction-local, atomically reserved high-water and cumulative resource ledger owned by one Open Attempt or Purpose-bound Read Operation until its readers, transport work, decoder workers, and provisional evidence drain. It is not a published Session Retained Account or process-RSS measurement.
+The Worker-local accounting of one job's resource use and ownership, separate from a long-lived Session's Retained Account. A host display of its report does not become the job's resource ledger or a process-memory measurement.
 _Avoid_: Retained Account, memory profile, reader cache
 
 **Structure Availability**:
@@ -405,108 +446,164 @@ The requirement that distinct Inspection Target kinds support the same Workspace
 _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
 
 **Format Plugin**:
-A repository-maintained package selected by the fixed startup inventory. It supplies one or more complete top-level format cohorts through declared Inspection, Query, and Generator capabilities plus matching frontend identities. Its admitted capability closure applies for one application process lifetime.
+A repository-maintained package admitted by the fixed inventory to supply declared Inspection, Query or Generator capabilities with matching presentation identities. Its lifetime-fixed declarations distinguish Inspection ownership from Query provision, so a Query-only package need not own a format’s Inspection Sessions.
 _Avoid_: Tauri plugin, Inspection Target, universal structure adapter
 
+**Inspection Owner**:
+The one admitted Format Worker responsible for a format's declared target kinds and their Open, retained structure and inspection lifecycle. Other Workers may declare Query implementations for those kinds without acquiring its Inspection Sessions or recognition ownership.
+_Avoid_: only Query engine, universal format provider, shared Session owner
+
+**Query Implementation**:
+One Worker-qualified operation that supplies a public Query capability for declared target kinds and source-binding requirements. It is distinct from the capability's product identity and from the execution engine it uses.
+_Avoid_: Function ID, Inspection Owner, engine version, global operation name
+
+**Query Engine**:
+The execution technology used by a Query Implementation, identified independently from its Worker process, client adapter and inspected format. Its native planning, SQL admission, settings application and evidence semantics belong to that Worker's implementation.
+_Avoid_: Format Worker, target kind, Inspection Session, client SDK
+
+**Query Route**:
+The host-authorized association from a Session's target kind and Query capability to one qualified Query Implementation for a Job. The current destination selects the Session's Inspection owner and preserves that choice through completion or failure.
+_Avoid_: editor route, automatic engine fallback, transferable Session handle
+
+**Engine Binding**:
+The immutable provenance of a Run's executing engine, version availability, Query Implementation and applied settings. It exists independently of Plan evidence and never derives an execution-engine version from a client SDK version.
+_Avoid_: Target Binding, Plan Producer, current engine preference
+
+**Named Source Binding**:
+A reserved description of a source by a name or location for a future external execution engine. It alone proves neither access to that source nor equivalence to an Inspection Session's bound Target Revision.
+_Avoid_: exact Revision binding, byte-read grant, transferable Session, implicit upload permission
+
+**Compute Connection**:
+A reserved Connection to an external query execution service, separate from the Connection that authorizes access to stored data. Its channel credentials authorize compute access and do not establish source scope, data credentials or an Inspection Target.
+_Avoid_: data-source Connection, Inspection Target, Credential Generation, cluster data permission
+
 **Format Worker**:
-The supervised native process for one selected Worker Group, which may own one or more top-level format cohorts and serves every Window and Session using them. Its process epoch scopes all group operations and handles, while source authority and application-owned lifecycle identities remain outside it.
-_Avoid_: Per-format requirement, Per-Session process, plugin sandbox, Inspection Session owner, source authority
+The first-party native process that owns its Inspection Sessions and execution engine and supplies declared format capabilities to the host. One Worker serves its mapped Windows and Sessions, and its current epoch scopes its Sessions, jobs and handles.
+_Avoid_: Per-format process requirement, Per-Session process, plugin sandbox, host-owned Session arena
+
+**Default Format Worker**:
+The accepted first-party Worker package for the target application, owning all eight supported format adapters, DataFusion execution and generation. Its complete composition is fixed at build time; lazy process start does not select formats or capabilities.
+_Avoid_: fallback host, selected-format build, one Worker per format, future external engine
+
+**Worker Package**:
+The exact platform-specific tree containing one Worker executable and its declared catalogs, schemas, resources and provenance. Inventory and artifact identity admit the whole tree; a cache entry or executable alone is not a package.
+_Avoid_: Cargo package, runtime plugin directory, build cache, loose sidecar
+
+**Worker Job**:
+One epoch-scoped operation accepted by a Format Worker for a Window owner and, where applicable, an Inspection Session, with a frozen Job Policy Snapshot and an execution lifetime independent of its RPCs. Open, Query, Generate, Preview and Introspect use queued, credential-wait, running, canceling and immutable terminal states; retained zero-I/O projections are separate.
+_Avoid_: RPC lifetime, host request, Execution Run, synchronous structure page
+
+**Job Policy Snapshot**:
+The immutable non-secret settings and policy selected when the native host accepts a request, retained through its eventual Worker Job and result lifetime. It is separate from fresh credentials resolved at execution readiness and from the current shared admission policy that controls available capacity.
+_Avoid_: Credential Generation, mutable settings lookup, whole application settings dump, host resource ledger
+
+**Job Result**:
+The bounded immutable terminal payload of one Worker Job, whose available, claimed, discarded or expired delivery state is separate from execution outcome. A Query result retains only its declared window despite complete execution; an unclaimed Open result owns cleanup of its already-published orphan Session.
+_Avoid_: complete query dataset, Structure arena, progress history, latest mutable Run
+
+**Result Receipt**:
+The atomic acknowledgement that the host has stored a bounded Job Result and accepted cleanup responsibility for any delivered Session handle. It competes with expiry/discard, is idempotent, and never authorizes Worker Session creation or restores an expired handle.
+_Avoid_: candidate commit, Session Publication Point, destructive fetch, durable Run persistence
+
+**Worker Availability**:
+The current ability of one Format Worker to serve its declared capabilities, independently of other Workers and of whether an inspected source supports an operation. An unstarted Worker may start on demand; a failed Worker requires an explicit retry and never recovers its old Sessions automatically.
+_Avoid_: Application-wide readiness, Format Capability Directory, Structure Availability, source corruption
+
+**Availability Stream**:
+The process-lifetime sequence of authoritative Format Capability Directory snapshots, identified independently from Worker epochs. Revision notifications invalidate realm-local projections; they do not carry catalog patches or authorize calls.
+_Avoid_: Job progress stream, Worker Epoch, mutable frontend registry, event log
+
+**Availability Revision**:
+The monotonic position of one complete Format Capability Directory snapshot inside its Availability Stream. It orders realm updates but cannot make an old Worker epoch, Session or Job current.
+_Avoid_: Worker Epoch, Settings Document Revision, incremental catalog patch
+
+**Function Callability**:
+The frontend projection of whether one declared Function may accept a request under its selected Worker's current Availability. It remains separate from queue capacity, native authorization and whether the exact source/route supports the operation.
+_Avoid_: Format Capability, source applicability, `notProvided`, Worker health boolean
+
+**Worker Availability Summary**:
+The bounded non-modal Status Bar projection of the Format Capability Directory, with one shared explanation and eligible retry control per Worker entry. It owns no Worker state, operation authority or Session recovery.
+_Avoid_: startup blocked page, Worker manager Activity, telemetry dashboard, automatic recovery
+
+**Worker Epoch**:
+One lifetime of a running Format Worker, which scopes its Sessions, jobs and retained handles. Restart begins a new epoch with no identity continuity for those objects.
+_Avoid_: Application lifetime, Target Revision, restored Session, package version
+
+**Worker Presentation Binding**:
+The safe frontend correlation from a Session Presentation Record to its Worker entry and exact epoch, used to mark that Session lost when the epoch ends. It is not a Host Session Handle, dispatch authority or permission to attach the Session to a replacement Worker.
+_Avoid_: Host Session Handle, Query Route, transferable Worker Session, current Worker lookup
+
+**Resource Report Freshness**:
+The explicit distinction between a report from a live matching Worker epoch (`current`), its final retained observation after loss (`lastReported`), and the absence of any report (`notReported`). It never infers current use from history or turns missing data into zero.
+_Avoid_: timestamp recency, process RSS guarantee, retained evidence availability
+
+**Delegated Source Authority**:
+The host's permission for a Format Worker to read one explicitly authorized local or remote source scope for its Session. Its location and Connection binding remain fixed while remote reading jobs receive fresh Credential Generations; copied paths and credentials are not technically retractable by the host.
+_Avoid_: Display path, Source Port, host-proxied read, transferable Access Lease, OS sandbox
 
 **Format Plugin Contract Identity**:
-The exact compatibility identity shared by a host and its admitted Format Plugins for common schemas, semantic revisions, source/accounting behavior, target platform and internal SDK inputs. It remains distinct from the identity of any particular plugin artifact or repository revision.
+The exact compatibility identity shared by a host and its admitted Format Plugins for common schemas, semantic revisions, authority/policy behavior, target platform and internal SDK inputs. Under ADR-0142 the operation identity includes Protobuf descriptors, RPC modes and explicit Job/receipt/validation semantics; it remains distinct from artifact identity or repository revision.
 _Avoid_: Repository commit, application version, plugin artifact hash, compatible version range
 
 **Format Plugin Startup Contract Identity**:
-The narrower exact identity for inventory, package, function-catalog, startup snapshot, Hello/Shutdown, recognition and startup-failure semantics on one target platform. It can admit and correlate a worker process but does not establish compatibility for Open, Query, Generator or publication operations.
+The exact identity for inventory, package, catalog, Worker Availability, startup/restart, recognition and failure semantics on one target platform. It can admit and correlate a Worker epoch but does not establish compatibility for its execution operations.
 _Avoid_: Complete Format Plugin Contract Identity, Artifact Identity, worker operation compatibility
 
 **Format Plugin Artifact Identity**:
-The host-recomputed identity of one selected package's exact manifest and declared byte tree, including normalized path, role, mode, size and content digest. The startup inventory pins it independently from Contract compatibility.
+The host-recomputed identity of one admitted Worker Package's exact manifest and declared byte tree, including normalized path, role, mode, size and content digest. The startup inventory pins it independently from Contract compatibility.
 _Avoid_: Contract Identity, self-reported worker hash, package version, repository revision
 
 **Format Operation Catalog**:
-The immutable, artifact-bound declaration of one Format Worker's private operation keys, owning Format Capabilities, operation classes, schema identities, bounds, cancellation behavior, execution arbitration, and exact host-grant closure. It lets the host derive authority without learning a format's evidence model.
+The immutable, artifact-bound declaration of one Format Worker's qualified operations, public capabilities, accepted targets, binding requirements, private schemas and supported policy/lifecycle semantics. Query declarations distinguish engine and Inspection ownership; applied settings and resource use remain separate reports.
 _Avoid_: Format Capability catalog, frontend route registry, universal format DTO, renderer command list
 
 **Format Plugin Startup Inventory**:
-The fixed Resources document that explicitly selects package manifests, function sets and expected Artifact identities for one application start. Unlisted directories are never candidates, and any selected-package failure blocks publication of the whole snapshot.
+The fixed Resources document that names Worker entries, declared functions, launch policies and expected package identities for one application lifetime. Build composition remains fixed while each entry's Worker Availability changes independently.
 _Avoid_: PATH search, plugin-directory scan, runtime setting, best-effort provider list
 
-**Embedded Migration Provider**:
-An explicit startup provider declaring that a format cohort still executes in the current host at one exact compiled revision. It preserves behavior during migration without claiming process isolation or acting as fallback after worker failure.
-_Avoid_: default provider, compatibility fallback, Format Worker, static end state
-
 **Format Recognition Catalog**:
-The immutable host-compiled extension, start/end magic and directory-marker rules belonging only to selected recognize functions. The host runs it under Workspace Root discovery bounds without per-entry worker RPC.
+The host-compiled extension, start/end magic and directory-marker rules from verified declarations. Recognition remains available independently of the declaring Worker's liveness and never by itself grants permission to open a candidate.
 _Avoid_: worker probe fan-out, source Open, file-extension switch, renderer recognizer
 
 **Format Capability**:
-A format-namespaced function supplied by a Format Plugin, with its own operation contract, prerequisites and associated View Modules. One function can provide several pages while preserving the format's native concepts.
+A format-namespaced product function with its own contract, prerequisites and associated View Modules, which may span several native pages. Its identity describes the capability, while separately qualified implementations identify which Worker supplies it.
 _Avoid_: Universal feature flag, Structure Availability, shared page template
 
-**Capability Selection**:
-The set of Format Capabilities requested for one development or application start. It controls advertised/runtime functions; first-party packaging maps it separately onto coarse format × inspect/query/generate build groups.
-_Avoid_: Runtime setting, source capability evidence, complete dependency closure
+**Application Build Plan**:
+The deterministic fixed composition of the host, frontend, Worker Packages, helper resources, exact identities, cache roles and verification for one platform and profile. It is resolved before compilation and contains no format selection or migration state.
+_Avoid_: Startup inventory, runtime catalog, selected flags, dependency guess
 
-**Format Build Selection**:
-The requested top-level format × inspect/query/generate groups for one build. It controls compiled native code and resources independently from the finer Capability Selection and the later startup inventory.
-_Avoid_: Capability Selection, runtime setting, Cargo feature list
-
-**Format Build Plan**:
-The deterministic closure of one Format Build Selection into Worker Groups, private child readers/writers/helpers, shared host/frontend work, and required verification. It is resolved before compilation and records requested versus implied groups.
-_Avoid_: Startup inventory, selected flags, dependency guess
-
-**Format Build Cache Cohort**:
-The compatibility class for reusing build outputs inside one worktree across source revisions, fixed by platform, toolchain, profile, and resolved package/feature topology. It excludes the source revision so an unchanged selection can survive a branch switch.
+**Application Build Cache Cohort**:
+The compatibility class for reusing one host, frontend or Worker Package's build outputs inside a worktree, fixed by platform, toolchain, profile, lock and package/feature topology. It excludes source revision and cannot prove that an artifact matches current source.
 _Avoid_: Git commit cache, cross-worktree target, Format Plugin Artifact Identity
 
-**Format Build Receipt**:
-The exact record joining a Format Build Plan and its current source, lock, frontend, and helper inputs to the host, worker, inventory, and resource artifacts it produced. Only a matching complete receipt may become the active development or packaged inventory.
-_Avoid_: Cargo fingerprint, mutable latest pointer, startup self-report
+**Application Build Receipt**:
+The phase-labelled exact record joining an Application Build Plan and closed current source inputs to the artifacts actually produced for preparation, development or an assembled application. A receipt for an earlier phase cannot prove a later one, and cache freshness cannot replace it.
+_Avoid_: Cargo fingerprint, mutable latest pointer, startup self-report, signing receipt
 
-**Compatibility Cohort**:
-The complete static all-format application retained during migration as the behavior oracle and source-level rollback point. It is not a selective build or a runtime fallback provider.
-_Avoid_: Production end state, selected worker, automatic fallback
-
-**Selected Worker Cohort**:
-A build containing the format-neutral host, one frontend, and only the requested migrated Worker Groups and private closure. A format not yet migrated is unavailable in this cohort rather than silently supplied by the Compatibility Cohort.
-_Avoid_: Compatibility Cohort, partially embedded selection, installed formats directory
-
-**Format Cutover**:
-The reviewed transition that admits one format's complete worker provider into the Selected Worker Cohort after its local, remote, Query, Generator, lifecycle, frontend, and build gates pass. One application process still has exactly one provider for that format.
-_Avoid_: Runtime toggle, local-only switch, fallback chain
-
-**Static Composition Retirement**:
-The final removal of the Compatibility Cohort, Embedded Migration Providers, host format dependencies, per-format native dispatch, and global writer/helper resources after every Format Cutover and complete acceptance gate passes.
-_Avoid_: Individual Format Cutover, code deletion before parity, optional cleanup
+**Application Worker Cutover**:
+The single product switch from the current static application to the engine-free host and complete Default Format Worker, removing host-resident format providers and alternate composition features in the same accepted build. Foundations may land earlier, but no shipped format mixes providers or switches independently.
+_Avoid_: runtime fallback, partial product migration, feature toggle, per-format switch
 
 **Capability Closure**:
-The complete set of public prerequisites and private implementation resources required to provide a Capability Selection. It does not make every internal dependency independently selectable or promise function-level compiler pruning.
+The complete set of public prerequisites and private implementation resources required to provide a declared Format Capability. It does not make every internal dependency independently selectable or promise function-level compiler pruning.
 _Avoid_: Selected options only, installed standalone plugins, file membership
 
 **Capability Availability**:
-The application-lifetime eligibility to present and invoke a Format Capability after atomic package admission, distinct from compilation and evidence about an opened source. A function that was not selected differs from a missing required package dependency, a worker failure and a source-derived availability outcome.
+The current projection of a declared Format Capability through Function Callability and its separate source/route applicability. It remains distinct from compilation, absence of a format-native counterpart and native authorization.
 _Avoid_: Structure Availability, source corruption, supported boolean
 
-**Admitted Format Functions**:
-The application-lifetime immutable frontend snapshot of every known Format Capability as available or not selected after package admission. It gates presentation and is rechecked before dispatch, but it is neither native authority nor evidence that one source supports an operation. A requested action with no format-native Function ID is a separate `notProvided` projection rather than a fabricated entry in this snapshot.
-_Avoid_: Runtime setting, source capability evidence, worker health, renderer authority
+**Format Capability Directory**:
+The native application's bounded, revisioned projection of trusted Worker entries, verified Function declarations and current Worker Availability. Every frontend realm strictly decodes it to derive Function Callability; it grants no source authority and carries no Job progress.
+_Avoid_: immutable startup selection, frontend module registry, source capability evidence, renderer authority
+
+**Frontend Format Registry**:
+The statically compiled mapping of semantic Function IDs and target kinds to their one frontend owner, format module, prerequisites and exact evidence/editor profiles. It never learns executable presentation from a Worker catalog and contains no live Worker state.
+_Avoid_: Format Capability Directory, runtime-loaded module, Worker catalog, source registry
 
 **Format Frontend Module**:
 The statically bundled presentation registration for one Inspection Target kind. It maps that kind's typed File Routes to their required Format Capability while format-owned helpers map actions with their native semantics. It preserves format-native DTOs and leaves shared roots, Workbench lifecycle, and native-operation authority with their existing owners.
 _Avoid_: Remote frontend, second React root, generic structure renderer, Format Worker
-
-**Format Candidate**:
-One unpublished worker-owned inspection subject built and prepared for host admission during an Open Attempt. It is not an Inspection Session, even after the worker acknowledges commitment but before the host publishes it.
-_Avoid_: Partial Session, published snapshot, Open Request
-
-**Format Worker Subject**:
-The opaque worker-owned retained value promoted from one Format Candidate and bound to exactly one host-minted Inspection Session identity at commit acknowledgement. The host may release its handle but cannot inspect its format-native representation; worker loss destroys it without erasing bounded evidence already delivered to the host.
-_Avoid_: Inspection Session, Format Candidate, source authority, host evidence DTO
-
-**Source Port**:
-A planned purpose-scoped access capability through which a Format Worker requests source operations authorized by the host. Retained structure alone grants no Source Port, and an output grant for Generator is a separate capability.
-_Avoid_: Raw path, Connection credential, renderer command, arbitrary byte access
 
 **Table Format Target**:
 An Inspection Target whose resolved subject is one table identified by a self-describing root, an exact metadata location, or a catalog-owned reference, and whose format metadata defines committed state and member artifacts. The table is the subject; a member file reached beneath it is not thereby the same Target as that file opened independently.
@@ -801,11 +898,11 @@ One calculation state for fixed participants, anchors, revisions, capability ver
 _Avoid_: Live diff, refreshed result set
 
 **Execution Run**:
-One accepted planning or execution attempt and its evidence, bound to the exact Target Revisions it used. Its identity and Run Input freeze when it starts, and its evidence becomes immutable in a terminal state beneath its owning Query Context.
+One accepted planning or execution attempt and its evidence, bound to the exact Target Revisions and Engine Binding it used. Its Run Input is frozen and its terminal evidence immutable, independently of later settings or Worker availability.
 _Avoid_: Inspection Session, Run Tab, query result
 
 **Run Input**:
-The immutable SQL, execution options, and Target Bindings frozen when an Execution Run is accepted.
+The immutable SQL, execution options, Target Bindings and selected Query Implementation frozen for an Execution Run. It preserves the accepted Job settings rather than consulting later mutable preferences.
 _Avoid_: Current draft, current Table Bindings, query form state
 
 **Results**:

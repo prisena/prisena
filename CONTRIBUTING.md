@@ -41,31 +41,25 @@ See [the Hudi runtime build contract](tools/generator-runtime/README.md),
 [the 64-output integration gate](docs/DATA_GENERATOR.md). Build caches stay
 in project scratch and generated bundle resources stay untracked.
 
-The Format Plugin migration adds an opt-in build orchestrator. It resolves only
-command-line selection, hashes the relevant tracked and dirty source closure,
-and writes worktree-local caches, receipts, active resources, and reports under
-`.scratch/format-build/`:
+## Format Worker redirect
 
-```bash
-bun run prisena:plan -- --select paimon:inspect,query
-bun run prisena:prepare -- --host-only
-bun run prisena:prepare -- --test-worker
-bun run prisena:verify -- --host-only
-```
+ADR-0139 through ADR-0146 are the accepted target, with implementation pending.
+Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup](docs/FORMAT_PLUGIN_STARTUP.md) and
+[frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing
+Worker code. New work builds toward one fixed Default Format Worker and one
+Application Worker Cutover. The archived
+[build](docs/FORMAT_PLUGIN_BUILDS.md),
+[capability](docs/FORMAT_PLUGIN_CAPABILITIES.md) and
+[migration](docs/FORMAT_PLUGIN_MIGRATION.md) documents preserve old evidence;
+do not add new selection flags, cohorts, per-format cutovers, PFO1 ports,
+candidate commit or `available/notSelected` behavior.
 
-Before Parquet migrates, `bun run prisena:dev` deliberately fails with
-`formatNotMigrated`. Production `--select` values are plan-only until their
-format cutover; `--all` reports that no formats have migrated. `--host-only`
-and the non-shipping test worker can now prepare, verify, build, or launch the
-separate format-neutral Tauri host. They expose no production format until the
-ordered cutovers. `--compatibility-all` stages and verifies the current all-format
-resources; when used with `prisena:dev` or `prisena:build`, it then delegates to
-the existing Tauri command. This is still the static Compatibility Cohort and
-makes no selective-build claim.
-
-The operation foundation has focused Rust gates. They exercise the shared
-identity/schema, reserved control lane and descriptor transfer, plus the
-host/runtime private-adapter matrix:
+At baseline `3ef5c9e`, ordinary `bun run tauri dev/build` still runs the static
+all-format application. The older `prisena:*` selection modes and PFO1 Worker
+exist only as non-shipping regression foundations until replacement. Their
+focused Rust gates remain useful while the corresponding implementation is
+present:
 
 ```bash
 cargo test --locked -p prisena-format-plugin-contract
@@ -75,8 +69,9 @@ cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-work
 cargo test --locked -p prisena-core --no-default-features --features selected-worker --test selected_worker_lifecycle
 ```
 
-These tests do not make a production format available. Check the extracted
-Selected Worker graph and both exclusive host feature routes with:
+These tests do not make a production format Worker available and do not satisfy
+the target gRPC/Session/Job/generation/frontend gates. Keep the current host
+dependency regression green with:
 
 ```bash
 bun run format-host:check
@@ -84,16 +79,19 @@ cargo test --locked -p prisena-core --no-default-features --features selected-wo
 cargo test --locked -p prisena --no-default-features --features selected-worker --lib
 ```
 
-The startup-to-Workbench lifecycle proof is implemented by #273. Format
-cutovers begin with Parquet in #274.
+The target keeps `bun run prisena:plan|prepare|verify|dev|build` but removes all
+selection/migration inputs. It will resolve one fixed Application Build Plan,
+use worktree-local host/Worker/frontend/helper caches, hash closed current
+source, atomically stage the exact Worker Package, and write phase-complete
+prepared/development/application receipts. Until that implementation lands,
+do not claim current receipts cover the host, frontend or final `.app`.
 
-The orchestrator rejects ambient Cargo/Rust/compiler/CMake build overrides and
-owns its target directories. Use `--profile dev|release` for its current
-profile choice. Every successful prepare archives `plan.json`,
-`source-manifest.json`, `receipt.json`, and `report.json`; the report includes
-cache observations, internal commands, Cargo units/Fresh flags and compiled-unit
-timings, helper and frontend work, and wall/CPU/RSS counters. The tracked
-`src-tauri/resources/format-plugins/` tree is read-only input to this flow.
+Every redirect PR runs the checks assigned by its implementation issue plus the
+relevant existing behavior matrix. The final cutover additionally requires all
+eight local/contained-remote Open/Query routes, Generator/helper resources,
+multi-Window lifecycle, Worker loss/retry, Settings, native UI and exact bundle
+assembly. Browser Mock and the old lifecycle Worker are supporting evidence,
+not native acceptance.
 
 The development profile uses limited debug information (`debug = 1`) to reduce
 local compilation work. Source locations remain available, but full local

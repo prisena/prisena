@@ -1,6 +1,17 @@
 # ADR-0093: Use a bundled native ORC Generator writer
 
-- **Status:** Implemented 2026-09-05; automated, independent physical-output, copied debug-bundle resource and focused native ORC generation/Open/Query gates pass
+> [!WARNING]
+> **Helper ownership superseded by
+> [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
+> The ORC writer remains one exact bundled one-shot native helper, but the
+> Format Worker verifies, launches, cancels, drains and reaps it directly.
+> Tauri supplies only the admitted resource location and owns no helper client
+> or port. Protocol, physical controls and dated test evidence remain.
+
+- **Status:** Helper ownership superseded by ADR-0146 on 2026-09-16.
+  Historical status: implemented 2026-09-05; automated, independent
+  physical-output, copied debug-bundle resource and focused native ORC
+  generation/Open/Query gates pass
 - **Supersedes:** ADR-0091's Java ORC writer selection only
 - **Relates to:** ADR-0089, ADR-0091, ADR-0092; [Rust ORC gaps #228](https://github.com/prisena/prisena/issues/228), [Hudi Java removal #229](https://github.com/prisena/prisena/issues/229)
 - **Worker migration:** ADR-0138 preserves the helper protocol, provenance and

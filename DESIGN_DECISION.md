@@ -59,9 +59,6 @@ Decision records:
 - [ADR-0038: Park the GPUI-native Workbench route](docs/decisions/0038-park-the-gpui-native-workbench-route.md)
   — keeps Tauri and React as the active route until a measured product trigger
   justifies a new native-route evaluation
-- [ADR-0039: Split the Rust kernel by concern](docs/decisions/0039-split-the-rust-kernel-by-concern.md)
-  — records the five frontend-independent crates, root Cargo workspace, and
-  thin Tauri adapter without claiming a lighter full-application graph
 - [ADR-0040: Split Preview and Run Result into contextual Tool Views](docs/decisions/0040-split-preview-and-run-result-tool-views.md)
   — replaces the combined Results Tool with mutually exclusive File and Run
   projections while preserving File-owned Preview and immutable Run Results
@@ -90,15 +87,151 @@ Decision records:
   every normal Panel Alignment enter a temporary full-Workbench maximize mode
   without rewriting peer-region or remembered normal Panel state
 
+## Format Worker redirect decisions
+
+- [ADR-0139: Track Format Worker availability independently](docs/decisions/0139-track-format-worker-availability-independently.md)
+  — accepted on 2026-09-15; implementation pending. Records independent
+  availability, lazy first-use startup, offline recognition and manual recovery
+  under fixed package identities.
+
+- [ADR-0140: Delegate Session source authority to Format Workers](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
+  — accepted on 2026-09-15; implementation pending. Keeps source bindings fixed
+  per Session, resolves fresh credentials per reading job, requires confirmed
+  revocation and immediate host closure, and moves scope/closure checks into
+  trusted Workers.
+
+- [ADR-0141: Own Inspection Sessions in Format Workers](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
+  — accepted on 2026-09-15; implementation pending. Separates Worker Session
+  publication from host attachment, keeps bounded Run evidence after loss,
+  reopens failed File Tabs in place and makes resource accounts Worker reports.
+
+- [ADR-0142: Run Worker operations as asynchronous jobs](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
+  — accepted on 2026-09-15; implementation pending. Replaces PFO1 with private
+  tonic/prost gRPC, separates Job and RPC lifetime, defines bounded receipt,
+  cancellation/drain and per-Worker scheduling, and makes the agreed numeric
+  defaults configurable with frozen Job policies and explicit effect timing.
+
+- [ADR-0143: Route Query by target kind and capability](docs/decisions/0143-route-query-by-target-kind-and-capability.md)
+  — accepted on 2026-09-16; implementation pending. Separates unique Inspection
+  ownership from Worker-qualified Query implementations, records independent
+  Run engine provenance, keeps native evidence and engine-owned settings/editor
+  profiles, and reserves compute authority without cross-Worker execution.
+
+- [ADR-0144: Build one default Format Worker with the application](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
+  — accepted on 2026-09-16; implementation pending. Fixes one engine-free host,
+  one DataFusion/all-format Worker and one frontend; retains exact build
+  receipts/caches/staging while removing selection, cohorts, per-format
+  cutovers, embedded providers and obsolete performance gates.
+
+- [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
+  — accepted on 2026-09-16; implementation pending. Separates the compiled
+  frontend registry, native capability directory and source applicability;
+  adds revisioned multi-realm updates, Status Bar recovery and retained
+  lost-Session/Run presentation.
+
+- [ADR-0146: Own generation, publication and helpers in the Worker](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
+  — accepted on 2026-09-16; implementation pending. Delegates one create-only
+  output scope per Job, puts writers/helpers/staging/publication in the Worker,
+  retains host Reveal/Open bindings, and keeps cancel/result expiry distinct
+  from user-owned published files.
+
+Implementation follows the [native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup contract](docs/FORMAT_PLUGIN_STARTUP.md) and
+[frontend interface](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md). Those documents
+describe the accepted target and label the current implementation baseline.
+
+## Superseded decisions and clauses
+
+- [ADR-0039: Split the Rust kernel by concern](docs/decisions/0039-split-the-rust-kernel-by-concern.md)
+  — root workspace/lock, shell-free leaf modules and dependency pins remain;
+  ADR-0144 supersedes top-level core/Tauri format, engine, writer and helper
+  composition at the Application Worker Cutover.
+- [ADR-0070: Keep format extension static and Session-shaped](docs/decisions/0070-keep-format-extension-static-and-session-shaped.md)
+  — Session-shaped format-native modules remain; ADR-0141/0143/0145 replace
+  closed static host dispatch and availability with Worker Sessions/catalogs
+  and one compiled frontend/live directory.
+- [ADR-0082: Add Iceberg, Delta, and Hudi as static Table Format Targets](docs/decisions/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
+  — distinct target/revision/account/provider semantics remain; ADR-0144 moves
+  their top-level adapters from static core dispatch into the Default Worker.
+
+- [ADR-0089: Expose format-native generation options](docs/decisions/0089-expose-format-native-generation-options.md)
+  — profiles and typed validation remain; ADR-0146 moves their application and
+  complete writer execution into the owning Worker Job.
+- [ADR-0091: Add an offline test-data Generator Activity](docs/decisions/0091-add-an-offline-test-data-generator.md)
+  — ADR-0146 replaces host-composed execution/staging/helper ownership with
+  Worker generation and leaves picker, Window, Reveal/Open presentation in the
+  host.
+- [ADR-0092: Show a generation as a Workbench Tab](docs/decisions/0092-show-a-generation-as-a-workbench-tab.md)
+  — ADR-0146 binds the Tab from host request through Worker Job/result and adds
+  honest publication disposition; its layout and terminal snapshot remain.
+- [ADR-0093: Use a bundled native ORC Generator writer](docs/decisions/0093-use-a-bundled-native-orc-generator-writer.md)
+  — the helper/protocol remains while ADR-0146 transfers launch/reap and all
+  pipes from Tauri/core to the Worker.
+
+- [ADR-0050: Publish structure snapshots at one validated boundary](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md)
+  — publication moves from core to the Worker under ADR-0141; completeness and
+  final witness validation remain.
+- [ADR-0051: Freeze format-native structure arenas behind a capture runtime](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md)
+  — core arena/registry/publication ownership is superseded by ADR-0141;
+  immutable zero-I/O projections remain.
+- [ADR-0052: Admit structure snapshots through a versioned budget policy](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md)
+  — host audit/admission becomes Worker-local enforcement and reported
+  resource accounts under ADR-0141, without a cross-Worker ledger.
+
+- [ADR-0102: Adopt application settings across three domains](docs/decisions/0102-adopt-application-settings-across-three-domains.md)
+  — ADR-0142 extends effect timing and permits configurable Worker Job/result
+  limits; durable typed settings, reset and validation behavior remain.
+- [ADR-0117: Queue source requests behind two concurrent Opens](docs/decisions/0117-queue-source-requests-behind-two-concurrent-opens.md)
+  — ADR-0142 replaces process-wide scheduling and dispatch-time policy capture;
+  accepted source grants, queued cancellation and source-budget separation remain.
+- [ADR-0133: Run formats behind supervised worker interfaces](docs/decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
+  — source ports are superseded by ADR-0140, candidate commitment by ADR-0141,
+  operation transport/accounting/lifetime by ADR-0142, and Generator/helper/
+  output ownership by ADR-0146.
+
+- [ADR-0134: Select format-native functions with complete Open capture](docs/decisions/0134-select-format-native-functions-with-complete-open-capture.md)
+  — ADR-0143 replaces Query's blanket package-local Open prerequisite with an
+  explicit eligible source/Session binding; ADR-0145 replaces selected Function
+  availability with declaration, Worker Callability and source applicability.
+- [ADR-0135: Register format-native presentation in one frontend](docs/decisions/0135-register-format-native-presentation-in-one-frontend.md)
+  — ADR-0145 keeps the compiled module/profile ownership and replaces its
+  immutable `available/notSelected` snapshot with one observable, revisioned
+  Format Capability Directory in every realm.
+
+- [ADR-0136: Admit a fixed format inventory before rendering](docs/decisions/0136-admit-fixed-format-inventory-before-rendering.md)
+  — its global Ready/Blocked, shared deadline, Worker-loss propagation and
+  no-restart clauses are superseded by ADR-0139; source delegation is governed
+  by ADR-0140. ADR-0143 separates unique Inspection ownership from Query
+  implementation declarations. ADR-0144 replaces selectable/embedded package
+  composition with one complete Default Format Worker. ADR-0145 replaces the
+  frontend Ready/Blocked gate. Fixed inventory and artifact admission remain;
+  the earlier runtime is historical evidence.
+
+- [ADR-0137: Build selected format worker cohorts before startup](docs/decisions/0137-build-selected-format-worker-cohorts.md)
+  — superseded by ADR-0144. Source manifests, cache isolation, exact receipts,
+  reports and atomic staging survive in the fixed Application Build Plan;
+  format selection and its numeric gates do not.
+- [ADR-0138: Migrate formats through selected worker cohorts](docs/decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
+  — superseded by ADR-0144's single complete Application Worker Cutover. Two
+  cohorts, eight product cutovers, `embeddedMigration` and compiled fallback
+  are retired.
+
+The former selective build, capability and migration documents are retained as
+prominently archived historical artifacts. They are not implementation
+instructions for the redirect.
+
 ## Record policy
 
 Architecture Decision Records capture decisions that are expensive to reverse
 or define a durable project constraint. Each record contains status, context,
 decision, consequences, alternatives, and revisit conditions.
 
-Accepted records are historical evidence. Do not silently rewrite their
-decision or rationale after implementation changes. Add a new record that
-supersedes the old one and link both records.
+Accepted decision bodies are historical evidence. Do not silently rewrite
+their context, decision, consequences, alternatives, revisit conditions or
+rationale after implementation changes. Add a new record that supersedes the
+old one and link both records. A later accepted ADR may add or replace only a
+prominent status/supersession preface on the earlier record when the original
+body remains verbatim.
 
 Product scope and delivery order belong in the
 [Product Map](docs/PRODUCT_MAP.md). Current implementation contracts belong in

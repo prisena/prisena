@@ -1,6 +1,17 @@
 # ADR-0092: Show a generation as a Workbench Tab
 
-- **Status:** Proposed 2026-09-04; implemented in the working tree behind the frontend gates, native Window acceptance pending
+> [!WARNING]
+> **Worker Job/result follow-up accepted in
+> [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
+> A Generation Tab now begins with the host Generation Request, binds the
+> accepted Worker Job/epoch, and records an explicit output disposition. The
+> current received Published Generation Binding supplies Open/Reveal even after
+> Worker loss; a newer batch still disables old Tab actions. Tab/Activity
+> placement and terminal snapshot rules remain. Implementation is pending.
+
+- **Status:** Job/result binding partially superseded by ADR-0146 on
+  2026-09-16; historical presentation implemented behind frontend gates with
+  native Window acceptance pending
 - **Supersedes:** ADR-0091's sidebar-only presentation of an accepted generation and its published outputs
 - **Relates to:** ADR-0045, ADR-0075, ADR-0089, ADR-0091
 

@@ -12,58 +12,37 @@ source repository.
   with `git rev-parse --show-toplevel`.
 - Keep project changes inside this repository unless the user explicitly names
   another source tree.
-- The Cargo workspace root is the repository root. The frontend-independent
-  kernel is split by concern, and no crate may depend on Tauri or any other
-  shell: `prisena-model` holds types and pure helpers everything shares,
-  including `quick_look`, the format-neutral Quick Look Account contract and the
-  folding, bounding and margin arithmetic every format projection shares
-  (ADR-0087);
-  `prisena-parquet`, `prisena-orc`, `prisena-avro`, `prisena-csv`,
-  `prisena-paimon`, `prisena-iceberg`, `prisena-delta`, `prisena-hudi`, and
-  `prisena-query` own format-native evidence, the four table-format revision
-  arenas, and DataFusion execution; `prisena-capture` owns the shared bounded
-  Open lifecycle. During the ordered Format Worker migration, `prisena-core`
-  and `src-tauri` each have exactly one of two mutually exclusive features:
-  the default `compatibility-all` composition retains the complete static
-  `Workbench` Session kernel and concrete command facade, while
-  `selected-worker` contains only format-neutral owner registries, Workspace,
-  settings/Connection authority and generic private operation dispatch.
-  `prisena-generator` separately owns bounded offline
-  TPC-H rows/writers and Window-owned generation, composed with normal Open
-  through the compatibility `prisena-core::generator`. The format crates never
-  call each other — compatibility core composes them and selected workers later
-  compose their chosen closure — with one honest exception: a Paimon data file
-  is a Parquet file, so `prisena-paimon` reuses the Parquet footer loader.
-  Compatibility core selectively re-exports shell-facing evidence types, while
-  a narrower consumer such as a CLI can depend on one leaf crate directly.
-  `src-tauri` owns only its selected command facade, native pickers and app
-  lifecycle. `spikes/` is excluded from the workspace so a route evaluation can
-  pin its own dependency graph. ADR-0039 records the original static split;
-  ADR-0138 records its staged supersession.
-- For Format Plugin selection, cache/receipt work, helper staging, or an ordered
-  format cutover, read `docs/FORMAT_PLUGIN_BUILDS.md` and
-  `docs/FORMAT_PLUGIN_MIGRATION.md`. `prisena-format-plugin-build` owns the
-  argument-only Format Build Plan, worktree-local caches, closed source
-  manifest, exact receipt/report, selected helper preparation, and atomic
-  active staging behind the `bun run prisena:*` entry points. Host-only and the
-  non-shipping test worker are foundation profiles; production formats remain
-  in the static Compatibility Cohort until their ordered cutovers.
-- For the Format Worker operation seam, read
-  `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`. `prisena-format-plugin-contract`
-  owns the exact frame/control/port schema, fixed bounds and operation/catalog
-  identities; `prisena-format-worker-runtime` owns bounded worker-side private
-  adapter dispatch, accounting, candidates and drain; and
-  `prisena-format-plugin-host::WorkerConnection` owns host authority and ports.
-  The mutually exclusive `selected-worker` `prisena-core`/Tauri composition now
-  stores these connections behind generic owner/dispatch/publication seams and
-  is checked by `bun run format-host:check`; the default `compatibility-all`
-  composition remains the behavior oracle. #273 attaches the supervisor's
-  operation sockets, binds committed opaque subjects to host Session identities,
-  arbitrates Opens, Query/logical Preview and Generation across Windows, and
-  drains Window/process teardown. Its non-shipping lifecycle worker proves
-  cancellation, acknowledgement races, helper/output failure, worker loss and
-  zero-owner cleanup. This does not authorize a common Structure DTO or a
-  production format provider; format cutovers begin with Parquet in #274.
+- The Cargo workspace root is the repository root. Frontend-independent leaf
+  crates remain shell-free: `prisena-model` owns shared pure contracts;
+  `prisena-capture` owns bounded capture mechanics; the eight format crates own
+  format-native evidence/readers; `prisena-query` owns DataFusion execution;
+  and `prisena-generator` owns TPC-H rows/writers. Format crates do not call one
+  another except the accepted Paimon reuse of the Parquet footer loader.
+  `spikes/` stays outside the workspace so an experiment can pin its own graph.
+- **Current baseline versus accepted target:** at `3ef5c9e`, `prisena-core` and
+  Tauri still default to the static `compatibility-all` composition; the
+  `selected-worker` foundation still uses PFO1, host ports/accounting and
+  candidate commit. Preserve it for regression until the one Application
+  Worker Cutover, but do not extend it as the destination. ADR-0139 through
+  ADR-0146 accept a featureless format/engine-free host, one complete
+  DataFusion/all-format Default Worker, private tonic/prost gRPC Jobs, live
+  per-Worker availability and Worker-owned generation. Implementation remains
+  pending, so never describe the target as current runtime behavior.
+- For changes to Worker source/output authority, Sessions, Jobs, Query,
+  generation, helpers, failure or teardown, read
+  `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`. For inventory, package verification,
+  lazy start/retry, recognition or availability events, read
+  `docs/FORMAT_PLUGIN_STARTUP.md`. For Function/profile registration, live
+  Callability, Status Bar recovery, lost File/Run presentation or multi-realm
+  state, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`.
+- For Application Build Plan/cache/receipt/staging work, read ADR-0144 and the
+  build section of `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`.
+  `docs/FORMAT_PLUGIN_BUILDS.md`, `docs/FORMAT_PLUGIN_MIGRATION.md` and
+  `docs/FORMAT_PLUGIN_CAPABILITIES.md` are archived historical inputs: their
+  selection flags, two cohorts, per-format cutovers, `embeddedMigration`,
+  `available/notSelected` and selected-vs-all timing gates are not target
+  instructions. Reuse only their explicitly retained source-manifest, cache,
+  receipt/report, staging, Function-identity and format-native evidence facts.
 - The root workspace dependency policy selects the published crates.io
   DataFusion `54.1.0` release, and engine-facing crates inherit it. The
   workspace `Cargo.lock` at the repository root fixes the
@@ -1148,8 +1127,11 @@ minimum `1080 x 700` window in both light and dark modes.
   decision record, not an edit there.
 - `CONTRIBUTING.md` owns setup, checks, and review workflow.
 - `SECURITY.md` owns the threat model, known risks, and release blockers.
-- `docs/decisions/` contains immutable decision records. Supersede an accepted
-  decision with a new record; do not silently rewrite history.
+- `docs/decisions/` contains immutable decision bodies. Supersede an accepted
+  decision with a new record. A later accepted ADR may add or replace a
+  prominent status/supersession preface that links the new record; preserve the
+  original context, decision, consequences, alternatives, and revisit body
+  verbatim. Never silently rewrite rationale or history.
 
 Update documentation in the same change when modifying prerequisites, commands,
 native payloads, table names, query semantics, data limits, supported sources,

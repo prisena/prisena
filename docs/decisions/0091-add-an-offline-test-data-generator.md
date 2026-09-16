@@ -1,9 +1,21 @@
 # ADR-0091: Add an offline test-data Generator Activity
 
+> [!WARNING]
+> **Generator execution/output ownership partially superseded by
+> [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
+> The Default Format Worker now owns the Generate Job, rows/writers, staging,
+> helpers, validation, publication claim and cleanup. The host retains Window,
+> picker-authorized Delegated Output Authority, one current Published Generation
+> Binding, Finder Reveal and ordinary Open. Product behavior and read-only
+> inspection remain; the replacement is accepted but unimplemented.
+
 This record was drafted as ADR-0087 and renumbered during integration because
 `main` had already assigned ADR-0087 to the Quick Look Account decision.
 
-- **Status:** Accepted and implemented 2026-09-03; baseline automated/bundle gates pass, native GUI verification has a partial pass recorded in DATA_GENERATOR.md; ADR-0089 supersedes the fixed-profile boundary
+- **Status:** Execution/output ownership partially superseded by ADR-0146 on
+  2026-09-16. Historical status: accepted and implemented 2026-09-03; baseline
+  automated/bundle gates pass, native GUI verification has a partial pass
+  recorded in DATA_GENERATOR.md; ADR-0089 supersedes the fixed-profile boundary
 - **Relates to:** ADR-0039, ADR-0055, ADR-0082 through ADR-0086
 - **Decision map:** [Define the test-data Generator Activity and first-version scope](https://github.com/prisena/prisena/issues/220)
 - **Scheduled partial supersession:** ADR-0138 preserves Generator authority,

@@ -1,6 +1,16 @@
 # ADR-0070: Keep format extension static and Session-shaped
 
-- **Status:** Accepted and implemented on 2026-08-24
+> [!WARNING]
+> **Static host dispatch partially superseded by ADR-0141, ADR-0143 and
+> [ADR-0145](0145-derive-frontend-capability-availability-from-live-worker-state.md).**
+> Preserve Session-shaped format-native modules and discriminated presentation.
+> Worker-owned Sessions, catalog-routed qualified operations and the compiled
+> frontend/live capability directory replace the closed core/Tauri command
+> unions and static availability below. The existing static path remains the
+> implementation baseline until the Application Worker Cutover.
+
+- **Status:** Static host dispatch/availability partially superseded as design
+  on 2026-09-16; accepted and implemented baseline otherwise
 - **Supersedes:** no prior format semantics; refines ADR-0026
 - **Scheduled partial supersession:** ADR-0138 preserves Session-shaped,
   source-neutral, format-native modules and replaces closed static host

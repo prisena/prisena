@@ -1,12 +1,109 @@
 # Architecture
 
-## Accepted native format worker direction
+## Accepted Format Worker redirect
+
+The [request-and-display host decision map](https://github.com/prisena/prisena/issues/288)
+redirects the earlier Format Plugin plan toward Worker-owned Sessions and
+execution. [ADR-0139](decisions/0139-track-format-worker-availability-independently.md)
+accepts independent Worker Availability: ordinary host functions survive
+Worker or inventory failure, lazy Workers start on first use, verified host
+recognition survives process loss, and explicit recovery starts a fresh epoch
+of the same selected artifact after cleanup. The per-worker verification,
+Hello and shutdown-grace limits are 30, 5 and 2 seconds.
+
+[ADR-0140](decisions/0140-delegate-session-source-authority-to-format-workers.md)
+keeps each Session's delegated location and Connection binding fixed while
+the host resolves fresh credentials for every remote reading job. Workers
+enforce scope, expiry and exact-revision/object-closure checks. Host closure
+does not wait for Worker drain; Connection revocation requires confirmation of
+the read fence and fails the Worker if confirmation is absent. Connections,
+Keychain and Workspace discovery stay in the host. Copied paths/credentials
+are not retractable capabilities or an OS sandbox.
+
+This direction is not implemented. The target contract is consolidated in the
+[native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup](FORMAT_PLUGIN_STARTUP.md) and
+[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The following
+section records current regression evidence only.
+
+[ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) places
+Session identity, arena and publication inside the Worker. The host retains
+Window-scoped handles, a bounded overview/current-page working set, SQL/UI
+state and immutable delivered Run evidence. Failed File Tabs reopen explicitly
+in their existing slots with fresh Session references; old Run provenance stays
+unchanged. Default Workers enforce supported local Open/Session limits and
+report their scope and use. The host owns no structure-resource audit or
+cross-Worker admission ledger. This Session model also remains unimplemented.
+
+[ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md) selects
+private tonic/prost gRPC with Protobuf common messages and bounded private JSON.
+Open, Query, Generate, Preview and Introspect have independent Job lifetimes;
+retained projections stay zero-source-I/O. Each Worker schedules its own queue,
+with one unfinished Query per Session, explicit cancel/drain, bounded result
+receipt/expiry and safe submission retirement. The agreed capacities, deadlines
+and result bounds are editable Settings defaults: Job snapshots stay frozen,
+shared limits drain down after reductions and calls keep their starting
+budgets. The transport experiment passed in isolation; production Job/Settings
+implementation and acceptance are pending.
+
+[ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md) separates
+one Inspection owner per target kind from Worker-qualified Query implementations.
+The destination's current Query route uses the Session's owner and preserves
+its exact binding; the host contains no execution engine or engine-specific
+SQL/settings implementation. Independent Run engine provenance, declared native
+evidence outcomes and registered engine settings/editor profiles keep results
+interpretable without a Plan. Compute authority and named-source bindings are
+reserved for a later external-engine effort. This is accepted, unimplemented
+direction; DataFusion's workspace dependency policy remains unchanged.
+
+[ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
+fixes the destination package graph: the featureless `prisena-core`/Tauri host,
+one `prisena-default-worker` executable with DataFusion and all eight format
+adapters, one frontend, and the ORC/Hudi helper resources owned by that Worker.
+Eight format Cargo features are non-shipping library isolation checks; a future
+engine uses another Worker binary. The fixed Application Build Plan retains
+worktree-local cache separation, closed source manifests, exact phase-labelled
+receipts/reports and atomic staging. It removes build selection, both cohort
+features, `embeddedMigration` and per-format product cutovers in one final
+switch. These are accepted constraints, not the current dependency or bundle.
+
+[ADR-0145](decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
+replaces the immutable startup selection with a generated Frontend Format
+Registry plus a native, bounded and revisioned Format Capability Directory.
+Every realm subscribes before its authoritative read and derives Function
+Callability from the selected Worker's checking/not-started/starting/ready/
+failed/stopping state; source applicability remains separate. Revision events
+carry invalidation only, consumers share one observable frontend module, and
+native dispatch stays authoritative. A persistent Status Bar summary opens the
+safe per-Worker recovery panel. Worker epoch loss preserves labelled last-
+delivered File evidence and immutable Runs while making old Session references
+uncallable. This design is accepted and unimplemented.
+
+[ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
+puts each Generation Attempt, typed writer, one-shot ORC/Hudi helper, hidden
+staging tree, complete validation, publication claim and cleanup inside the
+Default Format Worker. The host delegates one picker/Root-authorized create-only
+local child and retains one current Window Published Generation Binding after
+result receipt. Finder Reveal and ordinary fresh Open use that binding and do
+not require a live completed Job. Explicit Cancel enforces helper/staging drain;
+Window close requests background cancellation; published output is user-owned
+and never deleted by result expiry/restart. Unknown publication after Worker
+loss remains explicit. This design is accepted and unimplemented.
+
+## Implemented baseline retained for regression
+
+> [!WARNING]
+> This section describes `3ef5c9e` behavior that ADR-0139 through ADR-0146
+> supersede as the implementation target. Use it to preserve current product
+> behavior and understand existing tests, not to extend PFO1, host ports,
+> candidate/accounting, static availability, selected builds or per-format
+> cutovers. The three interface documents above are authoritative for new work.
 
 [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
 selects supervised worker processes and a host-controlled source, accounting
 and publication interface. One worker may own one or more complete top-level
-format cohorts; process grouping is a packaging choice. The
-[native interface contract](FORMAT_PLUGIN_NATIVE_INTERFACE.md) keeps complete
+format cohorts; process grouping is a packaging choice. Its historical native
+contract keeps complete
 Query execution and static table-child implementations inside each worker.
 Format implementations remain in the static kernel until their native
 prototype and migration gates pass.
@@ -28,8 +125,8 @@ helpers map Preview, Page Introspect, Quick Look and actions whose semantics
 differ by format. Paimon owns its embedded Parquet/ORC/Avro presentation IDs
 without consulting standalone file-format modules. The snapshot and projections
 are immutable after admission. One React Provider supplies the realm-local
-registry to routes, navigation, Tools and operation adapters. ADR-0136 and the
-[startup implementation](FORMAT_PLUGIN_STARTUP.md) now admit one fixed native
+registry to routes, navigation, Tools and operation adapters. ADR-0136's
+implemented baseline admits one fixed native
 inventory before the main WebView, expose the same process-owned terminal to
 main and detached Editor realms, and remove the implicit all-bundled fallback.
 The current Parquet/Paimon inventory explicitly records their still-static
@@ -41,7 +138,7 @@ and latest-intent guarded.
 build transition before that startup seam: an explicit Format Build
 Selection resolves into coarse format × inspect/query/generate Worker Groups,
 worktree-local host/worker cache cohorts, one exact Build Receipt and a
-selected-only staged inventory. The [build contract](FORMAT_PLUGIN_BUILDS.md)
+selected-only staged inventory. The [archived build contract](FORMAT_PLUGIN_BUILDS.md)
 defines numeric cold/edit gates and the complete eight-format verification
 matrix. #270 implements strict planning, cache roles, closed source manifests,
 worktree-bound receipts, execution reports, selected ORC/Hudi helper staging,
@@ -84,7 +181,7 @@ worker loss, no-replace output and normal/forced teardown have a non-shipping
 lifecycle-worker proof. Production format adapters still begin with Parquet.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
-and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) order the implementation:
+and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically ordered:
 four shared foundations, then Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
 and Hudi, followed by complete acceptance and Static Composition Retirement.
 The static all-format application remains a separately built Compatibility
@@ -1179,6 +1276,33 @@ perimeter. The main-window capability grants only
 general window mutation commands.
 
 ## Modules and interfaces
+
+### Accepted target modules — implementation pending
+
+| Module | Interface | Responsibility |
+| --- | --- | --- |
+| Format-neutral host | Window/Workspace registries plus generic Worker/Job/Session/output handles in `prisena-core` and Tauri | Own host presentation, Connections, Settings, discovery, native pickers and bounded records; own no format, engine, writer or helper implementation. |
+| Format Plugin contract/host | Protobuf/catalog identities, fixed inventory, package admission, two inherited gRPC lanes and per-Worker supervisor | Own exact compatibility, Worker Availability/epochs and native routing/fencing without format evidence. |
+| Default Format Worker | Worker runtime plus `prisena-default-worker` `all-formats` binary | Own eight Inspection adapters, Sessions, DataFusion Query, Preview/Introspect, writers, helpers, staging and publication. |
+| Frontend Format Registry | Generated semantic Function/target/prerequisite/profile catalog and compiled format modules | Own format-native route/evidence/editor implementations, not live Worker state. |
+| Format Capability Directory | Revisioned native projection plus one observable store per realm | Derive Function Callability, Status Bar recovery and lost-Session presentation without granting authority. |
+| Application build orchestration | Fixed Application Build Plan, closed source manifest, per-role worktree caches, atomic staging and phase-complete receipt | Build/verify one host, frontend, complete Worker Package and target-matched helper resources with no format selection. |
+
+The [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup](FORMAT_PLUGIN_STARTUP.md) and
+[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) documents are the detailed
+interfaces. `format-host:check` must prove the host graph has no engine/format/
+Worker-runtime/helper path. The application switches all eight formats once;
+there is no mixed-provider target state.
+
+### Implemented baseline module map
+
+> [!WARNING]
+> The prose/table below describes the current static application and the
+> non-shipping PFO1 Worker foundations at `3ef5c9e`. Use it to locate code and
+> preserve behavior during migration; do not copy its core composition,
+> immutable startup registry, host ports/candidates/accounting or selected
+> build model into the target modules above.
 
 The frontend-independent kernel is split by concern so a second frontend, or a
 CLI, can take only what it needs. `prisena-model` holds the types and pure
@@ -2952,3 +3076,6 @@ interface.
 - [Architecture decision records](../DESIGN_DECISION.md)
 - [Contributing](../CONTRIBUTING.md)
 - [Security Policy](../SECURITY.md)
+- [Format Worker native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+- [Format Worker startup and availability](FORMAT_PLUGIN_STARTUP.md)
+- [Format-native frontend registration and live availability](FORMAT_PLUGIN_FRONTEND_INTERFACE.md)

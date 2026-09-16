@@ -1,6 +1,15 @@
 # ADR-0050: Publish structure snapshots at one validated boundary
 
-- **Status:** Accepted; the current structural snapshot, provider-witness,
+> [!WARNING]
+> **Publication ownership partially superseded by
+> [ADR-0141](0141-own-inspection-sessions-in-format-workers.md).**
+> Complete capture and final Revision/closure validation now precede a
+> Worker-local Session Publication Point; host Tab attachment is separate.
+> The core registry/admission owner below is historical. The replacement is
+> accepted but not implemented; completeness and zero-I/O structure remain.
+
+- **Status:** Publication ownership partially superseded by ADR-0141 on
+  2026-09-15. Accepted baseline; the structural snapshot, provider-witness,
   native live-read latch, and atomic-publication slice is implemented in the
   working tree on 2026-08-14. Automated Rust/Tauri/frontend/build/format/Clippy
   gates pass. Deterministic mid-capture race hooks, loop-level cooperative

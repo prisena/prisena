@@ -1,6 +1,17 @@
 # ADR-0052: Admit structure snapshots through a versioned budget policy
 
-- **Status:** Accepted; the centralized and frozen policy, common and
+> [!WARNING]
+> **Host audit and process admission partially superseded by
+> [ADR-0141](0141-own-inspection-sessions-in-format-workers.md).**
+> Supported Open/Session limits are enforced in the Worker. Retained Account
+> is a scope-labelled Worker report; the host owns no structure-resource
+> reservation, independent audit or cross-Worker count/byte admission ledger.
+> The historical implementation and exclusions below remain evidence of that
+> baseline, not acceptance of the new model. Required completeness and fixed
+> parser/projection bounds remain; the replacement is not implemented yet.
+
+- **Status:** Host audit/process admission partially superseded by ADR-0141 on
+  2026-09-15. Accepted baseline; the centralized and frozen policy, common and
   format-specific limits, future-Open-only replacement, Session/process
   admission, and Retained Account are implemented in the working tree on
   2026-08-14 and pass the current automated gates. The complete measured

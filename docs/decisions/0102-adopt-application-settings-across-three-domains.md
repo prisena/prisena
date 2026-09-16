@@ -1,6 +1,16 @@
 # ADR-0102: Adopt application settings across three domains
 
-- **Status:** Accepted as design on 2026-08-24; specification only — the
+> [!WARNING]
+> **Timing and fixed-result-policy clauses partially superseded by
+> [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md).**
+> Opening & Resources gains typed configurable Worker Job capacities, queues,
+> timeouts and retained-result bounds. `nextJob`, `nextAdmission` and `nextCall`
+> extend effect timing; relevant Open/Run policies freeze at request acceptance.
+> Durable typed settings and fixed parser/wire/read-only safeguards remain.
+> This extension is accepted but unimplemented; the original body is preserved.
+
+- **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above.
+  Historical status: accepted as design on 2026-08-24; specification only — the
   runtime is unchanged until implementation lands through its own gates
 - **Amends:** ADR-0019 by ending the theme-persistence deferral through its
   pre-authorized settings seam; Workspace, Root, Session, Tab, Run, evidence,
