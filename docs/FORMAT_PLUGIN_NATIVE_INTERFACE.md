@@ -1,16 +1,19 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport, common Jobs and the default package seam implemented.** ADR-0139 through
-> ADR-0146 define this interface. The non-shipping Worker now uses the exact
+> **Accepted target; transport, common Jobs, native availability and the default package seam implemented.** ADR-0139 through
+> ADR-0146 define this interface. The `selected-worker` host now owns the
+> independent per-entry supervisor, bounded capability-directory read/retry
+> commands and application-wide revision event. The non-shipping Worker uses the exact
 > Protobuf descriptor identity and two bounded tonic/prost gRPC connections over
 > inherited Unix streams, and the non-shipping lifecycle adapter exercises the
 > bounded asynchronous Job scheduler, cancellation, result store and owner
 > release, including common Worker-minted Session references and orphan cleanup.
-> `prisena-default-worker` now owns one executable, unconditional DataFusion,
+> `prisena-default-worker` owns one executable, unconditional DataFusion,
 > eight exact internal format-feature closures and catalog validation before
 > Hello. No production adapter is registered yet, so the `all-formats` binary
 > and every isolated-feature binary fail closed before startup publication.
+> The frontend capability store and availability presentation are still pending.
 > The application still defaults to the static `compatibility-all`
 > composition; delegated authority, production Session arenas/generation and
 > the final cutover remain pending.

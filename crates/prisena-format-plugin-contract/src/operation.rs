@@ -234,6 +234,36 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
     }
 }
 
+/// A second non-shipping catalog lets supervisor tests run two independent
+/// live process groups without manufacturing duplicate Function ownership.
+#[doc(hidden)]
+pub fn lifecycle_test_peer_operation_catalog_v1(platform: &PlatformIdentity) -> OperationCatalogV1 {
+    let mut catalog = lifecycle_test_operation_catalog_v1(platform);
+    for operation in &mut catalog.operations {
+        let suffix = operation
+            .operation_key
+            .strip_prefix("lifecycle.")
+            .expect("the lifecycle fixture owns one key prefix");
+        operation.operation_key = format!("lifecycle-peer.{suffix}");
+        operation.function_id = "paimon.recognize".into();
+        operation.request_schema_sha256 = digest_bytes(
+            format!(
+                "prisena-lifecycle-test-request-v1:{}",
+                operation.operation_key
+            )
+            .as_bytes(),
+        );
+        operation.response_schema_sha256 = digest_bytes(
+            format!(
+                "prisena-lifecycle-test-response-v1:{}",
+                operation.operation_key
+            )
+            .as_bytes(),
+        );
+    }
+    catalog
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OperationCatalogErrorCodeV1 {
     SchemaMismatch,

@@ -97,12 +97,16 @@ impl TempTree {
             let manifest_path = format!("{package_directory}/manifest.json");
             fs::write(self.root.join(&manifest_path), &manifest_bytes).unwrap();
             packages.push(SelectedPackageV1 {
+                entry_id: worker.worker_group_id.into(),
+                display_name: worker.worker_group_id.into(),
+                launch_policy: prisena_format_plugin_host::contract::WorkerLaunchPolicyV1::Eager,
                 manifest_path,
                 expected_artifact: ArtifactIdentity {
                     manifest_sha256: sha256(&manifest_bytes),
                     content_sha256: content_identity(&artifact),
                 },
                 selected_functions: vec![worker.function_id.into()],
+                expected_worker: None,
             });
         }
         let inventory = PluginInventoryV1 {

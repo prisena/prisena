@@ -2,14 +2,17 @@
   "schemaVersion": "prisena-format-inventory-v1",
   "startupContract": {
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
-    "startupContractDigestSha256": "4d9b8b4b12e99df8f7ac7d8e1a3f76a27eea9446870b9657b71cf8ead91b7d7a"
+    "startupContractDigestSha256": "88ade86f6f4cad4aafd9911c36cb4080db373701f6fc9aba1ef687d12af53818"
   },
   "functionCatalogSha256": "97127bc28e83804345584be8037a6646ed52672de9ad3ae8bd91db181cea625c",
   "packages": [
     {
+      "entryId": "compatibility-formats",
+      "displayName": "Compatibility Formats",
+      "launchPolicy": "eager",
       "manifestPath": "packages/prisena-embedded-parquet-paimon-v1/manifest.json",
       "expectedArtifact": {
-        "manifestSha256": "3342816a80adedd54f227c0f8ebfd6b5d1472641f806e7b5e6553471b42976f5",
+        "manifestSha256": "caf1c74a2e2609dda752803d05f871a6148062be49cb8250828147b4f4f4aade",
         "contentSha256": "9747639698217b151feb5b5b5f1b31c9f02c8ed5bf3630065e36ff7097279f13"
       },
       "selectedFunctions": [

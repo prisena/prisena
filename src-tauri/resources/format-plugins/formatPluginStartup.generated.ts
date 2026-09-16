@@ -7,12 +7,12 @@ export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
     "functionCatalogSha256": "97127bc28e83804345584be8037a6646ed52672de9ad3ae8bd91db181cea625c",
-    "startupContractDigestSha256": "4d9b8b4b12e99df8f7ac7d8e1a3f76a27eea9446870b9657b71cf8ead91b7d7a",
+    "startupContractDigestSha256": "88ade86f6f4cad4aafd9911c36cb4080db373701f6fc9aba1ef687d12af53818",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
     "functionCatalogSha256": "97127bc28e83804345584be8037a6646ed52672de9ad3ae8bd91db181cea625c",
-    "startupContractDigestSha256": "ff7f24f203d7bd9af1513c1ea40afbd521f7516b0fab9e663e70688e37b9ace6",
+    "startupContractDigestSha256": "c9faa937b6746c6d3d0f539a96d61db181daf8e38dac2f98646d4f16261b3e29",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -38,6 +38,7 @@ export const FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES = Object.freeze([
   "manifestIdentityMismatch",
   "invalidManifest",
   "manifestSchemaMismatch",
+  "packageVerificationTimeout",
   "invalidIdentifier",
   "invalidDigest",
   "invalidArtifactPath",

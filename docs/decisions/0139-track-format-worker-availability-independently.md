@@ -5,7 +5,9 @@
 > [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md).**
 > The accepted transport is tonic/prost gRPC over private inherited Unix
 > streams with bounded private JSON payloads. This record's availability and
-> epoch decisions remain current; production implementation is pending.
+> epoch decisions remain current. Their native supervisor and capability
+> directory are implemented in the `selected-worker` composition; frontend
+> presentation and the product cutover remain pending.
 
 > **Frontend projection follow-up accepted in
 > [ADR-0145](0145-derive-frontend-capability-availability-from-live-worker-state.md).**
@@ -14,9 +16,10 @@
 > lost-Session presentation. Availability/epoch rules below remain unchanged.
 
 - **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above.
-  The remaining decisions were accepted after two owner-confirmed rounds;
-  implementation is pending. This changes the destination contract, not the
-  current application's runtime behavior.
+  The remaining decisions were accepted after two owner-confirmed rounds. The
+  native availability slice was implemented on 2026-09-17. The default
+  application still uses `compatibility-all`, so this does not claim the final
+  runtime cutover or frontend recovery behavior.
 - **Decision ticket:** [Decide per-worker availability, lazy start and manual
   restart](https://github.com/prisena/prisena/issues/295)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

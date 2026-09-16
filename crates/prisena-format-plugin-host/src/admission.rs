@@ -120,10 +120,10 @@ pub(crate) struct AdmittedWorkerGroup {
 }
 
 #[derive(Debug)]
-struct VerifiedWorkerArtifact {
+pub(crate) struct VerifiedWorkerArtifact {
     executable_relative_path: String,
     verified: VerifiedFile,
-    operation_catalog: Option<OperationCatalogV1>,
+    pub(crate) operation_catalog: Option<OperationCatalogV1>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -288,20 +288,20 @@ enum ProviderKey {
     Worker(String),
 }
 
-struct AdmittedPackage {
-    package_id: String,
-    provider: AdmittedProvider,
+pub(crate) struct AdmittedPackage {
+    pub(crate) package_id: String,
+    pub(crate) provider: AdmittedProvider,
     provider_key: ProviderKey,
-    artifact: ArtifactIdentity,
-    build_groups: Vec<CoarseBuildGroup>,
-    compiled_private_roles: Vec<String>,
-    formats: Vec<AdmittedFormat>,
-    provided_functions: BTreeSet<String>,
-    selected_functions: BTreeSet<String>,
-    recognitions: Vec<CompiledFormatRecognition>,
-    verified_worker: Option<VerifiedWorkerArtifact>,
-    recognition_rule_count: usize,
-    recognition_magic_bytes: usize,
+    pub(crate) artifact: ArtifactIdentity,
+    pub(crate) build_groups: Vec<CoarseBuildGroup>,
+    pub(crate) compiled_private_roles: Vec<String>,
+    pub(crate) formats: Vec<AdmittedFormat>,
+    pub(crate) provided_functions: BTreeSet<String>,
+    pub(crate) selected_functions: BTreeSet<String>,
+    pub(crate) recognitions: Vec<CompiledFormatRecognition>,
+    pub(crate) verified_worker: Option<VerifiedWorkerArtifact>,
+    pub(crate) recognition_rule_count: usize,
+    pub(crate) recognition_magic_bytes: usize,
 }
 
 struct VerifiedArtifacts {
@@ -309,9 +309,9 @@ struct VerifiedArtifacts {
     worker: Option<VerifiedWorkerArtifact>,
 }
 
-struct LoadedPackage {
-    selected: prisena_format_plugin_contract::SelectedPackageV1,
-    manifest: FormatPackageManifestV1,
+pub(crate) struct LoadedPackage {
+    pub(crate) selected: prisena_format_plugin_contract::SelectedPackageV1,
+    pub(crate) manifest: FormatPackageManifestV1,
 }
 
 struct ValidatedProvider<'a> {
@@ -399,9 +399,21 @@ pub(crate) fn admit_inventory(
         return blocked(diagnostics);
     }
 
+    let mut seen_entry_ids = BTreeSet::new();
     let mut seen_manifest_paths = BTreeSet::new();
     let mut loaded_packages = Vec::new();
     for selected in &inventory.packages {
+        if !valid_id(&selected.entry_id)
+            || !valid_worker_display_name(&selected.display_name)
+            || !seen_entry_ids.insert(selected.entry_id.clone())
+        {
+            push_diagnostic(
+                &mut diagnostics,
+                StartupAdmissionDiagnosticCode::InvalidIdentifier,
+                "inventory entry",
+            );
+            continue;
+        }
         if !valid_relative_path(&selected.manifest_path) {
             push_diagnostic(
                 &mut diagnostics,
@@ -464,7 +476,13 @@ pub(crate) fn admit_inventory(
     ready(packages, provider, catalog, root)
 }
 
-fn validate_inventory_header(
+pub(crate) fn valid_worker_display_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= prisena_format_plugin_contract::MAX_WORKER_DISPLAY_NAME_BYTES
+        && !value.chars().any(char::is_control)
+}
+
+pub(crate) fn validate_inventory_header(
     inventory: &PluginInventoryV1,
     provider: &impl InventoryProvider,
     diagnostics: &mut Vec<StartupAdmissionDiagnostic>,
@@ -496,7 +514,7 @@ fn validate_inventory_header(
     }
 }
 
-fn load_package_manifest(
+pub(crate) fn load_package_manifest(
     root: &SecureDirectory,
     selected: &prisena_format_plugin_contract::SelectedPackageV1,
     expected_startup_contract: &StartupContractIdentity,
@@ -521,7 +539,7 @@ fn load_package_manifest(
     })
 }
 
-fn admit_loaded_package(
+pub(crate) fn admit_loaded_package(
     root: &SecureDirectory,
     loaded: &LoadedPackage,
     catalog: &HostCatalog,
@@ -893,42 +911,7 @@ fn validate_artifacts(
         } else if artifact.role == ArtifactFileRole::PrivateSchema
             && artifact.artifact_id == OPERATION_CATALOG_ARTIFACT_ID_V1
         {
-            let bytes = verified
-                .read_verified_bytes(MAX_OPERATION_CATALOG_BYTES)
-                .map_err(|error| artifact_fs_diagnostic(error, &artifact.artifact_id))?;
-            let catalog: OperationCatalogV1 = serde_json::from_slice(&bytes).map_err(|_| {
-                diagnostic(
-                    StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
-                    OPERATION_CATALOG_ARTIFACT_ID_V1,
-                )
-            })?;
-            validate_operation_catalog_v1(
-                &catalog,
-                &managed_operation_contract_identity_v1(&manifest.platform),
-                &managed_operation_protocol_policy_v1(),
-            )
-            .map_err(|_| {
-                diagnostic(
-                    StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
-                    OPERATION_CATALOG_ARTIFACT_ID_V1,
-                )
-            })?;
-            let provided = manifest
-                .formats
-                .iter()
-                .flat_map(|format| format.provided_functions.iter())
-                .collect::<BTreeSet<_>>();
-            if catalog
-                .operations
-                .iter()
-                .any(|operation| !provided.contains(&operation.function_id))
-            {
-                return Err(diagnostic(
-                    StartupAdmissionDiagnosticCode::FunctionNotProvided,
-                    OPERATION_CATALOG_ARTIFACT_ID_V1,
-                ));
-            }
-            operation_catalog = Some(catalog);
+            operation_catalog = Some(parse_operation_catalog(&verified, manifest)?);
         }
     }
     if let Some(worker) = &mut verified_worker {
@@ -943,6 +926,48 @@ fn validate_artifacts(
         content_sha256: hex_digest(&material.finalize()),
         worker: verified_worker,
     })
+}
+
+fn parse_operation_catalog(
+    verified: &VerifiedFile,
+    manifest: &FormatPackageManifestV1,
+) -> Result<OperationCatalogV1, StartupAdmissionDiagnostic> {
+    let bytes = verified
+        .read_verified_bytes(MAX_OPERATION_CATALOG_BYTES)
+        .map_err(|error| artifact_fs_diagnostic(error, OPERATION_CATALOG_ARTIFACT_ID_V1))?;
+    let catalog: OperationCatalogV1 = serde_json::from_slice(&bytes).map_err(|_| {
+        diagnostic(
+            StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+            OPERATION_CATALOG_ARTIFACT_ID_V1,
+        )
+    })?;
+    validate_operation_catalog_v1(
+        &catalog,
+        &managed_operation_contract_identity_v1(&manifest.platform),
+        &managed_operation_protocol_policy_v1(),
+    )
+    .map_err(|_| {
+        diagnostic(
+            StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+            OPERATION_CATALOG_ARTIFACT_ID_V1,
+        )
+    })?;
+    let provided = manifest
+        .formats
+        .iter()
+        .flat_map(|format| format.provided_functions.iter())
+        .collect::<BTreeSet<_>>();
+    if catalog
+        .operations
+        .iter()
+        .any(|operation| !provided.contains(&operation.function_id))
+    {
+        return Err(diagnostic(
+            StartupAdmissionDiagnosticCode::FunctionNotProvided,
+            OPERATION_CATALOG_ARTIFACT_ID_V1,
+        ));
+    }
+    Ok(catalog)
 }
 
 fn update_artifact_material(
@@ -1637,7 +1662,7 @@ fn validate_global(
     }
 }
 
-fn ready(
+pub(crate) fn ready(
     packages: Vec<AdmittedPackage>,
     provider: &impl InventoryProvider,
     catalog: &HostCatalog,
@@ -1753,7 +1778,7 @@ fn sha256(bytes: &[u8]) -> Sha256Digest {
     hex_digest(&Sha256::digest(bytes))
 }
 
-fn inventory_fs_code(kind: FsErrorKind) -> StartupAdmissionDiagnosticCode {
+pub(crate) fn inventory_fs_code(kind: FsErrorKind) -> StartupAdmissionDiagnosticCode {
     match kind {
         FsErrorKind::Symlink => StartupAdmissionDiagnosticCode::InventorySymlink,
         FsErrorKind::TooLarge => StartupAdmissionDiagnosticCode::InventoryTooLarge,
@@ -1966,12 +1991,16 @@ mod tests {
                 let bytes = serde_json::to_vec(&manifest).unwrap();
                 self.write(&manifest_path, &bytes);
                 packages.push(SelectedPackageV1 {
+                    entry_id: manifest.package_id.clone(),
+                    display_name: manifest.package_id.clone(),
+                    launch_policy: prisena_format_plugin_contract::WorkerLaunchPolicyV1::Eager,
                     manifest_path,
                     expected_artifact: ArtifactIdentity {
                         manifest_sha256: sha256(&bytes),
                         content_sha256,
                     },
                     selected_functions,
+                    expected_worker: None,
                 });
             }
             let inventory = PluginInventoryV1 {
@@ -1998,12 +2027,16 @@ mod tests {
                 startup_contract: managed_startup_contract_identity_v1(&test_platform()),
                 function_catalog_sha256: catalog.sha256().clone(),
                 packages: vec![SelectedPackageV1 {
+                    entry_id: manifest.package_id.clone(),
+                    display_name: manifest.package_id.clone(),
+                    launch_policy: prisena_format_plugin_contract::WorkerLaunchPolicyV1::Eager,
                     manifest_path: manifest_path.into(),
                     expected_artifact: ArtifactIdentity {
                         manifest_sha256: sha256(&bytes),
                         content_sha256: Sha256Digest("0".repeat(64)),
                     },
                     selected_functions,
+                    expected_worker: None,
                 }],
             };
             self.write("inventory.json", serde_json::to_vec(&inventory).unwrap());
@@ -2434,12 +2467,16 @@ mod tests {
         fn loaded(manifest_path: &str, manifest: FormatPackageManifestV1) -> LoadedPackage {
             LoadedPackage {
                 selected: SelectedPackageV1 {
+                    entry_id: "test-entry".into(),
+                    display_name: "Test Entry".into(),
+                    launch_policy: prisena_format_plugin_contract::WorkerLaunchPolicyV1::Eager,
                     manifest_path: manifest_path.into(),
                     expected_artifact: ArtifactIdentity {
                         manifest_sha256: Sha256Digest("0".repeat(64)),
                         content_sha256: Sha256Digest("0".repeat(64)),
                     },
                     selected_functions: vec!["parquet.recognize".into()],
+                    expected_worker: None,
                 },
                 manifest,
             }
@@ -2596,12 +2633,16 @@ mod tests {
             },
             function_catalog_sha256: catalog.sha256().clone(),
             packages: vec![SelectedPackageV1 {
+                entry_id: "missing-entry".into(),
+                display_name: "Missing Entry".into(),
+                launch_policy: prisena_format_plugin_contract::WorkerLaunchPolicyV1::Eager,
                 manifest_path: "packages/missing/manifest.json".into(),
                 expected_artifact: ArtifactIdentity {
                     manifest_sha256: Sha256Digest("0".repeat(64)),
                     content_sha256: Sha256Digest("0".repeat(64)),
                 },
                 selected_functions: vec!["parquet.recognize".into()],
+                expected_worker: None,
             }],
         };
         header_tree.write("inventory.json", serde_json::to_vec(&inventory).unwrap());

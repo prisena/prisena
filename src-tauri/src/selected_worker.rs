@@ -12,7 +12,7 @@ mod workspace_webview;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use prisena_core::application_preferences::{
@@ -53,7 +53,7 @@ struct SelectedHostStateInner {
     process: Arc<ProcessWorkbenchRuntime>,
     windows: Mutex<SelectedWindowRegistry>,
     next_window: AtomicU64,
-    catalog_verified: bool,
+    catalog_verified: AtomicBool,
 }
 
 #[derive(Default)]
@@ -69,20 +69,21 @@ impl Default for SelectedHostState {
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
-                catalog_verified: false,
+                catalog_verified: AtomicBool::new(false),
             }),
         }
     }
 }
 
 impl SelectedHostState {
+    #[cfg(test)]
     fn with_catalog_verified(catalog_verified: bool) -> Self {
         Self {
             inner: Arc::new(SelectedHostStateInner {
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
-                catalog_verified,
+                catalog_verified: AtomicBool::new(catalog_verified),
             }),
         }
     }
@@ -97,6 +98,7 @@ impl SelectedHostState {
                 .worker_registry()
                 .register_connection(worker_group_id, connection)
                 .map_err(command_error)?;
+            self.inner.catalog_verified.store(true, Ordering::Release);
         }
         Ok(())
     }
@@ -135,7 +137,7 @@ impl SelectedHostState {
     }
 
     fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
-        if !self.inner.catalog_verified {
+        if !self.inner.catalog_verified.load(Ordering::Acquire) {
             return WorkerJobApplicationProjection::default();
         }
         let Ok(status) = self.inner.process.worker_registry().worker_policy_status() else {
@@ -165,6 +167,9 @@ impl SelectedHostState {
             windows
                 .workspace_paths
                 .retain(|_, owner| owner != window_id);
+            if let Some(workbench) = windows.workbenches.get(window_id) {
+                workbench.fence();
+            }
             windows.workbenches.remove(window_id)
         });
         if let Some(workbench) = workbench {
@@ -441,13 +446,6 @@ async fn dispatch_format_operation<R: Runtime>(
     request: FormatOperationCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     let workbench = state.workbench(window.label())?;
-    let descriptor = workbench
-        .process_worker_registry()
-        .operation_descriptor(&request.operation_key)
-        .ok_or_else(|| "formatPluginOperationUnavailable".to_owned())?;
-    format_plugins
-        .require_function(&descriptor.function_id)
-        .map_err(str::to_owned)?;
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
         .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
     let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
@@ -455,6 +453,24 @@ async fn dispatch_format_operation<R: Runtime>(
     let policy = settings.frozen_worker_job_policy().await?;
     let operation_key = request.operation_key;
     let target = request.target;
+    let availability = format_plugins.inner().clone();
+    let availability_operation = operation_key.clone();
+    let owner = window.label().to_owned();
+    let ready = tauri::async_runtime::spawn_blocking(move || {
+        availability.acquire_operation(&availability_operation, &owner)
+    })
+    .await
+    .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
+    let worker_group_id = ready.worker_group_id.clone();
+    state.register_worker_connections(vec![(ready.worker_group_id, ready.connection)])?;
+    let operation_available = workbench
+        .process_worker_registry()
+        .operation_descriptor(&operation_key)
+        .filter(|descriptor| descriptor.worker_group_id == worker_group_id)
+        .is_some();
+    if !operation_available {
+        return Err("formatPluginOperationUnavailable".to_owned());
+    }
     let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
         let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
@@ -1011,8 +1027,8 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
 pub fn run() {
     let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
     let format_shutdown = format_plugins.clone();
-    let host =
-        SelectedHostState::with_catalog_verified(format_plugins.worker_job_catalog_verified());
+    let window_plugins = format_plugins.clone();
+    let host = SelectedHostState::default();
     let setup_host = host.clone();
     let window_host = host.clone();
     let shutdown_host = host.clone();
@@ -1032,12 +1048,7 @@ pub fn run() {
                     .map_err(std::io::Error::other)?;
             }
             let format_plugins = app.state::<format_plugin_runtime::FormatPluginRuntime>();
-            if let Err(error) =
-                setup_host.register_worker_connections(format_plugins.worker_connections())
-            {
-                format_plugins.mark_epoch_failed();
-                return Err(std::io::Error::other(error).into());
-            }
+            format_plugins.install_directory_events(app.handle().clone());
             build_workbench_window(app.handle(), "main")?;
             setup_host
                 .workbench("main")
@@ -1048,6 +1059,7 @@ pub fn run() {
         .on_menu_event(|app, event| dispatch_menu(app, event.id().as_ref()))
         .on_window_event(move |window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                window_plugins.cancel_owner(window.label());
                 window_host.retire_window(window.label());
             }
         })
@@ -1055,6 +1067,8 @@ pub fn run() {
             let commands: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
                 Box::new(tauri::generate_handler![
                     format_plugin_runtime::get_format_plugin_startup,
+                    format_plugin_runtime::read_format_capability_directory,
+                    format_plugin_runtime::retry_format_capability_entry,
                     dispatch_format_operation,
                     lookup_format_submission,
                     retry_format_submission,

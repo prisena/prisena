@@ -1,11 +1,13 @@
 # Format-native frontend registration and live availability
 
 > [!IMPORTANT]
-> **Accepted target; implementation pending.** At `3ef5c9e`, production
-> frontend registration still covers only Parquet/Paimon, reads one immutable
-> Ready/Blocked startup snapshot and uses `available/notSelected`. The target
-> below keeps one compiled all-format frontend and derives Callability from a
-> revisioned native directory. Existing tests are baseline evidence only.
+> **Native directory implemented; frontend implementation pending.** The
+> `selected-worker` host now publishes the bounded full-read directory,
+> application-wide revision event and exact-revision retry command described
+> below. Production frontend registration still covers only Parquet/Paimon,
+> reads one immutable Ready/Blocked startup snapshot and uses
+> `available/notSelected`. The generated all-format registry, observable store,
+> Callability projection and presentation remain follow-up work.
 
 Read this document when changing Function/profile registration, route/action
 projection, live Worker availability, multi-realm updates, lost Session/Run

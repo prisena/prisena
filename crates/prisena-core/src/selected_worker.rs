@@ -178,6 +178,10 @@ struct RoutedOperation {
     worker: Arc<WorkerConnection>,
 }
 
+fn same_worker_epoch(left: &RoutedOperation, right: &RoutedOperation) -> bool {
+    left.worker_group_id == right.worker_group_id && Arc::ptr_eq(&left.worker, &right.worker)
+}
+
 struct WorkerRegistryState {
     workers: BTreeMap<String, Arc<WorkerConnection>>,
     operations: BTreeMap<String, RoutedOperation>,
@@ -232,11 +236,20 @@ impl FormatWorkerRegistry {
             ));
         }
         let mut state = lock(&self.state)?;
-        if state.workers.contains_key(&worker_group_id) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::DuplicateWorker,
-                "worker-group",
-            ));
+        if let Some(existing) = state.workers.get(&worker_group_id) {
+            if Arc::ptr_eq(existing, &worker) {
+                return Ok(());
+            }
+            if existing.is_live() {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::DuplicateWorker,
+                    "worker-group",
+                ));
+            }
+            state.workers.remove(&worker_group_id);
+            state
+                .operations
+                .retain(|_, route| route.worker_group_id != worker_group_id);
         }
         if declarations
             .iter()
@@ -428,6 +441,7 @@ impl ProcessWorkbenchRuntime {
             workspace: workspace_root::SelectedWorkspaceRegistry::default(),
             state: Mutex::new(WorkbenchState::default()),
             closed: AtomicBool::new(false),
+            shutdown_started: AtomicBool::new(false),
         })
     }
 
@@ -481,7 +495,7 @@ struct WorkbenchState {
     jobs: BTreeMap<String, JobRecord>,
     sessions: BTreeMap<String, SessionRecord>,
     delivered_results: BTreeMap<String, DeliveredResult>,
-    retirement_watermarks: BTreeMap<String, u64>,
+    retirement_watermarks: Vec<(Arc<WorkerConnection>, u64)>,
 }
 
 pub struct Workbench {
@@ -490,6 +504,7 @@ pub struct Workbench {
     workspace: workspace_root::SelectedWorkspaceRegistry,
     state: Mutex<WorkbenchState>,
     closed: AtomicBool,
+    shutdown_started: AtomicBool,
 }
 
 impl Workbench {
@@ -535,7 +550,7 @@ impl Workbench {
                 .ok_or_else(|| {
                     SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
                 })?;
-            if !session.claimed || session.route.worker_group_id != route.worker_group_id {
+            if !session.claimed || !same_worker_epoch(&session.route, &route) {
                 return Err(SelectedHostError::new(
                     SelectedHostErrorCode::OwnerMismatch,
                     "session-worker",
@@ -556,6 +571,18 @@ impl Workbench {
         )?;
         let sequence = prepared.submission().sequence;
         let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire) {
+            drop(state);
+            let worker = Arc::clone(&route.worker);
+            let submission = prepared.submission().clone();
+            std::thread::spawn(move || {
+                let _ = worker.cancel_job(Some(submission), None);
+            });
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
         if state
             .prepared
             .insert(
@@ -578,23 +605,26 @@ impl Workbench {
 
     pub fn submit_prepared(&self, sequence: u64) -> Result<FormatJobSubmission, SelectedHostError> {
         self.ensure_open()?;
-        let record = lock(&self.state)?
-            .prepared
-            .get(&sequence)
-            .cloned()
-            .ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
-            })?;
+        let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
+        let record = state.prepared.get(&sequence).cloned().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
+        })?;
         let submitted = match record.route.worker.submit_prepared(&record.prepared) {
             Ok(submitted) => submitted,
             Err(error) => {
                 if error != WorkerConnectionError::ControlTimeout {
-                    lock(&self.state)?.prepared.remove(&sequence);
+                    state.prepared.remove(&sequence);
                 }
                 return Err(error.into());
             }
         };
-        self.record_submission(&record, submitted)
+        Self::record_submission(&mut state, &record, submitted)
     }
 
     pub fn submit_job(
@@ -612,6 +642,7 @@ impl Workbench {
         &self,
         sequence: u64,
     ) -> Result<SubmissionSnapshot, SelectedHostError> {
+        self.ensure_open()?;
         let record = lock(&self.state)?
             .prepared
             .get(&sequence)
@@ -626,7 +657,14 @@ impl Workbench {
             .map_err(SelectedHostError::from)?;
         if let Some(job_id) = snapshot.job.as_ref().and_then(|job| job.job_id.clone()) {
             let retirable = snapshot_is_retirable(&snapshot);
-            lock(&self.state)?.jobs.entry(job_id).or_insert(JobRecord {
+            let mut state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
+            state.jobs.entry(job_id).or_insert(JobRecord {
                 route: record.route,
                 submission_sequence: sequence,
                 retirable,
@@ -639,6 +677,7 @@ impl Workbench {
     }
 
     pub fn poll_job(&self, job_id: &str) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
+        self.ensure_open()?;
         let record = lock(&self.state)?.jobs.get(job_id).cloned();
         let Some(record) = record else {
             return Ok(None);
@@ -647,8 +686,15 @@ impl Workbench {
             job_id: Some(job_id.into()),
         }])?;
         let snapshot = reply.jobs.pop();
+        let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
         if snapshot.as_ref().is_some_and(snapshot_is_retirable)
-            && let Some(job) = lock(&self.state)?.jobs.get_mut(job_id)
+            && let Some(job) = state.jobs.get_mut(job_id)
         {
             job.retirable = true;
         }
@@ -701,18 +747,23 @@ impl Workbench {
             })?;
         let disposition = record.route.worker.retire_submissions(contiguous_through)?;
         if disposition == AckDisposition::Retired {
-            let worker_group_id = record.route.worker_group_id.clone();
             let mut state = lock(&self.state)?;
-            state
+            if let Some((_, watermark)) = state
                 .retirement_watermarks
-                .entry(worker_group_id.clone())
-                .and_modify(|watermark| *watermark = (*watermark).max(contiguous_through))
-                .or_insert(contiguous_through);
+                .iter_mut()
+                .find(|(worker, _)| Arc::ptr_eq(worker, &record.route.worker))
+            {
+                *watermark = (*watermark).max(contiguous_through);
+            } else {
+                state
+                    .retirement_watermarks
+                    .push((Arc::clone(&record.route.worker), contiguous_through));
+            }
             state.prepared.retain(|sequence, value| {
-                *sequence > contiguous_through || value.route.worker_group_id != worker_group_id
+                *sequence > contiguous_through || !same_worker_epoch(&value.route, &record.route)
             });
             state.jobs.retain(|_, job| {
-                job.route.worker_group_id != worker_group_id
+                !same_worker_epoch(&job.route, &record.route)
                     || job.submission_sequence > contiguous_through
                     || !job.retirable
             });
@@ -721,6 +772,7 @@ impl Workbench {
     }
 
     pub fn fetch_result(&self, job_id: &str) -> Result<Option<HostJobResult>, SelectedHostError> {
+        self.ensure_open()?;
         if let Some(result) = lock(&self.state)?
             .delivered_results
             .get(job_id)
@@ -753,10 +805,16 @@ impl Workbench {
         match (record.route.declaration.class, published_session_id) {
             (OperationClassV1::Open, Some(session_id)) if valid_id(&session_id) => {
                 let mut state = lock(&self.state)?;
+                if self.closed.load(Ordering::Acquire) {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidState,
+                        "window-closed",
+                    ));
+                }
                 match state.sessions.get(&session_id) {
                     Some(session)
                         if session.opening_job_id == job_id
-                            && session.route.worker_group_id == record.route.worker_group_id => {}
+                            && same_worker_epoch(&session.route, &record.route) => {}
                     Some(_) => {
                         return Err(SelectedHostError::new(
                             SelectedHostErrorCode::OwnerMismatch,
@@ -788,7 +846,14 @@ impl Workbench {
             .worker
             .fetch_result(reference)
             .map_err(SelectedHostError::from)?;
-        if let Some(job) = lock(&self.state)?.jobs.get_mut(job_id) {
+        let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
+        if let Some(job) = state.jobs.get_mut(job_id) {
             job.fetched_result = Some(result.clone());
             job.result_validated = false;
         }
@@ -816,6 +881,7 @@ impl Workbench {
         job_id: &str,
         reference: ResultReference,
     ) -> Result<AckDisposition, SelectedHostError> {
+        self.ensure_open()?;
         let record = lock(&self.state)?
             .jobs
             .get(job_id)
@@ -845,8 +911,20 @@ impl Workbench {
             .clone()
             .or_else(|| published_session_id.clone());
         let disposition = record.route.worker.acknowledge_result(reference)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
         if let Some(session_id) = published_session_id {
             let mut state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
             if matches!(
                 disposition,
                 AckDisposition::Claimed | AckDisposition::AlreadyApplied
@@ -857,7 +935,9 @@ impl Workbench {
                         "published-session",
                     )
                 })?;
-                if session.opening_job_id != job_id {
+                if session.opening_job_id != job_id
+                    || !same_worker_epoch(&session.route, &record.route)
+                {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::OwnerMismatch,
                         "published-session",
@@ -865,10 +945,11 @@ impl Workbench {
                 }
                 session.claimed = true;
             } else if disposition == AckDisposition::Unavailable
-                && state
-                    .sessions
-                    .get(&session_id)
-                    .is_some_and(|session| !session.claimed && session.opening_job_id == job_id)
+                && state.sessions.get(&session_id).is_some_and(|session| {
+                    !session.claimed
+                        && session.opening_job_id == job_id
+                        && same_worker_epoch(&session.route, &record.route)
+                })
             {
                 state.sessions.remove(&session_id);
             }
@@ -877,7 +958,14 @@ impl Workbench {
             disposition,
             AckDisposition::Claimed | AckDisposition::AlreadyApplied
         ) {
-            lock(&self.state)?.delivered_results.insert(
+            let mut state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
+            state.delivered_results.insert(
                 job_id.into(),
                 DeliveredResult {
                     route: record.route.clone(),
@@ -889,10 +977,18 @@ impl Workbench {
         if matches!(
             disposition,
             AckDisposition::Discarded | AckDisposition::Unavailable
-        ) && let Some(job) = lock(&self.state)?.jobs.get_mut(job_id)
-        {
-            job.fetched_result = None;
-            job.result_validated = false;
+        ) {
+            let mut state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
+            if let Some(job) = state.jobs.get_mut(job_id) {
+                job.fetched_result = None;
+                job.result_validated = false;
+            }
         }
         self.mark_job_retirable(job_id)?;
         Ok(disposition)
@@ -903,6 +999,7 @@ impl Workbench {
         job_id: &str,
         reference: ResultReference,
     ) -> Result<AckDisposition, SelectedHostError> {
+        self.ensure_open()?;
         let record = lock(&self.state)?
             .jobs
             .get(job_id)
@@ -913,28 +1010,48 @@ impl Workbench {
             .as_ref()
             .and_then(|session| session.session_id.clone());
         let disposition = record.route.worker.discard_result(reference)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
         if let Some(session_id) = published_session_id {
             let mut state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
             if matches!(
                 disposition,
                 AckDisposition::Discarded
                     | AckDisposition::Unavailable
                     | AckDisposition::AlreadyApplied
-            ) && state
-                .sessions
-                .get(&session_id)
-                .is_some_and(|session| !session.claimed && session.opening_job_id == job_id)
-            {
+            ) && state.sessions.get(&session_id).is_some_and(|session| {
+                !session.claimed
+                    && session.opening_job_id == job_id
+                    && same_worker_epoch(&session.route, &record.route)
+            }) {
                 state.sessions.remove(&session_id);
             }
         }
         if matches!(
             disposition,
             AckDisposition::Discarded | AckDisposition::Unavailable
-        ) && let Some(job) = lock(&self.state)?.jobs.get_mut(job_id)
-        {
-            job.fetched_result = None;
-            job.result_validated = false;
+        ) {
+            let mut state = lock(&self.state)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidState,
+                    "window-closed",
+                ));
+            }
+            if let Some(job) = state.jobs.get_mut(job_id) {
+                job.fetched_result = None;
+                job.result_validated = false;
+            }
         }
         self.mark_job_retirable(job_id)?;
         Ok(disposition)
@@ -946,15 +1063,19 @@ impl Workbench {
         session_id: &str,
         private_payload: PrivateFormatPayload,
     ) -> Result<PrivateFormatPayload, SelectedHostError> {
+        self.ensure_open()?;
         let route = self.process.workers.route(operation_key)?;
-        let session = lock(&self.state)?
-            .sessions
-            .get(session_id)
-            .cloned()
-            .ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
-            })?;
-        if !session.claimed || session.route.worker_group_id != route.worker_group_id {
+        let state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
+        let session = state.sessions.get(session_id).cloned().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session")
+        })?;
+        if !session.claimed || !same_worker_epoch(&session.route, &route) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::OwnerMismatch,
                 "session-worker",
@@ -965,6 +1086,7 @@ impl Workbench {
             session_id.into(),
             private_payload.into_bytes(),
         )?;
+        drop(state);
         PrivateFormatPayload::new(bytes)
     }
 
@@ -994,7 +1116,8 @@ impl Workbench {
     }
 
     pub fn shutdown(&self) -> Result<(), SelectedHostError> {
-        if self.closed.swap(true, Ordering::AcqRel) {
+        self.fence();
+        if self.shutdown_started.swap(true, Ordering::AcqRel) {
             return Ok(());
         }
         let workers = {
@@ -1013,9 +1136,13 @@ impl Workbench {
                 )
                 .collect::<Vec<_>>()
         };
-        let mut released = BTreeSet::new();
+        let mut released = Vec::<Arc<WorkerConnection>>::new();
         for route in workers {
-            if released.insert(route.worker_group_id.clone()) {
+            if !released
+                .iter()
+                .any(|worker| Arc::ptr_eq(worker, &route.worker))
+            {
+                released.push(Arc::clone(&route.worker));
                 let worker = Arc::clone(&route.worker);
                 let owner = OwnerReference {
                     kind: OwnerKind::Process as i32,
@@ -1035,14 +1162,19 @@ impl Workbench {
         Ok(())
     }
 
+    pub fn fence(&self) {
+        let _state = self.state.lock().ok();
+        self.closed.store(true, Ordering::Release);
+    }
+
     fn record_submission(
-        &self,
+        state: &mut WorkbenchState,
         record: &PreparedRecord,
         submitted: HostSubmission,
     ) -> Result<FormatJobSubmission, SelectedHostError> {
         let job_id = submitted.job.as_ref().and_then(|job| job.job_id.clone());
         if let Some(job_id) = &job_id {
-            lock(&self.state)?.jobs.insert(
+            state.jobs.insert(
                 job_id.clone(),
                 JobRecord {
                     route: record.route.clone(),
@@ -1067,12 +1199,13 @@ impl Workbench {
             return Ok(());
         };
         job.retirable = true;
-        let worker_group_id = job.route.worker_group_id.clone();
+        let worker = Arc::clone(&job.route.worker);
         let sequence = job.submission_sequence;
         let retired = state
             .retirement_watermarks
-            .get(&worker_group_id)
-            .is_some_and(|watermark| sequence <= *watermark);
+            .iter()
+            .find(|(candidate, _)| Arc::ptr_eq(candidate, &worker))
+            .is_some_and(|(_, watermark)| sequence <= *watermark);
         if retired {
             state.jobs.remove(job_id);
         }
@@ -1188,6 +1321,18 @@ fn safe_subject(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixStream;
+    use std::thread::JoinHandle;
+
+    use prisena_format_plugin_contract::{
+        ArtifactIdentity, PlatformIdentity, Sha256Digest, WorkerOpenReadPolicyV1,
+        lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+    };
+    use prisena_format_plugin_host::WorkerConnectionConfig;
+    use prisena_format_worker_runtime::{
+        GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig,
+    };
+
     use super::*;
 
     #[test]
@@ -1231,6 +1376,8 @@ mod tests {
         let process = Arc::new(ProcessWorkbenchRuntime::default());
         let first = process.create_workbench("window-1").unwrap();
         assert!(process.create_workbench("window-1").is_err());
+        first.fence();
+        assert!(first.ownership_snapshot().closed);
         first.shutdown().unwrap();
         assert!(process.create_workbench("window-1").is_ok());
     }
@@ -1268,5 +1415,119 @@ mod tests {
             registry.worker_policy_status().unwrap().committed_revision,
             7
         );
+    }
+
+    #[test]
+    fn claimed_session_rejects_replacement_epoch_even_when_private_id_is_reused() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (old_worker, old_runtime) = connected_worker("worker-epoch-old", 1);
+        registry
+            .register_connection("test.parquet.worker".into(), Arc::clone(&old_worker))
+            .unwrap();
+        let old_route = registry.route("lifecycle.open").unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-epoch-test").unwrap();
+        lock(&workbench.state).unwrap().sessions.insert(
+            "session-reused".into(),
+            SessionRecord {
+                route: old_route,
+                opening_job_id: "opening-job-old".into(),
+                claimed: true,
+            },
+        );
+
+        old_worker.abort();
+        let (new_worker, new_runtime) = connected_worker("worker-epoch-new", 2);
+        registry
+            .register_connection("test.parquet.worker".into(), Arc::clone(&new_worker))
+            .unwrap();
+
+        let policy = FrozenHostJobPolicy::new(
+            0,
+            WorkerJobSettingsV1::default(),
+            WorkerOpenReadPolicyV1::default(),
+        )
+        .unwrap();
+        let query = workbench
+            .prepare_job(
+                "lifecycle.query",
+                &FormatJobTarget::Session {
+                    session_id: "session-reused".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                policy,
+            )
+            .unwrap_err();
+        assert_eq!(query.code, SelectedHostErrorCode::OwnerMismatch);
+        assert_eq!(query.subject, "session-worker");
+
+        let projection = workbench
+            .project_retained(
+                "lifecycle.project",
+                "session-reused",
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+            )
+            .unwrap_err();
+        assert_eq!(projection.code, SelectedHostErrorCode::OwnerMismatch);
+        assert_eq!(projection.subject, "session-worker");
+
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = new_worker.shutdown();
+        let _ = old_runtime.join();
+        let _ = new_runtime.join();
+    }
+
+    fn connected_worker(
+        process_epoch: &str,
+        connection_epoch: u64,
+    ) -> (
+        Arc<WorkerConnection>,
+        JoinHandle<Result<(), GrpcRuntimeError>>,
+    ) {
+        let platform = PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let operation_catalog = lifecycle_test_operation_catalog_v1(&platform);
+        let artifact = ArtifactIdentity {
+            manifest_sha256: Sha256Digest("a".repeat(64)),
+            content_sha256: Sha256Digest("b".repeat(64)),
+        };
+        let launch_nonce = "c".repeat(64);
+        let (host_control, worker_control) = UnixStream::pair().unwrap();
+        let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
+        let runtime = GrpcWorkerRuntime::new(
+            worker_control,
+            worker_bulk,
+            GrpcWorkerRuntimeConfig {
+                operation_contract: operation_catalog.operation_contract.clone(),
+                operation_catalog: operation_catalog.clone(),
+                artifact: artifact.clone(),
+                launch_nonce: launch_nonce.clone(),
+                process_epoch: process_epoch.into(),
+                connection_epoch,
+                submit_reply_delay: None,
+                cancel_reply_delay: None,
+            },
+        )
+        .unwrap();
+        let runtime = std::thread::spawn(move || runtime.run());
+        let worker = WorkerConnection::connect(
+            host_control,
+            host_bulk,
+            WorkerConnectionConfig {
+                operation_contract: operation_catalog.operation_contract.clone(),
+                operation_catalog,
+                artifact,
+                launch_nonce,
+                process_epoch: process_epoch.into(),
+                connection_epoch,
+                selected_function_ids: BTreeSet::from(["parquet.recognize".into()]),
+                policy: managed_operation_protocol_policy_v1(),
+            },
+        )
+        .unwrap();
+        (Arc::new(worker), runtime)
     }
 }

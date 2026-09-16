@@ -1,28 +1,49 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "compatibility-all")]
+use std::sync::Mutex;
 
 use prisena_core::workspace_root::{
     BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition, WorkspaceFormatRecognizer,
 };
 #[cfg(feature = "selected-worker")]
-use prisena_format_plugin_host::WorkerConnection;
+use prisena_format_plugin_host::contract::{
+    FormatCapabilityDirectoryV1, FormatFunctionDecision, FormatFunctionDecisionKind,
+    StartupAdmissionEnvelope,
+};
 use prisena_format_plugin_host::contract::{
     PlatformIdentity, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
     StartupAdmissionState, managed_startup_contract_identity_v1,
 };
 #[cfg(feature = "compatibility-all")]
 use prisena_format_plugin_host::managed_embedded_migration_provider_v1;
+#[cfg(feature = "selected-worker")]
 use prisena_format_plugin_host::{
-    ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, RecognitionCatalog,
-    RecognitionOutcome, RecognitionRejectionCode, RecognitionRoot, StartedInventory,
-    StartupOutcome, start_inventory_with_operations,
+    AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, ReadyWorker,
 };
+use prisena_format_plugin_host::{
+    ExplicitInventoryProvider, HostCatalog, RecognitionOutcome, RecognitionRejectionCode,
+    RecognitionRoot,
+};
+#[cfg(feature = "compatibility-all")]
+use prisena_format_plugin_host::{
+    FunctionRuntimeStatus, RecognitionCatalog, StartedInventory, StartupOutcome,
+    start_inventory_with_operations,
+};
+#[cfg(feature = "selected-worker")]
+use serde::Deserialize;
+#[cfg(feature = "selected-worker")]
+use tauri::{AppHandle, Emitter};
 use tauri::{Runtime, State};
 
 const INVENTORY_FILE: &str = "inventory.json";
 const BLOCKED_INVOKE_CODE: &str = "formatPluginStartupBlocked";
+#[cfg(feature = "compatibility-all")]
 pub(crate) const FUNCTION_UNAVAILABLE_CODE: &str = "formatPluginFunctionUnavailable";
+#[cfg(feature = "compatibility-all")]
 pub(crate) const WORKER_EPOCH_FAILED_CODE: &str = "formatPluginWorkerEpochFailed";
+#[cfg(feature = "selected-worker")]
+pub(crate) const CAPABILITY_DIRECTORY_CHANGED_EVENT: &str = "format-capability-directory-changed";
 
 #[derive(Clone)]
 pub(crate) struct FormatPluginRuntime {
@@ -31,10 +52,15 @@ pub(crate) struct FormatPluginRuntime {
 
 struct RuntimeInner {
     presentation: StartupAdmissionState,
+    #[cfg(feature = "compatibility-all")]
     recognition_catalog: Option<RecognitionCatalog>,
+    #[cfg(feature = "compatibility-all")]
     owner: Mutex<RuntimeOwner>,
+    #[cfg(feature = "selected-worker")]
+    supervisor: Option<FormatCapabilitySupervisor>,
 }
 
+#[cfg(feature = "compatibility-all")]
 enum RuntimeOwner {
     Started(StartedInventory),
     EpochFailed,
@@ -42,6 +68,7 @@ enum RuntimeOwner {
     Drained,
 }
 
+#[cfg(feature = "compatibility-all")]
 enum FunctionGate {
     Available,
     NotSelected,
@@ -51,6 +78,7 @@ enum FunctionGate {
 
 struct BoundFormatRecognizer {
     runtime: FormatPluginRuntime,
+    #[cfg(feature = "compatibility-all")]
     catalog: RecognitionCatalog,
     root: RecognitionRoot,
 }
@@ -62,6 +90,7 @@ impl WorkspaceFormatRecognizer for FormatPluginRuntime {
     ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String> {
         let root = RecognitionRoot::open_authorized(root)
             .map_err(|_| "formatPluginRecognitionRootUnavailable".to_owned())?;
+        #[cfg(feature = "compatibility-all")]
         let catalog = self
             .inner
             .recognition_catalog
@@ -69,6 +98,7 @@ impl WorkspaceFormatRecognizer for FormatPluginRuntime {
             .ok_or_else(|| "formatPluginStartupBlocked".to_owned())?;
         Ok(Arc::new(BoundFormatRecognizer {
             runtime: self.clone(),
+            #[cfg(feature = "compatibility-all")]
             catalog,
             root,
         }))
@@ -77,16 +107,28 @@ impl WorkspaceFormatRecognizer for FormatPluginRuntime {
 
 impl BoundWorkspaceFormatRecognizer for BoundFormatRecognizer {
     fn recognize(&self, candidate_relative_path: &std::path::Path) -> WorkspaceFormatRecognition {
+        #[cfg(feature = "compatibility-all")]
         if !self.runtime.commands_are_ready() {
             return WorkspaceFormatRecognition::Unavailable {
                 code: WORKER_EPOCH_FAILED_CODE.into(),
                 retryable: false,
             };
         }
-        match self
+        #[cfg(feature = "compatibility-all")]
+        let outcome = self
             .catalog
-            .recognize_relative(&self.root, candidate_relative_path)
-        {
+            .recognize_relative(&self.root, candidate_relative_path);
+        #[cfg(feature = "selected-worker")]
+        let outcome = self
+            .runtime
+            .supervisor()
+            .map(|supervisor| {
+                supervisor
+                    .recognition_catalog()
+                    .recognize_relative(&self.root, candidate_relative_path)
+            })
+            .unwrap_or(RecognitionOutcome::NotRecognized);
+        match outcome {
             RecognitionOutcome::NotRecognized => WorkspaceFormatRecognition::NotTarget,
             RecognitionOutcome::Recognized { format_id, .. } => {
                 WorkspaceFormatRecognition::Candidate { format_id }
@@ -150,6 +192,7 @@ impl FormatPluginRuntime {
             catalog.sha256().clone(),
             platform,
         );
+        #[cfg(feature = "compatibility-all")]
         match start_inventory_with_operations(&provider, &catalog) {
             StartupOutcome::Ready(started) => {
                 let presentation = started.presentation();
@@ -170,6 +213,17 @@ impl FormatPluginRuntime {
                 }),
             },
         }
+        #[cfg(feature = "selected-worker")]
+        {
+            let supervisor = FormatCapabilitySupervisor::new(provider, catalog.clone());
+            let presentation = selected_startup_presentation(&supervisor, &catalog);
+            Self {
+                inner: Arc::new(RuntimeInner {
+                    presentation,
+                    supervisor: Some(supervisor),
+                }),
+            }
+        }
     }
 
     fn blocked(code: StartupAdmissionDiagnosticCode, subject: &str) -> Self {
@@ -181,8 +235,12 @@ impl FormatPluginRuntime {
                         subject: subject.into(),
                     }],
                 },
+                #[cfg(feature = "compatibility-all")]
                 recognition_catalog: None,
+                #[cfg(feature = "compatibility-all")]
                 owner: Mutex::new(RuntimeOwner::Drained),
+                #[cfg(feature = "selected-worker")]
+                supervisor: None,
             }),
         }
     }
@@ -192,42 +250,44 @@ impl FormatPluginRuntime {
     }
 
     #[cfg(feature = "selected-worker")]
-    pub(crate) fn worker_connections(&self) -> Vec<(String, Arc<WorkerConnection>)> {
-        let owner = self
-            .inner
-            .owner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match &*owner {
-            RuntimeOwner::Started(started) => started.worker_connections(),
-            RuntimeOwner::EpochFailed | RuntimeOwner::Draining | RuntimeOwner::Drained => {
-                Vec::new()
-            }
+    fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
+        self.inner.supervisor.as_ref()
+    }
+
+    #[cfg(feature = "selected-worker")]
+    pub(crate) fn install_directory_events<R: Runtime>(&self, app: AppHandle<R>) {
+        if let Some(supervisor) = self.supervisor() {
+            supervisor.set_directory_listener(move |event| {
+                let _ = app.emit(CAPABILITY_DIRECTORY_CHANGED_EVENT, event);
+            });
+            supervisor.start();
         }
     }
 
     #[cfg(feature = "selected-worker")]
-    pub(crate) fn worker_job_catalog_verified(&self) -> bool {
-        let owner = self
-            .inner
-            .owner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        matches!(&*owner, RuntimeOwner::Started(started) if !started.worker_connections().is_empty())
+    pub(crate) fn acquire_operation(
+        &self,
+        operation_key: &str,
+        owner: &str,
+    ) -> Result<ReadyWorker, String> {
+        let supervisor = self
+            .supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
+        let request = supervisor
+            .begin_operation_request(operation_key, owner)
+            .map_err(availability_error)?;
+        supervisor
+            .wait_for_request(&request)
+            .map_err(availability_error)
     }
 
     #[cfg(feature = "selected-worker")]
-    pub(crate) fn mark_epoch_failed(&self) {
-        let mut owner = self
-            .inner
-            .owner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let failed = std::mem::replace(&mut *owner, RuntimeOwner::EpochFailed);
-        drop(owner);
-        drop(failed);
+    pub(crate) fn cancel_owner(&self, owner: &str) -> usize {
+        self.supervisor()
+            .map_or(0, |supervisor| supervisor.cancel_owner(owner))
     }
 
+    #[cfg(feature = "compatibility-all")]
     pub(crate) fn commands_are_ready(&self) -> bool {
         if !matches!(self.inner.presentation, StartupAdmissionState::Ready { .. }) {
             return false;
@@ -254,13 +314,14 @@ impl FormatPluginRuntime {
         self.invoke_rejection_code(command).is_none()
     }
 
+    #[cfg(feature = "selected-worker")]
+    fn invoke_rejection_code(&self, _command: &str) -> Option<&'static str> {
+        None
+    }
+
+    #[cfg(feature = "compatibility-all")]
     fn invoke_rejection_code(&self, command: &str) -> Option<&'static str> {
         if command == "get_format_plugin_startup" {
-            return None;
-        }
-        #[cfg(feature = "selected-worker")]
-        if selected_owner_cleanup_command(command) {
-            let _ = self.commands_are_ready();
             return None;
         }
         if self.commands_are_ready() {
@@ -283,6 +344,7 @@ impl FormatPluginRuntime {
         matches!(self.function_gate(function_id), FunctionGate::Available)
     }
 
+    #[cfg(feature = "compatibility-all")]
     pub(crate) fn require_function(&self, function_id: &str) -> Result<(), &'static str> {
         match self.function_selection(function_id)? {
             true => Ok(()),
@@ -290,6 +352,7 @@ impl FormatPluginRuntime {
         }
     }
 
+    #[cfg(feature = "compatibility-all")]
     pub(crate) fn function_selection(&self, function_id: &str) -> Result<bool, &'static str> {
         match self.function_gate(function_id) {
             FunctionGate::Available => Ok(true),
@@ -299,6 +362,7 @@ impl FormatPluginRuntime {
         }
     }
 
+    #[cfg(feature = "compatibility-all")]
     fn function_gate(&self, function_id: &str) -> FunctionGate {
         let mut owner = self
             .inner
@@ -331,6 +395,13 @@ impl FormatPluginRuntime {
         Self::from_resource_root(root, platform)
     }
 
+    #[cfg(feature = "selected-worker")]
+    pub(crate) fn shutdown_pending(&self) -> bool {
+        self.supervisor()
+            .is_some_and(FormatCapabilitySupervisor::shutdown_pending)
+    }
+
+    #[cfg(feature = "compatibility-all")]
     pub(crate) fn shutdown_pending(&self) -> bool {
         matches!(
             *self
@@ -342,6 +413,15 @@ impl FormatPluginRuntime {
         )
     }
 
+    #[cfg(feature = "selected-worker")]
+    pub(crate) fn shutdown(&self) -> Result<(), StartupAdmissionDiagnostic> {
+        if let Some(supervisor) = self.supervisor() {
+            supervisor.shutdown();
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "compatibility-all")]
     pub(crate) fn shutdown(&self) -> Result<(), StartupAdmissionDiagnostic> {
         let started = {
             let mut owner = self
@@ -378,8 +458,13 @@ impl FormatPluginRuntime {
         result
     }
 
+    /// Selected supervision reaches its terminal state inside `shutdown`.
+    #[cfg(feature = "selected-worker")]
+    pub(crate) fn ensure_shutdown_terminal(&self) {}
+
     /// End the exit latch even if the blocking shutdown task panicked. Dropping
     /// a still-started inventory invokes its process-group abort path.
+    #[cfg(feature = "compatibility-all")]
     pub(crate) fn ensure_shutdown_terminal(&self) {
         let mut owner = self
             .inner
@@ -389,21 +474,6 @@ impl FormatPluginRuntime {
         let previous = std::mem::replace(&mut *owner, RuntimeOwner::Drained);
         drop(previous);
     }
-}
-
-#[cfg(feature = "selected-worker")]
-fn selected_owner_cleanup_command(command: &str) -> bool {
-    matches!(
-        command,
-        "cancel_format_job"
-            | "cancel_format_submission"
-            | "retire_format_submissions"
-            | "acknowledge_format_job_result"
-            | "discard_format_job_result"
-            | "close_format_session"
-            | "close_inspection_session"
-            | "close_workbench_window"
-    )
 }
 
 fn configured_host_catalog() -> Result<HostCatalog, prisena_format_plugin_host::CatalogError> {
@@ -417,11 +487,107 @@ fn configured_host_catalog() -> Result<HostCatalog, prisena_format_plugin_host::
     }
 }
 
+#[cfg(feature = "selected-worker")]
+fn selected_startup_presentation(
+    supervisor: &FormatCapabilitySupervisor,
+    catalog: &HostCatalog,
+) -> StartupAdmissionState {
+    let Ok(directory) = supervisor.read_directory() else {
+        return StartupAdmissionState::Blocked {
+            diagnostics: vec![StartupAdmissionDiagnostic {
+                code: StartupAdmissionDiagnosticCode::InventoryBoundsExceeded,
+                subject: "capability-directory".into(),
+            }],
+        };
+    };
+    let selected = directory
+        .workers
+        .iter()
+        .flat_map(|worker| worker.expected_function_ids.iter().cloned())
+        .collect::<std::collections::BTreeSet<_>>();
+    StartupAdmissionState::Ready {
+        snapshot: StartupAdmissionEnvelope {
+            startup_contract: directory.root.startup_contract,
+            function_catalog_sha256: directory.root.function_catalog_sha256,
+            functions: catalog
+                .functions()
+                .map(|function| FormatFunctionDecision {
+                    function_id: function.function_id.clone(),
+                    owner_format_id: function.owner_format_id.clone(),
+                    decision: if selected.contains(&function.function_id) {
+                        FormatFunctionDecisionKind::Available
+                    } else {
+                        FormatFunctionDecisionKind::NotSelected
+                    },
+                })
+                .collect(),
+        },
+    }
+}
+
+#[cfg(feature = "selected-worker")]
+fn availability_error(error: AvailabilityError) -> String {
+    match error.code {
+        AvailabilityErrorCode::RootUnavailable => "formatCapabilityDirectoryUnavailable",
+        AvailabilityErrorCode::UnknownEntry => "formatCapabilityEntryUnknown",
+        AvailabilityErrorCode::UnknownFunction => "formatPluginOperationUnavailable",
+        AvailabilityErrorCode::Unavailable => "formatPluginWorkerUnavailable",
+        AvailabilityErrorCode::Canceled => "formatPluginAvailabilityRequestCanceled",
+        AvailabilityErrorCode::StaleStateRevision => "formatCapabilityStateRevisionStale",
+        AvailabilityErrorCode::RetryNotAllowed => "formatCapabilityRetryNotAllowed",
+        AvailabilityErrorCode::ShuttingDown => "formatPluginShutdownInProgress",
+        AvailabilityErrorCode::BoundsExceeded => "formatCapabilityBoundsExceeded",
+        AvailabilityErrorCode::Internal => "formatCapabilityInternalFailure",
+    }
+    .into()
+}
+
 #[tauri::command]
 pub(crate) fn get_format_plugin_startup(
     state: State<'_, FormatPluginRuntime>,
 ) -> StartupAdmissionState {
     state.presentation()
+}
+
+#[cfg(feature = "selected-worker")]
+#[tauri::command]
+pub(crate) fn read_format_capability_directory(
+    state: State<'_, FormatPluginRuntime>,
+) -> Result<FormatCapabilityDirectoryV1, String> {
+    state
+        .supervisor()
+        .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+        .read_directory()
+        .map_err(availability_error)
+}
+
+#[cfg(feature = "selected-worker")]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RetryFormatCapabilityEntryRequest {
+    entry_reference: String,
+    state_revision: String,
+}
+
+#[cfg(feature = "selected-worker")]
+#[tauri::command]
+pub(crate) fn retry_format_capability_entry(
+    state: State<'_, FormatPluginRuntime>,
+    request: RetryFormatCapabilityEntryRequest,
+) -> Result<FormatCapabilityDirectoryV1, String> {
+    let state_revision = request
+        .state_revision
+        .parse::<u64>()
+        .ok()
+        .filter(|revision| revision.to_string() == request.state_revision)
+        .ok_or_else(|| "formatCapabilityStateRevisionInvalid".to_owned())?;
+    let supervisor = state
+        .supervisor()
+        .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
+    supervisor
+        .retry_failed_entry(&request.entry_reference, state_revision)
+        .map_err(availability_error)?;
+    supervisor.read_directory().map_err(availability_error)
 }
 
 pub(crate) fn guard_invoke_handler<R: Runtime>(
@@ -750,14 +916,21 @@ mod tests {
 #[cfg(all(test, feature = "selected-worker"))]
 mod selected_tests {
     use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use prisena_format_plugin_host::contract::{
-        FormatFunctionDecisionKind, INVENTORY_SCHEMA_V1, PluginInventoryV1,
+        CapabilityDirectoryRootStatusV1, FormatFunctionDecisionKind, INVENTORY_SCHEMA_V1,
+        PluginInventoryV1,
     };
+    use tauri::ipc::{CallbackFn, InvokeBody, InvokeHandler};
+    use tauri::test::{
+        INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
+    };
+    use tauri::webview::InvokeRequest;
+    use tauri::{Listener, WebviewUrl, WebviewWindowBuilder};
 
-    #[test]
-    fn empty_selected_inventory_is_ready_without_an_embedded_provider() {
+    fn empty_runtime() -> FormatPluginRuntime {
         let root = tempfile::tempdir().unwrap();
         let platform = host_platform();
         let catalog = configured_host_catalog().unwrap();
@@ -772,7 +945,12 @@ mod selected_tests {
             serde_json::to_vec_pretty(&inventory).unwrap(),
         )
         .unwrap();
-        let runtime = FormatPluginRuntime::from_resource_root(root.path().to_path_buf(), platform);
+        FormatPluginRuntime::from_resource_root(root.path().to_path_buf(), platform)
+    }
+
+    #[test]
+    fn empty_selected_inventory_is_ready_without_an_embedded_provider() {
+        let runtime = empty_runtime();
         let StartupAdmissionState::Ready { snapshot } = runtime.presentation() else {
             panic!("host-only selected inventory was blocked");
         };
@@ -783,9 +961,95 @@ mod selected_tests {
                 .iter()
                 .all(|function| { function.decision == FormatFunctionDecisionKind::NotSelected })
         );
-        assert!(runtime.commands_are_ready());
-        assert!(!runtime.worker_job_catalog_verified());
+        let directory = runtime.supervisor().unwrap().read_directory().unwrap();
+        assert_eq!(
+            directory.root.status,
+            CapabilityDirectoryRootStatusV1::Ready
+        );
+        assert!(directory.workers.is_empty());
+        assert!(directory.implementations.is_empty());
         runtime.shutdown().unwrap();
+    }
+
+    #[test]
+    fn native_directory_command_is_full_read_and_retry_revision_is_canonical() {
+        assert_eq!(
+            CAPABILITY_DIRECTORY_CHANGED_EVENT,
+            "format-capability-directory-changed"
+        );
+        let runtime = empty_runtime();
+        runtime.supervisor().unwrap().start();
+        let commands: Box<InvokeHandler<MockRuntime>> = Box::new(tauri::generate_handler![
+            read_format_capability_directory,
+            retry_format_capability_entry
+        ]);
+        let app = mock_builder()
+            .manage(runtime.clone())
+            .invoke_handler(commands)
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let editor = WebviewWindowBuilder::new(&app, "editor", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let request = |command: &str, body: serde_json::Value| InvokeRequest {
+            cmd: command.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.into(),
+        };
+
+        let directory = get_ipc_response(
+            &webview,
+            request("read_format_capability_directory", serde_json::json!({})),
+        )
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert_eq!(
+            directory["schemaVersion"],
+            prisena_format_plugin_host::contract::CAPABILITY_DIRECTORY_SCHEMA_V1
+        );
+        assert_eq!(directory["root"]["status"], "ready");
+
+        let invalid = get_ipc_response(
+            &webview,
+            request(
+                "retry_format_capability_entry",
+                serde_json::json!({
+                    "request": {
+                        "entryReference": "worker-entry-unknown",
+                        "stateRevision": "01"
+                    }
+                }),
+            ),
+        )
+        .unwrap_err();
+        assert!(
+            invalid
+                .to_string()
+                .contains("formatCapabilityStateRevisionInvalid")
+        );
+
+        let main_events = Arc::new(AtomicUsize::new(0));
+        let captured = Arc::clone(&main_events);
+        webview.listen(CAPABILITY_DIRECTORY_CHANGED_EVENT, move |_| {
+            captured.fetch_add(1, Ordering::Relaxed);
+        });
+        let editor_events = Arc::new(AtomicUsize::new(0));
+        let captured = Arc::clone(&editor_events);
+        editor.listen(CAPABILITY_DIRECTORY_CHANGED_EVENT, move |_| {
+            captured.fetch_add(1, Ordering::Relaxed);
+        });
+        runtime.install_directory_events(app.handle().clone());
+        runtime.shutdown().unwrap();
+        assert_eq!(main_events.load(Ordering::Relaxed), 1);
+        assert_eq!(editor_events.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -803,10 +1067,25 @@ mod selected_tests {
     }
 
     #[test]
-    fn owner_cleanup_remains_callable_after_worker_epoch_failure() {
-        let runtime = FormatPluginRuntime::blocked(
-            StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
-            "worker",
+    fn directory_failure_does_not_install_an_application_wide_invoke_gate() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = FormatPluginRuntime::from_resource_root(
+            root.path().join("missing-format-resources"),
+            host_platform(),
+        );
+        assert!(matches!(
+            runtime.presentation(),
+            StartupAdmissionState::Ready { .. }
+        ));
+        assert_eq!(
+            runtime
+                .supervisor()
+                .unwrap()
+                .read_directory()
+                .unwrap()
+                .root
+                .status,
+            CapabilityDirectoryRootStatusV1::Failed
         );
         for command in [
             "cancel_format_job",
@@ -822,7 +1101,7 @@ mod selected_tests {
         }
         assert_eq!(
             runtime.invoke_rejection_code("dispatch_format_operation"),
-            Some(BLOCKED_INVOKE_CODE)
+            None
         );
     }
 }

@@ -1,12 +1,14 @@
 //! Executable protocol peer used only by the format-plugin host tests.
 
-#[cfg(feature = "lifecycle-test-worker")]
-use prisena_format_plugin_contract::lifecycle_test_operation_catalog_v1;
 use prisena_format_plugin_contract::{
     CoarseBuildGroup, CoarseBuildGroupKind, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES,
     PlatformIdentity, STARTUP_HELLO_TIMEOUT_MILLIS, WorkerStartupHelloV1, WorkerStartupRequestV1,
     WorkerStartupShutdownV1, WorkerStartupStoppedV1, managed_function_catalog_sha256,
     managed_startup_contract_identity_v1,
+};
+#[cfg(feature = "lifecycle-test-worker")]
+use prisena_format_plugin_contract::{
+    lifecycle_test_operation_catalog_v1, lifecycle_test_peer_operation_catalog_v1,
 };
 #[cfg(feature = "lifecycle-test-worker")]
 use prisena_format_worker_runtime::{
@@ -98,10 +100,15 @@ fn run() -> io::Result<()> {
     #[cfg(feature = "lifecycle-test-worker")]
     let operation_runtime = operation_streams
         .map(|(operation_control, operation_data, connection_epoch)| {
-            let operation_catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            let platform = PlatformIdentity {
                 operating_system: std::env::consts::OS.into(),
                 architecture: std::env::consts::ARCH.into(),
-            });
+            };
+            let operation_catalog = if mode.contains("peer") {
+                lifecycle_test_peer_operation_catalog_v1(&platform)
+            } else {
+                lifecycle_test_operation_catalog_v1(&platform)
+            };
             let mut job_policy = JobRuntimePolicy::default();
             if mode.contains("short-staged-input") {
                 job_policy.staged_input_ttl = std::time::Duration::from_millis(25);
@@ -431,7 +438,7 @@ fn validate_request(request: &WorkerStartupRequestV1, mode: &str) -> io::Result<
         architecture: std::env::consts::ARCH.into(),
     };
     let (format_id, function_id, private_role, worker_group_id) =
-        if mode.contains("paimon-slow-good") {
+        if mode.contains("paimon-slow-good") || mode.contains("peer") {
             (
                 "paimon",
                 "paimon.recognize",

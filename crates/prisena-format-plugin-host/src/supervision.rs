@@ -164,6 +164,13 @@ impl StartedInventory {
             .collect()
     }
 
+    pub fn worker_epoch(&self, worker_group_id: &str) -> Option<&str> {
+        self.inner
+            .workers
+            .get(worker_group_id)
+            .map(|worker| worker.process_epoch.as_str())
+    }
+
     pub fn shutdown(mut self) -> Result<(), StartupAdmissionDiagnostic> {
         let clean = shutdown_workers(&mut self.inner.workers);
         self.inner.workers.clear();
@@ -221,7 +228,7 @@ fn start_inventory_inner(
     }
 }
 
-fn supervise_pending_workers(
+pub(crate) fn supervise_pending_workers(
     mut pending: PendingWorkerInventory,
     attach_operations: bool,
 ) -> Result<StartedInventory, BlockedInventory> {
