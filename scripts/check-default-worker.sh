@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repository_root="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$repository_root"
+
+features_json="$(
+  cargo metadata --locked --no-deps --format-version 1 \
+    | jq -c '.packages[] | select(.name == "prisena-default-worker") | .features'
+)"
+if ! jq -e '
+  ([keys[]] | sort) == ([
+    "all-formats",
+    "default",
+    "format-avro",
+    "format-csv",
+    "format-delta",
+    "format-hudi",
+    "format-iceberg",
+    "format-orc",
+    "format-paimon",
+    "format-parquet",
+    "lifecycle-test-adapter"
+  ] | sort)
+  and (.default == ["lifecycle-test-adapter"])
+  and ((.["all-formats"] | sort) == ([
+    "format-avro",
+    "format-csv",
+    "format-delta",
+    "format-hudi",
+    "format-iceberg",
+    "format-orc",
+    "format-paimon",
+    "format-parquet"
+  ] | sort))
+' <<<"$features_json" >/dev/null; then
+  printf '%s\n' "default Worker feature surface does not match the fixed package" >&2
+  exit 1
+fi
+
+leaf_closure() {
+  cargo tree --locked -p prisena-default-worker --no-default-features \
+    --features "$1" --edges normal --prefix none \
+    | awk '/^prisena-(parquet|orc|avro|csv|paimon|iceberg|delta|hudi) / { print $1 }' \
+    | sort -u \
+    | paste -sd, -
+}
+
+assert_closure() {
+  local feature="$1"
+  local expected="$2"
+  local actual
+  actual="$(leaf_closure "$feature")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf '%s\n' "$feature resolved '$actual'; expected '$expected'" >&2
+    exit 1
+  fi
+}
+
+assert_closure format-parquet "prisena-parquet"
+assert_closure format-orc "prisena-orc"
+assert_closure format-avro "prisena-avro"
+assert_closure format-csv "prisena-csv"
+assert_closure format-paimon "prisena-avro,prisena-orc,prisena-paimon,prisena-parquet"
+assert_closure format-iceberg "prisena-avro,prisena-iceberg,prisena-orc,prisena-parquet"
+assert_closure format-delta "prisena-delta,prisena-parquet"
+assert_closure format-hudi "prisena-hudi,prisena-parquet"
+assert_closure all-formats "prisena-avro,prisena-csv,prisena-delta,prisena-hudi,prisena-iceberg,prisena-orc,prisena-paimon,prisena-parquet"
+
+worker_tree="$(
+  cargo tree --locked -p prisena-default-worker --no-default-features \
+    --features all-formats --edges normal,build --prefix none
+)"
+forbidden='^(prisena-core|prisena-format-plugin-host|tauri)( |$)'
+if grep -Eq "$forbidden" <<<"$worker_tree"; then
+  printf '%s\n' "default Worker graph reaches a host, shell, or external adapter owner:" >&2
+  grep -E "$forbidden" <<<"$worker_tree" >&2
+  exit 1
+fi
+
+for feature in \
+  format-parquet \
+  format-orc \
+  format-avro \
+  format-csv \
+  format-paimon \
+  format-iceberg \
+  format-delta \
+  format-hudi
+do
+  cargo check --locked -p prisena-default-worker --lib \
+    --no-default-features --features "$feature"
+done
+
+cargo check --locked -p prisena-default-worker --lib --bin prisena-default-worker \
+  --no-default-features --features all-formats
+cargo fmt --all -- --check
+cargo test --locked -p prisena-format-worker-runtime
+cargo test --locked -p prisena-default-worker
+cargo clippy --locked -p prisena-format-worker-runtime --all-targets -- -D warnings
+cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
+
+printf '%s\n' "default Worker feature closures, isolated libraries, catalog fixtures, and graph are valid"

@@ -5,7 +5,7 @@ repository_root="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$repository_root"
 
 selected_tree="$(cargo tree --locked -p prisena --no-default-features --features selected-worker --edges normal --prefix none)"
-forbidden='^(arrow($|[- ]|_))|^(datafusion($|[- ]))|^(deltalake($|[- ]))|^(hudi-core|hudi-datafusion)( |$)|^(iceberg-datafusion|paimon-datafusion)( |$)|^(parquet)( |$)|^(prisena-format-worker-runtime|prisena-(avro|capture|csv|delta|generator|hudi|iceberg|orc|paimon|parquet|query))( |$)'
+forbidden='^(arrow($|[- ]|_))|^(datafusion($|[- ]))|^(deltalake($|[- ]))|^(hudi-core|hudi-datafusion)( |$)|^(iceberg-datafusion|paimon-datafusion)( |$)|^(parquet)( |$)|^(prisena-default-worker|prisena-format-worker-runtime|prisena-(avro|capture|csv|delta|generator|hudi|iceberg|orc|paimon|parquet|query))( |$)'
 if grep -Eq "$forbidden" <<<"$selected_tree"; then
   printf '%s\n' "selected-worker host dependency graph contains a forbidden implementation:" >&2
   grep -E "$forbidden" <<<"$selected_tree" >&2

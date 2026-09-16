@@ -45,9 +45,13 @@ in project scratch and generated bundle resources stay untracked.
 ## Format Worker redirect
 
 ADR-0139 through ADR-0146 are the accepted target. The exact gRPC transport and
-bounded asynchronous Job runtime are implemented; delegated authority,
-production Session arenas, adapters and cutover are still pending. The
-lifecycle adapter covers the common published-Session handle and orphan cleanup.
+bounded asynchronous Job runtime are implemented. The default Worker package
+now has one executable, unconditional DataFusion, eight exact internal format
+features and a catalog-validated adapter seam; its only runnable implementation
+is the non-shipping lifecycle adapter. The incomplete production catalog and
+isolated-format binaries fail before Hello. Delegated authority, production
+Session arenas/adapters and cutover are still pending. The lifecycle adapter
+covers the common published-Session handle and orphan cleanup.
 Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing
@@ -70,6 +74,7 @@ cargo test --locked -p prisena-format-plugin-contract
 cargo test --locked -p prisena-format-worker-runtime
 cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-worker --test grpc_handshake
 cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-worker --test lifecycle_sidecar
+bun run default-worker:check
 bun run format-host:check
 ```
 
@@ -134,6 +139,7 @@ DataFusion checkout.
 | `bun run prisena:prepare -- --test-worker` | Non-shipping worker foundation | Builds, stages, admits, connects operation lanes, shuts down, and reaps the lifecycle sidecar |
 | `bun run prisena:build -- --host-only --profile dev` | Format-neutral Selected Worker host | Builds the one frontend and isolated host binary without any format/engine implementation |
 | `bun run format-host:check` | Selected host dependency gate | Rejects format leaves/providers, DataFusion, Query, Generator, capture, or worker runtime in the normal host graph |
+| `bun run default-worker:check` | Default Worker package gate | Checks the eight exact feature/child closures, isolated libraries, `all-formats` binary, catalog failures, Clippy and the shell-free dependency graph |
 | `bun run prisena:verify -- --host-only` | Active-tree verification | Rehashes current source and every staged artifact, then repeats startup/helper admission; replace `--host-only` with the exact explicit selection being checked |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |

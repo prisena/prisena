@@ -23,9 +23,14 @@ source repository.
   default to the static `compatibility-all` composition. The non-shipping
   Worker foundation now uses the exact tonic/prost contract, two inherited
   gRPC lanes and the bounded asynchronous Job runtime exercised by the
-  lifecycle sidecar. The common Open result carries a Worker-minted Session
-  reference and releases it on discard or expiry; production Session arenas,
-  delegated authority and adapters remain pending. Preserve the static product
+  lifecycle sidecar. `prisena-default-worker` now provides the one native
+  executable, unconditional private DataFusion ownership, eight exact internal
+  format-feature closures and a validated private adapter/catalog seam. Only
+  its non-shipping lifecycle adapter can start: the incomplete `all-formats`
+  production catalog and every isolated-feature binary fail before Hello. The
+  common Open result carries a Worker-minted Session reference and releases it
+  on discard or expiry; production Session arenas, delegated authority and
+  adapters remain pending. Preserve the static product
   for regression until the one Application Worker Cutover, but do not extend
   it as the destination. ADR-0139 through
   ADR-0146 accept a featureless format/engine-free host, one complete

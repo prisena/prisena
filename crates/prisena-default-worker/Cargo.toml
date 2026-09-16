@@ -1,0 +1,68 @@
+[package]
+name = "prisena-default-worker"
+version = "0.1.0"
+description = "Prisena's single feature-gated first-party Format Worker package"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[features]
+# Workspace development exercises only the explicitly non-shipping adapter.
+# Production always uses `--no-default-features --features all-formats`.
+default = ["lifecycle-test-adapter"]
+lifecycle-test-adapter = []
+format-parquet = ["dep:prisena-parquet"]
+format-orc = ["dep:prisena-orc"]
+format-avro = ["dep:prisena-avro"]
+format-csv = ["dep:prisena-csv"]
+format-paimon = [
+    "dep:prisena-paimon",
+    "dep:prisena-parquet",
+    "dep:prisena-orc",
+    "dep:prisena-avro",
+]
+format-iceberg = [
+    "dep:prisena-iceberg",
+    "dep:prisena-parquet",
+    "dep:prisena-orc",
+    "dep:prisena-avro",
+]
+format-delta = ["dep:prisena-delta", "dep:prisena-parquet"]
+format-hudi = ["dep:prisena-hudi", "dep:prisena-parquet"]
+all-formats = [
+    "format-parquet",
+    "format-orc",
+    "format-avro",
+    "format-csv",
+    "format-paimon",
+    "format-iceberg",
+    "format-delta",
+    "format-hudi",
+]
+
+[[bin]]
+name = "prisena-default-worker"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+datafusion.workspace = true
+prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
+prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
+prisena-query = { path = "../prisena-query" }
+prisena-parquet = { path = "../prisena-parquet", optional = true }
+prisena-orc = { path = "../prisena-orc", optional = true }
+prisena-avro = { path = "../prisena-avro", optional = true }
+prisena-csv = { path = "../prisena-csv", optional = true }
+prisena-paimon = { path = "../prisena-paimon", optional = true }
+prisena-iceberg = { path = "../prisena-iceberg", optional = true }
+prisena-delta = { path = "../prisena-delta", optional = true }
+prisena-hudi = { path = "../prisena-hudi", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+
+[dev-dependencies]
+libc = "0.2"
