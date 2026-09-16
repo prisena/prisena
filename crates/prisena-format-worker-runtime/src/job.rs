@@ -1771,6 +1771,22 @@ impl JobRuntime {
                 .get(job_id)
                 .is_some_and(|job| job.state == JobState::Canceling);
             if canceled {
+                if let Ok(result) = &outcome
+                    && let Some(session_id) = &result.published_session_id
+                {
+                    let is_unambiguous_open = state
+                        .jobs
+                        .get(job_id)
+                        .is_some_and(|job| job.class == ScheduleClass::Open)
+                        && !state.session_owners.contains_key(session_id);
+                    if is_unambiguous_open {
+                        if self.reserve_cleanup_locked(&state).is_ok() {
+                            self.spawn_session_release_reserved(session_id.clone());
+                        }
+                    } else {
+                        self.worker_shutdown.cancel();
+                    }
+                }
                 self.finish_canceled_locked(&mut state, job_id);
             } else {
                 match outcome {
@@ -2846,10 +2862,14 @@ mod tests {
             context.report_progress("running", 1, Some(2));
             if matches!(
                 job.private_request.as_slice(),
-                b"block" | b"slow-cancel" | b"ignore-cancel"
+                b"block" | b"slow-cancel" | b"ignore-cancel" | b"publish-after-cancel"
             ) {
                 while !self.released.load(Ordering::Acquire) {
-                    if job.private_request != b"ignore-cancel" && context.is_cancelled() {
+                    if !matches!(
+                        job.private_request.as_slice(),
+                        b"ignore-cancel" | b"publish-after-cancel"
+                    ) && context.is_cancelled()
+                    {
                         if job.private_request == b"slow-cancel" {
                             std::thread::sleep(Duration::from_millis(50));
                         }
@@ -2858,7 +2878,9 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(2));
                 }
             }
-            context.check_cancelled()?;
+            if job.private_request != b"publish-after-cancel" {
+                context.check_cancelled()?;
+            }
             let published_session_id =
                 (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));
             Ok(AdapterResult {
@@ -3172,6 +3194,55 @@ mod tests {
         wait_for_state(&runtime, &first_id, JobState::Canceled).await;
         wait_for_state(&runtime, &second_id, JobState::Succeeded).await;
         assert_eq!(adapter.executions.load(Ordering::Acquire), 4);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn canceled_open_releases_a_session_returned_during_drain() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"publish-after-cancel",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        let session_id = format!("session-{id}");
+        wait_for_state(&runtime, &id, JobState::Running).await;
+        runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                submission: None,
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                cancellation_nonce: Some("cancel-open-1".into()),
+            })
+            .unwrap();
+        adapter.release();
+        wait_for_state(&runtime, &id, JobState::Canceled).await;
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if adapter
+                    .released_sessions
+                    .lock()
+                    .unwrap()
+                    .contains(&session_id)
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(runtime.state.lock().unwrap().session_owners.is_empty());
+        assert!(!shutdown.is_cancelled());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

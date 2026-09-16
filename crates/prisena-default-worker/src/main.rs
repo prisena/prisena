@@ -1,0 +1,9 @@
+fn main() {
+    // macOS can add this display hint despite an empty posix_spawn envp. It is
+    // not Worker authority; remove only this known key before any thread starts.
+    unsafe { std::env::remove_var("__CF_USER_TEXT_ENCODING") };
+    if let Err(error) = prisena_default_worker::run_native_default_worker() {
+        eprintln!("prisena default worker: {error}");
+        std::process::exit(1);
+    }
+}

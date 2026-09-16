@@ -1,12 +1,16 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport and common Job foundation implemented.** ADR-0139 through
+> **Accepted target; transport, common Jobs and the default package seam implemented.** ADR-0139 through
 > ADR-0146 define this interface. The non-shipping Worker now uses the exact
 > Protobuf descriptor identity and two bounded tonic/prost gRPC connections over
 > inherited Unix streams, and the non-shipping lifecycle adapter exercises the
 > bounded asynchronous Job scheduler, cancellation, result store and owner
 > release, including common Worker-minted Session references and orphan cleanup.
+> `prisena-default-worker` now owns one executable, unconditional DataFusion,
+> eight exact internal format-feature closures and catalog validation before
+> Hello. No production adapter is registered yet, so the `all-formats` binary
+> and every isolated-feature binary fail closed before startup publication.
 > The application still defaults to the static `compatibility-all`
 > composition; delegated authority, production Session arenas/generation and
 > the final cutover remain pending.
@@ -42,6 +46,20 @@ formats, one frontend and the ORC/Hudi resource closures. There is no runtime
 directory scan, format selection, `embeddedMigration` provider or host fallback.
 A later engine is a separate Worker package under a separate decision.
 
+The implemented default package exposes no format adapter to the host. Its
+private catalog rejects duplicate format or Inspection ownership, unresolved or
+cyclic prerequisites, wrong private-profile kind/digest, common operation-
+catalog mismatch, a Function without a callable operation, divergence from the
+complete public Function closure and an incomplete production closure before
+Hello. A canonical digest over every private target, prerequisite, operation
+and request/result/settings/evidence/editor/frontend profile identity is one of
+the exact compiled-private-role values in the startup Request/Hello. The
+`all-formats` feature expands to exactly the eight named format features;
+Paimon and Iceberg privately include Parquet/ORC/Avro, while Delta and Hudi
+privately include Parquet. `bun run default-worker:check` checks those closures,
+every isolated library, the production binary graph and absence of core, Tauri
+or host dependencies. These checks do not stage a smaller application.
+
 The host verifies the inventory, manifest, exact declared tree, platform,
 executable mode/size/digest, catalogs, schemas and contract identities before a
 Worker may run. Verification identifies the selected bytes; it is not an OS
@@ -62,6 +80,15 @@ a new epoch and connections. A library reconnect cannot attach replacement
 bytes to an old epoch. Method deadlines are control/transfer budgets, not Job
 execution state.
 
+`run_native_worker_process` is the package-neutral executable boundary. Before
+reading a startup Request it validates the compiled catalog, an empty ambient
+environment, `/` as the working directory, the exact three distinct inherited
+AF_UNIX stream descriptors and absence of any other open descriptor across the
+process descriptor table. It then requires the exact artifact/catalog/format/
+Function/private-role/build-group/nonce/epoch Request, echoes only that identity
+as Hello, and reports Stopped only after the gRPC runtime has drained. A default
+Worker adapter never reimplements this process protocol.
+
 ## Operation catalog
 
 The immutable artifact-bound catalog declares, for each qualified operation:
@@ -79,6 +106,12 @@ Semantic Function IDs remain stable product vocabulary. Operation keys are
 qualified by Worker. Several future Query implementations may reference one
 Function, but the current Session route selects only its Inspection owner and
 never falls back by inventory order or failure.
+
+The default Worker's internal router records the private adapter that published
+each Session. Every Session-bound Job and retained projection must resolve both
+its operation and Session to that same adapter instance. Session release,
+Session-owner release and process-owner release remove the matching route; an
+operation from a sibling adapter is a typed failure rather than a fallback.
 
 Catalog values and validation semantics contribute to the exact operation
 contract identity together with the common Protobuf descriptor set, RPC

@@ -20,8 +20,9 @@ the read fence and fails the Worker if confirmation is absent. Connections,
 Keychain and Workspace discovery stay in the host. Copied paths/credentials
 are not retractable capabilities or an OS sandbox.
 
-Only the exact Protobuf contract and inherited dual-lane gRPC transport are
-implemented. The broader direction is consolidated in the
+The exact Protobuf contract, inherited dual-lane gRPC transport, bounded Job
+runtime and default Worker package seam are implemented. The broader direction
+is consolidated in the
 [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
 [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The following
@@ -84,6 +85,11 @@ worktree-local cache separation, closed source manifests, exact phase-labelled
 receipts/reports and atomic staging. It removes build selection, both cohort
 features, `embeddedMigration` and per-format product cutovers in one final
 switch. These are accepted constraints, not the current dependency or bundle.
+The package now exists with one executable, unconditional DataFusion, all eight
+exact private feature closures and a validated internal adapter catalog. Only
+the non-shipping lifecycle adapter is runnable; missing production adapters
+make `all-formats` fail before Hello, and isolated feature builds cannot start
+or be staged as an application Worker.
 
 [ADR-0145](decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 replaces the immutable startup selection with a generated Frontend Format
@@ -168,6 +174,17 @@ production format or format-neutral application graph has crossed this seam.
 its frames, host ports/accounting, candidate commitment and permanent terminal
 handles. The current non-shipping foundation uses the exact generated gRPC
 contract and Worker-owned bounded Jobs described above.
+
+#305 adds `prisena-default-worker` as one library and one native executable.
+Its private adapter seam validates unique Inspection ownership, Function and
+operation prerequisite graphs, exact private profile kinds/digests and the
+complete public Function/operation production closure before Hello. One
+canonical private-catalog digest binds all target, prerequisite and profile
+identities into Request/Hello, and Session-bound calls must match the adapter
+that published the Session. Eight isolated format features have
+the accepted child closures, `all-formats` expands to exactly those features,
+and the package graph reaches neither core, Tauri nor the host. The lifecycle
+adapter remains non-shipping; no production format adapter is claimed.
 
 #272 added the mutually exclusive `selected-worker` composition for
 `prisena-core` and the Tauri shell. Its current Workbench stores Window-scoped
@@ -1377,7 +1394,8 @@ to the implementation.
 | Format frontend registration | `FormatFrontendModule` and the application-lifetime `AdmittedFormatFunctions` registry under `src/formats/frontend/` | Keep one frontend bundle; validate one owner per known Parquet/Paimon function; project each selected format-native File Route from one immutable `available` / `notSelected` snapshot; map actions through format-owned helpers, with `notProvided` carrying no fabricated Function ID; keep Paimon child routes parent-owned; perform no discovery, native authority or Workbench lifecycle transition |
 | Format build orchestration | `FormatBuildWorkspace` and `prisena-format-build` in `crates/prisena-format-plugin-build` | Resolve one argument-only Format Build Selection into exact coarse groups, private roles, functions, helpers, worker grouping, cache roles, and source roots; hash the closed current source closure; build the test worker or retain the Compatibility Cohort; stream and atomically replace one worktree-local active tree; independently re-admit it; bind it to an exact receipt; and archive commands, cache state, Cargo Fresh units and timings, helper/frontend work, artifacts, and resource counters. Own no runtime format operation or Tauri lifecycle |
 | Format operation contract | Generated Protobuf descriptor, exact contract/catalog identities and fixed gRPC bounds in `crates/prisena-format-plugin-contract` | Define the two common gRPC services and typed identity/lifecycle/authority/policy/transfer messages; derive one platform/SDK-specific identity from the descriptor set, RPC modes, fixed bounds and semantic revisions; keep format-private JSON behind exact schema digests without defining a common evidence shape |
-| Format worker runtime | `GrpcWorkerRuntime` and its private `JobRuntime` in `crates/prisena-format-worker-runtime` | Serve two one-shot inherited tonic connections; bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity; own bounded submission retirement, oldest-eligible queues, class/Session/Window capacity, credential readiness, coalesced progress, cancel drain, repeatable result fetch/receipt/expiry, orphan Open Session release, retained projection admission, owner release and shutdown around one private adapter seam |
+| Format worker runtime | `run_native_worker_process`, `GrpcWorkerRuntime` and its private `JobRuntime` in `crates/prisena-format-worker-runtime` | Validate the cleared process envelope, exact three inherited Unix streams, startup Request/Hello/Stopped correlation and compiled catalog before serving two one-shot tonic connections; bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity; own bounded submission retirement, oldest-eligible queues, class/Session/Window capacity, credential readiness, coalesced progress, cancel drain, repeatable result fetch/receipt/expiry, orphan Open Session release, retained projection admission, owner release and shutdown around one private adapter seam |
+| Default Format Worker package | Private adapter catalog and one `prisena-default-worker` executable in `crates/prisena-default-worker` | Own unconditional DataFusion and the eight exact internal format-feature closures; validate unique owners, prerequisite graphs, complete callable Functions and private profiles; bind the canonical private-catalog digest into Request/Hello; route every Session-bound Job/projection and Session/process cleanup through the publishing adapter. Only the non-shipping lifecycle adapter is assembled today, while incomplete production and isolated-feature binaries fail before Hello |
 | Selected Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatJobTarget` and `PrivateFormatPayload` in the `selected-worker` composition of `prisena-core` | Own Window-scoped prepared submissions and Job/result bindings; derive Worker/function/private schema from the admitted catalog; expose generic submit/reconcile/poll/cancel/fetch/receipt/retire/project/release operations; retain no source byte port, candidate, host scheduler or format evidence |
 | Format worker host connection | `WorkerConnection` in `crates/prisena-format-plugin-host` | Consume each inherited Unix stream once through a custom tonic connector; validate matching control/bulk Hellos and exact identities; stage bounded inputs; submit/reconcile/poll/cancel Jobs; fetch and receipt immutable results; issue retained projections and owner release; refuse reconnect. The startup supervisor attaches both lanes before Ready |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |

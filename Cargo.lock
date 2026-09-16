@@ -5770,6 +5770,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-default-worker"
+version = "0.1.0"
+dependencies = [
+ "datafusion",
+ "libc",
+ "prisena-avro",
+ "prisena-csv",
+ "prisena-delta",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-hudi",
+ "prisena-iceberg",
+ "prisena-orc",
+ "prisena-paimon",
+ "prisena-parquet",
+ "prisena-query",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "prisena-delta"
 version = "0.1.0"
 dependencies = [
@@ -5846,7 +5868,10 @@ name = "prisena-format-worker-runtime"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "libc",
  "prisena-format-plugin-contract",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tokio",
  "tokio-stream",

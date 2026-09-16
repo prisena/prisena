@@ -153,6 +153,15 @@ Worker-owned Jobs with stable submission reconciliation, polling, cancellation,
 result receipt/expiry, orphan Open Session cleanup, retained projections and
 owner release.
 
+#305 adds the single `prisena-default-worker` library/executable and its private
+adapter seam. DataFusion is unconditional inside that Worker; the eight exact
+format features retain their table-child closures and `all-formats` is their
+fixed production union. Catalog validation rejects duplicate Inspection
+ownership, broken prerequisites, private-profile mismatches and an incomplete
+production closure before Hello. Only the non-shipping lifecycle adapter can
+run today, so this package work does not make a production format callable or
+change the static application.
+
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically fixed the production
 sequence and rollback boundary. The current static all-format application stays

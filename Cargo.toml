@@ -10,6 +10,7 @@ members = [
     "crates/prisena-orc",
     "crates/prisena-avro",
     "crates/prisena-csv",
+    "crates/prisena-default-worker",
     "crates/prisena-generator",
     "crates/prisena-delta",
     "crates/prisena-hudi",
