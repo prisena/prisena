@@ -640,6 +640,9 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
+        if request.call_policy.is_none() {
+            return Err(Status::invalid_argument("Call policy is required"));
+        }
         self.0.jobs.acknowledge_result(request).map(Response::new)
     }
 
@@ -649,6 +652,9 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
+        if request.call_policy.is_none() {
+            return Err(Status::invalid_argument("Call policy is required"));
+        }
         self.0.jobs.discard_result(request).map(Response::new)
     }
 
@@ -890,7 +896,10 @@ impl BulkLane for BulkService {
         if !valid_wire_id(&transfer_id, 96) {
             return Err(Status::invalid_argument("transfer id is invalid"));
         }
-        let bytes = self.0.jobs.result_reference(&result)?;
+        let bytes = self
+            .0
+            .jobs
+            .result_reference_with_policy(&result, result.call_policy.as_ref())?;
         let receiver = transfer_stream(
             bytes,
             transfer_id,

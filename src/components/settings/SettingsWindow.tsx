@@ -337,14 +337,19 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                           </button>
                         </div>
                       ) : (
-                        rows.map((descriptor) => (
-                          <SettingRow
-                            key={descriptor.id}
-                            descriptor={descriptor}
-                            view={view}
-                            onCommit={commit}
-                          />
-                        ))
+                        <>
+                          {domain.id === "openBudget"
+                            ? <WorkerJobApplicationNotice view={view} />
+                            : null}
+                          {rows.map((descriptor) => (
+                            <SettingRow
+                              key={descriptor.id}
+                              descriptor={descriptor}
+                              view={view}
+                              onCommit={commit}
+                            />
+                          ))}
+                        </>
                       )}
                     </section>
                   );
@@ -373,6 +378,44 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
       )}
       </section>
     </div>
+  );
+}
+
+function WorkerJobApplicationNotice({ view }: { view: ApplicationSettingsView }) {
+  const { formats, t } = useI18n();
+  const application = view.workerJobs.application;
+  const pendingKey: MessageKey = application.constraint === "workerUnavailable"
+    ? "settings.workerJobs.policyWorkerUnavailable"
+    : application.constraint === "acknowledgementTimedOut"
+      ? "settings.workerJobs.policyAcknowledgementTimedOut"
+      : application.constraint === "policyRejected"
+        ? "settings.workerJobs.policyRejected"
+        : application.constraint === "workerProtocolFailed"
+          ? "settings.workerJobs.policyProtocolFailed"
+          : "settings.workerJobs.policyAcknowledgementPending";
+  const message = application.policyState === "applied"
+    ? t("settings.workerJobs.policyApplied", {
+      revision: formats.number(
+        application.appliedDocumentRevision ?? view.documentRevision,
+      ),
+    })
+    : application.policyState === "unresolved"
+      ? t("settings.workerJobs.policyCatalogUnresolved")
+      : t(pendingKey, {
+        revision: formats.number(view.documentRevision),
+        appliedRevision: formats.number(application.appliedDocumentRevision ?? 0),
+      });
+  return (
+    <p
+      className={cx(
+        "settings-row__note",
+        application.policyState !== "applied" && "settings-editor__notice",
+      )}
+      role="status"
+      data-worker-policy-state={application.policyState}
+    >
+      {message}
+    </p>
   );
 }
 

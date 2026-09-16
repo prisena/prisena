@@ -437,6 +437,20 @@ async fn finalize_registry_replacement<R: Runtime>(
             owner_window,
             replacement.registry.document_revision,
         );
+        if let Ok(view) = registry_state.application_settings_view().await {
+            if let Some(policy) = registry_state.open_budget_policy().await {
+                owner_window
+                    .state::<NativeWindowDirectory>()
+                    .replace_open_budget_policy(&policy)
+                    .await;
+            }
+            owner_window
+                .app_handle()
+                .set_theme(connection_runtime::native_appearance(
+                    view.appearance.mode.value,
+                ));
+            connection_runtime::emit_application_settings_changed(owner_window, &view);
+        }
     }
     RegistryReplacementResponse {
         changed: replacement.changed,
@@ -455,9 +469,9 @@ async fn export_connection_settings<R: Runtime>(
         move || {
             app.dialog()
                 .file()
-                .set_title("Export Connection settings")
-                .set_file_name("prisena-connections.json")
-                .add_filter("Prisena Connection settings", &["json"])
+                .set_title("Export application settings")
+                .set_file_name("prisena-settings.json")
+                .add_filter("Prisena application settings", &["json"])
                 .blocking_save_file()
         },
         "Connection settings export picker worker",
@@ -488,8 +502,8 @@ async fn import_connection_settings<R: Runtime>(
         move || {
             app.dialog()
                 .file()
-                .set_title("Import Connection settings")
-                .add_filter("Prisena Connection settings", &["json"])
+                .set_title("Import application settings")
+                .add_filter("Prisena application settings", &["json"])
                 .blocking_pick_file()
         },
         "Connection settings import picker worker",

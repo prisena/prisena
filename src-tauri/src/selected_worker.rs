@@ -15,14 +15,19 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use prisena_core::application_preferences::{
+    WorkerJobApplicationProjection, WorkerJobCatalogState, WorkerJobPolicyConstraint,
+    WorkerJobPolicyState,
+};
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
     WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, FormatWorkerRegistry, PrivateFormatPayload, ProcessWorkbenchRuntime,
-    SelectedHostError, Workbench,
+    FormatJobTarget, PrivateFormatPayload, ProcessWorkbenchRuntime, SelectedHostError, Workbench,
 };
+#[cfg(test)]
+use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
 use prisena_format_plugin_host::contract::grpc_wire::{
     AckDisposition, JobState, ResultDisposition, SubmissionDisposition,
 };
@@ -48,6 +53,7 @@ struct SelectedHostStateInner {
     process: Arc<ProcessWorkbenchRuntime>,
     windows: Mutex<SelectedWindowRegistry>,
     next_window: AtomicU64,
+    catalog_verified: bool,
 }
 
 #[derive(Default)]
@@ -63,26 +69,36 @@ impl Default for SelectedHostState {
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
+                catalog_verified: false,
             }),
         }
     }
 }
 
 impl SelectedHostState {
-    fn with_worker_connections(
-        connections: Vec<(String, Arc<prisena_format_plugin_host::WorkerConnection>)>,
-    ) -> Result<Self, SelectedHostError> {
-        let workers = Arc::new(FormatWorkerRegistry::default());
-        for (worker_group_id, connection) in connections {
-            workers.register_connection(worker_group_id, connection)?;
-        }
-        Ok(Self {
+    fn with_catalog_verified(catalog_verified: bool) -> Self {
+        Self {
             inner: Arc::new(SelectedHostStateInner {
-                process: Arc::new(ProcessWorkbenchRuntime::new(workers)),
+                process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
+                catalog_verified,
             }),
-        })
+        }
+    }
+
+    fn register_worker_connections(
+        &self,
+        connections: Vec<(String, Arc<prisena_format_plugin_host::WorkerConnection>)>,
+    ) -> Result<(), String> {
+        for (worker_group_id, connection) in connections {
+            self.inner
+                .process
+                .worker_registry()
+                .register_connection(worker_group_id, connection)
+                .map_err(command_error)?;
+        }
+        Ok(())
     }
 
     fn workbench(&self, window_id: &str) -> Result<Arc<Workbench>, String> {
@@ -104,6 +120,44 @@ impl SelectedHostState {
             .workbenches
             .insert(window_id.into(), Arc::clone(&workbench));
         Ok(workbench)
+    }
+
+    fn apply_worker_job_settings(
+        &self,
+        document_revision: u64,
+        settings: prisena_format_plugin_host::contract::WorkerJobSettingsV1,
+    ) -> Result<(), String> {
+        self.inner
+            .process
+            .worker_registry()
+            .apply_worker_job_settings(document_revision, settings)
+            .map_err(command_error)
+    }
+
+    fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
+        if !self.inner.catalog_verified {
+            return WorkerJobApplicationProjection::default();
+        }
+        let Ok(status) = self.inner.process.worker_registry().worker_policy_status() else {
+            return WorkerJobApplicationProjection {
+                catalog_state: WorkerJobCatalogState::Verified,
+                policy_state: WorkerJobPolicyState::Pending,
+                applied_document_revision: None,
+                constraint: Some(WorkerJobPolicyConstraint::WorkerProtocolFailed),
+            };
+        };
+        WorkerJobApplicationProjection {
+            catalog_state: WorkerJobCatalogState::Verified,
+            policy_state: if status.applied_revision == Some(status.committed_revision)
+                && status.constraint.is_none()
+            {
+                WorkerJobPolicyState::Applied
+            } else {
+                WorkerJobPolicyState::Pending
+            },
+            applied_document_revision: status.applied_revision,
+            constraint: status.constraint,
+        }
     }
 
     fn retire_window(&self, window_id: &str) {
@@ -383,6 +437,7 @@ async fn dispatch_format_operation<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
     request: FormatOperationCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     let workbench = state.workbench(window.label())?;
@@ -397,11 +452,12 @@ async fn dispatch_format_operation<R: Runtime>(
         .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
     let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
         .map_err(command_error)?;
+    let policy = settings.frozen_worker_job_policy().await?;
     let operation_key = request.operation_key;
     let target = request.target;
     let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
-        let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload)?;
+        let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
         match dispatch_workbench.submit_prepared(sequence) {
             Ok(submission) => Ok(FormatOperationCommandResponse {
                 submission_sequence: submission.sequence,
@@ -955,14 +1011,8 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
 pub fn run() {
     let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
     let format_shutdown = format_plugins.clone();
-    let host = match SelectedHostState::with_worker_connections(format_plugins.worker_connections())
-    {
-        Ok(host) => host,
-        Err(_) => {
-            format_plugins.mark_epoch_failed();
-            SelectedHostState::default()
-        }
-    };
+    let host =
+        SelectedHostState::with_catalog_verified(format_plugins.worker_job_catalog_verified());
     let setup_host = host.clone();
     let window_host = host.clone();
     let shutdown_host = host.clone();
@@ -972,6 +1022,22 @@ pub fn run() {
         .manage(host)
         .setup(move |app| {
             selected_connection_runtime::install_application_registry(app);
+            let registry = app.state::<selected_connection_runtime::ApplicationRegistryState>();
+            let _ = tauri::async_runtime::block_on(registry.reconcile_credential_cleanup());
+            if let Ok((revision, settings)) =
+                tauri::async_runtime::block_on(registry.worker_job_policy())
+            {
+                setup_host
+                    .apply_worker_job_settings(revision, settings)
+                    .map_err(std::io::Error::other)?;
+            }
+            let format_plugins = app.state::<format_plugin_runtime::FormatPluginRuntime>();
+            if let Err(error) =
+                setup_host.register_worker_connections(format_plugins.worker_connections())
+            {
+                format_plugins.mark_epoch_failed();
+                return Err(std::io::Error::other(error).into());
+            }
             build_workbench_window(app.handle(), "main")?;
             setup_host
                 .workbench("main")
@@ -1133,6 +1199,29 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &second));
         assert_eq!(first.window_id(), "window-a");
         assert_eq!(second.window_id(), "window-b");
+    }
+
+    #[test]
+    fn settings_distinguish_unresolved_catalog_from_saved_policy_waiting_for_worker() {
+        let unresolved = SelectedHostState::default();
+        assert_eq!(
+            unresolved.worker_job_application_projection().policy_state,
+            WorkerJobPolicyState::Unresolved
+        );
+
+        let verified = SelectedHostState::with_catalog_verified(true);
+        verified
+            .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+            .unwrap();
+        assert_eq!(
+            verified.worker_job_application_projection(),
+            WorkerJobApplicationProjection {
+                catalog_state: WorkerJobCatalogState::Verified,
+                policy_state: WorkerJobPolicyState::Pending,
+                applied_document_revision: None,
+                constraint: Some(WorkerJobPolicyConstraint::WorkerUnavailable),
+            }
+        );
     }
 
     #[test]

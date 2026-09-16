@@ -6,7 +6,7 @@ use prisena_format_plugin_contract::{
     CoarseBuildGroupKind, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
     INVENTORY_SCHEMA_V1, OPERATION_CATALOG_ARTIFACT_ID_V1, PACKAGE_SCHEMA_V1, PlatformIdentity,
     PluginInventoryV1, RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1,
-    SelectedPackageV1, Sha256Digest, SourceMode,
+    SelectedPackageV1, Sha256Digest, SourceMode, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
     grpc_wire::{
         AckDisposition, CredentialAvailability, CredentialKind, CredentialMaterial, JobState,
         OwnerKind, OwnerReference, ResultDisposition, SubmissionDisposition,
@@ -15,8 +15,8 @@ use prisena_format_plugin_contract::{
     lifecycle_test_operation_catalog_v1, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
-    ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, HostJobRequest,
-    StartedInventory, StartupOutcome, WorkerConnection, WorkerConnectionError,
+    ExplicitInventoryProvider, FrozenHostJobPolicy, FunctionRuntimeStatus, HostCatalog,
+    HostJobRequest, StartedInventory, StartupOutcome, WorkerConnection, WorkerConnectionError,
     start_inventory_with_operations,
 };
 use sha2::{Digest, Sha256};
@@ -24,6 +24,58 @@ use sha2::{Digest, Sha256};
 const PACKAGE_DIRECTORY: &str = "packages/lifecycle-test";
 const MANIFEST_PATH: &str = "packages/lifecycle-test/manifest.json";
 const OPERATION_CATALOG_PATH: &str = "packages/lifecycle-test/operation-catalog.json";
+
+#[test]
+fn prelaunch_policy_token_keeps_its_document_and_open_read_snapshot() {
+    let frozen = FrozenHostJobPolicy::new(
+        1,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1 {
+            open_deadline_seconds: 45,
+            evidence_window_rows: 120,
+            ..WorkerOpenReadPolicyV1::default()
+        },
+    )
+    .unwrap();
+    let (_root, started) = started_sidecar("worker-good");
+    let connection = &started.worker_connections()[0].1;
+    connection
+        .apply_worker_job_settings(
+            2,
+            WorkerJobSettingsV1 {
+                queued_jobs: 63,
+                ..WorkerJobSettingsV1::default()
+            },
+        )
+        .unwrap();
+
+    let prepared = connection
+        .prepare_job_with_policy(
+            HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, "window-1", "open-prelaunch"),
+                session_id: None,
+                private_request: request("prelaunch-policy", 0),
+                source_binding: None,
+                connection_revision: None,
+            },
+            frozen,
+        )
+        .unwrap();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    let result = connection.wait_for_terminal(&job).unwrap().result.unwrap();
+    let decoded: serde_json::Value = serde_json::from_slice(
+        &connection
+            .fetch_result(result.clone())
+            .unwrap()
+            .private_result,
+    )
+    .unwrap();
+    assert_eq!(decoded["policyRevision"], "settings-1");
+    assert_eq!(decoded["openDeadlineSeconds"], 45);
+    assert_eq!(decoded["evidenceWindowRows"], 120);
+    connection.discard_result(result).unwrap();
+}
 
 #[test]
 fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
@@ -39,7 +91,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     );
     assert!(connection.is_live());
     let policy = connection
-        .apply_default_admission_policy("policy-1".into())
+        .apply_worker_job_settings(1, WorkerJobSettingsV1::default())
         .unwrap();
     assert_eq!(
         AckDisposition::try_from(policy.acknowledgement.unwrap().disposition).unwrap(),
@@ -85,6 +137,8 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     assert_eq!(first.private_result, second.private_result);
     let decoded: serde_json::Value = serde_json::from_slice(&first.private_result).unwrap();
     assert_eq!(decoded["value"], "open-result");
+    assert_eq!(decoded["policyRevision"], "settings-1");
+    assert_eq!(decoded["resultRows"], 500);
     assert_eq!(
         connection.acknowledge_result(result.clone()).unwrap(),
         AckDisposition::Claimed
@@ -124,7 +178,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     assert!(stalled_bulk.next_chunk().unwrap().is_some());
     let control_started = Instant::now();
     connection
-        .apply_default_admission_policy("policy-2".into())
+        .apply_worker_job_settings(2, WorkerJobSettingsV1::default())
         .unwrap();
     assert!(control_started.elapsed() < Duration::from_secs(1));
     drop(stalled_bulk);
@@ -378,7 +432,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     for _ in 0..3 {
         assert_eq!(
             connection
-                .apply_default_admission_policy("policy-after-shutdown".into())
+                .apply_worker_job_settings(3, WorkerJobSettingsV1::default())
                 .unwrap_err(),
             WorkerConnectionError::WorkerLost
         );
@@ -531,6 +585,51 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
 }
 
 #[test]
+fn acknowledged_settings_replace_host_queue_admission_without_clamping() {
+    let (_root, started) = started_sidecar("worker-good");
+    let connection = started.worker_connections().pop().unwrap().1;
+    let settings = WorkerJobSettingsV1 {
+        queued_jobs: 2,
+        queued_jobs_per_window: 1,
+        ..WorkerJobSettingsV1::default()
+    };
+    connection.apply_worker_job_settings(1, settings).unwrap();
+    for (window, owner_id) in [("window-1", "open-1"), ("window-2", "open-2")] {
+        connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, window, owner_id),
+                session_id: None,
+                private_request: request("queued", 0),
+                source_binding: None,
+                connection_revision: None,
+            })
+            .unwrap();
+    }
+    assert_eq!(
+        connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, "window-1", "open-overflow"),
+                session_id: None,
+                private_request: request("queued", 0),
+                source_binding: None,
+                connection_revision: None,
+            })
+            .unwrap_err(),
+        WorkerConnectionError::CapacityExceeded
+    );
+    assert_eq!(
+        connection
+            .apply_worker_job_settings(0, WorkerJobSettingsV1::default())
+            .unwrap_err(),
+        WorkerConnectionError::Conflict
+    );
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
 fn retirement_rejects_an_unresolved_earlier_submission() {
     let (_root, started) = started_sidecar("worker-good");
     let connection = started.worker_connections().pop().unwrap().1;
@@ -660,7 +759,7 @@ fn unexpected_child_loss_never_reconnects_either_grpc_lane() {
     for _ in 0..3 {
         assert_eq!(
             connection
-                .apply_default_admission_policy("policy-after-loss".into())
+                .apply_worker_job_settings(3, WorkerJobSettingsV1::default())
                 .unwrap_err(),
             WorkerConnectionError::WorkerLost
         );

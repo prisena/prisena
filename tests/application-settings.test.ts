@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   applyApplicationSettingsMutation,
   connectApplicationSettingsChanges,
+  decodeApplicationSettingsView,
   DEFAULT_SETTINGS_VIEW,
   readApplicationSettings,
   resetBrowserMockSettings,
@@ -23,6 +24,9 @@ describe("Application settings (Browser Mock)", () => {
     expect(view.queryEngine.batchSize.modified).toBe(false);
     expect(view.queryEngine.memoryLimitMib.value).toBeNull();
     expect(view.openBudget.processSessions.value).toBe(32);
+    expect(view.workerJobs.queryExecutionSeconds.value).toBeNull();
+    expect(view.workerJobs.generateExecutionSeconds.value).toBeNull();
+    expect(view.workerJobs.catalog.settings).toHaveLength(20);
   });
 
   test("marks a stored field modified and bumps the revision", async () => {
@@ -148,8 +152,12 @@ describe("Application settings (Browser Mock)", () => {
 
   test("routes every committed change to subscribers", async () => {
     const received: ApplicationSettingsView[] = [];
+    const receivedBySecondWindow: ApplicationSettingsView[] = [];
     const unlisten = await connectApplicationSettingsChanges((view) => {
       received.push(view);
+    });
+    const unlistenSecond = await connectApplicationSettingsChanges((view) => {
+      receivedBySecondWindow.push(view);
     });
 
     await applyApplicationSettingsMutation(0, {
@@ -157,6 +165,7 @@ describe("Application settings (Browser Mock)", () => {
       value: "light",
     });
     expect(received).toHaveLength(1);
+    expect(receivedBySecondWindow).toHaveLength(1);
     expect(received[0]!.appearance.mode.value).toBe("light");
 
     unlisten();
@@ -165,5 +174,70 @@ describe("Application settings (Browser Mock)", () => {
       value: "dark",
     });
     expect(received).toHaveLength(1);
+    expect(receivedBySecondWindow).toHaveLength(2);
+    unlistenSecond();
+  });
+
+  test("strictly decodes native settings and exposes applied or pending policy state", () => {
+    expect(decodeApplicationSettingsView(DEFAULT_SETTINGS_VIEW)).toEqual(
+      DEFAULT_SETTINGS_VIEW,
+    );
+    const pending = structuredClone(DEFAULT_SETTINGS_VIEW);
+    pending.documentRevision = 2;
+    pending.workerJobs.application = {
+      catalogState: "verified",
+      policyState: "pending",
+      appliedDocumentRevision: 1,
+      constraint: "acknowledgementTimedOut",
+    };
+    expect(
+      decodeApplicationSettingsView(pending).workerJobs.application,
+    ).toEqual(pending.workerJobs.application);
+    pending.workerJobs.application.appliedDocumentRevision = 2;
+    pending.workerJobs.application.constraint = "workerUnavailable";
+    expect(
+      decodeApplicationSettingsView(pending).workerJobs.application.policyState,
+    ).toBe("pending");
+
+    const unknown = structuredClone(DEFAULT_SETTINGS_VIEW) as unknown as Record<string, unknown>;
+    unknown.extra = true;
+    expect(() => decodeApplicationSettingsView(unknown)).toThrow(
+      SettingsMutationError,
+    );
+    const malformed = structuredClone(DEFAULT_SETTINGS_VIEW);
+    (malformed.workerJobs.resultRows as unknown as { value: unknown }).value = 1.5;
+    expect(() => decodeApplicationSettingsView(malformed)).toThrow(
+      SettingsMutationError,
+    );
+    const inconsistent = structuredClone(DEFAULT_SETTINGS_VIEW);
+    inconsistent.workerJobs.application.policyState = "pending";
+    expect(() => decodeApplicationSettingsView(inconsistent)).toThrow(
+      SettingsMutationError,
+    );
+  });
+
+  test("validates and resets Worker Job settings with the Opening domain", async () => {
+    const queue = await applyApplicationSettingsMutation(0, {
+      kind: "setWorkerQueuedJobs",
+      value: 40,
+    });
+    await expect(
+      applyApplicationSettingsMutation(queue.documentRevision, {
+        kind: "setWorkerQueuedJobsPerWindow",
+        value: 41,
+      }),
+    ).rejects.toThrow(SettingsMutationError);
+    const timeout = await applyApplicationSettingsMutation(
+      queue.documentRevision,
+      { kind: "setWorkerQueryExecutionSeconds", value: 120 },
+    );
+    expect(timeout.workerJobs.queryExecutionSeconds.modified).toBe(true);
+    const reset = await applyApplicationSettingsMutation(timeout.documentRevision, {
+      kind: "resetDomain",
+      domain: "openBudget",
+    });
+    expect(reset.workerJobs.queuedJobs.value).toBe(64);
+    expect(reset.workerJobs.queuedJobs.modified).toBe(false);
+    expect(reset.workerJobs.queryExecutionSeconds.value).toBeNull();
   });
 });

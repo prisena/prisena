@@ -1,6 +1,6 @@
 //! Non-secret application preference sections of the settings document.
 //!
-//! Three Settings Domains — Appearance, Query Engine, and Opening & Resources —
+//! Four Settings Domains — Appearance, Query Engine, Opening & Resources, and Evidence —
 //! are stored as optional document sections whose absent fields mean the
 //! registered default. Committing a value equal to its default unsets the field,
 //! so a stored key always means "modified" and the document never accumulates
@@ -9,6 +9,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+
+use prisena_format_plugin_contract as worker_contract;
+use prisena_format_plugin_contract::{
+    WorkerJobSettingsCatalogV1, WorkerJobSettingsErrorCodeV1, WorkerJobSettingsV1,
+    managed_worker_job_settings_catalog_v1, validate_worker_job_settings_v1,
+};
 
 /// The registered default for `queryEngine.memoryLimitMib`: no bound.
 pub const DEFAULT_MEMORY_LIMIT_MIB: Option<u64> = None;
@@ -23,15 +29,15 @@ pub const DEFAULT_PARQUET_PUSHDOWN_FILTERS: bool = false;
 
 /// The registered defaults for Opening & Resources, mirroring the shipped
 /// `OpenBudgetPolicy` defaults expressed at MiB and second granularity.
-pub const DEFAULT_SESSION_RETAINED_MIB: u64 = 256;
-pub const DEFAULT_PROCESS_RETAINED_MIB: u64 = 1_024;
-pub const DEFAULT_PROCESS_SESSIONS: u32 = 32;
-pub const DEFAULT_OPEN_DEADLINE_SECONDS: u64 = 60;
+pub const DEFAULT_SESSION_RETAINED_MIB: u64 = worker_contract::DEFAULT_SESSION_RETAINED_MIB;
+pub const DEFAULT_PROCESS_RETAINED_MIB: u64 = worker_contract::DEFAULT_PROCESS_RETAINED_MIB;
+pub const DEFAULT_PROCESS_SESSIONS: u32 = worker_contract::DEFAULT_PROCESS_SESSIONS as u32;
+pub const DEFAULT_OPEN_DEADLINE_SECONDS: u64 = worker_contract::DEFAULT_OPEN_DEADLINE_SECONDS;
 /// The registered default for `openBudget.evidenceWindowRows`: how many rows one
 /// bounded evidence window retains and renders. A window is a resource decision
 /// before it is a presentation one — every row in it is retained metadata — so
 /// it is registered here beside the retention budgets it spends.
-pub const DEFAULT_EVIDENCE_WINDOW_ROWS: u32 = 50;
+pub const DEFAULT_EVIDENCE_WINDOW_ROWS: u32 = worker_contract::DEFAULT_EVIDENCE_WINDOW_ROWS as u32;
 
 const MIN_MEMORY_LIMIT_MIB: u64 = 256;
 const MAX_TARGET_PARTITIONS: u32 = 64;
@@ -41,21 +47,21 @@ const MAX_BATCH_SIZE: u32 = 65_536;
 // Parquet subject's fixed 192 MiB retention is a floor for a Session, and the
 // fixed 512 MiB attempt high-water mark is its ceiling. A wider range would
 // admit values the policy then refuses, so the surface stops where it does.
-pub const MIN_SESSION_RETAINED_MIB: u64 = 192;
-pub const MAX_SESSION_RETAINED_MIB: u64 = 512;
-pub const MIN_PROCESS_RETAINED_MIB: u64 = 192;
-pub const MAX_PROCESS_RETAINED_MIB: u64 = 4_096;
-const MIN_PROCESS_SESSIONS: u32 = 1;
-const MAX_PROCESS_SESSIONS: u32 = 64;
+pub const MIN_SESSION_RETAINED_MIB: u64 = worker_contract::MIN_SESSION_RETAINED_MIB;
+pub const MAX_SESSION_RETAINED_MIB: u64 = worker_contract::MAX_SESSION_RETAINED_MIB;
+pub const MIN_PROCESS_RETAINED_MIB: u64 = worker_contract::MIN_PROCESS_RETAINED_MIB;
+pub const MAX_PROCESS_RETAINED_MIB: u64 = worker_contract::MAX_PROCESS_RETAINED_MIB;
+const MIN_PROCESS_SESSIONS: u32 = worker_contract::MIN_PROCESS_SESSIONS as u32;
+const MAX_PROCESS_SESSIONS: u32 = worker_contract::MAX_PROCESS_SESSIONS as u32;
 // The Paimon history capture deadline (15s) must fit inside the Open deadline
 // alongside its final-validation reserve (10s), so anything under 25s is a
 // value the policy refuses.
-pub const MIN_OPEN_DEADLINE_SECONDS: u64 = 25;
-pub const MAX_OPEN_DEADLINE_SECONDS: u64 = 120;
+pub const MIN_OPEN_DEADLINE_SECONDS: u64 = worker_contract::MIN_OPEN_DEADLINE_SECONDS;
+pub const MAX_OPEN_DEADLINE_SECONDS: u64 = worker_contract::MAX_OPEN_DEADLINE_SECONDS;
 // A window under ten rows pages more than it shows, and the ceiling is the one
 // the bounded readers already refuse to exceed for a single request.
-pub const MIN_EVIDENCE_WINDOW_ROWS: u32 = 10;
-pub const MAX_EVIDENCE_WINDOW_ROWS: u32 = 500;
+pub const MIN_EVIDENCE_WINDOW_ROWS: u32 = worker_contract::MIN_EVIDENCE_WINDOW_ROWS as u32;
+pub const MAX_EVIDENCE_WINDOW_ROWS: u32 = worker_contract::MAX_EVIDENCE_WINDOW_ROWS as u32;
 
 /// One admitted group of application-wide settings.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -144,6 +150,53 @@ pub struct EvidenceSection {
     pub window_rows: Option<u32>,
 }
 
+/// The stored schema-v3 Worker Job section. Every absent field resolves to the
+/// managed catalog default and a stored key therefore always means modified.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerJobsSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_concurrency: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_concurrency: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate_concurrency: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_read_concurrency: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_jobs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_jobs_per_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_parameters_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_timeout_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer_timeout_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_wait_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_drain_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_execution_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate_execution_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_rows: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_batch_summaries: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_cell_characters: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_payload_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unclaimed_result_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unclaimed_results: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unclaimed_result_mib: Option<u64>,
+}
+
 /// One typed Query Engine field assignment. `None` restores the default.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -171,6 +224,33 @@ pub enum OpenBudgetSetting {
 #[non_exhaustive]
 pub enum EvidenceSetting {
     WindowRows(Option<u32>),
+}
+
+/// One typed `workerJobs` assignment. `None` restores the registered default;
+/// for the two optional execution timeouts that default is no timeout.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum WorkerJobSetting {
+    OpenConcurrency(Option<u64>),
+    QueryConcurrency(Option<u64>),
+    GenerateConcurrency(Option<u64>),
+    LiveReadConcurrency(Option<u64>),
+    QueuedJobs(Option<u64>),
+    QueuedJobsPerWindow(Option<u64>),
+    QueuedParametersMib(Option<u64>),
+    ControlTimeoutSeconds(Option<u64>),
+    TransferTimeoutSeconds(Option<u64>),
+    CredentialWaitSeconds(Option<u64>),
+    CancelDrainSeconds(Option<u64>),
+    QueryExecutionSeconds(Option<u64>),
+    GenerateExecutionSeconds(Option<u64>),
+    ResultRows(Option<u64>),
+    ResultBatchSummaries(Option<u64>),
+    ResultCellCharacters(Option<u64>),
+    ResultPayloadMib(Option<u64>),
+    UnclaimedResultSeconds(Option<u64>),
+    UnclaimedResults(Option<u64>),
+    UnclaimedResultMib(Option<u64>),
 }
 
 /// A preference value that the registered schema does not admit.
@@ -282,9 +362,83 @@ pub struct EvidenceProjection {
     pub window_rows: SettingProjection<u32>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerJobCatalogState {
+    Verified,
+    Unresolved,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerJobPolicyState {
+    Applied,
+    Pending,
+    Unresolved,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerJobPolicyConstraint {
+    CatalogUnresolved,
+    WorkerUnavailable,
+    AcknowledgementPending,
+    AcknowledgementTimedOut,
+    PolicyRejected,
+    WorkerProtocolFailed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerJobApplicationProjection {
+    pub catalog_state: WorkerJobCatalogState,
+    pub policy_state: WorkerJobPolicyState,
+    pub applied_document_revision: Option<u64>,
+    pub constraint: Option<WorkerJobPolicyConstraint>,
+}
+
+impl Default for WorkerJobApplicationProjection {
+    fn default() -> Self {
+        Self {
+            catalog_state: WorkerJobCatalogState::Unresolved,
+            policy_state: WorkerJobPolicyState::Unresolved,
+            applied_document_revision: None,
+            constraint: Some(WorkerJobPolicyConstraint::CatalogUnresolved),
+        }
+    }
+}
+
+/// Every Worker Job setting plus the exact offline catalog that admitted it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerJobsProjection {
+    pub catalog: WorkerJobSettingsCatalogV1,
+    pub application: WorkerJobApplicationProjection,
+    pub open_concurrency: SettingProjection<u64>,
+    pub query_concurrency: SettingProjection<u64>,
+    pub generate_concurrency: SettingProjection<u64>,
+    pub live_read_concurrency: SettingProjection<u64>,
+    pub queued_jobs: SettingProjection<u64>,
+    pub queued_jobs_per_window: SettingProjection<u64>,
+    pub queued_parameters_mib: SettingProjection<u64>,
+    pub control_timeout_seconds: SettingProjection<u64>,
+    pub transfer_timeout_seconds: SettingProjection<u64>,
+    pub credential_wait_seconds: SettingProjection<u64>,
+    pub cancel_drain_seconds: SettingProjection<u64>,
+    pub query_execution_seconds: SettingProjection<Option<u64>>,
+    pub generate_execution_seconds: SettingProjection<Option<u64>>,
+    pub result_rows: SettingProjection<u64>,
+    pub result_batch_summaries: SettingProjection<u64>,
+    pub result_cell_characters: SettingProjection<u64>,
+    pub result_payload_mib: SettingProjection<u64>,
+    pub unclaimed_result_seconds: SettingProjection<u64>,
+    pub unclaimed_results: SettingProjection<u64>,
+    pub unclaimed_result_mib: SettingProjection<u64>,
+}
+
 /// Every application-wide setting together with the Settings Document Revision
 /// a later mutation must present. This carries no Connection or secret material.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationSettingsView {
     pub document_revision: u64,
@@ -292,6 +446,7 @@ pub struct ApplicationSettingsView {
     pub query_engine: QueryEngineProjection,
     pub open_budget: OpenBudgetProjection,
     pub evidence: EvidenceProjection,
+    pub worker_jobs: WorkerJobsProjection,
 }
 
 impl AppearanceSection {
@@ -600,6 +755,310 @@ impl EvidenceSection {
     }
 }
 
+impl WorkerJobsSection {
+    pub const fn is_default(&self) -> bool {
+        self.open_concurrency.is_none()
+            && self.query_concurrency.is_none()
+            && self.generate_concurrency.is_none()
+            && self.live_read_concurrency.is_none()
+            && self.queued_jobs.is_none()
+            && self.queued_jobs_per_window.is_none()
+            && self.queued_parameters_mib.is_none()
+            && self.control_timeout_seconds.is_none()
+            && self.transfer_timeout_seconds.is_none()
+            && self.credential_wait_seconds.is_none()
+            && self.cancel_drain_seconds.is_none()
+            && self.query_execution_seconds.is_none()
+            && self.generate_execution_seconds.is_none()
+            && self.result_rows.is_none()
+            && self.result_batch_summaries.is_none()
+            && self.result_cell_characters.is_none()
+            && self.result_payload_mib.is_none()
+            && self.unclaimed_result_seconds.is_none()
+            && self.unclaimed_results.is_none()
+            && self.unclaimed_result_mib.is_none()
+    }
+
+    pub fn effective(&self) -> WorkerJobSettingsV1 {
+        let defaults = WorkerJobSettingsV1::default();
+        WorkerJobSettingsV1 {
+            open_concurrency: self.open_concurrency.unwrap_or(defaults.open_concurrency),
+            query_concurrency: self.query_concurrency.unwrap_or(defaults.query_concurrency),
+            generate_concurrency: self
+                .generate_concurrency
+                .unwrap_or(defaults.generate_concurrency),
+            live_read_concurrency: self
+                .live_read_concurrency
+                .unwrap_or(defaults.live_read_concurrency),
+            queued_jobs: self.queued_jobs.unwrap_or(defaults.queued_jobs),
+            queued_jobs_per_window: self
+                .queued_jobs_per_window
+                .unwrap_or(defaults.queued_jobs_per_window),
+            queued_parameters_mib: self
+                .queued_parameters_mib
+                .unwrap_or(defaults.queued_parameters_mib),
+            control_timeout_seconds: self
+                .control_timeout_seconds
+                .unwrap_or(defaults.control_timeout_seconds),
+            transfer_timeout_seconds: self
+                .transfer_timeout_seconds
+                .unwrap_or(defaults.transfer_timeout_seconds),
+            credential_wait_seconds: self
+                .credential_wait_seconds
+                .unwrap_or(defaults.credential_wait_seconds),
+            cancel_drain_seconds: self
+                .cancel_drain_seconds
+                .unwrap_or(defaults.cancel_drain_seconds),
+            query_execution_seconds: self.query_execution_seconds,
+            generate_execution_seconds: self.generate_execution_seconds,
+            result_rows: self.result_rows.unwrap_or(defaults.result_rows),
+            result_batch_summaries: self
+                .result_batch_summaries
+                .unwrap_or(defaults.result_batch_summaries),
+            result_cell_characters: self
+                .result_cell_characters
+                .unwrap_or(defaults.result_cell_characters),
+            result_payload_mib: self
+                .result_payload_mib
+                .unwrap_or(defaults.result_payload_mib),
+            unclaimed_result_seconds: self
+                .unclaimed_result_seconds
+                .unwrap_or(defaults.unclaimed_result_seconds),
+            unclaimed_results: self.unclaimed_results.unwrap_or(defaults.unclaimed_results),
+            unclaimed_result_mib: self
+                .unclaimed_result_mib
+                .unwrap_or(defaults.unclaimed_result_mib),
+        }
+    }
+
+    pub fn project(&self) -> WorkerJobsProjection {
+        let defaults = WorkerJobSettingsV1::default();
+        WorkerJobsProjection {
+            catalog: managed_worker_job_settings_catalog_v1(),
+            application: WorkerJobApplicationProjection::default(),
+            open_concurrency: SettingProjection::new(
+                self.open_concurrency,
+                defaults.open_concurrency,
+            ),
+            query_concurrency: SettingProjection::new(
+                self.query_concurrency,
+                defaults.query_concurrency,
+            ),
+            generate_concurrency: SettingProjection::new(
+                self.generate_concurrency,
+                defaults.generate_concurrency,
+            ),
+            live_read_concurrency: SettingProjection::new(
+                self.live_read_concurrency,
+                defaults.live_read_concurrency,
+            ),
+            queued_jobs: SettingProjection::new(self.queued_jobs, defaults.queued_jobs),
+            queued_jobs_per_window: SettingProjection::new(
+                self.queued_jobs_per_window,
+                defaults.queued_jobs_per_window,
+            ),
+            queued_parameters_mib: SettingProjection::new(
+                self.queued_parameters_mib,
+                defaults.queued_parameters_mib,
+            ),
+            control_timeout_seconds: SettingProjection::new(
+                self.control_timeout_seconds,
+                defaults.control_timeout_seconds,
+            ),
+            transfer_timeout_seconds: SettingProjection::new(
+                self.transfer_timeout_seconds,
+                defaults.transfer_timeout_seconds,
+            ),
+            credential_wait_seconds: SettingProjection::new(
+                self.credential_wait_seconds,
+                defaults.credential_wait_seconds,
+            ),
+            cancel_drain_seconds: SettingProjection::new(
+                self.cancel_drain_seconds,
+                defaults.cancel_drain_seconds,
+            ),
+            query_execution_seconds: SettingProjection {
+                value: self.query_execution_seconds,
+                modified: self.query_execution_seconds.is_some(),
+                default: None,
+            },
+            generate_execution_seconds: SettingProjection {
+                value: self.generate_execution_seconds,
+                modified: self.generate_execution_seconds.is_some(),
+                default: None,
+            },
+            result_rows: SettingProjection::new(self.result_rows, defaults.result_rows),
+            result_batch_summaries: SettingProjection::new(
+                self.result_batch_summaries,
+                defaults.result_batch_summaries,
+            ),
+            result_cell_characters: SettingProjection::new(
+                self.result_cell_characters,
+                defaults.result_cell_characters,
+            ),
+            result_payload_mib: SettingProjection::new(
+                self.result_payload_mib,
+                defaults.result_payload_mib,
+            ),
+            unclaimed_result_seconds: SettingProjection::new(
+                self.unclaimed_result_seconds,
+                defaults.unclaimed_result_seconds,
+            ),
+            unclaimed_results: SettingProjection::new(
+                self.unclaimed_results,
+                defaults.unclaimed_results,
+            ),
+            unclaimed_result_mib: SettingProjection::new(
+                self.unclaimed_result_mib,
+                defaults.unclaimed_result_mib,
+            ),
+        }
+    }
+
+    pub fn set(&mut self, setting: WorkerJobSetting) -> bool {
+        let defaults = WorkerJobSettingsV1::default();
+        match setting {
+            WorkerJobSetting::OpenConcurrency(value) => assign(
+                &mut self.open_concurrency,
+                value,
+                Some(defaults.open_concurrency),
+            ),
+            WorkerJobSetting::QueryConcurrency(value) => assign(
+                &mut self.query_concurrency,
+                value,
+                Some(defaults.query_concurrency),
+            ),
+            WorkerJobSetting::GenerateConcurrency(value) => assign(
+                &mut self.generate_concurrency,
+                value,
+                Some(defaults.generate_concurrency),
+            ),
+            WorkerJobSetting::LiveReadConcurrency(value) => assign(
+                &mut self.live_read_concurrency,
+                value,
+                Some(defaults.live_read_concurrency),
+            ),
+            WorkerJobSetting::QueuedJobs(value) => {
+                assign(&mut self.queued_jobs, value, Some(defaults.queued_jobs))
+            }
+            WorkerJobSetting::QueuedJobsPerWindow(value) => assign(
+                &mut self.queued_jobs_per_window,
+                value,
+                Some(defaults.queued_jobs_per_window),
+            ),
+            WorkerJobSetting::QueuedParametersMib(value) => assign(
+                &mut self.queued_parameters_mib,
+                value,
+                Some(defaults.queued_parameters_mib),
+            ),
+            WorkerJobSetting::ControlTimeoutSeconds(value) => assign(
+                &mut self.control_timeout_seconds,
+                value,
+                Some(defaults.control_timeout_seconds),
+            ),
+            WorkerJobSetting::TransferTimeoutSeconds(value) => assign(
+                &mut self.transfer_timeout_seconds,
+                value,
+                Some(defaults.transfer_timeout_seconds),
+            ),
+            WorkerJobSetting::CredentialWaitSeconds(value) => assign(
+                &mut self.credential_wait_seconds,
+                value,
+                Some(defaults.credential_wait_seconds),
+            ),
+            WorkerJobSetting::CancelDrainSeconds(value) => assign(
+                &mut self.cancel_drain_seconds,
+                value,
+                Some(defaults.cancel_drain_seconds),
+            ),
+            WorkerJobSetting::QueryExecutionSeconds(value) => {
+                assign(&mut self.query_execution_seconds, value, None)
+            }
+            WorkerJobSetting::GenerateExecutionSeconds(value) => {
+                assign(&mut self.generate_execution_seconds, value, None)
+            }
+            WorkerJobSetting::ResultRows(value) => {
+                assign(&mut self.result_rows, value, Some(defaults.result_rows))
+            }
+            WorkerJobSetting::ResultBatchSummaries(value) => assign(
+                &mut self.result_batch_summaries,
+                value,
+                Some(defaults.result_batch_summaries),
+            ),
+            WorkerJobSetting::ResultCellCharacters(value) => assign(
+                &mut self.result_cell_characters,
+                value,
+                Some(defaults.result_cell_characters),
+            ),
+            WorkerJobSetting::ResultPayloadMib(value) => assign(
+                &mut self.result_payload_mib,
+                value,
+                Some(defaults.result_payload_mib),
+            ),
+            WorkerJobSetting::UnclaimedResultSeconds(value) => assign(
+                &mut self.unclaimed_result_seconds,
+                value,
+                Some(defaults.unclaimed_result_seconds),
+            ),
+            WorkerJobSetting::UnclaimedResults(value) => assign(
+                &mut self.unclaimed_results,
+                value,
+                Some(defaults.unclaimed_results),
+            ),
+            WorkerJobSetting::UnclaimedResultMib(value) => assign(
+                &mut self.unclaimed_result_mib,
+                value,
+                Some(defaults.unclaimed_result_mib),
+            ),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), PreferenceValidationError> {
+        validate_worker_job_settings_v1(&self.effective()).map_err(|error| {
+            let field = worker_job_field(&error.field);
+            match error.code {
+                WorkerJobSettingsErrorCodeV1::Incoherent => {
+                    PreferenceValidationError::Incoherent { field }
+                }
+                _ => PreferenceValidationError::OutOfRange { field },
+            }
+        })
+    }
+}
+
+fn assign(field: &mut Option<u64>, value: Option<u64>, default: Option<u64>) -> bool {
+    let stored = value.filter(|value| Some(*value) != default);
+    let changed = *field != stored;
+    *field = stored;
+    changed
+}
+
+fn worker_job_field(field: &str) -> &'static str {
+    match field {
+        "openConcurrency" => "workerJobs.openConcurrency",
+        "queryConcurrency" => "workerJobs.queryConcurrency",
+        "generateConcurrency" => "workerJobs.generateConcurrency",
+        "liveReadConcurrency" => "workerJobs.liveReadConcurrency",
+        "queuedJobs" => "workerJobs.queuedJobs",
+        "queuedJobsPerWindow" => "workerJobs.queuedJobsPerWindow",
+        "queuedParametersMib" => "workerJobs.queuedParametersMib",
+        "controlTimeoutSeconds" => "workerJobs.controlTimeoutSeconds",
+        "transferTimeoutSeconds" => "workerJobs.transferTimeoutSeconds",
+        "credentialWaitSeconds" => "workerJobs.credentialWaitSeconds",
+        "cancelDrainSeconds" => "workerJobs.cancelDrainSeconds",
+        "queryExecutionSeconds" => "workerJobs.queryExecutionSeconds",
+        "generateExecutionSeconds" => "workerJobs.generateExecutionSeconds",
+        "resultRows" => "workerJobs.resultRows",
+        "resultBatchSummaries" => "workerJobs.resultBatchSummaries",
+        "resultCellCharacters" => "workerJobs.resultCellCharacters",
+        "resultPayloadMib" => "workerJobs.resultPayloadMib",
+        "unclaimedResultSeconds" => "workerJobs.unclaimedResultSeconds",
+        "unclaimedResults" => "workerJobs.unclaimedResults",
+        "unclaimedResultMib" => "workerJobs.unclaimedResultMib",
+        _ => "workerJobs",
+    }
+}
+
 impl fmt::Display for PreferenceValidationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -712,6 +1171,79 @@ mod tests {
     fn shipped_defaults_are_coherent_and_in_range() {
         assert!(QueryEngineSection::default().validate().is_ok());
         assert!(OpenBudgetSection::default().validate().is_ok());
+        assert!(WorkerJobsSection::default().validate().is_ok());
+    }
+
+    #[test]
+    fn worker_job_defaults_unset_and_cross_field_conflicts_are_rejected() {
+        let mut section = WorkerJobsSection::default();
+        assert!(section.set(WorkerJobSetting::OpenConcurrency(Some(4))));
+        assert_eq!(section.effective().open_concurrency, 4);
+        assert!(section.set(WorkerJobSetting::OpenConcurrency(Some(2))));
+        assert!(section.open_concurrency.is_none());
+        assert!(section.set(WorkerJobSetting::QueryExecutionSeconds(Some(30))));
+        assert_eq!(section.effective().query_execution_seconds, Some(30));
+        assert!(section.set(WorkerJobSetting::QueryExecutionSeconds(None)));
+        assert!(section.query_execution_seconds.is_none());
+
+        section.set(WorkerJobSetting::QueuedJobs(Some(10)));
+        section.set(WorkerJobSetting::QueuedJobsPerWindow(Some(11)));
+        assert_eq!(
+            section.validate(),
+            Err(PreferenceValidationError::Incoherent {
+                field: "workerJobs.queuedJobsPerWindow"
+            })
+        );
+    }
+
+    #[test]
+    fn every_worker_job_setting_writes_and_then_unsets_its_registered_default() {
+        macro_rules! required {
+            ($variant:ident, $modified:expr, $default:expr) => {
+                (
+                    WorkerJobSetting::$variant(Some($modified)),
+                    WorkerJobSetting::$variant(Some($default)),
+                )
+            };
+        }
+        macro_rules! optional {
+            ($variant:ident, $modified:expr) => {
+                (
+                    WorkerJobSetting::$variant(Some($modified)),
+                    WorkerJobSetting::$variant(None),
+                )
+            };
+        }
+        let cases = [
+            required!(OpenConcurrency, 3, 2),
+            required!(QueryConcurrency, 2, 1),
+            required!(GenerateConcurrency, 2, 1),
+            required!(LiveReadConcurrency, 3, 2),
+            required!(QueuedJobs, 80, 64),
+            required!(QueuedJobsPerWindow, 40, 32),
+            required!(QueuedParametersMib, 80, 64),
+            required!(ControlTimeoutSeconds, 6, 5),
+            required!(TransferTimeoutSeconds, 31, 30),
+            required!(CredentialWaitSeconds, 16, 15),
+            required!(CancelDrainSeconds, 31, 30),
+            optional!(QueryExecutionSeconds, 60),
+            optional!(GenerateExecutionSeconds, 60),
+            required!(ResultRows, 600, 500),
+            required!(ResultBatchSummaries, 65, 64),
+            required!(ResultCellCharacters, 5_000, 4_096),
+            required!(ResultPayloadMib, 9, 8),
+            required!(UnclaimedResultSeconds, 601, 600),
+            required!(UnclaimedResults, 65, 64),
+            required!(UnclaimedResultMib, 80, 64),
+        ];
+        for (modified, registered_default) in cases {
+            let mut section = WorkerJobsSection::default();
+            assert!(section.set(modified));
+            assert!(section.validate().is_ok());
+            assert!(!section.is_default());
+            assert!(section.set(registered_default));
+            assert!(section.is_default());
+        }
     }
 
     #[test]
@@ -720,11 +1252,18 @@ mod tests {
         section.set(QueryEngineSetting::TargetPartitions(Some(4)));
         let json = serde_json::to_string(&section).expect("section serializes");
         assert_eq!(json, r#"{"targetPartitions":4}"#);
+        let mut worker = WorkerJobsSection::default();
+        worker.set(WorkerJobSetting::OpenConcurrency(Some(4)));
+        assert_eq!(
+            serde_json::to_string(&worker).unwrap(),
+            r#"{"openConcurrency":4}"#
+        );
     }
 
     #[test]
     fn an_unknown_section_field_is_rejected() {
         let parsed = serde_json::from_str::<QueryEngineSection>(r#"{"unknownField":1}"#);
         assert!(parsed.is_err());
+        assert!(serde_json::from_str::<WorkerJobsSection>(r#"{"unknownField":1}"#).is_err());
     }
 }

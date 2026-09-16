@@ -295,6 +295,16 @@ impl FormatWorkerAdapter for LifecycleAdapter {
             "sessionId": published_session_id.as_ref().or(job.session_id.as_ref()),
             "inputBytes": request.padding.len(),
             "payload": "x".repeat(request.result_bytes),
+            "policyRevision": job.policy_revision,
+            "resultRows": job.result_policy.rows,
+            "resultBatchSummaries": job.result_policy.batch_summaries,
+            "resultCellCharacters": job.result_policy.cell_characters,
+            "resultPayloadBytes": job.result_policy.payload_bytes,
+            "sessionRetainedMib": job.read_policy.session_retained_mib,
+            "processRetainedMib": job.read_policy.process_retained_mib,
+            "processSessions": job.read_policy.process_sessions,
+            "openDeadlineSeconds": job.read_policy.open_deadline_seconds,
+            "evidenceWindowRows": job.read_policy.evidence_window_rows,
         }))
         .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
         Ok(AdapterResult {

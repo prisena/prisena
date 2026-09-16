@@ -6,26 +6,33 @@ use std::sync::{
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_contract::grpc::{
-    MAX_TRANSFER_OBJECT_BYTES, in_memory_job_policy_schema_sha256, submission_envelope_sha256,
-    valid_sha256_hex, valid_wire_id,
+    MAX_TRANSFER_OBJECT_BYTES, submission_envelope_sha256, valid_sha256_hex, valid_wire_id,
 };
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
-    CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind, CredentialRequest,
-    JobFailure, JobPolicySnapshot, JobProgress, JobReference, JobState, LookupSubmissionRequest,
-    OwnerKind, OwnerReference, PollJobsReply, PollJobsRequest, ProjectRetainedRequest,
-    ResourceReport, ResourceUsage, ResultDisposition, ResultReference, RetireSubmissionsRequest,
-    SessionReference, SubmissionDisposition, SubmissionReference, SubmissionSnapshot,
-    SubmitJobReply, SubmitJobRequest, SupplyCredentialsRequest, TransferReference,
+    CallPolicySnapshot, CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind,
+    CredentialRequest, JobFailure, JobPolicySnapshot, JobProgress, JobReference, JobState,
+    LookupSubmissionRequest, OwnerKind, OwnerReference, PollJobsReply, PollJobsRequest,
+    ProjectRetainedRequest, ResourceReport, ResourceUsage, ResultDisposition, ResultReference,
+    RetireSubmissionsRequest, SessionReference, SubmissionDisposition, SubmissionReference,
+    SubmissionSnapshot, SubmitJobReply, SubmitJobRequest, SupplyCredentialsRequest,
+    TransferReference,
 };
 use prisena_format_plugin_contract::{
-    OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, OperationDeclarationV1,
+    MAX_CONTROL_TIMEOUT_SECONDS, MIB, OperationAuthorityKindV1, OperationCatalogV1,
+    OperationClassV1, OperationDeclarationV1, WorkerCallPolicyV1, WorkerJobPolicyV1,
+    WorkerJobSettingsV1, decode_worker_call_policy_v1, decode_worker_job_policy_v1,
+    decode_worker_job_settings_v1, encode_worker_call_policy_v1, parse_worker_policy_revision_v1,
+    validate_worker_job_settings_v1, worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use zeroize::Zeroizing;
+
+#[cfg(test)]
+use prisena_format_plugin_contract::WorkerOpenReadPolicyV1;
 
 pub(crate) const MAX_POLL_JOBS: usize = 256;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -34,7 +41,6 @@ const MAX_FAILURE_VALUE_BYTES: usize = 96;
 const MAX_CREDENTIAL_ACCESS_KEY_BYTES: usize = 8 * 1024;
 const MAX_CREDENTIAL_SECRET_BYTES: usize = 16 * 1024;
 const MAX_CREDENTIAL_TOKEN_BYTES: usize = 32 * 1024;
-const RESULT_RECEIPT_ALLOWANCE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JobRuntimePolicy {
@@ -86,6 +92,49 @@ impl Default for JobRuntimePolicy {
 }
 
 impl JobRuntimePolicy {
+    pub fn apply_managed_settings(
+        &mut self,
+        settings: WorkerJobSettingsV1,
+    ) -> Result<(), &'static str> {
+        validate_worker_job_settings_v1(&settings).map_err(|_| "worker-job-settings")?;
+        self.open_concurrency =
+            u32::try_from(settings.open_concurrency).map_err(|_| "open-concurrency")?;
+        self.query_concurrency =
+            u32::try_from(settings.query_concurrency).map_err(|_| "query-concurrency")?;
+        self.generate_concurrency =
+            u32::try_from(settings.generate_concurrency).map_err(|_| "generate-concurrency")?;
+        self.live_read_concurrency =
+            u32::try_from(settings.live_read_concurrency).map_err(|_| "live-read-concurrency")?;
+        self.queued_jobs = usize::try_from(settings.queued_jobs).map_err(|_| "queued-jobs")?;
+        self.queued_jobs_per_window = usize::try_from(settings.queued_jobs_per_window)
+            .map_err(|_| "queued-jobs-per-window")?;
+        self.queued_parameter_bytes = settings
+            .queued_parameters_mib
+            .checked_mul(MIB)
+            .ok_or("queued-parameter-bytes")?;
+        self.credential_wait = Duration::from_secs(settings.credential_wait_seconds);
+        self.cancel_drain = Duration::from_secs(settings.cancel_drain_seconds);
+        self.query_execution = settings.query_execution_seconds.map(Duration::from_secs);
+        self.generate_execution = settings.generate_execution_seconds.map(Duration::from_secs);
+        self.result_payload_bytes = settings
+            .result_payload_mib
+            .checked_mul(MIB)
+            .ok_or("result-payload-bytes")?;
+        self.unclaimed_result_ttl = Duration::from_secs(settings.unclaimed_result_seconds);
+        self.result_transfer_allowance = settings
+            .control_timeout_seconds
+            .checked_add(settings.transfer_timeout_seconds)
+            .map(Duration::from_secs)
+            .ok_or("result-transfer-allowance")?;
+        self.unclaimed_results =
+            usize::try_from(settings.unclaimed_results).map_err(|_| "unclaimed-results")?;
+        self.unclaimed_result_bytes = settings
+            .unclaimed_result_mib
+            .checked_mul(MIB)
+            .ok_or("unclaimed-result-bytes")?;
+        self.validate()
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.open_concurrency == 0
             || self.query_concurrency == 0
@@ -96,7 +145,7 @@ impl JobRuntimePolicy {
             || self.queued_jobs_per_window == 0
             || self.queued_jobs_per_window > self.queued_jobs
             || self.queued_parameter_bytes == 0
-            || self.queued_parameter_bytes > MAX_TRANSFER_OBJECT_BYTES
+            || self.queued_parameter_bytes > 512 * MIB
             || self.credential_wait.is_zero()
             || self.cancel_drain.is_zero()
             || self
@@ -143,7 +192,26 @@ pub struct AdapterJob {
     pub session_id: Option<String>,
     pub private_request: Vec<u8>,
     pub policy_revision: String,
+    pub result_policy: AdapterResultPolicy,
+    pub read_policy: AdapterReadPolicy,
     pub credential: Option<AdapterCredential>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AdapterResultPolicy {
+    pub rows: u64,
+    pub batch_summaries: u64,
+    pub cell_characters: u64,
+    pub payload_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AdapterReadPolicy {
+    pub session_retained_mib: u64,
+    pub process_retained_mib: u64,
+    pub process_sessions: u64,
+    pub open_deadline_seconds: u64,
+    pub evidence_window_rows: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -317,6 +385,7 @@ struct ResultData {
     object_sha256: Vec<u8>,
     expires_at: Instant,
     transfer_allowance_deadline: Option<Instant>,
+    receipt_allowance: Option<Duration>,
     receipt_deadline: Option<Instant>,
     transfers: u32,
     transfer_completed: bool,
@@ -339,7 +408,7 @@ struct JobRecord {
     private_request: Option<Vec<u8>>,
     parameter_bytes: u64,
     result_reservation: u64,
-    policy_revision: String,
+    policy: AcceptedJobPolicy,
     state: JobState,
     result_disposition: ResultDisposition,
     progress: Option<JobProgress>,
@@ -358,6 +427,19 @@ struct JobRecord {
     terminal_at: Option<Instant>,
 }
 
+#[derive(Clone, Debug)]
+struct AcceptedJobPolicy {
+    revision: String,
+    document_revision: u64,
+    values: WorkerJobPolicyV1,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct AcceptedCallPolicy {
+    document_revision: u64,
+    values: WorkerCallPolicyV1,
+}
+
 impl JobRecord {
     fn terminal(&self) -> bool {
         matches!(
@@ -366,7 +448,7 @@ impl JobRecord {
         )
     }
 
-    fn snapshot(&self, context: &CallContext, admission_revision: &str) -> SubmissionSnapshot {
+    fn snapshot(&self, context: &CallContext, admission_revision: u64) -> SubmissionSnapshot {
         let result = self.result.as_ref().map(|result| ResultReference {
             context: Some(context.clone()),
             job: Some(JobReference {
@@ -381,6 +463,7 @@ impl JobRecord {
                     session_id: Some(session_id.clone()),
                 }
             }),
+            call_policy: None,
         });
         SubmissionSnapshot {
             submission: Some(SubmissionReference {
@@ -396,8 +479,8 @@ impl JobRecord {
             failure: self.failure.clone(),
             result,
             credential_request: self.credential_request.clone(),
-            job_policy_revision: Some(self.policy_revision.clone()),
-            admission_policy_revision: Some(admission_revision.into()),
+            job_policy_revision: Some(self.policy.revision.clone()),
+            admission_policy_revision: Some(worker_policy_revision_v1(admission_revision)),
         }
     }
 }
@@ -448,7 +531,8 @@ impl ActiveCounts {
 
 struct RuntimeState {
     policy: JobRuntimePolicy,
-    admission_revision: String,
+    managed_settings: WorkerJobSettingsV1,
+    admission_revision: u64,
     next_job: u64,
     next_readiness: u64,
     retirement_watermark: u64,
@@ -481,7 +565,8 @@ pub(crate) struct JobRuntime {
 struct ExecutionLaunch {
     job: AdapterJob,
     cancellation: CancellationToken,
-    class: ScheduleClass,
+    execution_timeout: Option<Duration>,
+    cancel_drain: Duration,
 }
 
 impl JobRuntime {
@@ -505,7 +590,8 @@ impl JobRuntime {
         Ok(Arc::new(Self {
             state: Mutex::new(RuntimeState {
                 policy,
-                admission_revision: "in-memory-default-v1".into(),
+                managed_settings: WorkerJobSettingsV1::default(),
+                admission_revision: 0,
                 next_job: 1,
                 next_readiness: 1,
                 retirement_watermark: 0,
@@ -811,7 +897,18 @@ impl JobRuntime {
             {
                 return Err(Status::resource_exhausted("Job queue is full"));
             }
-            if declaration.max_response_bytes as u64 > state.policy.result_payload_bytes {
+            let policy = validate_job_policy(request.policy.as_ref())?;
+            if policy.document_revision > state.admission_revision {
+                return Err(Status::failed_precondition(
+                    "Job policy revision is not acknowledged",
+                ));
+            }
+            let result_payload_bytes = policy
+                .values
+                .result_payload_mib
+                .checked_mul(MIB)
+                .ok_or_else(|| Status::invalid_argument("result payload policy overflows"))?;
+            if declaration.max_response_bytes as u64 > result_payload_bytes {
                 return Err(Status::resource_exhausted(
                     "operation result maximum exceeds the selected policy",
                 ));
@@ -824,7 +921,6 @@ impl JobRuntime {
             {
                 return Err(Status::resource_exhausted("result pool is full"));
             }
-            let policy_revision = validate_job_policy(request.policy.as_ref())?;
             let job_id = format!("job-{}", state.next_job);
             let next_job = state
                 .next_job
@@ -869,7 +965,7 @@ impl JobRuntime {
                         .as_ref()
                         .and_then(|key| self.declarations.get(key))
                         .map_or(0, |declaration| declaration.max_response_bytes as u64),
-                    policy_revision,
+                    policy,
                     state: JobState::Queued,
                     result_disposition: ResultDisposition::Unspecified,
                     progress: None,
@@ -938,7 +1034,7 @@ impl JobRuntime {
             .jobs
             .get(job_id)
             .ok_or_else(|| Status::not_found("Job was retired"))?;
-        Ok(job.snapshot(&self.context, &state.admission_revision))
+        Ok(job.snapshot(&self.context, state.admission_revision))
     }
 
     pub(crate) fn poll(&self, request: PollJobsRequest) -> Result<PollJobsReply, Status> {
@@ -952,7 +1048,7 @@ impl JobRuntime {
             .iter()
             .filter_map(|reference| reference.job_id.as_deref())
             .filter_map(|job_id| state.jobs.get(job_id))
-            .map(|job| job.snapshot(&self.context, &state.admission_revision))
+            .map(|job| job.snapshot(&self.context, state.admission_revision))
             .collect();
         Ok(PollJobsReply { jobs })
     }
@@ -1072,13 +1168,14 @@ impl JobRuntime {
                 return Ok(ack(AckDisposition::AlreadyApplied, "canceling"));
             }
             let active_execution = job.state == JobState::Running;
+            let cancel_drain = Duration::from_secs(job.policy.values.cancel_drain_seconds);
             job.cancellation.cancel();
             job.state = JobState::Canceling;
             job.credential_request = None;
             if !active_execution {
                 self.finish_canceled_locked(&mut state, &job_id);
             } else {
-                self.spawn_cancel_deadline(job_id.clone(), state.policy.cancel_drain);
+                self.spawn_cancel_deadline(job_id.clone(), cancel_drain);
             }
             let launches = self.select_launches_locked(&mut state)?;
             (ack(AckDisposition::Fenced, "job"), launches)
@@ -1162,9 +1259,33 @@ impl JobRuntime {
         Ok(acknowledgement)
     }
 
+    #[cfg(test)]
     pub(crate) fn result_reference(
         &self,
         reference: &ResultReference,
+    ) -> Result<Arc<Vec<u8>>, Status> {
+        let policy = {
+            let state = self.lock()?;
+            AcceptedCallPolicy {
+                document_revision: state.admission_revision,
+                values: state.managed_settings.call_policy(),
+            }
+        };
+        self.result_reference_with_accepted_policy(reference, policy)
+    }
+
+    pub(crate) fn result_reference_with_policy(
+        &self,
+        reference: &ResultReference,
+        policy: Option<&CallPolicySnapshot>,
+    ) -> Result<Arc<Vec<u8>>, Status> {
+        self.result_reference_with_accepted_policy(reference, validate_call_policy(policy)?)
+    }
+
+    fn result_reference_with_accepted_policy(
+        &self,
+        reference: &ResultReference,
+        policy: AcceptedCallPolicy,
     ) -> Result<Arc<Vec<u8>>, Status> {
         let job_id = reference
             .job
@@ -1176,9 +1297,19 @@ impl JobRuntime {
         if state.shutting_down {
             return Err(Status::unavailable("Worker is shutting down"));
         }
+        if policy.document_revision > state.admission_revision {
+            return Err(Status::failed_precondition(
+                "Call policy revision is not acknowledged",
+            ));
+        }
         let now = Instant::now();
         self.reap_locked(&mut state, now);
-        let transfer_allowance = state.policy.result_transfer_allowance;
+        let transfer_allowance = policy
+            .values
+            .transfer_timeout_seconds
+            .checked_add(policy.values.control_timeout_seconds)
+            .map(Duration::from_secs)
+            .ok_or_else(|| Status::invalid_argument("Call policy allowance overflows"))?;
         let job = state
             .jobs
             .get_mut(job_id)
@@ -1199,6 +1330,9 @@ impl JobRuntime {
         let deadline = result
             .transfer_allowance_deadline
             .get_or_insert(result.expires_at + transfer_allowance);
+        result
+            .receipt_allowance
+            .get_or_insert(Duration::from_secs(policy.values.control_timeout_seconds));
         if now >= *deadline {
             return Err(Status::failed_precondition(
                 "result transfer allowance expired",
@@ -1234,7 +1368,10 @@ impl JobRuntime {
                 result.transfers = result.transfers.saturating_sub(1);
                 if result.transfers == 0 && Instant::now() >= result.expires_at {
                     let receipt_deadline = if result.transfer_completed {
-                        Instant::now() + RESULT_RECEIPT_ALLOWANCE
+                        Instant::now()
+                            + result
+                                .receipt_allowance
+                                .unwrap_or_else(|| Duration::from_secs(MAX_CONTROL_TIMEOUT_SECONDS))
                     } else {
                         Instant::now()
                     };
@@ -1273,13 +1410,31 @@ impl JobRuntime {
 
     pub(crate) fn acknowledge_result(
         &self,
-        reference: ResultReference,
+        mut reference: ResultReference,
     ) -> Result<ControlAck, Status> {
+        self.attach_current_call_policy(&mut reference)?;
         self.change_result_disposition(reference, true)
     }
 
-    pub(crate) fn discard_result(&self, reference: ResultReference) -> Result<ControlAck, Status> {
+    pub(crate) fn discard_result(
+        &self,
+        mut reference: ResultReference,
+    ) -> Result<ControlAck, Status> {
+        self.attach_current_call_policy(&mut reference)?;
         self.change_result_disposition(reference, false)
+    }
+
+    fn attach_current_call_policy(&self, reference: &mut ResultReference) -> Result<(), Status> {
+        if reference.call_policy.is_some() {
+            return Ok(());
+        }
+        let state = self.lock()?;
+        reference.call_policy = Some(CallPolicySnapshot {
+            settings_revision: Some(worker_policy_revision_v1(state.admission_revision)),
+            policy_schema_sha256: Some(worker_job_policy_schema_sha256_v1().0),
+            values: encode_worker_call_policy_v1(state.managed_settings.call_policy()),
+        });
+        Ok(())
     }
 
     fn install_owner_fence_locked(
@@ -1454,26 +1609,47 @@ impl JobRuntime {
     }
 
     pub(crate) fn apply_policy(
-        &self,
+        self: &Arc<Self>,
         request: ApplyAdmissionPolicyRequest,
     ) -> Result<ApplyAdmissionPolicyReply, Status> {
-        if !request.values.is_empty() {
-            return Err(Status::invalid_argument(
-                "custom admission values land with Settings in the next issue",
-            ));
-        }
-        let revision = required_id(&request.policy_revision, "policy revision")?.to_owned();
-        let mut state = self.lock()?;
-        let disposition = if state.admission_revision == revision {
-            AckDisposition::AlreadyApplied
-        } else {
-            state.admission_revision = revision.clone();
-            AckDisposition::Accepted
+        let revision_text = required_id(&request.policy_revision, "policy revision")?.to_owned();
+        let revision = parse_worker_policy_revision_v1(&revision_text)
+            .ok_or_else(|| Status::invalid_argument("policy revision is invalid"))?;
+        let settings = decode_worker_job_settings_v1(&request.values)
+            .map_err(|_| Status::invalid_argument("admission policy values are invalid"))?;
+        let (reply, launches) = {
+            let mut state = self.lock()?;
+            if revision < state.admission_revision {
+                return Err(Status::failed_precondition(
+                    "admission policy revision is stale",
+                ));
+            }
+            let disposition = if revision == state.admission_revision {
+                if settings != state.managed_settings {
+                    return Err(Status::failed_precondition(
+                        "admission policy revision changed values",
+                    ));
+                }
+                AckDisposition::AlreadyApplied
+            } else {
+                let mut policy = state.policy.clone();
+                policy
+                    .apply_managed_settings(settings)
+                    .map_err(|_| Status::invalid_argument("admission policy is unsupported"))?;
+                state.policy = policy;
+                state.managed_settings = settings;
+                state.admission_revision = revision;
+                AckDisposition::Accepted
+            };
+            let reply = ApplyAdmissionPolicyReply {
+                acknowledgement: Some(ack(disposition, revision_text.clone())),
+                resources: Some(self.resource_report_locked(&state, revision_text.clone())),
+            };
+            let launches = self.select_launches_locked(&mut state)?;
+            (reply, launches)
         };
-        Ok(ApplyAdmissionPolicyReply {
-            acknowledgement: Some(ack(disposition, revision.clone())),
-            resources: Some(self.resource_report_locked(&state, revision)),
-        })
+        self.spawn_launches(launches);
+        Ok(reply)
     }
 
     pub(crate) fn project_retained(
@@ -1585,10 +1761,17 @@ impl JobRuntime {
                 .filter(|job| !job.terminal())
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
+            let cancel_drain = state
+                .jobs
+                .values()
+                .filter(|job| !job.terminal())
+                .map(|job| Duration::from_secs(job.policy.values.cancel_drain_seconds))
+                .max()
+                .unwrap_or(Duration::from_secs(1));
             for job_id in jobs {
                 self.cancel_for_release_locked(&mut state, &job_id);
             }
-            state.policy.cancel_drain
+            cancel_drain
         };
         let deadline = tokio::time::Instant::now() + cancel_drain;
         loop {
@@ -1686,7 +1869,10 @@ impl JobRuntime {
                     source_binding: Some(source_binding),
                     connection_revision: Some(connection_revision),
                 });
-                self.spawn_credential_deadline(job.id.clone(), state.policy.credential_wait);
+                self.spawn_credential_deadline(
+                    job.id.clone(),
+                    Duration::from_secs(job.policy.values.credential_wait_seconds),
+                );
                 continue;
             }
             job.state = JobState::Running;
@@ -1715,19 +1901,8 @@ impl JobRuntime {
                 }
             }),
         };
-        let (execution_timeout, cancel_drain) = {
-            let state = self.state.lock().ok();
-            (
-                state.as_ref().and_then(|state| match launch.class {
-                    ScheduleClass::Query => state.policy.query_execution,
-                    ScheduleClass::Generate => state.policy.generate_execution,
-                    ScheduleClass::Open | ScheduleClass::LiveRead => None,
-                }),
-                state
-                    .as_ref()
-                    .map_or(Duration::from_secs(30), |state| state.policy.cancel_drain),
-            )
-        };
+        let execution_timeout = launch.execution_timeout;
+        let cancel_drain = launch.cancel_drain;
         let cancellation = launch.cancellation.clone();
         tokio::spawn(async move {
             let mut task =
@@ -1811,6 +1986,7 @@ impl JobRuntime {
         let class = job.class;
         let result_reservation = job.result_reservation;
         let window_id = job.owner_key.window_id.clone();
+        let unclaimed_result_ttl = Duration::from_secs(job.policy.values.unclaimed_result_seconds);
         let published_session_id = match (class, result.published_session_id) {
             (ScheduleClass::Open, Some(session_id))
                 if valid_wire_id(&session_id, 128)
@@ -1882,8 +2058,9 @@ impl JobRuntime {
             encoded_bytes: result.private_result.len() as u64,
             bytes: Some(Arc::new(result.private_result)),
             object_sha256,
-            expires_at: Instant::now() + state.policy.unclaimed_result_ttl,
+            expires_at: Instant::now() + unclaimed_result_ttl,
             transfer_allowance_deadline: None,
+            receipt_allowance: None,
             receipt_deadline: None,
             transfers: 0,
             transfer_completed: false,
@@ -2174,6 +2351,7 @@ impl JobRuntime {
         reference: ResultReference,
         acknowledge: bool,
     ) -> Result<ControlAck, Status> {
+        let call_policy = validate_call_policy(reference.call_policy.as_ref())?;
         let job_id = reference
             .job
             .as_ref()
@@ -2184,9 +2362,19 @@ impl JobRuntime {
         if state.shutting_down {
             return Err(Status::unavailable("Worker is shutting down"));
         }
+        if call_policy.document_revision > state.admission_revision {
+            return Err(Status::failed_precondition(
+                "Call policy revision is not acknowledged",
+            ));
+        }
         let now = Instant::now();
         self.reap_locked(&mut state, now);
-        let receipt_allowance = state.policy.result_transfer_allowance;
+        let receipt_allowance = call_policy
+            .values
+            .control_timeout_seconds
+            .checked_add(call_policy.values.transfer_timeout_seconds)
+            .map(Duration::from_secs)
+            .ok_or_else(|| Status::invalid_argument("Call policy allowance overflows"))?;
         let (disposition, released, terminal_released) = {
             let job = state
                 .jobs
@@ -2609,21 +2797,48 @@ fn claim_staged_input(
     })
 }
 
-fn validate_job_policy(policy: Option<&JobPolicySnapshot>) -> Result<String, Status> {
+fn validate_job_policy(policy: Option<&JobPolicySnapshot>) -> Result<AcceptedJobPolicy, Status> {
     let policy = policy.ok_or_else(|| Status::invalid_argument("Job policy is required"))?;
     let revision = required_id(&policy.settings_revision, "settings revision")?;
+    let document_revision = parse_worker_policy_revision_v1(revision)
+        .ok_or_else(|| Status::invalid_argument("settings revision is invalid"))?;
     let schema = policy
         .policy_schema_sha256
         .as_deref()
         .filter(|schema| valid_sha256_hex(schema))
         .ok_or_else(|| Status::invalid_argument("policy schema identity is required"))?;
-    let expected = in_memory_job_policy_schema_sha256();
-    if schema != expected || !policy.values.is_empty() {
-        return Err(Status::failed_precondition(
-            "only the typed in-memory default policy is supported in this issue",
-        ));
+    let expected = worker_job_policy_schema_sha256_v1();
+    if schema != expected.0 {
+        return Err(Status::failed_precondition("Job policy schema mismatch"));
     }
-    Ok(revision.into())
+    let values = decode_worker_job_policy_v1(&policy.values)
+        .map_err(|_| Status::invalid_argument("Job policy values are invalid"))?;
+    Ok(AcceptedJobPolicy {
+        revision: revision.into(),
+        document_revision,
+        values,
+    })
+}
+
+fn validate_call_policy(policy: Option<&CallPolicySnapshot>) -> Result<AcceptedCallPolicy, Status> {
+    let policy = policy.ok_or_else(|| Status::invalid_argument("Call policy is required"))?;
+    let revision = required_id(&policy.settings_revision, "settings revision")?;
+    let document_revision = parse_worker_policy_revision_v1(revision)
+        .ok_or_else(|| Status::invalid_argument("settings revision is invalid"))?;
+    let schema = policy
+        .policy_schema_sha256
+        .as_deref()
+        .filter(|schema| valid_sha256_hex(schema))
+        .ok_or_else(|| Status::invalid_argument("policy schema identity is required"))?;
+    if schema != worker_job_policy_schema_sha256_v1().0 {
+        return Err(Status::failed_precondition("Call policy schema mismatch"));
+    }
+    let values = decode_worker_call_policy_v1(&policy.values)
+        .map_err(|_| Status::invalid_argument("Call policy values are invalid"))?;
+    Ok(AcceptedCallPolicy {
+        document_revision,
+        values,
+    })
 }
 
 fn take_execution_locked(
@@ -2650,11 +2865,35 @@ fn take_execution_locked(
             owner: job.owner.clone(),
             session_id: job.session_id.clone(),
             private_request,
-            policy_revision: job.policy_revision.clone(),
+            policy_revision: job.policy.revision.clone(),
+            result_policy: AdapterResultPolicy {
+                rows: job.policy.values.result_rows,
+                batch_summaries: job.policy.values.result_batch_summaries,
+                cell_characters: job.policy.values.result_cell_characters,
+                payload_bytes: job
+                    .policy
+                    .values
+                    .result_payload_mib
+                    .checked_mul(MIB)
+                    .ok_or_else(|| Status::invalid_argument("result payload policy overflows"))?,
+            },
+            read_policy: AdapterReadPolicy {
+                session_retained_mib: job.policy.values.open_read.session_retained_mib,
+                process_retained_mib: job.policy.values.open_read.process_retained_mib,
+                process_sessions: job.policy.values.open_read.process_sessions,
+                open_deadline_seconds: job.policy.values.open_read.open_deadline_seconds,
+                evidence_window_rows: job.policy.values.open_read.evidence_window_rows,
+            },
             credential: job.credential.take(),
         },
         cancellation: job.cancellation.clone(),
-        class: job.class,
+        execution_timeout: match job.class {
+            ScheduleClass::Query => job.policy.values.query_execution_seconds,
+            ScheduleClass::Generate => job.policy.values.generate_execution_seconds,
+            ScheduleClass::Open | ScheduleClass::LiveRead => None,
+        }
+        .map(Duration::from_secs),
+        cancel_drain: Duration::from_secs(job.policy.values.cancel_drain_seconds),
     })
 }
 
@@ -2950,6 +3189,14 @@ mod tests {
         }
     }
 
+    fn call_policy_snapshot(revision: u64, policy: WorkerCallPolicyV1) -> CallPolicySnapshot {
+        CallPolicySnapshot {
+            settings_revision: Some(worker_policy_revision_v1(revision)),
+            policy_schema_sha256: Some(worker_job_policy_schema_sha256_v1().0),
+            values: encode_worker_call_policy_v1(policy),
+        }
+    }
+
     fn request(
         catalog: &OperationCatalogV1,
         sequence: u64,
@@ -2979,13 +3226,28 @@ mod tests {
             inline_private_json: payload.to_vec(),
             staged_input: None,
             policy: Some(JobPolicySnapshot {
-                settings_revision: Some("settings-1".into()),
-                policy_schema_sha256: Some(in_memory_job_policy_schema_sha256()),
-                values: Vec::new(),
+                settings_revision: Some("settings-0".into()),
+                policy_schema_sha256: Some(
+                    prisena_format_plugin_contract::grpc::in_memory_job_policy_schema_sha256(),
+                ),
+                values: prisena_format_plugin_contract::encode_worker_job_policy_v1(
+                    WorkerJobSettingsV1::default().job_policy(WorkerOpenReadPolicyV1::default()),
+                ),
             }),
             source_binding: None,
             connection_revision: None,
         };
+        request.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&request);
+        request
+    }
+
+    fn with_job_policy(
+        mut request: SubmitJobRequest,
+        policy: WorkerJobPolicyV1,
+    ) -> SubmitJobRequest {
+        request.policy.as_mut().unwrap().values =
+            prisena_format_plugin_contract::encode_worker_job_policy_v1(policy);
+        request.submission.as_mut().unwrap().envelope_sha256.clear();
         request.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&request);
         request
     }
@@ -3502,6 +3764,17 @@ mod tests {
             })
             .unwrap();
         runtime.acknowledge_result(result).unwrap();
+        runtime
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get_mut(&id)
+            .unwrap()
+            .result
+            .as_mut()
+            .unwrap()
+            .receipt_reconcile_deadline = Some(Instant::now() + Duration::from_millis(20));
         assert_eq!(
             runtime
                 .submit(request(
@@ -3594,11 +3867,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn unclaimed_result_expiry_does_not_renew_on_poll() {
         let adapter = TestAdapter::new();
-        let policy = JobRuntimePolicy {
-            unclaimed_result_ttl: Duration::from_millis(25),
-            ..JobRuntimePolicy::default()
-        };
-        let (runtime, _, catalog) = runtime(policy, Arc::clone(&adapter));
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
         let reply = runtime
             .submit(request(
                 &catalog,
@@ -3611,6 +3880,17 @@ mod tests {
             .unwrap();
         let id = job_id(&reply);
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        runtime
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get_mut(&id)
+            .unwrap()
+            .result
+            .as_mut()
+            .unwrap()
+            .expires_at = Instant::now() + Duration::from_millis(25);
         tokio::time::sleep(Duration::from_millis(40)).await;
         let snapshot = runtime
             .poll(PollJobsRequest {
@@ -3649,7 +3929,6 @@ mod tests {
     async fn a_transfer_crossing_expiry_gets_one_bounded_receipt_allowance() {
         let adapter = TestAdapter::new();
         let policy = JobRuntimePolicy {
-            unclaimed_result_ttl: Duration::from_millis(25),
             result_transfer_allowance: Duration::from_millis(100),
             ..JobRuntimePolicy::default()
         };
@@ -3666,6 +3945,17 @@ mod tests {
             .unwrap();
         let id = job_id(&reply);
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        runtime
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get_mut(&id)
+            .unwrap()
+            .result
+            .as_mut()
+            .unwrap()
+            .expires_at = Instant::now() + Duration::from_millis(25);
         let result = runtime
             .poll(PollJobsRequest {
                 context: None,
@@ -3709,6 +3999,88 @@ mod tests {
                 .unwrap(),
             AckDisposition::Claimed
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_in_flight_result_transfer_keeps_its_frozen_call_allowance() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-call-policy"),
+                None,
+                b"result",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        runtime
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get_mut(&id)
+            .unwrap()
+            .result
+            .as_mut()
+            .unwrap()
+            .expires_at = Instant::now() + Duration::from_millis(25);
+        let mut result = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .result
+            .unwrap();
+        result.call_policy = Some(call_policy_snapshot(
+            0,
+            WorkerJobSettingsV1::default().call_policy(),
+        ));
+        runtime
+            .result_reference_with_policy(&result, result.call_policy.as_ref())
+            .unwrap();
+
+        let shorter = WorkerJobSettingsV1 {
+            control_timeout_seconds: 1,
+            transfer_timeout_seconds: 1,
+            ..WorkerJobSettingsV1::default()
+        };
+        runtime
+            .apply_policy(ApplyAdmissionPolicyRequest {
+                context: None,
+                policy_revision: Some(worker_policy_revision_v1(1)),
+                values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&shorter),
+            })
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+
+        let receipt_deadline = runtime
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get(&id)
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap()
+            .receipt_deadline
+            .unwrap();
+        assert!(
+            receipt_deadline >= Instant::now() + Duration::from_secs(4),
+            "the later one-second policy must not shorten the accepted five-second receipt window"
+        );
+        runtime.acknowledge_result(result).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4091,14 +4463,23 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn cancel_drain_timeout_fails_the_worker_epoch() {
+    async fn acknowledged_pool_reduction_preserves_an_old_result_reservation() {
         let adapter = TestAdapter::new();
-        adapter.ignore_cancel.store(true, Ordering::Release);
-        let policy = JobRuntimePolicy {
-            cancel_drain: Duration::from_millis(30),
-            ..JobRuntimePolicy::default()
-        };
-        let (runtime, shutdown, catalog) = runtime(policy, Arc::clone(&adapter));
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let defaults = WorkerJobSettingsV1::default();
+        let applied = runtime
+            .apply_policy(ApplyAdmissionPolicyRequest {
+                context: None,
+                policy_revision: Some(worker_policy_revision_v1(1)),
+                values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&defaults),
+            })
+            .unwrap();
+        assert_eq!(
+            AckDisposition::try_from(applied.acknowledgement.unwrap().disposition).unwrap(),
+            AckDisposition::Accepted
+        );
+
         let reply = runtime
             .submit(request(
                 &catalog,
@@ -4106,7 +4487,115 @@ mod tests {
                 "lifecycle.open",
                 owner(OwnerKind::Open, "window-1", "open-1"),
                 None,
-                b"ignore-cancel",
+                b"block",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Running).await;
+
+        let reduced = WorkerJobSettingsV1 {
+            result_payload_mib: 1,
+            unclaimed_result_mib: 1,
+            ..defaults
+        };
+        let applied = runtime
+            .apply_policy(ApplyAdmissionPolicyRequest {
+                context: None,
+                policy_revision: Some(worker_policy_revision_v1(2)),
+                values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&reduced),
+            })
+            .unwrap();
+        let report = applied.resources.unwrap();
+        let pool = report
+            .usage
+            .iter()
+            .find(|usage| usage.resource.as_deref() == Some("result-reserved-bytes"))
+            .unwrap();
+        assert!(pool.in_use > pool.limit.unwrap());
+
+        adapter.release();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        assert!(!shutdown.is_cancelled());
+        assert_eq!(
+            runtime
+                .apply_policy(ApplyAdmissionPolicyRequest {
+                    context: None,
+                    policy_revision: Some(worker_policy_revision_v1(1)),
+                    values: prisena_format_plugin_contract::encode_worker_job_settings_v1(
+                        &defaults,
+                    ),
+                })
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn running_job_and_retained_result_keep_their_accepted_policy_snapshot() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let accepted_policy = WorkerJobPolicyV1 {
+            unclaimed_result_seconds: 10,
+            ..WorkerJobSettingsV1::default().job_policy(WorkerOpenReadPolicyV1::default())
+        };
+        let reply = runtime
+            .submit(with_job_policy(
+                request(
+                    &catalog,
+                    1,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-1", "open-1"),
+                    None,
+                    b"block",
+                ),
+                accepted_policy,
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Running).await;
+
+        let current = WorkerJobSettingsV1 {
+            unclaimed_result_seconds: 5,
+            control_timeout_seconds: 1,
+            transfer_timeout_seconds: 1,
+            ..WorkerJobSettingsV1::default()
+        };
+        runtime
+            .apply_policy(ApplyAdmissionPolicyRequest {
+                context: None,
+                policy_revision: Some(worker_policy_revision_v1(1)),
+                values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&current),
+            })
+            .unwrap();
+        adapter.release();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let state = runtime.state.lock().unwrap();
+        let job = state.jobs.get(&id).unwrap();
+        assert_eq!(job.policy.values, accepted_policy);
+        assert!(job.result.as_ref().unwrap().expires_at >= Instant::now() + Duration::from_secs(9));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancel_drain_timeout_fails_the_worker_epoch() {
+        let adapter = TestAdapter::new();
+        adapter.ignore_cancel.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let reply = runtime
+            .submit(with_job_policy(
+                request(
+                    &catalog,
+                    1,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-1", "open-1"),
+                    None,
+                    b"ignore-cancel",
+                ),
+                WorkerJobPolicyV1 {
+                    cancel_drain_seconds: 1,
+                    ..WorkerJobSettingsV1::default().job_policy(WorkerOpenReadPolicyV1::default())
+                },
             ))
             .unwrap();
         let id = job_id(&reply);
@@ -4119,7 +4608,7 @@ mod tests {
                 cancellation_nonce: Some("cancel-1".into()),
             })
             .unwrap();
-        tokio::time::timeout(Duration::from_secs(1), shutdown.cancelled())
+        tokio::time::timeout(Duration::from_secs(2), shutdown.cancelled())
             .await
             .unwrap();
         adapter.release();
@@ -4313,21 +4802,23 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn optional_execution_timeout_cancels_drains_and_fails_only_the_job() {
         let adapter = TestAdapter::new();
-        let policy = JobRuntimePolicy {
-            query_execution: Some(Duration::from_millis(20)),
-            cancel_drain: Duration::from_millis(100),
-            ..JobRuntimePolicy::default()
-        };
-        let (runtime, shutdown, catalog) = runtime(policy, adapter);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
         let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
         let reply = runtime
-            .submit(request(
-                &catalog,
-                2,
-                "lifecycle.query",
-                owner(OwnerKind::Session, "window-1", &session_id),
-                Some(&session_id),
-                b"block",
+            .submit(with_job_policy(
+                request(
+                    &catalog,
+                    2,
+                    "lifecycle.query",
+                    owner(OwnerKind::Session, "window-1", &session_id),
+                    Some(&session_id),
+                    b"block",
+                ),
+                WorkerJobPolicyV1 {
+                    query_execution_seconds: Some(1),
+                    cancel_drain_seconds: 1,
+                    ..WorkerJobSettingsV1::default().job_policy(WorkerOpenReadPolicyV1::default())
+                },
             ))
             .unwrap();
         let id = job_id(&reply);

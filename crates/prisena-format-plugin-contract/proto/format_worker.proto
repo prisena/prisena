@@ -124,6 +124,12 @@ message JobPolicySnapshot {
   repeated PolicyValue values = 3;
 }
 
+message CallPolicySnapshot {
+  optional string settings_revision = 1;
+  optional string policy_schema_sha256 = 2;
+  repeated PolicyValue values = 3;
+}
+
 message SubmitJobRequest {
   optional CallContext context = 1;
   optional SubmissionReference submission = 2;
@@ -199,6 +205,7 @@ message ResultReference {
   uint64 encoded_bytes = 5;
   bytes object_sha256 = 6;
   optional SessionReference published_session = 7;
+  optional CallPolicySnapshot call_policy = 8;
 }
 
 message CredentialRequest {

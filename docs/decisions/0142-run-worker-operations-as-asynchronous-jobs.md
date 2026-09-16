@@ -21,8 +21,13 @@
   Protobuf identity and bounded inherited control/bulk lanes. [Implement
   bounded asynchronous Worker Jobs and generic host dispatch](https://github.com/prisena/prisena/issues/304)
   implements the common Job state, scheduling, cancellation, result and owner
-  lifecycle through the non-shipping adapter. Settings and product integration
-  remain pending; these foundation gates do not claim those behaviors.
+  lifecycle through the non-shipping adapter. [Persist and apply configurable
+  Worker Job policies](https://github.com/prisena/prisena/issues/306) implements
+  schema-v3 persistence, all 20 controls, class/constraint-bound catalog
+  identity, connection-independent Job snapshots, explicit call snapshots and
+  saved-pending/applied policy projection across the three effect boundaries.
+  Product cutover remains pending; these foundation gates do not claim
+  production format behavior.
 - **Decision ticket:** [Decide the asynchronous Worker Job model and operation
   catalog](https://github.com/prisena/prisena/issues/293)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

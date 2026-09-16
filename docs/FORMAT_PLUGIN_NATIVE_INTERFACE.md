@@ -349,6 +349,25 @@ verified catalog-supported ranges. Invalid combinations reject without
 clamping. A configurable payload increase uses bounded chunking and cannot
 raise hidden parser/wire ceilings.
 
+The implemented schema-v3 `workerJobs` section carries all 20 registered
+values. `nextJob` values enter the immutable submission envelope before
+readiness/queue wait; `nextAdmission` values become callable only after an
+exact revision acknowledgement and reductions drain without resizing accepted
+work; `nextCall` values are copied once when each control or bulk exchange
+starts. The same artifact-bound catalog identity validates stored values,
+host requests, Worker application and frontend controls while a Worker is
+stopped. Query and Generate execution timeouts default to none.
+
+The catalog identity covers class/call applicability and its cross-field
+constraints. Native request acceptance can mint a connection-independent
+policy token containing the Settings Document Revision, common Job/result
+limits and the current Open/Evidence read policy; a later Worker connection may
+submit that older accepted token only after acknowledging an equal or newer
+admission revision. Result fetch, completion and receipt carry their own call
+snapshot so an acknowledged settings edit cannot shorten an exchange already
+in progress. Shutdown derives its wait from accepted Jobs' frozen cancel-drain
+budgets plus the acknowledged control deadline.
+
 ## Implementation and acceptance
 
 The replacement implementation must cover the complete gates named in

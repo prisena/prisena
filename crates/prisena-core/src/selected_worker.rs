@@ -26,12 +26,15 @@ use prisena_format_plugin_contract::grpc_wire::{
 };
 use prisena_format_plugin_contract::{
     MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, OperationClassV1, OperationDeclarationV1,
+    WorkerJobSettingsV1, validate_worker_job_settings_v1,
 };
 use prisena_format_plugin_host::{
-    HostJobRequest, HostJobResult, HostSubmission, PreparedHostJob, WorkerConnection,
-    WorkerConnectionError,
+    FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostSubmission, PreparedHostJob,
+    WorkerConnection, WorkerConnectionError,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::application_preferences::WorkerJobPolicyConstraint;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,10 +178,33 @@ struct RoutedOperation {
     worker: Arc<WorkerConnection>,
 }
 
-#[derive(Default)]
 struct WorkerRegistryState {
     workers: BTreeMap<String, Arc<WorkerConnection>>,
     operations: BTreeMap<String, RoutedOperation>,
+    policy_revision: u64,
+    policy_settings: WorkerJobSettingsV1,
+    applied_policy_revision: Option<u64>,
+    policy_constraint: Option<WorkerJobPolicyConstraint>,
+}
+
+impl Default for WorkerRegistryState {
+    fn default() -> Self {
+        Self {
+            workers: BTreeMap::new(),
+            operations: BTreeMap::new(),
+            policy_revision: 0,
+            policy_settings: WorkerJobSettingsV1::default(),
+            applied_policy_revision: None,
+            policy_constraint: Some(WorkerJobPolicyConstraint::WorkerUnavailable),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkerPolicyStatus {
+    pub committed_revision: u64,
+    pub applied_revision: Option<u64>,
+    pub constraint: Option<WorkerJobPolicyConstraint>,
 }
 
 #[derive(Default)]
@@ -221,6 +247,11 @@ impl FormatWorkerRegistry {
                 "operation",
             ));
         }
+        let existing_workers_are_current = state.workers.is_empty()
+            || state.applied_policy_revision == Some(state.policy_revision);
+        worker
+            .apply_worker_job_settings(state.policy_revision, state.policy_settings)
+            .map_err(SelectedHostError::from)?;
         for declaration in declarations {
             state.operations.insert(
                 declaration.operation_key.clone(),
@@ -232,7 +263,81 @@ impl FormatWorkerRegistry {
             );
         }
         state.workers.insert(worker_group_id, worker);
+        if existing_workers_are_current {
+            state.applied_policy_revision = Some(state.policy_revision);
+            state.policy_constraint = None;
+        }
         Ok(())
+    }
+
+    pub fn apply_worker_job_settings(
+        &self,
+        document_revision: u64,
+        settings: WorkerJobSettingsV1,
+    ) -> Result<(), SelectedHostError> {
+        validate_worker_job_settings_v1(&settings).map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidCatalog, "worker-job-policy")
+        })?;
+        let workers = {
+            let mut state = lock(&self.state)?;
+            if document_revision < state.policy_revision
+                || document_revision == state.policy_revision && settings != state.policy_settings
+            {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::RequestConflict,
+                    "worker-job-policy-revision",
+                ));
+            }
+            state.policy_revision = document_revision;
+            state.policy_settings = settings;
+            if state.workers.is_empty() {
+                state.applied_policy_revision = None;
+                state.policy_constraint = Some(WorkerJobPolicyConstraint::WorkerUnavailable);
+                return Ok(());
+            }
+            state.policy_constraint = Some(WorkerJobPolicyConstraint::AcknowledgementPending);
+            state.workers.values().cloned().collect::<Vec<_>>()
+        };
+        for worker in workers {
+            if let Err(error) = worker.apply_worker_job_settings(document_revision, settings) {
+                if let Ok(mut state) = self.state.lock()
+                    && state.policy_revision == document_revision
+                    && state.policy_settings == settings
+                {
+                    state.policy_constraint = Some(match error {
+                        WorkerConnectionError::ControlTimeout => {
+                            WorkerJobPolicyConstraint::AcknowledgementTimedOut
+                        }
+                        WorkerConnectionError::WorkerLost => {
+                            WorkerJobPolicyConstraint::WorkerUnavailable
+                        }
+                        WorkerConnectionError::Conflict
+                        | WorkerConnectionError::InvalidRequest
+                        | WorkerConnectionError::FailedPrecondition
+                        | WorkerConnectionError::CapacityExceeded => {
+                            WorkerJobPolicyConstraint::PolicyRejected
+                        }
+                        _ => WorkerJobPolicyConstraint::WorkerProtocolFailed,
+                    });
+                }
+                return Err(error.into());
+            }
+        }
+        let mut state = lock(&self.state)?;
+        if state.policy_revision == document_revision && state.policy_settings == settings {
+            state.applied_policy_revision = Some(document_revision);
+            state.policy_constraint = None;
+        }
+        Ok(())
+    }
+
+    pub fn worker_policy_status(&self) -> Result<WorkerPolicyStatus, SelectedHostError> {
+        let state = lock(&self.state)?;
+        Ok(WorkerPolicyStatus {
+            committed_revision: state.policy_revision,
+            applied_revision: state.applied_policy_revision,
+            constraint: state.policy_constraint,
+        })
     }
 
     pub fn operation_descriptor(&self, operation_key: &str) -> Option<FormatOperationDescriptor> {
@@ -246,7 +351,14 @@ impl FormatWorkerRegistry {
     }
 
     fn route(&self, operation_key: &str) -> Result<RoutedOperation, SelectedHostError> {
-        let route = lock(&self.state)?
+        let state = lock(&self.state)?;
+        if state.applied_policy_revision != Some(state.policy_revision) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "worker-job-policy-pending",
+            ));
+        }
+        let route = state
             .operations
             .get(operation_key)
             .cloned()
@@ -411,6 +523,7 @@ impl Workbench {
         operation_key: &str,
         target: &FormatJobTarget,
         private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
     ) -> Result<u64, SelectedHostError> {
         self.ensure_open()?;
         let route = self.process.workers.route(operation_key)?;
@@ -430,14 +543,17 @@ impl Workbench {
             }
         }
         let (owner, session_id) = owner_for_target(&self.window_id, target)?;
-        let prepared = route.worker.prepare_job(HostJobRequest {
-            operation_key: operation_key.into(),
-            owner: owner.clone(),
-            session_id: session_id.clone(),
-            private_request: private_payload.into_bytes(),
-            source_binding: None,
-            connection_revision: None,
-        })?;
+        let prepared = route.worker.prepare_job_with_policy(
+            HostJobRequest {
+                operation_key: operation_key.into(),
+                owner: owner.clone(),
+                session_id: session_id.clone(),
+                private_request: private_payload.into_bytes(),
+                source_binding: None,
+                connection_revision: None,
+            },
+            policy,
+        )?;
         let sequence = prepared.submission().sequence;
         let mut state = lock(&self.state)?;
         if state
@@ -486,8 +602,9 @@ impl Workbench {
         operation_key: &str,
         target: &FormatJobTarget,
         private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
     ) -> Result<FormatJobSubmission, SelectedHostError> {
-        let sequence = self.prepare_job(operation_key, target, private_payload)?;
+        let sequence = self.prepare_job(operation_key, target, private_payload, policy)?;
         self.submit_prepared(sequence)
     }
 
@@ -1116,5 +1233,40 @@ mod tests {
         assert!(process.create_workbench("window-1").is_err());
         first.shutdown().unwrap();
         assert!(process.create_workbench("window-1").is_ok());
+    }
+
+    #[test]
+    fn lazy_policy_state_rejects_changed_values_at_one_document_revision() {
+        let registry = FormatWorkerRegistry::default();
+        let settings = WorkerJobSettingsV1 {
+            queued_jobs: 32,
+            queued_jobs_per_window: 16,
+            ..WorkerJobSettingsV1::default()
+        };
+        registry.apply_worker_job_settings(7, settings).unwrap();
+        assert_eq!(
+            registry.worker_policy_status().unwrap(),
+            WorkerPolicyStatus {
+                committed_revision: 7,
+                applied_revision: None,
+                constraint: Some(WorkerJobPolicyConstraint::WorkerUnavailable),
+            }
+        );
+
+        let error = registry
+            .apply_worker_job_settings(
+                7,
+                WorkerJobSettingsV1 {
+                    queued_jobs: 48,
+                    queued_jobs_per_window: 16,
+                    ..settings
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code, SelectedHostErrorCode::RequestConflict);
+        assert_eq!(
+            registry.worker_policy_status().unwrap().committed_revision,
+            7
+        );
     }
 }

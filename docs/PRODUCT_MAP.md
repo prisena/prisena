@@ -39,11 +39,12 @@ independently within Worker capacity; each Session has at most one unfinished
 Query. Query fully executes while retaining a bounded window, explicit cancel
 waits for drain, and receipt/expiry governs undelivered results and orphan Opens.
 All agreed concurrency, queue, timeout and result-retention values are editable
-in Opening & Resources. Existing Jobs keep their accepted policy; lowering
-shared capacity affects later admission without canceling them. The new Job and
-result lifecycle is implemented with typed in-memory defaults. Durable Settings
-and product integration remain pending. The exact transport and common Job
-foundation plus non-shipping lifecycle adapter pass focused native tests; that
+in Opening & Resources. Schema v3 persists the exact 20-value catalog, migrates
+v1→v2→v3, broadcasts across Windows, freezes `nextJob`/`nextCall`, and applies
+`nextAdmission` only after Worker acknowledgement. Existing Jobs keep their
+accepted policy; lowering shared capacity affects later admission without
+canceling or resizing them. The exact transport, configurable Job foundation
+and non-shipping lifecycle adapter pass focused native/frontend tests; that
 evidence does not establish format, production Session or product integration.
 
 [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md) accepts

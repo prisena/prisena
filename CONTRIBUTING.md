@@ -52,6 +52,9 @@ is the non-shipping lifecycle adapter. The incomplete production catalog and
 isolated-format binaries fail before Hello. Delegated authority, production
 Session arenas/adapters and cutover are still pending. The lifecycle adapter
 covers the common published-Session handle and orphan cleanup.
+The schema-v3 `workerJobs` section and all 20 Opening & Resources controls are
+implemented: run `bun run default-worker:check`, the focused settings tests and
+the selected-host graph gate when changing their catalog or effect timing.
 Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing

@@ -6,9 +6,11 @@
 //! these declarations as an admitted snapshot.
 
 pub mod grpc;
+mod job_policy;
 mod operation;
 
 pub use grpc::wire as grpc_wire;
+pub use job_policy::*;
 pub use operation::*;
 
 use schemars::JsonSchema;
