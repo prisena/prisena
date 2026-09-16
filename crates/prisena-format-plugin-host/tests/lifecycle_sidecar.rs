@@ -285,6 +285,25 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
         .unwrap();
     let projection: serde_json::Value = serde_json::from_slice(&projection).unwrap();
     assert_eq!(projection["sessionId"], session_2);
+    let staged_projection_request = serde_json::to_vec(&serde_json::json!({
+        "padding": "p".repeat(128 * 1024),
+    }))
+    .unwrap();
+    let staged_projection = connection
+        .project_retained(
+            "lifecycle.project",
+            session_2.clone(),
+            staged_projection_request,
+        )
+        .unwrap();
+    let staged_projection: serde_json::Value = serde_json::from_slice(&staged_projection).unwrap();
+    assert_eq!(
+        staged_projection["request"]["padding"]
+            .as_str()
+            .unwrap()
+            .len(),
+        128 * 1024
+    );
     assert_eq!(
         connection
             .release_session(

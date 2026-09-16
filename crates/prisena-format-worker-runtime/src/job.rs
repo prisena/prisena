@@ -1086,6 +1086,10 @@ impl JobRuntime {
                         job_id,
                         AdapterFailure::new("credentialUnavailable", "credential"),
                     );
+                    let launches = self.select_launches_locked(&mut state)?;
+                    drop(state);
+                    self.spawn_launches(launches);
+                    self.state_changed.notify_waiters();
                     return Ok(ack(AckDisposition::Unavailable, "credentials"));
                 }
                 CredentialAvailability::Available => {}
@@ -1387,25 +1391,27 @@ impl JobRuntime {
             .session
             .as_ref()
             .and_then(|session| session.session_id.as_deref())
-            .ok_or_else(|| Status::invalid_argument("session id is required"))?;
-        let operation_key = required_id(&request.operation_key, "operation key")?;
+            .ok_or_else(|| Status::invalid_argument("session id is required"))?
+            .to_owned();
+        let operation_key = required_id(&request.operation_key, "operation key")?.to_owned();
         let declaration = self
             .declarations
-            .get(operation_key)
+            .get(&operation_key)
             .filter(|declaration| declaration.class == OperationClassV1::RetainedProjection)
+            .cloned()
             .ok_or_else(|| Status::failed_precondition("operation is not a retained projection"))?;
         if request.private_request_schema_sha256.as_deref()
             != Some(declaration.request_schema_sha256.0.as_str())
-            || request.staged_input.is_some()
+            || (request.staged_input.is_some() && !request.inline_private_json.is_empty())
             || request.inline_private_json.len() > declaration.max_request_bytes as usize
         {
             return Err(Status::invalid_argument("invalid projection request"));
         }
-        {
+        let private_request = {
             let mut state = self.lock()?;
             if state
                 .session_owners
-                .get(session_id)
+                .get(&session_id)
                 .is_none_or(|session| !session.claimed)
             {
                 return Err(Status::not_found("unknown Session"));
@@ -1415,13 +1421,29 @@ impl JobRuntime {
                     "retained projection capacity is full",
                 ));
             }
+            let private_request = if let Some(reference) = request.staged_input.as_ref() {
+                let claim = claim_staged_input(
+                    &mut state,
+                    reference,
+                    declaration.max_request_bytes as usize,
+                )?;
+                state.queued_parameter_bytes =
+                    state.queued_parameter_bytes.saturating_sub(claim.total);
+                claim.bytes
+            } else {
+                request.inline_private_json
+            };
             state.retained_projection_active += 1;
-        }
-        let outcome = self.adapter.project_retained(RetainedProjectionRequest {
-            operation_key: operation_key.into(),
-            session_id: session_id.into(),
-            private_request: request.inline_private_json,
-        });
+            private_request
+        };
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.adapter.project_retained(RetainedProjectionRequest {
+                operation_key,
+                session_id,
+                private_request,
+            })
+        }))
+        .unwrap_or_else(|_| Err(AdapterFailure::new("adapterPanic", "projection")));
         let mut state = self.lock()?;
         state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
@@ -2237,44 +2259,7 @@ fn claim_private_request(
                 "inline and staged private input are mutually exclusive",
             ));
         }
-        let transfer_id = required_id(&reference.transfer_id, "transfer id")?;
-        let staged = state
-            .staged_inputs
-            .remove(transfer_id)
-            .ok_or_else(|| Status::not_found("staged input is absent"))?;
-        if staged.total != reference.encoded_bytes || staged.digest != reference.object_sha256 {
-            state.staged_inputs.insert(transfer_id.into(), staged);
-            return Err(Status::failed_precondition("staged input identity changed"));
-        }
-        let (total, digest, expires_at, bytes) = match staged {
-            StagedInput {
-                total,
-                digest,
-                expires_at,
-                state: StagedInputState::Ready(bytes),
-            } => (total, digest, expires_at, bytes),
-            staged => {
-                state.staged_inputs.insert(transfer_id.into(), staged);
-                return Err(Status::failed_precondition("staged input is incomplete"));
-            }
-        };
-        if bytes.len() > declaration.max_request_bytes as usize {
-            state.staged_inputs.insert(
-                transfer_id.into(),
-                StagedInput {
-                    total,
-                    digest,
-                    expires_at,
-                    state: StagedInputState::Ready(bytes),
-                },
-            );
-            return Err(Status::resource_exhausted("private request is too large"));
-        }
-        return Ok(ClaimedPrivateRequest {
-            bytes,
-            total,
-            staged: true,
-        });
+        return claim_staged_input(state, reference, declaration.max_request_bytes as usize);
     }
     if request.inline_private_json.len() > declaration.max_request_bytes as usize {
         return Err(Status::resource_exhausted("private request is too large"));
@@ -2294,6 +2279,51 @@ fn claim_private_request(
         bytes,
         total,
         staged: false,
+    })
+}
+
+fn claim_staged_input(
+    state: &mut RuntimeState,
+    reference: &TransferReference,
+    max_request_bytes: usize,
+) -> Result<ClaimedPrivateRequest, Status> {
+    let transfer_id = required_id(&reference.transfer_id, "transfer id")?;
+    let staged = state
+        .staged_inputs
+        .remove(transfer_id)
+        .ok_or_else(|| Status::not_found("staged input is absent"))?;
+    if staged.total != reference.encoded_bytes || staged.digest != reference.object_sha256 {
+        state.staged_inputs.insert(transfer_id.into(), staged);
+        return Err(Status::failed_precondition("staged input identity changed"));
+    }
+    let (total, digest, expires_at, bytes) = match staged {
+        StagedInput {
+            total,
+            digest,
+            expires_at,
+            state: StagedInputState::Ready(bytes),
+        } => (total, digest, expires_at, bytes),
+        staged => {
+            state.staged_inputs.insert(transfer_id.into(), staged);
+            return Err(Status::failed_precondition("staged input is incomplete"));
+        }
+    };
+    if bytes.len() > max_request_bytes {
+        state.staged_inputs.insert(
+            transfer_id.into(),
+            StagedInput {
+                total,
+                digest,
+                expires_at,
+                state: StagedInputState::Ready(bytes),
+            },
+        );
+        return Err(Status::resource_exhausted("private request is too large"));
+    }
+    Ok(ClaimedPrivateRequest {
+        bytes,
+        total,
+        staged: true,
     })
 }
 
@@ -3302,7 +3332,10 @@ mod tests {
         let shutdown = CancellationToken::new();
         let runtime = JobRuntime::new(
             &catalog,
-            JobRuntimePolicy::default(),
+            JobRuntimePolicy {
+                open_concurrency: 1,
+                ..JobRuntimePolicy::default()
+            },
             adapter,
             CallContext {
                 worker_epoch: Some("test-epoch".into()),
@@ -3326,6 +3359,20 @@ mod tests {
         let reply = runtime.submit(remote_request).unwrap();
         let id = job_id(&reply);
         wait_for_state(&runtime, &id, JobState::AwaitingCredentials).await;
+        let mut competitor = request(
+            &catalog,
+            2,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-2", "open-2"),
+            None,
+            b"remote-2",
+        );
+        competitor.source_binding = Some("source-2".into());
+        competitor.connection_revision = Some("revision-2".into());
+        competitor.submission.as_mut().unwrap().envelope_sha256 =
+            submission_envelope_sha256(&competitor);
+        let competitor_id = job_id(&runtime.submit(competitor).unwrap());
+        wait_for_state(&runtime, &competitor_id, JobState::Queued).await;
         let snapshot = runtime
             .poll(PollJobsRequest {
                 context: None,
@@ -3354,6 +3401,7 @@ mod tests {
             })
             .unwrap();
         wait_for_state(&runtime, &id, JobState::Failed).await;
+        wait_for_state(&runtime, &competitor_id, JobState::AwaitingCredentials).await;
         assert!(!shutdown.is_cancelled());
     }
 

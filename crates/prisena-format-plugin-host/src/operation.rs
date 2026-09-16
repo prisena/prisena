@@ -799,7 +799,21 @@ impl WorkerConnection {
             .inner
             .declarations
             .get(operation_key)
+            .cloned()
             .ok_or(WorkerConnectionError::InvalidRequest)?;
+        if private_request.len() > declaration.max_request_bytes as usize {
+            return Err(WorkerConnectionError::CapacityExceeded);
+        }
+        let staged_input = if private_request.len() > INLINE_PRIVATE_JSON_BYTES {
+            let input_transfer_id = format!(
+                "projection-input-{}-{}",
+                self.inner.call_context.connection_epoch,
+                next_identity(&self.inner.next_transfer)?
+            );
+            Some(self.stage_input(input_transfer_id, &private_request)?)
+        } else {
+            None
+        };
         let transfer_id = format!(
             "projection-{}-{}",
             self.inner.call_context.connection_epoch,
@@ -814,8 +828,12 @@ impl WorkerConnection {
                 }),
                 operation_key: Some(operation_key.into()),
                 private_request_schema_sha256: Some(declaration.request_schema_sha256.0.clone()),
-                inline_private_json: private_request,
-                staged_input: None,
+                inline_private_json: if staged_input.is_some() {
+                    Vec::new()
+                } else {
+                    private_request
+                },
+                staged_input,
                 transfer_id: Some(transfer_id.clone()),
             });
             request.set_timeout(timeout);
@@ -941,6 +959,14 @@ impl WorkerConnection {
             "input-{}-{sequence}",
             self.inner.call_context.connection_epoch
         );
+        self.stage_input(transfer_id, bytes)
+    }
+
+    fn stage_input(
+        &self,
+        transfer_id: String,
+        bytes: &[u8],
+    ) -> Result<TransferReference, WorkerConnectionError> {
         let bytes = Arc::new(bytes.to_vec());
         let digest = Sha256::digest(bytes.as_slice()).to_vec();
         let total = bytes.len() as u64;
