@@ -1,16 +1,16 @@
 [package]
 name = "prisena-format-worker-runtime"
 version = "0.1.0"
-description = "Bounded operation transport, scheduling, host ports, and candidate lifecycle for Prisena format workers"
+description = "Bounded inherited-lane gRPC runtime for Prisena Format Workers"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
 publish = false
 
 [dependencies]
-libc = "0.2"
+futures-util.workspace = true
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
-serde_json = "1"
-
-[dev-dependencies]
-tempfile = "3"
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+tonic.workspace = true

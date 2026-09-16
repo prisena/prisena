@@ -1,12 +1,12 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; implementation pending.** ADR-0139 through ADR-0146 define
-> this interface. At baseline `3ef5c9e`, the application still defaults to the
-> static `compatibility-all` composition and the non-shipping Worker foundation
-> still uses PFO1, host source/helper ports, accounting grants and candidate
-> commit. Treat those implementations only as regression evidence. New redirect
-> work follows this document and the linked ADRs.
+> **Accepted target; transport foundation implemented.** ADR-0139 through
+> ADR-0146 define this interface. The non-shipping Worker now uses the exact
+> Protobuf descriptor identity and two bounded tonic/prost gRPC connections over
+> inherited Unix streams. The application still defaults to the static
+> `compatibility-all` composition; Job execution, delegated authority,
+> Worker-owned Sessions/generation and the final cutover remain pending.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
 Jobs, Query, generation, source/output authority, Worker loss or native
@@ -80,7 +80,7 @@ never falls back by inventory order or failure.
 Catalog values and validation semantics contribute to the exact operation
 contract identity together with the common Protobuf descriptor set, RPC
 streaming modes, lane/bootstrap rules, state/receipt/retirement semantics,
-fixed wire/buffer policy, settings schema and target platform. Applied setting
+fixed wire/buffer policy, settings schema and target platform/SDK. Applied setting
 values are Job snapshots, not artifact/contract identities.
 
 Unknown common Protobuf wire fields may be ignored according to Protobuf rules.
@@ -161,11 +161,14 @@ Settings/Connection management remain host operations.
 | `canceling` | Cancellation is installed; execution capacity remains occupied while work drains. |
 | `succeeded`, `failed`, `canceled` | Immutable terminal outcome after adapter/helper/request work has drained. |
 
-The common control interface provides Hello, SubmitJob, LookupSubmission,
-PollJobs, SupplyCredentials, CancelJob, FetchResult, AcknowledgeResult,
-DiscardResult, ProjectRetained, ReleaseSession/Owner,
-RevokeConnectionRevision, ApplyAdmissionPolicy and Shutdown. Generated method
-spellings may differ; these meanings and correlations may not.
+The common gRPC interface provides Hello and WatchLane on both lanes. The
+control lane provides SubmitJob, LookupSubmission, RetireSubmissions, PollJobs,
+SupplyCredentials, CancelJob, AcknowledgeResult, DiscardResult,
+ReleaseSession/Owner, RevokeConnectionRevision, ApplyAdmissionPolicy and
+its scope-labelled resource report, and Shutdown. The bulk lane provides
+StageInput, FetchResult and ProjectRetained.
+Generated method spellings may differ; these meanings, lanes and correlations
+may not.
 
 A stable monotonic submission identity plus immutable-envelope digest makes
 Submit retryable after an uncertain RPC result. Duplicate identity returns the
@@ -283,11 +286,12 @@ process-group reap and starts a fresh epoch without replaying Jobs or Sessions.
 
 The contract keeps finite fixed parser/wire bounds independently from Settings,
 including 64 KiB control messages, 256 KiB bulk chunks, bounded concurrent
-streams/buffers, 32 Worker entries, 512 Functions, 64 diagnostics and a 1 MiB
-frontend capability-directory projection. Credential components retain their
-8 KiB access-key, 16 KiB secret and 32 KiB token ceilings. Format decoders,
-generation profiles, helper protocols and cleanup retain their own documented
-safety ceilings.
+streams/buffers, at most 64 MiB and 4,096 chunks per transferred object, 32
+Worker entries, 512 Functions, 64 diagnostics and a 1 MiB frontend
+capability-directory projection. Credential components retain their 8 KiB
+access-key, 16 KiB secret and 32 KiB token ceilings. Format decoders, generation
+profiles, helper protocols and cleanup retain their own documented safety
+ceilings.
 
 Configurable capacity/result/deadline values remain finite, typed and within
 verified catalog-supported ranges. Invalid combinations reject without
@@ -305,7 +309,7 @@ owner/process teardown; and every local/contained-remote/native resource matrix.
 
 The [Application Worker Cutover](decisions/0144-build-one-default-format-worker-with-the-application.md)
 occurs once after all eight adapters pass. It removes `compatibility-all`,
-`selected-worker`, PFO1, host ports/accounting/candidates, static direct
+`selected-worker`, remaining host ports/accounting/candidates, static direct
 dispatch, `embeddedMigration` and host format/engine/writer/helper dependencies
 in the same product switch. Foundations may land earlier, but no shipping format
 mixes providers or falls back to static execution.

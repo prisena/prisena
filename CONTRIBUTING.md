@@ -25,6 +25,7 @@ Required tools:
 - macOS and Xcode Command Line Tools;
 - Bun 1.4.0;
 - Rust 1.94 or newer and Cargo — `rust-toolchain.toml` selects it for you;
+- Protobuf compiler (`protoc`) 33.4 for the exact checked gRPC descriptor set;
 - Python 3.12+ for verified offline-generator resource preparation;
 - CMake 3.25+ for the native ORC Generator helper;
 - registry access on the first build, or a populated local dependency cache.
@@ -43,7 +44,9 @@ in project scratch and generated bundle resources stay untracked.
 
 ## Format Worker redirect
 
-ADR-0139 through ADR-0146 are the accepted target, with implementation pending.
+ADR-0139 through ADR-0146 are the accepted target. The exact gRPC transport
+foundation is implemented; Jobs, Sessions, authority, adapters and cutover are
+still pending.
 Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing
@@ -52,21 +55,21 @@ Application Worker Cutover. The archived
 [build](docs/FORMAT_PLUGIN_BUILDS.md),
 [capability](docs/FORMAT_PLUGIN_CAPABILITIES.md) and
 [migration](docs/FORMAT_PLUGIN_MIGRATION.md) documents preserve old evidence;
-do not add new selection flags, cohorts, per-format cutovers, PFO1 ports,
+do not add new selection flags, cohorts, per-format cutovers, framed fallbacks,
 candidate commit or `available/notSelected` behavior.
 
-At baseline `3ef5c9e`, ordinary `bun run tauri dev/build` still runs the static
-all-format application. The older `prisena:*` selection modes and PFO1 Worker
-exist only as non-shipping regression foundations until replacement. Their
-focused Rust gates remain useful while the corresponding implementation is
-present:
+Ordinary `bun run tauri dev/build` still runs the static all-format
+application. The older `prisena:*` selection modes remain a non-shipping build
+foundation until replacement. The Worker transport uses tonic/prost over two
+inherited Unix streams, but its Job methods deliberately fail closed until the
+next ordered implementation. Its focused Rust gates are:
 
 ```bash
 cargo test --locked -p prisena-format-plugin-contract
 cargo test --locked -p prisena-format-worker-runtime
-cargo test --locked -p prisena-format-plugin-host --test operation_connection -- --test-threads=1
+cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-worker --test grpc_handshake
 cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-worker --test lifecycle_sidecar
-cargo test --locked -p prisena-core --no-default-features --features selected-worker --test selected_worker_lifecycle
+bun run format-host:check
 ```
 
 These tests do not make a production format Worker available and do not satisfy

@@ -5,14 +5,10 @@
 //! code. The host validates all value grammars and identities before publishing
 //! these declarations as an admitted snapshot.
 
-mod framing;
+pub mod grpc;
 mod operation;
 
-pub use framing::{
-    OPERATION_FRAME_FINAL, OPERATION_FRAME_HEADER_BYTES, OperationFrameContractV1,
-    OperationFrameHeaderV1, OperationFrameKindV1, OperationFrameLaneV1,
-    operation_frame_contract_v1, read_operation_frame, write_operation_frame,
-};
+pub use grpc::wire as grpc_wire;
 pub use operation::*;
 
 use schemars::JsonSchema;

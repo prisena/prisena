@@ -1,9 +1,10 @@
 # Format Worker startup and availability
 
 > [!IMPORTANT]
-> **Accepted target; implementation pending.** The current `3ef5c9e` runtime
+> **Accepted target; startup behavior pending.** The current runtime still
 > validates/starts one selected cohort before rendering and turns any Worker
-> loss into a global epoch failure. The target below instead keeps the ordinary
+> loss into a global epoch failure. Its supervised operation lanes now use the
+> exact bounded gRPC transport; the target below instead keeps the ordinary
 > host usable, verifies each fixed Worker Package independently, starts lazily
 > and supports explicit failed-Worker retry. Current code is regression evidence,
 > not implementation guidance for the redirect.

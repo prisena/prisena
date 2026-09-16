@@ -1,0 +1,365 @@
+syntax = "proto3";
+
+package prisena.format_worker.v2;
+
+service ControlLane {
+  rpc Hello(LaneHelloRequest) returns (LaneHelloReply);
+  rpc WatchLane(WatchLaneRequest) returns (stream LaneWatchEvent);
+  rpc SubmitJob(SubmitJobRequest) returns (SubmitJobReply);
+  rpc LookupSubmission(LookupSubmissionRequest) returns (SubmissionSnapshot);
+  rpc RetireSubmissions(RetireSubmissionsRequest) returns (ControlAck);
+  rpc PollJobs(PollJobsRequest) returns (PollJobsReply);
+  rpc SupplyCredentials(SupplyCredentialsRequest) returns (ControlAck);
+  rpc CancelJob(CancelJobRequest) returns (ControlAck);
+  rpc AcknowledgeResult(ResultReference) returns (ControlAck);
+  rpc DiscardResult(ResultReference) returns (ControlAck);
+  rpc ReleaseSession(ReleaseSessionRequest) returns (ControlAck);
+  rpc ReleaseOwner(ReleaseOwnerRequest) returns (ControlAck);
+  rpc RevokeConnectionRevision(RevokeConnectionRevisionRequest) returns (ControlAck);
+  rpc ApplyAdmissionPolicy(ApplyAdmissionPolicyRequest) returns (ApplyAdmissionPolicyReply);
+  rpc Shutdown(ShutdownRequest) returns (ShutdownReply);
+}
+
+service BulkLane {
+  rpc Hello(LaneHelloRequest) returns (LaneHelloReply);
+  rpc WatchLane(WatchLaneRequest) returns (stream LaneWatchEvent);
+  rpc StageInput(stream TransferChunk) returns (TransferReceipt);
+  rpc FetchResult(FetchResultRequest) returns (stream TransferChunk);
+  rpc ProjectRetained(ProjectRetainedRequest) returns (stream ProjectionChunk);
+}
+
+enum Lane {
+  LANE_UNSPECIFIED = 0;
+  LANE_CONTROL = 1;
+  LANE_BULK = 2;
+}
+
+message ContractIdentity {
+  optional string version = 1;
+  optional string descriptor_sha256 = 2;
+  optional string semantic_sha256 = 3;
+  optional string contract_sha256 = 4;
+}
+
+message ArtifactIdentity {
+  optional string manifest_sha256 = 1;
+  optional string content_sha256 = 2;
+}
+
+message LaneBinding {
+  optional ContractIdentity contract = 1;
+  optional string catalog_sha256 = 2;
+  optional ArtifactIdentity artifact = 3;
+  optional string launch_nonce = 4;
+  optional string worker_epoch = 5;
+  optional string bootstrap_nonce = 6;
+  Lane lane = 7;
+  uint64 connection_epoch = 8;
+}
+
+message LaneHelloRequest { optional LaneBinding binding = 1; }
+
+message LaneHelloReply {
+  optional LaneBinding binding = 1;
+  uint32 worker_pid = 2;
+}
+
+message CallContext {
+  optional string worker_epoch = 1;
+  uint64 connection_epoch = 2;
+}
+
+message WatchLaneRequest {
+  optional CallContext context = 1;
+  optional string bootstrap_nonce = 2;
+}
+
+message LaneWatchEvent {
+  optional CallContext context = 1;
+  Lane lane = 2;
+}
+
+enum OwnerKind {
+  OWNER_KIND_UNSPECIFIED = 0;
+  OWNER_KIND_PROCESS = 1;
+  OWNER_KIND_OPEN = 2;
+  OWNER_KIND_SESSION = 3;
+  OWNER_KIND_GENERATION = 4;
+}
+
+message OwnerReference {
+  OwnerKind kind = 1;
+  optional string window_id = 2;
+  optional string owner_id = 3;
+}
+
+message SessionReference { optional string session_id = 1; }
+message JobReference { optional string job_id = 1; }
+
+message SubmissionReference {
+  uint64 sequence = 1;
+  bytes envelope_sha256 = 2;
+}
+
+message TransferReference {
+  optional string transfer_id = 1;
+  uint64 encoded_bytes = 2;
+  bytes object_sha256 = 3;
+}
+
+message PolicyValue {
+  optional string key = 1;
+  oneof value {
+    uint64 unsigned_integer = 2;
+    bool boolean = 3;
+    string decimal = 4;
+    string text = 5;
+    bool unset = 6;
+  }
+}
+
+message JobPolicySnapshot {
+  optional string settings_revision = 1;
+  optional string policy_schema_sha256 = 2;
+  repeated PolicyValue values = 3;
+}
+
+message SubmitJobRequest {
+  optional CallContext context = 1;
+  optional SubmissionReference submission = 2;
+  optional OwnerReference owner = 3;
+  optional SessionReference session = 4;
+  optional string operation_key = 5;
+  optional string function_id = 6;
+  optional string private_request_schema_sha256 = 7;
+  bytes inline_private_json = 8;
+  optional TransferReference staged_input = 9;
+  optional JobPolicySnapshot policy = 10;
+}
+
+enum SubmissionDisposition {
+  SUBMISSION_DISPOSITION_UNSPECIFIED = 0;
+  SUBMISSION_DISPOSITION_ACCEPTED = 1;
+  SUBMISSION_DISPOSITION_DUPLICATE = 2;
+  SUBMISSION_DISPOSITION_FENCED = 3;
+}
+
+message SubmitJobReply {
+  SubmissionDisposition disposition = 1;
+  optional JobReference job = 2;
+}
+
+message LookupSubmissionRequest {
+  optional CallContext context = 1;
+  optional SubmissionReference submission = 2;
+}
+
+message RetireSubmissionsRequest {
+  optional CallContext context = 1;
+  uint64 contiguous_through = 2;
+}
+
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_QUEUED = 1;
+  JOB_STATE_AWAITING_CREDENTIALS = 2;
+  JOB_STATE_RUNNING = 3;
+  JOB_STATE_CANCELING = 4;
+  JOB_STATE_SUCCEEDED = 5;
+  JOB_STATE_FAILED = 6;
+  JOB_STATE_CANCELED = 7;
+}
+
+enum ResultDisposition {
+  RESULT_DISPOSITION_UNSPECIFIED = 0;
+  RESULT_DISPOSITION_AVAILABLE = 1;
+  RESULT_DISPOSITION_CLAIMED = 2;
+  RESULT_DISPOSITION_DISCARDED = 3;
+  RESULT_DISPOSITION_EXPIRED = 4;
+}
+
+message JobProgress {
+  optional string phase = 1;
+  optional string completed = 2;
+  optional string total = 3;
+}
+
+message JobFailure {
+  optional string code = 1;
+  optional string subject = 2;
+}
+
+message ResultReference {
+  optional CallContext context = 1;
+  optional JobReference job = 2;
+  optional string result_id = 3;
+}
+
+message CredentialRequest {
+  optional JobReference job = 1;
+  optional string readiness_nonce = 2;
+  optional string source_binding = 3;
+  optional string connection_revision = 4;
+}
+
+message SubmissionSnapshot {
+  optional SubmissionReference submission = 1;
+  optional JobReference job = 2;
+  JobState state = 3;
+  ResultDisposition result_disposition = 4;
+  optional JobProgress progress = 5;
+  optional JobFailure failure = 6;
+  optional ResultReference result = 7;
+  optional CredentialRequest credential_request = 8;
+}
+
+message PollJobsRequest {
+  optional CallContext context = 1;
+  repeated JobReference jobs = 2;
+}
+message PollJobsReply { repeated SubmissionSnapshot jobs = 1; }
+
+enum CredentialKind {
+  CREDENTIAL_KIND_UNSPECIFIED = 0;
+  CREDENTIAL_KIND_ANONYMOUS = 1;
+  CREDENTIAL_KIND_AWS_STATIC = 2;
+}
+
+enum CredentialAvailability {
+  CREDENTIAL_AVAILABILITY_UNSPECIFIED = 0;
+  CREDENTIAL_AVAILABILITY_AVAILABLE = 1;
+  CREDENTIAL_AVAILABILITY_UNAVAILABLE = 2;
+}
+
+message CredentialMaterial {
+  CredentialKind kind = 1;
+  bytes access_key_id = 2;
+  bytes secret_access_key = 3;
+  bytes session_token = 4;
+  optional uint64 expires_unix_seconds = 5;
+}
+
+message SupplyCredentialsRequest {
+  optional CallContext context = 1;
+  optional JobReference job = 2;
+  optional string readiness_nonce = 3;
+  optional string source_binding = 4;
+  optional string connection_revision = 5;
+  optional string credential_generation = 6;
+  CredentialAvailability availability = 7;
+  optional CredentialMaterial material = 8;
+  optional string unavailable_code = 9;
+}
+
+message CancelJobRequest {
+  optional CallContext context = 1;
+  optional SubmissionReference submission = 2;
+  optional JobReference job = 3;
+  optional string cancellation_nonce = 4;
+}
+
+enum AckDisposition {
+  ACK_DISPOSITION_UNSPECIFIED = 0;
+  ACK_DISPOSITION_ACCEPTED = 1;
+  ACK_DISPOSITION_INSTALLED = 2;
+  ACK_DISPOSITION_ALREADY_APPLIED = 3;
+  ACK_DISPOSITION_NOT_FOUND = 4;
+  ACK_DISPOSITION_FENCED = 5;
+  ACK_DISPOSITION_RELEASED = 6;
+  ACK_DISPOSITION_RETIRED = 7;
+  ACK_DISPOSITION_CLAIMED = 8;
+  ACK_DISPOSITION_DISCARDED = 9;
+  ACK_DISPOSITION_UNAVAILABLE = 10;
+}
+
+message ControlAck {
+  AckDisposition disposition = 1;
+  optional string state_revision = 2;
+}
+
+message ProjectRetainedRequest {
+  optional CallContext context = 1;
+  optional SessionReference session = 2;
+  optional string operation_key = 3;
+  optional string private_request_schema_sha256 = 4;
+  bytes inline_private_json = 5;
+  optional TransferReference staged_input = 6;
+}
+
+message ProjectionChunk {
+  optional string private_result_schema_sha256 = 1;
+  optional TransferChunk transfer = 2;
+}
+
+message ReleaseSessionRequest {
+  optional CallContext context = 1;
+  optional OwnerReference owner = 2;
+  optional SessionReference session = 3;
+}
+
+message ReleaseOwnerRequest {
+  optional CallContext context = 1;
+  optional OwnerReference owner = 2;
+}
+
+message RevokeConnectionRevisionRequest {
+  optional CallContext context = 1;
+  optional string connection_revision = 2;
+  optional string revocation_nonce = 3;
+}
+
+message ApplyAdmissionPolicyRequest {
+  optional CallContext context = 1;
+  optional string policy_revision = 2;
+  repeated PolicyValue values = 3;
+}
+
+message ResourceUsage {
+  optional string scope = 1;
+  optional string resource = 2;
+  uint64 in_use = 3;
+  uint64 reserved = 4;
+  optional uint64 limit = 5;
+}
+
+message ResourceReport {
+  optional string policy_revision = 1;
+  repeated ResourceUsage usage = 2;
+}
+
+message ApplyAdmissionPolicyReply {
+  optional ControlAck acknowledgement = 1;
+  optional ResourceReport resources = 2;
+}
+
+message ShutdownRequest {
+  optional CallContext context = 1;
+  optional string shutdown_nonce = 2;
+}
+
+message ShutdownReply {
+  optional string shutdown_nonce = 1;
+  bool clean = 2;
+}
+
+message TransferChunk {
+  optional CallContext context = 1;
+  optional string transfer_id = 2;
+  uint32 ordinal = 3;
+  uint64 offset = 4;
+  uint64 encoded_total = 5;
+  bytes payload = 6;
+  bool final_chunk = 7;
+  bytes object_sha256 = 8;
+}
+
+message TransferReceipt {
+  optional TransferReference transfer = 1;
+  uint32 chunks = 2;
+}
+
+message FetchResultRequest {
+  optional CallContext context = 1;
+  optional ResultReference result = 2;
+  optional string transfer_id = 3;
+}

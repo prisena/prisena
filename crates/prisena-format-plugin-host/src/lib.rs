@@ -27,8 +27,8 @@ pub use catalog::{
 };
 pub use operation::{
     HelperPort, HostGrant, HostOperationOutcome, HostOperationProgress, HostOperationRequest,
-    RemoteSourcePort, WorkerCall, WorkerCallCancellation, WorkerConnection, WorkerConnectionConfig,
-    WorkerConnectionError,
+    RemoteSourcePort, TransportProbeStatus, WorkerBulkStream, WorkerCall, WorkerCallCancellation,
+    WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
 };
 pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,
