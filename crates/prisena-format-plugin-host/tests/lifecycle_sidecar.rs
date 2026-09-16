@@ -1,4 +1,6 @@
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::{
@@ -8,9 +10,12 @@ use prisena_format_plugin_contract::{
     PluginInventoryV1, RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1,
     SelectedPackageV1, Sha256Digest, SourceMode, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
     grpc_wire::{
-        AckDisposition, CredentialAvailability, CredentialKind, CredentialMaterial, JobState,
-        OwnerKind, OwnerReference, ResultDisposition, SubmissionDisposition,
-        SupplyCredentialsRequest,
+        AckDisposition, AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialAvailability,
+        CredentialKind, CredentialMaterial, JobState, LocalSourceAuthority, LocalSourceForm,
+        OwnerKind, OwnerReference, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding,
+        RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity, ResultDisposition,
+        SourceAuthority, SubmissionDisposition, SupplyCredentialsRequest, remote_endpoint,
+        remote_region_binding, source_authority,
     },
     lifecycle_test_operation_catalog_v1, managed_startup_contract_identity_v1,
 };
@@ -24,6 +29,7 @@ use sha2::{Digest, Sha256};
 const PACKAGE_DIRECTORY: &str = "packages/lifecycle-test";
 const MANIFEST_PATH: &str = "packages/lifecycle-test/manifest.json";
 const OPERATION_CATALOG_PATH: &str = "packages/lifecycle-test/operation-catalog.json";
+static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
 
 #[test]
 fn prelaunch_policy_token_keeps_its_document_and_open_read_snapshot() {
@@ -56,8 +62,9 @@ fn prelaunch_policy_token_keeps_its_document_and_open_read_snapshot() {
                 owner: owner(OwnerKind::Open, "window-1", "open-prelaunch"),
                 session_id: None,
                 private_request: request("prelaunch-policy", 0),
-                source_binding: None,
+                source_reference: None,
                 connection_revision: None,
+                source_authority: Some(local_source()),
             },
             frozen,
         )
@@ -97,14 +104,17 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
         AckDisposition::try_from(policy.acknowledgement.unwrap().disposition).unwrap(),
         AckDisposition::Accepted
     );
+    let open_source = local_source();
+    let session_1_source = open_source.source_reference.clone().unwrap();
     let prepared = connection
         .prepare_job(HostJobRequest {
             operation_key: "lifecycle.open".into(),
             owner: owner(OwnerKind::Open, "window-1", "open-1"),
             session_id: None,
             private_request: request("open-result", 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(open_source),
         })
         .unwrap();
     let submitted = connection.submit_prepared(&prepared).unwrap();
@@ -160,8 +170,9 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             owner: owner(OwnerKind::Open, "window-1", "open-2"),
             session_id: None,
             private_request: request_with_sizes("staged", 0, 128 * 1024, 1024 * 1024),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(local_source()),
         })
         .unwrap();
     let staged_job = connection.submit_prepared(&staged).unwrap().job.unwrap();
@@ -196,8 +207,9 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             owner: owner(OwnerKind::Session, "window-1", &session_1),
             session_id: Some(session_1.clone()),
             private_request: request("query", 250),
-            source_binding: None,
+            source_reference: Some(session_1_source.clone()),
             connection_revision: None,
+            source_authority: None,
         })
         .unwrap();
     let query = connection.submit_prepared(&query).unwrap();
@@ -209,23 +221,25 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             owner: owner(OwnerKind::Session, "window-1", &session_1),
             session_id: Some(session_1.clone()),
             private_request: request("duplicate", 0),
-            source_binding: None,
+            source_reference: Some(session_1_source),
             connection_revision: None,
+            source_authority: None,
         })
         .unwrap();
     assert_eq!(
         connection.submit_prepared(&same_session).unwrap_err(),
         WorkerConnectionError::Conflict
     );
-    let session_3 = open_session(connection, "window-3", "open-3");
+    let session_3 = open_remote_session(connection, "window-3", "open-3", "revision-3");
     let remote = connection
         .prepare_job(HostJobRequest {
             operation_key: "lifecycle.remote-read".into(),
-            owner: owner(OwnerKind::Session, "window-3", &session_3),
-            session_id: Some(session_3),
+            owner: owner(OwnerKind::Session, "window-3", &session_3.id),
+            session_id: Some(session_3.id.clone()),
             private_request: request("remote", 0),
-            source_binding: Some("source-3".into()),
-            connection_revision: Some("revision-3".into()),
+            source_reference: Some(session_3.source_reference.clone()),
+            connection_revision: session_3.connection_revision.clone(),
+            source_authority: None,
         })
         .unwrap();
     let remote_job = connection.submit_prepared(&remote).unwrap().job.unwrap();
@@ -244,7 +258,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
                 context: None,
                 job: Some(remote_job.clone()),
                 readiness_nonce: readiness.readiness_nonce,
-                source_binding: readiness.source_binding,
+                source_reference: readiness.source_reference,
                 connection_revision: readiness.connection_revision,
                 credential_generation: None,
                 availability: CredentialAvailability::Unavailable as i32,
@@ -259,15 +273,16 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
         JobState::Failed
     );
 
-    let session_4 = open_session(connection, "window-4", "open-4");
+    let session_4 = open_remote_session(connection, "window-4", "open-4", "revision-4");
     let remote_ready = connection
         .prepare_job(HostJobRequest {
             operation_key: "lifecycle.remote-read".into(),
-            owner: owner(OwnerKind::Session, "window-4", &session_4),
-            session_id: Some(session_4),
+            owner: owner(OwnerKind::Session, "window-4", &session_4.id),
+            session_id: Some(session_4.id.clone()),
             private_request: request("remote-ready", 0),
-            source_binding: Some("source-4".into()),
-            connection_revision: Some("revision-4".into()),
+            source_reference: Some(session_4.source_reference.clone()),
+            connection_revision: session_4.connection_revision.clone(),
+            source_authority: None,
         })
         .unwrap();
     let remote_ready_job = connection
@@ -290,7 +305,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
                 context: None,
                 job: Some(remote_ready_job.clone()),
                 readiness_nonce: readiness.readiness_nonce,
-                source_binding: readiness.source_binding,
+                source_reference: readiness.source_reference,
                 connection_revision: readiness.connection_revision,
                 credential_generation: Some("generation-4".into()),
                 availability: CredentialAvailability::Available as i32,
@@ -320,11 +335,12 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     let peer = connection
         .prepare_job(HostJobRequest {
             operation_key: "lifecycle.query".into(),
-            owner: owner(OwnerKind::Session, "window-2", &session_2),
-            session_id: Some(session_2.clone()),
+            owner: owner(OwnerKind::Session, "window-2", &session_2.id),
+            session_id: Some(session_2.id.clone()),
             private_request: request("peer", 0),
-            source_binding: None,
+            source_reference: Some(session_2.source_reference.clone()),
             connection_revision: None,
+            source_authority: None,
         })
         .unwrap();
     let peer_job = connection.submit_prepared(&peer).unwrap().job.unwrap();
@@ -345,12 +361,12 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     let projection = connection
         .project_retained(
             "lifecycle.project",
-            session_2.clone(),
+            session_2.id.clone(),
             br#"{"page":1}"#.to_vec(),
         )
         .unwrap();
     let projection: serde_json::Value = serde_json::from_slice(&projection).unwrap();
-    assert_eq!(projection["sessionId"], session_2);
+    assert_eq!(projection["sessionId"], session_2.id);
     let staged_projection_request = serde_json::to_vec(&serde_json::json!({
         "padding": "p".repeat(128 * 1024),
     }))
@@ -358,7 +374,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     let staged_projection = connection
         .project_retained(
             "lifecycle.project",
-            session_2.clone(),
+            session_2.id.clone(),
             staged_projection_request,
         )
         .unwrap();
@@ -373,15 +389,15 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     assert_eq!(
         connection
             .release_session(
-                owner(OwnerKind::Session, "window-2", &session_2),
-                session_2.clone(),
+                owner(OwnerKind::Session, "window-2", &session_2.id),
+                session_2.id.clone(),
             )
             .unwrap(),
         AckDisposition::Released
     );
     assert_eq!(
         connection
-            .project_retained("lifecycle.project", session_2, br#"{}"#.to_vec(),)
+            .project_retained("lifecycle.project", session_2.id, br#"{}"#.to_vec(),)
             .unwrap_err(),
         WorkerConnectionError::NotFound
     );
@@ -391,8 +407,9 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             owner: owner(OwnerKind::Open, "window-1", "open-uncertain"),
             session_id: None,
             private_request: request("never-run", 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(local_source()),
         })
         .unwrap();
     assert_eq!(
@@ -412,8 +429,9 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             owner: released_owner.clone(),
             session_id: None,
             private_request: request("never-run", 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(local_source()),
         })
         .unwrap();
     assert_eq!(
@@ -452,8 +470,9 @@ fn timed_out_submit_reconciles_and_retries_the_same_job() {
             owner: owner(OwnerKind::Open, "window-1", "open-uncertain"),
             session_id: None,
             private_request: request("uncertain", 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(local_source()),
         })
         .unwrap();
     assert_eq!(
@@ -486,8 +505,9 @@ fn staged_input_can_be_restaged_under_the_same_immutable_submission() {
             owner: owner(OwnerKind::Open, "window-1", "open-staged-retry"),
             session_id: None,
             private_request: request_with_sizes("staged-retry", 0, 128 * 1024, 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(local_source()),
         })
         .unwrap();
     std::thread::sleep(Duration::from_millis(40));
@@ -513,8 +533,9 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 owner: owner(OwnerKind::Open, "window-capacity", &format!("open-{index}")),
                 session_id: None,
                 private_request: request("queued", 0),
-                source_binding: None,
+                source_reference: None,
                 connection_revision: None,
+                source_authority: Some(local_source()),
             })
             .unwrap();
     }
@@ -525,8 +546,9 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 owner: owner(OwnerKind::Open, "window-capacity", "open-overflow"),
                 session_id: None,
                 private_request: request("queued", 0),
-                source_binding: None,
+                source_reference: None,
                 connection_revision: None,
+                source_authority: Some(local_source()),
             })
             .unwrap_err(),
         WorkerConnectionError::CapacityExceeded
@@ -542,8 +564,9 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 ),
                 session_id: None,
                 private_request: request("queued", 0),
-                source_binding: None,
+                source_reference: None,
                 connection_revision: None,
+                source_authority: Some(local_source()),
             })
             .unwrap();
     }
@@ -554,8 +577,9 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 owner: owner(OwnerKind::Open, "window-capacity-3", "open-overflow"),
                 session_id: None,
                 private_request: request("queued", 0),
-                source_binding: None,
+                source_reference: None,
                 connection_revision: None,
+                source_authority: Some(local_source()),
             })
             .unwrap_err(),
         WorkerConnectionError::CapacityExceeded
@@ -601,8 +625,9 @@ fn acknowledged_settings_replace_host_queue_admission_without_clamping() {
                 owner: owner(OwnerKind::Open, window, owner_id),
                 session_id: None,
                 private_request: request("queued", 0),
-                source_binding: None,
+                source_reference: None,
                 connection_revision: None,
+                source_authority: Some(local_source()),
             })
             .unwrap();
     }
@@ -613,8 +638,9 @@ fn acknowledged_settings_replace_host_queue_admission_without_clamping() {
                 owner: owner(OwnerKind::Open, "window-1", "open-overflow"),
                 session_id: None,
                 private_request: request("queued", 0),
-                source_binding: None,
+                source_reference: None,
                 connection_revision: None,
+                source_authority: Some(local_source()),
             })
             .unwrap_err(),
         WorkerConnectionError::CapacityExceeded
@@ -639,8 +665,9 @@ fn retirement_rejects_an_unresolved_earlier_submission() {
             owner: owner(OwnerKind::Open, "window-1", "open-unresolved"),
             session_id: None,
             private_request: request("unresolved", 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(local_source()),
         })
         .unwrap();
     let resolved = connection
@@ -649,8 +676,9 @@ fn retirement_rejects_an_unresolved_earlier_submission() {
             owner: owner(OwnerKind::Open, "window-2", "open-resolved"),
             session_id: None,
             private_request: request("resolved", 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(local_source()),
         })
         .unwrap();
     connection.submit_prepared(&resolved).unwrap();
@@ -685,11 +713,12 @@ fn missing_cancel_acknowledgement_fails_the_worker_epoch() {
     let prepared = connection
         .prepare_job(HostJobRequest {
             operation_key: "lifecycle.query".into(),
-            owner: owner(OwnerKind::Session, "window-1", &session_id),
-            session_id: Some(session_id),
+            owner: owner(OwnerKind::Session, "window-1", &session_id.id),
+            session_id: Some(session_id.id.clone()),
             private_request: request("cancel", 1_000),
-            source_binding: None,
+            source_reference: Some(session_id.source_reference.clone()),
             connection_revision: None,
+            source_authority: None,
         })
         .unwrap();
     let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
@@ -707,6 +736,120 @@ fn missing_cancel_acknowledgement_fails_the_worker_epoch() {
 }
 
 #[test]
+fn acknowledged_revision_revocation_fences_remote_io_and_keeps_retained_evidence() {
+    let (_root, started) = started_sidecar("worker-good");
+    let connections = started.worker_connections();
+    let connection = &connections[0].1;
+    let remote_session = open_remote_session(
+        connection,
+        "window-remote",
+        "open-remote-revoke",
+        "revision-revoke",
+    );
+    let local_session = open_session(connection, "window-local", "open-local-peer");
+
+    assert_eq!(
+        connection
+            .revoke_connection_revision("revision-revoke".into(), "revoke-nonce-1".into())
+            .unwrap(),
+        AckDisposition::Installed
+    );
+    assert_eq!(
+        connection
+            .revoke_connection_revision("revision-revoke".into(), "revoke-nonce-2".into())
+            .unwrap(),
+        AckDisposition::AlreadyApplied
+    );
+    let retained = connection
+        .project_retained(
+            "lifecycle.project",
+            remote_session.id.clone(),
+            br#"{"page":1}"#.to_vec(),
+        )
+        .unwrap();
+    let retained: serde_json::Value = serde_json::from_slice(&retained).unwrap();
+    assert_eq!(retained["sessionId"], remote_session.id);
+
+    let remote_read = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.remote-read".into(),
+            owner: owner(OwnerKind::Session, "window-remote", &remote_session.id),
+            session_id: Some(remote_session.id.clone()),
+            private_request: request("must-be-fenced", 0),
+            source_reference: Some(remote_session.source_reference.clone()),
+            connection_revision: remote_session.connection_revision.clone(),
+            source_authority: None,
+        })
+        .unwrap();
+    assert_eq!(
+        connection.submit_prepared(&remote_read).unwrap_err(),
+        WorkerConnectionError::PermissionDenied
+    );
+
+    let local_query = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.query".into(),
+            owner: owner(OwnerKind::Session, "window-local", &local_session.id),
+            session_id: Some(local_session.id.clone()),
+            private_request: request("local-peer", 0),
+            source_reference: Some(local_session.source_reference.clone()),
+            connection_revision: None,
+            source_authority: None,
+        })
+        .unwrap();
+    let local_job = connection
+        .submit_prepared(&local_query)
+        .unwrap()
+        .job
+        .unwrap();
+    assert_eq!(
+        JobState::try_from(connection.wait_for_terminal(&local_job).unwrap().state).unwrap(),
+        JobState::Succeeded
+    );
+    assert!(connection.is_live());
+    connection.shutdown().unwrap();
+    started.shutdown().unwrap();
+}
+
+#[test]
+fn missing_revision_revocation_acknowledgement_fails_the_worker_epoch() {
+    let (_root, started) = started_sidecar("worker-slow-revoke-ack");
+    let connections = started.worker_connections();
+    let connection = &connections[0].1;
+    assert_eq!(
+        connection
+            .revoke_connection_revision_with_timeout(
+                "revision-timeout".into(),
+                "revoke-timeout".into(),
+                Duration::from_millis(25),
+            )
+            .unwrap_err(),
+        WorkerConnectionError::WorkerLost
+    );
+    assert!(!connection.is_live());
+    let ((_, control_supplied), (_, bulk_supplied)) = connection.connector_counts();
+    assert_eq!((control_supplied, bulk_supplied), (1, 1));
+    let _ = started.shutdown();
+}
+
+#[test]
+fn mismatched_revision_revocation_acknowledgement_fails_the_worker_epoch() {
+    let (_root, started) = started_sidecar("worker-wrong-revoke-nonce");
+    let connections = started.worker_connections();
+    let connection = &connections[0].1;
+    assert_eq!(
+        connection
+            .revoke_connection_revision("revision-wrong-ack".into(), "revoke-expected".into(),)
+            .unwrap_err(),
+        WorkerConnectionError::WorkerLost
+    );
+    assert!(!connection.is_live());
+    let ((_, control_supplied), (_, bulk_supplied)) = connection.connector_counts();
+    assert_eq!((control_supplied, bulk_supplied), (1, 1));
+    let _ = started.shutdown();
+}
+
+#[test]
 fn shutdown_gives_running_jobs_their_cancel_drain_before_process_reap() {
     let (_root, started) = started_sidecar("worker-good");
     let connection = started.worker_connections().pop().unwrap().1;
@@ -714,16 +857,17 @@ fn shutdown_gives_running_jobs_their_cancel_drain_before_process_reap() {
     let prepared = connection
         .prepare_job(HostJobRequest {
             operation_key: "lifecycle.query".into(),
-            owner: owner(OwnerKind::Session, "window-1", &session_id),
-            session_id: Some(session_id),
+            owner: owner(OwnerKind::Session, "window-1", &session_id.id),
+            session_id: Some(session_id.id.clone()),
             private_request: serde_json::to_vec(&serde_json::json!({
                 "value": "shutdown",
                 "delayMillis": 10_000,
                 "cancelDrainMillis": 2_500,
             }))
             .unwrap(),
-            source_binding: None,
+            source_reference: Some(session_id.source_reference.clone()),
             connection_revision: None,
+            source_authority: None,
         })
         .unwrap();
     let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
@@ -781,6 +925,50 @@ fn request(value: &str, delay_millis: u64) -> Vec<u8> {
     request_with_sizes(value, delay_millis, 0, 0)
 }
 
+fn local_source() -> SourceAuthority {
+    let sequence = NEXT_SOURCE.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::current_exe().unwrap().canonicalize().unwrap();
+    SourceAuthority {
+        source_reference: Some(format!("source-{sequence}")),
+        scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+            form: LocalSourceForm::StandaloneFile as i32,
+            canonical_path: path.as_os_str().as_bytes().to_vec(),
+            canonical_metadata_path: Vec::new(),
+        })),
+    }
+}
+
+fn remote_source(revision: &str) -> SourceAuthority {
+    let sequence = NEXT_SOURCE.fetch_add(1, Ordering::Relaxed);
+    SourceAuthority {
+        source_reference: Some(format!("source-{sequence}")),
+        scope: Some(source_authority::Scope::Remote(Box::new(
+            RemoteSourceAuthority {
+                connection_id: Some(format!("connection-{sequence}")),
+                connection_revision: Some(revision.into()),
+                credential_binding_id: Some(format!("binding-{sequence}")),
+                mount_id: Some(format!("mount-{sequence}")),
+                endpoint: Some(RemoteEndpoint {
+                    kind: Some(remote_endpoint::Kind::AwsRegional(AwsRegionalEndpoint {
+                        region: Some("us-east-1".into()),
+                    })),
+                }),
+                addressing: RemoteAddressing::PathStyle as i32,
+                transport: RemoteTransportSecurity::HttpsSystemTrust as i32,
+                region_binding: Some(RemoteRegionBinding {
+                    kind: Some(remote_region_binding::Kind::ConnectionDefault(
+                        ConnectionDefaultRegion {},
+                    )),
+                }),
+                bucket: Some("bucket".into()),
+                authorized_prefix: Some(String::new()),
+                selection_kind: RemoteSelectionKind::Object as i32,
+                selected_key: Some("data.parquet".into()),
+            },
+        ))),
+    }
+}
+
 fn request_with_sizes(
     value: &str,
     delay_millis: u64,
@@ -796,15 +984,24 @@ fn request_with_sizes(
     .unwrap()
 }
 
-fn open_session(connection: &WorkerConnection, window_id: &str, open_id: &str) -> String {
+struct OpenedSession {
+    id: String,
+    source_reference: String,
+    connection_revision: Option<String>,
+}
+
+fn open_session(connection: &WorkerConnection, window_id: &str, open_id: &str) -> OpenedSession {
+    let source = local_source();
+    let source_reference = source.source_reference.clone().unwrap();
     let prepared = connection
         .prepare_job(HostJobRequest {
             operation_key: "lifecycle.open".into(),
             owner: owner(OwnerKind::Open, window_id, open_id),
             session_id: None,
             private_request: request(open_id, 0),
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: Some(source),
         })
         .unwrap();
     let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
@@ -819,7 +1016,83 @@ fn open_session(connection: &WorkerConnection, window_id: &str, open_id: &str) -
         connection.acknowledge_result(result).unwrap(),
         AckDisposition::Claimed
     );
-    session_id
+    OpenedSession {
+        id: session_id,
+        source_reference,
+        connection_revision: None,
+    }
+}
+
+fn open_remote_session(
+    connection: &WorkerConnection,
+    window_id: &str,
+    open_id: &str,
+    revision: &str,
+) -> OpenedSession {
+    let source = remote_source(revision);
+    let source_reference = source.source_reference.clone().unwrap();
+    let prepared = connection
+        .prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: owner(OwnerKind::Open, window_id, open_id),
+            session_id: None,
+            private_request: request(open_id, 0),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(source),
+        })
+        .unwrap();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    let readiness = loop {
+        let snapshot = connection
+            .poll_jobs(vec![job.clone()])
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        if let Some(readiness) = snapshot.credential_request {
+            break readiness;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert_eq!(
+        connection
+            .supply_credentials(SupplyCredentialsRequest {
+                context: None,
+                job: Some(job.clone()),
+                readiness_nonce: readiness.readiness_nonce,
+                source_reference: readiness.source_reference,
+                connection_revision: readiness.connection_revision,
+                credential_generation: Some(format!("generation-{open_id}")),
+                availability: CredentialAvailability::Available as i32,
+                material: Some(CredentialMaterial {
+                    kind: CredentialKind::Anonymous as i32,
+                    access_key_id: Vec::new(),
+                    secret_access_key: Vec::new(),
+                    session_token: Vec::new(),
+                    expires_unix_seconds: None,
+                }),
+                unavailable_code: None,
+            })
+            .unwrap(),
+        AckDisposition::Installed
+    );
+    let result = connection.wait_for_terminal(&job).unwrap().result.unwrap();
+    let session_id = result
+        .published_session
+        .as_ref()
+        .and_then(|session| session.session_id.clone())
+        .unwrap();
+    connection.fetch_result(result.clone()).unwrap();
+    assert_eq!(
+        connection.acknowledge_result(result).unwrap(),
+        AckDisposition::Claimed
+    );
+    OpenedSession {
+        id: session_id,
+        source_reference,
+        connection_revision: Some(revision.into()),
+    }
 }
 
 fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventory) {

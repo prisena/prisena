@@ -1,0 +1,525 @@
+use std::fmt;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
+
+use prisena_format_plugin_contract::grpc::valid_wire_id;
+use prisena_format_plugin_contract::grpc_wire::{
+    AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialKind, CredentialMaterial,
+    CustomEndpoint, FixedRegion, LocalSourceAuthority, LocalSourceForm, RemoteAddressing,
+    RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority,
+    RemoteTransportSecurity, SourceAuthority, remote_endpoint, remote_region_binding,
+    source_authority,
+};
+use prisena_format_plugin_contract::{MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES};
+
+use crate::application_settings::{
+    Addressing, ConnectionEndpoint, RegionBinding, TransportSecurity,
+};
+use crate::connection_registry::{
+    AccessLease, AccessLeaseError, RemoteCredentialMaterial, SessionAccessIntent,
+    SessionSourceAuthority,
+};
+use crate::{SelectedHostError, SelectedHostErrorCode};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalSourceSelection<'a> {
+    StandaloneFile(&'a Path),
+    TableRoot(&'a Path),
+    TableRootWithMetadata { root: &'a Path, metadata: &'a Path },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RemoteSourceSelection {
+    Object { relative_key: String },
+    Table { relative_root: String },
+}
+
+#[derive(Clone)]
+pub(crate) struct DelegatedSource {
+    wire: SourceAuthority,
+    remote: Option<Arc<SessionSourceAuthority>>,
+}
+
+pub(crate) struct ResolvedCredential {
+    pub(crate) material: CredentialMaterial,
+}
+
+impl DelegatedSource {
+    pub(crate) fn local(
+        source_reference: String,
+        selection: LocalSourceSelection<'_>,
+    ) -> Result<Self, SelectedHostError> {
+        require_reference(&source_reference)?;
+        let local = match selection {
+            LocalSourceSelection::StandaloneFile(path) => LocalSourceAuthority {
+                form: LocalSourceForm::StandaloneFile as i32,
+                canonical_path: canonical_exact(path, false)?,
+                canonical_metadata_path: Vec::new(),
+            },
+            LocalSourceSelection::TableRoot(path) => LocalSourceAuthority {
+                form: LocalSourceForm::TableRoot as i32,
+                canonical_path: canonical_exact(path, true)?,
+                canonical_metadata_path: Vec::new(),
+            },
+            LocalSourceSelection::TableRootWithMetadata { root, metadata } => {
+                let canonical_root = canonical_exact_path(root, true)?;
+                let canonical_metadata = canonical_exact_path(metadata, false)?;
+                if canonical_metadata == canonical_root
+                    || !canonical_metadata.starts_with(&canonical_root)
+                {
+                    return Err(authority_error("metadata-path"));
+                }
+                LocalSourceAuthority {
+                    form: LocalSourceForm::TableRootWithMetadata as i32,
+                    canonical_path: encode_path(&canonical_root)?,
+                    canonical_metadata_path: encode_path(&canonical_metadata)?,
+                }
+            }
+        };
+        Ok(Self {
+            wire: SourceAuthority {
+                source_reference: Some(source_reference),
+                scope: Some(source_authority::Scope::Local(local)),
+            },
+            remote: None,
+        })
+    }
+
+    pub(crate) fn remote(
+        source_reference: String,
+        authority: Arc<SessionSourceAuthority>,
+        selection: RemoteSourceSelection,
+    ) -> Result<Self, SelectedHostError> {
+        require_reference(&source_reference)?;
+        authority
+            .authorize_binding()
+            .map_err(|_| authority_error("remote-source"))?;
+        let binding = authority.remote_binding();
+        let (selection_kind, selected_key) = match selection {
+            RemoteSourceSelection::Object { relative_key } => {
+                if relative_key.is_empty() {
+                    return Err(authority_error("remote-object"));
+                }
+                (RemoteSelectionKind::Object, relative_key)
+            }
+            RemoteSourceSelection::Table { relative_root } => {
+                (RemoteSelectionKind::Table, relative_root)
+            }
+        };
+        if !valid_remote_path(&selected_key, selection_kind == RemoteSelectionKind::Table)
+            || !valid_remote_path(&binding.prefix, true)
+            || scoped_remote_key(&binding.prefix, &selected_key).is_none()
+        {
+            return Err(authority_error("remote-selection"));
+        }
+        let endpoint = match binding.endpoint {
+            ConnectionEndpoint::AwsRegional { region } => RemoteEndpoint {
+                kind: Some(remote_endpoint::Kind::AwsRegional(AwsRegionalEndpoint {
+                    region: Some(region),
+                })),
+            },
+            ConnectionEndpoint::Custom {
+                base_url,
+                signing_region,
+                default_bucket_region,
+            } => RemoteEndpoint {
+                kind: Some(remote_endpoint::Kind::Custom(CustomEndpoint {
+                    base_url: Some(base_url),
+                    signing_region: Some(signing_region),
+                    default_bucket_region: Some(default_bucket_region),
+                })),
+            },
+        };
+        let addressing = match binding.addressing {
+            Addressing::PathStyle => RemoteAddressing::PathStyle,
+            Addressing::VirtualHostedStyle => RemoteAddressing::VirtualHostedStyle,
+        };
+        let transport = match binding.transport {
+            TransportSecurity::HttpsSystemTrust => RemoteTransportSecurity::HttpsSystemTrust,
+            TransportSecurity::HttpCleartext => RemoteTransportSecurity::HttpCleartext,
+        };
+        let region_binding = match binding.region_binding {
+            RegionBinding::Fixed { region } => RemoteRegionBinding {
+                kind: Some(remote_region_binding::Kind::Fixed(FixedRegion {
+                    region: Some(region),
+                })),
+            },
+            RegionBinding::ConnectionDefault => RemoteRegionBinding {
+                kind: Some(remote_region_binding::Kind::ConnectionDefault(
+                    ConnectionDefaultRegion {},
+                )),
+            },
+        };
+        let remote = RemoteSourceAuthority {
+            connection_id: Some(binding.connection_id),
+            connection_revision: Some(binding.connection_revision),
+            credential_binding_id: Some(binding.credential_binding_id),
+            mount_id: Some(binding.mount_id),
+            endpoint: Some(endpoint),
+            addressing: addressing as i32,
+            transport: transport as i32,
+            region_binding: Some(region_binding),
+            bucket: Some(binding.bucket),
+            authorized_prefix: Some(binding.prefix),
+            selection_kind: selection_kind as i32,
+            selected_key: Some(selected_key),
+        };
+        Ok(Self {
+            wire: SourceAuthority {
+                source_reference: Some(source_reference),
+                scope: Some(source_authority::Scope::Remote(Box::new(remote))),
+            },
+            remote: Some(authority),
+        })
+    }
+
+    pub(crate) fn source_reference(&self) -> &str {
+        self.wire
+            .source_reference
+            .as_deref()
+            .expect("validated source reference")
+    }
+
+    pub(crate) fn connection_revision(&self) -> Option<&str> {
+        match self.wire.scope.as_ref() {
+            Some(source_authority::Scope::Remote(remote)) => remote.connection_revision.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn wire(&self) -> SourceAuthority {
+        self.wire.clone()
+    }
+
+    pub(crate) fn credential_intent(&self) -> Option<SessionAccessIntent> {
+        self.remote
+            .as_ref()
+            .map(|authority| authority.session_reacquire_intent())
+    }
+
+    pub(crate) fn resolve_credential(
+        &self,
+        lease: &AccessLease,
+    ) -> Result<ResolvedCredential, SelectedHostError> {
+        lease.authorize_request().map_err(credential_error)?;
+        let expected = match self.wire.scope.as_ref() {
+            Some(source_authority::Scope::Remote(remote)) => remote,
+            _ => return Err(authority_error("local-credential")),
+        };
+        let frozen = self
+            .remote
+            .as_ref()
+            .ok_or_else(|| authority_error("credential-source"))?
+            .remote_binding();
+        let material = lease.remote_material();
+        if material.connection_id != frozen.connection_id
+            || material.connection_display_name != frozen.connection_display_name
+            || material.connection_revision != frozen.connection_revision
+            || material.credential_binding_id != frozen.credential_binding_id
+            || material.endpoint != frozen.endpoint
+            || material.addressing != frozen.addressing
+            || material.transport != frozen.transport
+            || material.mount_id != frozen.mount_id
+            || material.bucket != frozen.bucket
+            || material.prefix != frozen.prefix
+            || material.region_binding != frozen.region_binding
+            || expected.connection_id.as_deref() != Some(material.connection_id.as_str())
+            || expected.connection_revision.as_deref()
+                != Some(material.connection_revision.as_str())
+            || expected.credential_binding_id.as_deref()
+                != Some(material.credential_binding_id.as_str())
+            || expected.mount_id.as_deref() != Some(material.mount_id.as_str())
+            || expected.bucket.as_deref() != Some(material.bucket.as_str())
+            || expected.authorized_prefix.as_deref() != Some(material.prefix.as_str())
+        {
+            return Err(authority_error("credential-source"));
+        }
+        let expires_unix_seconds = material.credential_expires_at.map(|expiry| {
+            expiry
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_secs())
+                .unwrap_or(0)
+        });
+        let material = match material.credential {
+            RemoteCredentialMaterial::Anonymous => CredentialMaterial {
+                kind: CredentialKind::Anonymous as i32,
+                access_key_id: Vec::new(),
+                secret_access_key: Vec::new(),
+                session_token: Vec::new(),
+                expires_unix_seconds,
+            },
+            RemoteCredentialMaterial::AwsStatic {
+                access_key_id,
+                secret_access_key,
+                session_token,
+            } => CredentialMaterial {
+                kind: CredentialKind::AwsStatic as i32,
+                access_key_id: access_key_id.as_bytes().to_vec(),
+                secret_access_key: secret_access_key.as_bytes().to_vec(),
+                session_token: session_token
+                    .as_deref()
+                    .map(|value| value.as_bytes())
+                    .map(Vec::from)
+                    .unwrap_or_default(),
+                expires_unix_seconds,
+            },
+        };
+        Ok(ResolvedCredential { material })
+    }
+}
+
+impl fmt::Debug for DelegatedSource {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DelegatedSource([REDACTED])")
+    }
+}
+
+fn canonical_exact(path: &Path, directory: bool) -> Result<Vec<u8>, SelectedHostError> {
+    encode_path(&canonical_exact_path(path, directory)?)
+}
+
+fn canonical_exact_path(path: &Path, directory: bool) -> Result<PathBuf, SelectedHostError> {
+    let metadata = fs::symlink_metadata(path).map_err(|_| authority_error("local-source"))?;
+    if metadata.file_type().is_symlink()
+        || directory != metadata.is_dir()
+        || (!directory && !metadata.is_file())
+    {
+        return Err(authority_error("local-source"));
+    }
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| authority_error("local-source"))?;
+    let canonical_metadata =
+        fs::symlink_metadata(&canonical).map_err(|_| authority_error("local-source"))?;
+    if canonical_metadata.file_type().is_symlink()
+        || directory != canonical_metadata.is_dir()
+        || (!directory && !canonical_metadata.is_file())
+    {
+        return Err(authority_error("local-source"));
+    }
+    Ok(canonical)
+}
+
+fn encode_path(path: &Path) -> Result<Vec<u8>, SelectedHostError> {
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.is_empty() || bytes.len() > MAX_SOURCE_PATH_BYTES || bytes.contains(&0) {
+        return Err(authority_error("local-source-path"));
+    }
+    Ok(bytes.to_vec())
+}
+
+fn require_reference(reference: &str) -> Result<(), SelectedHostError> {
+    valid_wire_id(reference, 96)
+        .then_some(())
+        .ok_or_else(|| authority_error("source-reference"))
+}
+
+fn valid_remote_path(value: &str, allow_empty: bool) -> bool {
+    (allow_empty || !value.is_empty())
+        && value.len() <= MAX_REMOTE_LOCATION_BYTES
+        && !value.starts_with('/')
+        && !value.ends_with('/')
+        && !value.contains("//")
+        && !value.contains("://")
+        && !value.contains(['\\', '%', '?', '#'])
+        && !value
+            .chars()
+            .any(|character| character <= '\u{001f}' || character == '\u{007f}')
+        && (value.is_empty()
+            || value
+                .split('/')
+                .all(|component| !component.is_empty() && component != "." && component != ".."))
+}
+
+fn scoped_remote_key(prefix: &str, relative: &str) -> Option<String> {
+    let key = match (prefix.is_empty(), relative.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => relative.to_owned(),
+        (false, true) => prefix.to_owned(),
+        (false, false) => format!("{prefix}/{relative}"),
+    };
+    valid_remote_path(&key, true).then_some(key)
+}
+
+fn authority_error(subject: &str) -> SelectedHostError {
+    SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, subject)
+}
+
+fn credential_error(error: AccessLeaseError) -> SelectedHostError {
+    SelectedHostError::new(
+        SelectedHostErrorCode::PermissionDenied,
+        match error {
+            AccessLeaseError::Expired => "credential-expired",
+            AccessLeaseError::Revoked => "connection-revoked",
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application_settings::{NativeSettings, SettingsStartup};
+    use crate::connection_registry::{
+        AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
+        ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
+    };
+
+    #[tokio::test]
+    async fn remote_source_freezes_the_complete_mount_binding_and_selection() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = match NativeSettings::open(directory.path()).unwrap() {
+            SettingsStartup::FirstRun(settings) => settings,
+            _ => panic!("isolated settings start empty"),
+        };
+        let mut authority = ConnectionAuthority::new(settings);
+        let created = authority
+            .apply(ConnectionChangeIntent::CreateConnection {
+                expected_document_revision: 0,
+                display_name: "Warehouse".into(),
+                presentation_order: 0,
+                endpoint: ConnectionEndpoint::Custom {
+                    base_url: "http://127.0.0.1:8333".into(),
+                    signing_region: "us-east-1".into(),
+                    default_bucket_region: "us-west-1".into(),
+                },
+                addressing: Addressing::PathStyle,
+                transport: TransportSecurity::HttpCleartext,
+                credential_source: CredentialSourceIntent::Anonymous,
+            })
+            .unwrap();
+        let ConnectionMutationOutcome::Applied(created) = created else {
+            panic!("anonymous source is applied directly")
+        };
+        let ConnectionMutationTarget::Connection {
+            connection_id,
+            connection_revision,
+            credential_binding_id,
+        } = created.target
+        else {
+            panic!("connection mutation returns its identities")
+        };
+        let mounted = authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: connection_id.clone(),
+                display_name: "Orders".into(),
+                bucket: "warehouse".into(),
+                prefix: "tenant-a".into(),
+                region_binding: RegionBinding::Fixed {
+                    region: "eu-west-1".into(),
+                },
+            })
+            .unwrap();
+        let ConnectionMutationOutcome::Applied(mounted) = mounted else {
+            panic!("mount is applied directly")
+        };
+        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
+            panic!("mount mutation returns its identity")
+        };
+        let retained = Arc::new(
+            authority
+                .bind_session_source(AccessIntent {
+                    connection_id: connection_id.clone(),
+                    connection_revision: connection_revision.clone(),
+                    target: RegistryDerivedTarget::MountedRoot {
+                        mount_id: mount_id.clone(),
+                    },
+                })
+                .unwrap(),
+        );
+        let source = DelegatedSource::remote(
+            "source-remote".into(),
+            retained,
+            RemoteSourceSelection::Table {
+                relative_root: "orders".into(),
+            },
+        )
+        .unwrap();
+
+        authority
+            .apply(ConnectionChangeIntent::UpdateMountedRoot {
+                expected_document_revision: 2,
+                mount_id: mount_id.clone(),
+                display_name: "Changed".into(),
+                bucket: "changed".into(),
+                prefix: "tenant-b".into(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .unwrap();
+
+        let wire = source.wire();
+        let Some(source_authority::Scope::Remote(remote)) = wire.scope else {
+            panic!("remote source keeps a remote wire scope")
+        };
+        assert_eq!(
+            remote.connection_id.as_deref(),
+            Some(connection_id.as_str())
+        );
+        assert_eq!(
+            remote.connection_revision.as_deref(),
+            Some(connection_revision.as_str())
+        );
+        assert_eq!(
+            remote.credential_binding_id.as_deref(),
+            Some(credential_binding_id.as_str())
+        );
+        assert_eq!(remote.mount_id.as_deref(), Some(mount_id.as_str()));
+        assert_eq!(remote.bucket.as_deref(), Some("warehouse"));
+        assert_eq!(remote.authorized_prefix.as_deref(), Some("tenant-a"));
+        assert_eq!(remote.selected_key.as_deref(), Some("orders"));
+        assert_eq!(
+            RemoteSelectionKind::try_from(remote.selection_kind).unwrap(),
+            RemoteSelectionKind::Table
+        );
+        assert_eq!(
+            RemoteAddressing::try_from(remote.addressing).unwrap(),
+            RemoteAddressing::PathStyle
+        );
+        assert_eq!(
+            RemoteTransportSecurity::try_from(remote.transport).unwrap(),
+            RemoteTransportSecurity::HttpCleartext
+        );
+        assert!(matches!(
+            remote.endpoint.and_then(|endpoint| endpoint.kind),
+            Some(remote_endpoint::Kind::Custom(CustomEndpoint {
+                base_url: Some(base_url),
+                signing_region: Some(signing_region),
+                default_bucket_region: Some(default_bucket_region),
+            })) if base_url == "http://127.0.0.1:8333"
+                && signing_region == "us-east-1"
+                && default_bucket_region == "us-west-1"
+        ));
+        assert!(matches!(
+            remote.region_binding.and_then(|binding| binding.kind),
+            Some(remote_region_binding::Kind::Fixed(FixedRegion {
+                region: Some(region),
+            })) if region == "eu-west-1"
+        ));
+        assert_eq!(format!("{source:?}"), "DelegatedSource([REDACTED])");
+
+        let lease = authority
+            .reacquire_session(source.credential_intent().unwrap())
+            .await
+            .unwrap();
+        let resolved = source.resolve_credential(&lease).unwrap();
+        assert_eq!(
+            CredentialKind::try_from(resolved.material.kind).unwrap(),
+            CredentialKind::Anonymous
+        );
+        assert!(resolved.material.access_key_id.is_empty());
+        assert!(resolved.material.secret_access_key.is_empty());
+        assert!(resolved.material.session_token.is_empty());
+    }
+
+    #[test]
+    fn remote_selection_rejects_parent_and_url_syntax_before_delegation() {
+        assert!(!valid_remote_path("../orders", false));
+        assert!(!valid_remote_path("https://example.test/orders", false));
+        assert!(!valid_remote_path("orders//data", false));
+        assert!(valid_remote_path("orders/data.parquet", false));
+        assert!(scoped_remote_key(&"p".repeat(1_020), "data").is_none());
+    }
+}

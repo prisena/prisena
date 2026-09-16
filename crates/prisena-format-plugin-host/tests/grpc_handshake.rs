@@ -52,6 +52,8 @@ fn mismatched_artifact_fences_the_two_lane_handshake() {
             connection_epoch: 1,
             submit_reply_delay: None,
             cancel_reply_delay: None,
+            revoke_reply_delay: None,
+            revoke_reply_nonce_override: None,
         },
     )
     .unwrap();
@@ -96,6 +98,8 @@ fn dropping_the_host_connection_closes_both_required_lanes() {
             connection_epoch: 1,
             submit_reply_delay: None,
             cancel_reply_delay: None,
+            revoke_reply_delay: None,
+            revoke_reply_nonce_override: None,
         },
     )
     .unwrap();
@@ -129,6 +133,8 @@ fn losing_one_lane_before_hello_retires_the_worker_epoch() {
             connection_epoch: 1,
             submit_reply_delay: None,
             cancel_reply_delay: None,
+            revoke_reply_delay: None,
+            revoke_reply_nonce_override: None,
         },
     )
     .unwrap();

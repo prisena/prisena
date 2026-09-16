@@ -33,10 +33,11 @@ use prisena_format_plugin_contract::{
         JobReference, JobState, Lane, LaneBinding, LaneHelloRequest, LookupSubmissionRequest,
         OwnerReference, PolicyValue, PollJobsReply, PollJobsRequest, ProjectRetainedRequest,
         ReleaseOwnerRequest, ReleaseSessionRequest, ResultDisposition, ResultReference,
-        RetireSubmissionsRequest, SessionReference, ShutdownRequest, SubmissionDisposition,
-        SubmissionReference, SubmissionSnapshot, SubmitJobReply, SubmitJobRequest,
-        SupplyCredentialsRequest, TransferChunk, TransferReference, WatchLaneRequest,
-        bulk_lane_client::BulkLaneClient, control_lane_client::ControlLaneClient,
+        RetireSubmissionsRequest, RevokeConnectionRevisionRequest, SessionReference,
+        ShutdownRequest, SourceAuthority, SubmissionDisposition, SubmissionReference,
+        SubmissionSnapshot, SubmitJobReply, SubmitJobRequest, SupplyCredentialsRequest,
+        TransferChunk, TransferReference, WatchLaneRequest, bulk_lane_client::BulkLaneClient,
+        control_lane_client::ControlLaneClient,
     },
     managed_operation_protocol_policy_v1, operation_catalog_sha256, validate_operation_catalog_v1,
     validate_worker_job_policy_v1, validate_worker_job_settings_v1,
@@ -74,8 +75,9 @@ pub struct HostJobRequest {
     pub owner: OwnerReference,
     pub session_id: Option<String>,
     pub private_request: Vec<u8>,
-    pub source_binding: Option<String>,
+    pub source_reference: Option<String>,
     pub connection_revision: Option<String>,
+    pub source_authority: Option<SourceAuthority>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -603,8 +605,9 @@ impl WorkerConnection {
                 policy_schema_sha256: Some(worker_job_policy_schema_sha256_v1().0),
                 values: job_policy_values,
             }),
-            source_binding: request.source_binding,
+            source_reference: request.source_reference,
             connection_revision: request.connection_revision,
+            source_authority: request.source_authority,
         };
         wire.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&wire);
         let mut policy = self.inner.policies.lock().map_err(|_| {
@@ -879,6 +882,63 @@ impl WorkerConnection {
                 async move { client.supply_credentials(request).await }
             })?;
         decode_ack(acknowledgement)
+    }
+
+    pub fn revoke_connection_revision(
+        &self,
+        connection_revision: String,
+        revocation_nonce: String,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        let timeout = self.control_timeout()?;
+        self.revoke_connection_revision_with_timeout(connection_revision, revocation_nonce, timeout)
+    }
+
+    #[doc(hidden)]
+    pub fn revoke_connection_revision_with_timeout(
+        &self,
+        connection_revision: String,
+        revocation_nonce: String,
+        timeout: Duration,
+    ) -> Result<AckDisposition, WorkerConnectionError> {
+        if !valid_wire_id(&connection_revision, 96) || !valid_wire_id(&revocation_nonce, 96) {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let expected_nonce = revocation_nonce.clone();
+        let outcome = self.control_rpc(timeout, |mut client, timeout| {
+            let mut request = tonic::Request::new(RevokeConnectionRevisionRequest {
+                context: Some(self.inner.call_context.clone()),
+                connection_revision: Some(connection_revision),
+                revocation_nonce: Some(revocation_nonce),
+            });
+            request.set_timeout(timeout);
+            async move { client.revoke_connection_revision(request).await }
+        });
+        let acknowledgement = match outcome {
+            Ok(acknowledgement) => acknowledgement,
+            Err(_) => {
+                self.fail_protocol();
+                return Err(WorkerConnectionError::WorkerLost);
+            }
+        };
+        if acknowledgement.state_revision.as_deref() != Some(expected_nonce.as_str()) {
+            self.fail_protocol();
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        let disposition = match decode_ack(acknowledgement) {
+            Ok(disposition) => disposition,
+            Err(_) => {
+                self.fail_protocol();
+                return Err(WorkerConnectionError::WorkerLost);
+            }
+        };
+        if !matches!(
+            disposition,
+            AckDisposition::Installed | AckDisposition::AlreadyApplied
+        ) {
+            self.fail_protocol();
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        Ok(disposition)
     }
 
     pub fn fetch_result(
@@ -1948,13 +2008,13 @@ fn valid_submission_snapshot(
                     .as_deref()
                     .is_none_or(|value| !valid_wire_id(value, 128))
                 || request
-                    .source_binding
+                    .source_reference
                     .as_deref()
-                    .is_none_or(|value| !valid_wire_id(value, 128))
+                    .is_none_or(|value| !valid_wire_id(value, 96))
                 || request
                     .connection_revision
                     .as_deref()
-                    .is_none_or(|value| !valid_wire_id(value, 128))
+                    .is_none_or(|value| !valid_wire_id(value, 96))
         })
     {
         return false;

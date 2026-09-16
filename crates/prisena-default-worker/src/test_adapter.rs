@@ -31,7 +31,10 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 OperationClassV1::Open,
                 &[],
                 false,
-                vec![OperationAuthorityKindV1::LocalFileRead],
+                vec![
+                    OperationAuthorityKindV1::LocalFileRead,
+                    OperationAuthorityKindV1::RemoteRead,
+                ],
                 None,
                 &mut profiles,
             ),
@@ -81,6 +84,10 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
         let request: LifecycleRequest = serde_json::from_slice(&job.private_request)
             .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "request"))?;
         context.check_cancelled()?;
+        if job.source.is_some() {
+            context.authorize_read_attempt()?;
+            context.admit_read_completion()?;
+        }
         context.report_progress("running", 1, Some(1));
         let published_session_id =
             (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));

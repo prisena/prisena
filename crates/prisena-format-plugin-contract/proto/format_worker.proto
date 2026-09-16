@@ -130,6 +130,85 @@ message CallPolicySnapshot {
   repeated PolicyValue values = 3;
 }
 
+enum LocalSourceForm {
+  LOCAL_SOURCE_FORM_UNSPECIFIED = 0;
+  LOCAL_SOURCE_FORM_STANDALONE_FILE = 1;
+  LOCAL_SOURCE_FORM_TABLE_ROOT = 2;
+  LOCAL_SOURCE_FORM_TABLE_ROOT_WITH_METADATA = 3;
+}
+
+message LocalSourceAuthority {
+  LocalSourceForm form = 1;
+  bytes canonical_path = 2;
+  bytes canonical_metadata_path = 3;
+}
+
+message AwsRegionalEndpoint { optional string region = 1; }
+
+message CustomEndpoint {
+  optional string base_url = 1;
+  optional string signing_region = 2;
+  optional string default_bucket_region = 3;
+}
+
+message RemoteEndpoint {
+  oneof kind {
+    AwsRegionalEndpoint aws_regional = 1;
+    CustomEndpoint custom = 2;
+  }
+}
+
+enum RemoteAddressing {
+  REMOTE_ADDRESSING_UNSPECIFIED = 0;
+  REMOTE_ADDRESSING_PATH_STYLE = 1;
+  REMOTE_ADDRESSING_VIRTUAL_HOSTED_STYLE = 2;
+}
+
+enum RemoteTransportSecurity {
+  REMOTE_TRANSPORT_SECURITY_UNSPECIFIED = 0;
+  REMOTE_TRANSPORT_SECURITY_HTTPS_SYSTEM_TRUST = 1;
+  REMOTE_TRANSPORT_SECURITY_HTTP_CLEARTEXT = 2;
+}
+
+message FixedRegion { optional string region = 1; }
+message ConnectionDefaultRegion {}
+
+message RemoteRegionBinding {
+  oneof kind {
+    FixedRegion fixed = 1;
+    ConnectionDefaultRegion connection_default = 2;
+  }
+}
+
+enum RemoteSelectionKind {
+  REMOTE_SELECTION_KIND_UNSPECIFIED = 0;
+  REMOTE_SELECTION_KIND_OBJECT = 1;
+  REMOTE_SELECTION_KIND_TABLE = 2;
+}
+
+message RemoteSourceAuthority {
+  optional string connection_id = 1;
+  optional string connection_revision = 2;
+  optional string credential_binding_id = 3;
+  optional string mount_id = 4;
+  optional RemoteEndpoint endpoint = 5;
+  RemoteAddressing addressing = 6;
+  RemoteTransportSecurity transport = 7;
+  optional RemoteRegionBinding region_binding = 8;
+  optional string bucket = 9;
+  optional string authorized_prefix = 10;
+  RemoteSelectionKind selection_kind = 11;
+  optional string selected_key = 12;
+}
+
+message SourceAuthority {
+  optional string source_reference = 1;
+  oneof scope {
+    LocalSourceAuthority local = 2;
+    RemoteSourceAuthority remote = 3;
+  }
+}
+
 message SubmitJobRequest {
   optional CallContext context = 1;
   optional SubmissionReference submission = 2;
@@ -141,8 +220,9 @@ message SubmitJobRequest {
   bytes inline_private_json = 8;
   optional TransferReference staged_input = 9;
   optional JobPolicySnapshot policy = 10;
-  optional string source_binding = 11;
+  optional string source_reference = 11;
   optional string connection_revision = 12;
+  optional SourceAuthority source_authority = 13;
 }
 
 enum SubmissionDisposition {
@@ -211,7 +291,7 @@ message ResultReference {
 message CredentialRequest {
   optional JobReference job = 1;
   optional string readiness_nonce = 2;
-  optional string source_binding = 3;
+  optional string source_reference = 3;
   optional string connection_revision = 4;
 }
 
@@ -258,7 +338,7 @@ message SupplyCredentialsRequest {
   optional CallContext context = 1;
   optional JobReference job = 2;
   optional string readiness_nonce = 3;
-  optional string source_binding = 4;
+  optional string source_reference = 4;
   optional string connection_revision = 5;
   optional string credential_generation = 6;
   CredentialAvailability availability = 7;

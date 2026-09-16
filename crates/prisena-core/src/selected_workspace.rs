@@ -111,6 +111,11 @@ struct EntryRecord {
     relative_path: PathBuf,
 }
 
+pub(crate) struct ResolvedWorkspaceEntry {
+    pub(crate) path: PathBuf,
+    pub(crate) structural_kind: WorkspaceStructuralKind,
+}
+
 struct RootRecord {
     path: PathBuf,
     summary: WorkspaceRootSummary,
@@ -425,6 +430,51 @@ impl SelectedWorkspaceRegistry {
         } else {
             Ok(false)
         }
+    }
+
+    pub(crate) fn resolve_entry(
+        &self,
+        root_id: &str,
+        entry_id: &str,
+    ) -> Result<ResolvedWorkspaceEntry, SelectedHostError> {
+        let root = lock(&self.root)?;
+        let root = root.as_ref().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+        })?;
+        if root.summary.root_id != root_id {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "workspace-root",
+            ));
+        }
+        let record = root.entries.get(entry_id).ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-entry")
+        })?;
+        let expected = root.path.join(&record.relative_path);
+        let metadata = fs::symlink_metadata(&expected).map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-entry")
+        })?;
+        let valid_kind = match record.entry.structural_kind {
+            WorkspaceStructuralKind::Directory => metadata.is_dir(),
+            WorkspaceStructuralKind::File => metadata.is_file(),
+        };
+        let canonical = expected.canonicalize().map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-entry")
+        })?;
+        if metadata.file_type().is_symlink()
+            || !valid_kind
+            || canonical != expected
+            || !canonical.starts_with(&root.path)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "workspace-entry",
+            ));
+        }
+        Ok(ResolvedWorkspaceEntry {
+            path: canonical,
+            structural_kind: record.entry.structural_kind,
+        })
     }
 
     fn mint(&self, prefix: &str) -> Result<String, SelectedHostError> {

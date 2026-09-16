@@ -1,6 +1,6 @@
 # Security Policy
 
-## Accepted Worker delegation posture; implementation pending
+## Implemented Worker delegation seam; product cutover pending
 
 [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
 changes the intended source interface to trusted first-party Workers receiving
@@ -23,11 +23,14 @@ settings, logs and diagnostics. Zeroization is best effort, not proof that
 library copies are erased. Worker verification and process supervision do not
 provide an OS sandbox or cloud-side credential revocation.
 
-This posture is accepted but not implemented. The host-mediated source and
-Access Lease descriptions below record the current baseline; they must not be
-used to claim that the new delegation is enforced or release-accepted. The
-[target native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the
-implementation reference; later sections preserve current controls and risks.
+The common contract, selected host and Worker runtime now enforce this
+delegation seam, including post-capacity credential delivery and correlated
+Revision-revocation acknowledgement. Production format adapters and
+Worker-owned Session publication are not wired into the application yet. The
+default `compatibility-all` product therefore remains host-mediated and no
+remote or release acceptance follows from the common seam. The [target native
+interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the implementation
+reference; later sections preserve current controls and risks.
 
 [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
 also moves native Session identity/publication and supported resource-limit

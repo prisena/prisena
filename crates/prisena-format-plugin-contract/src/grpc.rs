@@ -262,8 +262,9 @@ mod tests {
             inline_private_json: br#"{"value":"first"}"#.to_vec(),
             staged_input: None,
             policy: None,
-            source_binding: None,
+            source_reference: None,
             connection_revision: None,
+            source_authority: None,
         };
         let first = submission_envelope_sha256(&request);
         request.context = Some(wire::CallContext {

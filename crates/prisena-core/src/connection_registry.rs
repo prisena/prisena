@@ -20,6 +20,8 @@ use crate::application_settings::{
 use reqsign_aws_core::{Credential, EnvCredentialProvider, ProfileCredentialProvider};
 use reqsign_core::{Context, Error as ReqsignError, FileRead, ProvideCredential, StaticEnv};
 use serde::Serialize;
+#[cfg(feature = "selected-worker")]
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
@@ -43,6 +45,8 @@ pub struct ConnectionAuthority {
     credential_runtime: CredentialRuntime,
     credential_now: CredentialNow,
     native_credential_store: Option<NativeCredentialStore>,
+    #[cfg(feature = "selected-worker")]
+    pending_worker_revision_fences: BTreeSet<String>,
 }
 
 /// One safe, immutable registry projection for a renderer or native caller.
@@ -150,6 +154,15 @@ pub struct AccessLease {
     credential_now: CredentialNow,
 }
 
+/// One retained, non-secret Session binding. It keeps the exact Connection
+/// Revision, Credential Binding and Mount relationship alive without resolving
+/// or retaining a credential Generation while a Worker Job is queued.
+pub struct SessionSourceAuthority {
+    gate: Arc<RevocationGate>,
+    connection: BoundConnectionRevision,
+    target: BoundTarget,
+}
+
 impl AccessLease {
     /// Representation bytes retained by a concrete data-plane owner for this
     /// exact Connection Revision and Mount binding. Credential payloads and the
@@ -211,6 +224,18 @@ pub struct SessionAccessIntent {
     gate: Arc<RevocationGate>,
     connection: BoundConnectionRevision,
     target: BoundTarget,
+}
+
+/// One in-flight fresh credential resolution for an exact retained Session
+/// binding. Construction reserves that binding before the caller releases its
+/// registry lock; resolution can then await native credential I/O without
+/// blocking Connection mutation or revocation.
+pub struct SessionCredentialResolution {
+    gate: Arc<RevocationGate>,
+    connection: BoundConnectionRevision,
+    target: BoundTarget,
+    resolver: CredentialResolver,
+    reservation_active: bool,
 }
 
 /// A request or result rejected by its lease gate.
@@ -294,6 +319,8 @@ pub(crate) struct RemoteLeaseMaterial {
     pub(crate) connection_id: String,
     pub(crate) connection_display_name: String,
     pub(crate) connection_revision: String,
+    #[cfg_attr(not(feature = "selected-worker"), allow(dead_code))]
+    pub(crate) credential_binding_id: String,
     pub(crate) endpoint: ConnectionEndpoint,
     pub(crate) addressing: Addressing,
     pub(crate) transport: TransportSecurity,
@@ -302,6 +329,24 @@ pub(crate) struct RemoteLeaseMaterial {
     pub(crate) prefix: String,
     pub(crate) region_binding: RegionBinding,
     pub(crate) credential: RemoteCredentialMaterial,
+    #[cfg_attr(not(feature = "selected-worker"), allow(dead_code))]
+    pub(crate) credential_expires_at: Option<SystemTime>,
+}
+
+/// Exact non-secret remote location installed in one trusted Worker epoch.
+#[cfg(feature = "selected-worker")]
+pub(crate) struct RemoteSessionBindingMaterial {
+    pub(crate) connection_id: String,
+    pub(crate) connection_display_name: String,
+    pub(crate) connection_revision: String,
+    pub(crate) credential_binding_id: String,
+    pub(crate) endpoint: ConnectionEndpoint,
+    pub(crate) addressing: Addressing,
+    pub(crate) transport: TransportSecurity,
+    pub(crate) mount_id: String,
+    pub(crate) bucket: String,
+    pub(crate) prefix: String,
+    pub(crate) region_binding: RegionBinding,
 }
 
 /// Private construction material for account-level Bucket Discovery. Unlike
@@ -439,6 +484,7 @@ const NATIVE_CREDENTIAL_HEADER_BYTES: usize = 29;
 const ABSENT_SESSION_TOKEN_LENGTH: u32 = u32::MAX;
 const ABSENT_EXPIRY_SECONDS: u64 = u64::MAX;
 
+#[derive(Clone)]
 enum CredentialRuntime {
     System,
     #[cfg(test)]
@@ -446,6 +492,13 @@ enum CredentialRuntime {
         home_dir: Option<PathBuf>,
         environment: HashMap<String, String>,
     },
+}
+
+#[derive(Clone)]
+struct CredentialResolver {
+    runtime: CredentialRuntime,
+    credential_now: CredentialNow,
+    native_credential_store: Option<NativeCredentialStore>,
 }
 
 const MAX_SHARED_PROFILE_FILE_BYTES: u64 = 1024 * 1024;
@@ -615,6 +668,8 @@ impl ConnectionAuthority {
             credential_runtime: CredentialRuntime::System,
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: None,
+            #[cfg(feature = "selected-worker")]
+            pending_worker_revision_fences: BTreeSet::new(),
         }
     }
 
@@ -630,6 +685,8 @@ impl ConnectionAuthority {
             credential_runtime: CredentialRuntime::System,
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: Some(native_credential_store),
+            #[cfg(feature = "selected-worker")]
+            pending_worker_revision_fences: BTreeSet::new(),
         }
     }
 
@@ -648,6 +705,8 @@ impl ConnectionAuthority {
             },
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: None,
+            #[cfg(feature = "selected-worker")]
+            pending_worker_revision_fences: BTreeSet::new(),
         }
     }
 
@@ -1269,6 +1328,48 @@ impl ConnectionAuthority {
         })
     }
 
+    /// Freezes one exact registry-derived remote source without resolving a
+    /// credential. A fresh Generation is obtained later through
+    /// `reacquire_session`, after Worker execution capacity is reserved.
+    pub fn bind_session_source(
+        &mut self,
+        intent: AccessIntent,
+    ) -> Result<SessionSourceAuthority, ConnectionAuthorityError> {
+        let connection = self.require_connection(&intent.connection_id)?.clone();
+        ensure_connection_revision(&connection, &intent.connection_revision)?;
+        let RegistryDerivedTarget::MountedRoot { mount_id } = intent.target;
+        let mounted_root = self.require_mounted_root(&mount_id)?.clone();
+        if mounted_root.connection_id != connection.connection_id {
+            return Err(ConnectionAuthorityError::UnknownMountedRoot);
+        }
+        let gate = self.revision_gate(&connection);
+        if gate.revoked.load(Ordering::Acquire) {
+            return Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability: ConnectionAvailability::Revoked,
+            });
+        }
+        gate.active_leases.fetch_add(1, Ordering::AcqRel);
+        Ok(SessionSourceAuthority {
+            gate,
+            connection: BoundConnectionRevision {
+                _connection_id: connection.connection_id,
+                _display_name: connection.display_name,
+                _connection_revision: connection.connection_revision,
+                _endpoint: connection.endpoint,
+                _addressing: connection.addressing,
+                _transport: connection.transport,
+                _credential_binding_id: connection.credential_binding.binding_id,
+                _credential_source: connection.credential_binding.source,
+            },
+            target: BoundTarget {
+                _mount_id: mounted_root.mount_id,
+                _bucket: mounted_root.bucket,
+                _prefix: mounted_root.prefix,
+                _region_binding: mounted_root.region_binding,
+            },
+        })
+    }
+
     /// Acquires an independent Generation and revocation gate for one exact
     /// registry-derived target. The current tracer resolves anonymous only.
     pub async fn acquire(
@@ -1368,11 +1469,22 @@ impl ConnectionAuthority {
 
     /// Reacquire a fresh credential Generation without consulting a mutable
     /// Mount or adopting the current Connection Revision. Only an intent
-    /// minted by an Access Lease from this Authority is accepted.
+    /// minted by a live Access Lease or Session Source Authority from this
+    /// Connection Authority is accepted.
     pub async fn reacquire_session(
         &mut self,
         intent: SessionAccessIntent,
     ) -> Result<AccessLease, ConnectionAuthorityError> {
+        self.begin_reacquire_session(intent)?.resolve().await
+    }
+
+    /// Reserves one exact retained Session binding and snapshots the native
+    /// credential resolver. The returned operation may be awaited without
+    /// holding the application registry lock.
+    pub fn begin_reacquire_session(
+        &mut self,
+        intent: SessionAccessIntent,
+    ) -> Result<SessionCredentialResolution, ConnectionAuthorityError> {
         self.remove_dead_revision_gates();
         let key = RevisionKey {
             connection_id: intent.connection._connection_id.clone(),
@@ -1389,33 +1501,24 @@ impl ConnectionAuthority {
                 availability: ConnectionAvailability::Revoked,
             });
         }
-        if registered.active_leases.load(Ordering::Acquire) == 0 {
-            return Err(ConnectionAuthorityError::InvalidSessionAccessIntent);
-        }
-        let generation =
-            self.resolve_generation(
-                &intent.connection._credential_source,
-                &intent.connection._credential_binding_id,
-            )
-            .await
-            .map_err(|availability| {
-                ConnectionAuthorityError::CredentialResolutionUnavailable { availability }
-            })?;
+        registered
+            .active_leases
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                (active != 0).then(|| active.checked_add(1)).flatten()
+            })
+            .map_err(|_| ConnectionAuthorityError::InvalidSessionAccessIntent)?;
         if registered.revoked.load(Ordering::Acquire) {
+            registered.active_leases.fetch_sub(1, Ordering::AcqRel);
             return Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
                 availability: ConnectionAvailability::Revoked,
             });
         }
-        if registered.active_leases.load(Ordering::Acquire) == 0 {
-            return Err(ConnectionAuthorityError::InvalidSessionAccessIntent);
-        }
-        registered.active_leases.fetch_add(1, Ordering::AcqRel);
-        Ok(AccessLease {
+        Ok(SessionCredentialResolution {
             gate: registered,
-            _connection: intent.connection,
-            _target: intent.target,
-            _generation: generation,
-            credential_now: Arc::clone(&self.credential_now),
+            connection: intent.connection,
+            target: intent.target,
+            resolver: self.credential_resolver(),
+            reservation_active: true,
         })
     }
 
@@ -1443,12 +1546,25 @@ impl ConnectionAuthority {
             if gate.revoke() {
                 revoked_revision_count += 1;
                 affected_active_lease_count += gate.active_leases.load(Ordering::Acquire);
+                #[cfg(feature = "selected-worker")]
+                self.pending_worker_revision_fences
+                    .insert(key.connection_revision.clone());
             }
         }
         Ok(RevocationOutcome {
             revoked_revision_count,
             affected_active_lease_count,
         })
+    }
+
+    /// Transfers every newly installed native Revision fence to the shell so
+    /// it can require matching acknowledgements from affected Worker epochs.
+    /// Revisions are sorted, unique and contain no credential material.
+    #[cfg(feature = "selected-worker")]
+    pub fn take_worker_revision_fences(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending_worker_revision_fences)
+            .into_iter()
+            .collect()
     }
 
     /// Deletes only tombstoned Keychain bindings that no live Access Lease
@@ -1582,8 +1698,11 @@ impl ConnectionAuthority {
         for (key, weak_gate) in &self.revision_gates {
             if key.connection_id == connection_id
                 && let Some(gate) = weak_gate.upgrade()
+                && gate.revoke()
             {
-                gate.revoke();
+                #[cfg(feature = "selected-worker")]
+                self.pending_worker_revision_fences
+                    .insert(key.connection_revision.clone());
             }
         }
     }
@@ -1602,6 +1721,26 @@ impl ConnectionAuthority {
         })
     }
 
+    async fn resolve_generation(
+        &self,
+        source: &CredentialSource,
+        binding_id: &str,
+    ) -> Result<CredentialGeneration, ConnectionAvailability> {
+        self.credential_resolver()
+            .resolve_generation(source, binding_id)
+            .await
+    }
+
+    fn credential_resolver(&self) -> CredentialResolver {
+        CredentialResolver {
+            runtime: self.credential_runtime.clone(),
+            credential_now: Arc::clone(&self.credential_now),
+            native_credential_store: self.native_credential_store.clone(),
+        }
+    }
+}
+
+impl CredentialResolver {
     async fn resolve_generation(
         &self,
         source: &CredentialSource,
@@ -1714,7 +1853,7 @@ impl ConnectionAuthority {
     }
 
     fn environment_value(&self, name: &str) -> Option<String> {
-        match &self.credential_runtime {
+        match &self.runtime {
             CredentialRuntime::System => std::env::var_os(name)?.into_string().ok(),
             #[cfg(test)]
             CredentialRuntime::Scripted { environment, .. } => environment.get(name).cloned(),
@@ -1722,7 +1861,7 @@ impl ConnectionAuthority {
     }
 
     fn home_directory(&self) -> Option<PathBuf> {
-        match &self.credential_runtime {
+        match &self.runtime {
             CredentialRuntime::System =>
             {
                 #[allow(deprecated)]
@@ -2124,6 +2263,7 @@ impl AccessLease {
             connection_id: self._connection._connection_id.clone(),
             connection_display_name: self._connection._display_name.clone(),
             connection_revision: self._connection._connection_revision.clone(),
+            credential_binding_id: self._connection._credential_binding_id.clone(),
             endpoint: self._connection._endpoint.clone(),
             addressing: self._connection._addressing,
             transport: self._connection._transport,
@@ -2132,6 +2272,73 @@ impl AccessLease {
             prefix: self._target._prefix.clone(),
             region_binding: self._target._region_binding.clone(),
             credential,
+            credential_expires_at: self._generation.expires_at(),
+        }
+    }
+}
+
+impl SessionCredentialResolution {
+    /// Resolves a fresh Generation and admits it only while the exact retained
+    /// Revision is still live. A rejected or failed resolution releases its
+    /// temporary binding reservation automatically.
+    pub async fn resolve(mut self) -> Result<AccessLease, ConnectionAuthorityError> {
+        let generation =
+            self.resolver
+                .resolve_generation(
+                    &self.connection._credential_source,
+                    &self.connection._credential_binding_id,
+                )
+                .await
+                .map_err(|availability| {
+                    ConnectionAuthorityError::CredentialResolutionUnavailable { availability }
+                })?;
+        if self.gate.revoked.load(Ordering::Acquire) {
+            return Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability: ConnectionAvailability::Revoked,
+            });
+        }
+        self.reservation_active = false;
+        Ok(AccessLease {
+            gate: Arc::clone(&self.gate),
+            _connection: self.connection.clone(),
+            _target: self.target.clone(),
+            _generation: generation,
+            credential_now: Arc::clone(&self.resolver.credential_now),
+        })
+    }
+}
+
+impl SessionSourceAuthority {
+    pub fn authorize_binding(&self) -> Result<(), AccessLeaseError> {
+        if self.gate.revoked.load(Ordering::Acquire) {
+            Err(AccessLeaseError::Revoked)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn session_reacquire_intent(&self) -> SessionAccessIntent {
+        SessionAccessIntent {
+            gate: Arc::clone(&self.gate),
+            connection: self.connection.clone(),
+            target: self.target.clone(),
+        }
+    }
+
+    #[cfg(feature = "selected-worker")]
+    pub(crate) fn remote_binding(&self) -> RemoteSessionBindingMaterial {
+        RemoteSessionBindingMaterial {
+            connection_id: self.connection._connection_id.clone(),
+            connection_display_name: self.connection._display_name.clone(),
+            connection_revision: self.connection._connection_revision.clone(),
+            credential_binding_id: self.connection._credential_binding_id.clone(),
+            endpoint: self.connection._endpoint.clone(),
+            addressing: self.connection._addressing,
+            transport: self.connection._transport,
+            mount_id: self.target._mount_id.clone(),
+            bucket: self.target._bucket.clone(),
+            prefix: self.target._prefix.clone(),
+            region_binding: self.target._region_binding.clone(),
         }
     }
 }
@@ -2184,6 +2391,20 @@ impl Drop for AccessLease {
     }
 }
 
+impl Drop for SessionCredentialResolution {
+    fn drop(&mut self) {
+        if self.reservation_active {
+            self.gate.active_leases.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+impl Drop for SessionSourceAuthority {
+    fn drop(&mut self) {
+        self.gate.active_leases.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 impl Drop for ConnectionDiscoveryLease {
     fn drop(&mut self) {
         self.gate.active_leases.fetch_sub(1, Ordering::AcqRel);
@@ -2205,6 +2426,18 @@ impl fmt::Debug for ConnectionDiscoveryLease {
 impl fmt::Debug for SessionAccessIntent {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SessionAccessIntent { native_capability: [REDACTED] }")
+    }
+}
+
+impl fmt::Debug for SessionCredentialResolution {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SessionCredentialResolution { native_capability: [REDACTED] }")
+    }
+}
+
+impl fmt::Debug for SessionSourceAuthority {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SessionSourceAuthority { native_capability: [REDACTED] }")
     }
 }
 
@@ -2271,6 +2504,13 @@ impl CredentialGeneration {
         match self {
             Self::Anonymous => false,
             Self::AwsStatic(secret) => secret.is_expired_at(now),
+        }
+    }
+
+    fn expires_at(&self) -> Option<SystemTime> {
+        match self {
+            Self::Anonymous => None,
+            Self::AwsStatic(secret) => secret.expires_at,
         }
     }
 }
@@ -2701,11 +2941,7 @@ mod tests {
                         display_name: "Source".to_owned(),
                         presentation_order: 0,
                         connection_revision: "revision.source.1".to_owned(),
-                        endpoint: ConnectionEndpoint::Custom {
-                            base_url: "http://127.0.0.1:8333".to_owned(),
-                            signing_region: "us-east-1".to_owned(),
-                            default_bucket_region: "us-east-1".to_owned(),
-                        },
+                        endpoint: test_custom_endpoint(),
                         addressing: Addressing::PathStyle,
                         transport: TransportSecurity::HttpCleartext,
                         credential_binding: CredentialBinding {
@@ -2717,6 +2953,14 @@ mod tests {
             )
             .expect("seed one valid Connection");
         settings
+    }
+
+    fn test_custom_endpoint() -> ConnectionEndpoint {
+        ConnectionEndpoint::Custom {
+            base_url: "http://127.0.0.1:8333".to_owned(),
+            signing_region: "us-east-1".to_owned(),
+            default_bucket_region: "us-east-1".to_owned(),
+        }
     }
 
     #[tokio::test]
@@ -3088,6 +3332,242 @@ mod tests {
             .expect("each Check resolves a fresh exact profile Generation");
         assert_eq!(ready.availability, ConnectionAvailability::Ready);
         assert_eq!(ready.proof, ConnectionCheckProof::LocalConstructionOnly);
+    }
+
+    #[cfg(feature = "selected-worker")]
+    #[tokio::test]
+    async fn session_source_freezes_without_credentials_and_survives_edit_and_forget_until_revoke()
+    {
+        let app_config_directory =
+            tempfile::tempdir().expect("create isolated app config directory");
+        let home = tempfile::tempdir().expect("create isolated home directory");
+        std::fs::create_dir(home.path().join(".aws")).expect("create standard AWS directory");
+        std::fs::write(
+            home.path().join(".aws/config"),
+            "[profile selected]\nregion = us-east-1\n",
+        )
+        .expect("write selected profile config");
+        let credentials_path = home.path().join(".aws/credentials");
+        let settings = settings_with_connection(
+            app_config_directory.path(),
+            CredentialSource::SharedStaticProfile {
+                profile_name: "selected".to_owned(),
+            },
+        );
+        let mut authority = ConnectionAuthority::new_for_test(
+            settings,
+            Some(home.path().to_path_buf()),
+            HashMap::new(),
+        );
+        let mounted = authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: "connection.source".to_owned(),
+                display_name: "Warehouse".to_owned(),
+                bucket: "warehouse".to_owned(),
+                prefix: "tables/orders".to_owned(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .expect("create one registry-derived target");
+        let ConnectionMutationOutcome::Applied(mounted) = mounted else {
+            panic!("profile source needs no native handoff")
+        };
+        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
+            panic!("mount creation returns its identity")
+        };
+
+        let source = authority
+            .bind_session_source(AccessIntent {
+                connection_id: "connection.source".to_owned(),
+                connection_revision: "revision.source.1".to_owned(),
+                target: RegistryDerivedTarget::MountedRoot {
+                    mount_id: mount_id.clone(),
+                },
+            })
+            .expect("binding succeeds before the profile credential exists");
+        let frozen = source.remote_binding();
+        assert_eq!(frozen.connection_revision, "revision.source.1");
+        assert_eq!(frozen.credential_binding_id, "binding.source.1");
+        assert_eq!(frozen.mount_id, mount_id);
+        assert_eq!(frozen.bucket, "warehouse");
+        assert_eq!(frozen.prefix, "tables/orders");
+        assert_eq!(frozen.endpoint, test_custom_endpoint());
+        assert_eq!(frozen.addressing, Addressing::PathStyle);
+        assert_eq!(frozen.transport, TransportSecurity::HttpCleartext);
+        assert_eq!(frozen.region_binding, RegionBinding::ConnectionDefault);
+        assert_eq!(
+            format!("{source:?}"),
+            "SessionSourceAuthority { native_capability: [REDACTED] }"
+        );
+
+        let revised = authority
+            .apply(ConnectionChangeIntent::ReplaceConnectionAccess {
+                expected_document_revision: 2,
+                connection_id: "connection.source".to_owned(),
+                expected_connection_revision: "revision.source.1".to_owned(),
+                endpoint: ConnectionEndpoint::AwsRegional {
+                    region: "us-west-2".to_owned(),
+                },
+                addressing: Addressing::VirtualHostedStyle,
+                transport: TransportSecurity::HttpsSystemTrust,
+                credential: CredentialChangeIntent::KeepCurrent,
+            })
+            .expect("publish a fresh mutable registry Revision");
+        let ConnectionMutationOutcome::Applied(revised) = revised else {
+            panic!("retained profile binding needs no native handoff")
+        };
+        let ConnectionMutationTarget::Connection {
+            connection_revision: current_revision,
+            ..
+        } = revised.target
+        else {
+            panic!("access edit returns the new Connection Revision")
+        };
+        authority
+            .apply(ConnectionChangeIntent::ForgetMountedRoot {
+                expected_document_revision: 3,
+                mount_id,
+            })
+            .expect("forget the mutable registry Mount");
+
+        std::fs::write(
+            &credentials_path,
+            "[selected]\naws_access_key_id = FIRST_ACCESS\naws_secret_access_key = FIRST_SECRET\n",
+        )
+        .expect("publish the first Job credential Generation");
+        let first = authority
+            .reacquire_session(source.session_reacquire_intent())
+            .await
+            .expect("reacquire from the frozen Session source after edit and forget");
+        std::fs::write(
+            &credentials_path,
+            "[selected]\naws_access_key_id = SECOND_ACCESS\naws_secret_access_key = SECOND_SECRET\n",
+        )
+        .expect("publish the second Job credential Generation");
+        let second = authority
+            .reacquire_session(source.session_reacquire_intent())
+            .await
+            .expect("reacquire an independent fresh Job credential Generation");
+        let access_key = |lease: &AccessLease| match lease.remote_material().credential {
+            RemoteCredentialMaterial::AwsStatic { access_key_id, .. } => {
+                access_key_id.as_str().to_owned()
+            }
+            RemoteCredentialMaterial::Anonymous => panic!("profile resolves static material"),
+        };
+        assert_eq!(access_key(&first), "FIRST_ACCESS");
+        assert_eq!(access_key(&second), "SECOND_ACCESS");
+        let material = second.remote_material();
+        assert_eq!(material.connection_revision, "revision.source.1");
+        assert_eq!(material.endpoint, test_custom_endpoint());
+        assert_eq!(material.addressing, Addressing::PathStyle);
+        assert_eq!(material.transport, TransportSecurity::HttpCleartext);
+        assert_eq!(material.bucket, "warehouse");
+        assert_eq!(material.prefix, "tables/orders");
+        assert_eq!(material.region_binding, RegionBinding::ConnectionDefault);
+
+        authority
+            .revoke_previous("connection.source", &current_revision)
+            .expect("install the exact old-Revision fence");
+        #[cfg(feature = "selected-worker")]
+        {
+            assert_eq!(
+                authority.take_worker_revision_fences(),
+                vec!["revision.source.1".to_owned()]
+            );
+            assert!(authority.take_worker_revision_fences().is_empty());
+        }
+        assert_eq!(source.authorize_binding(), Err(AccessLeaseError::Revoked));
+        assert!(matches!(
+            authority
+                .reacquire_session(source.session_reacquire_intent())
+                .await,
+            Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability: ConnectionAvailability::Revoked
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn pending_session_credential_resolution_retains_binding_and_rejects_late_result() {
+        let directory = tempfile::tempdir().expect("create isolated settings directory");
+        let mut settings =
+            settings_with_connection(directory.path(), CredentialSource::KeychainStatic {});
+        settings
+            .apply(
+                1,
+                SettingsMutation::CreateMountedRoot {
+                    mounted_root: MountedRootRecord {
+                        mount_id: "mount.source".to_owned(),
+                        connection_id: "connection.source".to_owned(),
+                        display_name: "Warehouse".to_owned(),
+                        bucket: "warehouse".to_owned(),
+                        prefix: "tables".to_owned(),
+                        region_binding: RegionBinding::ConnectionDefault,
+                    },
+                },
+            )
+            .expect("seed one exact remote target");
+        let read_started = Arc::new(tokio::sync::Semaphore::new(0));
+        let allow_read = Arc::new(tokio::sync::Semaphore::new(0));
+        let read_started_for_store = Arc::clone(&read_started);
+        let allow_read_for_store = Arc::clone(&allow_read);
+        let store = NativeCredentialStore::new(
+            |_, _| async { Ok(()) },
+            move |_| {
+                let read_started = Arc::clone(&read_started_for_store);
+                let allow_read = Arc::clone(&allow_read_for_store);
+                async move {
+                    read_started.add_permits(1);
+                    allow_read
+                        .acquire()
+                        .await
+                        .expect("test read gate remains open")
+                        .forget();
+                    Ok(NativeStaticCredential::new(
+                        "LATE_ACCESS".to_owned(),
+                        "LATE_SECRET".to_owned(),
+                        None,
+                    )
+                    .expect("valid late credential")
+                    .into_payload())
+                }
+            },
+            |_| async { Ok(()) },
+        );
+        let mut authority = ConnectionAuthority::new_with_native_credential_store(settings, store);
+        let source = authority
+            .bind_session_source(AccessIntent {
+                connection_id: "connection.source".to_owned(),
+                connection_revision: "revision.source.1".to_owned(),
+                target: RegistryDerivedTarget::MountedRoot {
+                    mount_id: "mount.source".to_owned(),
+                },
+            })
+            .expect("retain the exact Session binding");
+        let gate = Arc::clone(&source.gate);
+        let resolution = authority
+            .begin_reacquire_session(source.session_reacquire_intent())
+            .expect("reserve the binding before credential I/O");
+        assert_eq!(gate.active_leases.load(Ordering::Acquire), 2);
+
+        let pending = tokio::spawn(resolution.resolve());
+        read_started
+            .acquire()
+            .await
+            .expect("credential read starts")
+            .forget();
+        assert!(gate.revoke());
+        drop(source);
+        assert_eq!(gate.active_leases.load(Ordering::Acquire), 1);
+
+        allow_read.add_permits(1);
+        assert!(matches!(
+            pending.await.expect("credential resolver task completes"),
+            Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability: ConnectionAvailability::Revoked
+            })
+        ));
+        assert_eq!(gate.active_leases.load(Ordering::Acquire), 0);
     }
 
     #[tokio::test]

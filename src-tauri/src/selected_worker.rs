@@ -136,6 +136,29 @@ impl SelectedHostState {
             .map_err(command_error)
     }
 
+    fn install_worker_revision_fences(&self, revisions: &[String]) -> Result<(), String> {
+        let workbenches = self
+            .inner
+            .windows
+            .lock()
+            .map_err(|_| "selectedHostStateUnavailable".to_owned())?
+            .workbenches
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut first_error = None;
+        for revision in revisions {
+            for workbench in &workbenches {
+                if let Err(error) = workbench.revoke_connection_revision(revision)
+                    && first_error.is_none()
+                {
+                    first_error = Some(command_error(error));
+                }
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
     fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
         if !self.inner.catalog_verified.load(Ordering::Acquire) {
             return WorkerJobApplicationProjection::default();
@@ -500,9 +523,31 @@ async fn dispatch_format_operation<R: Runtime>(
 async fn poll_format_job<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
+    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
     request: FormatJobIdRequest,
 ) -> Result<Option<FormatJobPollResponse>, String> {
     let workbench = state.workbench(window.label())?;
+    let credential_workbench = Arc::clone(&workbench);
+    let credential_job_id = request.job_id.clone();
+    let pending = tauri::async_runtime::spawn_blocking(move || {
+        credential_workbench.begin_credential_resolution(&credential_job_id)
+    })
+    .await
+    .map_err(|_| "formatPluginCredentialReadinessFailed".to_owned())?
+    .map_err(command_error)?;
+    if let Some(pending) = pending {
+        let resolution = settings
+            .resolve_worker_job_credentials(pending.intent())
+            .await;
+        let supply_workbench = Arc::clone(&workbench);
+        tauri::async_runtime::spawn_blocking(move || match resolution {
+            Ok(lease) => supply_workbench.supply_resolved_credentials(pending, lease),
+            Err(code) => supply_workbench.supply_unavailable_credentials(pending, code),
+        })
+        .await
+        .map_err(|_| "formatPluginCredentialSupplyFailed".to_owned())?
+        .map_err(command_error)?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         workbench
             .poll_job(&request.job_id)

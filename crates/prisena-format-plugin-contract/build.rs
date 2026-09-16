@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("cargo:rerun-if-changed=proto/format_worker.proto");
     tonic_prost_build::configure()
+        .boxed(".prisena.format_worker.v2.SourceAuthority.scope.remote")
         .file_descriptor_set_path(descriptor_path)
         .compile_protos(&["proto/format_worker.proto"], &["proto"])?;
     Ok(())

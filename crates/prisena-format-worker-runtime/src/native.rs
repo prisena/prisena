@@ -99,6 +99,8 @@ pub fn run_native_worker_process(
             connection_epoch: descriptors.connection_epoch,
             submit_reply_delay: None,
             cancel_reply_delay: None,
+            revoke_reply_delay: None,
+            revoke_reply_nonce_override: None,
         },
         config.job_policy,
         adapter,
