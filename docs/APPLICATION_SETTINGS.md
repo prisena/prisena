@@ -1,6 +1,15 @@
 # Application Settings execution specification
 
-- **Status:** Implemented on `claude/settings-page-design-02bc6a`. All seven
+> **Accepted Worker Job settings extension; implementation pending.**
+> [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
+> is authoritative for every new Worker concurrency, queue, control/transfer/
+> credential/cancel deadline and retained-result default. All are editable in
+> Opening & Resources through the new optional schema-v3 `workerJobs` section.
+> This supersedes the fixed-only result limits and closed timing taxonomy below.
+> The existing implementation and dated native pass describe the earlier
+> settings surface, not this extension.
+
+- **Baseline implementation status:** Implemented on `claude/settings-page-design-02bc6a`. All seven
   steps in §10 have landed with their automated gates passing. Native
   acceptance covers the document and the multi-Window contract: migration,
   commit and reload are verified against a real shipped V1 document
@@ -42,9 +51,58 @@
 - **Prototype evidence:** `settings-page-prototype.html` +
   `prototypes/settings-page/` (two variants, browser-verified)
 
-## 1. Scope and taxonomy
+## Accepted Worker Job extension (ADR-0142; implementation pending)
 
-Application-wide settings form exactly three **Settings Domains**, each bound
+The [complete setting table and lifecycle rules](decisions/0142-run-worker-operations-as-asynchronous-jobs.md#worker-scheduling-and-configurable-defaults)
+are the single source for registered Job defaults. Expose them using typed
+number/duration controls with units, supported ranges and cross-field validation,
+plus the existing search, Modified, reset and import/export behavior. Nullable
+whole-Job execution timeouts retain their default of no timeout. Persist no
+runtime Job/result state, credentials or duplicate default values.
+
+| Effect timing | New behavior |
+| --- | --- |
+| `nextJob` | Freeze applicable execution, credential, cancel-drain and result-window/TTL policies at native request acceptance, including time waiting for readiness or a queue. |
+| `nextAdmission` | Apply shared concurrency/queue/result-pool policy by acknowledged revision. Reductions wait for existing usage to drain; no cancellation, eviction or resizing of accepted work/results. |
+| `nextCall` | Freeze control/transfer timeouts at the start of an exchange; do not shorten an outstanding call or receipt allowance. |
+
+Existing `nextOpen` and `nextRun` policies enter their corresponding Job
+snapshots at that acceptance boundary. A domain may contain multiple typed
+sections and effect classes; no restart or per-Session override is added.
+Limits are configurable inside verified catalog-supported ranges, with typed
+rejection rather than clamping. A stopped verified Worker supplies its catalog
+without starting; unresolved support remains visible and blocks dependent
+execution. Fixed parser/wire safety and the read-only SQL guard remain fixed.
+
+Implementation must add a lossless document-schema migration, typed native
+mutation/broadcast, versioned Worker application and Settings rows together.
+Validate all range boundaries, cross-field combinations, defaults/reset,
+import/export, two-Window propagation, lazy startup and decreases while Jobs
+or results remain live. The implementation handoff must include these gates;
+the baseline's completed acceptance does not satisfy them.
+
+## Accepted engine ownership extension (ADR-0143; implementation pending)
+
+[ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md#declarative-engine-settings-and-the-sql-editor)
+preserves current DataFusion setting keys and defaults and places their engine
+application in the default Worker. Verified bounded declarations supply types,
+defaults, ranges and supported cross-field constraints to a common host
+validator; stopped Workers need not start to edit Settings. Runtime/source
+applicability is checked by the executing Worker and never silently changes a
+stored value. Every Run retains its actual frozen engine settings/provenance.
+
+Common Job policies continue under ADR-0142. Engine-private values bind to their
+own schema and never transfer to another engine by matching names. Full engine
+option inventory is a declared or Worker-observed projection with explicit
+freshness, not a reason to import DataFusion into the host. Retain the strict
+document/OCC/reset/import contract, disclose unresolved support and keep engine
+correctness guards fixed. This adds neither arbitrary configuration passthrough
+nor an editable SQL dialect. Real multi-engine settings persistence belongs to
+the later external-engine effort.
+
+## 1. Scope and taxonomy — implemented baseline
+
+The implemented baseline has four **Settings Domains**, each bound
 to one Application Settings Document section and one primary **Effect Timing
 Class**:
 
@@ -53,13 +111,15 @@ Class**:
 | Appearance | `appearance` | `immediate` |
 | Query Engine | `queryEngine` | `nextRun` |
 | Opening & Resources | `openBudget` | `nextOpen` |
+| Evidence | `evidence` | `nextOpen` |
 
 Principles settled by #189:
 
-- **Fixed policy is never a setting.** Parser-safety limits, preview/summary
-  bounds (`MAX_PREVIEW_ROWS`, `MAX_BATCH_SUMMARIES`, plan caps), the
-  read-only `SQLOptions` guard (ADR-0027), and bounded-projection protocol
-  rules never appear in the settings surface.
+- **Fixed safety is never a setting.** Parser/wire ceilings, the read-only
+  `SQLOptions` guard (ADR-0027), mandatory evidence semantics and bounded-
+  projection protocol rules remain fixed. The implemented Evidence window and
+  ADR-0142's explicit Job/result capacities are configurable policies within
+  their verified ranges.
 - The term "visual effects" is retired; the semantic-token theme layer fixes
   materials, translucency, and motion.
 - Accent stays parked with one fixed semantic accent palette; the Appearance
@@ -70,13 +130,14 @@ Principles settled by #189:
   language slot.
 - The model is one application-wide layer. Source-, document-, and
   query-scoped overrides are out of scope.
-- The Effect Timing vocabulary is closed: `immediate`, `nextRun`, `nextOpen`.
-  **No restart class exists**; introducing one amends ADR-0102 rather than
-  defaulting into it.
+- The implemented timing vocabulary is `immediate`, `nextRun`, `nextOpen`.
+  ADR-0142 adds `nextJob`, `nextAdmission` and `nextCall`; no restart class
+  exists.
 
 ## 2. Setting catalog
 
-Ten settings. Keys are Prisena-owned and stable; DataFusion dotted keys never
+Twelve implemented baseline settings. Keys are Prisena-owned and stable;
+DataFusion dotted keys never
 enter the document. "Modified" is exactly "key present in the document".
 
 | Key | Type | Default | Validation | Timing | Disclosure |
@@ -92,13 +153,15 @@ enter the document. "Modified" is exactly "key present in the document".
 | `openBudget.processRetainedMib` | integer | shipped policy default (1024) | 192..=4096 and ≥ `sessionRetainedMib` | nextOpen | guarded section |
 | `openBudget.processSessions` | integer | shipped policy default | 1..=64 | nextOpen | guarded section |
 | `openBudget.openDeadlineSeconds` | integer | shipped policy default (60) | 25..=120 | nextOpen | guarded section |
+| `evidence.windowRows` | integer | `50` | 10..=500 | nextOpen | bounded evidence window |
 
 - The four Opening & Resources settings map onto `OpenBudgetPolicy`
   (`common.session_retained_bytes`, `process.retained_bytes`,
   `process.sessions`, `common.deadline_millis`), expressed at MiB/second
-  granularity. Their defaults are the shipped policy defaults — v1 changes no
-  number. The per-format Parquet/Paimon caps stay fixed policy in v1; the
-  revisit trigger is a concrete need to tune a format cap.
+  granularity. Their defaults are the shipped policy defaults — the baseline
+  settings implementation changed no number. The per-format Parquet/Paimon
+  caps stay fixed policy in that baseline; the revisit trigger is a concrete
+  need to tune a format cap.
 - **Correction found during implementation:** the retention ranges are dictated
   by the policy's own cross-field invariants, not chosen freely. Because one
   Parquet subject's fixed 192 MiB retention must fit inside a Session, and a
@@ -141,28 +204,32 @@ identifier/parser options and `time_zone` — stay inspectable but are never
 offered for editing, because a silently wrong answer is a different category
 of failure from a slow one in an evidence-first workbench.
 
-## 3. Document schema (v2)
+## 3. Document schema (v2 baseline; accepted v3 target)
 
-`CURRENT_SCHEMA_VERSION` bumps 1 → 2. The document stays strict
-(`deny_unknown_fields`).
+The implemented `CURRENT_SCHEMA_VERSION` is 2. Implementing ADR-0142 must bump
+it 2 → 3; adding strict `workerJobs` fields under v2 would make an older v2
+reader classify the document as damaged instead of recognizing a future
+schema. The document remains strict (`deny_unknown_fields`).
 
-- Three new optional top-level sections: `appearance`, `queryEngine`,
-  `openBudget`. An absent section or key means the registered default.
+- Schema v2 has four optional top-level sections: `appearance`, `queryEngine`,
+  `openBudget`, `evidence`. Schema v3 adds optional `workerJobs`; an absent
+  section or key means the registered default.
 - **Write-default-unsets:** committing a value equal to the default removes
   the key; an emptied section is removed. The document never accumulates
   redundant keys.
-- **Migration v1→v2** is pure structural addition — lossless, no data
-  transform — performed at startup through the existing mirror/backup
-  machinery. Startup classification is unchanged: `Future` versions still
-  report `UnsupportedVersion`; `Damaged`/`RecoveryRequired` quarantine covers
-  the new sections with no special casing.
+- **Migrations v1→v2 and v2→v3** are pure structural additions — lossless, with
+  no data transform — performed at startup through the existing mirror/backup
+  machinery. A v1 document migrates through both steps when v3 is current.
+  Startup classification is unchanged: `Future` versions still report
+  `UnsupportedVersion`; `Damaged`/`RecoveryRequired` quarantine covers the new
+  sections with no special casing.
 - **Reset:** per-setting reset unsets the key; per-domain reset is one typed
   mutation clearing the section; the Connections-owned
   `reset_application_settings` resets the whole document including the new
   sections.
 - **Export/import** carries the whole document including the new sections. A
-  v1 portable file imports through the same v1→v2 migration; import validates
-  with the same classification rules.
+  v1 or v2 portable file imports through the same ordered migrations to v3;
+  import validates with the same classification rules.
 - ADR-0053's storage prohibitions continue to bind: no `localStorage`, Tauri
   store plugin, SQLite, append journal, or generic settings/vault trait.
 
@@ -185,8 +252,11 @@ exact spellings may be finalized at implementation.
 - **Apply:** each Window applies the broadcast per Effect Timing Class —
   `appearance` immediately (the theme provider consumes the broadcast),
   `queryEngine` at the next Run construction, `openBudget` at the next Open
-  Attempt (ADR-0052's replace-affects-later-attempts semantics). Windows
-  never diverge on settings state.
+  Attempt (ADR-0052's replace-affects-later-attempts semantics). The accepted
+  v3 extension also routes `workerJobs` values through `nextJob`,
+  `nextAdmission` and `nextCall` exactly as the
+  [Accepted Worker Job extension](#accepted-worker-job-extension-adr-0142-implementation-pending)
+  defines. Windows never diverge on settings state.
 
 ADR-0120 also applies `appearance.mode` to the native application at startup
 and after a successful settings mutation: Light/Dark select an explicit AppKit
@@ -258,7 +328,7 @@ element and sash stack that ADR-0032 keeps out.
   header (plain search input, a Modified filter chip, a search-mode count
   badge) above a 200px category TOC (22px rows, category-filter behavior,
   accent-outline selected state, per-category counts in search mode) beside
-  one flat scrolling list grouped under the three domains rendered as
+  one flat scrolling list grouped under the four baseline domains rendered as
   band-style section headers; 1400px centered column, 24px gutters,
   12/14/18px row padding. Below 700px the TOC drops and the body becomes a
   single column. No virtualization — a plain React list serves Prisena's
@@ -328,6 +398,12 @@ graduate.
   both immediately; engine change applies at each window's next Run);
   system/light/dark parity; keyboard traversal of the page; narrow-width TOC
   drop.
+- **Worker redirect (pending):** lossless v2→v3 migration plus v1→v2→v3
+  chaining; strict future/damaged classification; typed mutation, default,
+  reset and import/export coverage for every `workerJobs` value; all supported
+  range and cross-field boundaries; `nextJob`, `nextAdmission` and `nextCall`
+  freezing; multi-Window propagation; lazy-Worker policy acknowledgement; and
+  admission-limit reductions while Jobs or retained results remain live.
 
 ## 9. Documentation updates
 
@@ -354,8 +430,12 @@ with Appearance and Query Engine while the guarded section trails.
    (native + frontend).
 7. Native acceptance matrix and the documentation sweep.
 
-All seven steps have landed. The remaining acceptance work is the native
-window matrix named in the status line above.
+All seven baseline steps and their native window matrix have landed.
+
+ADR-0142's separate implementation must add schema v3 and its migration,
+catalog validation, typed native mutation/broadcast, Worker policy
+acknowledgement, Settings rows and the pending Worker-redirect gates in §8 as
+one coherent change. It does not reopen the completed baseline acceptance.
 
 Rollback points: steps 1–2 are inert without the surface; step 3 can revert
 to session state by re-pointing the provider; steps 5–6 revert to the default
@@ -363,10 +443,11 @@ engine/policy by ignoring the sections.
 
 ## 11. Exclusions
 
-Implementing any of this inside map #25 was out of scope; this document is
-the map's terminal artifact. Also excluded, unchanged from the map: remote
-sources, telemetry, runtime plugins, authentication, sharing, collaboration,
-saved runs/workspaces, directory datasets, general catalog management, write
-SQL, multiple concurrent queries, arbitrary DataFusion key passthrough,
-scoped overrides, accent un-parking, absorbing the Connections surface, and a
-language preference.
+Implementing the baseline inside map #25 was out of scope; this document is
+that map's terminal artifact. Its exclusions remain remote sources, telemetry,
+runtime plugins, authentication, sharing, collaboration, saved
+runs/workspaces, directory datasets, general catalog management, write SQL,
+arbitrary DataFusion key passthrough, scoped overrides, accent un-parking,
+absorbing the Connections surface, and a language preference. ADR-0142's
+accepted target separately permits configurable concurrent Query Jobs across
+Sessions while retaining at most one unfinished Query per Session.

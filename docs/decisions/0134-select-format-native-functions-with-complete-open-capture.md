@@ -1,6 +1,17 @@
 # ADR-0134: Select format-native functions with complete Open capture
 
-- **Status:** Accepted design on 2026-09-13; build-closure rule amended by
+> [!WARNING]
+> **Partially superseded on 2026-09-16 by ADR-0143, ADR-0144 and ADR-0145.**
+> Semantic Function IDs, format-native meanings, complete Open capture and
+> honest not-provided/not-applicable/unresolved outcomes remain. Query now uses
+> explicit source-binding requirements; the fixed build packages every current
+> capability; live Callability derives from Worker state and source
+> applicability. Selection/compiler-pruning and `available/notSelected`
+> guidance below is historical.
+
+- **Status:** Query prerequisite, build selection and availability clauses
+  partially superseded by ADR-0143/0144/0145
+  on 2026-09-16. Historical status: accepted design on 2026-09-13; build-closure rule amended by
   ADR-0135 and startup selection implemented by ADR-0136 on 2026-09-14.
   Production worker Open/Query/Generator migration remains unimplemented.
 - **Decision ticket:** [Define selectable format capabilities and the required reader, writer, and helper dependency closure](https://github.com/prisena/prisena/issues/247)

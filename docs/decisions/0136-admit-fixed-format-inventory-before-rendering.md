@@ -1,6 +1,19 @@
 # ADR-0136: Admit a fixed format inventory before rendering
 
-- **Status:** Accepted; representative startup slice implemented on 2026-09-14,
+> [!WARNING]
+> **Partially superseded on 2026-09-15/16 by ADR-0139, ADR-0140, ADR-0143,
+> ADR-0144 and ADR-0145.** Preserve fixed first-party inventory, exact
+> package/artifact/catalog identity, no runtime directory discovery and
+> host-compiled recognition. The target verifies/starts/retries each Worker
+> independently, delegates source authority, distinguishes Inspection owners
+> from Query implementations, packages one complete Default Format Worker and
+> publishes a live non-modal capability directory. Global Ready/Blocked,
+> host-proxied source, selectable/embedded providers and frozen
+> `available/notSelected` guidance below is historical.
+
+- **Status:** Partially superseded by ADR-0139/0140 on 2026-09-15 and
+  ADR-0143/0144/0145 on 2026-09-16;
+  representative startup slice implemented on 2026-09-14,
   with #272 adding the selected host's fixed active-tree path and empty
   host-only catalog.
 - **Decision ticket:** [Define startup discovery, version admission, and plugin failure behavior](https://github.com/prisena/prisena/issues/249)

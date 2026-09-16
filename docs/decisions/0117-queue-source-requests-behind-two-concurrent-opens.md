@@ -1,6 +1,15 @@
 # ADR-0117: Queue source requests behind two concurrent Opens
 
-- **Status:** Accepted and implemented 2026-09-08. The owner selected two concurrent loads with additional requests queued. Local debug WKWebView concurrency/cancellation and required-size light/dark Browser Mock checks pass; existing remote/distribution gates remain separate.
+> [!WARNING]
+> **Scheduler and policy-capture timing partially superseded by
+> [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md).**
+> Workers own class-specific queues/capacity without per-Window Open/Query
+> exclusion. Policies freeze at native request acceptance; fresh credentials
+> still resolve after execution readiness. Queued cancellation, accepted source
+> grants and execution budgets excluding queue time remain. The replacement is
+> accepted but unimplemented; the following body and gates are historical.
+
+- **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above. Historical status: accepted and implemented 2026-09-08. The owner selected two concurrent loads with additional requests queued. Local debug WKWebView concurrency/cancellation and required-size light/dark Browser Mock checks pass; existing remote/distribution gates remain separate.
 - **Supersedes:** ADR-0051's single non-queued Open admission and ADR-0116's single-request ownership. Their capture, read-only, cancellation/drain and atomic publication requirements remain.
 - **Plan:** [Multiple source Opens](../MULTI_SOURCE_OPEN_PLAN.md).
 

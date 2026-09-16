@@ -1,6 +1,15 @@
 # Format Plugin production migration
 
-Status: accepted implementation handoff for [Decide the migration sequence and
+> [!WARNING]
+> **Archived and superseded on 2026-09-16 by
+> [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md).**
+> Do not follow this cohort/cutover sequence for new work. The target uses one
+> complete Default Format Worker and one Application Worker Cutover, with no
+> Compatibility/Selected Worker cohorts, per-format product cutovers or static
+> fallback. The body remains only as historical planning and evidence for the
+> foundations implemented by the previous chain.
+
+Historical status: accepted implementation handoff for [Decide the migration sequence and
 supersede static format composition for implementation
 handoff](https://github.com/prisena/prisena/issues/252). ADR-0138 records the
 staged supersession. All four shared foundations are implemented by #270

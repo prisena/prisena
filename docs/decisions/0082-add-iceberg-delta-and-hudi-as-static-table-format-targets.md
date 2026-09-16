@@ -1,6 +1,16 @@
 # ADR-0082: Add Iceberg, Delta, and Hudi as static Table Format Targets
 
-- **Status:** Accepted 2026-08-30; implementation in progress
+> [!WARNING]
+> **Static top-level composition partially superseded by
+> [ADR-0144](0144-build-one-default-format-worker-with-the-application.md).**
+> Preserve Iceberg/Delta/Hudi as distinct sibling target kinds with their exact
+> revision/account/provider semantics and private physical children. Their
+> adapters move from `prisena-core` static dispatch into the complete Default
+> Format Worker at one cutover. The body remains current format semantics and
+> historical static-composition evidence.
+
+- **Status:** Static core/Tauri composition partially superseded as design by
+  ADR-0144 on 2026-09-16; accepted format semantics remain
 - **Relates to:** ADR-0026, ADR-0039, ADR-0050 through ADR-0056,
   ADR-0070, ADR-0071, and ADR-0075 through ADR-0081
 - **Scheduled partial supersession:** ADR-0138 preserves the three sibling

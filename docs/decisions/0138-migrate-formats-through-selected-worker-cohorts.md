@@ -1,6 +1,16 @@
 # ADR-0138: Migrate formats through selected worker cohorts
 
-- **Status:** Accepted migration sequence on 2026-09-14; all four shared
+> [!WARNING]
+> **Superseded by
+> [ADR-0144](0144-build-one-default-format-worker-with-the-application.md).**
+> The replacement builds all eight adapters into one Default Format Worker and
+> performs one Application Worker Cutover after its complete gates pass. It
+> has no Compatibility/Selected Worker cohorts, per-format product cutovers,
+> `embeddedMigration` provider or compiled fallback. The body below preserves
+> the completed foundation and unimplemented historical migration sequence.
+
+- **Status:** Superseded by ADR-0144 on 2026-09-16. Historical status: accepted
+  migration sequence on 2026-09-14; all four shared
   foundations implemented by #270 through #273, format cutovers pending.
 - **Decision ticket:** [Decide the migration sequence and supersede static
   format composition for implementation

@@ -1,6 +1,16 @@
 # ADR-0039: Split the Rust kernel by concern
 
-- **Status:** Accepted
+> [!WARNING]
+> **Top-level composition partially superseded by
+> [ADR-0144](0144-build-one-default-format-worker-with-the-application.md).**
+> Preserve the root workspace/lock, shell-free leaf modules and dependency pins.
+> The accepted target moves every format, DataFusion, writer and helper
+> dependency from `prisena-core`/Tauri into one Default Format Worker at the
+> Application Worker Cutover. The static composition below remains the current
+> implementation baseline until that cutover.
+
+- **Status:** Top-level core/Tauri composition partially superseded as design by
+  ADR-0144 on 2026-09-16; accepted and still implemented baseline otherwise
 - **Date:** 2026-08-10
 - **Decision owners:** Repository owner and prototype maintainers
 - **Supersedes in part:** ADR-0003's `src-tauri/Cargo.toml` and

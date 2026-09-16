@@ -1,220 +1,242 @@
-# Format plugin startup
+# Format Worker startup and availability
 
-Prisena now has an executable startup boundary for first-party format
-implementations. The current production inventory records Parquet and Paimon as
-`embeddedMigration` providers, so the application keeps its existing behaviour
-while the startup, selection and frontend seams are installed. This state does
-not claim that those two implementations are isolated or selectively built yet.
+> [!IMPORTANT]
+> **Accepted target; implementation pending.** The current `3ef5c9e` runtime
+> validates/starts one selected cohort before rendering and turns any Worker
+> loss into a global epoch failure. The target below instead keeps the ordinary
+> host usable, verifies each fixed Worker Package independently, starts lazily
+> and supports explicit failed-Worker retry. Current code is regression evidence,
+> not implementation guidance for the redirect.
 
-ADR-0136 is the startup decision record. ADR-0137 and the
-[selective build contract](FORMAT_PLUGIN_BUILDS.md) define how development
-commands build and stage the exact inventory before this
-implemented admission path runs. ADR-0137's commands are implemented by #270.
-The separate production operation handshake/runtime is implemented by #271,
-and #272 supplies the separate format-neutral host registry and generic Tauri
-operation boundary. #273 connects each verified worker operation catalog and
-its inherited control/data sockets to that registry before Ready. No production
-format uses it until the later format cutovers.
-ADR-0138 and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) define when
-each temporary embedded provider is replaced and finally removed.
-This document describes the current startup operator and developer workflow.
+Read this document for inventory admission, package verification, Worker
+Availability, lazy start/retry, recognition, frontend status publication and
+shutdown. Read [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) for
+Jobs/Sessions/authority and [the fixed build decision](decisions/0144-build-one-default-format-worker-with-the-application.md)
+for staging/package assembly.
 
-## Startup flow
+## Fixed application inventory
+
+The Application Build Plan produces one platform-specific inventory with one
+production Default Format Worker in this effort. It declares all eight formats,
+their current Functions, launch policy, expected Worker Package identity and
+exact startup/operation/catalog/frontend profile identities. There is no
+directory scan, PATH lookup, renderer selection, runtime install/update or
+`embeddedMigration` entry.
+
+The host reads only its fixed development staging path or packaged Resources
+path. It never falls back from a packaged app to repository resources. macOS
+aarch64/x86_64 builds contain only their matching Worker/helper artifacts; a
+universal app is outside the accepted contract.
+
+The trusted inventory gives every Worker an entry identity independent from its
+manifest. Diagnostics can therefore name a rejected/missing package without
+trusting its bytes. Inventory root parse/global identity/bounds failure admits
+no Worker, but still mounts the ordinary Workbench with one installation-level
+availability outcome.
+
+## Independent package verification
+
+Verify every inventory entry independently before launch:
+
+- expected manifest digest and strict schema;
+- target platform and startup/operation/catalog identities;
+- exact declared regular-file tree, normalized paths, roles, modes, sizes and
+  content digests;
+- unique Inspection ownership, semantic Function declarations, prerequisites,
+  Worker-qualified operations and private/frontend profile identities; and
+- complete helper/resource/provenance/notice closure.
+
+Unverified manifest names, Functions, recognizers, paths and errors never enter
+trusted output. Missing/malformed/mismatched package fails only that entry;
+ownership collisions fail every implicated entry; invalid prerequisite closure
+fails the entries whose declarations cannot be proved. Root/global failure has
+installation scope. Unrelated host functionality and independently admitted
+Workers remain usable.
+
+Package verification has its own 30-second absolute deadline per Worker. A
+timeout rejects late success and never launches from partial proof. Initial
+verification may retain a one-use launch ticket. Lazy/retry launch re-verifies
+the complete same package identity; it cannot adopt changed active staging or
+inventory bytes within the process.
+
+Immediately before spawn, rebind/recheck the fixed executable path against the
+verified identity. The gRPC Hello then proves the expected Worker Package,
+catalog, contract, fresh nonce, epoch and both inherited lane identities. The
+five-second launch/Hello deadline begins at spawn. A mismatch, timeout or early
+exit fails this entry and triggers process-group cleanup.
+
+These checks narrow first-party package races but are not descriptor-bound
+execution, an OS sandbox, code signing or Gatekeeper acceptance.
+
+## Worker Availability state machine
+
+The application registry owns one record per inventory entry across every
+Window. Worker Availability is independent from Function declaration,
+source-specific applicability and Job state.
+
+| Status | Meaning and next action |
+| --- | --- |
+| `checking` | Complete package verification is active. Waiting authorized requests join it. |
+| `notStarted` | A lazy package is verified with no process. Its first authorized action starts it. |
+| `starting` | One process is spawning/performing exact Hello. Waiting requests join it. |
+| `ready` | The current epoch and both required gRPC lanes can accept declared work. |
+| `failed` | Validation, launch, protocol or the current epoch failed; dispatch is fenced. Recovery state says cleanup pending, retryable or repair/restart required. |
+| `stopping` | Application teardown has fenced new work and is draining/stopping this Worker. |
 
 ```mermaid
-flowchart LR
-  A[Fixed Resources inventory] --> B[Contract and artifact admission]
-  B -->|embedded only| C[Ready terminal]
-  B -->|worker selected| D[Supervised Request / Hello]
-  D --> J[Verified operation catalog and dual-socket handshake]
-  J --> C
-  B -->|any failure| E[Blocked terminal]
-  D -->|any failure| E
-  J -->|any failure| E
-  C --> F[Create main WebView]
-  E --> F
-  F --> G[Realm-local strict decoder]
-  G -->|Ready| H[FormatFrontendProvider]
-  G -->|Blocked or decode failure| I[Host-owned failure page]
+stateDiagram-v2
+    [*] --> checking: Verify fixed entry
+    checking --> notStarted: Verified lazy entry
+    checking --> starting: Verified eager or waiting request
+    checking --> failed: Verification failed
+    notStarted --> checking: First authorized request
+    starting --> ready: Exact two-lane Hello
+    starting --> failed: Timeout, mismatch, exit
+    ready --> failed: Process or required lane lost
+    failed --> checking: Explicit retry after eligible cleanup
+    ready --> stopping: Application exit
+    starting --> stopping: Application exit
+    checking --> stopping: Application exit
+    stopping --> [*]: Group terminated and child reaped
 ```
 
-The native application computes exactly one process-lifetime terminal before
-creating the main WebView:
+Failure is published immediately while cleanup continues. No old epoch remains
+callable during cleanup. Repeated first-use or retry requests coalesce into one
+attempt. The Worker state does not carry Job progress; Jobs keep their bounded
+owner-correlated polling.
 
-- `ready` owns the admitted function snapshot, the compiled recognition
-  catalog and every live worker process;
-- `blocked` owns bounded stable diagnostics and no callable provider.
+## Lazy start and request ownership
 
-`PendingWorkerInventory`, raw admission results and the worker supervisor are
-crate-private transitions. Tauri can receive only `StartupOutcome::Ready` or
-`StartupOutcome::Blocked`.
+The first authorized action for a checking/not-started/starting Worker may
+create its bounded host request and wait for the shared attempt. Rendering,
+hovering, the Status Bar, Settings and Explorer recognition never start a
+Worker. Waiting consumes host request/queue bounds but no Worker Job or
+execution deadline.
 
-Every main or detached Editor realm calls the same read-only
-`get_format_plugin_startup` command before its first React render. It accepts
-only one of the generated macOS `aarch64` or `x86_64` identities and builds a
-new immutable frontend registry inside that JavaScript realm. The browser mock
-uses an explicit all-bundled fixture through the same decoder. There is no
-implicit bundled fallback.
+Every waiting request retains its Window owner, stable submission identity,
+frozen source/output authority and cancellation state. Window close or cancel
+before dispatch prevents later Job creation. A startup failure completes each
+live waiter with its typed unavailable outcome. Subsequent actions do not retry
+automatically.
 
-When startup is blocked, the native window still opens so it can explain the
-failure. The application invoke handler rejects every Prisena command except
-the startup query, and the dialog plugin is not installed. No renderer Window
-has `dialog:allow-open`; the plugin is otherwise only a Rust extension used by
-host-owned picker commands behind that invoke guard. Native Open menus are also
-inactive. A blocked renderer cannot start Workspace discovery, a picker, Open,
-Query, Preview or Generator work, and a later worker-epoch failure cannot bypass
-the native fence through a direct dialog-plugin invocation.
+After ready, the host submits the exact request once and reconciles an uncertain
+Submit by its stable identity. Startup completion never replays an old request,
+opens a Session for a closed owner or creates a second Tab.
 
-## Inventory and identities
+## Manual retry
 
-The packaged root is `Resources/format-plugins`. A debug build uses the one
-compile-time repository path `src-tauri/resources/format-plugins`. Neither path
-comes from the environment, current directory, `PATH` or renderer input.
-An executable inside `*.app/Contents/MacOS` always uses that bundle's sibling
-`Contents/Resources`, including a debug bundle; only an unbundled debug
-executable uses the repository path.
+The Worker Availability panel offers Retry only for `failed/retryable`. It sends
+an opaque Entry Reference plus exact Entry State Revision; the native registry
+rechecks state, cleanup and fixed identity. Healthy, unstarted, checking,
+starting, stopping or repair-required entries expose no restart.
 
-The checked tree contains a platform directory for each supported macOS
-architecture. Each platform inventory explicitly names its selected package
-manifest. Runtime admission never scans sibling directories to discover a
-provider. The asset verifier separately enumerates the complete generated tree
-to reject extra files, empty directories, symlinks and special entries.
+Before a replacement process, terminate the prior supervised process group and
+reap its direct child. Reverify the same inventory-selected manifest, package,
+catalog and contracts under a fresh 30-second attempt. Changed bytes or
+deterministic identity/ownership failure requires repair and application
+restart, not hot adoption.
 
-Three identities have different jobs:
+Every successful retry mints a fresh nonce and Worker Epoch. It restores only
+Function Callability. It never restores/rebinds old Sessions, replays Jobs,
+regenerates output or changes a delivered Run/Generation result. Old-epoch
+messages remain invalid even if a private numeric ID repeats.
 
-- **Format Plugin Startup Contract Identity** covers the closed JSON schemas,
-  fixed bounds, platform, startup semantics and shared frontend decoder inputs.
-- **Function Catalog digest** covers public Function IDs, owners, hard
-  prerequisites, coarse build groups and format-specific frontend identities.
-- **Artifact Identity** covers a package manifest and its exact declared file
-  tree, including content, sizes, roles and executable modes.
+## Offline recognition
 
-All wire objects deny unknown fields. Tagged enum payload fields are camelCase;
-the old mixed snake_case spelling is rejected. The frontend diagnostic union
-and its two expected platform identities are generated from the Rust contract.
+The host compiles admitted extension, fixed start/end magic and directory-marker
+rules during package verification. It executes them within Workspace discovery
+bounds with no per-entry Worker RPC. A verified rule remains usable while its
+Worker is checking, not started, starting or failed.
 
-## Functions and Rust build groups
+Recognition names a candidate format and separate operation Callability. It is
+not Open, source validation or a Session promise. Rules from an unverified
+manifest or unresolved ownership conflict are absent. Activating an unstarted
+candidate can start the Worker; activating a failed one opens its availability
+explanation/retry rather than losing the recognized identity.
 
-Fine Function IDs answer “what is available in this application lifetime”.
-They drive frontend presentation and runtime operation gates. Rust compilation
-remains coarse at:
+## Frontend availability publication
 
-```text
-format × inspect
-format × query
-format × generate
-```
+The native application owns one bounded Format Capability Directory with a
+random process Availability Stream ID and monotonic Revision. It includes root
+outcome, trusted Worker entries/status/recovery, verified declarations and
+qualified Function/profile references within the fixed limits.
 
-The host validates the complete transitive function closure, required build
-groups, private implementation roles and selected artifacts. An
-`AdmittedFormat` records both `provided_function_ids` and
-`selected_function_ids`; only `StartedInventory::function_runtime_status` is
-authoritative for invocation and keeps a dead worker epoch distinct from
-`notSelected`.
+Every committed transition emits one application-wide revision invalidation.
+Each main/Editor realm subscribes before reading the full authoritative
+snapshot, strictly decodes it and applies only newer revisions. Duplicate/gap/
+malformed events trigger bounded reread; synchronization failure makes Functions
+uncallable without falling back to the compiled bundle.
 
-The Tauri facade currently enforces the coarse native boundaries for the two
-managed formats:
+The ordinary Workbench mounts while the directory is syncing. The Status Bar
+summarizes all entries and opens the shared non-modal detail/retry panel. Root or
+package failure cannot replace Connections/Settings/Workspace with a blocked
+screen. A corrupt compiled frontend registry remains a separate application
+build defect.
 
-- Parquet/Paimon Open is checked before a picker or Explorer activation creates
-  an Open request;
-- Query is checked before engine settings or query admission;
-- Generator is checked before helper configuration, output authority or writer
-  startup;
-- opening a generated Parquet/Paimon target separately checks its Open
-  function.
+See [the frontend interface](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) for action,
+lost-Session/Reopen and accessibility behavior.
 
-Finer route and evidence functions remain presentation/runtime gates within an
-already compiled inspect group. Paimon's Parquet, ORC and Avro children stay
-private to the Paimon provider.
+## Worker loss and cleanup
 
-## Recognition
+Loss of either gRPC lane, the process or a mandatory protocol invariant fences
+the Worker epoch and all dependent Jobs/Session handles. Other Workers, the
+host and verified recognition remain. Delivered bounded Runs and a received
+Published Generation Binding remain host-owned; Worker-only evidence is
+unavailable. The frontend marks exact old-epoch Sessions lost and never derives
+new handles from the replacement Worker.
 
-Selected packages declare bounded recognition rules. The native host compiles
-and executes extension, start/end magic, directory marker and bounded directory
-entry-name rules. Recognition never sends one RPC per Explorer entry.
+Ordinary Session/Window owner release removes host handles immediately and
+requests background cleanup. Slow ordinary release alone does not terminate a
+shared Worker. Explicit cancel/revoke acknowledgement or enforced cancel drain
+failure does fail the Worker. Generate owner release also fences publication
+when received; already-published user output remains.
 
-The current generated inventory declares:
+## Application shutdown
 
-- Parquet: case-insensitive `.parquet` or `.pq`, with `PAR1` at both file ends;
-- Paimon: a regular `schema/schema-<decimal>` entry.
+Application exit atomically enters stopping, fences all new package/start/Job/
+retry work and cancels active Generate Jobs using their frozen cancel-drain
+budgets. Other Jobs follow their accepted release/cancellation contracts. Once
+work has drained or the Worker is failed, send Shutdown on the control lane.
 
-The worker sidecar integration proves that calling host recognition after
-Hello sends no worker frame. Tauri installs the admitted catalog through core's
-`WorkspaceFormatRecognizer` interface before any Workbench exists. Each local
-recognition batch binds the authorized Root once and executes the package rules
-through descriptor-relative, no-follow reads; an unselected format stays a
-generic entry. Iceberg metadata validation remains a separate bounded host
-path. Core continues to own Root generation, stale-completion and remote
-credential rules. Current remote Parquet/Paimon probes use those existing host
-operations, while the embedded provider pins their exact declarative rules so
-the manifest cannot drift from the compiled migration implementation.
+The two-second graceful-shutdown deadline begins per Worker at that request.
+After it, terminate the supervised process group and reap the direct Worker
+child. Helpers remain direct children in that group. A forced exit can leave an
+unpublished generation staging directory; never claim otherwise or scan/delete
+it on restart.
 
-## Worker startup and shutdown
+## Development and packaged resources
 
-Worker grouping is a packaging choice: one binary may advertise one or more
-complete top-level format cohorts. The supervisor uses one Unix socketpair and
-one absolute cohort deadline. On macOS it launches through `posix_spawn` with:
+`bun run prisena:prepare/dev/build/verify` use the fixed Application Build Plan.
+Preparation verifies one current-platform Worker Package and both generator
+helper closures in an atomic worktree-local active tree. Unbundled development
+reads only that fixed tree. Application build copies exactly the matching
+Worker/resource subtree into the `.app` and writes a phase-complete receipt.
 
-- `POSIX_SPAWN_CLOEXEC_DEFAULT` and a new process group;
-- one fixed control descriptor installed by file action;
-- `/dev/null` standard streams, an empty environment and `/` as the working
-  directory;
-- strict length-prefixed JSON frames;
-- fresh launch, process-epoch and shutdown nonces.
+`format-host:check` proves that final core/Tauri normal/build dependency graphs
+contain no Worker runtime, engine, format, Query, Generator or helper. The
+lifecycle test Worker is a separate non-shipping verification lane. Old
+`--select`, `--function`, `--all`, `--host-only`, `--compatibility-all`, cohort
+and migration modes are not target commands.
 
-The worker independently validates its compiled startup identity, catalog and
-cohort before returning an exact Hello. Any malformed frame, identity mismatch,
-timeout or early exit blocks the whole inventory. Previously accepted workers
-receive Shutdown first; unresolved processes and their descendants are killed
-as a process group and reaped before Blocked is published.
+## Required implementation gates
 
-After Ready, every native operation gate rechecks the owning worker epoch. A
-dead process is fenced as `formatPluginWorkerEpochFailed`; it never becomes
-`notSelected`, and dropping the fenced owner aborts and reaps the remaining
-cohort.
+- Root/global versus package/ownership/closure failure scope, including
+  untrusted manifest metadata and independently usable host/Worker entries.
+- Per-entry deadlines, partial Hello, both lanes, early/later loss and exact
+  process-group kill/reap with no replacement overlap.
+- Concurrent first-use requests across Windows, cancellation/close during every
+  startup phase and one dispatch per surviving submission.
+- Offline recognition from verified declarations and zero Worker calls from
+  rendering/discovery.
+- Retry eligibility/cleanup/stale clicks, same-package revalidation, fresh epoch
+  and rejection of old replies/Sessions/Jobs.
+- Full revisioned multi-realm directory/status UI, root installation failure and
+  host usability under real package/process faults.
+- Application exit during verification/startup/Job/helper/retry, bounded
+  cancellation/shutdown and honest forced-cleanup limitation.
+- Exact development/application resource copy and both macOS architecture
+  build matrices. Browser Mock cannot close native startup/loss gates.
 
-Application exit first drains active Opens and Generator work, then broadcasts
-worker shutdown. Repeated exit requests remain prevented until that sequence is
-complete.
-
-The test sidecar is not listed in Tauri resources and is never a production
-provider.
-
-## Generated assets
-
-The Rust asset tool is the only writer for the managed inventories and frontend
-startup constants:
-
-```bash
-bun run format-plugins:write
-bun run format-plugins:check
-```
-
-`write` stages the complete generated tree and uses macOS `RENAME_SWAP` when a
-previous tree exists. Readers therefore observe either the complete old cohort
-or the complete new cohort. `check` runs before native development, build and
-bundle commands and fails on stale content or an inexact tree.
-
-Changing the contract, shared decoder inputs, function catalog, frontend
-format contracts or embedded provider definition requires `format-plugins:write`
-and a review of the resulting identity changes.
-
-## Current evidence and limits
-
-The representative slice exercises real fixed-file admission, exact generated
-resources, host recognition, a real sidecar process, startup failure
-presentation, Tauri IPC blocking and graceful shutdown. It preserves one Vite
-frontend build.
-
-It does not yet move Parquet or Paimon Open, Query, retained structure or
-Generator implementation behind the production worker transport. The
-`embeddedMigration` entries therefore provide no build-time reduction. Local
-descriptor accounting, remote proxying, full Open/Query publication and each
-format migration remain later issues.
-
-macOS cannot launch the retained executable descriptor through the evaluated
-`/dev/fd` route. The supervisor rebinds the fixed resource root and executable
-stamp immediately before launch and again after Hello, but a hostile local
-writer still has a narrow path race. Read-only signed application resources are
-the remaining distribution integrity boundary. First-party workers are not an
-OS sandbox, and the project remains a local inspection prototype.
+Prisena remains a local inspection prototype. This contract makes no claim of
+runtime third-party plugins, another-language SDK, signed/notarized distribution
+or remote release acceptance.

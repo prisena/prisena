@@ -1,6 +1,14 @@
 # Offline test-data generator
 
-Status: format-specific advanced controls are implemented under
+> **Accepted Worker redirect; implementation pending.**
+> [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
+> moves each Generate Job, writer, helper process, staging tree, validation,
+> publication claim and cleanup into the Default Format Worker. The host keeps
+> picker-authorized output grants, Window presentation, one current published
+> binding, Finder Reveal and ordinary Open. Existing behavior/test results
+> below describe the host-composed baseline and remain dated evidence only.
+
+Implemented baseline status: format-specific advanced controls are implemented under
 [ADR-0089](decisions/0089-expose-format-native-generation-options.md). Advanced
 physical-output, Browser Mock and complete core Open/Query checks pass with
 the corrected Java resource cohort and ADR-0090's checked Avro repair.
@@ -8,10 +16,9 @@ Native Window interaction has partial coverage, including the focused native
 ORC replacement pass recorded below. The 2026-09-04 interaction refinement selects one format and
 shows its configuration directly; earlier multi-format UI and batch API
 checks are recorded separately from acceptance of that refinement. This
-remains part of the local macOS inspection prototype.
-[ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
-preserves this product behavior while scheduling each writer and helper into
-its owning selected worker; that migration is not implemented.
+remains part of the local macOS inspection prototype. The target preserves this
+product behavior through ADR-0146's single Default Worker rather than the
+archived per-format migration.
 [ADR-0091](decisions/0091-add-an-offline-test-data-generator.md)
 records the output authority and module decisions.
 [ADR-0093](decisions/0093-use-a-bundled-native-orc-generator-writer.md)

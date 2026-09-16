@@ -1,5 +1,95 @@
 # Security Policy
 
+## Accepted Worker delegation posture; implementation pending
+
+[ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
+changes the intended source interface to trusted first-party Workers receiving
+explicit local paths or resolved remote scope and job-bound credentials. The
+host keeps Connection/Keychain authority and resolves each job through the
+Session's original binding; the Worker enforces read-only scope, expiry,
+revocation and format-native object/Revision checks.
+
+The host immediately rejects new reading jobs and their late results after revocation and
+requires the Worker to confirm its read fence. Missing confirmation fails that
+Worker's epoch, including its other Sessions. Retained zero-I/O structure stays
+accessible in an acknowledging Worker. An ordinary Session/Window close
+instead removes host authority immediately and requests background release,
+without waiting for drain or killing a shared Worker solely for slow release.
+
+This contract cannot retract copied credentials, path knowledge or requests
+already sent to a service. Secret transport is bounded and private to the
+native host/Worker channel; it remains forbidden in WebView messages,
+settings, logs and diagnostics. Zeroization is best effort, not proof that
+library copies are erased. Worker verification and process supervision do not
+provide an OS sandbox or cloud-side credential revocation.
+
+This posture is accepted but not implemented. The host-mediated source and
+Access Lease descriptions below record the current baseline; they must not be
+used to claim that the new delegation is enforced or release-accepted. The
+[target native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the
+implementation reference; later sections preserve current controls and risks.
+
+[ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
+also moves native Session identity/publication and supported resource-limit
+enforcement into the Worker. The host still validates Window ownership,
+Worker epochs and bounded payloads, but does not independently audit Worker
+retention or enforce a cross-Worker structure-account ledger. Reported use is
+not RSS or verified total memory. Delivered bounded Run evidence may remain
+after epoch loss; it cannot authorize new reads or recover Worker state. These
+rules are accepted but not implemented, so the resource-admission descriptions
+below remain historical/current-baseline evidence only.
+
+[ADR-0142](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
+accepts separate private gRPC control/bulk connections with explicit Protobuf
+validation and bounded private JSON. A method deadline never implies Job
+cancellation; explicit cancel/revoke acknowledgement or enforced drain failure
+fences the Worker epoch. Settings may adjust the declared Job/result limits,
+while fixed wire/parser bounds and read-only SQL remain mandatory. Secrets are
+absent from policy snapshots and result reports. Duplicate submission,
+receipt/expiry and owner-loss rules must prevent repeated execution and orphan
+Session retention. Only an isolated transport experiment has passed; these
+production enforcement rules remain pending.
+
+[ADR-0143](docs/decisions/0143-route-query-by-target-kind-and-capability.md)
+keeps read-only SQL admission and exact source/Revision enforcement in the
+executing Worker. The host authorizes a Session-bound Query route and checks
+common ownership/schema/bounds without an engine parser. A second Query
+provider cannot inherit another Worker's Session or receive source authority
+through fallback. Reserved future compute-channel credentials are distinct from
+storage credentials; source names and local picker grants do not authorize
+uploads or prove cluster access. Killing a wrapper does not prove remote work
+stopped. These are accepted design requirements, not implemented remote support.
+
+[ADR-0144](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
+requires the packaged application to contain one exact platform-matched Worker
+Package and its declared helpers. A phase-complete build receipt binds current
+closed source to the assembled host/frontend/Worker/resource tree but does not
+replace runtime artifact/Hello checks, code signing, notarization or Gatekeeper.
+`format-host:check` must reject engine, format, Worker-runtime and helper
+dependencies through normal and build edges for both supported macOS target
+graphs. The future cutover removes static fallback and mixed-provider paths;
+these requirements are accepted but not implemented or release-accepted.
+
+[ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
+exposes only bounded trusted Worker entry/function/profile identities, safe
+diagnostic codes and opaque retry references through the Format Capability
+Directory. It never sends paths, raw native failures, credentials, endpoints,
+process IDs or build state. Renderer Callability and Retry controls are
+presentation: native code rechecks Entry State Revision, Worker epoch, catalog,
+owner and source on every action. Invalid/stale directory state disables calls
+without erasing last-delivered evidence or falling back to compiled Functions.
+This contract is accepted but not implemented.
+
+[ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
+delegates one canonical local parent identity and create-only child name to the
+trusted Worker. It is cooperative path scope, not descriptor confinement; no
+Session, remote credential or existing-table write authority accompanies it.
+Helpers run only as direct Worker children with cleared environment, bounded
+pipes and no shell/PATH, inherit supervised process-group cleanup and receive
+no secrets. Host result receipt never authorizes publication/deletion, and
+ambiguous Worker loss never triggers automatic cleanup or overwrite. These
+requirements and the helper resource identity checks remain unimplemented.
+
 ## Workspace-owned Editor Windows
 
 ADR-0119 permits only the owning application's exact URL with a fixed Editor
@@ -50,7 +140,7 @@ Window capability still carries no dialog permission, so a child cannot open a
 picker itself. All of this is a consistency rule inside one trusted same-origin
 relationship, not an isolation boundary.
 
-## Offline generated-output authority
+## Offline generated-output authority — implemented baseline
 
 ADR-0091 adds local creation only through the Generator Activity. The native
 caller resolves its exact local Root or a separate native-picker directory
@@ -184,8 +274,8 @@ remote Session failures are composed through Tauri. The broader remote Paimon
 fixture/adversarial matrix, signed native, and signed/notarized delivery gates
 are not complete.
 
-The accepted design keeps all network and credential authority in the native
-process:
+The currently implemented, host-mediated access path keeps network and
+credential authority in the native host process:
 
 - The WebView receives only sanitized Connection/Mount/status/evidence
   projections. It cannot receive or submit a Credential Secret, provider,

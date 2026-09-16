@@ -1,6 +1,17 @@
 # Selective Format Plugin development builds
 
-Status: ADR-0137's build-planning, receipt, report, and staging foundation is
+> [!WARNING]
+> **Archived and superseded on 2026-09-16 by
+> [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
+> and [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md).**
+> Do not use the selection flags, migration state, selected-vs-all numeric gates
+> or helper-selection rules below for new work. The fixed Application Build Plan
+> always packages one complete Default Format Worker and both helper closures.
+> Closed source manifests, worktree-local cache separation, reports and atomic
+> staging survive through the phase-complete receipt design. The body is
+> historical implementation evidence for those reusable foundations.
+
+Historical status: ADR-0137's build-planning, receipt, report, and staging foundation is
 implemented by [#270](https://github.com/prisena/prisena/issues/270). The common
 operation contract/runtime is implemented by #271, #272 adds the format-neutral
 host graph, and #273 connects and proves its shared multi-owner lifecycle.

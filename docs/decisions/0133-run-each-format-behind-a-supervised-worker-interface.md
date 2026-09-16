@@ -1,6 +1,16 @@
 # ADR-0133: Run formats behind supervised worker interfaces
 
-- **Status:** Accepted design on 2026-09-13; worker cardinality and local-read
+> [!WARNING]
+> **Partially superseded on 2026-09-15/16 by ADR-0140, ADR-0141, ADR-0142
+> and ADR-0146.** New work uses delegated Session source authority, Worker-local
+> Session publication, tonic/prost gRPC Jobs with Worker policy/result ownership,
+> and Worker-owned generation/helpers/output publication. Host source/helper
+> ports, reservations/accounting, candidate commit and the long-running call
+> contract below are historical. Supervised first-party Worker/package identity
+> and format-native evidence remain.
+
+- **Status:** Partially superseded by ADR-0140/0141/0142/0146 on
+  2026-09-15/16. Historical status: accepted design on 2026-09-13; worker cardinality and local-read
   transport amended by ADR-0136 on 2026-09-14; common operation contract and
   runtime foundation implemented by #271 and format-neutral host composition
   implemented by #272 on 2026-09-15. Production adapters and native lifecycle

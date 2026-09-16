@@ -1,6 +1,100 @@
 # Product Map
 
-## Format Plugin planning
+## Format Worker redirect
+
+The [request-and-display host decision map](https://github.com/prisena/prisena/issues/288)
+replaces the earlier staged Format Plugin direction. Its first accepted
+availability decision,
+[ADR-0139](decisions/0139-track-format-worker-availability-independently.md),
+keeps the ordinary host usable through Worker failures, starts lazy Workers on
+first use, retains verified Explorer recognition while they are offline, and
+allows failure-only manual restart with a fresh epoch of the same artifact.
+Old Sessions never recover automatically. These are accepted decisions with
+implementation and native/frontend acceptance still pending.
+
+[ADR-0140](decisions/0140-delegate-session-source-authority-to-format-workers.md)
+also accepts explicit local/table source scope, fresh credentials per remote
+reading job through the Session's original Connection binding, immediate host
+closure and confirmed revocation. Missing revoke confirmation fails the whole
+affected Worker epoch. Existing format-native scope, closure and Revision
+checks move into the Worker; the host retains Connections, Keychain and
+discovery. Source delegation is not implemented or release-accepted.
+
+All Worker destination decisions are accepted. The superseded documents and
+glossary are now consolidated around the target interfaces; the replacement
+implementation chain remains the map's final planning task. The previous
+implementation chain is retired only by that explicit handoff.
+
+[ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) accepts
+Worker-owned Sessions, bounded host presentation and separate Tab attachment.
+Worker loss disables File inspection while preserving delivered Run evidence;
+explicit Reopen replaces the failed File Tab in place. The default Worker
+enforces local Open limits, and the host displays scope-labelled resource
+reports without a cross-Worker ledger. Implementation and native/frontend
+acceptance remain pending.
+
+[ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md) accepts
+asynchronous Worker Jobs over private tonic/prost gRPC. Sessions can submit
+independently within Worker capacity; each Session has at most one unfinished
+Query. Query fully executes while retaining a bounded window, explicit cancel
+waits for drain, and receipt/expiry governs undelivered results and orphan Opens.
+All agreed concurrency, queue, timeout and result-retention values are editable
+in Opening & Resources. Existing Jobs keep their accepted policy; lowering
+shared capacity affects later admission without canceling them. The new Job and
+Settings behavior remains unimplemented; the native transport experiment alone
+has passed.
+
+[ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md) accepts
+Query capability declarations separate from Inspection ownership. Current
+Session Query stays with its Inspection owner; there is no automatic engine
+switch or engine picker in this scope. Runs record their engine, version
+availability and applied settings even when Plan evidence is unavailable.
+Registered engine profiles own syntax assistance and evidence presentation,
+while the executing Worker enforces read-only SQL and source/Revision rules.
+Compute Connections and named-source bindings are reserved; real external
+engines, their selection UI and credential provisioning remain a later effort.
+The new runtime and presentation still need implementation and acceptance.
+
+[ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
+accepts one fixed application build with a format/engine-free host and one
+complete default Worker containing DataFusion and all eight formats. Existing
+build planning keeps exact source/receipt/staging and per-worktree cache
+separation, but format selection, two cohorts, embedded providers, per-format
+cutovers and their old speed gates retire. Adapter features serve tests and a
+future split only; production always packages the complete Worker plus both
+owned Generator helper closures. Foundations may land first, then one direct
+application cutover removes the static graph. Implementation, native parity
+and target-specific `.app` assembly remain pending.
+
+[ADR-0145](decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
+accepts live per-Worker availability in the single frontend. Routes and actions
+remain visible while their Worker checks, starts, fails or stops; unavailable
+actions lead to one Status Bar explanation/retry panel. The ordinary Workbench,
+Connections, Settings and verified offline recognition survive package/root or
+Worker failure. Every main/Editor realm follows a revisioned native directory.
+Epoch loss keeps File Tabs with labelled last-delivered evidence and explicit
+Reopen, and keeps delivered Run Tabs immutable; it never restores old Sessions
+or invents current resource use. Native, frontend, Browser Mock and visual
+acceptance remain pending.
+
+[ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
+accepts Generate as a Worker Job with one local create-only output grant. The
+Default Format Worker owns all eight writers, one-shot ORC/Hudi helpers,
+staging, validation, no-replace publication and cleanup. The host keeps the
+picker, current Window output binding, Finder Reveal and ordinary fresh Open.
+Cancellation reaches terminal state only after helper/staging drain; published
+output is never deleted by Tab/Window close, result expiry or Worker retry.
+Worker loss reports whether output is not published, published or unknown and
+never auto-retries/adopts it. Existing Generator UX remains, but the runtime,
+resource and native cancellation matrix needs implementation/acceptance.
+
+## Archived Format Plugin plan and implemented foundations
+
+> [!WARNING]
+> The selection/cohort/cutover direction in this section is superseded by
+> ADR-0139 through ADR-0146. Preserve its completed foundation evidence and the
+> current static application's behavior, but follow the target native/startup/
+> frontend interfaces and one Application Worker Cutover for new work.
 
 The [Format Plugin decision map](https://github.com/prisena/prisena/issues/242)
 started from independently built format code and frontend assets loaded at
@@ -12,7 +106,7 @@ accepts supervised worker groups and exact shared contract identity; one group
 may package one or more complete top-level formats.
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 accepts fine-grained native functions with complete Open capture and independent
-Generator, recorded in the [capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
+Generator, recorded in the [archived capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
 [ADR-0135](decisions/0135-register-format-native-presentation-in-one-frontend.md)
 keeps one frontend build and supplies the first executable registration seam:
 Parquet and Paimon project format-native routes and contextual actions from one
@@ -22,16 +116,16 @@ that same snapshot. The
 [startup-schema evaluation](research/format-plugin-contract-schema.md) selects
 one Rust schema as the source for canonical JSON Schema, its SHA-256 and matching
 TypeScript. [ADR-0136](decisions/0136-admit-fixed-format-inventory-before-rendering.md)
-and the [startup guide](FORMAT_PLUGIN_STARTUP.md) add the executable #249 slice:
+and its implementation added the executable #249 slice:
 fixed inventory and artifact admission, grouped-worker supervision, host-owned
 recognition, a process-lifetime Ready/Blocked terminal, pre-render frontend
 decoding, blocked native commands and generated Parquet/Paimon
 `embeddedMigration` resources. The embedded providers preserve current behavior
-and provide no build-time reduction. Per-format implementation migration,
-performance gates and removal of those embedded entries remain on the map.
+and provide no build-time reduction. Its per-format migration/performance work
+never became the accepted target.
 
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) and the
-[selective build contract](FORMAT_PLUGIN_BUILDS.md) define the build boundary:
+[archived selective build contract](FORMAT_PLUGIN_BUILDS.md) defined the build boundary:
 explicit coarse Format Build Selection, one frontend plus selected Worker
 Groups, worktree-local cache/receipt isolation, selected-only helpers and
 artifacts, and paired numeric cold/edit gates. #270 now implements the strict
@@ -51,7 +145,7 @@ worker. Production adapters, the eight-format matrix, and numeric gates remain
 pending.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
-and the [migration handoff](FORMAT_PLUGIN_MIGRATION.md) now fix the production
+and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically fixed the production
 sequence and rollback boundary. The current static all-format application stays
 as a Compatibility Cohort while a separately built Selected Worker Cohort gains
 Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta and Hudi in that order. Only
@@ -1387,9 +1481,7 @@ The following decisions should be made only when their milestone begins:
 | --- | --- | --- |
 | Next deep Parquet view | Dedicated Column/Offset-index and Bloom content; deepen Page Detail only after measured use | Physical Page inventory, bounded logical Preview, and bounded Page payload/detail evidence are now implemented; real use should determine which remaining evidence has the most leverage |
 | Complete-Page binary viewer | Session + optional walk-minted File Reference + structural Page identity + opaque bounded cursor | The accepted viewer intentionally transforms only the retained 64-byte prefix. Full bytes need explicit response/aggregate budgets, cursor lifetime, stored/decoded modes, security review, and native acceptance; the WebView must never submit a file offset or byte range |
-| Query control | Cooperative cancel plus timeout before arbitrary large-file use | Requires a DataFusion execution and state-lifetime design |
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
-| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Decided as accepted-next design: ADR-0102 and [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md) place four cross-format limits behind a guarded reveal of the settings page; the runtime is unchanged until implementation |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
 | Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
 | Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |
@@ -1414,8 +1506,9 @@ Format Target section above reflects the resulting implementation.
 1. **Observed evidence over inference.** Label declared, loaded, observed, and
    suggested facts separately.
 2. **True totals, limited collections.** Complete native execution must not
-   imply unbounded WebView row or batch collections. Total payload bytes remain
-   a separately documented limitation.
+   imply unbounded WebView row or batch collections. The current path still
+   lacks one aggregate QueryResult cap; ADR-0142's configurable bounded Worker
+   result replaces it when the redirect is implemented.
 3. **Dense, predictable navigation.** Tables and plans remain in stable,
    independently scrollable surfaces.
 4. **Local-first trust.** Do not silently add remote access, telemetry, or
@@ -1487,3 +1580,6 @@ separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 - [Architecture decision records](../DESIGN_DECISION.md)
 - [Security Policy](../SECURITY.md)
 - [Contributing](../CONTRIBUTING.md)
+- [Format Worker native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+- [Format Worker startup and availability](FORMAT_PLUGIN_STARTUP.md)
+- [Format-native frontend registration and live availability](FORMAT_PLUGIN_FRONTEND_INTERFACE.md)

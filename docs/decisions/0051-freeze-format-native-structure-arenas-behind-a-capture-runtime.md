@@ -1,6 +1,16 @@
 # ADR-0051: Freeze format-native structure arenas behind a capture runtime
 
-- **Status:** Accepted; the immutable structure/projection, provider inventory,
+> [!WARNING]
+> **Core ownership and publication partially superseded by
+> [ADR-0141](0141-own-inspection-sessions-in-format-workers.md).**
+> The Worker owns Session identity, arena, capture and local publication; the
+> host keeps scoped handles and bounded presentation state. Core-hosted
+> staging, resource-audit/admission and commit clauses below are historical.
+> Immutable format-native structure, Revision witnesses and zero-source-I/O
+> projections remain required. The new ownership is not implemented yet.
+
+- **Status:** Core ownership/publication partially superseded by ADR-0141 on
+  2026-09-15. Accepted baseline; the immutable structure/projection, provider inventory,
   native monotonic live-read state, Open Attempt, and publication core is
   implemented in the working tree on 2026-08-14, with automated
   Rust/Tauri/frontend/build/format/Clippy gates passing. Named public staged

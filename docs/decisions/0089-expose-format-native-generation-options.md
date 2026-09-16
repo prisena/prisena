@@ -1,6 +1,15 @@
 # ADR-0089: Expose format-native generation options
 
-- **Status:** Accepted and implemented 2026-09-03; single-format interaction refinement accepted 2026-09-04. Advanced physical-output and core Open/Query gates pass; native Window acceptance remains pending
+> [!WARNING]
+> **Worker ownership follow-up accepted in
+> [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
+> Every typed option/default/dependency and single-format Activity interaction
+> remains, but the accepted request freezes into a Generate Worker Job and the
+> Worker applies it. The host owns no writer or helper adapter. Implementation
+> remains pending; the body below preserves the existing option evidence.
+
+- **Status:** Option-application ownership partially superseded by ADR-0146 on
+  2026-09-16; accepted and implemented profile semantics otherwise
 - **Supersedes:** ADR-0091's fixed-basic-profile-only product boundary and, from 2026-09-04, its Activity format multi-selection
 - **Relates to:** ADR-0069, ADR-0091, ADR-0088, ADR-0090
 - **Worker migration:** ADR-0138 preserves every typed option and validation
