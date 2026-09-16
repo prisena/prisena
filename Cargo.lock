@@ -5779,6 +5779,7 @@ dependencies = [
  "prisena-csv",
  "prisena-delta",
  "prisena-format-plugin-contract",
+ "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
  "prisena-hudi",
  "prisena-iceberg",

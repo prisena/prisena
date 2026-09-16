@@ -1,14 +1,20 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport, common Jobs, native availability, delegated source authority and the default package seam implemented.** ADR-0139 through
+> **Accepted target; transport, common Jobs, native availability, delegated source authority, Worker-owned Sessions and the default package seam implemented.** ADR-0139 through
 > ADR-0146 define this interface. The `selected-worker` host now owns the
 > independent per-entry supervisor, bounded capability-directory read/retry
 > commands and application-wide revision event. The non-shipping Worker uses the exact
 > Protobuf descriptor identity and two bounded tonic/prost gRPC connections over
 > inherited Unix streams, and the non-shipping lifecycle adapter exercises the
 > bounded asynchronous Job scheduler, cancellation, result store and owner
-> release, including common Worker-minted Session references and orphan cleanup.
+> release. The lifecycle adapter now owns a complete retained Session arena,
+> enforces its frozen Open Budget, reports scoped retention, and projects
+> bounded Overview/Structure/Outline pages without source reads. The selected
+> host exposes only Window-owned opaque Session handles, combines strict private
+> decode acceptance with idempotent receipt/attachment, retains File/Run
+> references, and releases the Worker Session in the background after the last
+> reference.
 > The selected host and runtime also implement exact local/remote source grants,
 > post-capacity credential request/supply, expiry/read gates and correlated
 > Connection Revision revocation with epoch failure on a missing acknowledgement.
@@ -18,7 +24,7 @@
 > and every isolated-feature binary fail closed before startup publication.
 > The frontend capability store and availability presentation are still pending.
 > The application still defaults to the static `compatibility-all`
-> composition; production Session arenas/adapters, generation and
+> composition; production format Session adapters, generation and
 > the final cutover remain pending.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
@@ -188,9 +194,12 @@ Host Session Attachment is result delivery, not publication permission:
    overview in the Open Job Result.
 2. Host checks common correlation, ownership, epoch and bytes; the compiled
    format adapter strictly decodes private display evidence.
-3. Host stores the result and exact Tab attachment, then acknowledges receipt.
+3. Host reserves one opaque handle for the exact live destination, then combines
+   idempotent receipt and attachment behind pre/post ownership checks. An
+   uncertain receipt retries with the same reservation.
 4. Closed owner, absent destination or private decode failure discards/releases
-   only this new Session. Receipt/expiry races atomically.
+   only this new Session. Receipt, attachment, close and expiry races settle at
+   most one attachment.
 
 There is no PreparedCandidate/CommitCandidate/AbortCandidate protocol, host
 resource ledger or candidate commit. The Worker enforces its supported local

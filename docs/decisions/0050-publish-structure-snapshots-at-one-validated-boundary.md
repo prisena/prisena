@@ -6,7 +6,8 @@
 > Complete capture and final Revision/closure validation now precede a
 > Worker-local Session Publication Point; host Tab attachment is separate.
 > The core registry/admission owner below is historical. The replacement is
-> accepted but not implemented; completeness and zero-I/O structure remain.
+> implemented in the selected native lifecycle seam; production format
+> adapters remain pending. Completeness and zero-I/O structure remain.
 
 - **Status:** Publication ownership partially superseded by ADR-0141 on
   2026-09-15. Accepted baseline; the structural snapshot, provider-witness,

@@ -66,3 +66,4 @@ sha2 = "0.10.9"
 
 [dev-dependencies]
 libc = "0.2"
+prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }

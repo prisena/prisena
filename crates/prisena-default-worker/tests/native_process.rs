@@ -1,5 +1,7 @@
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -7,8 +9,18 @@ use std::time::Duration;
 
 use prisena_format_plugin_contract::{
     ArtifactIdentity, CoarseBuildGroup, CoarseBuildGroupKind, PlatformIdentity, Sha256Digest,
-    WorkerStartupHelloV1, WorkerStartupRequestV1, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
-    managed_function_catalog_sha256, managed_startup_contract_identity_v1,
+    WorkerJobSettingsV1, WorkerOpenReadPolicyV1, WorkerStartupHelloV1, WorkerStartupRequestV1,
+    WorkerStartupShutdownV1, WorkerStartupStoppedV1,
+    grpc_wire::{
+        AckDisposition, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference,
+        SourceAuthority, source_authority,
+    },
+    managed_function_catalog_sha256, managed_operation_protocol_policy_v1,
+    managed_startup_contract_identity_v1,
+};
+use prisena_format_plugin_host::{
+    FrozenHostJobPolicy, HostJobRequest, WorkerConnection, WorkerConnectionConfig,
+    WorkerConnectionError,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -122,6 +134,382 @@ fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
     assert_eq!(stopped.shutdown_nonce, shutdown.shutdown_nonce);
     assert!(stopped.clean);
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn lifecycle_adapter_publishes_complete_bounded_worker_sessions() {
+    let mut worker = start_connected_worker();
+    let open_policy = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1 {
+            session_retained_mib: 192,
+            process_retained_mib: 192,
+            process_sessions: 1,
+            evidence_window_rows: 10,
+            ..WorkerOpenReadPolicyV1::default()
+        },
+    )
+    .unwrap();
+    let (job, result) = submit_open(
+        &worker.connection,
+        "open-complete",
+        serde_json::json!({
+            "value": "complete overview",
+            "structureItems": 8,
+            "retainedBytes": 4096,
+        }),
+        open_policy,
+    );
+    assert_eq!(JobState::try_from(job.state).unwrap(), JobState::Succeeded);
+    let reference = result.unwrap();
+    let session_id = reference
+        .published_session
+        .as_ref()
+        .and_then(|session| session.session_id.clone())
+        .unwrap();
+    let open = worker.connection.fetch_result(reference.clone()).unwrap();
+    let open: serde_json::Value = serde_json::from_slice(&open.private_result).unwrap();
+    assert_eq!(open["overview"], "complete overview");
+    assert_eq!(open["structureCoverage"]["complete"], true);
+    assert_eq!(open["appliedOpenBudget"]["scope"], "workerEpoch");
+    assert_eq!(open["appliedOpenBudget"]["status"], "applied");
+    assert_eq!(open["appliedOpenBudget"]["sessionRetainedMib"], 192);
+    assert_eq!(open["retainedAccount"]["scope"], "workerSession");
+    assert_eq!(open["retainedAccount"]["measuredBytes"], 4096);
+    assert_eq!(
+        worker.connection.acknowledge_result(reference).unwrap(),
+        AckDisposition::Claimed
+    );
+
+    let first = worker
+        .connection
+        .project_retained(
+            "lifecycle.project",
+            session_id.clone(),
+            br#"{"kind":"structure","offset":0,"limit":3}"#.to_vec(),
+        )
+        .unwrap();
+    let repeated = worker
+        .connection
+        .project_retained(
+            "lifecycle.project",
+            session_id.clone(),
+            br#"{"kind":"structure","offset":0,"limit":3}"#.to_vec(),
+        )
+        .unwrap();
+    assert_eq!(first, repeated);
+    let first: serde_json::Value = serde_json::from_slice(&first).unwrap();
+    assert_eq!(first["items"].as_array().unwrap().len(), 3);
+    assert_eq!(first["coverage"]["total"], 8);
+    let outline = worker
+        .connection
+        .project_retained(
+            "lifecycle.project",
+            session_id.clone(),
+            br#"{"kind":"outline","offset":6,"limit":8}"#.to_vec(),
+        )
+        .unwrap();
+    let outline: serde_json::Value = serde_json::from_slice(&outline).unwrap();
+    assert_eq!(outline["items"].as_array().unwrap().len(), 2);
+    assert_eq!(outline["coverage"]["complete"], true);
+    let overview = worker
+        .connection
+        .project_retained(
+            "lifecycle.project",
+            session_id.clone(),
+            br#"{"kind":"overview"}"#.to_vec(),
+        )
+        .unwrap();
+    let overview: serde_json::Value = serde_json::from_slice(&overview).unwrap();
+    assert_eq!(overview["overview"], "complete overview");
+
+    let at_capacity = submit_open(
+        &worker.connection,
+        "open-capacity",
+        serde_json::json!({"value": "must fail"}),
+        open_policy,
+    )
+    .0;
+    assert_eq!(
+        JobState::try_from(at_capacity.state).unwrap(),
+        JobState::Failed
+    );
+    assert!(at_capacity.result.is_none());
+    assert_eq!(
+        worker
+            .connection
+            .release_session(
+                owner(OwnerKind::Session, "window-native", &session_id),
+                session_id.clone(),
+            )
+            .unwrap(),
+        AckDisposition::Released
+    );
+    assert_eq!(
+        worker
+            .connection
+            .project_retained(
+                "lifecycle.project",
+                session_id,
+                br#"{"kind":"overview"}"#.to_vec(),
+            )
+            .unwrap_err(),
+        WorkerConnectionError::NotFound
+    );
+
+    for (open_id, request) in [
+        (
+            "open-witness-failure",
+            serde_json::json!({"finalWitnessValid": false}),
+        ),
+        (
+            "open-capture-failure",
+            serde_json::json!({"failAfterCapture": true}),
+        ),
+        (
+            "open-retention-failure",
+            serde_json::json!({"retainedBytes": 193_u64 * 1024 * 1024}),
+        ),
+    ] {
+        let terminal = submit_open(&worker.connection, open_id, request, open_policy).0;
+        assert_eq!(
+            JobState::try_from(terminal.state).unwrap(),
+            JobState::Failed
+        );
+        assert!(terminal.result.is_none());
+    }
+
+    let prepared = worker
+        .connection
+        .prepare_job_with_policy(
+            HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, "window-native", "open-canceled"),
+                session_id: None,
+                private_request: serde_json::to_vec(&serde_json::json!({
+                    "delayMillis": 250,
+                }))
+                .unwrap(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: Some(local_source("source-canceled")),
+            },
+            open_policy,
+        )
+        .unwrap();
+    let canceled_job = worker
+        .connection
+        .submit_prepared(&prepared)
+        .unwrap()
+        .job
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(10));
+    worker
+        .connection
+        .cancel_job(None, Some(canceled_job.clone()))
+        .unwrap();
+    let canceled = worker.connection.wait_for_terminal(&canceled_job).unwrap();
+    assert_eq!(
+        JobState::try_from(canceled.state).unwrap(),
+        JobState::Canceled
+    );
+    assert!(canceled.result.is_none());
+
+    worker.stop();
+}
+
+struct ConnectedWorker {
+    child: std::process::Child,
+    startup: UnixStream,
+    request: WorkerStartupRequestV1,
+    connection: WorkerConnection,
+}
+
+impl ConnectedWorker {
+    fn stop(&mut self) {
+        self.connection.shutdown().unwrap();
+        let shutdown = WorkerStartupShutdownV1 {
+            launch_nonce: self.request.launch_nonce.clone(),
+            process_epoch: self.request.process_epoch.clone(),
+            shutdown_nonce: "d".repeat(64),
+        };
+        write_frame(&mut self.startup, &shutdown);
+        let stopped: WorkerStartupStoppedV1 = read_frame(&mut self.startup);
+        assert!(stopped.clean);
+        assert!(self.child.wait().unwrap().success());
+    }
+}
+
+fn start_connected_worker() -> ConnectedWorker {
+    let (mut startup, child_startup) = UnixStream::pair().unwrap();
+    let (operation_control, child_operation_control) = UnixStream::pair().unwrap();
+    let (operation_data, child_operation_data) = UnixStream::pair().unwrap();
+    startup
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    startup
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let inherited = [
+        (child_startup.as_raw_fd(), STARTUP_FD),
+        (child_operation_control.as_raw_fd(), OPERATION_CONTROL_FD),
+        (child_operation_data.as_raw_fd(), OPERATION_DATA_FD),
+    ];
+    let mut command = Command::new(env!("CARGO_BIN_EXE_prisena-default-worker"));
+    command
+        .args([
+            "--startup-fd",
+            &STARTUP_FD.to_string(),
+            "--operation-control-fd",
+            &OPERATION_CONTROL_FD.to_string(),
+            "--operation-data-fd",
+            &OPERATION_DATA_FD.to_string(),
+            "--connection-epoch",
+            "1",
+        ])
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        command.pre_exec(move || {
+            for (source, target) in inherited {
+                if source == target {
+                    let flags = libc::fcntl(source, libc::F_GETFD);
+                    if flags < 0
+                        || libc::fcntl(source, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                } else if libc::dup2(source, target) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    let child = command.spawn().unwrap();
+    drop(child_startup);
+    drop(child_operation_control);
+    drop(child_operation_data);
+    let request = startup_request();
+    write_frame(&mut startup, &request);
+    let hello: WorkerStartupHelloV1 = read_frame(&mut startup);
+    assert_eq!(hello, hello_for(&request));
+    let platform = PlatformIdentity {
+        operating_system: std::env::consts::OS.into(),
+        architecture: std::env::consts::ARCH.into(),
+    };
+    let operation_catalog =
+        prisena_default_worker::lifecycle_test_operation_catalog_for_tests(&platform).unwrap();
+    let connection = WorkerConnection::connect(
+        operation_control,
+        operation_data,
+        WorkerConnectionConfig {
+            operation_contract: operation_catalog.operation_contract.clone(),
+            operation_catalog,
+            artifact: request.artifact.clone(),
+            launch_nonce: request.launch_nonce.clone(),
+            process_epoch: request.process_epoch.clone(),
+            connection_epoch: 1,
+            selected_function_ids: BTreeSet::from(["parquet.recognize".into()]),
+            policy: managed_operation_protocol_policy_v1(),
+        },
+    )
+    .unwrap();
+    ConnectedWorker {
+        child,
+        startup,
+        request,
+        connection,
+    }
+}
+
+fn submit_open(
+    connection: &WorkerConnection,
+    open_id: &str,
+    private_request: serde_json::Value,
+    policy: FrozenHostJobPolicy,
+) -> (
+    prisena_format_plugin_contract::grpc_wire::SubmissionSnapshot,
+    Option<prisena_format_plugin_contract::grpc_wire::ResultReference>,
+) {
+    let prepared = connection
+        .prepare_job_with_policy(
+            HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: owner(OwnerKind::Open, "window-native", open_id),
+                session_id: None,
+                private_request: serde_json::to_vec(&private_request).unwrap(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: Some(local_source(&format!("source-{open_id}"))),
+            },
+            policy,
+        )
+        .unwrap();
+    let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
+    let terminal = connection.wait_for_terminal(&job).unwrap();
+    let result = terminal.result.clone();
+    (terminal, result)
+}
+
+fn owner(kind: OwnerKind, window_id: &str, owner_id: &str) -> OwnerReference {
+    OwnerReference {
+        kind: kind as i32,
+        window_id: Some(window_id.into()),
+        owner_id: Some(owner_id.into()),
+    }
+}
+
+fn local_source(source_reference: &str) -> SourceAuthority {
+    let path = std::env::current_exe().unwrap().canonicalize().unwrap();
+    SourceAuthority {
+        source_reference: Some(source_reference.into()),
+        scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+            form: LocalSourceForm::StandaloneFile as i32,
+            canonical_path: path.as_os_str().as_bytes().to_vec(),
+            canonical_metadata_path: Vec::new(),
+        })),
+    }
+}
+
+fn startup_request() -> WorkerStartupRequestV1 {
+    let platform = PlatformIdentity {
+        operating_system: std::env::consts::OS.into(),
+        architecture: std::env::consts::ARCH.into(),
+    };
+    WorkerStartupRequestV1 {
+        startup_contract: managed_startup_contract_identity_v1(&platform),
+        function_catalog_sha256: managed_function_catalog_sha256(),
+        artifact: ArtifactIdentity {
+            manifest_sha256: Sha256Digest("a".repeat(64)),
+            content_sha256: Sha256Digest("b".repeat(64)),
+        },
+        worker_group_id: "prisena.default-worker.v1".into(),
+        format_ids: vec!["parquet".into()],
+        provided_functions: vec!["parquet.recognize".into()],
+        selected_function_ids: vec!["parquet.recognize".into()],
+        compiled_private_roles: vec![
+            "adapter.parquet.lifecycle-test.v1".into(),
+            "private-catalog.1ac20fbe8b1bf9fd72a00de3906f7194dc79966c375b479ce8352b2407d75290"
+                .into(),
+        ],
+        build_groups: vec![
+            CoarseBuildGroup {
+                format_id: "parquet".into(),
+                kind: CoarseBuildGroupKind::Inspect,
+            },
+            CoarseBuildGroup {
+                format_id: "parquet".into(),
+                kind: CoarseBuildGroupKind::Query,
+            },
+        ],
+        launch_nonce: "c".repeat(64),
+        process_epoch: "epoch-1".into(),
+    }
 }
 
 fn hello_for(request: &WorkerStartupRequestV1) -> WorkerStartupHelloV1 {

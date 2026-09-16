@@ -85,7 +85,7 @@ fn assemble_compiled_worker(
                 platform,
                 CatalogMode::LifecycleTest,
                 &compiled,
-                vec![Arc::new(LifecycleTestAdapter)],
+                vec![Arc::new(LifecycleTestAdapter::default())],
             )
             .map_err(Into::into);
         }
@@ -104,6 +104,17 @@ fn assemble_compiled_worker(
         subject: "compiled-features".into(),
     }
     .into())
+}
+
+/// Exact private lifecycle catalog used by integration tests that connect to
+/// the non-shipping default Worker binary.
+#[cfg(feature = "lifecycle-test-adapter")]
+#[doc(hidden)]
+pub fn lifecycle_test_operation_catalog_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<prisena_format_plugin_contract::OperationCatalogV1, NativeWorkerError> {
+    assemble_compiled_worker(platform)
+        .map(|assembly| assembly.catalog().operation_catalog().clone())
 }
 
 fn native_platform() -> PlatformIdentity {

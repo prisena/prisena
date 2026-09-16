@@ -5,10 +5,14 @@
 > Session Presentation Records gain a safe Worker/epoch correlation; the
 > Workspace atomically marks matching Sessions lost, labels last-delivered
 > evidence/reports and preserves immutable Run Tabs. Retry Worker and Reopen
-> remain separate explicit actions. Implementation is pending.
+> remain separate explicit actions. The selected native host now implements
+> the correlation, lost state and explicit Reopen seed; ADR-0145 still owns the
+> frontend projection and interaction.
 
 - **Status:** Accepted on 2026-09-15 after the owner confirmed all five choices;
-  implementation pending. This is a destination contract, not a runtime claim.
+  the `selected-worker` native Session seam and production-shaped lifecycle
+  adapter were implemented on 2026-09-17. Production format adapters and the
+  frontend cutover remain pending.
 - **Decision ticket:** [Decide worker-owned Sessions and the host handle
   model](https://github.com/prisena/prisena/issues/292)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing
@@ -30,7 +34,8 @@
 > delivery, with configurable Job policies and Worker-local scheduling. Receipt
 > settles ownership of an already-published Session; it never authorizes
 > publication. The body below preserves this decision's original context and
-> handoff questions; production implementation remains pending.
+> handoff questions. The common runtime and Open attachment path are now
+> implemented; Query/Generate publication remains in the ordered follow-ups.
 
 ## Context and implementation baseline
 
@@ -302,6 +307,39 @@ Add scoped supersession notices to ADR-0050/0051/0052 and the old native contrac
 preserve the historical bodies and dated implementation evidence. Native
 completeness, Revision and zero-I/O requirements remain. The broader archive and
 the new Job/Run contract remain their existing map tasks.
+
+## Implemented native slice
+
+The 2026-09-17 `selected-worker` implementation keeps the Worker Session ID
+inside native routing. A Window receives a random Host Session Handle plus the
+safe inventory Entry/Epoch presentation binding only after the private decoder
+accepts the fetched Open result and the idempotent result receipt succeeds.
+Closing the destination or rejecting the private payload discards the result;
+the runtime's receipt expiry and owner release paths remove the unclaimed
+Worker Session.
+
+The non-shipping lifecycle adapter now publishes an arena only after source
+completion, cancellation, required validation and final-witness gates. It
+applies the supported Session/Worker retention and Session-count Open limits,
+returns a scope-labelled applied-policy and Retained Account report, and serves
+bounded Overview, Structure and Outline pages solely from that arena. It is
+production-shaped contract evidence, not a production Parquet implementation.
+
+The host presentation registry keeps the bounded overview, source binding,
+draft and File/Run reference counts. Final reference removal deletes routing
+immediately and starts idempotent background release. Worker loss marks the
+presentation lost while delivered result bytes remain host-owned. Explicit
+Reopen binds the same retained source to the replacement epoch, transfers the
+SQL draft, and accepts route intent only after validation against the new
+Session; it copies no Latest Run or old evidence/reference.
+
+Native tests cover repeated concurrent receipt, cross-Window lookup, exact
+epoch replacement with a reused private Session ID, destination close, private
+decode discard, final File/Run reference release, retained projection paging,
+Open-budget rejection, cancellation, final source-fence cleanup,
+final-witness failure and same-slot Reopen state. ADR-0145 still owns the
+frontend lost-state and Reopen flow, and
+the ordered format tickets own production arenas.
 
 ## Handoff and implementation gates
 
