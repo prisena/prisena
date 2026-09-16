@@ -2276,7 +2276,9 @@ impl JobRuntime {
         let expired_staged = state
             .staged_inputs
             .iter()
-            .filter(|(_, staged)| staged.expires_at <= now)
+            .filter(|(_, staged)| {
+                staged.expires_at <= now && matches!(staged.state, StagedInputState::Ready(_))
+            })
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         for id in expired_staged {
@@ -3765,6 +3767,40 @@ mod tests {
             .unwrap();
         let state = runtime.state.lock().unwrap();
         assert!(state.staged_inputs.is_empty());
+        assert_eq!(state.queued_parameter_bytes, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn receiving_staged_input_owns_its_reservation_across_the_ready_ttl() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, _) = runtime(
+            JobRuntimePolicy {
+                staged_input_ttl: Duration::from_millis(20),
+                ..JobRuntimePolicy::default()
+            },
+            adapter,
+        );
+        let bytes = b"receiving".to_vec();
+        let digest = Sha256::digest(&bytes).to_vec();
+        runtime
+            .reserve_staged_input("input-receiving", bytes.len() as u64, &digest)
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: Vec::new(),
+            })
+            .unwrap();
+        {
+            let state = runtime.state.lock().unwrap();
+            assert!(state.staged_inputs.contains_key("input-receiving"));
+            assert_eq!(state.staged_transfer_active, 1);
+        }
+        runtime.abandon_staged_input("input-receiving");
+        let state = runtime.state.lock().unwrap();
+        assert!(state.staged_inputs.is_empty());
+        assert_eq!(state.staged_transfer_active, 0);
         assert_eq!(state.queued_parameter_bytes, 0);
     }
 
