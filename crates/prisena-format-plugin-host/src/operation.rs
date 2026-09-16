@@ -2039,7 +2039,7 @@ fn valid_result_reference(result: &ResultReference, job_id: &str, context: &Call
             session
                 .session_id
                 .as_deref()
-                .is_some_and(|value| valid_wire_id(value, 128))
+                .is_some_and(|value| valid_wire_id(value, 96))
         })
 }
 

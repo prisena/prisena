@@ -2,10 +2,12 @@
 
 Prisena is an environment for examining data-storage structure and query evidence. This glossary names the concepts used to discuss its evolving multi-Window, multi-Session Workspace.
 
-> **Status note:** Terms introduced by ADR-0139 through ADR-0146 describe the
-> accepted Format Worker target and do not claim that redirect is implemented.
-> The current application remains on the static compatibility baseline until
-> the Application Worker Cutover passes its acceptance gates.
+> **Status note:** The selected native foundation now implements Worker
+> availability, common asynchronous Jobs, delegated source authority and
+> Worker-owned Session attachment through opaque host handles. Production
+> format adapters, frontend integration and the Application Worker Cutover are
+> still pending, so the current application remains on the static compatibility
+> baseline.
 
 ## Language
 

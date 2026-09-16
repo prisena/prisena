@@ -2272,13 +2272,38 @@ impl JobRuntime {
                 }
                 self.finish_canceled_locked(&mut state, job_id);
             } else {
-                let outcome = match state.jobs.get(job_id).and_then(|job| job.source.as_ref()) {
-                    Some(source) if !source.admit_completion() => Err(source
-                        .authorize_live()
-                        .err()
-                        .map(source_failure)
-                        .unwrap_or_else(|| AdapterFailure::new("sourceFenced", "source"))),
-                    _ => outcome,
+                let source_failure = state
+                    .jobs
+                    .get(job_id)
+                    .and_then(|job| job.source.as_ref())
+                    .filter(|source| !source.admit_completion())
+                    .map(|source| {
+                        source
+                            .authorize_live()
+                            .err()
+                            .map(source_failure)
+                            .unwrap_or_else(|| AdapterFailure::new("sourceFenced", "source"))
+                    });
+                let outcome = if let Some(failure) = source_failure {
+                    if let Ok(result) = &outcome
+                        && let Some(session_id) = &result.published_session_id
+                    {
+                        let is_unambiguous_open = state
+                            .jobs
+                            .get(job_id)
+                            .is_some_and(|job| job.class == ScheduleClass::Open)
+                            && !state.session_owners.contains_key(session_id);
+                        if is_unambiguous_open {
+                            if self.reserve_cleanup_locked(&state).is_ok() {
+                                self.spawn_session_release_reserved(session_id.clone());
+                            }
+                        } else {
+                            self.worker_shutdown.cancel();
+                        }
+                    }
+                    Err(failure)
+                } else {
+                    outcome
                 };
                 match outcome {
                     Ok(result) => self.finish_success_locked(&mut state, job_id, result),
@@ -2306,7 +2331,7 @@ impl JobRuntime {
         let unclaimed_result_ttl = Duration::from_secs(job.policy.values.unclaimed_result_seconds);
         let published_session_id = match (class, result.published_session_id) {
             (ScheduleClass::Open, Some(session_id))
-                if valid_wire_id(&session_id, 128)
+                if valid_wire_id(&session_id, 96)
                     && !state.session_owners.contains_key(&session_id) =>
             {
                 Some(session_id)
@@ -3950,6 +3975,105 @@ mod tests {
         })
         .await
         .unwrap();
+        assert!(runtime.state.lock().unwrap().session_owners.is_empty());
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn final_source_fence_releases_a_session_returned_by_the_adapter() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let mut open = request(
+            &catalog,
+            1,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-1", "open-fenced"),
+            None,
+            b"publish-after-cancel",
+        );
+        open.source_authority = Some(remote_source("source-fenced", "revision-fenced"));
+        open.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&open);
+        let reply = runtime.submit(open).unwrap();
+        let id = job_id(&reply);
+        let session_id = format!("session-{id}");
+        wait_for_state(&runtime, &id, JobState::AwaitingCredentials).await;
+        let readiness = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .credential_request
+            .unwrap();
+        runtime
+            .supply_credentials(SupplyCredentialsRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                readiness_nonce: readiness.readiness_nonce,
+                source_reference: readiness.source_reference,
+                connection_revision: readiness.connection_revision,
+                credential_generation: Some("generation-fenced".into()),
+                availability: CredentialAvailability::Available as i32,
+                material: Some(CredentialMaterial {
+                    kind: CredentialKind::Anonymous as i32,
+                    access_key_id: Vec::new(),
+                    secret_access_key: Vec::new(),
+                    session_token: Vec::new(),
+                    expires_unix_seconds: None,
+                }),
+                unavailable_code: None,
+            })
+            .unwrap();
+        wait_for_state(&runtime, &id, JobState::Running).await;
+        runtime
+            .state
+            .lock()
+            .unwrap()
+            .jobs
+            .get(&id)
+            .unwrap()
+            .source
+            .as_ref()
+            .unwrap()
+            .install_revocation();
+        adapter.release();
+        wait_for_state(&runtime, &id, JobState::Failed).await;
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if adapter
+                    .released_sessions
+                    .lock()
+                    .unwrap()
+                    .contains(&session_id)
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let snapshot = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference { job_id: Some(id) }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        assert_eq!(
+            snapshot.failure.unwrap().code.as_deref(),
+            Some("connectionRevisionRevoked")
+        );
         assert!(runtime.state.lock().unwrap().session_owners.is_empty());
         assert!(!shutdown.is_cancelled());
     }

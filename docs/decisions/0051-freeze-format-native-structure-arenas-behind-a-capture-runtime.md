@@ -7,7 +7,8 @@
 > host keeps scoped handles and bounded presentation state. Core-hosted
 > staging, resource-audit/admission and commit clauses below are historical.
 > Immutable format-native structure, Revision witnesses and zero-source-I/O
-> projections remain required. The new ownership is not implemented yet.
+> projections remain required. The selected native lifecycle seam implements
+> the new ownership; production format adapters remain pending.
 
 - **Status:** Core ownership/publication partially superseded by ADR-0141 on
   2026-09-15. Accepted baseline; the immutable structure/projection, provider inventory,

@@ -8,7 +8,9 @@
 > reservation, independent audit or cross-Worker count/byte admission ledger.
 > The historical implementation and exclusions below remain evidence of that
 > baseline, not acceptance of the new model. Required completeness and fixed
-> parser/projection bounds remain; the replacement is not implemented yet.
+> parser/projection bounds remain. The selected native lifecycle seam now
+> implements Worker-local enforcement/reporting; production adapters remain
+> pending.
 
 - **Status:** Host audit/process admission partially superseded by ADR-0141 on
   2026-09-15. Accepted baseline; the centralized and frozen policy, common and

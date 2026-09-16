@@ -24,7 +24,8 @@ use prisena_core::workspace_root::{
     WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, PrivateFormatPayload, ProcessWorkbenchRuntime, SelectedHostError, Workbench,
+    FormatJobTarget, HostSessionAttachment, PrivateFormatPayload, ProcessWorkbenchRuntime,
+    SelectedHostError, SessionReferenceKind, Workbench,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
@@ -90,13 +91,23 @@ impl SelectedHostState {
 
     fn register_worker_connections(
         &self,
-        connections: Vec<(String, Arc<prisena_format_plugin_host::WorkerConnection>)>,
+        connections: Vec<(
+            String,
+            String,
+            String,
+            Arc<prisena_format_plugin_host::WorkerConnection>,
+        )>,
     ) -> Result<(), String> {
-        for (worker_group_id, connection) in connections {
+        for (worker_group_id, entry_reference, epoch_reference, connection) in connections {
             self.inner
                 .process
                 .worker_registry()
-                .register_connection(worker_group_id, connection)
+                .register_connection(
+                    worker_group_id,
+                    entry_reference,
+                    epoch_reference,
+                    connection,
+                )
                 .map_err(command_error)?;
             self.inner.catalog_verified.store(true, Ordering::Release);
         }
@@ -351,14 +362,15 @@ struct FormatJobPollResponse {
 #[serde(rename_all = "camelCase")]
 struct FormatJobResultResponse {
     private_payload_json: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    published_session_id: Option<String>,
+    publishes_session: bool,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FormatJobAckResponse {
     disposition: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachment: Option<HostSessionAttachment>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -377,7 +389,7 @@ struct FormatSubmissionRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RetainedProjectionCommandRequest {
     operation_key: String,
-    session_id: String,
+    session_handle: String,
     private_payload_json: String,
 }
 
@@ -433,6 +445,7 @@ async fn cancel_format_submission<R: Runtime>(
     .map_err(command_error)?;
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(disposition),
+        attachment: None,
     })
 }
 
@@ -451,6 +464,7 @@ async fn retire_format_submissions<R: Runtime>(
     .map_err(command_error)?;
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(disposition),
+        attachment: None,
     })
 }
 
@@ -485,7 +499,12 @@ async fn dispatch_format_operation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
     let worker_group_id = ready.worker_group_id.clone();
-    state.register_worker_connections(vec![(ready.worker_group_id, ready.connection)])?;
+    state.register_worker_connections(vec![(
+        ready.worker_group_id,
+        ready.entry_reference,
+        ready.epoch_reference,
+        ready.connection,
+    )])?;
     let operation_available = workbench
         .process_worker_registry()
         .operation_descriptor(&operation_key)
@@ -573,6 +592,7 @@ async fn cancel_format_job<R: Runtime>(
             .map_err(command_error)?;
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(disposition),
+        attachment: None,
     })
 }
 
@@ -590,11 +610,7 @@ async fn fetch_format_job_result<R: Runtime>(
         else {
             return Ok(None);
         };
-        let published_session_id = result
-            .reference
-            .published_session
-            .as_ref()
-            .and_then(|session| session.session_id.clone());
+        let publishes_session = result.reference.published_session.is_some();
         let private_payload_json = String::from_utf8(result.private_result)
             .ok()
             .filter(|payload| serde_json::from_str::<serde_json::Value>(payload).is_ok())
@@ -602,12 +618,9 @@ async fn fetch_format_job_result<R: Runtime>(
                 let _ = workbench.discard_result(&request.job_id, result.reference);
                 "formatPluginPrivateResponseInvalid".to_owned()
             })?;
-        workbench
-            .validate_fetched_result(&request.job_id)
-            .map_err(command_error)?;
         Ok(Some(FormatJobResultResponse {
             private_payload_json,
-            published_session_id,
+            publishes_session,
         }))
     })
     .await
@@ -639,7 +652,7 @@ async fn change_format_job_result<R: Runtime>(
     acknowledge: bool,
 ) -> Result<FormatJobAckResponse, String> {
     let workbench = state.workbench(window.label())?;
-    let disposition = tauri::async_runtime::spawn_blocking(move || {
+    let receipt = tauri::async_runtime::spawn_blocking(move || {
         let snapshot = workbench
             .poll_job(&request.job_id)
             .map_err(command_error)?
@@ -648,16 +661,22 @@ async fn change_format_job_result<R: Runtime>(
             .result
             .ok_or_else(|| "formatPluginResultUnavailable".to_owned())?;
         if acknowledge {
-            workbench.acknowledge_result(&request.job_id, reference)
+            workbench.accept_decoded_result(&request.job_id, reference)
         } else {
-            workbench.discard_result(&request.job_id, reference)
+            workbench
+                .discard_result(&request.job_id, reference)
+                .map(|disposition| prisena_core::FormatResultReceipt {
+                    disposition,
+                    attachment: None,
+                })
         }
         .map_err(command_error)
     })
     .await
     .map_err(|_| "formatPluginReceiptFailed".to_owned())??;
     Ok(FormatJobAckResponse {
-        disposition: ack_disposition_name(disposition),
+        disposition: ack_disposition_name(receipt.disposition),
+        attachment: receipt.attachment,
     })
 }
 
@@ -673,7 +692,11 @@ async fn project_retained_format_evidence<R: Runtime>(
     let private_payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
         .map_err(command_error)?;
     let private_payload_json = tauri::async_runtime::spawn_blocking(move || {
-        workbench.project_retained(&request.operation_key, &request.session_id, private_payload)
+        workbench.project_retained(
+            &request.operation_key,
+            &request.session_handle,
+            private_payload,
+        )
     })
     .await
     .map_err(|_| "formatPluginProjectionFailed".to_owned())?
@@ -692,22 +715,24 @@ async fn project_retained_format_evidence<R: Runtime>(
 async fn close_format_session<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    session_id: String,
+    session_handle: String,
 ) -> Result<bool, String> {
     let workbench = state.workbench(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || workbench.release_session(&session_id))
-        .await
-        .map_err(|_| "formatPluginSessionCloseFailed".to_owned())?
-        .map_err(command_error)
+    tauri::async_runtime::spawn_blocking(move || {
+        workbench.release_session_reference(&session_handle, SessionReferenceKind::File)
+    })
+    .await
+    .map_err(|_| "formatPluginSessionCloseFailed".to_owned())?
+    .map_err(command_error)
 }
 
 #[tauri::command]
 async fn close_inspection_session<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    session_id: String,
+    session_handle: String,
 ) -> Result<bool, String> {
-    close_format_session(window, state, session_id).await
+    close_format_session(window, state, session_handle).await
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1216,19 +1241,19 @@ mod tests {
     fn generic_command_request_is_closed_and_carries_no_operation_class() {
         let request: FormatOperationCommandRequest = serde_json::from_value(serde_json::json!({
             "operationKey": "private.project",
-            "target": { "kind": "session", "sessionId": "session-1" },
+            "target": { "kind": "session", "sessionHandle": "handle-1" },
             "privatePayloadJson": "{}"
         }))
         .unwrap();
         assert_eq!(request.operation_key, "private.project");
         assert!(matches!(
             request.target,
-            FormatJobTarget::Session { ref session_id } if session_id == "session-1"
+            FormatJobTarget::Session { ref session_handle } if session_handle == "handle-1"
         ));
         assert!(
             serde_json::from_value::<FormatOperationCommandRequest>(serde_json::json!({
                 "operationKey": "private.project",
-                "target": { "kind": "session", "sessionId": "session-1" },
+                "target": { "kind": "session", "sessionHandle": "handle-1" },
                 "privatePayloadJson": "{}",
                 "class": "retainedProjection"
             }))
@@ -1246,6 +1271,19 @@ mod tests {
         let value = serde_json::to_value(response).unwrap();
         assert_eq!(value["submissionSequence"], 7);
         assert!(value.get("jobId").is_none());
+    }
+
+    #[test]
+    fn fetched_open_result_exposes_no_private_worker_session_identity() {
+        let response = FormatJobResultResponse {
+            private_payload_json: "{}".into(),
+            publishes_session: true,
+        };
+        let value = serde_json::to_value(response).unwrap();
+        assert_eq!(value["privatePayloadJson"], "{}");
+        assert_eq!(value["publishesSession"], true);
+        assert!(value.get("publishedSessionId").is_none());
+        assert!(value.get("sessionId").is_none());
     }
 
     #[test]

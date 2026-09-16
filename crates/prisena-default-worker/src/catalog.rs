@@ -975,7 +975,7 @@ mod tests {
     }
 
     fn contribution() -> AdapterContribution {
-        LifecycleTestAdapter.contribution(&platform())
+        LifecycleTestAdapter::default().contribution(&platform())
     }
 
     fn error_for(contributions: &[AdapterContribution]) -> CatalogErrorCode {
