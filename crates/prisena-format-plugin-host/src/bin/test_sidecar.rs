@@ -1,20 +1,5 @@
 //! Executable protocol peer used only by the format-plugin host tests.
 
-use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::fd::FromRawFd;
-use std::os::unix::net::UnixStream;
-#[cfg(feature = "lifecycle-test-worker")]
-use std::sync::Arc;
-#[cfg(feature = "lifecycle-test-worker")]
-use std::sync::atomic::{AtomicU64, Ordering};
-
-#[cfg(feature = "lifecycle-test-worker")]
-use prisena_format_plugin_contract::{
-    AccountingAxisV1, CandidateAuditV1, OperationFailureCodeV1, OperationFailureV1,
-    OperationGrantKindV1, OperationOwnerV1, lifecycle_test_operation_catalog_v1,
-    managed_operation_protocol_policy_v1, operation_accounting_sha256,
-};
 use prisena_format_plugin_contract::{
     CoarseBuildGroup, CoarseBuildGroupKind, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES,
     PlatformIdentity, STARTUP_HELLO_TIMEOUT_MILLIS, WorkerStartupHelloV1, WorkerStartupRequestV1,
@@ -22,15 +7,25 @@ use prisena_format_plugin_contract::{
     managed_startup_contract_identity_v1,
 };
 #[cfg(feature = "lifecycle-test-worker")]
-use prisena_format_worker_runtime::{
-    AdapterOutcome, FormatWorkerAdapter, OperationContext, WorkerRuntime, WorkerRuntimeConfig,
+use prisena_format_plugin_contract::{
+    lifecycle_test_operation_catalog_v1, operation_catalog_sha256,
 };
 #[cfg(feature = "lifecycle-test-worker")]
-use serde::Deserialize;
+use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
 use serde::de::DeserializeOwned;
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::fd::FromRawFd;
+use std::os::unix::net::UnixStream;
 
 fn main() {
-    if run().is_err() {
+    // macOS may inject this display-encoding hint in the dynamic-loader path
+    // even when posix_spawn receives an empty envp. It is not parent authority,
+    // and removing it before any thread starts preserves the exact empty Worker
+    // environment asserted below without allowing any other ambient variable.
+    unsafe { std::env::remove_var("__CF_USER_TEXT_ENCODING") };
+    if let Err(error) = run() {
+        eprintln!("format-plugin test sidecar: {error}");
         std::process::exit(1);
     }
 }
@@ -104,19 +99,18 @@ fn run() -> io::Result<()> {
                 operating_system: std::env::consts::OS.into(),
                 architecture: std::env::consts::ARCH.into(),
             });
-            WorkerRuntime::new(
+            GrpcWorkerRuntime::new(
                 operation_control,
                 operation_data,
-                WorkerRuntimeConfig {
+                GrpcWorkerRuntimeConfig {
                     operation_contract: operation_catalog.operation_contract.clone(),
-                    operation_catalog,
+                    operation_catalog_sha256: operation_catalog_sha256(&operation_catalog),
                     artifact: request.artifact.clone(),
                     launch_nonce: request.launch_nonce.clone(),
                     process_epoch: request.process_epoch.clone(),
                     connection_epoch,
-                    policy: managed_operation_protocol_policy_v1(),
+                    transport_probe: true,
                 },
-                Arc::new(LifecycleAdapter::default()),
             )
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operation runtime"))
         })
@@ -246,103 +240,6 @@ fn replace_resource_root(executable: &std::ffi::OsStr) -> io::Result<()> {
     let retained = resource_root.with_extension("retained-old");
     std::fs::rename(resource_root, &retained)?;
     std::fs::create_dir(resource_root)
-}
-
-#[cfg(feature = "lifecycle-test-worker")]
-#[derive(Default)]
-struct LifecycleAdapter {
-    next_candidate: AtomicU64,
-}
-
-#[cfg(feature = "lifecycle-test-worker")]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LifecycleRequest {
-    mode: String,
-    delay_millis: u64,
-    value: String,
-}
-
-#[cfg(feature = "lifecycle-test-worker")]
-impl FormatWorkerAdapter for LifecycleAdapter {
-    fn invoke(
-        &self,
-        operation_key: &str,
-        _owner: &OperationOwnerV1,
-        request: &[u8],
-        context: &OperationContext,
-    ) -> Result<AdapterOutcome, OperationFailureV1> {
-        let request: LifecycleRequest = serde_json::from_slice(request).map_err(|_| {
-            lifecycle_failure(OperationFailureCodeV1::PrivateSchemaMismatch, "request")
-        })?;
-        if request.mode == "worker-crash" {
-            unsafe { libc::_exit(91) };
-        }
-        let deadline =
-            std::time::Instant::now() + std::time::Duration::from_millis(request.delay_millis);
-        while std::time::Instant::now() < deadline {
-            context.check_cancelled()?;
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        match operation_key {
-            "lifecycle.open" => {
-                let grant = context.grant_id(OperationGrantKindV1::LocalFileRead)?;
-                let bytes = context.read_local_file(grant, 0, 64)?;
-                let retained = bytes.len().max(1) as u64;
-                let reservation = context.reserve(AccountingAxisV1::RetainedBytes, retained)?;
-                context.settle(&reservation, retained)?;
-                let accounting = context.accounting_snapshot()?;
-                let sequence = self.next_candidate.fetch_add(1, Ordering::Relaxed) + 1;
-                Ok(AdapterOutcome::PreparedCandidate {
-                    response: request.value.into_bytes(),
-                    audit: CandidateAuditV1 {
-                        candidate_id: format!("lifecycle-candidate-{sequence}"),
-                        current_arena_bytes: retained.to_string(),
-                        whole_subject_bytes: retained.to_string(),
-                        accounting_sha256: operation_accounting_sha256(&accounting),
-                    },
-                    subject: Arc::new(bytes),
-                })
-            }
-            "lifecycle.project" => {
-                let subject = context.subject::<Vec<u8>>().ok_or_else(|| {
-                    lifecycle_failure(OperationFailureCodeV1::OwnerMismatch, "subject")
-                })?;
-                Ok(AdapterOutcome::Result(subject.clone()))
-            }
-            "lifecycle.logical-preview" | "lifecycle.query" => {
-                let subject = context.subject::<Vec<u8>>().ok_or_else(|| {
-                    lifecycle_failure(OperationFailureCodeV1::OwnerMismatch, "subject")
-                })?;
-                let grant = context.grant_id(OperationGrantKindV1::LocalFileRead)?;
-                let mut response = subject.clone();
-                response.extend(context.read_local_file(grant, 0, 1)?);
-                response.extend(request.value.as_bytes());
-                Ok(AdapterOutcome::Result(response))
-            }
-            "lifecycle.generate" => {
-                let output = context.grant_id(OperationGrantKindV1::OutputTransaction)?;
-                let helper = context.grant_id(OperationGrantKindV1::Helper)?;
-                let helper_response =
-                    context.invoke_helper(helper, "lifecycle.helper", request.value.as_bytes())?;
-                context.check_cancelled()?;
-                context.write_output(output, "part-00000.bin", &helper_response)?;
-                Ok(AdapterOutcome::Result(helper_response))
-            }
-            _ => Err(lifecycle_failure(
-                OperationFailureCodeV1::UnknownOperation,
-                "operation",
-            )),
-        }
-    }
-}
-
-#[cfg(feature = "lifecycle-test-worker")]
-fn lifecycle_failure(code: OperationFailureCodeV1, subject: &str) -> OperationFailureV1 {
-    OperationFailureV1 {
-        code,
-        subject: subject.into(),
-    }
 }
 
 fn set_close_on_exec(stream: &UnixStream) -> io::Result<()> {

@@ -1,15 +1,9 @@
-//! Common worker-side mechanics for first-party Format Plugin adapters.
+//! Bounded gRPC transport runtime for first-party Format Workers.
 //!
-//! Adapters register format-private operation keys and receive bounded private
-//! request bytes plus an [`OperationContext`]. The runtime owns framing,
-//! scheduling, host-port correlation, cancellation, accounting, candidate
-//! controls, and shutdown; adapters never read the transport directly.
+//! The asynchronous Job state machine and adapter dispatch land in the next
+//! ordered issue. This crate currently owns the exact inherited-lane server,
+//! common message bounds, lane correlation and transport-only lifecycle probe.
 
-mod candidate;
-mod runtime;
-mod wire;
+mod grpc;
 
-pub use runtime::{
-    AdapterOutcome, FormatWorkerAdapter, OperationContext, RuntimeError, WorkerRuntime,
-    WorkerRuntimeConfig, WorkerSubject,
-};
+pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};

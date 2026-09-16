@@ -69,6 +69,15 @@ hudi-datafusion = { path = "third_party/hudi-rs/crates/datafusion", default-feat
 # immutable community revision until those hooks ship in a published release.
 paimon = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
 paimon-datafusion = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
+futures-util = "=0.3.33"
+hyper-util = { version = "=0.1.20", features = ["tokio"] }
+prost = "=0.14.4"
+tokio = { version = "=1.53.1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-stream = "=0.1.19"
+tokio-util = { version = "=0.7.19", features = ["rt"] }
+tonic = "=0.14.6"
+tonic-prost = "=0.14.6"
+tower = { version = "=0.5.3", features = ["util"] }
 
 [patch."https://github.com/buoyant-data/delta-kernel-rs"]
 buoyant_kernel = { version = "=0.22.2" }

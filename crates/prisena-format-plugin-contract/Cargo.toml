@@ -1,13 +1,20 @@
 [package]
 name = "prisena-format-plugin-contract"
 version = "0.1.0"
-description = "Strict shared manifests and startup admission types for first-party Prisena format packages"
+description = "Exact Protobuf, catalog and startup contracts for first-party Prisena Format Workers"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
 
 [dependencies]
+prost.workspace = true
+prost-types = "=0.14.4"
 schemars = "0.8.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
+tonic.workspace = true
+tonic-prost.workspace = true
+
+[build-dependencies]
+tonic-prost-build = { version = "=0.14.6", default-features = false, features = ["transport"] }

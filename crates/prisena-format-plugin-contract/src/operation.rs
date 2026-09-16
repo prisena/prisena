@@ -3,13 +3,21 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::{
-    ArtifactIdentity, NamedSemanticRevision, OperationFrameContractV1, OperationFrameKindV1,
-    OperationFrameLaneV1, PlatformIdentity, Sha256Digest, canonical_json_bytes, digest_bytes,
-    named_revision, operation_frame_contract_v1,
+    NamedSemanticRevision, PlatformIdentity, Sha256Digest, canonical_json_bytes, digest_bytes,
+    grpc::{
+        BULK_CHUNK_PAYLOAD_BYTES, BULK_CONCURRENT_STREAMS, BULK_ENCODED_MESSAGE_BYTES,
+        CONTROL_CONCURRENT_STREAMS, CONTROL_ENCODED_MESSAGE_BYTES, FILE_DESCRIPTOR_SET,
+        HTTP2_FLOW_CONTROL_WINDOW_BYTES, MAX_TRANSFER_CHUNKS, MAX_TRANSFER_OBJECT_BYTES,
+        valid_sha256_hex, valid_wire_id,
+    },
+    named_revision,
 };
 
 pub const OPERATION_CATALOG_SCHEMA_V1: &str = "prisena-format-operation-catalog-v1";
-pub const OPERATION_CONTRACT_VERSION_V1: &str = "prisena-format-operation-contract-v1";
+pub const OPERATION_CONTRACT_VERSION_V2: &str = "prisena-format-operation-contract-v2";
+/// Source-compatible name retained until the Job catalog migration in the
+/// next ordered issue. Its value and digest identify only the V2 gRPC contract.
+pub const OPERATION_CONTRACT_VERSION_V1: &str = OPERATION_CONTRACT_VERSION_V2;
 /// Reserved artifact identity for the verified per-worker operation catalog.
 pub const OPERATION_CATALOG_ARTIFACT_ID_V1: &str = "worker.operation-catalog";
 
@@ -18,19 +26,7 @@ pub const MAX_OPERATION_DECLARATIONS: usize = 512;
 pub const MAX_OPERATION_GRANTS: usize = 16;
 pub const MAX_OPERATION_ID_BYTES: usize = 96;
 pub const MAX_OPERATION_KEY_BYTES: usize = 128;
-pub const MAX_OPERATION_CONTROL_FRAME_BYTES: u32 = 64 * 1024;
-pub const OPERATION_DATA_CHUNK_BYTES: u32 = 256 * 1024;
 pub const MAX_OPERATION_PRIVATE_PAYLOAD_BYTES: u32 = 8 * 1024 * 1024;
-pub const MAX_OPERATION_IN_FLIGHT_DATA_BYTES: u32 = 16 * 1024 * 1024;
-pub const MAX_OPERATION_CONCURRENT: u16 = 8;
-pub const MAX_OPERATION_QUEUED: u16 = 64;
-pub const MAX_OPERATION_HOST_REQUESTS: u16 = 128;
-pub const MAX_OPERATION_TERMINAL_HANDLES: usize = 4096;
-pub const MAX_OPERATION_LIST_ENTRIES: u16 = 256;
-pub const MAX_OPERATION_RELATIVE_PATH_BYTES: usize = 512;
-pub const OPERATION_DEFAULT_DEADLINE_MILLIS: u64 = 30_000;
-pub const OPERATION_DRAIN_TIMEOUT_MILLIS: u64 = 5_000;
-pub const OPERATION_PROGRESS_INTERVAL_MILLIS: u64 = 250;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,19 +36,18 @@ pub struct OperationProtocolPolicyV1 {
     pub max_grants_per_operation: usize,
     pub max_id_bytes: usize,
     pub max_operation_key_bytes: usize,
-    pub max_control_frame_bytes: u32,
-    pub data_chunk_bytes: u32,
+    pub max_control_message_bytes: usize,
+    pub max_bulk_message_bytes: usize,
+    pub bulk_chunk_payload_bytes: usize,
+    pub max_control_concurrent_streams: u32,
+    pub max_bulk_concurrent_streams: u32,
+    pub max_aggregate_control_buffer_bytes: usize,
+    pub max_aggregate_bulk_buffer_bytes: usize,
+    pub max_transfer_object_bytes: u64,
+    pub max_transfer_chunks: u32,
+    pub http2_flow_control_window_bytes: u32,
+    pub handshake_timeout_millis: u64,
     pub max_private_payload_bytes: u32,
-    pub max_in_flight_data_bytes: u32,
-    pub max_concurrent_operations: u16,
-    pub max_queued_operations: u16,
-    pub max_host_requests_per_operation: u16,
-    pub max_terminal_handles: usize,
-    pub max_list_entries: u16,
-    pub max_relative_path_bytes: usize,
-    pub default_deadline_millis: u64,
-    pub drain_timeout_millis: u64,
-    pub progress_interval_millis: u64,
 }
 
 pub const fn managed_operation_protocol_policy_v1() -> OperationProtocolPolicyV1 {
@@ -62,19 +57,18 @@ pub const fn managed_operation_protocol_policy_v1() -> OperationProtocolPolicyV1
         max_grants_per_operation: MAX_OPERATION_GRANTS,
         max_id_bytes: MAX_OPERATION_ID_BYTES,
         max_operation_key_bytes: MAX_OPERATION_KEY_BYTES,
-        max_control_frame_bytes: MAX_OPERATION_CONTROL_FRAME_BYTES,
-        data_chunk_bytes: OPERATION_DATA_CHUNK_BYTES,
+        max_control_message_bytes: CONTROL_ENCODED_MESSAGE_BYTES,
+        max_bulk_message_bytes: BULK_ENCODED_MESSAGE_BYTES,
+        bulk_chunk_payload_bytes: BULK_CHUNK_PAYLOAD_BYTES,
+        max_control_concurrent_streams: CONTROL_CONCURRENT_STREAMS,
+        max_bulk_concurrent_streams: BULK_CONCURRENT_STREAMS,
+        max_aggregate_control_buffer_bytes: crate::grpc::AGGREGATE_CONTROL_BUFFER_BYTES,
+        max_aggregate_bulk_buffer_bytes: crate::grpc::AGGREGATE_BULK_BUFFER_BYTES,
+        max_transfer_object_bytes: MAX_TRANSFER_OBJECT_BYTES,
+        max_transfer_chunks: MAX_TRANSFER_CHUNKS,
+        http2_flow_control_window_bytes: HTTP2_FLOW_CONTROL_WINDOW_BYTES,
+        handshake_timeout_millis: crate::grpc::HANDSHAKE_TIMEOUT_MILLIS,
         max_private_payload_bytes: MAX_OPERATION_PRIVATE_PAYLOAD_BYTES,
-        max_in_flight_data_bytes: MAX_OPERATION_IN_FLIGHT_DATA_BYTES,
-        max_concurrent_operations: MAX_OPERATION_CONCURRENT,
-        max_queued_operations: MAX_OPERATION_QUEUED,
-        max_host_requests_per_operation: MAX_OPERATION_HOST_REQUESTS,
-        max_terminal_handles: MAX_OPERATION_TERMINAL_HANDLES,
-        max_list_entries: MAX_OPERATION_LIST_ENTRIES,
-        max_relative_path_bytes: MAX_OPERATION_RELATIVE_PATH_BYTES,
-        default_deadline_millis: OPERATION_DEFAULT_DEADLINE_MILLIS,
-        drain_timeout_millis: OPERATION_DRAIN_TIMEOUT_MILLIS,
-        progress_interval_millis: OPERATION_PROGRESS_INTERVAL_MILLIS,
     }
 }
 
@@ -83,6 +77,32 @@ pub const fn managed_operation_protocol_policy_v1() -> OperationProtocolPolicyV1
 pub struct OperationContractIdentity {
     pub operation_contract_version: String,
     pub operation_contract_digest_sha256: Sha256Digest,
+    pub protobuf_descriptor_sha256: Sha256Digest,
+    pub semantic_revisions_sha256: Sha256Digest,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerSdkIdentity {
+    pub language: String,
+    pub contract_crate: String,
+    pub rust_toolchain: String,
+    pub tonic: String,
+    pub prost: String,
+    pub tonic_prost: String,
+    pub protoc: String,
+}
+
+pub fn managed_worker_sdk_identity_v2() -> WorkerSdkIdentity {
+    WorkerSdkIdentity {
+        language: "rust".into(),
+        contract_crate: env!("CARGO_PKG_VERSION").into(),
+        rust_toolchain: "1.94.0".into(),
+        tonic: "0.14.6".into(),
+        prost: "0.14.4".into(),
+        tonic_prost: "0.14.6".into(),
+        protoc: "33.4".into(),
+    }
 }
 
 #[derive(
@@ -336,21 +356,11 @@ fn valid_grant_closure(class: OperationClassV1, grants: &BTreeSet<OperationGrant
 }
 
 fn valid_operation_id(value: &str, maximum: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= maximum
-        && value.as_bytes()[0].is_ascii_lowercase()
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-')
-        })
-        && !value.contains("..")
+    valid_wire_id(value, maximum)
 }
 
 fn valid_sha256(value: &Sha256Digest) -> bool {
-    value.0.len() == 64
-        && value
-            .0
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    valid_sha256_hex(&value.0)
 }
 
 fn catalog_error(
@@ -387,13 +397,6 @@ pub enum OperationOwnerV1 {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OperationGrantV1 {
-    pub grant_id: String,
-    pub kind: OperationGrantKindV1,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationBudgetV1 {
     pub source_bytes: String,
     pub working_bytes: String,
@@ -426,124 +429,6 @@ impl OperationAccountingV1 {
             open_reservations: 0,
         }
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OperationStartV1 {
-    pub operation_contract: OperationContractIdentity,
-    pub operation_catalog_sha256: Sha256Digest,
-    pub operation_key: String,
-    pub function_id: String,
-    pub class: OperationClassV1,
-    pub owner: OperationOwnerV1,
-    pub request_schema_sha256: Sha256Digest,
-    pub request_bytes: u32,
-    pub deadline_millis: u64,
-    pub budget: OperationBudgetV1,
-    pub grants: Vec<OperationGrantV1>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OperationConnectV1 {
-    pub operation_contract: OperationContractIdentity,
-    pub operation_catalog_sha256: Sha256Digest,
-    pub artifact: ArtifactIdentity,
-    pub launch_nonce: String,
-    pub process_epoch: String,
-    pub connection_nonce: String,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum DescriptorAccessV1 {
-    ReadOnlyFile,
-}
-
-#[derive(
-    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
-pub enum AccountingAxisV1 {
-    WorkingBytes,
-    RetainedBytes,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum HostPortRequestV1 {
-    RemoteRead {
-        grant_id: String,
-        offset: String,
-        length: u32,
-    },
-    RemoteList {
-        grant_id: String,
-        prefix: String,
-        limit: u16,
-    },
-    DirectoryRead {
-        grant_id: String,
-        relative_path: String,
-        offset: String,
-        length: u32,
-    },
-    OutputWrite {
-        grant_id: String,
-        relative_path: String,
-        bytes: u32,
-    },
-    HelperInvoke {
-        grant_id: String,
-        helper_id: String,
-        bytes: u32,
-    },
-    Reserve {
-        axis: AccountingAxisV1,
-        amount: String,
-    },
-    Settle {
-        reservation_id: String,
-        actual: String,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum HostPortResponseV1 {
-    Bytes {
-        bytes: u32,
-    },
-    Entries {
-        entries: Vec<String>,
-    },
-    Written {
-        bytes: u32,
-    },
-    HelperResult {
-        bytes: u32,
-    },
-    Reservation {
-        reservation_id: String,
-        reserved: String,
-    },
-    Settled {
-        reservation_id: String,
-    },
-    Rejected {
-        failure: OperationFailureV1,
-    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -597,18 +482,6 @@ pub struct CandidateAuditV1 {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CommitCandidateV1 {
-    pub candidate_id: String,
-    pub audit_sha256: Sha256Digest,
-    pub claim_id: String,
-    /// Host-minted identity reserved before the publication claim. The worker
-    /// binds its committed subject to this identity for later Session calls,
-    /// but the Session remains invisible until the host publishes atomically.
-    pub session_id: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommitAcknowledgedV1 {
     pub candidate_id: String,
     pub claim_id: String,
@@ -616,86 +489,14 @@ pub struct CommitAcknowledgedV1 {
     pub subject_id: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum OperationControlMessageV1 {
-    ConnectRequest {
-        connect: OperationConnectV1,
-    },
-    ConnectHello {
-        connect: OperationConnectV1,
-    },
-    Start {
-        start: OperationStartV1,
-    },
-    DescriptorGrant {
-        grant_id: String,
-        access: DescriptorAccessV1,
-    },
-    Cancel {
-        cancellation_nonce: String,
-    },
-    Revoke {
-        revocation_nonce: String,
-    },
-    Accounting {
-        accounting: OperationAccountingV1,
-    },
-    PortRequest {
-        request: HostPortRequestV1,
-    },
-    PortResponse {
-        response: HostPortResponseV1,
-    },
-    Progress {
-        phase: String,
-        completed: String,
-        total: Option<String>,
-    },
-    PreparedCandidate {
-        audit: CandidateAuditV1,
-    },
-    CommitCandidate {
-        commit: CommitCandidateV1,
-    },
-    CommitAcknowledged {
-        acknowledgement: CommitAcknowledgedV1,
-    },
-    AbortCandidate {
-        candidate_id: String,
-    },
-    ReleaseSubject {
-        subject_id: String,
-    },
-    Result {
-        response_schema_sha256: Sha256Digest,
-        bytes: u32,
-    },
-    Failure {
-        failure: OperationFailureV1,
-    },
-    Drained {
-        accounting: OperationAccountingV1,
-    },
-    Shutdown {
-        shutdown_nonce: String,
-    },
-    Stopped {
-        shutdown_nonce: String,
-        clean: bool,
-    },
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManagedOperationContractArtifactsV1 {
     pub canonical_schema_json: Vec<u8>,
     pub schema_sha256: Sha256Digest,
+    pub protobuf_descriptor_set: Vec<u8>,
+    pub protobuf_descriptor_sha256: Sha256Digest,
     pub semantic_revisions: Vec<NamedSemanticRevision>,
+    pub sdk_identity: WorkerSdkIdentity,
     pub operation_contract: OperationContractIdentity,
 }
 
@@ -719,74 +520,88 @@ fn operation_contract_artifacts_with_policy_v1(
     #[schemars(rename = "PrisenaFormatPluginOperationContractV1")]
     #[allow(dead_code)]
     struct ContractSchema {
-        frame: OperationFrameContractV1,
-        frame_lane: OperationFrameLaneV1,
-        frame_kind: OperationFrameKindV1,
         catalog: OperationCatalogV1,
-        control_message: OperationControlMessageV1,
         declaration: OperationDeclarationV1,
-        owner: OperationOwnerV1,
-        grant: OperationGrantV1,
-        budget: OperationBudgetV1,
-        accounting: OperationAccountingV1,
-        failure: OperationFailureV1,
-        candidate_audit: CandidateAuditV1,
-        commit_candidate: CommitCandidateV1,
-        commit_acknowledged: CommitAcknowledgedV1,
         policy: OperationProtocolPolicyV1,
+        sdk: WorkerSdkIdentity,
     }
     let schema = schemars::schema_for!(ContractSchema);
     let canonical_schema_json = canonical_json_bytes(
         serde_json::to_value(schema).expect("operation contract schema is serializable"),
     );
     let schema_sha256 = digest_bytes(&canonical_schema_json);
-    let frame = operation_frame_contract_v1();
+    let protobuf_descriptor_set = FILE_DESCRIPTOR_SET.to_vec();
+    let protobuf_descriptor_sha256 = digest_bytes(&protobuf_descriptor_set);
+    let sdk_identity = managed_worker_sdk_identity_v2();
     let mut semantic_revisions = vec![
-        named_revision("candidate-claim-commit-ack-publish", "v1"),
-        named_revision("cancel-drain-before-release", "v1"),
-        named_revision("dual-unix-socket-reserved-control-lane", "v1"),
+        named_revision("bounded-bulk-chunk-exact-total", "v2"),
+        named_revision("cancel-acknowledge-then-drain", "v2"),
+        named_revision("credential-readiness-available-unavailable", "v2"),
+        named_revision("dual-inherited-unix-grpc-lanes", "v2"),
         named_revision("format-private-schema-digest-routing", "v1"),
-        named_revision("frame-40-byte-pfo1-u64-correlation", "v1"),
-        named_revision("helper-grant-host-supervision", "v1"),
-        named_revision("local-readonly-fd-scm-rights", "v1"),
-        named_revision("monotonic-reservation-settlement", "v1"),
-        named_revision("operation-owner-epoch-fencing", "v1"),
-        named_revision("published-session-opaque-subject-routing", "v1"),
-        named_revision("shared-engine-execution-permit", "v1"),
-        named_revision("output-grant-no-replace-publication", "v1"),
-        named_revision("remote-range-list-host-proxy", "v1"),
-        named_revision("retained-projection-zero-source-authority", "v1"),
-        named_revision("source-revocation-late-settlement", "v1"),
-        named_revision("worker-loss-no-retry", "v1"),
+        named_revision("grpc-rpc-lifetime-independent-job", "v2"),
+        named_revision("per-call-worker-epoch-correlation", "v2"),
+        named_revision("protobuf-presence-enum-and-bound-validation", "v2"),
+        named_revision("retained-projection-bulk-admission", "v2"),
+        named_revision("result-fetch-receipt-expiry", "v2"),
+        named_revision("scope-labelled-resource-report", "v2"),
+        named_revision("submission-digest-idempotency-retirement", "v2"),
+        named_revision("target-platform-sdk-identity", "v2"),
+        named_revision("typed-control-ack-disposition", "v2"),
+        named_revision("worker-epoch-owner-authority-correlation", "v2"),
+        named_revision("worker-loss-no-reconnect-or-replay", "v2"),
     ];
     semantic_revisions.sort_by(|left, right| left.name.cmp(&right.name));
+    let semantic_revisions_sha256 = digest_bytes(
+        &serde_json::to_vec(&semantic_revisions)
+            .expect("operation semantic revisions are serializable"),
+    );
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct DigestMaterial<'a> {
         operation_contract_version: &'a str,
         platform: &'a PlatformIdentity,
+        sdk: &'a WorkerSdkIdentity,
         policy: &'a OperationProtocolPolicyV1,
-        frame: &'a OperationFrameContractV1,
         schema_sha256: &'a Sha256Digest,
+        protobuf_descriptor_sha256: &'a Sha256Digest,
+        control_encoded_message_bytes: usize,
+        bulk_encoded_message_bytes: usize,
+        bulk_chunk_payload_bytes: usize,
+        control_concurrent_streams: u32,
+        bulk_concurrent_streams: u32,
+        http2_flow_control_window_bytes: u32,
         semantic_revisions: &'a [NamedSemanticRevision],
     }
     let material = serde_json::to_vec(&DigestMaterial {
         operation_contract_version: OPERATION_CONTRACT_VERSION_V1,
         platform,
+        sdk: &sdk_identity,
         policy: &policy,
-        frame: &frame,
         schema_sha256: &schema_sha256,
+        protobuf_descriptor_sha256: &protobuf_descriptor_sha256,
+        control_encoded_message_bytes: CONTROL_ENCODED_MESSAGE_BYTES,
+        bulk_encoded_message_bytes: BULK_ENCODED_MESSAGE_BYTES,
+        bulk_chunk_payload_bytes: BULK_CHUNK_PAYLOAD_BYTES,
+        control_concurrent_streams: CONTROL_CONCURRENT_STREAMS,
+        bulk_concurrent_streams: BULK_CONCURRENT_STREAMS,
+        http2_flow_control_window_bytes: HTTP2_FLOW_CONTROL_WINDOW_BYTES,
         semantic_revisions: &semantic_revisions,
     })
     .expect("operation contract digest material is serializable");
     let operation_contract = OperationContractIdentity {
         operation_contract_version: OPERATION_CONTRACT_VERSION_V1.into(),
         operation_contract_digest_sha256: digest_bytes(&material),
+        protobuf_descriptor_sha256: protobuf_descriptor_sha256.clone(),
+        semantic_revisions_sha256,
     };
     ManagedOperationContractArtifactsV1 {
         canonical_schema_json,
         schema_sha256,
+        protobuf_descriptor_set,
+        protobuf_descriptor_sha256,
         semantic_revisions,
+        sdk_identity,
         operation_contract,
     }
 }
@@ -813,6 +628,7 @@ pub fn operation_accounting_sha256(accounting: &OperationAccountingV1) -> Sha256
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prost::Message;
 
     fn platform() -> PlatformIdentity {
         PlatformIdentity {
@@ -844,6 +660,18 @@ mod tests {
         let first = managed_operation_contract_artifacts_v1(&platform());
         let second = managed_operation_contract_artifacts_v1(&platform());
         assert_eq!(first, second);
+        assert_eq!(
+            first.sdk_identity,
+            WorkerSdkIdentity {
+                language: "rust".into(),
+                contract_crate: "0.1.0".into(),
+                rust_toolchain: "1.94.0".into(),
+                tonic: "0.14.6".into(),
+                prost: "0.14.4".into(),
+                tonic_prost: "0.14.6".into(),
+                protoc: "33.4".into(),
+            }
+        );
         assert_ne!(
             first.operation_contract,
             managed_operation_contract_identity_v1(&PlatformIdentity {
@@ -854,9 +682,133 @@ mod tests {
         let schema = String::from_utf8(first.canonical_schema_json).unwrap();
         assert!(schema.contains("additionalProperties"));
         assert!(schema.contains("operationContractDigestSha256"));
-        assert!(schema.contains("sourceRequestedBytes"));
-        assert!(schema.contains("magicAscii"));
-        assert!(schema.contains("requestChunk"));
+        assert!(schema.contains("maxTransferObjectBytes"));
+        assert!(schema.contains("rustToolchain"));
+        assert!(!schema.contains("sourceRequestedBytes"));
+        assert!(!schema.contains("magicAscii"));
+        assert!(!schema.contains("requestChunk"));
+        assert_eq!(
+            first.protobuf_descriptor_sha256,
+            digest_bytes(&first.protobuf_descriptor_set)
+        );
+        assert_eq!(
+            first.operation_contract.operation_contract_version,
+            OPERATION_CONTRACT_VERSION_V2
+        );
+        let descriptors =
+            prost_types::FileDescriptorSet::decode(first.protobuf_descriptor_set.as_slice())
+                .unwrap();
+        let methods = descriptors
+            .file
+            .iter()
+            .flat_map(|file| file.service.iter())
+            .flat_map(|service| service.method.iter())
+            .filter_map(|method| {
+                method.name.as_deref().map(|name| {
+                    (
+                        name,
+                        (
+                            method.client_streaming.unwrap_or(false),
+                            method.server_streaming.unwrap_or(false),
+                        ),
+                    )
+                })
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for method in [
+            "Hello",
+            "WatchLane",
+            "SubmitJob",
+            "LookupSubmission",
+            "RetireSubmissions",
+            "PollJobs",
+            "SupplyCredentials",
+            "CancelJob",
+            "AcknowledgeResult",
+            "DiscardResult",
+            "ProjectRetained",
+            "ReleaseSession",
+            "ReleaseOwner",
+            "RevokeConnectionRevision",
+            "ApplyAdmissionPolicy",
+            "Shutdown",
+            "StageInput",
+            "FetchResult",
+        ] {
+            assert!(methods.contains_key(method), "missing RPC method {method}");
+        }
+        assert_eq!(methods["StageInput"], (true, false));
+        assert_eq!(methods["FetchResult"], (false, true));
+        assert_eq!(methods["ProjectRetained"], (false, true));
+        assert_eq!(methods["WatchLane"], (false, true));
+        assert!(
+            methods
+                .iter()
+                .filter(|(name, _)| {
+                    **name != "StageInput"
+                        && **name != "FetchResult"
+                        && **name != "ProjectRetained"
+                        && **name != "WatchLane"
+                })
+                .all(|(_, modes)| *modes == (false, false))
+        );
+        let message_fields = descriptors
+            .file
+            .iter()
+            .flat_map(|file| file.message_type.iter())
+            .filter_map(|message| {
+                message.name.as_deref().map(|name| {
+                    (
+                        name,
+                        message
+                            .field
+                            .iter()
+                            .filter_map(|field| field.name.as_deref())
+                            .collect::<std::collections::BTreeSet<_>>(),
+                    )
+                })
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert!(
+            [
+                "context",
+                "job",
+                "readiness_nonce",
+                "source_binding",
+                "connection_revision",
+                "credential_generation",
+                "availability",
+                "material",
+                "unavailable_code",
+            ]
+            .into_iter()
+            .all(|field| message_fields["SupplyCredentialsRequest"].contains(field))
+        );
+        assert!(
+            ["scope", "resource", "in_use", "reserved", "limit"]
+                .into_iter()
+                .all(|field| message_fields["ResourceUsage"].contains(field))
+        );
+
+        let maximal_chunk = crate::grpc::wire::TransferChunk {
+            context: Some(crate::grpc::wire::CallContext {
+                worker_epoch: Some("w".repeat(96)),
+                connection_epoch: u64::MAX,
+            }),
+            transfer_id: Some("t".repeat(96)),
+            ordinal: u32::MAX,
+            offset: u64::MAX,
+            encoded_total: u64::MAX,
+            payload: vec![0; BULK_CHUNK_PAYLOAD_BYTES],
+            final_chunk: true,
+            object_sha256: vec![0; 32],
+        };
+        assert!(maximal_chunk.encoded_len() <= BULK_ENCODED_MESSAGE_BYTES);
+        let maximal_projection = crate::grpc::wire::ProjectionChunk {
+            private_result_schema_sha256: Some("f".repeat(64)),
+            transfer: Some(maximal_chunk),
+        };
+        assert!(maximal_projection.encoded_len() <= BULK_ENCODED_MESSAGE_BYTES);
     }
 
     #[test]
@@ -881,19 +833,6 @@ mod tests {
             operation_catalog_sha256(&first),
             operation_catalog_sha256(&second)
         );
-    }
-
-    #[test]
-    fn operation_metadata_rejects_unknown_fields() {
-        let message = OperationControlMessageV1::Cancel {
-            cancellation_nonce: "cancel-1".into(),
-        };
-        let mut value = serde_json::to_value(message).unwrap();
-        value
-            .as_object_mut()
-            .unwrap()
-            .insert("extra".into(), true.into());
-        assert!(serde_json::from_value::<OperationControlMessageV1>(value).is_err());
     }
 
     #[test]

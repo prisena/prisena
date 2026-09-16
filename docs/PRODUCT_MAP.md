@@ -20,10 +20,10 @@ affected Worker epoch. Existing format-native scope, closure and Revision
 checks move into the Worker; the host retains Connections, Keychain and
 discovery. Source delegation is not implemented or release-accepted.
 
-All Worker destination decisions are accepted. The superseded documents and
-glossary are now consolidated around the target interfaces; the replacement
-implementation chain remains the map's final planning task. The previous
-implementation chain is retired only by that explicit handoff.
+All Worker destination decisions are accepted, the superseded documents and
+glossary are consolidated, and the replacement implementation chain is active.
+Its first runtime slice implements the exact Protobuf contract and bounded dual
+gRPC lanes; asynchronous Jobs and every later product behavior remain pending.
 
 [ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) accepts
 Worker-owned Sessions, bounded host presentation and separate Tab attachment.
@@ -41,8 +41,9 @@ waits for drain, and receipt/expiry governs undelivered results and orphan Opens
 All agreed concurrency, queue, timeout and result-retention values are editable
 in Opening & Resources. Existing Jobs keep their accepted policy; lowering
 shared capacity affects later admission without canceling them. The new Job and
-Settings behavior remains unimplemented; the native transport experiment alone
-has passed.
+Settings behavior remains unimplemented. The exact production transport
+foundation and non-shipping lifecycle peer now pass focused native tests; that
+evidence does not establish Job semantics.
 
 [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md) accepts
 Query capability declarations separate from Inspection ownership. Current

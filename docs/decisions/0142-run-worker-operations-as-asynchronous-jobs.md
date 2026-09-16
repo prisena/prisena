@@ -16,8 +16,11 @@
 
 - **Status:** Accepted on 2026-09-15. The owner accepted the transport, Job
   behavior and numeric defaults below, and required those defaults to be
-  configurable in Settings. Production implementation remains pending; only
-  the isolated native transport experiment has passed.
+  configurable in Settings. [Replace PFO1 with the exact gRPC Format Worker
+  contract](https://github.com/prisena/prisena/issues/303) implements the exact
+  Protobuf identity, bounded inherited control/bulk lanes and non-shipping
+  lifecycle peer. Job state, dispatch, Settings and product integration remain
+  pending; the transport gates do not claim those behaviors.
 - **Decision ticket:** [Decide the asynchronous Worker Job model and operation
   catalog](https://github.com/prisena/prisena/issues/293)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

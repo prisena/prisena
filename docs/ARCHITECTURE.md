@@ -20,7 +20,8 @@ the read fence and fails the Worker if confirmation is absent. Connections,
 Keychain and Workspace discovery stay in the host. Copied paths/credentials
 are not retractable capabilities or an OS sandbox.
 
-This direction is not implemented. The target contract is consolidated in the
+Only the exact Protobuf contract and inherited dual-lane gRPC transport are
+implemented. The broader direction is consolidated in the
 [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
 [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The following
@@ -43,8 +44,15 @@ with one unfinished Query per Session, explicit cancel/drain, bounded result
 receipt/expiry and safe submission retirement. The agreed capacities, deadlines
 and result bounds are editable Settings defaults: Job snapshots stay frozen,
 shared limits drain down after reductions and calls keep their starting
-budgets. The transport experiment passed in isolation; production Job/Settings
+budgets. The production contract crate, host connector, Worker server and
+non-shipping lifecycle peer now pass focused transport gates; Job/Settings
 implementation and acceptance are pending.
+
+The implemented transport fixes encoded control messages at 64 KiB and encoded
+bulk messages at 256 KiB. One transferred object is at most 64 MiB and 4,096
+chunks. Control and bulk admit at most 16 and 8 concurrent streams with 1 MiB
+and 16 MiB aggregate buffer ceilings respectively; these parser and transport
+bounds are contract identity, not editable Job Settings.
 
 [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md) separates
 one Inspection owner per target kind from Worker-qualified Query implementations.
@@ -93,9 +101,10 @@ loss remains explicit. This design is accepted and unimplemented.
 ## Implemented baseline retained for regression
 
 > [!WARNING]
-> This section describes `3ef5c9e` behavior that ADR-0139 through ADR-0146
+> This section describes the static product and remaining pre-Job foundation
+> behavior that ADR-0139 through ADR-0146
 > supersede as the implementation target. Use it to preserve current product
-> behavior and understand existing tests, not to extend PFO1, host ports,
+> behavior and understand existing tests, not to extend host ports,
 > candidate/accounting, static availability, selected builds or per-format
 > cutovers. The three interface documents above are authoritative for new work.
 
@@ -1298,8 +1307,8 @@ there is no mixed-provider target state.
 ### Implemented baseline module map
 
 > [!WARNING]
-> The prose/table below describes the current static application and the
-> non-shipping PFO1 Worker foundations at `3ef5c9e`. Use it to locate code and
+> The prose/table below describes the current static application and remaining
+> non-shipping pre-Job Worker foundations. Use it to locate code and
 > preserve behavior during migration; do not copy its core composition,
 > immutable startup registry, host ports/candidates/accounting or selected
 > build model into the target modules above.
@@ -1365,10 +1374,10 @@ to the implementation.
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Format frontend registration | `FormatFrontendModule` and the application-lifetime `AdmittedFormatFunctions` registry under `src/formats/frontend/` | Keep one frontend bundle; validate one owner per known Parquet/Paimon function; project each selected format-native File Route from one immutable `available` / `notSelected` snapshot; map actions through format-owned helpers, with `notProvided` carrying no fabricated Function ID; keep Paimon child routes parent-owned; perform no discovery, native authority or Workbench lifecycle transition |
 | Format build orchestration | `FormatBuildWorkspace` and `prisena-format-build` in `crates/prisena-format-plugin-build` | Resolve one argument-only Format Build Selection into exact coarse groups, private roles, functions, helpers, worker grouping, cache roles, and source roots; hash the closed current source closure; build the test worker or retain the Compatibility Cohort; stream and atomically replace one worktree-local active tree; independently re-admit it; bind it to an exact receipt; and archive commands, cache state, Cargo Fresh units and timings, helper/frontend work, artifacts, and resource counters. Own no runtime format operation or Tauri lifecycle |
-| Format operation contract | Operation catalog, frame and control/port types in `crates/prisena-format-plugin-contract` | Derive one platform-specific exact identity from the closed schema, binary frame descriptor, fixed bounds and semantic revisions; digest each format-private operation catalog independently; define classes, grants, accounting, candidates and stable failures without defining a common format evidence shape |
-| Format worker runtime | `WorkerRuntime`, `FormatWorkerAdapter`, and `OperationContext` in `crates/prisena-format-worker-runtime` | Handshake an admitted identity over separate control/data sockets; schedule bounded private calls; own local-fd reads, host-port correlation, monotonic accounting, cancellation cleanup, candidate promotion/release, terminal IDs and clean shutdown. Own no host source credential, Session publication or format DTO |
+| Format operation contract | Generated Protobuf descriptor, exact contract/catalog identities and fixed gRPC bounds in `crates/prisena-format-plugin-contract` | Define the two common gRPC services and typed identity/lifecycle/authority/policy/transfer messages; derive one platform/SDK-specific identity from the descriptor set, RPC modes, fixed bounds and semantic revisions; keep format-private JSON behind exact schema digests without defining a common evidence shape |
+| Format worker runtime | `GrpcWorkerRuntime` in `crates/prisena-format-worker-runtime` | Serve two one-shot inherited tonic connections, bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity, enforce message/stream/flow bounds, validate exact chunk totals and stop both lanes together. The asynchronous Job state machine and adapter dispatch are the next implementation step |
 | Selected Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatOperationAuthority`, and `FormatOutputTransaction` in the `selected-worker` composition of `prisena-core` | Own Window-local Opening/Session/Generation/Run identities; derive operation class and worker route from the admitted catalog; materialize only native grants; bind committed opaque subjects; retain bounded private payloads; arbitrate process Open/execution/Generation work; coordinate candidate commit/abort/release, no-replace output, worker-loss fencing and drained teardown without importing format evidence |
-| Format worker host connection | `WorkerConnection`, `HostOperationRequest`, and purpose-specific grant/port interfaces in `crates/prisena-format-plugin-host` | Derive class/schema/authority from the immutable catalog; proxy contained directory/remote reads, staging output, spill and helpers; validate accounting and candidate closeout; expose correlated cancellation; fence epochs and wait for host-port drain. The startup supervisor connects its inherited operation sockets to the same registry before Ready |
+| Format worker host connection | `WorkerConnection` in `crates/prisena-format-plugin-host` | Consume each inherited Unix stream once through a custom tonic connector; validate matching control/bulk Hellos, encoded-message limits and exact artifact/catalog/descriptor/semantic/epoch/bootstrap identity; refuse reconnect and fail closed for legacy calls until the Job dispatcher lands. The startup supervisor attaches both lanes before Ready |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |

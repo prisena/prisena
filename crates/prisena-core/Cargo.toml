@@ -138,10 +138,6 @@ required-features = ["compatibility-all"]
 name = "silo_remote_workbench"
 required-features = ["compatibility-all"]
 
-[[test]]
-name = "selected_worker_lifecycle"
-required-features = ["selected-worker"]
-
 [[example]]
 name = "generate_demo_parquet"
 required-features = ["compatibility-all"]

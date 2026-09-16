@@ -226,10 +226,9 @@ fn supervise_pending_workers(
     attach_operations: bool,
 ) -> Result<StartedInventory, BlockedInventory> {
     let worker_group_ids = pending.worker_group_ids();
-    let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
     let mut workers = BTreeMap::new();
     for worker_group_id in worker_group_ids {
-        match start_worker(&mut pending, &worker_group_id, deadline, attach_operations) {
+        match start_worker(&mut pending, &worker_group_id, attach_operations) {
             Ok(worker) => {
                 workers.insert(worker_group_id, worker);
             }
@@ -295,7 +294,6 @@ fn supervise_pending_workers(
 fn start_worker(
     pending: &mut PendingWorkerInventory,
     worker_group_id: &str,
-    deadline: Instant,
     attach_operations: bool,
 ) -> Result<WorkerProcess, StartupAdmissionDiagnosticCode> {
     let launch = pending
@@ -375,6 +373,7 @@ fn start_worker(
     let executable_path = pending
         .executable_path_if_unchanged(&launch)
         .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
+    let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
     let process = spawn_worker(
         &executable_path,
         &child_control,
@@ -432,7 +431,7 @@ fn start_worker(
         return Err(StartupAdmissionDiagnosticCode::WorkerProtocolFailure);
     }
     if let Some(operation_catalog) = operation_catalog {
-        let connection = WorkerConnection::connect(
+        let connection = WorkerConnection::connect_until(
             operation_control.expect("operation control exists with its catalog"),
             operation_data.expect("operation data exists with its catalog"),
             WorkerConnectionConfig {
@@ -449,8 +448,14 @@ fn start_worker(
                     .collect::<BTreeSet<_>>(),
                 policy: managed_operation_protocol_policy_v1(),
             },
+            deadline,
         )
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerProtocolFailure)?;
+        .map_err(|error| match error {
+            crate::WorkerConnectionError::HandshakeTimeout => {
+                StartupAdmissionDiagnosticCode::WorkerHelloTimeout
+            }
+            _ => StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+        })?;
         worker.operation = Some(Arc::new(connection));
     }
     drop(launch);
@@ -467,17 +472,26 @@ fn timeout_or_protocol(error: io::Error) -> StartupAdmissionDiagnosticCode {
 
 fn shutdown_workers(workers: &mut BTreeMap<String, WorkerProcess>) -> bool {
     let mut clean = true;
+    let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
     let operation_shutdowns = workers
         .values()
         .filter_map(|worker| worker.operation.as_ref().map(Arc::clone))
-        .map(|operation| std::thread::spawn(move || operation.shutdown()))
+        .map(|operation| {
+            let (finished, completion) = std::sync::mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                let _ = finished.send(operation.shutdown_until(deadline));
+            });
+            completion
+        })
         .collect::<Vec<_>>();
-    for shutdown in operation_shutdowns {
-        if !matches!(shutdown.join(), Ok(Ok(()))) {
+    for completion in operation_shutdowns {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .unwrap_or(Duration::ZERO);
+        if !matches!(completion.recv_timeout(remaining), Ok(Ok(()))) {
             clean = false;
         }
     }
-    let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
     for worker in workers.values_mut() {
         if worker.begin_shutdown(deadline).is_err() {
             clean = false;
