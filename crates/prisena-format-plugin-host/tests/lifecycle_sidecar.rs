@@ -33,6 +33,11 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
     let connection = &connections[0].1;
 
     assert_eq!(connection.operation_declarations().len(), 6);
+    assert_eq!(
+        connection.cancel_job(None, None).unwrap_err(),
+        WorkerConnectionError::InvalidRequest
+    );
+    assert!(connection.is_live());
     let policy = connection
         .apply_default_admission_policy("policy-1".into())
         .unwrap();

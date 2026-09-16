@@ -219,7 +219,7 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
             declaration(
                 "lifecycle.query",
                 OperationClassV1::EngineExecution,
-                false,
+                true,
                 true,
                 vec![OperationAuthorityKindV1::LocalFileRead],
             ),

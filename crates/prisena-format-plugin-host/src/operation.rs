@@ -667,6 +667,18 @@ impl WorkerConnection {
         job: Option<JobReference>,
         timeout: Duration,
     ) -> Result<AckDisposition, WorkerConnectionError> {
+        if submission.is_none() && job.is_none()
+            || submission.as_ref().is_some_and(|submission| {
+                submission.sequence == 0 || submission.envelope_sha256.len() != 32
+            })
+            || job.as_ref().is_some_and(|job| {
+                job.job_id
+                    .as_deref()
+                    .is_none_or(|job_id| !valid_wire_id(job_id, 128))
+            })
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
         let submission_sequence = submission.as_ref().map(|submission| submission.sequence);
         let nonce = format!(
             "cancel-{}",
@@ -683,6 +695,13 @@ impl WorkerConnection {
             async move { client.cancel_job(request).await }
         });
         let acknowledgement = match acknowledgement {
+            Err(
+                error @ (WorkerConnectionError::InvalidRequest
+                | WorkerConnectionError::Conflict
+                | WorkerConnectionError::NotFound
+                | WorkerConnectionError::FailedPrecondition
+                | WorkerConnectionError::PermissionDenied),
+            ) => return Err(error),
             Err(_) => {
                 self.fail_protocol();
                 return Err(WorkerConnectionError::WorkerLost);

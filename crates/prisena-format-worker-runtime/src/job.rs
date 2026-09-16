@@ -1,5 +1,8 @@
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{
+    Arc, Mutex, MutexGuard,
+    atomic::{AtomicU32, Ordering},
+};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_contract::grpc::{
@@ -319,6 +322,7 @@ struct ResultData {
     transfer_completed: bool,
     published_session_id: Option<String>,
     orphan_session_released: bool,
+    receipt_reconcile_deadline: Option<Instant>,
 }
 
 struct JobRecord {
@@ -348,6 +352,7 @@ struct JobRecord {
     credential: Option<AdapterCredential>,
     cancellation: CancellationToken,
     slot_reserved: bool,
+    terminal_reserved: bool,
     submission_retired: bool,
     terminal_at: Option<Instant>,
 }
@@ -467,7 +472,8 @@ pub(crate) struct JobRuntime {
     declarations: BTreeMap<String, OperationDeclarationV1>,
     context: CallContext,
     worker_shutdown: CancellationToken,
-    state_changed: Notify,
+    state_changed: Arc<Notify>,
+    cleanup_active: Arc<AtomicU32>,
 }
 
 struct ExecutionLaunch {
@@ -519,7 +525,8 @@ impl JobRuntime {
             declarations,
             context,
             worker_shutdown,
-            state_changed: Notify::new(),
+            state_changed: Arc::new(Notify::new()),
+            cleanup_active: Arc::new(AtomicU32::new(0)),
         }))
     }
 
@@ -657,6 +664,23 @@ impl JobRuntime {
             {
                 return Err(Status::resource_exhausted(
                     "unretired submission window is full",
+                ));
+            }
+            if state
+                .jobs
+                .values()
+                .filter(|job| {
+                    !job.terminal_reserved
+                        && job
+                            .result
+                            .as_ref()
+                            .is_some_and(|result| result.receipt_reconcile_deadline.is_some())
+                })
+                .count()
+                >= state.policy.unretired_submissions
+            {
+                return Err(Status::resource_exhausted(
+                    "result receipt reconciliation window is full",
                 ));
             }
             let owner = request
@@ -843,6 +867,7 @@ impl JobRuntime {
                     credential: None,
                     cancellation,
                     slot_reserved: false,
+                    terminal_reserved: true,
                     submission_retired: false,
                     terminal_at: None,
                 },
@@ -1023,6 +1048,9 @@ impl JobRuntime {
             };
             if job.terminal() {
                 return Ok(ack(AckDisposition::AlreadyApplied, "terminal"));
+            }
+            if !job.declaration.cancellable {
+                return Err(Status::failed_precondition("Job is not cancellable"));
             }
             if job.state == JobState::Canceling {
                 return Ok(ack(AckDisposition::AlreadyApplied, "canceling"));
@@ -1307,6 +1335,9 @@ impl JobRuntime {
         }
         let (launches, orphan_released) = {
             let mut state = self.lock()?;
+            if state.shutting_down {
+                return Err(Status::unavailable("Worker is shutting down"));
+            }
             if state
                 .session_owners
                 .get(&session_id)
@@ -1335,8 +1366,7 @@ impl JobRuntime {
         };
         self.spawn_launches(launches);
         if !orphan_released {
-            let adapter = Arc::clone(&self.adapter);
-            tokio::task::spawn_blocking(move || adapter.release_session(&session_id));
+            self.spawn_session_release(session_id);
         }
         Ok(ack(AckDisposition::Released, "session"))
     }
@@ -1349,6 +1379,9 @@ impl JobRuntime {
         let owner_key = OwnerKey::parse(&owner)?;
         let launches = {
             let mut state = self.lock()?;
+            if state.shutting_down {
+                return Err(Status::unavailable("Worker is shutting down"));
+            }
             let process_release = owner_key.kind == OwnerKind::Process;
             if process_release {
                 self.install_window_fence_locked(
@@ -1384,8 +1417,7 @@ impl JobRuntime {
             self.release_jobs_locked(&mut state, jobs)?.0
         };
         self.spawn_launches(launches);
-        let adapter = Arc::clone(&self.adapter);
-        tokio::task::spawn_blocking(move || adapter.release_owner(&owner));
+        self.spawn_owner_release(owner);
         Ok(ack(AckDisposition::Released, "owner"))
     }
 
@@ -1522,6 +1554,7 @@ impl JobRuntime {
                 .map(|state| {
                     state.jobs.values().all(JobRecord::terminal)
                         && state.retained_projection_active == 0
+                        && self.cleanup_active.load(Ordering::Acquire) == 0
                 })
                 .unwrap_or(false);
             if drained {
@@ -1785,13 +1818,51 @@ impl JobRuntime {
             transfer_completed: false,
             published_session_id,
             orphan_session_released: false,
+            receipt_reconcile_deadline: None,
         });
         job.terminal_at = Some(Instant::now());
     }
 
     fn spawn_session_release(&self, session_id: String) {
+        if self
+            .cleanup_active
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                active.checked_add(1)
+            })
+            .is_err()
+        {
+            self.worker_shutdown.cancel();
+            return;
+        }
         let adapter = Arc::clone(&self.adapter);
-        tokio::task::spawn_blocking(move || adapter.release_session(&session_id));
+        let cleanup_active = Arc::clone(&self.cleanup_active);
+        let state_changed = Arc::clone(&self.state_changed);
+        tokio::task::spawn_blocking(move || {
+            adapter.release_session(&session_id);
+            cleanup_active.fetch_sub(1, Ordering::AcqRel);
+            state_changed.notify_waiters();
+        });
+    }
+
+    fn spawn_owner_release(&self, owner: OwnerReference) {
+        if self
+            .cleanup_active
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                active.checked_add(1)
+            })
+            .is_err()
+        {
+            self.worker_shutdown.cancel();
+            return;
+        }
+        let adapter = Arc::clone(&self.adapter);
+        let cleanup_active = Arc::clone(&self.cleanup_active);
+        let state_changed = Arc::clone(&self.state_changed);
+        tokio::task::spawn_blocking(move || {
+            adapter.release_owner(&owner);
+            cleanup_active.fetch_sub(1, Ordering::AcqRel);
+            state_changed.notify_waiters();
+        });
     }
 
     fn finish_failure_locked(
@@ -2016,8 +2087,10 @@ impl JobRuntime {
             .ok_or_else(|| Status::invalid_argument("result Job id is required"))?;
         let result_id = required_id(&reference.result_id, "result id")?;
         let mut state = self.lock()?;
-        self.reap_locked(&mut state, Instant::now());
-        let (disposition, released) = {
+        let now = Instant::now();
+        self.reap_locked(&mut state, now);
+        let receipt_allowance = state.policy.result_transfer_allowance;
+        let (disposition, released, terminal_released) = {
             let job = state
                 .jobs
                 .get_mut(job_id)
@@ -2056,6 +2129,11 @@ impl JobRuntime {
                     }
                 }
             };
+            if let Some(result) = job.result.as_mut() {
+                result
+                    .receipt_reconcile_deadline
+                    .get_or_insert(now + receipt_allowance);
+            }
             let released = if matches!(
                 job.result_disposition,
                 ResultDisposition::Claimed
@@ -2075,9 +2153,14 @@ impl JobRuntime {
             } else {
                 0
             };
-            (disposition, released)
+            let terminal_released = job.terminal_reserved;
+            job.terminal_reserved = false;
+            (disposition, released, terminal_released)
         };
         state.result_reserved_bytes = state.result_reserved_bytes.saturating_sub(released);
+        if terminal_released {
+            state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+        }
         if acknowledge
             && matches!(
                 disposition,
@@ -2121,7 +2204,9 @@ impl JobRuntime {
                     state.queued_parameter_bytes.saturating_sub(staged.total);
             }
         }
+        let receipt_allowance = state.policy.result_transfer_allowance;
         let mut expired_results = Vec::new();
+        let mut terminal_releases = 0_usize;
         for job in state.jobs.values_mut() {
             if job.result_disposition == ResultDisposition::Available
                 && job.result.as_ref().is_some_and(|result| {
@@ -2138,6 +2223,15 @@ impl JobRuntime {
                 })
             {
                 job.result_disposition = ResultDisposition::Expired;
+                if let Some(result) = job.result.as_mut() {
+                    result
+                        .receipt_reconcile_deadline
+                        .get_or_insert(now + receipt_allowance);
+                }
+                if job.terminal_reserved {
+                    job.terminal_reserved = false;
+                    terminal_releases += 1;
+                }
                 expired_results.push(job.id.clone());
                 if job
                     .result
@@ -2154,6 +2248,9 @@ impl JobRuntime {
                 }
             }
         }
+        state.terminal_reservations = state
+            .terminal_reservations
+            .saturating_sub(terminal_releases);
         for job_id in expired_results {
             let _ = self.release_orphan_session_locked(state, &job_id);
         }
@@ -2161,23 +2258,28 @@ impl JobRuntime {
     }
 
     fn collect_releasable_locked(&self, state: &mut RuntimeState) {
+        let now = Instant::now();
         let removable = state
             .jobs
             .iter()
             .filter(|(_, job)| {
                 job.submission_retired
                     && job.terminal()
-                    && job
-                        .result
-                        .as_ref()
-                        .is_none_or(|result| result.bytes.is_none())
+                    && job.result.as_ref().is_none_or(|result| {
+                        result.bytes.is_none()
+                            && result
+                                .receipt_reconcile_deadline
+                                .is_none_or(|deadline| deadline <= now)
+                    })
                     && job.result_disposition != ResultDisposition::Available
             })
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         for id in removable {
             if let Some(job) = state.jobs.remove(&id) {
-                state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+                if job.terminal_reserved {
+                    state.terminal_reservations = state.terminal_reservations.saturating_sub(1);
+                }
                 state.result_reserved_bytes = state
                     .result_reserved_bytes
                     .saturating_sub(job.result_reservation);
@@ -2632,6 +2734,7 @@ mod tests {
         ignore_cancel: AtomicBool,
         executions: AtomicUsize,
         released_sessions: Mutex<Vec<String>>,
+        cleanup_delay_millis: AtomicUsize,
     }
 
     impl TestAdapter {
@@ -2641,6 +2744,7 @@ mod tests {
                 ignore_cancel: AtomicBool::new(false),
                 executions: AtomicUsize::new(0),
                 released_sessions: Mutex::new(Vec::new()),
+                cleanup_delay_millis: AtomicUsize::new(0),
             })
         }
 
@@ -2696,6 +2800,9 @@ mod tests {
         }
 
         fn release_session(&self, session_id: &str) {
+            std::thread::sleep(Duration::from_millis(
+                self.cleanup_delay_millis.load(Ordering::Acquire) as u64,
+            ));
             self.released_sessions
                 .lock()
                 .unwrap()
@@ -3132,6 +3239,63 @@ mod tests {
             .unwrap(),
             AckDisposition::Claimed
         );
+        assert_eq!(
+            AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
+                .unwrap(),
+            AckDisposition::AlreadyApplied
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn receipt_retry_survives_submission_retirement_and_a_lost_acknowledgement() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let reply = runtime
+            .submit(request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "open-1"),
+                None,
+                b"block",
+            ))
+            .unwrap();
+        let id = job_id(&reply);
+        wait_for_state(&runtime, &id, JobState::Running).await;
+        runtime
+            .retire(RetireSubmissionsRequest {
+                context: None,
+                contiguous_through: 1,
+            })
+            .unwrap();
+        adapter.release();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let result = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .result
+            .unwrap();
+        runtime.result_reference(&result).unwrap();
+        runtime.finish_result_transfer(&id, result.result_id.as_deref().unwrap(), true);
+        assert_eq!(
+            AckDisposition::try_from(
+                runtime
+                    .acknowledge_result(result.clone())
+                    .unwrap()
+                    .disposition
+            )
+            .unwrap(),
+            AckDisposition::Claimed
+        );
+        assert!(runtime.state.lock().unwrap().jobs.contains_key(&id));
         assert_eq!(
             AckDisposition::try_from(runtime.acknowledge_result(result).unwrap().disposition)
                 .unwrap(),
@@ -3836,6 +4000,33 @@ mod tests {
         adapter.release();
         projection.join().unwrap().unwrap();
         assert!(shutdown.await.unwrap());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_waits_for_admitted_owner_cleanup() {
+        let adapter = TestAdapter::new();
+        adapter.cleanup_delay_millis.store(200, Ordering::Release);
+        let (runtime, _, catalog) = runtime(
+            JobRuntimePolicy {
+                cancel_drain: Duration::from_secs(1),
+                ..JobRuntimePolicy::default()
+            },
+            Arc::clone(&adapter),
+        );
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        runtime
+            .release_session(
+                owner(OwnerKind::Session, "window-1", &session_id),
+                SessionReference {
+                    session_id: Some(session_id),
+                },
+                0,
+            )
+            .unwrap();
+        let started = Instant::now();
+        assert!(runtime.shutdown().await);
+        assert!(started.elapsed() >= Duration::from_millis(150));
+        assert_eq!(adapter.released_sessions.lock().unwrap().len(), 1);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

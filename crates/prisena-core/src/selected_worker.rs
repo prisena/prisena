@@ -157,6 +157,7 @@ pub struct WorkbenchOwnershipSnapshot {
     pub prepared_submissions: usize,
     pub jobs: usize,
     pub sessions: usize,
+    pub delivered_results: usize,
     pub closed: bool,
 }
 
@@ -336,6 +337,7 @@ impl ProcessWorkbenchRuntime {
 struct PreparedRecord {
     route: RoutedOperation,
     prepared: PreparedHostJob,
+    session_id: Option<String>,
 }
 
 #[derive(Clone)]
@@ -345,6 +347,13 @@ struct JobRecord {
     retirable: bool,
     fetched_result: Option<HostJobResult>,
     result_validated: bool,
+    session_id: Option<String>,
+}
+
+struct DeliveredResult {
+    route: RoutedOperation,
+    result: HostJobResult,
+    session_id: Option<String>,
 }
 
 #[derive(Clone)]
@@ -359,6 +368,7 @@ struct WorkbenchState {
     prepared: BTreeMap<u64, PreparedRecord>,
     jobs: BTreeMap<String, JobRecord>,
     sessions: BTreeMap<String, SessionRecord>,
+    delivered_results: BTreeMap<String, DeliveredResult>,
     retirement_watermarks: BTreeMap<String, u64>,
 }
 
@@ -391,6 +401,7 @@ impl Workbench {
             prepared_submissions: state.prepared.len(),
             jobs: state.jobs.len(),
             sessions: state.sessions.len(),
+            delivered_results: state.delivered_results.len(),
             closed: self.closed.load(Ordering::Acquire),
         }
     }
@@ -431,7 +442,14 @@ impl Workbench {
         let mut state = lock(&self.state)?;
         if state
             .prepared
-            .insert(sequence, PreparedRecord { route, prepared })
+            .insert(
+                sequence,
+                PreparedRecord {
+                    route,
+                    prepared,
+                    session_id,
+                },
+            )
             .is_some()
         {
             return Err(SelectedHostError::new(
@@ -497,6 +515,7 @@ impl Workbench {
                 retirable,
                 fetched_result: None,
                 result_validated: false,
+                session_id: record.session_id,
             });
         }
         Ok(snapshot)
@@ -585,6 +604,13 @@ impl Workbench {
     }
 
     pub fn fetch_result(&self, job_id: &str) -> Result<Option<HostJobResult>, SelectedHostError> {
+        if let Some(result) = lock(&self.state)?
+            .delivered_results
+            .get(job_id)
+            .map(|delivered| delivered.result.clone())
+        {
+            return Ok(Some(result));
+        }
         if let Some(result) = lock(&self.state)?
             .jobs
             .get(job_id)
@@ -693,6 +719,14 @@ impl Workbench {
             .published_session
             .as_ref()
             .and_then(|session| session.session_id.clone());
+        let delivered_result = record
+            .fetched_result
+            .clone()
+            .expect("validated result retains fetched bytes");
+        let delivered_session_id = record
+            .session_id
+            .clone()
+            .or_else(|| published_session_id.clone());
         let disposition = record.route.worker.acknowledge_result(reference)?;
         if let Some(session_id) = published_session_id {
             let mut state = lock(&self.state)?;
@@ -721,6 +755,19 @@ impl Workbench {
             {
                 state.sessions.remove(&session_id);
             }
+        }
+        if matches!(
+            disposition,
+            AckDisposition::Claimed | AckDisposition::AlreadyApplied
+        ) {
+            lock(&self.state)?.delivered_results.insert(
+                job_id.into(),
+                DeliveredResult {
+                    route: record.route.clone(),
+                    result: delivered_result,
+                    session_id: delivered_session_id,
+                },
+            );
         }
         if matches!(
             disposition,
@@ -805,7 +852,14 @@ impl Workbench {
     }
 
     pub fn release_session(&self, session_id: &str) -> Result<bool, SelectedHostError> {
-        let session = lock(&self.state)?.sessions.remove(session_id);
+        let session = {
+            let mut state = lock(&self.state)?;
+            let session = state.sessions.remove(session_id);
+            state
+                .delivered_results
+                .retain(|_, result| result.session_id.as_deref() != Some(session_id));
+            session
+        };
         let Some(session) = session else {
             return Ok(false);
         };
@@ -834,6 +888,12 @@ impl Workbench {
                 .map(|record| record.route.clone())
                 .chain(state.prepared.values().map(|record| record.route.clone()))
                 .chain(state.sessions.values().map(|record| record.route.clone()))
+                .chain(
+                    state
+                        .delivered_results
+                        .values()
+                        .map(|record| record.route.clone()),
+                )
                 .collect::<Vec<_>>()
         };
         let mut released = BTreeSet::new();
@@ -852,6 +912,7 @@ impl Workbench {
             state.prepared.clear();
             state.jobs.clear();
             state.sessions.clear();
+            state.delivered_results.clear();
         }
         self.process.release_window(&self.window_id);
         Ok(())
@@ -872,6 +933,7 @@ impl Workbench {
                     retirable: false,
                     fetched_result: None,
                     result_validated: false,
+                    session_id: record.session_id.clone(),
                 },
             );
         }
