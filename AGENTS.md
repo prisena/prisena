@@ -28,6 +28,12 @@ source repository.
   format-feature closures and a validated private adapter/catalog seam. Only
   its non-shipping lifecycle adapter can start: the incomplete `all-formats`
   production catalog and every isolated-feature binary fail before Hello. The
+  schema-v3 Settings document now persists all 20 `workerJobs` values; the
+  selected host freezes connection-independent per-Job and explicit per-call
+  snapshots, reports saved/pending versus applied policy revisions, waits for
+  versioned admission acknowledgement, and drains reductions without rewriting
+  accepted work or retained results. The static product still does not dispatch those
+  Jobs.
   common Open result carries a Worker-minted Session reference and releases it
   on discard or expiry; production Session arenas, delegated authority and
   adapters remain pending. Preserve the static product

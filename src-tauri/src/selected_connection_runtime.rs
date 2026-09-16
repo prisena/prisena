@@ -7,7 +7,7 @@
 
 use prisena_core::application_preferences::{
     AppearanceMode, ApplicationSettingsView, CodeTheme, EvidenceSetting, OpenBudgetSetting,
-    QueryEngineSetting, SettingsDomain,
+    QueryEngineSetting, SettingsDomain, WorkerJobSetting,
 };
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES,
@@ -20,6 +20,8 @@ use prisena_core::connection_registry::{
     CredentialSourceIntent, NativeCredentialPresentationError, NativeCredentialStoreError,
     NativeCredentialStoreOperation, PreferenceMutation, RevocationOutcome,
 };
+use prisena_format_plugin_host::FrozenHostJobPolicy;
+use prisena_format_plugin_host::contract::WorkerOpenReadPolicyV1;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -188,6 +190,26 @@ pub(crate) enum PreferenceMutationRequest {
     SetProcessSessions { value: Option<u32> },
     SetOpenDeadlineSeconds { value: Option<u64> },
     SetEvidenceWindowRows { value: Option<u32> },
+    SetWorkerOpenConcurrency { value: Option<u64> },
+    SetWorkerQueryConcurrency { value: Option<u64> },
+    SetWorkerGenerateConcurrency { value: Option<u64> },
+    SetWorkerLiveReadConcurrency { value: Option<u64> },
+    SetWorkerQueuedJobs { value: Option<u64> },
+    SetWorkerQueuedJobsPerWindow { value: Option<u64> },
+    SetWorkerQueuedParametersMib { value: Option<u64> },
+    SetWorkerControlTimeoutSeconds { value: Option<u64> },
+    SetWorkerTransferTimeoutSeconds { value: Option<u64> },
+    SetWorkerCredentialWaitSeconds { value: Option<u64> },
+    SetWorkerCancelDrainSeconds { value: Option<u64> },
+    SetWorkerQueryExecutionSeconds { value: Option<u64> },
+    SetWorkerGenerateExecutionSeconds { value: Option<u64> },
+    SetWorkerResultRows { value: Option<u64> },
+    SetWorkerResultBatchSummaries { value: Option<u64> },
+    SetWorkerResultCellCharacters { value: Option<u64> },
+    SetWorkerResultPayloadMib { value: Option<u64> },
+    SetWorkerUnclaimedResultSeconds { value: Option<u64> },
+    SetWorkerUnclaimedResults { value: Option<u64> },
+    SetWorkerUnclaimedResultMib { value: Option<u64> },
     ResetDomain { domain: SettingsDomain },
 }
 
@@ -268,20 +290,54 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
         if let Ok(view) = state.application_settings_view().await {
             handle.set_theme(native_appearance(view.appearance.mode.value));
         }
-        let mut runtime = state.runtime.lock().await;
-        if let ApplicationRegistryRuntime::Ready(authority) = &mut *runtime {
-            let _ = authority.reconcile_credential_cleanup().await;
-        }
     });
 }
 
 impl ApplicationRegistryState {
-    async fn application_settings_view(&self) -> Result<ApplicationSettingsView, String> {
+    pub(crate) async fn application_settings_view(
+        &self,
+    ) -> Result<ApplicationSettingsView, String> {
         let runtime = self.runtime.lock().await;
         Ok(ready_authority_ref(&runtime)?.application_settings_view())
     }
 
-    async fn reconcile_credential_cleanup(
+    pub(crate) async fn worker_job_policy(
+        &self,
+    ) -> Result<
+        (
+            u64,
+            prisena_format_plugin_host::contract::WorkerJobSettingsV1,
+        ),
+        String,
+    > {
+        let runtime = self.runtime.lock().await;
+        let authority = ready_authority_ref(&runtime)?;
+        Ok((
+            authority.snapshot().document_revision,
+            authority.worker_job_settings(),
+        ))
+    }
+
+    pub(crate) async fn frozen_worker_job_policy(&self) -> Result<FrozenHostJobPolicy, String> {
+        let runtime = self.runtime.lock().await;
+        let authority = ready_authority_ref(&runtime)?;
+        let open = authority.open_budget_settings();
+        let evidence = authority.evidence_settings();
+        FrozenHostJobPolicy::new(
+            authority.snapshot().document_revision,
+            authority.worker_job_settings(),
+            WorkerOpenReadPolicyV1 {
+                session_retained_mib: open.session_retained_mib,
+                process_retained_mib: open.process_retained_mib,
+                process_sessions: u64::from(open.process_sessions),
+                open_deadline_seconds: open.open_deadline_seconds,
+                evidence_window_rows: u64::from(evidence.window_rows),
+            },
+        )
+        .map_err(|_| "workerJobPolicyInvalid".to_owned())
+    }
+
+    pub(crate) async fn reconcile_credential_cleanup(
         &self,
     ) -> Result<Option<ConnectionRegistrySnapshot>, String> {
         let mut runtime = self.runtime.lock().await;
@@ -293,6 +349,15 @@ impl ApplicationRegistryState {
             .map_err(|_| "credentialCleanupFailed".to_owned())?;
         Ok((outcome.document_revision != before).then(|| authority.snapshot()))
     }
+}
+
+async fn projected_application_settings(
+    state: &ApplicationRegistryState,
+    host: &crate::SelectedHostState,
+) -> Result<ApplicationSettingsView, String> {
+    let mut view = state.application_settings_view().await?;
+    view.worker_jobs.application = host.worker_job_application_projection();
+    Ok(view)
 }
 
 #[tauri::command]
@@ -307,6 +372,7 @@ pub(crate) async fn get_connection_registry(
 pub(crate) async fn recover_connection_registry<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
 ) -> Result<ConnectionRegistryRuntimeProjection, String> {
     let settings = {
         let mut runtime = state.runtime.lock().await;
@@ -344,6 +410,15 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     let _ = authority.reconcile_credential_cleanup().await;
     let registry = authority.snapshot();
     *state.runtime.lock().await = ApplicationRegistryRuntime::Ready(authority);
+    let (revision, worker_settings) = state.worker_job_policy().await?;
+    let _ = host.apply_worker_job_settings(revision, worker_settings);
+    let view = projected_application_settings(&state, &host).await?;
+    owner_window
+        .app_handle()
+        .set_theme(native_appearance(view.appearance.mode.value));
+    let _ = owner_window
+        .app_handle()
+        .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
     emit_connection_registry_changed(&owner_window, registry.document_revision);
     Ok(ConnectionRegistryRuntimeProjection::Ready { registry })
 }
@@ -351,8 +426,12 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
 #[tauri::command]
 pub(crate) async fn read_application_settings(
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
 ) -> Result<ApplicationSettingsView, String> {
-    state.application_settings_view().await
+    if let Ok((revision, settings)) = state.worker_job_policy().await {
+        let _ = host.apply_worker_job_settings(revision, settings);
+    }
+    projected_application_settings(&state, &host).await
 }
 
 #[tauri::command]
@@ -366,18 +445,27 @@ pub(crate) async fn read_engine_options() -> Result<Vec<serde_json::Value>, Stri
 pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
     expected_document_revision: u64,
     mutation: PreferenceMutationRequest,
 ) -> Result<ApplicationSettingsView, String> {
-    let view = {
+    let (committed_revision, appearance, worker_settings) = {
         let mut runtime = state.runtime.lock().await;
-        ready_authority(&mut runtime)?
+        let authority = ready_authority(&mut runtime)?;
+        let view = authority
             .apply_preference_mutation(expected_document_revision, mutation.into())
-            .map_err(safe_registry_mutation_error)?
+            .map_err(safe_registry_mutation_error)?;
+        (
+            view.document_revision,
+            view.appearance.mode.value,
+            authority.worker_job_settings(),
+        )
     };
+    let _ = host.apply_worker_job_settings(committed_revision, worker_settings);
+    let view = projected_application_settings(&state, &host).await?;
     owner_window
         .app_handle()
-        .set_theme(native_appearance(view.appearance.mode.value));
+        .set_theme(native_appearance(appearance));
     let _ = owner_window
         .app_handle()
         .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
@@ -388,6 +476,7 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
 pub(crate) async fn apply_connection_mutation<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
     mutation: ConnectionMutationRequest,
 ) -> Result<ConnectionMutationOutcome, String> {
     let requires_native_static = mutation.requires_native_static_handoff();
@@ -415,15 +504,14 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     if let ConnectionMutationOutcome::Applied(receipt) = &outcome
         && receipt.changed
     {
-        let document_revision = state
-            .reconcile_credential_cleanup()
-            .await
-            .ok()
-            .flatten()
-            .map_or(receipt.document_revision, |registry| {
-                registry.document_revision
-            });
-        emit_connection_registry_changed(&owner_window, document_revision);
+        let _ = state.reconcile_credential_cleanup().await;
+        let (policy_revision, worker_settings) = state.worker_job_policy().await?;
+        emit_connection_registry_changed(&owner_window, policy_revision);
+        let _ = host.apply_worker_job_settings(policy_revision, worker_settings);
+        let view = projected_application_settings(&state, &host).await?;
+        let _ = owner_window
+            .app_handle()
+            .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
     }
     Ok(outcome)
 }
@@ -475,9 +563,9 @@ pub(crate) async fn export_connection_settings<R: Runtime>(
         app.dialog()
             .file()
             .set_parent(&owner_window)
-            .set_title("Export Connection settings")
-            .set_file_name("prisena-connections.json")
-            .add_filter("Prisena Connection settings", &["json"])
+            .set_title("Export application settings")
+            .set_file_name("prisena-settings.json")
+            .add_filter("Prisena application settings", &["json"])
             .blocking_save_file()
     })
     .await?;
@@ -504,6 +592,7 @@ pub(crate) async fn export_connection_settings<R: Runtime>(
 pub(crate) async fn import_connection_settings<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
     expected_document_revision: u64,
 ) -> Result<Option<RegistryReplacementResponse>, String> {
     let app = owner_window.app_handle().clone();
@@ -512,8 +601,8 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
         app.dialog()
             .file()
             .set_parent(&parent)
-            .set_title("Import Connection settings")
-            .add_filter("Prisena Connection settings", &["json"])
+            .set_title("Import application settings")
+            .add_filter("Prisena application settings", &["json"])
             .blocking_pick_file()
     })
     .await?;
@@ -531,7 +620,7 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
         (before, registry)
     };
     Ok(Some(
-        finalize_registry_replacement(&owner_window, &state, before, registry).await,
+        finalize_registry_replacement(&owner_window, &state, &host, before, registry).await?,
     ))
 }
 
@@ -539,6 +628,7 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
 pub(crate) async fn reset_application_settings<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
     expected_document_revision: u64,
 ) -> Result<RegistryReplacementResponse, String> {
     let (before, registry) = {
@@ -550,23 +640,33 @@ pub(crate) async fn reset_application_settings<R: Runtime>(
             .map_err(safe_registry_mutation_error)?;
         (before, registry)
     };
-    Ok(finalize_registry_replacement(&owner_window, &state, before, registry).await)
+    finalize_registry_replacement(&owner_window, &state, &host, before, registry).await
 }
 
 async fn finalize_registry_replacement<R: Runtime>(
     owner_window: &WebviewWindow<R>,
     state: &ApplicationRegistryState,
+    host: &crate::SelectedHostState,
     before: ConnectionRegistrySnapshot,
     mut registry: ConnectionRegistrySnapshot,
-) -> RegistryReplacementResponse {
+) -> Result<RegistryReplacementResponse, String> {
     let changed = before.document_revision != registry.document_revision;
     if changed {
         if let Ok(Some(reconciled)) = state.reconcile_credential_cleanup().await {
             registry = reconciled;
         }
-        emit_connection_registry_changed(owner_window, registry.document_revision);
+        let (policy_revision, settings) = state.worker_job_policy().await?;
+        emit_connection_registry_changed(owner_window, policy_revision);
+        let _ = host.apply_worker_job_settings(policy_revision, settings);
+        let view = projected_application_settings(state, host).await?;
+        owner_window
+            .app_handle()
+            .set_theme(native_appearance(view.appearance.mode.value));
+        let _ = owner_window
+            .app_handle()
+            .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
     }
-    RegistryReplacementResponse { changed, registry }
+    Ok(RegistryReplacementResponse { changed, registry })
 }
 
 async fn pick_path<F>(pick: F) -> Result<Option<PathBuf>, String>
@@ -838,6 +938,102 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
                     setting: EvidenceSetting::WindowRows(value),
                 }
             }
+            PreferenceMutationRequest::SetWorkerOpenConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::OpenConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueryConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueryConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerGenerateConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::GenerateConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerLiveReadConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::LiveReadConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueuedJobs { value } => Self::SetWorkerJobSetting {
+                setting: WorkerJobSetting::QueuedJobs(value),
+            },
+            PreferenceMutationRequest::SetWorkerQueuedJobsPerWindow { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueuedJobsPerWindow(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueuedParametersMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueuedParametersMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerControlTimeoutSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ControlTimeoutSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerTransferTimeoutSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::TransferTimeoutSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerCredentialWaitSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::CredentialWaitSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerCancelDrainSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::CancelDrainSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueryExecutionSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueryExecutionSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerGenerateExecutionSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::GenerateExecutionSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerResultRows { value } => Self::SetWorkerJobSetting {
+                setting: WorkerJobSetting::ResultRows(value),
+            },
+            PreferenceMutationRequest::SetWorkerResultBatchSummaries { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ResultBatchSummaries(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerResultCellCharacters { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ResultCellCharacters(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerResultPayloadMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ResultPayloadMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerUnclaimedResultSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::UnclaimedResultSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerUnclaimedResults { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::UnclaimedResults(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerUnclaimedResultMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::UnclaimedResultMib(value),
+                }
+            }
             PreferenceMutationRequest::ResetDomain { domain } => {
                 Self::ResetSettingsDomain { domain }
             }
@@ -983,5 +1179,25 @@ mod tests {
             "secretAccessKey": "must-not-enter-the-webview"
         });
         assert!(serde_json::from_value::<ConnectionMutationRequest>(value).is_err());
+
+        let worker = serde_json::from_value::<PreferenceMutationRequest>(serde_json::json!({
+            "kind": "setWorkerQueuedJobs",
+            "value": 128
+        }))
+        .unwrap();
+        assert!(matches!(
+            PreferenceMutation::from(worker),
+            PreferenceMutation::SetWorkerJobSetting {
+                setting: WorkerJobSetting::QueuedJobs(Some(128))
+            }
+        ));
+        assert!(
+            serde_json::from_value::<PreferenceMutationRequest>(serde_json::json!({
+                "kind": "setWorkerQueuedJobs",
+                "value": 128,
+                "unknown": true
+            }))
+            .is_err()
+        );
     }
 }

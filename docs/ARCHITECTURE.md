@@ -186,6 +186,20 @@ the accepted child closures, `all-formats` expands to exactly those features,
 and the package graph reaches neither core, Tauri nor the host. The lifecycle
 adapter remains non-shipping; no production format adapter is claimed.
 
+#306 implements ADR-0142's Settings boundary. The strict document is schema v3
+with lossless v1→v2→v3 and portable import migration, one optional `workerJobs`
+section, write-default-unsets and all 20 typed settings in Opening & Resources.
+One artifact-bound catalog supplies defaults, units and finite ranges to core,
+host, Worker and frontend, including class/call scopes and cross-field
+constraints. Native request acceptance mints a connection-independent token
+with Worker Job plus Open/Evidence limits; each RPC freezes `nextCall`;
+versioned `nextAdmission` updates block later dispatch until acknowledged and
+drain reductions without canceling queued/running work or shrinking old result
+reservations. Settings distinguish unresolved catalog, saved/pending policy and
+the last applied revision without treating a durable commit as failed. The
+non-shipping lifecycle matrix covers stale revisions, policy races and retained
+results; the static product route is unchanged.
+
 #272 added the mutually exclusive `selected-worker` composition for
 `prisena-core` and the Tauri shell. Its current Workbench stores Window-scoped
 prepared submissions and Job/result handles behind generic submit, lookup,

@@ -404,6 +404,11 @@ fn operation_contract_artifacts_with_policy_v1(
         catalog: OperationCatalogV1,
         declaration: OperationDeclarationV1,
         policy: OperationProtocolPolicyV1,
+        worker_job_settings_catalog: crate::WorkerJobSettingsCatalogV1,
+        worker_job_policy_catalog: crate::WorkerJobPolicyCatalogV1,
+        worker_job_settings: crate::WorkerJobSettingsV1,
+        worker_job_policy: crate::WorkerJobPolicyV1,
+        worker_call_policy: crate::WorkerCallPolicyV1,
         sdk: WorkerSdkIdentity,
     }
     let schema = schemars::schema_for!(ContractSchema);
@@ -414,6 +419,7 @@ fn operation_contract_artifacts_with_policy_v1(
     let protobuf_descriptor_set = FILE_DESCRIPTOR_SET.to_vec();
     let protobuf_descriptor_sha256 = digest_bytes(&protobuf_descriptor_set);
     let sdk_identity = managed_worker_sdk_identity_v2();
+    let worker_job_policy_schema_sha256 = crate::worker_job_policy_schema_sha256_v1();
     let mut semantic_revisions = vec![
         named_revision("bounded-bulk-chunk-exact-total", "v3"),
         named_revision("cancel-acknowledge-then-drain", "v2"),
@@ -437,6 +443,7 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("target-platform-sdk-identity", "v2"),
         named_revision("typed-control-ack-disposition", "v2"),
         named_revision("worker-epoch-owner-authority-correlation", "v2"),
+        named_revision("worker-job-settings-snapshot-and-admission-policy", "v1"),
         named_revision("worker-loss-no-reconnect-or-replay", "v2"),
     ];
     semantic_revisions.sort_by(|left, right| left.name.cmp(&right.name));
@@ -453,6 +460,7 @@ fn operation_contract_artifacts_with_policy_v1(
         policy: &'a OperationProtocolPolicyV1,
         schema_sha256: &'a Sha256Digest,
         protobuf_descriptor_sha256: &'a Sha256Digest,
+        worker_job_policy_schema_sha256: &'a Sha256Digest,
         control_encoded_message_bytes: usize,
         bulk_encoded_message_bytes: usize,
         bulk_chunk_payload_bytes: usize,
@@ -468,6 +476,7 @@ fn operation_contract_artifacts_with_policy_v1(
         policy: &policy,
         schema_sha256: &schema_sha256,
         protobuf_descriptor_sha256: &protobuf_descriptor_sha256,
+        worker_job_policy_schema_sha256: &worker_job_policy_schema_sha256,
         control_encoded_message_bytes: CONTROL_ENCODED_MESSAGE_BYTES,
         bulk_encoded_message_bytes: BULK_ENCODED_MESSAGE_BYTES,
         bulk_chunk_payload_bytes: BULK_CHUNK_PAYLOAD_BYTES,

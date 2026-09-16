@@ -8,7 +8,7 @@ use crate::macos_credential_sheet::native_static_credential_presenter;
 use crate::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::application_preferences::{
     AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, EvidenceSetting,
-    OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+    OpenBudgetSetting, QueryEngineSetting, SettingsDomain, WorkerJobSetting,
 };
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, RecoverableSettings,
@@ -88,7 +88,7 @@ pub(crate) fn emit_connection_registry_changed_from_app<R: Runtime>(
 /// Routes one durably committed settings state to every Prisena Window. Each
 /// Window then applies it by the setting's Effect Timing Class, so Windows
 /// never diverge on settings state.
-fn emit_application_settings_changed<R: Runtime>(
+pub(crate) fn emit_application_settings_changed<R: Runtime>(
     owner_window: &WebviewWindow<R>,
     view: &ApplicationSettingsView,
 ) {
@@ -97,7 +97,7 @@ fn emit_application_settings_changed<R: Runtime>(
         .emit(APPLICATION_SETTINGS_CHANGED_EVENT, view);
 }
 
-fn native_appearance(mode: AppearanceMode) -> Option<tauri::Theme> {
+pub(crate) fn native_appearance(mode: AppearanceMode) -> Option<tauri::Theme> {
     match mode {
         AppearanceMode::System => None,
         AppearanceMode::Light => Some(tauri::Theme::Light),
@@ -861,6 +861,26 @@ pub(crate) enum PreferenceMutationRequest {
     SetProcessSessions { value: Option<u32> },
     SetOpenDeadlineSeconds { value: Option<u64> },
     SetEvidenceWindowRows { value: Option<u32> },
+    SetWorkerOpenConcurrency { value: Option<u64> },
+    SetWorkerQueryConcurrency { value: Option<u64> },
+    SetWorkerGenerateConcurrency { value: Option<u64> },
+    SetWorkerLiveReadConcurrency { value: Option<u64> },
+    SetWorkerQueuedJobs { value: Option<u64> },
+    SetWorkerQueuedJobsPerWindow { value: Option<u64> },
+    SetWorkerQueuedParametersMib { value: Option<u64> },
+    SetWorkerControlTimeoutSeconds { value: Option<u64> },
+    SetWorkerTransferTimeoutSeconds { value: Option<u64> },
+    SetWorkerCredentialWaitSeconds { value: Option<u64> },
+    SetWorkerCancelDrainSeconds { value: Option<u64> },
+    SetWorkerQueryExecutionSeconds { value: Option<u64> },
+    SetWorkerGenerateExecutionSeconds { value: Option<u64> },
+    SetWorkerResultRows { value: Option<u64> },
+    SetWorkerResultBatchSummaries { value: Option<u64> },
+    SetWorkerResultCellCharacters { value: Option<u64> },
+    SetWorkerResultPayloadMib { value: Option<u64> },
+    SetWorkerUnclaimedResultSeconds { value: Option<u64> },
+    SetWorkerUnclaimedResults { value: Option<u64> },
+    SetWorkerUnclaimedResultMib { value: Option<u64> },
     ResetDomain { domain: SettingsDomain },
 }
 
@@ -913,6 +933,102 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             PreferenceMutationRequest::SetEvidenceWindowRows { value } => {
                 Self::SetEvidenceSetting {
                     setting: EvidenceSetting::WindowRows(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerOpenConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::OpenConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueryConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueryConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerGenerateConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::GenerateConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerLiveReadConcurrency { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::LiveReadConcurrency(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueuedJobs { value } => Self::SetWorkerJobSetting {
+                setting: WorkerJobSetting::QueuedJobs(value),
+            },
+            PreferenceMutationRequest::SetWorkerQueuedJobsPerWindow { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueuedJobsPerWindow(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueuedParametersMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueuedParametersMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerControlTimeoutSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ControlTimeoutSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerTransferTimeoutSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::TransferTimeoutSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerCredentialWaitSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::CredentialWaitSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerCancelDrainSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::CancelDrainSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerQueryExecutionSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::QueryExecutionSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerGenerateExecutionSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::GenerateExecutionSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerResultRows { value } => Self::SetWorkerJobSetting {
+                setting: WorkerJobSetting::ResultRows(value),
+            },
+            PreferenceMutationRequest::SetWorkerResultBatchSummaries { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ResultBatchSummaries(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerResultCellCharacters { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ResultCellCharacters(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerResultPayloadMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ResultPayloadMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerUnclaimedResultSeconds { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::UnclaimedResultSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerUnclaimedResults { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::UnclaimedResults(value),
+                }
+            }
+            PreferenceMutationRequest::SetWorkerUnclaimedResultMib { value } => {
+                Self::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::UnclaimedResultMib(value),
                 }
             }
             PreferenceMutationRequest::ResetDomain { domain } => {
@@ -1908,6 +2024,7 @@ mod tests {
     fn a_committed_settings_change_reaches_a_second_window() {
         use prisena_core::application_preferences::{
             AppearanceSection, EvidenceSection, OpenBudgetSection, QueryEngineSection,
+            WorkerJobsSection,
         };
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tauri::Listener;
@@ -1934,6 +2051,7 @@ mod tests {
             query_engine: QueryEngineSection::default().project(),
             open_budget: OpenBudgetSection::default().project(),
             evidence: EvidenceSection::default().project(),
+            worker_jobs: WorkerJobsSection::default().project(),
         };
         emit_application_settings_changed(&owner, &view);
 

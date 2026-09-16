@@ -51,6 +51,7 @@ fn a_shipped_v1_document_migrates_without_losing_any_record() {
     assert!(snapshot.appearance().is_default());
     assert!(snapshot.query_engine().is_default());
     assert!(snapshot.open_budget().is_default());
+    assert!(snapshot.worker_jobs().is_default());
 
     let original: serde_json::Value =
         serde_json::from_str(REAL_V1_DOCUMENT).expect("the fixture parses");
@@ -64,7 +65,7 @@ fn a_shipped_v1_document_migrates_without_losing_any_record() {
 }
 
 #[test]
-fn the_first_preference_commit_writes_v2_and_preserves_the_connection() {
+fn the_first_preference_commit_writes_v3_and_preserves_the_connection() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -83,7 +84,7 @@ fn the_first_preference_commit_writes_v2_and_preserves_the_connection() {
     let committed: serde_json::Value =
         serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).expect("read"))
             .expect("the primary parses");
-    assert_eq!(committed["schemaVersion"], 2);
+    assert_eq!(committed["schemaVersion"], 3);
     assert_eq!(committed["documentRevision"], 17);
     assert_eq!(committed["appearance"]["mode"], "dark");
     assert_eq!(
@@ -99,7 +100,7 @@ fn the_first_preference_commit_writes_v2_and_preserves_the_connection() {
 }
 
 #[test]
-fn a_migrated_document_reopens_as_v2_with_its_preferences_intact() {
+fn a_migrated_document_reopens_as_v3_with_its_preferences_intact() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -123,7 +124,7 @@ fn a_migrated_document_reopens_as_v2_with_its_preferences_intact() {
 }
 
 #[test]
-fn resetting_appearance_returns_the_document_to_a_v2_shape_without_the_section() {
+fn resetting_appearance_returns_the_document_to_a_v3_shape_without_the_section() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -148,7 +149,7 @@ fn resetting_appearance_returns_the_document_to_a_v2_shape_without_the_section()
     let committed: serde_json::Value =
         serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).expect("read"))
             .expect("the primary parses");
-    assert_eq!(committed["schemaVersion"], 2);
+    assert_eq!(committed["schemaVersion"], 3);
     assert!(committed.get("appearance").is_none());
     assert_eq!(committed["connections"].as_array().map(Vec::len), Some(1));
 }

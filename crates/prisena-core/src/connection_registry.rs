@@ -8,13 +8,14 @@
 //! AppKit/Security.framework dependency bundle is composed.
 
 use crate::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveOpenBudget, EffectiveQueryEngine,
-    EvidenceSetting, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveEvidence, EffectiveOpenBudget,
+    EffectiveQueryEngine, EvidenceSetting, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+    WorkerJobSetting,
 };
 use crate::application_settings::{
     Addressing, ConnectionEndpoint, ConnectionRecord, CredentialBinding, CredentialSource,
-    MountedRootRecord, NativeSettings, PortableSettingsError, RegionBinding, SettingsApplyError,
-    SettingsMutation, TransportSecurity,
+    MountedRootRecord, NativeSettings, PortablePreferenceSections, PortableSettingsError,
+    RegionBinding, SettingsApplyError, SettingsMutation, TransportSecurity,
 };
 use reqsign_aws_core::{Credential, EnvCredentialProvider, ProfileCredentialProvider};
 use reqsign_core::{Context, Error as ReqsignError, FileRead, ProvideCredential, StaticEnv};
@@ -30,6 +31,8 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Notify;
 use zeroize::Zeroizing;
+
+use prisena_format_plugin_contract::WorkerJobSettingsV1;
 
 type CredentialNow = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
@@ -63,6 +66,7 @@ pub enum PreferenceMutation {
     SetQueryEngineSetting { setting: QueryEngineSetting },
     SetOpenBudgetSetting { setting: OpenBudgetSetting },
     SetEvidenceSetting { setting: EvidenceSetting },
+    SetWorkerJobSetting { setting: WorkerJobSetting },
     ResetSettingsDomain { domain: SettingsDomain },
 }
 
@@ -704,6 +708,14 @@ impl ConnectionAuthority {
         self.settings.snapshot().open_budget().effective()
     }
 
+    pub fn evidence_settings(&self) -> EffectiveEvidence {
+        self.settings.snapshot().evidence().effective()
+    }
+
+    pub fn worker_job_settings(&self) -> WorkerJobSettingsV1 {
+        self.settings.snapshot().worker_jobs().effective()
+    }
+
     /// Applies one typed preference mutation against the exact current Settings
     /// Document Revision. An out-of-range value is refused rather than clamped,
     /// and a value equal to its registered default unsets the stored field.
@@ -727,6 +739,9 @@ impl ConnectionAuthority {
             PreferenceMutation::SetEvidenceSetting { setting } => {
                 SettingsMutation::SetEvidenceSetting { setting }
             }
+            PreferenceMutation::SetWorkerJobSetting { setting } => {
+                SettingsMutation::SetWorkerJobSetting { setting }
+            }
             PreferenceMutation::ResetSettingsDomain { domain } => {
                 SettingsMutation::ResetSettingsDomain { domain }
             }
@@ -737,9 +752,9 @@ impl ConnectionAuthority {
         Ok(self.settings.snapshot().application_settings_view())
     }
 
-    /// Exports only desired Connection and Mounted Root configuration. Every
-    /// local identity, credential source/binding, tombstone, and runtime fact
-    /// is deliberately omitted.
+    /// Exports preferences plus desired Connection and Mounted Root
+    /// configuration. Local identity, credential source/binding, tombstones
+    /// and runtime facts are deliberately omitted.
     pub fn export_portable_settings(&self) -> Result<Vec<u8>, ConnectionAuthorityError> {
         self.settings
             .export_portable_settings()
@@ -758,6 +773,11 @@ impl ConnectionAuthority {
         self.ensure_document_revision(expected_document_revision)?;
         let document = NativeSettings::decode_portable_settings(bytes)
             .map_err(ConnectionAuthorityError::PortableSettings)?;
+        let appearance = document.appearance.unwrap_or_default();
+        let query_engine = document.query_engine.unwrap_or_default();
+        let open_budget = document.open_budget.unwrap_or_default();
+        let evidence = document.evidence.unwrap_or_default();
+        let worker_jobs = document.worker_jobs.unwrap_or_default();
         let mut connections = Vec::with_capacity(document.connections.len());
         let mut mounted_roots = Vec::new();
         for desired in document.connections {
@@ -789,7 +809,18 @@ impl ConnectionAuthority {
                 },
             });
         }
-        self.replace_desired_settings(expected_document_revision, connections, mounted_roots)
+        self.replace_desired_settings(
+            expected_document_revision,
+            connections,
+            mounted_roots,
+            PortablePreferenceSections {
+                appearance,
+                query_engine,
+                open_budget,
+                evidence,
+                worker_jobs,
+            },
+        )
     }
 
     /// Explicitly replaces desired configuration with an empty document. It
@@ -798,7 +829,12 @@ impl ConnectionAuthority {
         &mut self,
         expected_document_revision: u64,
     ) -> Result<ConnectionRegistrySnapshot, ConnectionAuthorityError> {
-        self.replace_desired_settings(expected_document_revision, Vec::new(), Vec::new())
+        self.replace_desired_settings(
+            expected_document_revision,
+            Vec::new(),
+            Vec::new(),
+            Default::default(),
+        )
     }
 
     fn replace_desired_settings(
@@ -806,6 +842,7 @@ impl ConnectionAuthority {
         expected_document_revision: u64,
         connections: Vec<ConnectionRecord>,
         mounted_roots: Vec<MountedRootRecord>,
+        preferences: PortablePreferenceSections,
     ) -> Result<ConnectionRegistrySnapshot, ConnectionAuthorityError> {
         self.ensure_document_revision(expected_document_revision)?;
         let removed_connection_ids = self
@@ -820,6 +857,7 @@ impl ConnectionAuthority {
             SettingsMutation::ReplaceDesiredConfiguration {
                 connections,
                 mounted_roots,
+                preferences: Box::new(preferences),
             },
         ) {
             Ok(receipt) => receipt,
@@ -2697,6 +2735,39 @@ mod tests {
                 region_binding: RegionBinding::ConnectionDefault,
             })
             .expect("seed one portable Mounted Root");
+        let worker_mutations = [
+            WorkerJobSetting::OpenConcurrency(Some(3)),
+            WorkerJobSetting::QueryConcurrency(Some(2)),
+            WorkerJobSetting::GenerateConcurrency(Some(2)),
+            WorkerJobSetting::LiveReadConcurrency(Some(3)),
+            WorkerJobSetting::QueuedJobs(Some(80)),
+            WorkerJobSetting::QueuedJobsPerWindow(Some(40)),
+            WorkerJobSetting::QueuedParametersMib(Some(80)),
+            WorkerJobSetting::ControlTimeoutSeconds(Some(6)),
+            WorkerJobSetting::TransferTimeoutSeconds(Some(31)),
+            WorkerJobSetting::CredentialWaitSeconds(Some(16)),
+            WorkerJobSetting::CancelDrainSeconds(Some(31)),
+            WorkerJobSetting::QueryExecutionSeconds(Some(60)),
+            WorkerJobSetting::GenerateExecutionSeconds(Some(60)),
+            WorkerJobSetting::ResultRows(Some(600)),
+            WorkerJobSetting::ResultBatchSummaries(Some(65)),
+            WorkerJobSetting::ResultCellCharacters(Some(5_000)),
+            WorkerJobSetting::ResultPayloadMib(Some(9)),
+            WorkerJobSetting::UnclaimedResultSeconds(Some(601)),
+            WorkerJobSetting::UnclaimedResults(Some(65)),
+            WorkerJobSetting::UnclaimedResultMib(Some(80)),
+        ];
+        let mut revision = 2;
+        for setting in worker_mutations {
+            revision = source
+                .apply_preference_mutation(
+                    revision,
+                    PreferenceMutation::SetWorkerJobSetting { setting },
+                )
+                .expect("seed every portable Worker Job preference")
+                .document_revision;
+        }
+        let expected_worker_settings = source.worker_job_settings();
 
         let portable = source
             .export_portable_settings()
@@ -2710,6 +2781,8 @@ mod tests {
         assert!(!text.contains("mount."));
         assert!(!text.contains("credentialSource"));
         assert!(!text.contains("credentialBinding"));
+        assert!(text.contains("\"openConcurrency\": 3"));
+        assert!(text.contains("\"unclaimedResultMib\": 80"));
 
         let imported_directory = tempfile::tempdir().expect("create import settings directory");
         let imported_settings = match NativeSettings::open(imported_directory.path())
@@ -2728,6 +2801,7 @@ mod tests {
         assert_eq!(snapshot.document_revision, 1);
         assert_eq!(snapshot.connections.len(), 1);
         assert_eq!(snapshot.mounted_roots.len(), 1);
+        assert_eq!(imported.worker_job_settings(), expected_worker_settings);
         let connection = &snapshot.connections[0];
         let mounted_root = &snapshot.mounted_roots[0];
         assert_ne!(connection.connection_id, "connection.source");
@@ -2756,6 +2830,10 @@ mod tests {
         assert!(reset.mounted_roots.is_empty());
         assert_eq!(reset.connection_deletion_tombstone_count, 1);
         assert_eq!(reset.credential_cleanup_tombstone_count, 1);
+        assert_eq!(
+            imported.worker_job_settings(),
+            WorkerJobSettingsV1::default()
+        );
     }
 
     #[test]

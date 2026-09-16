@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_SETTINGS_VIEW,
   SETTING_RANGES,
+  WORKER_JOB_SETTINGS_CATALOG,
   type SettingsDomain,
 } from "../src/applicationSettings";
 import {
@@ -33,7 +34,7 @@ describe("Settings catalog", () => {
   test("every admitted setting is registered exactly once", () => {
     const ids = SETTINGS_CATALOG.map((descriptor) => descriptor.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual([
+    expect(ids.slice(0, 12)).toEqual([
       "appearance.mode",
       "appearance.codeTheme",
       "queryEngine.memoryLimitMib",
@@ -47,6 +48,30 @@ describe("Settings catalog", () => {
       "openBudget.openDeadlineSeconds",
       "evidence.windowRows",
     ]);
+    expect(ids.slice(12)).toEqual(
+      WORKER_JOB_SETTINGS_CATALOG.settings.map(
+        (setting) => `workerJobs.${setting.key}`,
+      ),
+    );
+    expect(
+      WORKER_JOB_SETTINGS_CATALOG.settings.every(
+        (setting) => setting.scopes.length > 0,
+      ),
+    ).toBe(true);
+    expect(WORKER_JOB_SETTINGS_CATALOG.constraints).toEqual([
+      {
+        id: "queued-jobs-per-window-not-greater-than-worker",
+        kind: "lessThanOrEqual",
+        leftKey: "queuedJobsPerWindow",
+        rightKey: "queuedJobs",
+      },
+      {
+        id: "result-payload-fits-unclaimed-pool",
+        kind: "lessThanOrEqual",
+        leftKey: "resultPayloadMib",
+        rightKey: "unclaimedResultMib",
+      },
+    ]);
   });
 
   test("only appearance applies immediately and no setting needs a restart", () => {
@@ -56,6 +81,10 @@ describe("Settings catalog", () => {
         expect(TIMING_BADGE[descriptor.timing]).toBeNull();
       } else if (descriptor.domain === "queryEngine") {
         expect(descriptor.timing).toBe("nextRun");
+      } else if (descriptor.id.startsWith("workerJobs.")) {
+        expect(["nextJob", "nextAdmission", "nextCall"]).toContain(
+          descriptor.timing,
+        );
       } else {
         expect(descriptor.timing).toBe("nextOpen");
       }

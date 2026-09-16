@@ -18,26 +18,29 @@ use std::{
 use hyper_util::rt::TokioIo;
 use prisena_format_plugin_contract::{
     ArtifactIdentity, OperationCatalogV1, OperationContractIdentity, OperationDeclarationV1,
-    OperationProtocolPolicyV1,
+    OperationProtocolPolicyV1, WorkerCallPolicyV1, WorkerJobPolicyV1, WorkerJobSettingsV1,
+    WorkerOpenReadPolicyV1, encode_worker_call_policy_v1, encode_worker_job_policy_v1,
+    encode_worker_job_settings_v1,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_ENCODED_MESSAGE_BYTES, CONTROL_ENCODED_MESSAGE_BYTES,
         HANDSHAKE_TIMEOUT_MILLIS, HTTP2_FLOW_CONTROL_WINDOW_BYTES, MAX_TRANSFER_OBJECT_BYTES,
-        TransferValidator, in_memory_job_policy_schema_sha256, submission_envelope_sha256,
-        valid_sha256_hex, valid_wire_id,
+        TransferValidator, submission_envelope_sha256, valid_sha256_hex, valid_wire_id,
     },
     grpc_wire::{
         AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest,
-        ArtifactIdentity as WireArtifactIdentity, CallContext, CancelJobRequest, ContractIdentity,
-        ControlAck, FetchResultRequest, JobPolicySnapshot, JobReference, JobState, Lane,
-        LaneBinding, LaneHelloRequest, LookupSubmissionRequest, OwnerReference, PolicyValue,
-        PollJobsReply, PollJobsRequest, ProjectRetainedRequest, ReleaseOwnerRequest,
-        ReleaseSessionRequest, ResultDisposition, ResultReference, RetireSubmissionsRequest,
-        SessionReference, ShutdownRequest, SubmissionDisposition, SubmissionReference,
-        SubmissionSnapshot, SubmitJobReply, SubmitJobRequest, SupplyCredentialsRequest,
-        TransferChunk, TransferReference, WatchLaneRequest, bulk_lane_client::BulkLaneClient,
-        control_lane_client::ControlLaneClient,
+        ArtifactIdentity as WireArtifactIdentity, CallContext, CallPolicySnapshot,
+        CancelJobRequest, ContractIdentity, ControlAck, FetchResultRequest, JobPolicySnapshot,
+        JobReference, JobState, Lane, LaneBinding, LaneHelloRequest, LookupSubmissionRequest,
+        OwnerReference, PolicyValue, PollJobsReply, PollJobsRequest, ProjectRetainedRequest,
+        ReleaseOwnerRequest, ReleaseSessionRequest, ResultDisposition, ResultReference,
+        RetireSubmissionsRequest, SessionReference, ShutdownRequest, SubmissionDisposition,
+        SubmissionReference, SubmissionSnapshot, SubmitJobReply, SubmitJobRequest,
+        SupplyCredentialsRequest, TransferChunk, TransferReference, WatchLaneRequest,
+        bulk_lane_client::BulkLaneClient, control_lane_client::ControlLaneClient,
     },
     managed_operation_protocol_policy_v1, operation_catalog_sha256, validate_operation_catalog_v1,
+    validate_worker_job_policy_v1, validate_worker_job_settings_v1,
+    worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
 };
 use tokio::{net::UnixStream, runtime::Runtime};
 use tokio_stream::iter;
@@ -49,13 +52,7 @@ use tonic::{
 use tower::service_fn;
 
 const NONCE_BYTES: usize = 32;
-const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
-const TRANSFER_TIMEOUT: Duration = Duration::from_secs(30);
-const JOB_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(35);
 const INLINE_PRIVATE_JSON_BYTES: usize = 32 * 1024;
-const MAX_PENDING_REQUESTS: usize = 64;
-const MAX_PENDING_REQUESTS_PER_WINDOW: usize = 32;
-const MAX_PENDING_PARAMETER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_UNRETIRED_SUBMISSIONS: usize = 4_096;
 const STAGED_INPUT_TTL: Duration = Duration::from_secs(30);
 static NEXT_HOST_SUBMISSION: AtomicU64 = AtomicU64::new(1);
@@ -79,6 +76,13 @@ pub struct HostJobRequest {
     pub private_request: Vec<u8>,
     pub source_binding: Option<String>,
     pub connection_revision: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FrozenHostJobPolicy {
+    document_revision: u64,
+    settings: WorkerJobSettingsV1,
+    values: WorkerJobPolicyV1,
 }
 
 #[derive(Clone, Debug)]
@@ -150,6 +154,28 @@ pub enum WorkerConnectionError {
     WorkerLost,
 }
 
+impl FrozenHostJobPolicy {
+    pub fn new(
+        document_revision: u64,
+        settings: WorkerJobSettingsV1,
+        open_read: WorkerOpenReadPolicyV1,
+    ) -> Result<Self, WorkerConnectionError> {
+        validate_worker_job_settings_v1(&settings)
+            .map_err(|_| WorkerConnectionError::InvalidRequest)?;
+        let values = settings.job_policy(open_read);
+        validate_worker_job_policy_v1(values).map_err(|_| WorkerConnectionError::InvalidRequest)?;
+        Ok(Self {
+            document_revision,
+            settings,
+            values,
+        })
+    }
+
+    pub const fn document_revision(&self) -> u64 {
+        self.document_revision
+    }
+}
+
 #[derive(Clone)]
 pub struct WorkerConnection {
     inner: Arc<ConnectionInner>,
@@ -171,6 +197,16 @@ struct ConnectionInner {
     next_transfer: AtomicU64,
     retirement_watermark: AtomicU64,
     submissions: Mutex<BTreeMap<u64, HostSubmissionRecord>>,
+    policies: Mutex<HostPolicyState>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct HostPolicyState {
+    settings: WorkerJobSettingsV1,
+    revision: u64,
+    acknowledged_settings: WorkerJobSettingsV1,
+    acknowledged_revision: u64,
+    maximum_accepted_cancel_drain_seconds: u64,
 }
 
 struct HostSubmissionRecord {
@@ -218,6 +254,50 @@ impl WorkerConnection {
 
     pub fn is_live(&self) -> bool {
         self.inner.live.load(Ordering::Acquire) && !self.inner.closing.load(Ordering::Acquire)
+    }
+
+    fn control_timeout(&self) -> Result<Duration, WorkerConnectionError> {
+        self.inner
+            .policies
+            .lock()
+            .map(|policy| Duration::from_secs(policy.acknowledged_settings.control_timeout_seconds))
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)
+    }
+
+    fn transfer_timeout(&self) -> Result<Duration, WorkerConnectionError> {
+        self.inner
+            .policies
+            .lock()
+            .map(|policy| {
+                Duration::from_secs(policy.acknowledged_settings.transfer_timeout_seconds)
+            })
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)
+    }
+
+    fn call_policy_snapshot(&self) -> Result<(u64, WorkerCallPolicyV1), WorkerConnectionError> {
+        self.inner
+            .policies
+            .lock()
+            .map(|policy| {
+                (
+                    policy.acknowledged_revision,
+                    policy.acknowledged_settings.call_policy(),
+                )
+            })
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)
+    }
+
+    fn attach_call_policy(
+        &self,
+        reference: &mut ResultReference,
+    ) -> Result<WorkerCallPolicyV1, WorkerConnectionError> {
+        let (revision, policy) = self.call_policy_snapshot()?;
+        reference.call_policy = Some(CallPolicySnapshot {
+            settings_revision: Some(worker_policy_revision_v1(revision)),
+            policy_schema_sha256: Some(worker_job_policy_schema_sha256_v1().0),
+            values: encode_worker_call_policy_v1(policy),
+        });
+        Ok(policy)
     }
 
     pub fn connect(
@@ -389,6 +469,13 @@ impl WorkerConnection {
             next_transfer: AtomicU64::new(1),
             retirement_watermark: AtomicU64::new(0),
             submissions: Mutex::new(BTreeMap::new()),
+            policies: Mutex::new(HostPolicyState {
+                settings: WorkerJobSettingsV1::default(),
+                revision: 0,
+                acknowledged_settings: WorkerJobSettingsV1::default(),
+                acknowledged_revision: 0,
+                maximum_accepted_cancel_drain_seconds: 0,
+            }),
         });
         monitor_lane(Arc::downgrade(&inner), control_watch, monitor_stop.clone());
         monitor_lane(Arc::downgrade(&inner), bulk_watch, monitor_stop);
@@ -399,9 +486,44 @@ impl WorkerConnection {
         &self,
         request: HostJobRequest,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
+        let frozen = {
+            let policy = self
+                .inner
+                .policies
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+            if policy.revision != policy.acknowledged_revision {
+                return Err(WorkerConnectionError::FailedPrecondition);
+            }
+            FrozenHostJobPolicy::new(
+                policy.revision,
+                policy.settings,
+                WorkerOpenReadPolicyV1::default(),
+            )?
+        };
+        self.prepare_job_with_policy(request, frozen)
+    }
+
+    pub fn prepare_job_with_policy(
+        &self,
+        request: HostJobRequest,
+        frozen: FrozenHostJobPolicy,
+    ) -> Result<PreparedHostJob, WorkerConnectionError> {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
         }
+        {
+            let policy = self
+                .inner
+                .policies
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+            if frozen.document_revision > policy.acknowledged_revision {
+                return Err(WorkerConnectionError::FailedPrecondition);
+            }
+        }
+        let settings_revision = worker_policy_revision_v1(frozen.document_revision);
+        let job_policy_values = encode_worker_job_policy_v1(frozen.values);
         let declaration = self
             .inner
             .declarations
@@ -432,6 +554,7 @@ impl WorkerConnection {
             &request.owner,
             request.private_request.len() as u64,
             retryable_staged_input.clone(),
+            frozen.settings.admission_policy(),
         )?;
         let staged_input = if let Some(retryable) = &retryable_staged_input {
             let bytes = retryable
@@ -476,14 +599,21 @@ impl WorkerConnection {
             },
             staged_input,
             policy: Some(JobPolicySnapshot {
-                settings_revision: Some("in-memory-default-v1".into()),
-                policy_schema_sha256: Some(in_memory_job_policy_schema_sha256()),
-                values: Vec::new(),
+                settings_revision: Some(settings_revision),
+                policy_schema_sha256: Some(worker_job_policy_schema_sha256_v1().0),
+                values: job_policy_values,
             }),
             source_binding: request.source_binding,
             connection_revision: request.connection_revision,
         };
         wire.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&wire);
+        let mut policy = self.inner.policies.lock().map_err(|_| {
+            self.abandon_submission(sequence);
+            WorkerConnectionError::ProtocolFailure
+        })?;
+        policy.maximum_accepted_cancel_drain_seconds = policy
+            .maximum_accepted_cancel_drain_seconds
+            .max(frozen.values.cancel_drain_seconds);
         Ok(PreparedHostJob {
             request: wire,
             retryable_staged_input,
@@ -494,7 +624,7 @@ impl WorkerConnection {
         &self,
         prepared: &PreparedHostJob,
     ) -> Result<HostSubmission, WorkerConnectionError> {
-        self.submit_prepared_with_timeout(prepared, CONTROL_TIMEOUT)
+        self.submit_prepared_with_timeout(prepared, self.control_timeout()?)
     }
 
     #[doc(hidden)]
@@ -533,7 +663,7 @@ impl WorkerConnection {
             .submission
             .clone()
             .ok_or(WorkerConnectionError::ProtocolFailure)?;
-        let snapshot = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
+        let snapshot = self.control_rpc(self.control_timeout()?, |mut client, timeout| {
             let mut request = tonic::Request::new(LookupSubmissionRequest {
                 context: Some(self.inner.call_context.clone()),
                 submission: Some(submission),
@@ -576,7 +706,7 @@ impl WorkerConnection {
         if requested.len() != jobs.len() {
             return Err(WorkerConnectionError::InvalidRequest);
         }
-        let reply = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
+        let reply = self.control_rpc(self.control_timeout()?, |mut client, timeout| {
             let mut request = tonic::Request::new(PollJobsRequest {
                 context: Some(self.inner.call_context.clone()),
                 jobs,
@@ -626,14 +756,15 @@ impl WorkerConnection {
                 return Err(WorkerConnectionError::FailedPrecondition);
             }
         }
-        let acknowledgement = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
-            let mut request = tonic::Request::new(RetireSubmissionsRequest {
-                context: Some(self.inner.call_context.clone()),
-                contiguous_through,
-            });
-            request.set_timeout(timeout);
-            async move { client.retire_submissions(request).await }
-        })?;
+        let acknowledgement =
+            self.control_rpc(self.control_timeout()?, |mut client, timeout| {
+                let mut request = tonic::Request::new(RetireSubmissionsRequest {
+                    context: Some(self.inner.call_context.clone()),
+                    contiguous_through,
+                });
+                request.set_timeout(timeout);
+                async move { client.retire_submissions(request).await }
+            })?;
         let disposition = match decode_ack(acknowledgement) {
             Ok(disposition) => disposition,
             Err(_) => {
@@ -657,7 +788,7 @@ impl WorkerConnection {
         submission: Option<SubmissionReference>,
         job: Option<JobReference>,
     ) -> Result<AckDisposition, WorkerConnectionError> {
-        self.cancel_job_with_timeout(submission, job, CONTROL_TIMEOUT)
+        self.cancel_job_with_timeout(submission, job, self.control_timeout()?)
     }
 
     #[doc(hidden)]
@@ -741,11 +872,12 @@ impl WorkerConnection {
         mut request: SupplyCredentialsRequest,
     ) -> Result<AckDisposition, WorkerConnectionError> {
         request.context = Some(self.inner.call_context.clone());
-        let acknowledgement = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
-            let mut request = tonic::Request::new(request);
-            request.set_timeout(timeout);
-            async move { client.supply_credentials(request).await }
-        })?;
+        let acknowledgement =
+            self.control_rpc(self.control_timeout()?, |mut client, timeout| {
+                let mut request = tonic::Request::new(request);
+                request.set_timeout(timeout);
+                async move { client.supply_credentials(request).await }
+            })?;
         decode_ack(acknowledgement)
     }
 
@@ -782,8 +914,10 @@ impl WorkerConnection {
             self.inner.call_context.connection_epoch,
             next_identity(&self.inner.next_transfer)?
         );
-        let deadline = Instant::now() + TRANSFER_TIMEOUT;
-        let stream = self.bulk_rpc(TRANSFER_TIMEOUT, |mut client, timeout| {
+        let call_policy = self.attach_call_policy(&mut reference)?;
+        let transfer_timeout = Duration::from_secs(call_policy.transfer_timeout_seconds);
+        let deadline = Instant::now() + transfer_timeout;
+        let stream = self.bulk_rpc(transfer_timeout, |mut client, timeout| {
             let mut request = tonic::Request::new(FetchResultRequest {
                 context: Some(self.inner.call_context.clone()),
                 result: Some(reference.clone()),
@@ -810,11 +944,15 @@ impl WorkerConnection {
         mut reference: ResultReference,
     ) -> Result<AckDisposition, WorkerConnectionError> {
         reference.context = Some(self.inner.call_context.clone());
-        let acknowledgement = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
-            let mut request = tonic::Request::new(reference);
-            request.set_timeout(timeout);
-            async move { client.acknowledge_result(request).await }
-        })?;
+        let call_policy = self.attach_call_policy(&mut reference)?;
+        let acknowledgement = self.control_rpc(
+            Duration::from_secs(call_policy.control_timeout_seconds),
+            |mut client, timeout| {
+                let mut request = tonic::Request::new(reference);
+                request.set_timeout(timeout);
+                async move { client.acknowledge_result(request).await }
+            },
+        )?;
         decode_ack(acknowledgement)
     }
 
@@ -823,11 +961,15 @@ impl WorkerConnection {
         mut reference: ResultReference,
     ) -> Result<AckDisposition, WorkerConnectionError> {
         reference.context = Some(self.inner.call_context.clone());
-        let acknowledgement = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
-            let mut request = tonic::Request::new(reference);
-            request.set_timeout(timeout);
-            async move { client.discard_result(request).await }
-        })?;
+        let call_policy = self.attach_call_policy(&mut reference)?;
+        let acknowledgement = self.control_rpc(
+            Duration::from_secs(call_policy.control_timeout_seconds),
+            |mut client, timeout| {
+                let mut request = tonic::Request::new(reference);
+                request.set_timeout(timeout);
+                async move { client.discard_result(request).await }
+            },
+        )?;
         decode_ack(acknowledgement)
     }
 
@@ -847,18 +989,19 @@ impl WorkerConnection {
             .map(|(sequence, _)| *sequence)
             .max()
             .unwrap_or(0);
-        let acknowledgement = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
-            let mut request = tonic::Request::new(ReleaseSessionRequest {
-                context: Some(self.inner.call_context.clone()),
-                owner: Some(owner),
-                session: Some(SessionReference {
-                    session_id: Some(session_id),
-                }),
-                submission_fence_through,
-            });
-            request.set_timeout(timeout);
-            async move { client.release_session(request).await }
-        })?;
+        let acknowledgement =
+            self.control_rpc(self.control_timeout()?, |mut client, timeout| {
+                let mut request = tonic::Request::new(ReleaseSessionRequest {
+                    context: Some(self.inner.call_context.clone()),
+                    owner: Some(owner),
+                    session: Some(SessionReference {
+                        session_id: Some(session_id),
+                    }),
+                    submission_fence_through,
+                });
+                request.set_timeout(timeout);
+                async move { client.release_session(request).await }
+            })?;
         let disposition = decode_ack(acknowledgement)?;
         if matches!(
             disposition,
@@ -901,15 +1044,16 @@ impl WorkerConnection {
             .map(|(sequence, _)| *sequence)
             .max()
             .unwrap_or(0);
-        let acknowledgement = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
-            let mut request = tonic::Request::new(ReleaseOwnerRequest {
-                context: Some(self.inner.call_context.clone()),
-                owner: Some(owner),
-                submission_fence_through,
-            });
-            request.set_timeout(timeout);
-            async move { client.release_owner(request).await }
-        })?;
+        let acknowledgement =
+            self.control_rpc(self.control_timeout()?, |mut client, timeout| {
+                let mut request = tonic::Request::new(ReleaseOwnerRequest {
+                    context: Some(self.inner.call_context.clone()),
+                    owner: Some(owner),
+                    submission_fence_through,
+                });
+                request.set_timeout(timeout);
+                async move { client.release_owner(request).await }
+            })?;
         let disposition = decode_ack(acknowledgement)?;
         if matches!(
             disposition,
@@ -929,24 +1073,56 @@ impl WorkerConnection {
         Ok(disposition)
     }
 
-    pub fn apply_default_admission_policy(
+    pub fn apply_worker_job_settings(
         &self,
-        revision: String,
+        revision: u64,
+        settings: WorkerJobSettingsV1,
     ) -> Result<ApplyAdmissionPolicyReply, WorkerConnectionError> {
-        if !valid_wire_id(&revision, 128) {
-            return Err(WorkerConnectionError::InvalidRequest);
+        validate_worker_job_settings_v1(&settings)
+            .map_err(|_| WorkerConnectionError::InvalidRequest)?;
+        {
+            let mut policy = self
+                .inner
+                .policies
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+            if revision < policy.revision
+                || revision == policy.revision && settings != policy.settings
+            {
+                return Err(WorkerConnectionError::Conflict);
+            }
+            policy.settings = settings;
+            policy.revision = revision;
         }
-        let expected_revision = revision.clone();
-        let reply = self.control_rpc(CONTROL_TIMEOUT, |mut client, timeout| {
+        let expected_revision = worker_policy_revision_v1(revision);
+        let timeout = Duration::from_secs(settings.control_timeout_seconds);
+        let reply = self.control_rpc(timeout, |mut client, timeout| {
             let mut request = tonic::Request::new(ApplyAdmissionPolicyRequest {
                 context: Some(self.inner.call_context.clone()),
-                policy_revision: Some(revision),
-                values: Vec::new(),
+                policy_revision: Some(expected_revision.clone()),
+                values: encode_worker_job_settings_v1(&settings),
             });
             request.set_timeout(timeout);
             async move { client.apply_admission_policy(request).await }
         })?;
         let mut resources = BTreeSet::new();
+        let expected_limits = BTreeMap::from([
+            ("active-open-jobs", settings.open_concurrency),
+            ("active-query-jobs", settings.query_concurrency),
+            ("active-generation-jobs", settings.generate_concurrency),
+            ("active-live-read-jobs", settings.live_read_concurrency),
+            ("execution-permits", settings.query_concurrency),
+            ("queued-jobs", settings.queued_jobs),
+            (
+                "queued-parameter-bytes",
+                settings.queued_parameters_mib * prisena_format_plugin_contract::MIB,
+            ),
+            (
+                "result-reserved-bytes",
+                settings.unclaimed_result_mib * prisena_format_plugin_contract::MIB,
+            ),
+            ("terminal-reservations", settings.unclaimed_results),
+        ]);
         let valid = reply
             .acknowledgement
             .as_ref()
@@ -968,12 +1144,27 @@ impl WorkerConnection {
                         };
                         valid_wire_id(scope, 96)
                             && valid_wire_id(resource, 96)
+                            && expected_limits
+                                .get(resource)
+                                .is_none_or(|limit| usage.limit == Some(*limit))
                             && resources.insert((scope.to_owned(), resource.to_owned()))
                     })
-            });
+            })
+            && expected_limits
+                .keys()
+                .all(|resource| resources.contains(&("worker".to_owned(), (*resource).to_owned())));
         if !valid {
             self.fail_protocol();
             return Err(WorkerConnectionError::ProtocolFailure);
+        }
+        let mut policy = self
+            .inner
+            .policies
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if policy.revision == revision && policy.settings == settings {
+            policy.acknowledged_revision = revision;
+            policy.acknowledged_settings = settings;
         }
         Ok(reply)
     }
@@ -1008,8 +1199,9 @@ impl WorkerConnection {
             self.inner.call_context.connection_epoch,
             next_identity(&self.inner.next_transfer)?
         );
-        let deadline = Instant::now() + TRANSFER_TIMEOUT;
-        let mut stream = self.bulk_rpc(TRANSFER_TIMEOUT, |mut client, timeout| {
+        let transfer_timeout = self.transfer_timeout()?;
+        let deadline = Instant::now() + transfer_timeout;
+        let mut stream = self.bulk_rpc(transfer_timeout, |mut client, timeout| {
             let mut request = tonic::Request::new(ProjectRetainedRequest {
                 context: Some(self.inner.call_context.clone()),
                 session: Some(SessionReference {
@@ -1104,6 +1296,7 @@ impl WorkerConnection {
         owner: &OwnerReference,
         encoded_bytes: u64,
         retryable_staged_input: Option<Arc<RetryableStagedInput>>,
+        policy: prisena_format_plugin_contract::WorkerAdmissionPolicyV1,
     ) -> Result<(), WorkerConnectionError> {
         let window_id = owner
             .window_id
@@ -1129,12 +1322,18 @@ impl WorkerConnection {
                 .map(|submission| submission.encoded_bytes)
                 .sum::<u64>()
                 .checked_add(encoded_bytes)
-                .is_none_or(|total| total > MAX_PENDING_PARAMETER_BYTES)
+                .is_none_or(|total| {
+                    policy
+                        .queued_parameters_mib
+                        .checked_mul(prisena_format_plugin_contract::MIB)
+                        .is_none_or(|limit| total > limit)
+                })
             || submissions
                 .values()
                 .filter(|submission| !submission.reconciled)
                 .count()
-                >= MAX_PENDING_REQUESTS
+                >= usize::try_from(policy.queued_jobs)
+                    .map_err(|_| WorkerConnectionError::InvalidConfiguration)?
             || submissions
                 .values()
                 .filter(|submission| {
@@ -1142,7 +1341,8 @@ impl WorkerConnection {
                         && submission.owner.window_id.as_deref() == Some(window_id)
                 })
                 .count()
-                >= MAX_PENDING_REQUESTS_PER_WINDOW
+                >= usize::try_from(policy.queued_jobs_per_window)
+                    .map_err(|_| WorkerConnectionError::InvalidConfiguration)?
             || submissions.contains_key(&sequence)
         {
             return Err(WorkerConnectionError::CapacityExceeded);
@@ -1239,7 +1439,7 @@ impl WorkerConnection {
                     }
                 }),
         );
-        let receipt = self.bulk_rpc(TRANSFER_TIMEOUT, |mut client, timeout| {
+        let receipt = self.bulk_rpc(self.transfer_timeout()?, |mut client, timeout| {
             let mut request = tonic::Request::new(stream);
             request.set_timeout(timeout);
             async move { client.stage_input(request).await }
@@ -1311,7 +1511,21 @@ impl WorkerConnection {
     }
 
     pub fn shutdown(&self) -> Result<(), WorkerConnectionError> {
-        self.shutdown_until(Instant::now() + JOB_SHUTDOWN_TIMEOUT)
+        self.shutdown_until(Instant::now() + self.shutdown_timeout()?)
+    }
+
+    pub(crate) fn shutdown_timeout(&self) -> Result<Duration, WorkerConnectionError> {
+        let policy = self
+            .inner
+            .policies
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        policy
+            .maximum_accepted_cancel_drain_seconds
+            .max(1)
+            .checked_add(policy.acknowledged_settings.control_timeout_seconds)
+            .map(Duration::from_secs)
+            .ok_or(WorkerConnectionError::InvalidConfiguration)
     }
 
     pub(crate) fn shutdown_until(&self, deadline: Instant) -> Result<(), WorkerConnectionError> {

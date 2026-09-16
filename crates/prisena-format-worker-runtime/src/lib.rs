@@ -9,7 +9,8 @@ mod native;
 
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
 pub use job::{
-    AdapterCredential, AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter,
-    JobExecutionContext, JobRuntimePolicy, RetainedProjectionRequest,
+    AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,
+    AdapterResultPolicy, FormatWorkerAdapter, JobExecutionContext, JobRuntimePolicy,
+    RetainedProjectionRequest,
 };
 pub use native::{NativeWorkerProcessConfig, NativeWorkerProcessError, run_native_worker_process};

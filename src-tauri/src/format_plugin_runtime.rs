@@ -207,6 +207,16 @@ impl FormatPluginRuntime {
     }
 
     #[cfg(feature = "selected-worker")]
+    pub(crate) fn worker_job_catalog_verified(&self) -> bool {
+        let owner = self
+            .inner
+            .owner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        matches!(&*owner, RuntimeOwner::Started(started) if !started.worker_connections().is_empty())
+    }
+
+    #[cfg(feature = "selected-worker")]
     pub(crate) fn mark_epoch_failed(&self) {
         let mut owner = self
             .inner
@@ -774,6 +784,7 @@ mod selected_tests {
                 .all(|function| { function.decision == FormatFunctionDecisionKind::NotSelected })
         );
         assert!(runtime.commands_are_ready());
+        assert!(!runtime.worker_job_catalog_verified());
         runtime.shutdown().unwrap();
     }
 

@@ -7,7 +7,8 @@
 > timeouts and retained-result bounds. `nextJob`, `nextAdmission` and `nextCall`
 > extend effect timing; relevant Open/Run policies freeze at request acceptance.
 > Durable typed settings and fixed parser/wire/read-only safeguards remain.
-> This extension is accepted but unimplemented; the original body is preserved.
+> This extension is implemented in the non-shipping Worker path; the original
+> body is preserved.
 
 - **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above.
   Historical status: accepted as design on 2026-08-24; specification only — the

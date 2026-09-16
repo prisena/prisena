@@ -51,10 +51,7 @@ pub fn submission_envelope_sha256(request: &wire::SubmitJobRequest) -> Vec<u8> {
 }
 
 pub fn in_memory_job_policy_schema_sha256() -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(b"prisena-worker-job-policy-in-memory-v1")
-    )
+    crate::worker_job_policy_schema_sha256_v1().0
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

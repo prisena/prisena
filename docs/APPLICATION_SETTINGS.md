@@ -1,13 +1,15 @@
 # Application Settings execution specification
 
-> **Accepted Worker Job settings extension; implementation pending.**
+> **Worker Job settings extension implemented in the non-shipping Worker path.**
 > [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
 > is authoritative for every new Worker concurrency, queue, control/transfer/
 > credential/cancel deadline and retained-result default. All are editable in
 > Opening & Resources through the new optional schema-v3 `workerJobs` section.
 > This supersedes the fixed-only result limits and closed timing taxonomy below.
-> The existing implementation and dated native pass describe the earlier
-> settings surface, not this extension.
+> The strict document, migration/import/export, typed native mutations,
+> application-wide broadcast, Worker acknowledgement, frozen Job/call policy,
+> drain-down admission and Settings rows are implemented. The shipping route
+> remains the static application until the one accepted cutover.
 
 - **Baseline implementation status:** Implemented on `claude/settings-page-design-02bc6a`. All seven
   steps in §10 have landed with their automated gates passing. Native
@@ -51,7 +53,7 @@
 - **Prototype evidence:** `settings-page-prototype.html` +
   `prototypes/settings-page/` (two variants, browser-verified)
 
-## Accepted Worker Job extension (ADR-0142; implementation pending)
+## Worker Job extension (ADR-0142; implemented foundation)
 
 The [complete setting table and lifecycle rules](decisions/0142-run-worker-operations-as-asynchronous-jobs.md#worker-scheduling-and-configurable-defaults)
 are the single source for registered Job defaults. Expose them using typed
@@ -74,12 +76,43 @@ rejection rather than clamping. A stopped verified Worker supplies its catalog
 without starting; unresolved support remains visible and blocks dependent
 execution. Fixed parser/wire safety and the read-only SQL guard remain fixed.
 
-Implementation must add a lossless document-schema migration, typed native
+The catalog identity includes every setting's applicable Job/call scope plus
+the queue-share and result-pool cross-field constraints. The broader Job-policy
+identity also includes the existing Open retention/deadline and Evidence-window
+limits that native request acceptance freezes before a Worker connection is
+required. Engine-private `nextRun` values remain owned by ADR-0143's typed
+operation profile rather than entering an arbitrary common key/value map.
+
+The Worker section reports the verified/unresolved catalog state separately
+from the applied/pending policy revision. A durable settings commit always
+returns its committed view. If no Worker is ready, acknowledgement times out,
+the exact policy is rejected, or the protocol fails, the view retains that
+closed constraint and the last applied revision while new Worker dispatch is
+held. Reading Settings retries the exact committed revision.
+
+The implementation adds the lossless document migration, typed native
 mutation/broadcast, versioned Worker application and Settings rows together.
-Validate all range boundaries, cross-field combinations, defaults/reset,
-import/export, two-Window propagation, lazy startup and decreases while Jobs
-or results remain live. The implementation handoff must include these gates;
-the baseline's completed acceptance does not satisfy them.
+Automated gates cover range and cross-field boundaries, defaults/reset,
+import/export, two-Window broadcast, lazy registration and decreases while
+Jobs or results remain live.
+
+| Setting | Supported range |
+| --- | --- |
+| `openConcurrency` / `queryConcurrency` | 1..=16 |
+| `generateConcurrency` | 1..=8 |
+| `liveReadConcurrency` | 1..=32 |
+| `queuedJobs` / `queuedJobsPerWindow` | 1..=1,024; per-Window ≤ total |
+| `queuedParametersMib` | 1..=512 MiB |
+| `controlTimeoutSeconds` | 1..=60 s |
+| `transferTimeoutSeconds` / `credentialWaitSeconds` / `cancelDrainSeconds` | 1..=300 s |
+| `queryExecutionSeconds` / `generateExecutionSeconds` | null or 1..=86,400 s |
+| `resultRows` | 1..=100,000 rows |
+| `resultBatchSummaries` | 1..=4,096 |
+| `resultCellCharacters` | 64..=65,536 Unicode scalar values |
+| `resultPayloadMib` | 1..=64 MiB |
+| `unclaimedResultSeconds` | 5..=86,400 s |
+| `unclaimedResults` | 1..=1,024 |
+| `unclaimedResultMib` | 1..=1,024 MiB and ≥ `resultPayloadMib` |
 
 ## Accepted engine ownership extension (ADR-0143; implementation pending)
 
@@ -204,9 +237,9 @@ identifier/parser options and `time_zone` — stay inspectable but are never
 offered for editing, because a silently wrong answer is a different category
 of failure from a slow one in an evidence-first workbench.
 
-## 3. Document schema (v2 baseline; accepted v3 target)
+## 3. Document schema (v3 current)
 
-The implemented `CURRENT_SCHEMA_VERSION` is 2. Implementing ADR-0142 must bump
+The implemented `CURRENT_SCHEMA_VERSION` is 3. ADR-0142 bumps
 it 2 → 3; adding strict `workerJobs` fields under v2 would make an older v2
 reader classify the document as damaged instead of recognizing a future
 schema. The document remains strict (`deny_unknown_fields`).
@@ -255,7 +288,7 @@ exact spellings may be finalized at implementation.
   Attempt (ADR-0052's replace-affects-later-attempts semantics). The accepted
   v3 extension also routes `workerJobs` values through `nextJob`,
   `nextAdmission` and `nextCall` exactly as the
-  [Accepted Worker Job extension](#accepted-worker-job-extension-adr-0142-implementation-pending)
+  [Worker Job extension](#worker-job-extension-adr-0142-implemented-foundation)
   defines. Windows never diverge on settings state.
 
 ADR-0120 also applies `appearance.mode` to the native application at startup
@@ -398,7 +431,7 @@ graduate.
   both immediately; engine change applies at each window's next Run);
   system/light/dark parity; keyboard traversal of the page; narrow-width TOC
   drop.
-- **Worker redirect (pending):** lossless v2→v3 migration plus v1→v2→v3
+- **Worker redirect:** lossless v2→v3 migration plus v1→v2→v3
   chaining; strict future/damaged classification; typed mutation, default,
   reset and import/export coverage for every `workerJobs` value; all supported
   range and cross-field boundaries; `nextJob`, `nextAdmission` and `nextCall`
@@ -432,10 +465,10 @@ with Appearance and Query Engine while the guarded section trails.
 
 All seven baseline steps and their native window matrix have landed.
 
-ADR-0142's separate implementation must add schema v3 and its migration,
-catalog validation, typed native mutation/broadcast, Worker policy
-acknowledgement, Settings rows and the pending Worker-redirect gates in §8 as
-one coherent change. It does not reopen the completed baseline acceptance.
+ADR-0142's implementation adds schema v3 and its migration, catalog validation,
+typed native mutation/broadcast, Worker policy acknowledgement, Settings rows
+and the Worker-redirect gates in §8 as one coherent change. It does not reopen
+the completed baseline acceptance.
 
 Rollback points: steps 1–2 are inert without the surface; step 3 can revert
 to session state by re-pointing the provider; steps 5–6 revert to the default

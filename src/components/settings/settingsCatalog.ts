@@ -1,11 +1,13 @@
 import type { MessageKey } from "../../i18n";
 import {
   SETTING_RANGES,
+  WORKER_JOB_SETTINGS_CATALOG,
   type ApplicationSettingsView,
   type EffectTimingClass,
   type SettingProjection,
   type SettingsDomain,
   type SettingsMutation,
+  type WorkerJobSettingDeclaration,
 } from "../../applicationSettings";
 
 /**
@@ -78,7 +80,7 @@ export const SETTINGS_DOMAINS: ReadonlyArray<DomainDescriptor> = [
 type AnyProjection = SettingProjection<never>;
 const project = (value: unknown): AnyProjection => value as AnyProjection;
 
-export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
+const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   {
     id: "appearance.mode",
     domain: "appearance",
@@ -299,6 +301,72 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   },
 ];
 
+const WORKER_MUTATIONS = {
+  openConcurrency: "setWorkerOpenConcurrency",
+  queryConcurrency: "setWorkerQueryConcurrency",
+  generateConcurrency: "setWorkerGenerateConcurrency",
+  liveReadConcurrency: "setWorkerLiveReadConcurrency",
+  queuedJobs: "setWorkerQueuedJobs",
+  queuedJobsPerWindow: "setWorkerQueuedJobsPerWindow",
+  queuedParametersMib: "setWorkerQueuedParametersMib",
+  controlTimeoutSeconds: "setWorkerControlTimeoutSeconds",
+  transferTimeoutSeconds: "setWorkerTransferTimeoutSeconds",
+  credentialWaitSeconds: "setWorkerCredentialWaitSeconds",
+  cancelDrainSeconds: "setWorkerCancelDrainSeconds",
+  queryExecutionSeconds: "setWorkerQueryExecutionSeconds",
+  generateExecutionSeconds: "setWorkerGenerateExecutionSeconds",
+  resultRows: "setWorkerResultRows",
+  resultBatchSummaries: "setWorkerResultBatchSummaries",
+  resultCellCharacters: "setWorkerResultCellCharacters",
+  resultPayloadMib: "setWorkerResultPayloadMib",
+  unclaimedResultSeconds: "setWorkerUnclaimedResultSeconds",
+  unclaimedResults: "setWorkerUnclaimedResults",
+  unclaimedResultMib: "setWorkerUnclaimedResultMib",
+} as const;
+
+type WorkerSettingKey = keyof typeof WORKER_MUTATIONS;
+
+function workerSettingDescriptor(
+  declaration: WorkerJobSettingDeclaration,
+): SettingDescriptor {
+  const key = declaration.key as WorkerSettingKey;
+  const unit = declaration.unit === "mib"
+    ? "settings.unit.mib"
+    : declaration.unit === "seconds"
+      ? "settings.unit.seconds"
+      : declaration.unit === "rows"
+        ? "settings.unit.rows"
+        : declaration.unit === "characters"
+          ? "settings.unit.characters"
+        : undefined;
+  return {
+    id: `workerJobs.${key}`,
+    domain: "openBudget",
+    label: `settings.workerJobs.${key}` as MessageKey,
+    description: `settings.workerJobs.${key}Description` as MessageKey,
+    timing: declaration.effect,
+    control: {
+      kind: "number",
+      min: declaration.minimum,
+      max: declaration.maximum,
+      unit,
+      emptyLabel: declaration.kind === "optionalUnsignedInteger"
+        ? "settings.workerJobs.noTimeout"
+        : undefined,
+    },
+    read: (view) => project(view.workerJobs[key]),
+    mutate: (value) => ({
+      kind: WORKER_MUTATIONS[key],
+      value: value === null ? null : Number(value),
+    } as SettingsMutation),
+  };
+}
+
+export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
+  ...BASE_SETTINGS_CATALOG,
+  ...WORKER_JOB_SETTINGS_CATALOG.settings.map(workerSettingDescriptor),
+];
+
 /**
  * Renders one setting value the way its control presents it, so a stated
  * default reads as the same thing the user would pick — "Unlimited" rather
@@ -338,5 +406,17 @@ export const TIMING_BADGE: Record<
   nextOpen: {
     label: "settings.timing.nextOpen",
     title: "settings.timing.nextOpenTitle",
+  },
+  nextJob: {
+    label: "settings.timing.nextJob",
+    title: "settings.timing.nextJobTitle",
+  },
+  nextAdmission: {
+    label: "settings.timing.nextAdmission",
+    title: "settings.timing.nextAdmissionTitle",
+  },
+  nextCall: {
+    label: "settings.timing.nextCall",
+    title: "settings.timing.nextCallTitle",
   },
 };
