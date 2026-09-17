@@ -15,6 +15,9 @@ use prisena_capture::{CaptureRuntime, RetainedAudit};
 use prisena_model::{AvroOpenBudget, CommandResult, DataTypeFamily, page_bounds};
 use serde::Serialize;
 
+/// The checked vendored reader type used by source-neutral Worker adapters.
+pub type CheckedAvroReader<R> = Reader<R>;
+
 #[async_trait]
 pub trait AvroInput: Send {
     async fn len(&mut self) -> io::Result<u64>;
