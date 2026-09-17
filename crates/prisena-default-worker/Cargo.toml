@@ -11,8 +11,20 @@ publish = false
 # Workspace development exercises only the explicitly non-shipping adapter.
 # Production always uses `--no-default-features --features all-formats`.
 default = ["lifecycle-test-adapter"]
-lifecycle-test-adapter = ["dep:prisena-generator"]
-format-parquet = ["dep:prisena-parquet"]
+lifecycle-test-adapter = ["dep:prisena-generator", "prisena-generator/all-writers"]
+format-parquet = [
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:http",
+    "dep:object_store",
+    "dep:prisena-generator",
+    "dep:prisena-model",
+    "dep:prisena-parquet",
+    "dep:reqwest",
+    "dep:url",
+    "prisena-generator/parquet-writer",
+]
 format-orc = ["dep:prisena-orc"]
 format-avro = ["dep:prisena-avro"]
 format-csv = ["dep:prisena-csv"]
@@ -47,14 +59,29 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[[test]]
+name = "parquet_worker"
+required-features = ["format-parquet"]
+
+[[test]]
+name = "native_process"
+required-features = ["lifecycle-test-adapter"]
+
 [dependencies]
+async-trait = { version = "0.1", optional = true }
+bytes = { version = "1", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 datafusion.workspace = true
+http = { version = "1", optional = true }
 libc = "0.2"
+object_store = { workspace = true, optional = true }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-query = { path = "../prisena-query" }
-prisena-generator = { path = "../prisena-generator", optional = true }
+prisena-generator = { path = "../prisena-generator", optional = true, default-features = false }
+prisena-model = { path = "../prisena-model", optional = true }
 prisena-parquet = { path = "../prisena-parquet", optional = true }
+reqwest = { version = "=0.12.28", default-features = false, features = ["http2", "rustls-tls-native-roots", "stream"], optional = true }
 prisena-orc = { path = "../prisena-orc", optional = true }
 prisena-avro = { path = "../prisena-avro", optional = true }
 prisena-csv = { path = "../prisena-csv", optional = true }
@@ -67,6 +94,7 @@ serde_json = "1"
 sha2 = "0.10.9"
 tempfile = "3"
 tokio.workspace = true
+url = { version = "2.5.8", optional = true }
 
 [dev-dependencies]
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }

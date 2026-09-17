@@ -179,6 +179,9 @@ pub struct AdapterContribution {
 pub enum CatalogMode {
     #[cfg(feature = "lifecycle-test-adapter")]
     LifecycleTest,
+    #[cfg(feature = "format-parquet")]
+    #[doc(hidden)]
+    AdapterTest,
     Production,
 }
 
@@ -422,14 +425,24 @@ pub fn validate_adapter_catalog(
             .map(|(id, (_, operation))| (id.as_str(), operation.requires.as_slice())),
     )?;
 
-    if matches!(mode, CatalogMode::Production) {
-        validate_production_closure(
+    match mode {
+        #[cfg(feature = "format-parquet")]
+        CatalogMode::AdapterTest => validate_adapter_test_closure(
             compiled,
             &formats,
             &inspection_owners,
             &functions,
             &operations,
-        )?;
+        )?,
+        CatalogMode::Production => validate_production_closure(
+            compiled,
+            &formats,
+            &inspection_owners,
+            &functions,
+            &operations,
+        )?,
+        #[cfg(feature = "lifecycle-test-adapter")]
+        CatalogMode::LifecycleTest => {}
     }
 
     let operation_catalog = OperationCatalogV1 {
@@ -484,6 +497,14 @@ fn validate_feature_topology(
         #[cfg(feature = "lifecycle-test-adapter")]
         CatalogMode::LifecycleTest
             if compiled.has_lifecycle_test_adapter() && compiled.formats.is_empty() =>
+        {
+            Ok(())
+        }
+        #[cfg(feature = "format-parquet")]
+        CatalogMode::AdapterTest
+            if !compiled.has_lifecycle_test_adapter()
+                && !compiled.all_formats_feature
+                && !compiled.formats.is_empty() =>
         {
             Ok(())
         }
@@ -914,6 +935,98 @@ fn validate_production_closure(
     Ok(())
 }
 
+#[cfg(feature = "format-parquet")]
+fn validate_adapter_test_closure(
+    compiled: &CompiledFormatSet,
+    formats: &BTreeMap<String, &AdapterContribution>,
+    inspection_owners: &BTreeMap<InspectionTargetKind, String>,
+    functions: &BTreeMap<String, (&AdapterContribution, &AdapterFunctionDeclaration)>,
+    operations: &BTreeMap<String, (&AdapterContribution, &AdapterOperationDeclaration)>,
+) -> Result<(), CatalogError> {
+    if formats.len() != compiled.formats().len() {
+        return Err(CatalogError::new(
+            CatalogErrorCode::IncompleteProductionClosure,
+            "adapter-test",
+        ));
+    }
+    let public_catalog = managed_function_catalog_v1();
+    for format in compiled.formats() {
+        let Some(contribution) = formats.get(format.as_str()) else {
+            return Err(CatalogError::new(
+                CatalogErrorCode::IncompleteProductionClosure,
+                format.as_str(),
+            ));
+        };
+        if !contribution.production_ready
+            || inspection_owners.get(&format.target_kind()) != Some(&contribution.adapter_id)
+        {
+            return Err(CatalogError::new(
+                CatalogErrorCode::IncompleteProductionClosure,
+                format.as_str(),
+            ));
+        }
+        let expected_functions = public_catalog
+            .functions
+            .iter()
+            .filter(|function| function.owner_format_id == format.as_str())
+            .collect::<Vec<_>>();
+        let expected_ids = expected_functions
+            .iter()
+            .map(|function| function.function_id.as_str())
+            .collect::<BTreeSet<_>>();
+        let declared_ids = contribution
+            .functions
+            .iter()
+            .map(|function| function.function_id.as_str())
+            .collect::<BTreeSet<_>>();
+        let Some(public_format) = public_catalog
+            .formats
+            .iter()
+            .find(|entry| entry.format_id == format.as_str())
+        else {
+            return Err(CatalogError::new(
+                CatalogErrorCode::IncompleteProductionClosure,
+                format.as_str(),
+            ));
+        };
+        if expected_ids.is_empty() || expected_ids != declared_ids {
+            return Err(CatalogError::new(
+                CatalogErrorCode::IncompleteProductionClosure,
+                format.as_str(),
+            ));
+        }
+        for public_function in expected_functions {
+            let Some((owner, declared)) = functions.get(&public_function.function_id) else {
+                return Err(CatalogError::new(
+                    CatalogErrorCode::IncompleteProductionClosure,
+                    &public_function.function_id,
+                ));
+            };
+            let matching_operations = operations
+                .values()
+                .filter(|(operation_owner, operation)| {
+                    operation_owner.adapter_id == owner.adapter_id
+                        && operation.operation.function_id == public_function.function_id
+                })
+                .map(|(_, operation)| *operation)
+                .collect::<Vec<_>>();
+            if !managed_function_semantics_match(
+                public_function,
+                &public_format.frontend_contract_sha256,
+                declared,
+                contribution,
+                &matching_operations,
+            ) {
+                return Err(CatalogError::new(
+                    CatalogErrorCode::IncompleteProductionClosure,
+                    &public_function.function_id,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn managed_function_semantics_match(
     public_function: &FunctionCatalogEntryV1,
     public_frontend_sha256: &Sha256Digest,
@@ -1006,7 +1119,7 @@ fn target_id(target: InspectionTargetKind) -> &'static str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "lifecycle-test-adapter"))]
 mod tests {
     use super::*;
     use crate::adapter::DefaultFormatAdapter;

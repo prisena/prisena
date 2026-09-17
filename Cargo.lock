@@ -5773,8 +5773,13 @@ dependencies = [
 name = "prisena-default-worker"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
  "datafusion",
+ "http",
  "libc",
+ "object_store",
  "prisena-avro",
  "prisena-csv",
  "prisena-delta",
@@ -5784,15 +5789,18 @@ dependencies = [
  "prisena-generator",
  "prisena-hudi",
  "prisena-iceberg",
+ "prisena-model",
  "prisena-orc",
  "prisena-paimon",
  "prisena-parquet",
  "prisena-query",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]

@@ -1,11 +1,20 @@
+#[cfg(feature = "all-writers")]
 pub(crate) mod avro;
+#[cfg(feature = "all-writers")]
 mod child;
+#[cfg(feature = "all-writers")]
 pub(crate) mod csv;
+#[cfg(feature = "all-writers")]
 pub(crate) mod delta;
+#[cfg(feature = "all-writers")]
 pub(crate) mod iceberg;
+#[cfg(feature = "all-writers")]
 pub(crate) mod java;
+#[cfg(feature = "all-writers")]
 pub(crate) mod orc;
+#[cfg(feature = "all-writers")]
 pub(crate) mod paimon;
+#[cfg(feature = "parquet-writer")]
 pub(crate) mod parquet;
 
 use crate::{

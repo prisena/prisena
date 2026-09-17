@@ -12,18 +12,24 @@ mod process;
 #[cfg_attr(not(feature = "lifecycle-test-adapter"), allow(dead_code))]
 mod query_engine;
 
+#[cfg(feature = "format-parquet")]
+mod parquet_adapter;
+#[cfg(feature = "format-parquet")]
+mod parquet_source;
+
 #[cfg(feature = "lifecycle-test-adapter")]
 mod lifecycle_generation;
 #[cfg(feature = "lifecycle-test-adapter")]
 mod test_adapter;
 
-#[cfg(feature = "lifecycle-test-adapter")]
 use std::sync::Arc;
 
 use adapter::{WorkerAssembly, assemble_worker};
 use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet};
 use prisena_format_plugin_contract::{PlatformIdentity, grpc::valid_wire_id};
 
+#[cfg(feature = "format-parquet")]
+use parquet_adapter::ParquetAdapter;
 #[cfg(feature = "lifecycle-test-adapter")]
 use test_adapter::LifecycleTestAdapter;
 
@@ -112,10 +118,14 @@ fn assemble_compiled_worker(
         unreachable!("the feature probe and compiled module must agree");
     }
     if compiled.is_exact_production_set() {
-        // The package and exact feature closure exist in this ticket, while
-        // production adapters arrive in later ordered tickets. Empty assembly
-        // deliberately produces IncompleteProductionClosure before Hello.
-        return assemble_worker(platform, CatalogMode::Production, &compiled, Vec::new())
+        let adapters: Vec<Arc<dyn adapter::DefaultFormatAdapter>> = vec![
+            #[cfg(feature = "format-parquet")]
+            Arc::new(ParquetAdapter::default()),
+        ];
+        // Remaining production adapters arrive in their ordered tickets. The
+        // catalog deliberately reports IncompleteProductionClosure until all
+        // eight contributions are present, before Hello can be emitted.
+        return assemble_worker(platform, CatalogMode::Production, &compiled, adapters)
             .map_err(Into::into);
     }
     Err(CatalogError {
@@ -134,6 +144,33 @@ pub fn lifecycle_test_operation_catalog_for_tests(
 ) -> Result<prisena_format_plugin_contract::OperationCatalogV1, NativeWorkerError> {
     assemble_compiled_worker(platform)
         .map(|assembly| assembly.catalog().operation_catalog().clone())
+}
+
+/// Builds the isolated production Parquet adapter behind the same routing set
+/// consumed by the gRPC runtime. This is test support only; native startup
+/// continues to reject every incomplete production feature topology.
+#[cfg(feature = "format-parquet")]
+#[doc(hidden)]
+pub fn parquet_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![Arc::new(ParquetAdapter::default())],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
 }
 
 fn native_platform() -> PlatformIdentity {
@@ -170,7 +207,7 @@ fn catalog_error_code(code: CatalogErrorCode) -> &'static str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "lifecycle-test-adapter"))]
 mod tests {
     use super::*;
 

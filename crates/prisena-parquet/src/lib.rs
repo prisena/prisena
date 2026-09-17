@@ -245,6 +245,37 @@ impl ParquetSubject {
                 .sum(),
         }
     }
+
+    /// Confirms that an already-opened local descriptor and the current path
+    /// still name the exact file object captured by this subject.
+    ///
+    /// Worker adapters use this after opening each delegated random-read
+    /// descriptor so a path replacement cannot win the interval between a
+    /// path-level check and `File::open`.
+    pub fn ensure_open_file_unchanged(&self, file: &File) -> CommandResult<()> {
+        self.ensure_live_reads_available()?;
+        let Some(expected) = self.object_witness else {
+            return Err("A remote Parquet subject has no local file descriptor witness".to_owned());
+        };
+        let opened = opened_file_witness(
+            &file
+                .metadata()
+                .map_err(|error| format!("Could not inspect opened Parquet subject: {error}"))?,
+        )?;
+        let path_metadata = self
+            .path
+            .symlink_metadata()
+            .map_err(|_| live_read_invalid_message())?;
+        if path_metadata.file_type().is_symlink()
+            || !path_metadata.is_file()
+            || opened != expected
+            || opened_file_witness(&path_metadata)? != expected
+        {
+            self.invalidate_live_reads();
+            return Err(live_read_invalid_message());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -863,7 +894,7 @@ fn validate_remote_provenance(provenance: &RemoteParquetOverviewProvenance) -> C
 /// Reject later reads if the opened Parquet file's path stamp changed.
 pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
     current.ensure_live_reads_available()?;
-    let metadata = match current.path.metadata() {
+    let metadata = match current.path.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             current.invalidate_live_reads();
@@ -875,12 +906,16 @@ pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
             ));
         }
     };
-    if !metadata.is_file() {
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
         current.invalidate_live_reads();
         return Err(live_read_invalid_message());
     }
-    let observed = file_stamp(&metadata)?;
-    if observed != current.stamp {
+    let observed = opened_file_witness(&metadata)?;
+    if observed.stamp != current.stamp
+        || current
+            .object_witness
+            .is_some_and(|expected| expected != observed)
+    {
         current.invalidate_live_reads();
         return Err(live_read_invalid_message());
     }
@@ -2726,6 +2761,35 @@ mod tests {
             .expect_err("live Preview must reject a changed Parquet target");
         assert!(error.contains("changed after it was opened"), "{error}");
         assert!(error.contains("Open Latest Revision"), "{error}");
+        assert!(subject.live_reads_invalid.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn opened_descriptor_witness_rejects_a_path_replacement() {
+        struct ScratchPaths(PathBuf, PathBuf);
+
+        impl Drop for ScratchPaths {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+                let _ = std::fs::remove_file(&self.1);
+            }
+        }
+
+        let path = unique_scratch_path("descriptor-replacement");
+        let displaced = path.with_extension("displaced.parquet");
+        let scratch = ScratchPaths(path, displaced);
+        std::fs::copy(parquet_fixture(), &scratch.0).expect("fixture copy should succeed");
+        let (subject, _) =
+            inspect_parquet_file(&scratch.0, 3).expect("scratch fixture should open");
+        let opened = File::open(&scratch.0).expect("captured object should open");
+        std::fs::rename(&scratch.0, &scratch.1).expect("captured path should move");
+        std::fs::copy(parquet_fixture(), &scratch.0)
+            .expect("replacement fixture should occupy the original path");
+
+        let error = subject
+            .ensure_open_file_unchanged(&opened)
+            .expect_err("the descriptor and current path must name the captured object");
+        assert!(error.contains("changed after it was opened"), "{error}");
         assert!(subject.live_reads_invalid.load(Ordering::Acquire));
     }
 

@@ -284,6 +284,20 @@ impl FormatOptions {
         }
         Ok(())
     }
+
+    pub(crate) fn validate_parquet(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
+        validate_parquet("Parquet", &self.parquet)?;
+        for &table in &spec.tables {
+            layout_guard(
+                "Parquet",
+                table,
+                upper_rows(table, spec.scale_factor),
+                None,
+                &self.parquet,
+            )?;
+        }
+        Ok(())
+    }
 }
 
 fn validate_parquet(label: &str, options: &ParquetOptions) -> Result<(), GenerationError> {
