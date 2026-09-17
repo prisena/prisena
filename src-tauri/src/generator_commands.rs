@@ -218,8 +218,7 @@ fn bundled_orc<R: Runtime>(app: &AppHandle<R>) -> Option<OrcRuntime> {
     if cfg!(debug_assertions) && !executable_is_in_app_bundle() {
         candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/orc-generator"));
     }
-    candidates.into_iter().find_map(|root| {
-        let writer = root.join("prisena-orc-writer");
-        writer.is_file().then_some(OrcRuntime { writer })
-    })
+    candidates
+        .into_iter()
+        .find_map(|root| OrcRuntime::admit_resource_root(root).ok())
 }

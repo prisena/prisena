@@ -182,7 +182,8 @@ pub enum CatalogMode {
     #[cfg(any(
         feature = "format-parquet",
         feature = "format-csv",
-        feature = "format-avro"
+        feature = "format-avro",
+        feature = "format-orc"
     ))]
     #[doc(hidden)]
     AdapterTest,
@@ -433,7 +434,8 @@ pub fn validate_adapter_catalog(
         #[cfg(any(
             feature = "format-parquet",
             feature = "format-csv",
-            feature = "format-avro"
+            feature = "format-avro",
+            feature = "format-orc"
         ))]
         CatalogMode::AdapterTest => validate_adapter_test_closure(
             compiled,
@@ -511,7 +513,8 @@ fn validate_feature_topology(
         #[cfg(any(
             feature = "format-parquet",
             feature = "format-csv",
-            feature = "format-avro"
+            feature = "format-avro",
+            feature = "format-orc"
         ))]
         CatalogMode::AdapterTest
             if !compiled.has_lifecycle_test_adapter()
@@ -950,7 +953,8 @@ fn validate_production_closure(
 #[cfg(any(
     feature = "format-parquet",
     feature = "format-csv",
-    feature = "format-avro"
+    feature = "format-avro",
+    feature = "format-orc"
 ))]
 fn validate_adapter_test_closure(
     compiled: &CompiledFormatSet,

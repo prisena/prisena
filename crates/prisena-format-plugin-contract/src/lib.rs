@@ -26,6 +26,7 @@ pub const PACKAGE_SCHEMA_V1: &str = "prisena-format-package-v1";
 pub const STARTUP_CONTRACT_VERSION_V1: &str = "prisena-format-plugin-startup-contract-v1";
 pub const CSV_FRONTEND_CONTRACT_REVISION_V1: &str = "csv-frontend-contract-v1";
 pub const AVRO_FRONTEND_CONTRACT_REVISION_V1: &str = "avro-frontend-contract-v1";
+pub const ORC_FRONTEND_CONTRACT_REVISION_V1: &str = "orc-frontend-contract-v1";
 pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contract-v1";
 pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
 pub const MAX_DIAGNOSTIC_SUBJECT_BYTES: usize = 96;
@@ -730,6 +731,7 @@ pub const FUNCTION_CATALOG_SCHEMA_V1: &str = "prisena-format-function-catalog-v1
 pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
     let avro_frontend = frontend_contract("avro", AVRO_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let csv_frontend = frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
+    let orc_frontend = frontend_contract("orc", ORC_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let parquet_frontend =
         frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let paimon_frontend =
@@ -744,6 +746,11 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             format_id: "csv".into(),
             recognition_function_id: "csv.recognize".into(),
             frontend_contract_sha256: csv_frontend,
+        },
+        FormatCatalogEntryV1 {
+            format_id: "orc".into(),
+            recognition_function_id: "orc.recognize".into(),
+            frontend_contract_sha256: orc_frontend,
         },
         FormatCatalogEntryV1 {
             format_id: "paimon".into(),
@@ -829,6 +836,51 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
         ),
         function("csv.query", "csv", &[], CoarseBuildGroupKind::Query),
         function("csv.generate", "csv", &[], CoarseBuildGroupKind::Generate),
+        function("orc.recognize", "orc", &[], CoarseBuildGroupKind::Inspect),
+        function(
+            "orc.open",
+            "orc",
+            &["orc.recognize"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "orc.schema",
+            "orc",
+            &["orc.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "orc.stripes",
+            "orc",
+            &["orc.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "orc.streams",
+            "orc",
+            &["orc.stripes"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "orc.quick-look",
+            "orc",
+            &["orc.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "orc.preview",
+            "orc",
+            &["orc.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "orc.stream-introspect",
+            "orc",
+            &["orc.streams"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function("orc.query", "orc", &[], CoarseBuildGroupKind::Query),
+        function("orc.generate", "orc", &[], CoarseBuildGroupKind::Generate),
         function(
             "parquet.recognize",
             "parquet",
@@ -1020,6 +1072,12 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
     ];
     for function in &mut functions {
         function.uses = managed_private_uses(&function.function_id);
+        if function.function_id == "orc.generate" {
+            function.required_artifacts = vec![RequiredArtifactV1 {
+                artifact_id: "generator.orc-native".into(),
+                role: ArtifactFileRole::Helper,
+            }];
+        }
     }
     functions.sort_by(|left, right| left.function_id.cmp(&right.function_id));
     FunctionCatalogV1 {
@@ -1039,6 +1097,10 @@ fn managed_private_uses(function_id: &str) -> Vec<String> {
         "csv.query" => &["csv.provider", "csv.reader", "shared.query-engine"],
         "csv.generate" => &["csv.writer"],
         value if value.starts_with("csv.") => &["csv.reader"],
+        "orc.recognize" => &["orc.recognizer"],
+        "orc.query" => &["orc.provider", "orc.reader", "shared.query-engine"],
+        "orc.generate" => &["orc.helper-client", "orc.tpch", "orc.writer"],
+        value if value.starts_with("orc.") => &["orc.reader"],
         "parquet.recognize" => &["parquet.recognizer"],
         "parquet.query" => &["parquet.reader", "shared.query-engine"],
         "parquet.generate" => &["parquet.writer"],
@@ -1099,6 +1161,7 @@ pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
     vec![
         frontend_contract("avro", AVRO_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1),
+        frontend_contract("orc", ORC_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1),
     ]
@@ -1124,6 +1187,16 @@ fn frontend_contract(format_id: &str, revision: &str) -> FrontendContractIdentit
             (
                 "src/components/csv/quickLookCsv.ts",
                 include_bytes!("../../../src/components/csv/quickLookCsv.ts"),
+            ),
+        ],
+        "orc" => &[
+            (
+                "src/components/orc/OrcStructureViews.tsx",
+                include_bytes!("../../../src/components/orc/OrcStructureViews.tsx"),
+            ),
+            (
+                "src/components/orc/quickLookOrc.ts",
+                include_bytes!("../../../src/components/orc/quickLookOrc.ts"),
             ),
         ],
         "parquet" => &[
@@ -1519,7 +1592,7 @@ mod tests {
         );
         assert_eq!(startup_contract.startup_contract_digest_sha256.0.len(), 64);
         let frontends = managed_frontend_contracts_v1();
-        assert_eq!(frontends.len(), 4);
+        assert_eq!(frontends.len(), 5);
         assert_eq!(
             frontends
                 .iter()

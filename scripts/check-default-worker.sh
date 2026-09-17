@@ -100,8 +100,11 @@ cargo test --locked -p prisena-format-worker-runtime
 cargo test --locked -p prisena-default-worker
 cargo test --locked -p prisena-avro
 cargo test --locked -p prisena-csv
+cargo test --locked -p prisena-orc
 cargo test --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer
+cargo test --locked -p prisena-generator --lib \
+  --no-default-features --features orc-writer
 cargo test --locked -p prisena-generator --lib \
   --no-default-features --features avro-writer
 cargo test --locked -p prisena-generator --lib \
@@ -110,6 +113,10 @@ cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-parquet
 cargo test --locked -p prisena-default-worker --test parquet_worker \
   --no-default-features --features format-parquet
+cargo test --locked -p prisena-default-worker --lib \
+  --no-default-features --features format-orc
+cargo test --locked -p prisena-default-worker --test orc_worker \
+  --no-default-features --features format-orc
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-avro
 cargo test --locked -p prisena-default-worker --test avro_worker \
@@ -122,16 +129,22 @@ cargo test --locked -p prisena-default-worker --test csv_worker \
   --no-default-features --features format-parquet,format-csv
 cargo test --locked -p prisena-default-worker --test avro_worker \
   --no-default-features --features format-parquet,format-csv,format-avro
+cargo test --locked -p prisena-default-worker --test orc_worker \
+  --no-default-features --features format-parquet,format-csv,format-avro,format-orc
 cargo clippy --locked -p prisena-format-worker-runtime --all-targets -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer -- -D warnings
+cargo clippy --locked -p prisena-generator --lib \
+  --no-default-features --features orc-writer -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features avro-writer -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features csv-writer -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets \
   --no-default-features --features format-parquet -- -D warnings
+cargo clippy --locked -p prisena-default-worker --all-targets \
+  --no-default-features --features format-orc -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets \
   --no-default-features --features format-avro -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets \
@@ -140,5 +153,7 @@ cargo clippy --locked -p prisena-default-worker --all-targets \
   --no-default-features --features format-parquet,format-csv -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets \
   --no-default-features --features format-parquet,format-csv,format-avro -- -D warnings
+cargo clippy --locked -p prisena-default-worker --all-targets \
+  --no-default-features --features format-parquet,format-csv,format-avro,format-orc -- -D warnings
 
 printf '%s\n' "default Worker feature closures, isolated libraries, catalog fixtures, and graph are valid"

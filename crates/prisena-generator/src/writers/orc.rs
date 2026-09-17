@@ -9,11 +9,6 @@ pub(crate) fn write(
     path: &Path,
     runtime: &OrcRuntime,
 ) -> Result<u64, GenerationError> {
-    if !runtime.writer.is_file() {
-        return Err(GenerationError::new(
-            "runtimeUnavailable",
-            "The bundled ORC generation runtime is unavailable.",
-        ));
-    }
-    child::write(context, path, |_| Command::new(&runtime.writer))
+    let writer = runtime.writer_path()?.to_path_buf();
+    child::write(context, path, |_| Command::new(writer))
 }

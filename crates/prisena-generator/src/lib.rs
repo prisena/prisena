@@ -11,6 +11,10 @@ mod dataset;
 #[cfg(feature = "all-writers")]
 mod generation;
 pub mod options;
+#[cfg(feature = "orc-writer")]
+mod orc_generation;
+#[cfg(feature = "orc-writer")]
+mod orc_runtime;
 #[cfg(feature = "parquet-writer")]
 mod parquet_generation;
 #[cfg(feature = "all-writers")]
@@ -25,6 +29,10 @@ pub use csv_generation::generate_csv;
 #[cfg(feature = "all-writers")]
 pub use generation::generate;
 pub use options::*;
+#[cfg(feature = "orc-writer")]
+pub use orc_generation::generate_orc;
+#[cfg(feature = "orc-writer")]
+pub use orc_runtime::OrcRuntime;
 #[cfg(feature = "parquet-writer")]
 pub use parquet_generation::generate_parquet;
 pub use types::*;

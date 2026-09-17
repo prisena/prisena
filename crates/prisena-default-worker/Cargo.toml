@@ -25,7 +25,22 @@ format-parquet = [
     "dep:url",
     "prisena-generator/parquet-writer",
 ]
-format-orc = ["dep:prisena-orc"]
+format-orc = [
+    "dep:async-stream",
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:futures-util",
+    "dep:http",
+    "dep:object_store",
+    "dep:prisena-capture",
+    "dep:prisena-generator",
+    "dep:prisena-model",
+    "dep:prisena-orc",
+    "dep:reqwest",
+    "dep:url",
+    "prisena-generator/orc-writer",
+]
 format-avro = [
     "dep:async-trait",
     "dep:bytes",
@@ -98,14 +113,20 @@ name = "avro_worker"
 required-features = ["format-avro"]
 
 [[test]]
+name = "orc_worker"
+required-features = ["format-orc"]
+
+[[test]]
 name = "native_process"
 required-features = ["lifecycle-test-adapter"]
 
 [dependencies]
+async-stream = { version = "0.3", optional = true }
 async-trait = { version = "0.1", optional = true }
 bytes = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 datafusion.workspace = true
+futures-util = { workspace = true, optional = true }
 http = { version = "1", optional = true }
 libc = "0.2"
 object_store = { workspace = true, optional = true }
