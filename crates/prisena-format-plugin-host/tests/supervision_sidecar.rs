@@ -73,11 +73,18 @@ impl TempTree {
             let recognition_function = catalog.function(worker.function_id).unwrap();
             let query_function_id = format!("{}.query", worker.format_id);
             let query_function = catalog.function(&query_function_id).unwrap();
-            let function_ids = vec![query_function_id, worker.function_id.into()];
+            let generate_function_id = format!("{}.generate", worker.format_id);
+            let generate_function = catalog.function(&generate_function_id).unwrap();
+            let function_ids = vec![
+                generate_function_id,
+                query_function_id,
+                worker.function_id.into(),
+            ];
             let compiled_private_roles = recognition_function
                 .uses
                 .iter()
                 .chain(&query_function.uses)
+                .chain(&generate_function.uses)
                 .cloned()
                 .collect::<BTreeSet<_>>()
                 .into_iter()
@@ -97,6 +104,10 @@ impl TempTree {
                         CoarseBuildGroup {
                             format_id: worker.format_id.into(),
                             kind: CoarseBuildGroupKind::Query,
+                        },
+                        CoarseBuildGroup {
+                            format_id: worker.format_id.into(),
+                            kind: CoarseBuildGroupKind::Generate,
                         },
                     ],
                     compiled_private_roles,
@@ -285,16 +296,17 @@ fn real_sidecar_reaches_ready_then_correlated_shutdown_stops_and_reaps() {
     ));
     assert!(started.is_function_selected("parquet.recognize"));
     assert!(started.is_function_selected("parquet.query"));
+    assert!(started.is_function_selected("parquet.generate"));
     assert!(!started.is_function_selected("parquet.open"));
     assert!(!started.is_function_selected("unknown.function"));
     let parquet = started.format("parquet").unwrap();
     assert_eq!(
         parquet.provided_function_ids,
-        ["parquet.query", "parquet.recognize"]
+        ["parquet.generate", "parquet.query", "parquet.recognize"]
     );
     assert_eq!(
         parquet.selected_function_ids,
-        ["parquet.query", "parquet.recognize"]
+        ["parquet.generate", "parquet.query", "parquet.recognize"]
     );
     fs::write(tree.root.join("candidate.parquet"), b"candidate").unwrap();
     let recognition_root =

@@ -406,6 +406,7 @@ impl FormatWorkerAdapter for LifecycleAdapter {
             private_result: result,
             published_session_id,
             query_run,
+            generation_result: None,
         })
     }
 
@@ -425,6 +426,7 @@ impl FormatWorkerAdapter for LifecycleAdapter {
             private_result,
             published_session_id: None,
             query_run: None,
+            generation_result: None,
         })
     }
 }
@@ -531,14 +533,16 @@ fn validate_request(request: &WorkerStartupRequestV1, mode: &str) -> io::Result<
         if mode.contains("paimon-slow-good") || mode.contains("peer") {
             (
                 "paimon",
-                vec!["paimon.query", "paimon.recognize"],
+                vec!["paimon.generate", "paimon.query", "paimon.recognize"],
                 vec![
                     "paimon.child.avro-reader",
                     "paimon.child.orc-reader",
                     "paimon.child.parquet-reader",
+                    "paimon.data.parquet-writer",
                     "paimon.provider",
                     "paimon.reader",
                     "paimon.recognizer",
+                    "paimon.writer",
                     "shared.query-engine",
                 ],
                 "zz.paimon.worker",
@@ -546,10 +550,11 @@ fn validate_request(request: &WorkerStartupRequestV1, mode: &str) -> io::Result<
         } else {
             (
                 "parquet",
-                vec!["parquet.query", "parquet.recognize"],
+                vec!["parquet.generate", "parquet.query", "parquet.recognize"],
                 vec![
                     "parquet.reader",
                     "parquet.recognizer",
+                    "parquet.writer",
                     "shared.query-engine",
                 ],
                 "test.parquet.worker",
@@ -563,6 +568,10 @@ fn validate_request(request: &WorkerStartupRequestV1, mode: &str) -> io::Result<
         CoarseBuildGroup {
             format_id: format_id.into(),
             kind: CoarseBuildGroupKind::Query,
+        },
+        CoarseBuildGroup {
+            format_id: format_id.into(),
+            kind: CoarseBuildGroupKind::Generate,
         },
     ];
     let exact = request.startup_contract == managed_startup_contract_identity_v1(&platform)

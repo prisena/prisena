@@ -266,6 +266,7 @@ mod tests {
             connection_revision: None,
             source_authority: None,
             query_settings_json: None,
+            output_authority: None,
         };
         let first = submission_envelope_sha256(&request);
         request.context = Some(wire::CallContext {

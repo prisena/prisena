@@ -271,7 +271,11 @@ fn selected_functions(
     catalog: &BuildCatalog,
 ) -> Result<Vec<String>, BuildFailure> {
     if test_worker {
-        let expected = ["parquet.query".to_owned(), "parquet.recognize".to_owned()];
+        let expected = [
+            "parquet.generate".to_owned(),
+            "parquet.query".to_owned(),
+            "parquet.recognize".to_owned(),
+        ];
         if !requested.is_empty() && requested != expected {
             return Err(BuildFailure::new(
                 BuildFailureCode::ConflictingSelection,

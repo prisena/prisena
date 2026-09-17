@@ -5,11 +5,13 @@
 //! code. The host validates all value grammars and identities before publishing
 //! these declarations as an admitted snapshot.
 
+mod generation;
 pub mod grpc;
 mod job_policy;
 mod operation;
 mod query;
 
+pub use generation::*;
 pub use grpc::wire as grpc_wire;
 pub use job_policy::*;
 pub use operation::*;

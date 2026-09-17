@@ -1067,12 +1067,17 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             keys,
-            ["lifecycle.open", "lifecycle.project", "lifecycle.query"]
+            [
+                "lifecycle.generate",
+                "lifecycle.open",
+                "lifecycle.project",
+                "lifecycle.query"
+            ]
         );
         assert_eq!(catalog.format_ids(), ["parquet"]);
         assert_eq!(
             catalog.function_ids(),
-            ["parquet.query", "parquet.recognize"]
+            ["parquet.generate", "parquet.query", "parquet.recognize"]
         );
     }
 

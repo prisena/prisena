@@ -30,7 +30,11 @@ fn host_config(artifact: ArtifactIdentity) -> WorkerConnectionConfig {
         launch_nonce: "1".repeat(64),
         process_epoch: "epoch-grpc-test".into(),
         connection_epoch: 1,
-        selected_function_ids: BTreeSet::from(["parquet.query".into(), "parquet.recognize".into()]),
+        selected_function_ids: BTreeSet::from([
+            "parquet.generate".into(),
+            "parquet.query".into(),
+            "parquet.recognize".into(),
+        ]),
         policy: managed_operation_protocol_policy_v1(),
     }
 }

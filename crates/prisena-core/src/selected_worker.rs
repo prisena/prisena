@@ -19,20 +19,27 @@ pub mod model {
 pub use prisena_model::CommandResult;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
-    AckDisposition, CredentialAvailability, JobReference, JobState, OwnerKind, OwnerReference,
-    ResultDisposition, ResultReference, SubmissionDisposition, SubmissionSnapshot,
-    SupplyCredentialsRequest,
+    AckDisposition, CredentialAvailability, DelegatedOutputAuthority,
+    GenerationOutputDisposition as WireGenerationOutputDisposition, JobFailure, JobReference,
+    JobState, OwnerKind, OwnerReference, ResultDisposition, ResultReference, SubmissionDisposition,
+    SubmissionReference, SubmissionSnapshot, SupplyCredentialsRequest,
 };
 use prisena_format_plugin_contract::{
+    GeneratedOutputV1, GenerationOutputDispositionV1, GenerationResultEnvelopeV1,
     InspectionTargetKindV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, OperationClassV1,
     OperationDeclarationV1, QueryImplementationDeclarationV1, QueryRunEnvelopeV1,
     QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerJobSettingsV1,
-    default_query_settings_v1, validate_query_run_envelope_v1, validate_worker_job_settings_v1,
+    default_query_settings_v1, valid_generation_child_name_v1, valid_generation_relative_path_v1,
+    validate_generation_result_envelope_v1, validate_query_run_envelope_v1,
+    validate_worker_job_settings_v1, worker_policy_revision_v1,
 };
 use prisena_format_plugin_host::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostSubmission, PreparedHostJob,
@@ -191,6 +198,7 @@ pub struct ReopenPresentationSeed {
 pub struct FormatResultReceipt {
     pub disposition: AckDisposition,
     pub attachment: Option<HostSessionAttachment>,
+    pub published_generation: Option<PublishedGenerationBinding>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -288,6 +296,56 @@ pub struct DeliveredQueryRun {
     pub session_handle: String,
     pub worker: WorkerPresentationBinding,
     pub envelope: QueryRunEnvelopeV1,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GenerationDirectorySelection {
+    pub directory_id: String,
+    pub display_path: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum SelectedGenerationDestination {
+    Workspace { root_id: String },
+    Selected { directory_id: String },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublishedGeneratedOutput {
+    pub output_reference: String,
+    pub table: String,
+    pub format: String,
+    pub target_kind: InspectionTargetKindV1,
+    pub row_count: u64,
+    pub byte_count: u64,
+    pub relative_display_path: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublishedGenerationBinding {
+    pub generation_id: String,
+    pub job_id: String,
+    pub directory_name: String,
+    pub worker: WorkerPresentationBinding,
+    pub total_rows: u64,
+    pub total_bytes: u64,
+    pub outputs: Vec<PublishedGeneratedOutput>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResolvedPublishedOutput {
+    pub target_kind: InspectionTargetKindV1,
+    pub path: PathBuf,
+    pub output_root: PathBuf,
 }
 
 #[derive(Clone)]
@@ -703,14 +761,19 @@ struct PreparedRecord {
     open_request_id: Option<String>,
     source: Option<DelegatedSource>,
     query_settings: Option<QuerySettingsSnapshotV1>,
+    job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
+    generation: Option<FrozenGenerationAuthority>,
 }
 
 #[derive(Clone)]
 struct JobRecord {
     route: RoutedOperation,
+    submission: SubmissionReference,
     submission_sequence: u64,
     retirable: bool,
+    last_snapshot: Option<SubmissionSnapshot>,
+    generation_publication_fenced: bool,
     fetched_result: Option<HostJobResult>,
     result_validated: bool,
     worker_session_id: Option<String>,
@@ -720,7 +783,9 @@ struct JobRecord {
     source: Option<DelegatedSource>,
     credential_resolution_nonce: Option<String>,
     query_settings: Option<QuerySettingsSnapshotV1>,
+    job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
+    generation: Option<FrozenGenerationAuthority>,
 }
 
 struct DeliveredResult {
@@ -763,6 +828,34 @@ struct PendingPublication {
     job_id: String,
 }
 
+#[derive(Clone)]
+struct OutputDirectoryAuthorization {
+    path: PathBuf,
+    handle: Arc<File>,
+    device: u64,
+    inode: u64,
+}
+
+#[derive(Clone)]
+struct FrozenGenerationAuthority {
+    request_sequence: u64,
+    generation_id: String,
+    authority_id: String,
+    child_name: String,
+    parent: OutputDirectoryAuthorization,
+    wire: DelegatedOutputAuthority,
+}
+
+#[derive(Clone)]
+struct PublishedGenerationRecord {
+    request_sequence: u64,
+    binding: PublishedGenerationBinding,
+    authority: FrozenGenerationAuthority,
+    published_device: u64,
+    published_inode: u64,
+    outputs: BTreeMap<String, ResolvedPublishedOutput>,
+}
+
 #[derive(Default)]
 struct WorkbenchState {
     prepared: BTreeMap<u64, PreparedRecord>,
@@ -773,6 +866,10 @@ struct WorkbenchState {
     pending_publications: BTreeMap<String, Vec<PendingPublication>>,
     revoked_connection_revisions: BTreeSet<String>,
     retirement_watermarks: Vec<(Arc<WorkerConnection>, u64)>,
+    selected_generation_directory: Option<(String, OutputDirectoryAuthorization)>,
+    generation_request_sequence: u64,
+    unfinished_generation: Option<String>,
+    published_generation: Option<PublishedGenerationRecord>,
 }
 
 pub struct Workbench {
@@ -822,6 +919,220 @@ impl Workbench {
             worker: delivered.route.worker.clone(),
             envelope: delivered.result.query_run.clone()?,
         })
+    }
+
+    pub fn select_generation_directory(
+        &self,
+        selected_path: PathBuf,
+    ) -> Result<GenerationDirectorySelection, SelectedHostError> {
+        self.ensure_open()?;
+        let authorization = OutputDirectoryAuthorization::new(selected_path)?;
+        let directory_id = mint_private_identity("output-directory")?;
+        let selection = GenerationDirectorySelection {
+            directory_id: directory_id.clone(),
+            display_path: authorization.path.to_string_lossy().into_owned(),
+        };
+        let mut state = lock(&self.state)?;
+        state.selected_generation_directory = Some((directory_id, authorization));
+        Ok(selection)
+    }
+
+    pub fn prepare_generation(
+        &self,
+        operation_key: &str,
+        generation_id: &str,
+        destination: &SelectedGenerationDestination,
+        directory_name: &str,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<u64, SelectedHostError> {
+        self.ensure_open()?;
+        if !valid_id(generation_id) || !valid_generation_child_name_v1(directory_name) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "generation",
+            ));
+        }
+        let route = self.process.workers.route(operation_key)?;
+        if route.declaration.class != OperationClassV1::Generation {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-operation",
+            ));
+        }
+        let request_sequence = {
+            let mut state = lock(&self.state)?;
+            if state.unfinished_generation.is_some() {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OperationInFlight,
+                    "generation",
+                ));
+            }
+            state.generation_request_sequence = state
+                .generation_request_sequence
+                .checked_add(1)
+                .ok_or_else(|| {
+                    SelectedHostError::new(
+                        SelectedHostErrorCode::CapacityExceeded,
+                        "generation-sequence",
+                    )
+                })?;
+            state.generation_request_sequence
+        };
+        let parent = match destination {
+            SelectedGenerationDestination::Workspace { root_id } => {
+                OutputDirectoryAuthorization::new(
+                    self.workspace.authorized_local_root_path(root_id)?,
+                )?
+            }
+            SelectedGenerationDestination::Selected { directory_id } => {
+                let state = lock(&self.state)?;
+                state
+                    .selected_generation_directory
+                    .as_ref()
+                    .filter(|(identity, _)| identity == directory_id)
+                    .map(|(_, authorization)| authorization.clone())
+                    .ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::OwnerMismatch,
+                            "output-directory",
+                        )
+                    })?
+            }
+        };
+        parent.validate()?;
+        parent.require_missing(directory_name)?;
+        let authority_id = mint_private_identity("output-authority")?;
+        let process_epoch = route.connection.process_epoch().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::WorkerEpochFailed, "worker-epoch")
+        })?;
+        let wire = DelegatedOutputAuthority {
+            authority_id: Some(authority_id.clone()),
+            owner_window_id: Some(self.window_id.clone()),
+            generation_id: Some(generation_id.into()),
+            worker_group_id: Some(route.worker.worker_group_id.clone()),
+            process_epoch: Some(process_epoch.into()),
+            function_id: Some(route.declaration.function_id.clone()),
+            operation_key: Some(route.declaration.operation_key.clone()),
+            canonical_parent: parent.path.as_os_str().as_bytes().to_vec(),
+            parent_device: parent.device,
+            parent_inode: parent.inode,
+            child_name: Some(directory_name.into()),
+        };
+        self.prepare_routed_job(
+            route,
+            &FormatJobTarget::Generation {
+                generation_id: generation_id.into(),
+            },
+            private_payload,
+            None,
+            policy,
+            Some(FrozenGenerationAuthority {
+                request_sequence,
+                generation_id: generation_id.into(),
+                authority_id,
+                child_name: directory_name.into(),
+                parent,
+                wire,
+            }),
+        )
+    }
+
+    pub fn current_published_generation(&self) -> Option<PublishedGenerationBinding> {
+        self.state
+            .lock()
+            .ok()?
+            .published_generation
+            .as_ref()
+            .map(|record| record.binding.clone())
+    }
+
+    pub fn resolve_published_output(
+        &self,
+        output_reference: &str,
+    ) -> Result<ResolvedPublishedOutput, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        let generation = state.published_generation.as_ref().ok_or_else(|| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::ReferenceNotFound,
+                "generation-output",
+            )
+        })?;
+        let published = generation.authority.parent.validate_bound_published_child(
+            &generation.authority.child_name,
+            generation.published_device,
+            generation.published_inode,
+        )?;
+        let output = generation
+            .outputs
+            .get(output_reference)
+            .cloned()
+            .ok_or_else(|| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::ReferenceNotFound,
+                    "generation-output",
+                )
+            })?;
+        validate_resolved_output(&published, &output)?;
+        Ok(output)
+    }
+
+    pub fn resolve_published_generation_directory(
+        &self,
+        generation_id: &str,
+    ) -> Result<PathBuf, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        let generation = state
+            .published_generation
+            .as_ref()
+            .filter(|generation| generation.binding.generation_id == generation_id)
+            .ok_or_else(|| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::ReferenceNotFound,
+                    "published-generation",
+                )
+            })?;
+        generation.authority.parent.validate_bound_published_child(
+            &generation.authority.child_name,
+            generation.published_device,
+            generation.published_inode,
+        )
+    }
+
+    pub fn accept_published_output_source(
+        &self,
+        operation_key: &str,
+        open_request_id: &str,
+        output_reference: &str,
+    ) -> Result<String, SelectedHostError> {
+        let output = self.resolve_published_output(output_reference)?;
+        match output.target_kind {
+            InspectionTargetKindV1::ParquetFile
+            | InspectionTargetKindV1::OrcFile
+            | InspectionTargetKindV1::AvroFile
+            | InspectionTargetKindV1::CsvFile => self.accept_local_source(
+                operation_key,
+                open_request_id,
+                LocalSourceSelection::StandaloneFile(&output.path),
+            ),
+            InspectionTargetKindV1::IcebergTable => self.accept_local_source(
+                operation_key,
+                open_request_id,
+                LocalSourceSelection::TableRootWithMetadata {
+                    root: &output.output_root,
+                    metadata: &output.path,
+                },
+            ),
+            InspectionTargetKindV1::PaimonTable
+            | InspectionTargetKindV1::DeltaTable
+            | InspectionTargetKindV1::HudiTable => self.accept_local_source(
+                operation_key,
+                open_request_id,
+                LocalSourceSelection::TableRoot(&output.output_root),
+            ),
+        }
     }
 
     pub fn accept_local_source(
@@ -984,13 +1295,19 @@ impl Workbench {
     ) -> Result<u64, SelectedHostError> {
         self.ensure_open()?;
         let route = self.process.workers.route(operation_key)?;
+        if route.declaration.class == OperationClassV1::Generation {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-semantic-route-required",
+            ));
+        }
         if route.declaration.class == OperationClassV1::EngineExecution {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidState,
                 "query-semantic-route-required",
             ));
         }
-        self.prepare_routed_job(route, target, private_payload, None, policy)
+        self.prepare_routed_job(route, target, private_payload, None, policy, None)
     }
 
     pub fn prepare_session_query(
@@ -1009,6 +1326,7 @@ impl Workbench {
             private_payload,
             None,
             policy,
+            None,
         )
     }
 
@@ -1029,6 +1347,7 @@ impl Workbench {
             private_payload,
             Some(settings),
             policy,
+            None,
         )
     }
 
@@ -1085,8 +1404,24 @@ impl Workbench {
         private_payload: PrivateFormatPayload,
         query_settings: Option<QuerySettingsSnapshotV1>,
         policy: FrozenHostJobPolicy,
+        generation: Option<FrozenGenerationAuthority>,
     ) -> Result<u64, SelectedHostError> {
         let job_policy = policy.values();
+        let job_policy_revision = worker_policy_revision_v1(policy.document_revision());
+        match (target, generation.as_ref(), route.declaration.class) {
+            (
+                FormatJobTarget::Generation { generation_id },
+                Some(authority),
+                OperationClassV1::Generation,
+            ) if generation_id == &authority.generation_id => {}
+            (FormatJobTarget::Generation { .. }, _, _) | (_, Some(_), _) => {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "generation-authority",
+                ));
+            }
+            _ => {}
+        }
         let (source, owner, worker_session_id, session_handle, open_request_id, opening) =
             match target {
                 FormatJobTarget::Opening { open_request_id } => {
@@ -1205,6 +1540,7 @@ impl Workbench {
             source_authority: opening
                 .then(|| source.as_ref().map(DelegatedSource::wire))
                 .flatten(),
+            output_authority: generation.as_ref().map(|authority| authority.wire.clone()),
         };
         let prepared = match query_settings.as_ref() {
             Some(settings) => {
@@ -1266,6 +1602,20 @@ impl Workbench {
                 "opening-closed",
             ));
         }
+        if let Some(authority) = generation.as_ref()
+            && state.unfinished_generation.is_some()
+        {
+            drop(state);
+            let worker = Arc::clone(&route.connection);
+            let submission = prepared.submission().clone();
+            std::thread::spawn(move || {
+                let _ = worker.cancel_job(Some(submission), None);
+            });
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OperationInFlight,
+                &authority.generation_id,
+            ));
+        }
         if state
             .prepared
             .insert(
@@ -1278,7 +1628,9 @@ impl Workbench {
                     open_request_id: open_request_id.clone(),
                     source,
                     query_settings,
+                    job_policy_revision,
                     job_policy,
+                    generation: generation.clone(),
                 },
             )
             .is_some()
@@ -1292,6 +1644,9 @@ impl Workbench {
             && let Some(opening) = state.openings.get_mut(&open_request_id)
         {
             opening.prepared_sequence = Some(sequence);
+        }
+        if let Some(authority) = generation {
+            state.unfinished_generation = Some(authority.generation_id);
         }
         Ok(sequence)
     }
@@ -1316,7 +1671,15 @@ impl Workbench {
             Ok(submitted) => submitted,
             Err(error) => {
                 if error != WorkerConnectionError::ControlTimeout {
-                    lock(&self.state)?.prepared.remove(&sequence);
+                    let mut state = lock(&self.state)?;
+                    if let Some(record) = state.prepared.remove(&sequence)
+                        && record.generation.as_ref().is_some_and(|generation| {
+                            state.unfinished_generation.as_deref()
+                                == Some(generation.generation_id.as_str())
+                        })
+                    {
+                        state.unfinished_generation = None;
+                    }
                 }
                 return Err(error.into());
             }
@@ -1330,6 +1693,11 @@ impl Workbench {
         if self.closed.load(Ordering::Acquire) || revoked || !state.prepared.contains_key(&sequence)
         {
             state.prepared.remove(&sequence);
+            if let Some(generation) = &record.generation
+                && state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
+            {
+                state.unfinished_generation = None;
+            }
             drop(state);
             let worker = Arc::clone(&record.route.connection);
             let submission = submitted.submission.clone();
@@ -1389,11 +1757,38 @@ impl Workbench {
             ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
             record
         };
-        let snapshot = record
-            .route
-            .connection
-            .lookup_submission(&record.prepared)
-            .map_err(SelectedHostError::from)?;
+        let mut snapshot = match record.route.connection.lookup_submission(&record.prepared) {
+            Ok(snapshot) => snapshot,
+            Err(error)
+                if record.generation.is_some()
+                    && matches!(
+                        error,
+                        WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure
+                    ) =>
+            {
+                let mut state = lock(&self.state)?;
+                if record.generation.as_ref().is_some_and(|generation| {
+                    state.unfinished_generation.as_deref()
+                        == Some(generation.generation_id.as_str())
+                }) {
+                    state.unfinished_generation = None;
+                }
+                return Err(error.into());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let fenced_before_job = record.generation.is_some()
+            && snapshot.job.is_none()
+            && snapshot
+                .failure
+                .as_ref()
+                .and_then(|failure| failure.code.as_deref())
+                == Some("fenced");
+        if fenced_before_job {
+            snapshot.state = JobState::Canceled as i32;
+            snapshot.generation_output_disposition =
+                WireGenerationOutputDisposition::NotPublished as i32;
+        }
         if let Some(job_id) = snapshot.job.as_ref().and_then(|job| job.job_id.clone()) {
             let retirable = snapshot_is_retirable(&snapshot);
             let mut state = lock(&self.state)?;
@@ -1404,25 +1799,52 @@ impl Workbench {
                 ));
             }
             ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
-            state.jobs.entry(job_id.clone()).or_insert(JobRecord {
-                route: record.route.clone(),
-                submission_sequence: sequence,
-                retirable,
-                fetched_result: None,
-                result_validated: false,
-                worker_session_id: record.worker_session_id,
-                session_handle: record.session_handle,
-                open_request_id: record.open_request_id.clone(),
-                pending_session_handle: None,
-                source: record.source,
-                credential_resolution_nonce: None,
-                query_settings: record.query_settings,
-                job_policy: record.job_policy,
-            });
+            state
+                .jobs
+                .entry(job_id.clone())
+                .and_modify(|job| {
+                    job.retirable |= retirable;
+                    job.last_snapshot = Some(snapshot.clone());
+                })
+                .or_insert(JobRecord {
+                    route: record.route.clone(),
+                    submission: record.prepared.submission().clone(),
+                    submission_sequence: sequence,
+                    retirable,
+                    last_snapshot: Some(snapshot.clone()),
+                    generation_publication_fenced: false,
+                    fetched_result: None,
+                    result_validated: false,
+                    worker_session_id: record.worker_session_id.clone(),
+                    session_handle: record.session_handle.clone(),
+                    open_request_id: record.open_request_id.clone(),
+                    pending_session_handle: None,
+                    source: record.source.clone(),
+                    credential_resolution_nonce: None,
+                    query_settings: record.query_settings.clone(),
+                    job_policy_revision: record.job_policy_revision.clone(),
+                    job_policy: record.job_policy,
+                    generation: record.generation.clone(),
+                });
+            if snapshot_is_terminal(&snapshot)
+                && record.generation.as_ref().is_some_and(|generation| {
+                    state.unfinished_generation.as_deref()
+                        == Some(generation.generation_id.as_str())
+                })
+            {
+                state.unfinished_generation = None;
+            }
             if let Some(open_request_id) = record.open_request_id
                 && let Some(opening) = state.openings.get_mut(&open_request_id)
             {
                 opening.job_id = Some(job_id);
+            }
+        } else if fenced_before_job {
+            let mut state = lock(&self.state)?;
+            if record.generation.as_ref().is_some_and(|generation| {
+                state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
+            }) {
+                state.unfinished_generation = None;
             }
         }
         Ok(snapshot)
@@ -1434,9 +1856,60 @@ impl Workbench {
         let Some(record) = record else {
             return Ok(None);
         };
-        let mut reply = record.route.connection.poll_jobs(vec![JobReference {
+        let mut reply = match record.route.connection.poll_jobs(vec![JobReference {
             job_id: Some(job_id.into()),
-        }])?;
+        }]) {
+            Ok(reply) => reply,
+            Err(error)
+                if record.generation.is_some()
+                    && matches!(
+                        error,
+                        WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure
+                    ) =>
+            {
+                let mut state = lock(&self.state)?;
+                if self.closed.load(Ordering::Acquire) {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidState,
+                        "window-closed",
+                    ));
+                }
+                if !state.jobs.contains_key(job_id)
+                    || record
+                        .source
+                        .as_ref()
+                        .and_then(DelegatedSource::connection_revision)
+                        .is_some_and(|revision| {
+                            state.revoked_connection_revisions.contains(revision)
+                        })
+                {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::PermissionDenied,
+                        "source-fenced",
+                    ));
+                }
+                let job = state
+                    .jobs
+                    .get_mut(job_id)
+                    .expect("Job presence was checked");
+                let snapshot = generation_worker_loss_snapshot(
+                    &job.submission,
+                    job.last_snapshot.as_ref(),
+                    job.generation_publication_fenced,
+                    job_id,
+                );
+                job.retirable = true;
+                job.last_snapshot = Some(snapshot.clone());
+                if record.generation.as_ref().is_some_and(|generation| {
+                    state.unfinished_generation.as_deref()
+                        == Some(generation.generation_id.as_str())
+                }) {
+                    state.unfinished_generation = None;
+                }
+                return Ok(Some(snapshot));
+            }
+            Err(error) => return Err(error.into()),
+        };
         let snapshot = reply.jobs.pop();
         let mut state = lock(&self.state)?;
         if self.closed.load(Ordering::Acquire) {
@@ -1457,10 +1930,27 @@ impl Workbench {
                 "source-fenced",
             ));
         }
-        if snapshot.as_ref().is_some_and(snapshot_is_retirable)
+        if let Some(snapshot) = &snapshot
             && let Some(job) = state.jobs.get_mut(job_id)
         {
-            job.retirable = true;
+            job.last_snapshot = Some(snapshot.clone());
+            if snapshot_is_retirable(snapshot) {
+                job.retirable = true;
+            }
+        }
+        if snapshot.as_ref().is_some_and(|snapshot| {
+            JobState::try_from(snapshot.state)
+                .ok()
+                .is_some_and(|state| {
+                    matches!(
+                        state,
+                        JobState::Succeeded | JobState::Failed | JobState::Canceled
+                    )
+                })
+        }) && record.generation.as_ref().is_some_and(|generation| {
+            state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
+        }) {
+            state.unfinished_generation = None;
         }
         Ok(snapshot)
     }
@@ -1667,16 +2157,19 @@ impl Workbench {
             .get(job_id)
             .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
-        record
-            .route
-            .connection
-            .cancel_job(
-                None,
-                Some(JobReference {
-                    job_id: Some(job_id.into()),
-                }),
-            )
-            .map_err(Into::into)
+        let disposition = record.route.connection.cancel_job(
+            None,
+            Some(JobReference {
+                job_id: Some(job_id.into()),
+            }),
+        )?;
+        if disposition == AckDisposition::Fenced && record.generation.is_some() {
+            let mut state = lock(&self.state)?;
+            if let Some(job) = state.jobs.get_mut(job_id) {
+                job.generation_publication_fenced = true;
+            }
+        }
+        Ok(disposition)
     }
 
     pub fn cancel_submission(&self, sequence: u64) -> Result<AckDisposition, SelectedHostError> {
@@ -1770,6 +2263,20 @@ impl Workbench {
             .get(job_id)
             .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        if record.route.declaration.class == OperationClassV1::Generation
+            && prisena_format_plugin_contract::grpc_wire::GenerationOutputDisposition::try_from(
+                snapshot.generation_output_disposition,
+            )
+            .ok()
+                != Some(
+                    prisena_format_plugin_contract::grpc_wire::GenerationOutputDisposition::Published,
+                )
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "generation-publication",
+            ));
+        }
         let published_session_id = reference
             .published_session
             .as_ref()
@@ -1898,6 +2405,57 @@ impl Workbench {
                 "unexpected-query-run",
             ));
         }
+        if job.route.declaration.class == OperationClassV1::Generation {
+            let authority = job.generation.as_ref().ok_or_else(|| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "generation-authority",
+                )
+            })?;
+            let envelope = result.generation_result.as_ref().ok_or_else(|| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidCatalog,
+                    "generation-result-envelope",
+                )
+            })?;
+            if envelope.output_disposition != GenerationOutputDispositionV1::Published
+                || envelope.job_policy_revision != job.job_policy_revision
+                || envelope.job_policy != job.job_policy
+                || job.last_snapshot.as_ref().is_none_or(|snapshot| {
+                    snapshot.job_policy_revision.as_deref()
+                        != Some(envelope.job_policy_revision.as_str())
+                        || snapshot.admission_policy_revision.as_deref()
+                            != Some(envelope.admission_policy_revision.as_str())
+                })
+                || validate_generation_result_envelope_v1(
+                    envelope,
+                    &job.route.declaration.operation_key,
+                    &job.route.declaration.function_id,
+                    &job.route.worker.worker_group_id,
+                    job.route.connection.process_epoch().ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::WorkerEpochFailed,
+                            "worker-epoch",
+                        )
+                    })?,
+                    &authority.generation_id,
+                    &authority.authority_id,
+                    &authority.child_name,
+                )
+                .is_err()
+            {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "generation-result-correlation",
+                ));
+            }
+            validate_published_generation(authority, envelope)?;
+        } else if result.generation_result.is_some() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidCatalog,
+                "unexpected-generation-result",
+            ));
+        }
         state
             .jobs
             .get_mut(job_id)
@@ -1920,14 +2478,86 @@ impl Workbench {
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         if class == OperationClassV1::Open {
             self.attach_open_result(job_id, reference)
+        } else if class == OperationClassV1::Generation {
+            self.attach_generation_result(job_id, reference)
         } else {
             self.validate_fetched_result(job_id)?;
             let disposition = self.acknowledge_result(job_id, reference)?;
             Ok(FormatResultReceipt {
                 disposition,
                 attachment: None,
+                published_generation: None,
             })
         }
+    }
+
+    fn attach_generation_result(
+        &self,
+        job_id: &str,
+        reference: ResultReference,
+    ) -> Result<FormatResultReceipt, SelectedHostError> {
+        self.ensure_open()?;
+        self.validate_fetched_result(job_id)?;
+        let binding =
+            {
+                let mut state = lock(&self.state)?;
+                if let Some(current) = &state.published_generation
+                    && current.binding.job_id == job_id
+                {
+                    Some(current.binding.clone())
+                } else {
+                    let job = state.jobs.get(job_id).cloned().ok_or_else(|| {
+                        SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
+                    })?;
+                    let result = job.fetched_result.as_ref().ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::OwnerMismatch,
+                            "result-not-fetched",
+                        )
+                    })?;
+                    if result.reference != reference {
+                        return Err(SelectedHostError::new(
+                            SelectedHostErrorCode::OwnerMismatch,
+                            "result-reference",
+                        ));
+                    }
+                    let authority = job.generation.as_ref().ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidAuthority,
+                            "generation-authority",
+                        )
+                    })?;
+                    let envelope = result.generation_result.as_ref().ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidCatalog,
+                            "generation-result-envelope",
+                        )
+                    })?;
+                    if state.published_generation.as_ref().is_some_and(|current| {
+                        current.request_sequence > authority.request_sequence
+                    }) {
+                        None
+                    } else {
+                        let published = build_published_generation_record(
+                            job_id,
+                            &job.route.worker,
+                            authority,
+                            envelope,
+                        )?;
+                        let binding = published.binding.clone();
+                        // The native binding becomes Current before result receipt. A
+                        // timeout or lost acknowledgement cannot orphan published data.
+                        state.published_generation = Some(published);
+                        Some(binding)
+                    }
+                }
+            };
+        let disposition = self.acknowledge_result(job_id, reference)?;
+        Ok(FormatResultReceipt {
+            disposition,
+            attachment: None,
+            published_generation: binding,
+        })
     }
 
     fn attach_open_result(
@@ -1953,6 +2583,7 @@ impl Workbench {
                 return Ok(FormatResultReceipt {
                     disposition: AckDisposition::AlreadyApplied,
                     attachment: Some(session.presentation.attachment.clone()),
+                    published_generation: None,
                 });
             }
             if record.route.declaration.class != OperationClassV1::Open {
@@ -2020,6 +2651,7 @@ impl Workbench {
             return Ok(FormatResultReceipt {
                 disposition,
                 attachment: None,
+                published_generation: None,
             });
         }
 
@@ -2033,6 +2665,7 @@ impl Workbench {
                 return Ok(FormatResultReceipt {
                     disposition: AckDisposition::AlreadyApplied,
                     attachment: Some(session.presentation.attachment.clone()),
+                    published_generation: None,
                 });
             }
             let opening = record
@@ -2159,6 +2792,7 @@ impl Workbench {
         Ok(FormatResultReceipt {
             disposition,
             attachment,
+            published_generation: None,
         })
     }
 
@@ -2796,6 +3430,9 @@ impl Workbench {
             state.delivered_results.clear();
             state.openings.clear();
             state.pending_publications.clear();
+            state.selected_generation_directory = None;
+            state.unfinished_generation = None;
+            state.published_generation = None;
         }
         self.process.release_window(&self.window_id);
         Ok(())
@@ -2816,8 +3453,11 @@ impl Workbench {
                 job_id.clone(),
                 JobRecord {
                     route: record.route.clone(),
+                    submission: submitted.submission.clone(),
                     submission_sequence: submitted.submission.sequence,
                     retirable: false,
+                    last_snapshot: None,
+                    generation_publication_fenced: false,
                     fetched_result: None,
                     result_validated: false,
                     worker_session_id: record.worker_session_id.clone(),
@@ -2827,7 +3467,9 @@ impl Workbench {
                     source: record.source.clone(),
                     credential_resolution_nonce: None,
                     query_settings: record.query_settings.clone(),
+                    job_policy_revision: record.job_policy_revision.clone(),
                     job_policy: record.job_policy,
+                    generation: record.generation.clone(),
                 },
             );
             if let Some(open_request_id) = &record.open_request_id
@@ -2881,6 +3523,13 @@ impl Drop for Workbench {
 }
 
 fn snapshot_is_retirable(snapshot: &SubmissionSnapshot) -> bool {
+    snapshot_is_terminal(snapshot)
+        && ResultDisposition::try_from(snapshot.result_disposition)
+            .ok()
+            .is_none_or(|disposition| disposition != ResultDisposition::Available)
+}
+
+fn snapshot_is_terminal(snapshot: &SubmissionSnapshot) -> bool {
     JobState::try_from(snapshot.state)
         .ok()
         .is_some_and(|state| {
@@ -2889,9 +3538,53 @@ fn snapshot_is_retirable(snapshot: &SubmissionSnapshot) -> bool {
                 JobState::Succeeded | JobState::Failed | JobState::Canceled
             )
         })
-        && ResultDisposition::try_from(snapshot.result_disposition)
-            .ok()
-            .is_none_or(|disposition| disposition != ResultDisposition::Available)
+}
+
+fn generation_worker_loss_snapshot(
+    submission: &SubmissionReference,
+    previous: Option<&SubmissionSnapshot>,
+    publication_fenced: bool,
+    job_id: &str,
+) -> SubmissionSnapshot {
+    let prior_terminal = previous.filter(|snapshot| snapshot_is_terminal(snapshot));
+    let mut snapshot = prior_terminal
+        .cloned()
+        .or_else(|| previous.cloned())
+        .unwrap_or_else(|| SubmissionSnapshot {
+            submission: Some(submission.clone()),
+            job: Some(JobReference {
+                job_id: Some(job_id.into()),
+            }),
+            state: JobState::Failed as i32,
+            result_disposition: ResultDisposition::Unspecified as i32,
+            progress: None,
+            failure: None,
+            result: None,
+            credential_request: None,
+            job_policy_revision: None,
+            admission_policy_revision: None,
+            generation_output_disposition: WireGenerationOutputDisposition::Unknown as i32,
+        });
+    snapshot.submission = Some(submission.clone());
+    snapshot.job = Some(JobReference {
+        job_id: Some(job_id.into()),
+    });
+    snapshot.result_disposition = ResultDisposition::Unspecified as i32;
+    snapshot.result = None;
+    snapshot.credential_request = None;
+    if prior_terminal.is_none() {
+        snapshot.state = JobState::Failed as i32;
+        snapshot.failure = Some(JobFailure {
+            code: Some("workerLost".into()),
+            subject: Some("workerEpoch".into()),
+        });
+        snapshot.generation_output_disposition = if publication_fenced {
+            WireGenerationOutputDisposition::NotPublished as i32
+        } else {
+            WireGenerationOutputDisposition::Unknown as i32
+        };
+    }
+    snapshot
 }
 
 fn release_session_until_resolved(
@@ -3075,6 +3768,362 @@ fn remove_file_reference(
     }
 }
 
+impl OutputDirectoryAuthorization {
+    fn new(selected_path: PathBuf) -> Result<Self, SelectedHostError> {
+        let metadata = fs::symlink_metadata(&selected_path).map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "output-directory")
+        })?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "output-directory",
+            ));
+        }
+        let path = selected_path.canonicalize().map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "output-directory")
+        })?;
+        let descriptor = rustix::fs::open(
+            &path,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::NOFOLLOW
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )
+        .map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "output-directory")
+        })?;
+        let handle = Arc::new(File::from(descriptor));
+        let metadata = handle.metadata().map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "output-directory")
+        })?;
+        let authorization = Self {
+            path,
+            handle,
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        };
+        authorization.validate()?;
+        Ok(authorization)
+    }
+
+    fn validate(&self) -> Result<(), SelectedHostError> {
+        let metadata = fs::symlink_metadata(&self.path).map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "output-directory")
+        })?;
+        let held = self.handle.metadata().map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "output-directory")
+        })?;
+        if !metadata.is_dir()
+            || metadata.file_type().is_symlink()
+            || (metadata.dev(), metadata.ino()) != (self.device, self.inode)
+            || (held.dev(), held.ino()) != (self.device, self.inode)
+            || self.path.canonicalize().ok().as_ref() != Some(&self.path)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "output-directory-changed",
+            ));
+        }
+        Ok(())
+    }
+
+    fn require_missing(&self, child_name: &str) -> Result<(), SelectedHostError> {
+        self.validate()?;
+        match rustix::fs::statat(
+            self.handle.as_ref(),
+            child_name,
+            rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+        ) {
+            Err(rustix::io::Errno::NOENT) => Ok(()),
+            Ok(_) => Err(SelectedHostError::new(
+                SelectedHostErrorCode::RequestConflict,
+                "output-name",
+            )),
+            Err(_) => Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "output-directory",
+            )),
+        }
+    }
+
+    fn validate_published_child(&self, child_name: &str) -> Result<PathBuf, SelectedHostError> {
+        self.validate()?;
+        let path = self.path.join(child_name);
+        let metadata = fs::symlink_metadata(&path).map_err(|_| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::ReferenceNotFound,
+                "generation-output",
+            )
+        })?;
+        let canonical = path.canonicalize().map_err(|_| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::ReferenceNotFound,
+                "generation-output",
+            )
+        })?;
+        if !metadata.is_dir()
+            || metadata.file_type().is_symlink()
+            || canonical != path
+            || !canonical.starts_with(&self.path)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-output-changed",
+            ));
+        }
+        Ok(path)
+    }
+
+    fn validate_bound_published_child(
+        &self,
+        child_name: &str,
+        device: u64,
+        inode: u64,
+    ) -> Result<PathBuf, SelectedHostError> {
+        let path = self.validate_published_child(child_name)?;
+        let metadata = path.metadata().map_err(|_| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::ReferenceNotFound,
+                "generation-output",
+            )
+        })?;
+        if (metadata.dev(), metadata.ino()) != (device, inode) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-output-changed",
+            ));
+        }
+        Ok(path)
+    }
+}
+
+fn validate_published_generation(
+    authority: &FrozenGenerationAuthority,
+    envelope: &GenerationResultEnvelopeV1,
+) -> Result<(), SelectedHostError> {
+    let published = authority
+        .parent
+        .validate_published_child(&authority.child_name)?;
+    for output in &envelope.outputs {
+        if !valid_generation_relative_path_v1(&output.relative_output_path)
+            || !valid_generation_relative_path_v1(&output.relative_open_path)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "generation-output-path",
+            ));
+        }
+        let output_root = validate_published_relative(&published, &output.relative_output_path)?;
+        let open_path = validate_published_relative(&published, &output.relative_open_path)?;
+        if !open_path.starts_with(&output_root) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-open-path",
+            ));
+        }
+        if matches!(
+            output.target_kind,
+            InspectionTargetKindV1::ParquetFile
+                | InspectionTargetKindV1::OrcFile
+                | InspectionTargetKindV1::AvroFile
+                | InspectionTargetKindV1::CsvFile
+        ) {
+            let metadata = output_root.metadata().map_err(|_| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::ReferenceNotFound,
+                    "generation-output",
+                )
+            })?;
+            if !metadata.is_file() || metadata.len() != output.byte_count {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "generation-output-size",
+                ));
+            }
+        } else {
+            let root_metadata = output_root.metadata().map_err(|_| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::ReferenceNotFound,
+                    "generation-output",
+                )
+            })?;
+            let open_metadata = open_path.metadata().map_err(|_| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::ReferenceNotFound,
+                    "generation-open-path",
+                )
+            })?;
+            let open_kind_matches = match output.target_kind {
+                InspectionTargetKindV1::IcebergTable => open_metadata.is_file(),
+                InspectionTargetKindV1::PaimonTable
+                | InspectionTargetKindV1::DeltaTable
+                | InspectionTargetKindV1::HudiTable => open_metadata.is_dir(),
+                _ => false,
+            };
+            if !root_metadata.is_dir() || !open_kind_matches {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "generation-output-kind",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_published_relative(
+    published: &Path,
+    relative: &str,
+) -> Result<PathBuf, SelectedHostError> {
+    let mut path = published.to_path_buf();
+    for component in Path::new(relative).components() {
+        let Component::Normal(component) = component else {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "generation-output-path",
+            ));
+        };
+        path.push(component);
+        let metadata = fs::symlink_metadata(&path).map_err(|_| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::ReferenceNotFound,
+                "generation-output",
+            )
+        })?;
+        if metadata.file_type().is_symlink() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-output-symlink",
+            ));
+        }
+    }
+    let canonical = path.canonicalize().map_err(|_| {
+        SelectedHostError::new(
+            SelectedHostErrorCode::ReferenceNotFound,
+            "generation-output",
+        )
+    })?;
+    if canonical != path || !canonical.starts_with(published) {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::InvalidAuthority,
+            "generation-output-changed",
+        ));
+    }
+    Ok(path)
+}
+
+fn validate_resolved_output(
+    published: &Path,
+    output: &ResolvedPublishedOutput,
+) -> Result<(), SelectedHostError> {
+    for path in [&output.output_root, &output.path] {
+        let relative = path.strip_prefix(published).map_err(|_| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-output-path",
+            )
+        })?;
+        validate_published_relative(published, &relative.to_string_lossy())?;
+    }
+    if !output.path.starts_with(&output.output_root) {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::InvalidAuthority,
+            "generation-open-path",
+        ));
+    }
+    let output_metadata = output.output_root.metadata().map_err(|_| {
+        SelectedHostError::new(
+            SelectedHostErrorCode::ReferenceNotFound,
+            "generation-output",
+        )
+    })?;
+    let open_metadata = output.path.metadata().map_err(|_| {
+        SelectedHostError::new(
+            SelectedHostErrorCode::ReferenceNotFound,
+            "generation-open-path",
+        )
+    })?;
+    let kind_matches = match output.target_kind {
+        InspectionTargetKindV1::ParquetFile
+        | InspectionTargetKindV1::OrcFile
+        | InspectionTargetKindV1::AvroFile
+        | InspectionTargetKindV1::CsvFile => output_metadata.is_file() && open_metadata.is_file(),
+        InspectionTargetKindV1::IcebergTable => output_metadata.is_dir() && open_metadata.is_file(),
+        InspectionTargetKindV1::PaimonTable
+        | InspectionTargetKindV1::DeltaTable
+        | InspectionTargetKindV1::HudiTable => output_metadata.is_dir() && open_metadata.is_dir(),
+    };
+    if !kind_matches {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::InvalidAuthority,
+            "generation-output-kind",
+        ));
+    }
+    Ok(())
+}
+
+fn build_published_generation_record(
+    job_id: &str,
+    worker: &WorkerPresentationBinding,
+    authority: &FrozenGenerationAuthority,
+    envelope: &GenerationResultEnvelopeV1,
+) -> Result<PublishedGenerationRecord, SelectedHostError> {
+    validate_published_generation(authority, envelope)?;
+    let published = authority
+        .parent
+        .validate_published_child(&authority.child_name)?;
+    let published_metadata = published.metadata().map_err(|_| {
+        SelectedHostError::new(
+            SelectedHostErrorCode::ReferenceNotFound,
+            "generation-output",
+        )
+    })?;
+    let mut resolved = BTreeMap::new();
+    let mut outputs = Vec::with_capacity(envelope.outputs.len());
+    for output in &envelope.outputs {
+        let output_reference = mint_private_identity("generated-output")?;
+        let target = resolved_output(&published, output)?;
+        resolved.insert(output_reference.clone(), target);
+        outputs.push(PublishedGeneratedOutput {
+            output_reference,
+            table: output.table.clone(),
+            format: output.format.clone(),
+            target_kind: output.target_kind,
+            row_count: output.row_count,
+            byte_count: output.byte_count,
+            relative_display_path: output.relative_output_path.clone(),
+        });
+    }
+    Ok(PublishedGenerationRecord {
+        request_sequence: authority.request_sequence,
+        binding: PublishedGenerationBinding {
+            generation_id: authority.generation_id.clone(),
+            job_id: job_id.into(),
+            directory_name: authority.child_name.clone(),
+            worker: worker.clone(),
+            total_rows: envelope.total_rows,
+            total_bytes: envelope.total_bytes,
+            outputs,
+        },
+        authority: authority.clone(),
+        published_device: published_metadata.dev(),
+        published_inode: published_metadata.ino(),
+        outputs: resolved,
+    })
+}
+
+fn resolved_output(
+    published: &Path,
+    output: &GeneratedOutputV1,
+) -> Result<ResolvedPublishedOutput, SelectedHostError> {
+    Ok(ResolvedPublishedOutput {
+        target_kind: output.target_kind,
+        path: validate_published_relative(published, &output.relative_open_path)?,
+        output_root: validate_published_relative(published, &output.relative_output_path)?,
+    })
+}
+
 fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>, SelectedHostError> {
     value
         .lock()
@@ -3141,6 +4190,7 @@ mod tests {
     use std::path::Path;
     use std::thread::JoinHandle;
 
+    use prisena_format_plugin_contract::grpc_wire::GenerationOutputDisposition;
     use prisena_format_plugin_contract::{
         ArtifactIdentity, InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
         QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
@@ -3151,9 +4201,10 @@ mod tests {
     };
     use prisena_format_plugin_host::WorkerConnectionConfig;
     use prisena_format_worker_runtime::{
-        AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GrpcRuntimeError,
+        AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GenerationExecution,
+        GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, GrpcRuntimeError,
         GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobExecutionContext, JobRuntimePolicy,
-        RetainedProjectionRequest,
+        RetainedProjectionRequest, execute_generation_job,
     };
 
     use super::*;
@@ -3165,6 +4216,94 @@ mod tests {
         AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
         ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
     };
+
+    #[test]
+    fn generation_worker_loss_is_unknown_unless_a_terminal_outcome_was_observed() {
+        let submission = SubmissionReference {
+            sequence: 7,
+            envelope_sha256: vec![7; 32],
+        };
+        let running = SubmissionSnapshot {
+            submission: Some(submission.clone()),
+            job: Some(JobReference {
+                job_id: Some("job-generation-loss".into()),
+            }),
+            state: JobState::Running as i32,
+            result_disposition: ResultDisposition::Unspecified as i32,
+            progress: None,
+            failure: None,
+            result: None,
+            credential_request: None,
+            job_policy_revision: Some("policy-1".into()),
+            admission_policy_revision: Some("admission-1".into()),
+            generation_output_disposition: GenerationOutputDisposition::NotPublished as i32,
+        };
+
+        let lost = generation_worker_loss_snapshot(
+            &submission,
+            Some(&running),
+            false,
+            "job-generation-loss",
+        );
+
+        assert_eq!(JobState::try_from(lost.state).unwrap(), JobState::Failed);
+        assert_eq!(
+            GenerationOutputDisposition::try_from(lost.generation_output_disposition).unwrap(),
+            GenerationOutputDisposition::Unknown
+        );
+        assert_eq!(lost.failure.unwrap().code.as_deref(), Some("workerLost"));
+
+        let fenced = generation_worker_loss_snapshot(
+            &submission,
+            Some(&running),
+            true,
+            "job-generation-loss",
+        );
+        assert_eq!(
+            GenerationOutputDisposition::try_from(fenced.generation_output_disposition).unwrap(),
+            GenerationOutputDisposition::NotPublished
+        );
+
+        let mut published = running;
+        published.state = JobState::Succeeded as i32;
+        published.result_disposition = ResultDisposition::Available as i32;
+        published.generation_output_disposition = GenerationOutputDisposition::Published as i32;
+        published.result = Some(ResultReference {
+            context: None,
+            job: Some(JobReference {
+                job_id: Some("job-generation-loss".into()),
+            }),
+            result_id: Some("result-generation-loss".into()),
+            private_result_schema_sha256: Some("a".repeat(64)),
+            encoded_bytes: 1,
+            object_sha256: vec![1; 32],
+            published_session: None,
+            call_policy: None,
+            query_run_envelope_json: None,
+            generation_result_envelope_json: None,
+        });
+
+        let preserved = generation_worker_loss_snapshot(
+            &submission,
+            Some(&published),
+            false,
+            "job-generation-loss",
+        );
+
+        assert_eq!(
+            JobState::try_from(preserved.state).unwrap(),
+            JobState::Succeeded
+        );
+        assert_eq!(
+            GenerationOutputDisposition::try_from(preserved.generation_output_disposition).unwrap(),
+            GenerationOutputDisposition::Published
+        );
+        assert!(preserved.result.is_none());
+        assert_eq!(
+            ResultDisposition::try_from(preserved.result_disposition).unwrap(),
+            ResultDisposition::Unspecified
+        );
+    }
 
     struct WorkspaceRecognizer;
     struct BoundWorkspaceRecognizer;
@@ -3185,6 +4324,55 @@ mod tests {
                 context.authorize_read_attempt()?;
                 context.admit_read_completion()?;
             }
+            if job.operation_key == "lifecycle.generate" {
+                let delay_millis =
+                    serde_json::from_slice::<serde_json::Value>(&job.private_request)
+                        .ok()
+                        .and_then(|value| value["delayMillis"].as_u64())
+                        .unwrap_or(0)
+                        .min(5_000);
+                let plan = GenerationPlan {
+                    outputs: vec![GenerationOutputIdentity {
+                        output_key: "region-parquet".into(),
+                        table: "region".into(),
+                        format: "parquet".into(),
+                        target_kind: InspectionTargetKindV1::ParquetFile,
+                        relative_output_path: "parquet/region.parquet".into(),
+                        relative_open_path: "parquet/region.parquet".into(),
+                    }],
+                };
+                return execute_generation_job(
+                    &job,
+                    &context,
+                    plan,
+                    &|_: &GenerationPlan, root: &Path, context: &JobExecutionContext| {
+                        context.check_cancelled()?;
+                        let deadline = std::time::Instant::now()
+                            + std::time::Duration::from_millis(delay_millis);
+                        while std::time::Instant::now() < deadline {
+                            context.check_cancelled()?;
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                        }
+                        std::fs::create_dir(root.join("parquet"))
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generation"))?;
+                        std::fs::write(root.join("parquet/region.parquet"), b"fake")
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generation"))?;
+                        Ok(GenerationExecution {
+                            private_result: br#"{"complete":true}"#.to_vec(),
+                            outputs: vec![GenerationWrittenOutput {
+                                output_key: "region-parquet".into(),
+                                table: "region".into(),
+                                format: "parquet".into(),
+                                target_kind: InspectionTargetKindV1::ParquetFile,
+                                row_count: 5,
+                                byte_count: 4,
+                                relative_output_path: "parquet/region.parquet".into(),
+                                relative_open_path: "parquet/region.parquet".into(),
+                            }],
+                        })
+                    },
+                );
+            }
             if job.operation_key == "lifecycle.open" {
                 let session_id = "worker-session-reused".to_owned();
                 let mut sessions = self
@@ -3202,6 +4390,7 @@ mod tests {
                     .unwrap(),
                     published_session_id: Some(session_id),
                     query_run: None,
+                    generation_result: None,
                 });
             }
             let session_id = job
@@ -3222,6 +4411,7 @@ mod tests {
                 private_result: br#"{"result":"complete"}"#.to_vec(),
                 published_session_id: None,
                 query_run,
+                generation_result: None,
             })
         }
 
@@ -3245,6 +4435,7 @@ mod tests {
                 .unwrap(),
                 published_session_id: None,
                 query_run: None,
+                generation_result: None,
             })
         }
 
@@ -3371,6 +4562,44 @@ mod tests {
         .unwrap()
     }
 
+    fn run_generation(
+        workbench: &Workbench,
+        worker: &WorkerConnection,
+        destination: &SelectedGenerationDestination,
+        generation_id: &str,
+        directory_name: &str,
+    ) -> PublishedGenerationBinding {
+        let sequence = workbench
+            .prepare_generation(
+                "lifecycle.generate",
+                generation_id,
+                destination,
+                directory_name,
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let submitted = workbench.submit_prepared(sequence).unwrap();
+        assert_eq!(submitted.disposition, SubmissionDisposition::Accepted);
+        let job_id = submitted.job_id.unwrap();
+        let reference = wait_for_result(worker, &job_id);
+        let terminal = workbench.poll_job(&job_id).unwrap().unwrap();
+        assert_eq!(
+            GenerationOutputDisposition::try_from(terminal.generation_output_disposition).unwrap(),
+            GenerationOutputDisposition::Published
+        );
+        let fetched = workbench.fetch_result(&job_id).unwrap().unwrap();
+        assert_eq!(fetched.reference, reference);
+        let receipt = workbench
+            .accept_decoded_result(&job_id, fetched.reference)
+            .unwrap();
+        assert!(matches!(
+            receipt.disposition,
+            AckDisposition::Claimed | AckDisposition::AlreadyApplied
+        ));
+        receipt.published_generation.unwrap()
+    }
+
     fn bound_remote_source() -> (Arc<SessionSourceAuthority>, String) {
         let directory = tempfile::tempdir().unwrap();
         let settings = match NativeSettings::open(directory.path()).unwrap() {
@@ -3462,6 +4691,290 @@ mod tests {
         let denied = SelectedHostError::from(WorkerConnectionError::PermissionDenied);
         assert_eq!(denied.code, SelectedHostErrorCode::PermissionDenied);
         assert_eq!(denied.subject, "worker-owner");
+    }
+
+    #[test]
+    fn generation_binding_is_window_owned_current_and_survives_worker_loss() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-generation", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-generation".into(),
+                "epoch-generation".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-generation").unwrap();
+        let peer = process.create_workbench("window-generation-peer").unwrap();
+        let output_parent = tempfile::tempdir().unwrap();
+        let selection = workbench
+            .select_generation_directory(output_parent.path().to_path_buf())
+            .unwrap();
+        let destination = SelectedGenerationDestination::Selected {
+            directory_id: selection.directory_id.clone(),
+        };
+
+        let canceled_before_submit = workbench
+            .prepare_generation(
+                "lifecycle.generate",
+                "generation-canceled-before-submit",
+                &destination,
+                "canceled-before-submit",
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        assert_eq!(
+            workbench.cancel_submission(canceled_before_submit).unwrap(),
+            AckDisposition::Fenced
+        );
+        let canceled = workbench.lookup_submission(canceled_before_submit).unwrap();
+        assert_eq!(
+            JobState::try_from(canceled.state).unwrap(),
+            JobState::Canceled
+        );
+        assert_eq!(
+            GenerationOutputDisposition::try_from(canceled.generation_output_disposition).unwrap(),
+            GenerationOutputDisposition::NotPublished
+        );
+
+        let pending = workbench
+            .prepare_generation(
+                "lifecycle.generate",
+                "generation-pending",
+                &destination,
+                "pending-output",
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let conflict = workbench
+            .prepare_generation(
+                "lifecycle.generate",
+                "generation-conflict",
+                &destination,
+                "conflict-output",
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(conflict.code, SelectedHostErrorCode::OperationInFlight);
+        let submitted = workbench.submit_prepared(pending).unwrap();
+        let pending_job_id = submitted.job_id.unwrap();
+        let pending_reference = wait_for_result(&worker, &pending_job_id);
+        workbench.poll_job(&pending_job_id).unwrap();
+        let pending_result = workbench.fetch_result(&pending_job_id).unwrap().unwrap();
+        assert_eq!(pending_result.reference, pending_reference);
+        let first = workbench
+            .accept_decoded_result(&pending_job_id, pending_result.reference)
+            .unwrap()
+            .published_generation
+            .unwrap();
+
+        let foreign = peer
+            .prepare_generation(
+                "lifecycle.generate",
+                "generation-foreign",
+                &destination,
+                "foreign-output",
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(foreign.code, SelectedHostErrorCode::OwnerMismatch);
+
+        let first_reference = first.outputs[0].output_reference.clone();
+        let first_resolved = workbench
+            .resolve_published_output(&first_reference)
+            .unwrap();
+        assert_eq!(fs::read(&first_resolved.path).unwrap(), b"fake");
+
+        let second = run_generation(
+            &workbench,
+            &worker,
+            &destination,
+            "generation-current",
+            "current-output",
+        );
+        assert_eq!(workbench.current_published_generation().unwrap(), second);
+        let stale = workbench
+            .resolve_published_output(&first_reference)
+            .unwrap_err();
+        assert_eq!(stale.code, SelectedHostErrorCode::ReferenceNotFound);
+        let second_resolved = workbench
+            .resolve_published_output(&second.outputs[0].output_reference)
+            .unwrap();
+        assert_eq!(fs::read(&second_resolved.path).unwrap(), b"fake");
+
+        let delayed_sequence = workbench
+            .prepare_generation(
+                "lifecycle.generate",
+                "generation-delayed-receipt",
+                &destination,
+                "delayed-output",
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let delayed_job_id = workbench
+            .submit_prepared(delayed_sequence)
+            .unwrap()
+            .job_id
+            .unwrap();
+        let delayed_reference = wait_for_result(&worker, &delayed_job_id);
+        workbench.poll_job(&delayed_job_id).unwrap();
+        let delayed_result = workbench.fetch_result(&delayed_job_id).unwrap().unwrap();
+        assert_eq!(delayed_result.reference, delayed_reference);
+        let latest = run_generation(
+            &workbench,
+            &worker,
+            &destination,
+            "generation-latest",
+            "latest-output",
+        );
+        let delayed_receipt = workbench
+            .accept_decoded_result(&delayed_job_id, delayed_result.reference)
+            .unwrap();
+        assert!(delayed_receipt.published_generation.is_none());
+        assert_eq!(workbench.current_published_generation().unwrap(), latest);
+        let second = latest;
+
+        worker.abort();
+        assert_eq!(
+            fs::read(
+                workbench
+                    .resolve_published_output(&second.outputs[0].output_reference)
+                    .unwrap()
+                    .path
+            )
+            .unwrap(),
+            b"fake"
+        );
+        assert_eq!(
+            workbench
+                .resolve_published_generation_directory(&second.generation_id)
+                .unwrap(),
+            output_parent
+                .path()
+                .canonicalize()
+                .unwrap()
+                .join("latest-output")
+        );
+
+        let (replacement_worker, replacement_runtime) =
+            connected_worker("worker-generation-replacement", 2);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-generation".into(),
+                "epoch-generation-replacement".into(),
+                Arc::clone(&replacement_worker),
+            )
+            .unwrap();
+        workbench
+            .accept_published_output_source(
+                "lifecycle.open",
+                "open-generated-after-loss",
+                &second.outputs[0].output_reference,
+            )
+            .unwrap();
+        let (open_job, open_reference, _) = completed_preaccepted_open(
+            &workbench,
+            &replacement_worker,
+            "open-generated-after-loss",
+        );
+        assert!(
+            workbench
+                .accept_decoded_result(&open_job, open_reference)
+                .unwrap()
+                .attachment
+                .is_some()
+        );
+
+        let latest_path = output_parent.path().join("latest-output");
+        fs::rename(
+            &latest_path,
+            output_parent.path().join("latest-output-original"),
+        )
+        .unwrap();
+        fs::create_dir(&latest_path).unwrap();
+        let changed = workbench
+            .resolve_published_generation_directory(&second.generation_id)
+            .unwrap_err();
+        assert_eq!(changed.code, SelectedHostErrorCode::InvalidAuthority);
+
+        workbench.fence();
+        peer.fence();
+        let _ = workbench.shutdown();
+        let _ = peer.shutdown();
+        let _ = replacement_worker.shutdown();
+        let _ = runtime.join();
+        let _ = replacement_runtime.join();
+    }
+
+    #[test]
+    fn active_generation_worker_loss_becomes_terminal_unknown() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-generation-active-loss", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-generation-active-loss".into(),
+                "epoch-generation-active-loss".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process
+            .create_workbench("window-generation-active-loss")
+            .unwrap();
+        let output_parent = tempfile::tempdir().unwrap();
+        let selection = workbench
+            .select_generation_directory(output_parent.path().to_path_buf())
+            .unwrap();
+        let sequence = workbench
+            .prepare_generation(
+                "lifecycle.generate",
+                "generation-active-loss",
+                &SelectedGenerationDestination::Selected {
+                    directory_id: selection.directory_id,
+                },
+                "active-loss-output",
+                PrivateFormatPayload::new(br#"{"delayMillis":500}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let job_id = workbench.submit_prepared(sequence).unwrap().job_id.unwrap();
+        for _ in 0..100 {
+            let snapshot = workbench.poll_job(&job_id).unwrap().unwrap();
+            if JobState::try_from(snapshot.state).unwrap() == JobState::Running {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        worker.abort();
+        let lost = workbench.poll_job(&job_id).unwrap().unwrap();
+
+        assert_eq!(JobState::try_from(lost.state).unwrap(), JobState::Failed);
+        assert_eq!(lost.failure.unwrap().code.as_deref(), Some("workerLost"));
+        assert_eq!(
+            GenerationOutputDisposition::try_from(lost.generation_output_disposition).unwrap(),
+            GenerationOutputDisposition::Unknown
+        );
+        assert!(
+            lock(&workbench.state)
+                .unwrap()
+                .unfinished_generation
+                .is_none()
+        );
+        assert!(!output_parent.path().join("active-loss-output").exists());
+
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = runtime.join();
     }
 
     #[test]

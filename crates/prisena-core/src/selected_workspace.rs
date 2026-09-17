@@ -218,6 +218,30 @@ impl SelectedWorkspaceRegistry {
         Ok(lock(&self.root)?.as_ref().map(|root| root.summary.clone()))
     }
 
+    pub(crate) fn authorized_local_root_path(
+        &self,
+        root_id: &str,
+    ) -> Result<PathBuf, SelectedHostError> {
+        let root = lock(&self.root)?;
+        let root = root
+            .as_ref()
+            .filter(|root| root.summary.root_id == root_id)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        if root.path.canonicalize().ok().as_ref() != Some(&root.path)
+            || fs::symlink_metadata(&root.path).map_or(true, |metadata| {
+                !metadata.is_dir() || metadata.file_type().is_symlink()
+            })
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "workspace-root",
+            ));
+        }
+        Ok(root.path.clone())
+    }
+
     pub fn list(
         &self,
         root_id: &str,

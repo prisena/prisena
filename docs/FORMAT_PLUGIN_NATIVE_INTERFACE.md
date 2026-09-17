@@ -1,7 +1,7 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport, common Jobs, native availability, delegated source authority, Worker-owned Sessions and the default package seam implemented.** ADR-0139 through
+> **Accepted target; transport, common Jobs, native availability, delegated source/output authority, Worker-owned Sessions, Query and generation publication foundations, and the default package seam implemented.** ADR-0139 through
 > ADR-0146 define this interface. The `selected-worker` host now owns the
 > independent per-entry supervisor, bounded capability-directory read/retry
 > commands and application-wide revision event. The non-shipping Worker uses the exact
@@ -21,6 +21,12 @@
 > non-shipping default-worker lifecycle adapter executes DataFusion against its
 > Session provider, fully drains results and reports independent native plan
 > and metric outcomes.
+> Generate now carries one native-path create-only grant into a Worker-owned
+> mode-0700 staging transaction, reports an honest publication disposition and
+> returns a bounded relative-path envelope. The selected host installs one
+> current Window binding before receipt and resolves its opaque Open/Reveal
+> actions after Worker loss. The non-shipping lifecycle adapter proves all
+> eight fake output shapes and sequential direct fake ORC/Hudi helpers.
 > The selected host and runtime also implement exact local/remote source grants,
 > post-capacity credential request/supply, expiry/read gates and correlated
 > Connection Revision revocation with epoch failure on a missing acknowledgement.
@@ -30,8 +36,8 @@
 > and every isolated-feature binary fail closed before startup publication.
 > The frontend capability store and availability presentation are still pending.
 > The application still defaults to the static `compatibility-all`
-> composition; production format Session adapters, generation and
-> the final cutover remain pending.
+> composition; production format Session/writer adapters, real helper resource
+> closures, frontend integration and the final cutover remain pending.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
 Jobs, Query, generation, source/output authority, Worker loss or native
@@ -319,6 +325,18 @@ validation. No arbitrary engine key/SQL `SET` passthrough or host engine parser
 is admitted.
 
 ## Worker-owned generation
+
+Issue #311 implements this section's common contract, runtime and host
+foundation. `DelegatedOutputAuthority` is native-only and carries the exact
+parent bytes and directory identity; Generate Jobs expose bounded progress and
+`notPublished`/`published`/`unknown`; the Worker runtime owns identity-safe
+staging cleanup and a no-replace publication claim; and the host validates the
+bounded result before installing its current binding. Tauri owns the picker,
+Finder command and conversion of an opaque output reference into an ordinary
+fresh Open source. The default lifecycle adapter is deliberately non-shipping:
+its fake writers and self-hosted fake helpers prove process/pipe/publication
+behavior but do not claim production format output or packaged ORC/Hudi
+resources.
 
 The host turns an opaque local Root/picker selection into Delegated Output
 Authority for exactly one normal child name under a canonical parent. The

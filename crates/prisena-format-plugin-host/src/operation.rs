@@ -1,13 +1,16 @@
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     future::Future,
     io, mem,
     net::Shutdown,
     os::{
         fd::{AsRawFd, RawFd},
+        unix::ffi::OsStrExt,
         unix::net::UnixStream as StdUnixStream,
     },
+    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -17,11 +20,12 @@ use std::{
 
 use hyper_util::rt::TokioIo;
 use prisena_format_plugin_contract::{
-    ArtifactIdentity, InspectionTargetKindV1, MAX_QUERY_RUN_ENVELOPE_BYTES,
-    MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, OperationCatalogV1, OperationContractIdentity,
-    OperationDeclarationV1, OperationProtocolPolicyV1, QUERY_RUN_ENVELOPE_SCHEMA_V1,
-    QueryRunEnvelopeV1, QuerySettingsSnapshotV1, WorkerCallPolicyV1, WorkerJobPolicyV1,
-    WorkerJobSettingsV1, WorkerOpenReadPolicyV1, default_query_settings_v1,
+    ArtifactIdentity, GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GenerationResultEnvelopeV1,
+    InspectionTargetKindV1, MAX_GENERATION_RESULT_ENVELOPE_BYTES, MAX_QUERY_RUN_ENVELOPE_BYTES,
+    MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, OperationCatalogV1, OperationClassV1,
+    OperationContractIdentity, OperationDeclarationV1, OperationProtocolPolicyV1,
+    QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryRunEnvelopeV1, QuerySettingsSnapshotV1, WorkerCallPolicyV1,
+    WorkerJobPolicyV1, WorkerJobSettingsV1, WorkerOpenReadPolicyV1, default_query_settings_v1,
     encode_worker_call_policy_v1, encode_worker_job_policy_v1, encode_worker_job_settings_v1,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_ENCODED_MESSAGE_BYTES, CONTROL_ENCODED_MESSAGE_BYTES,
@@ -31,15 +35,15 @@ use prisena_format_plugin_contract::{
     grpc_wire::{
         AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest,
         ArtifactIdentity as WireArtifactIdentity, CallContext, CallPolicySnapshot,
-        CancelJobRequest, ContractIdentity, ControlAck, FetchResultRequest, JobPolicySnapshot,
-        JobReference, JobState, Lane, LaneBinding, LaneHelloRequest, LookupSubmissionRequest,
-        OwnerReference, PolicyValue, PollJobsReply, PollJobsRequest, ProjectRetainedRequest,
-        ReleaseOwnerRequest, ReleaseSessionRequest, ResultDisposition, ResultReference,
-        RetireSubmissionsRequest, RevokeConnectionRevisionRequest, SessionReference,
-        ShutdownRequest, SourceAuthority, SubmissionDisposition, SubmissionReference,
-        SubmissionSnapshot, SubmitJobReply, SubmitJobRequest, SupplyCredentialsRequest,
-        TransferChunk, TransferReference, WatchLaneRequest, bulk_lane_client::BulkLaneClient,
-        control_lane_client::ControlLaneClient,
+        CancelJobRequest, ContractIdentity, ControlAck, DelegatedOutputAuthority,
+        FetchResultRequest, GenerationOutputDisposition, JobPolicySnapshot, JobReference, JobState,
+        Lane, LaneBinding, LaneHelloRequest, LookupSubmissionRequest, OwnerKind, OwnerReference,
+        PolicyValue, PollJobsReply, PollJobsRequest, ProjectRetainedRequest, ReleaseOwnerRequest,
+        ReleaseSessionRequest, ResultDisposition, ResultReference, RetireSubmissionsRequest,
+        RevokeConnectionRevisionRequest, SessionReference, ShutdownRequest, SourceAuthority,
+        SubmissionDisposition, SubmissionReference, SubmissionSnapshot, SubmitJobReply,
+        SubmitJobRequest, SupplyCredentialsRequest, TransferChunk, TransferReference,
+        WatchLaneRequest, bulk_lane_client::BulkLaneClient, control_lane_client::ControlLaneClient,
     },
     managed_operation_protocol_policy_v1, operation_catalog_sha256, validate_operation_catalog_v1,
     validate_query_settings_v1, validate_worker_job_policy_v1, validate_worker_job_settings_v1,
@@ -80,6 +84,7 @@ pub struct HostJobRequest {
     pub source_reference: Option<String>,
     pub connection_revision: Option<String>,
     pub source_authority: Option<SourceAuthority>,
+    pub output_authority: Option<DelegatedOutputAuthority>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,6 +119,7 @@ pub struct HostJobResult {
     pub reference: ResultReference,
     pub private_result: Vec<u8>,
     pub query_run: Option<QueryRunEnvelopeV1>,
+    pub generation_result: Option<GenerationResultEnvelopeV1>,
 }
 
 impl PreparedHostJob {
@@ -569,6 +575,19 @@ impl WorkerConnection {
             .declarations
             .get(&request.operation_key)
             .ok_or(WorkerConnectionError::InvalidRequest)?;
+        match (declaration.class, request.output_authority.as_ref()) {
+            (OperationClassV1::Generation, Some(authority))
+                if valid_output_authority(
+                    authority,
+                    declaration,
+                    &request.owner,
+                    self.process_epoch(),
+                ) => {}
+            (OperationClassV1::Generation, _) | (_, Some(_)) => {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            _ => {}
+        }
         let query_settings_json = match (&declaration.query, query_settings) {
             (Some(query), settings) => {
                 let settings = settings.unwrap_or_else(|| default_query_settings_v1(query));
@@ -668,6 +687,7 @@ impl WorkerConnection {
             connection_revision: request.connection_revision,
             source_authority: request.source_authority,
             query_settings_json,
+            output_authority: request.output_authority,
         };
         wire.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&wire);
         let mut policy = self.inner.policies.lock().map_err(|_| {
@@ -1027,6 +1047,23 @@ impl WorkerConnection {
                 self.fail_protocol();
                 WorkerConnectionError::WorkerLost
             })?;
+        let generation_result = reference
+            .generation_result_envelope_json
+            .as_deref()
+            .map(serde_json::from_slice)
+            .transpose()
+            .map_err(|_| {
+                self.fail_protocol();
+                WorkerConnectionError::WorkerLost
+            })?;
+        if reference
+            .generation_result_envelope_json
+            .as_ref()
+            .is_some_and(|encoded| encoded.len() > MAX_GENERATION_RESULT_ENVELOPE_BYTES)
+        {
+            self.fail_protocol();
+            return Err(WorkerConnectionError::WorkerLost);
+        }
         if query_run.as_ref().is_some_and(|run: &QueryRunEnvelopeV1| {
             run.result_coverage.result_payload_bytes != reference.encoded_bytes
                 || run.result_coverage.result_payload_bytes != bytes.len() as u64
@@ -1038,6 +1075,7 @@ impl WorkerConnection {
             reference,
             private_result: bytes,
             query_run,
+            generation_result,
         })
     }
 
@@ -2056,6 +2094,8 @@ fn valid_submission_snapshot(
     if allow_unseen && snapshot.job.is_none() {
         return state == Some(JobState::Unspecified)
             && disposition == Some(ResultDisposition::Unspecified)
+            && GenerationOutputDisposition::try_from(snapshot.generation_output_disposition).ok()
+                == Some(GenerationOutputDisposition::Unspecified)
             && snapshot.result.is_none()
             && snapshot.credential_request.is_none()
             && snapshot
@@ -2074,6 +2114,7 @@ fn valid_submission_snapshot(
     };
     if state.is_none_or(|state| state == JobState::Unspecified)
         || disposition.is_none()
+        || GenerationOutputDisposition::try_from(snapshot.generation_output_disposition).is_err()
         || snapshot
             .result
             .as_ref()
@@ -2097,6 +2138,48 @@ fn valid_submission_snapshot(
         return false;
     }
     true
+}
+
+fn valid_output_authority(
+    authority: &DelegatedOutputAuthority,
+    declaration: &OperationDeclarationV1,
+    owner: &OwnerReference,
+    process_epoch: Option<&str>,
+) -> bool {
+    authority
+        .authority_id
+        .as_deref()
+        .is_some_and(|value| valid_wire_id(value, 128))
+        && authority
+            .owner_window_id
+            .as_deref()
+            .is_some_and(|value| valid_wire_id(value, 128))
+        && authority
+            .generation_id
+            .as_deref()
+            .is_some_and(|value| valid_wire_id(value, 128))
+        && OwnerKind::try_from(owner.kind).ok() == Some(OwnerKind::Generation)
+        && authority.owner_window_id == owner.window_id
+        && authority.generation_id == owner.owner_id
+        && authority
+            .worker_group_id
+            .as_deref()
+            .is_some_and(|value| valid_wire_id(value, 128))
+        && authority
+            .process_epoch
+            .as_deref()
+            .is_some_and(|value| valid_wire_id(value, 128) && Some(value) == process_epoch)
+        && authority.function_id.as_deref() == Some(declaration.function_id.as_str())
+        && authority.operation_key.as_deref() == Some(declaration.operation_key.as_str())
+        && !authority.canonical_parent.is_empty()
+        && authority.canonical_parent.len() <= prisena_format_plugin_contract::MAX_SOURCE_PATH_BYTES
+        && !authority.canonical_parent.contains(&0)
+        && Path::new(OsStr::from_bytes(&authority.canonical_parent)).is_absolute()
+        && authority.parent_inode != 0
+        && authority
+            .child_name
+            .as_deref()
+            .is_some_and(prisena_format_plugin_contract::valid_generation_child_name_v1)
 }
 
 fn valid_result_reference(result: &ResultReference, job_id: &str, context: &CallContext) -> bool {
@@ -2123,6 +2206,15 @@ fn valid_result_reference(result: &ResultReference, job_id: &str, context: &Call
                 && serde_json::from_slice::<QueryRunEnvelopeV1>(bytes)
                     .is_ok_and(|run| run.schema_version == QUERY_RUN_ENVELOPE_SCHEMA_V1)
         })
+        && result
+            .generation_result_envelope_json
+            .as_ref()
+            .is_none_or(|bytes| {
+                bytes.len() <= MAX_GENERATION_RESULT_ENVELOPE_BYTES
+                    && serde_json::from_slice::<GenerationResultEnvelopeV1>(bytes).is_ok_and(
+                        |result| result.schema_version == GENERATION_RESULT_ENVELOPE_SCHEMA_V1,
+                    )
+            })
 }
 
 fn decode_ack(acknowledgement: ControlAck) -> Result<AckDisposition, WorkerConnectionError> {
@@ -2175,6 +2267,7 @@ mod tests {
             process_epoch: "deadline-test".into(),
             connection_epoch: 1,
             selected_function_ids: BTreeSet::from([
+                "parquet.generate".into(),
                 "parquet.query".into(),
                 "parquet.recognize".into(),
             ]),

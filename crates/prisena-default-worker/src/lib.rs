@@ -13,6 +13,8 @@ mod process;
 mod query_engine;
 
 #[cfg(feature = "lifecycle-test-adapter")]
+mod lifecycle_generation;
+#[cfg(feature = "lifecycle-test-adapter")]
 mod test_adapter;
 
 #[cfg(feature = "lifecycle-test-adapter")]
@@ -76,6 +78,19 @@ pub fn run_native_default_worker() -> Result<(), NativeWorkerError> {
     let platform = native_platform();
     let assembly = assemble_compiled_worker(&platform)?;
     process::run(assembly, &platform)
+}
+
+/// Runs the doc-hidden lifecycle helper mode before Worker startup.
+#[cfg(feature = "lifecycle-test-adapter")]
+#[doc(hidden)]
+pub fn run_lifecycle_generation_helper_if_requested() -> Option<i32> {
+    lifecycle_generation::run_helper_if_requested()
+}
+
+#[cfg(not(feature = "lifecycle-test-adapter"))]
+#[doc(hidden)]
+pub fn run_lifecycle_generation_helper_if_requested() -> Option<i32> {
+    None
 }
 
 fn assemble_compiled_worker(
@@ -167,7 +182,7 @@ mod tests {
             assembly.catalog().compiled_private_roles(),
             [
                 "adapter.parquet.lifecycle-test.v1",
-                "private-catalog.c23575aa2ecf435635e6c5461187fd6434eb14874b15b48140f61c133baf3d54"
+                "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
             ]
         );
     }

@@ -115,7 +115,11 @@ result receipt. Finder Reveal and ordinary fresh Open use that binding and do
 not require a live completed Job. Explicit Cancel enforces helper/staging drain;
 Window close requests background cancellation; published output is user-owned
 and never deleted by result expiry/restart. Unknown publication after Worker
-loss remains explicit. This design is accepted and unimplemented.
+loss remains explicit. Issue #311 implements the common output authority,
+Worker Job/staging/publication transaction, bounded result and current host
+binding, plus a non-shipping eight-format fake-writer and one-shot-helper
+proof. Production writers/resources, Generation Tab integration and the final
+application cutover remain pending.
 
 ## Implemented baseline retained for regression
 

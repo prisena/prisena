@@ -1,8 +1,11 @@
 # ADR-0146: Own generation, publication and helpers in the Worker
 
 - **Status:** Accepted on 2026-09-16. The owner directed the map to adopt the
-  recommended design without another per-question approval round. Production
-  implementation and native/resource acceptance remain pending.
+  recommended design without another per-question approval round. The common
+  generation authority, Worker publication transaction, result and host-binding
+  foundation was implemented on 2026-09-17 by #311. Production writers/helper
+  resources, frontend integration, native product acceptance and the
+  Application Worker Cutover remain pending.
 - **Decision ticket:** [Decide worker-owned generation and helper
   processes](https://github.com/prisena/prisena/issues/298)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing
@@ -47,6 +50,43 @@ with configurable per-Worker capacity and cancellation drain. The Default
 Format Worker owns all writers and both helper resources. The host remains the
 only picker/Finder/Window owner, and a Job Result Receipt has a lifetime
 separate from user-owned filesystem output.
+
+## Implemented foundation
+
+Issue #311 implements the format-neutral and production-shaped non-shipping
+slice of this decision:
+
+- the gRPC Job envelope carries one Window/Generation/Worker-correlated native
+  path-byte output grant, generation progress and an explicit publication
+  disposition; the common result contract bounds and validates at most 64
+  relative output records;
+- the Worker runtime admits at most one unfinished Generation per Window,
+  shares configurable cross-Window capacity, owns a hidden mode-0700
+  same-parent staging directory and resolves cancel/owner release against one
+  atomic publication claim before `renameat(..., NOREPLACE)`;
+- pre-publication validation checks the exact non-overlapping requested set,
+  normal contained Open paths, target kinds, link-free bounded trees and exact
+  row/byte totals; identity-safe cleanup never follows or removes a substituted
+  tree;
+- the non-shipping default-worker lifecycle adapter produces all eight fake
+  output shapes. Its fake ORC/Hudi helpers launch the exact retained executable
+  directly with a cleared checked environment, unusable PATH, only stdio after
+  exec, private mode-0700 home/temp, bounded input/progress/diagnostics, one
+  child at a time and cancel kill/reap/drain;
+- the selected host retains the chosen parent descriptor and identity, rejects
+  foreign/stale selections and same-name children, validates the published
+  envelope, installs one current Published Generation Binding before result
+  receipt and invalidates the prior binding's opaque references; and
+- the selected Tauri seam owns the local picker, Finder reveal and conversion
+  of a current opaque output reference into an ordinary fresh Open source. The
+  binding and those path checks survive loss and replacement of the producing
+  Worker epoch.
+
+This foundation leaves the static compatibility Generator as the active
+product. Later adapter tickets connect real writers and admitted ORC/Hudi
+resource closures; later frontend/cutover work owns the Generation Tab and
+native presentation matrix. The lifecycle fake is implementation evidence,
+not a production-format or distribution claim.
 
 ## Decision
 

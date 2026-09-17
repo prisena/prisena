@@ -25,13 +25,14 @@ use prisena_core::workspace_root::{
     WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, HostSessionAttachment, PrivateFormatPayload, ProcessWorkbenchRuntime,
+    FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment, PrivateFormatPayload,
+    ProcessWorkbenchRuntime, PublishedGenerationBinding, SelectedGenerationDestination,
     SelectedHostError, SessionReferenceKind, Workbench,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
 use prisena_format_plugin_host::contract::grpc_wire::{
-    AckDisposition, JobState, ResultDisposition, SubmissionDisposition,
+    AckDisposition, GenerationOutputDisposition, JobState, ResultDisposition, SubmissionDisposition,
 };
 use prisena_format_plugin_host::contract::{
     QueryImplementationDeclarationV1, QuerySettingDescriptorV1, QuerySettingValueV1,
@@ -344,6 +345,30 @@ struct FormatQueryCommandRequest {
     private_payload_json: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FormatGenerationCommandRequest {
+    operation_key: String,
+    generation_id: String,
+    destination: SelectedGenerationDestination,
+    directory_name: String,
+    private_payload_json: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PublishedGenerationOutputRequest {
+    operation_key: String,
+    output_reference: String,
+    open_request_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PublishedGenerationDirectoryRequest {
+    generation_id: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FormatOperationCommandResponse {
@@ -367,6 +392,17 @@ struct FormatJobPollResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     total: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    current_table: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    acknowledged_rows: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    completed_outputs: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_outputs: Option<u32>,
+    generation_output_disposition: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
     failure_code: Option<String>,
     result_available: bool,
 }
@@ -378,6 +414,8 @@ struct FormatJobResultResponse {
     publishes_session: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     query_run: Option<prisena_format_plugin_host::contract::QueryRunEnvelopeV1>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation_result: Option<prisena_format_plugin_host::contract::GenerationResultEnvelopeV1>,
 }
 
 #[derive(Debug, Serialize)]
@@ -386,6 +424,8 @@ struct FormatJobAckResponse {
     disposition: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     attachment: Option<HostSessionAttachment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    published_generation: Option<PublishedGenerationBinding>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -461,6 +501,7 @@ async fn cancel_format_submission<R: Runtime>(
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(disposition),
         attachment: None,
+        published_generation: None,
     })
 }
 
@@ -480,6 +521,7 @@ async fn retire_format_submissions<R: Runtime>(
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(disposition),
         attachment: None,
+        published_generation: None,
     })
 }
 
@@ -549,6 +591,74 @@ async fn dispatch_format_operation<R: Runtime>(
     })
     .await
     .map_err(|_| "formatPluginDispatchFailed".to_owned())?
+    .map_err(command_error)?;
+    Ok(response)
+}
+
+#[tauri::command]
+async fn dispatch_format_generation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    request: FormatGenerationCommandRequest,
+) -> Result<FormatOperationCommandResponse, String> {
+    serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
+        .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
+    let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
+        .map_err(command_error)?;
+    let policy = settings.frozen_worker_job_policy().await?;
+    let workbench = state.workbench(window.label())?;
+    let operation_key = request.operation_key;
+    let availability = format_plugins.inner().clone();
+    let availability_operation = operation_key.clone();
+    let owner = window.label().to_owned();
+    let ready = tauri::async_runtime::spawn_blocking(move || {
+        availability.acquire_operation(&availability_operation, &owner)
+    })
+    .await
+    .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
+    let worker_group_id = ready.worker_group_id.clone();
+    state.register_worker_connections(vec![(
+        ready.worker_group_id,
+        ready.entry_reference,
+        ready.epoch_reference,
+        ready.connection,
+    )])?;
+    if workbench
+        .process_worker_registry()
+        .operation_descriptor(&operation_key)
+        .is_none_or(|descriptor| descriptor.worker_group_id != worker_group_id)
+    {
+        return Err("formatPluginOperationUnavailable".to_owned());
+    }
+    let response = tauri::async_runtime::spawn_blocking(move || {
+        let sequence = workbench.prepare_generation(
+            &operation_key,
+            &request.generation_id,
+            &request.destination,
+            &request.directory_name,
+            payload,
+            policy,
+        )?;
+        match workbench.submit_prepared(sequence) {
+            Ok(submission) => Ok(FormatOperationCommandResponse {
+                submission_sequence: submission.sequence,
+                disposition: submission_disposition_name(submission.disposition),
+                job_id: submission.job_id,
+            }),
+            Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
+                Ok(FormatOperationCommandResponse {
+                    submission_sequence: sequence,
+                    disposition: "uncertain",
+                    job_id: None,
+                })
+            }
+            Err(error) => Err(error),
+        }
+    })
+    .await
+    .map_err(|_| "formatPluginGenerationDispatchFailed".to_owned())?
     .map_err(command_error)?;
     Ok(response)
 }
@@ -709,6 +819,7 @@ async fn cancel_format_job<R: Runtime>(
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(disposition),
         attachment: None,
+        published_generation: None,
     })
 }
 
@@ -738,6 +849,7 @@ async fn fetch_format_job_result<R: Runtime>(
             private_payload_json,
             publishes_session,
             query_run: result.query_run,
+            generation_result: result.generation_result,
         }))
     })
     .await
@@ -785,6 +897,7 @@ async fn change_format_job_result<R: Runtime>(
                 .map(|disposition| prisena_core::FormatResultReceipt {
                     disposition,
                     attachment: None,
+                    published_generation: None,
                 })
         }
         .map_err(command_error)
@@ -794,6 +907,7 @@ async fn change_format_job_result<R: Runtime>(
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(receipt.disposition),
         attachment: receipt.attachment,
+        published_generation: receipt.published_generation,
     })
 }
 
@@ -872,6 +986,19 @@ enum PickWorkspaceRootResponse {
     },
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum PickGenerationDirectoryResponse {
+    Canceled,
+    Selected {
+        directory: GenerationDirectorySelection,
+    },
+}
+
 #[tauri::command]
 async fn pick_local_workspace_root<R: Runtime>(
     window: WebviewWindow<R>,
@@ -901,6 +1028,91 @@ async fn pick_local_workspace_root<R: Runtime>(
         path,
         format_plugins.inner(),
     )
+}
+
+#[tauri::command]
+async fn pick_generation_directory<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+) -> Result<PickGenerationDirectoryResponse, String> {
+    let app = window.app_handle().clone();
+    let parent = window.clone();
+    let selected = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_parent(&parent)
+            .set_title("Select Generation Output Folder")
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|_| "generationPickerFailed".to_owned())?;
+    let Some(path) = selected else {
+        return Ok(PickGenerationDirectoryResponse::Canceled);
+    };
+    let path = path
+        .into_path()
+        .map_err(|_| "generationPickerNonLocal".to_owned())?;
+    let workbench = state.workbench(window.label())?;
+    let directory =
+        tauri::async_runtime::spawn_blocking(move || workbench.select_generation_directory(path))
+            .await
+            .map_err(|_| "generationPickerFailed".to_owned())?
+            .map_err(command_error)?;
+    Ok(PickGenerationDirectoryResponse::Selected { directory })
+}
+
+#[tauri::command]
+fn get_current_published_generation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+) -> Result<Option<PublishedGenerationBinding>, String> {
+    Ok(state
+        .workbench(window.label())?
+        .current_published_generation())
+}
+
+#[tauri::command]
+fn accept_published_generation_output<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: PublishedGenerationOutputRequest,
+) -> Result<String, String> {
+    state
+        .workbench(window.label())?
+        .accept_published_output_source(
+            &request.operation_key,
+            &request.open_request_id,
+            &request.output_reference,
+        )
+        .map_err(command_error)
+}
+
+#[tauri::command]
+async fn reveal_published_generation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: PublishedGenerationDirectoryRequest,
+) -> Result<(), String> {
+    let workbench = state.workbench(window.label())?;
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        workbench.resolve_published_generation_directory(&request.generation_id)
+    })
+    .await
+    .map_err(|_| "generationRevealFailed".to_owned())?
+    .map_err(command_error)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(path)
+            .status()
+            .map_err(|_| "generationRevealFailed".to_owned())?;
+        status
+            .success()
+            .then_some(())
+            .ok_or_else(|| "generationRevealFailed".to_owned())
+    })
+    .await
+    .map_err(|_| "generationRevealFailed".to_owned())?
 }
 
 #[tauri::command]
@@ -1050,19 +1262,39 @@ fn project_job_snapshot(
         JobState::try_from(snapshot.state).map_err(|_| "formatPluginJobStateInvalid".to_owned())?;
     let result_disposition = ResultDisposition::try_from(snapshot.result_disposition)
         .map_err(|_| "formatPluginResultStateInvalid".to_owned())?;
+    let generation_output_disposition =
+        GenerationOutputDisposition::try_from(snapshot.generation_output_disposition)
+            .map_err(|_| "formatPluginGenerationStateInvalid".to_owned())?;
+    let progress = snapshot.progress;
     Ok(FormatJobPollResponse {
         job_id: snapshot.job.and_then(|job| job.job_id),
         state: job_state_name(state),
         result_disposition: result_disposition_name(result_disposition),
-        phase: snapshot
-            .progress
+        phase: progress
             .as_ref()
             .and_then(|progress| progress.phase.clone()),
-        completed: snapshot
-            .progress
+        completed: progress
             .as_ref()
             .and_then(|progress| progress.completed.clone()),
-        total: snapshot.progress.and_then(|progress| progress.total),
+        total: progress
+            .as_ref()
+            .and_then(|progress| progress.total.clone()),
+        current_table: progress
+            .as_ref()
+            .and_then(|progress| progress.current_table.clone()),
+        current_format: progress
+            .as_ref()
+            .and_then(|progress| progress.current_format.clone()),
+        acknowledged_rows: progress
+            .as_ref()
+            .and_then(|progress| progress.acknowledged_rows),
+        completed_outputs: progress
+            .as_ref()
+            .and_then(|progress| progress.completed_outputs),
+        total_outputs: progress.and_then(|progress| progress.total_outputs),
+        generation_output_disposition: generation_output_disposition_name(
+            generation_output_disposition,
+        ),
         failure_code: snapshot.failure.and_then(|failure| failure.code),
         result_available: snapshot.result.is_some(),
     })
@@ -1097,6 +1329,15 @@ fn result_disposition_name(disposition: ResultDisposition) -> &'static str {
         ResultDisposition::Claimed => "claimed",
         ResultDisposition::Discarded => "discarded",
         ResultDisposition::Expired => "expired",
+    }
+}
+
+fn generation_output_disposition_name(disposition: GenerationOutputDisposition) -> &'static str {
+    match disposition {
+        GenerationOutputDisposition::Unspecified => "unavailable",
+        GenerationOutputDisposition::NotPublished => "notPublished",
+        GenerationOutputDisposition::Published => "published",
+        GenerationOutputDisposition::Unknown => "unknown",
     }
 }
 
@@ -1257,6 +1498,7 @@ pub fn run() {
                     format_plugin_runtime::read_format_capability_directory,
                     format_plugin_runtime::retry_format_capability_entry,
                     dispatch_format_operation,
+                    dispatch_format_generation,
                     dispatch_format_query,
                     lookup_format_submission,
                     retry_format_submission,
@@ -1271,6 +1513,10 @@ pub fn run() {
                     close_format_session,
                     close_inspection_session,
                     pick_local_workspace_root,
+                    pick_generation_directory,
+                    get_current_published_generation,
+                    accept_published_generation_output,
+                    reveal_published_generation,
                     get_window_workspace_root,
                     list_workspace_entries,
                     recognize_workspace_entries,
@@ -1397,6 +1643,7 @@ mod tests {
             private_payload_json: "{}".into(),
             publishes_session: true,
             query_run: None,
+            generation_result: None,
         };
         let value = serde_json::to_value(response).unwrap();
         assert_eq!(value["privatePayloadJson"], "{}");

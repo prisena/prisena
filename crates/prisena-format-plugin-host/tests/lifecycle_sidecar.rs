@@ -65,6 +65,7 @@ fn prelaunch_policy_token_keeps_its_document_and_open_read_snapshot() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source()),
+                output_authority: None,
             },
             frozen,
         )
@@ -115,6 +116,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(open_source),
+            output_authority: None,
         })
         .unwrap();
     let submitted = connection.submit_prepared(&prepared).unwrap();
@@ -173,6 +175,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(local_source()),
+            output_authority: None,
         })
         .unwrap();
     let staged_job = connection.submit_prepared(&staged).unwrap().job.unwrap();
@@ -210,6 +213,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: Some(session_1_source.clone()),
             connection_revision: None,
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     let query = connection.submit_prepared(&query).unwrap();
@@ -224,6 +228,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: Some(session_1_source),
             connection_revision: None,
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     assert_eq!(
@@ -240,6 +245,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: Some(session_3.source_reference.clone()),
             connection_revision: session_3.connection_revision.clone(),
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     let remote_job = connection.submit_prepared(&remote).unwrap().job.unwrap();
@@ -283,6 +289,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: Some(session_4.source_reference.clone()),
             connection_revision: session_4.connection_revision.clone(),
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     let remote_ready_job = connection
@@ -341,6 +348,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: Some(session_2.source_reference.clone()),
             connection_revision: None,
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     let peer_job = connection.submit_prepared(&peer).unwrap().job.unwrap();
@@ -410,6 +418,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(local_source()),
+            output_authority: None,
         })
         .unwrap();
     assert_eq!(
@@ -432,6 +441,7 @@ fn supervised_sidecar_uses_bounded_grpc_lanes_without_replacement() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(local_source()),
+            output_authority: None,
         })
         .unwrap();
     assert_eq!(
@@ -473,6 +483,7 @@ fn timed_out_submit_reconciles_and_retries_the_same_job() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(local_source()),
+            output_authority: None,
         })
         .unwrap();
     assert_eq!(
@@ -508,6 +519,7 @@ fn staged_input_can_be_restaged_under_the_same_immutable_submission() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(local_source()),
+            output_authority: None,
         })
         .unwrap();
     std::thread::sleep(Duration::from_millis(40));
@@ -536,6 +548,7 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source()),
+                output_authority: None,
             })
             .unwrap();
     }
@@ -549,6 +562,7 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source()),
+                output_authority: None,
             })
             .unwrap_err(),
         WorkerConnectionError::CapacityExceeded
@@ -567,6 +581,7 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source()),
+                output_authority: None,
             })
             .unwrap();
     }
@@ -580,6 +595,7 @@ fn host_pending_requests_are_bounded_per_window_before_submit() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source()),
+                output_authority: None,
             })
             .unwrap_err(),
         WorkerConnectionError::CapacityExceeded
@@ -628,6 +644,7 @@ fn acknowledged_settings_replace_host_queue_admission_without_clamping() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source()),
+                output_authority: None,
             })
             .unwrap();
     }
@@ -641,6 +658,7 @@ fn acknowledged_settings_replace_host_queue_admission_without_clamping() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source()),
+                output_authority: None,
             })
             .unwrap_err(),
         WorkerConnectionError::CapacityExceeded
@@ -668,6 +686,7 @@ fn retirement_rejects_an_unresolved_earlier_submission() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(local_source()),
+            output_authority: None,
         })
         .unwrap();
     let resolved = connection
@@ -679,6 +698,7 @@ fn retirement_rejects_an_unresolved_earlier_submission() {
             source_reference: None,
             connection_revision: None,
             source_authority: Some(local_source()),
+            output_authority: None,
         })
         .unwrap();
     connection.submit_prepared(&resolved).unwrap();
@@ -719,6 +739,7 @@ fn missing_cancel_acknowledgement_fails_the_worker_epoch() {
             source_reference: Some(session_id.source_reference.clone()),
             connection_revision: None,
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
@@ -779,6 +800,7 @@ fn acknowledged_revision_revocation_fences_remote_io_and_keeps_retained_evidence
             source_reference: Some(remote_session.source_reference.clone()),
             connection_revision: remote_session.connection_revision.clone(),
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     assert_eq!(
@@ -795,6 +817,7 @@ fn acknowledged_revision_revocation_fences_remote_io_and_keeps_retained_evidence
             source_reference: Some(local_session.source_reference.clone()),
             connection_revision: None,
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     let local_job = connection
@@ -868,6 +891,7 @@ fn shutdown_gives_running_jobs_their_cancel_drain_before_process_reap() {
             source_reference: Some(session_id.source_reference.clone()),
             connection_revision: None,
             source_authority: None,
+            output_authority: None,
         })
         .unwrap();
     let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
@@ -1002,6 +1026,7 @@ fn open_session(connection: &WorkerConnection, window_id: &str, open_id: &str) -
             source_reference: None,
             connection_revision: None,
             source_authority: Some(source),
+            output_authority: None,
         })
         .unwrap();
     let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
@@ -1040,6 +1065,7 @@ fn open_remote_session(
             source_reference: None,
             connection_revision: None,
             source_authority: Some(source),
+            output_authority: None,
         })
         .unwrap();
     let job = connection.submit_prepared(&prepared).unwrap().job.unwrap();
@@ -1139,8 +1165,10 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
     let format = host_catalog.format("parquet").unwrap();
     let function = host_catalog.function("parquet.recognize").unwrap();
     let query_function = host_catalog.function("parquet.query").unwrap();
+    let generate_function = host_catalog.function("parquet.generate").unwrap();
     let mut compiled_private_roles = function.uses.clone();
     compiled_private_roles.extend(query_function.uses.clone());
+    compiled_private_roles.extend(generate_function.uses.clone());
     compiled_private_roles.sort();
     compiled_private_roles.dedup();
     let manifest = FormatPackageManifestV1 {
@@ -1159,6 +1187,10 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
                     format_id: "parquet".into(),
                     kind: CoarseBuildGroupKind::Query,
                 },
+                CoarseBuildGroup {
+                    format_id: "parquet".into(),
+                    kind: CoarseBuildGroupKind::Generate,
+                },
             ],
             compiled_private_roles,
             executable_path: worker_path,
@@ -1167,7 +1199,11 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
         formats: vec![FormatContributionV1 {
             format_id: "parquet".into(),
             frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-            provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
+            provided_functions: vec![
+                "parquet.generate".into(),
+                "parquet.query".into(),
+                "parquet.recognize".into(),
+            ],
             source_modes: vec![SourceMode::LocalFd],
             recognizers: vec![RecognizerDeclarationV1 {
                 candidate_kind: RecognitionCandidateKind::File,
@@ -1192,7 +1228,11 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
                 manifest_sha256: digest(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[worker, operation_catalog_artifact]),
             },
-            selected_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
+            selected_functions: vec![
+                "parquet.generate".into(),
+                "parquet.query".into(),
+                "parquet.recognize".into(),
+            ],
             expected_worker: None,
         }],
     };

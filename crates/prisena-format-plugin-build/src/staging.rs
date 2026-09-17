@@ -384,10 +384,14 @@ fn render_test_worker_files(
     let query_function = catalog
         .function("parquet.query")
         .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "query"))?;
+    let generate_function = catalog
+        .function("parquet.generate")
+        .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "generate"))?;
     let compiled_private_roles = recognize_function
         .uses
         .iter()
         .chain(&query_function.uses)
+        .chain(&generate_function.uses)
         .cloned()
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -427,6 +431,10 @@ fn render_test_worker_files(
                     format_id: "parquet".into(),
                     kind: CoarseBuildGroupKind::Query,
                 },
+                CoarseBuildGroup {
+                    format_id: "parquet".into(),
+                    kind: CoarseBuildGroupKind::Generate,
+                },
             ],
             compiled_private_roles,
             executable_path: TEST_EXECUTABLE_PATH.into(),
@@ -435,7 +443,11 @@ fn render_test_worker_files(
         formats: vec![FormatContributionV1 {
             format_id: "parquet".into(),
             frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-            provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
+            provided_functions: vec![
+                "parquet.generate".into(),
+                "parquet.query".into(),
+                "parquet.recognize".into(),
+            ],
             source_modes: vec![SourceMode::LocalFd],
             recognizers: vec![RecognizerDeclarationV1 {
                 candidate_kind: RecognitionCandidateKind::File,
@@ -459,13 +471,21 @@ fn render_test_worker_files(
                 manifest_sha256: sha256(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[executable, operation_catalog]),
             },
-            selected_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
+            selected_functions: vec![
+                "parquet.generate".into(),
+                "parquet.query".into(),
+                "parquet.recognize".into(),
+            ],
             expected_worker: Some(SelectedWorkerDeclarationV1 {
                 package_id: TEST_PACKAGE_ID.into(),
                 worker_group_id: "test.parquet.worker".into(),
                 format_ids: vec!["parquet".into()],
                 inspection_target_kinds: operation_catalog_value.inspection_target_kinds.clone(),
-                provided_function_ids: vec!["parquet.query".into(), "parquet.recognize".into()],
+                provided_function_ids: vec![
+                    "parquet.generate".into(),
+                    "parquet.query".into(),
+                    "parquet.recognize".into(),
+                ],
                 operations: operation_catalog_value
                     .operations
                     .iter()

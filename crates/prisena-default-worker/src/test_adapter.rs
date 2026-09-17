@@ -18,27 +18,38 @@ use prisena_format_plugin_contract::{
     QueryWorkerBindingV1, Sha256Digest, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
-    RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, GenerationExecution,
+    GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, JobExecutionContext,
+    RetainedProjectionRequest, execute_generation_job,
 };
+use prisena_generator::{GenerationSpec, OutputFormat, ScaleFactor};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::adapter::DefaultFormatAdapter;
 use crate::catalog::{
     AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
     InspectionTargetKind, OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
 };
 use crate::query_engine::{DataFusionSettings, execute_query};
+use crate::{adapter::DefaultFormatAdapter, lifecycle_generation::LifecycleHelper};
 use prisena_query::ExecutionRetentionLimits;
 
 const MIB: u64 = 1024 * 1024;
 const MAX_TEST_STRUCTURE_ITEMS: u32 = 256;
 const MAX_PROJECTION_ITEMS: usize = 64;
 
-#[derive(Default)]
 pub(crate) struct LifecycleTestAdapter {
     sessions: Mutex<BTreeMap<String, LifecycleSession>>,
+    helper: LifecycleHelper,
+}
+
+impl Default for LifecycleTestAdapter {
+    fn default() -> Self {
+        Self {
+            sessions: Mutex::new(BTreeMap::new()),
+            helper: LifecycleHelper::default(),
+        }
+    }
 }
 
 struct LifecycleSession {
@@ -86,6 +97,16 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 &mut profiles,
             ),
             operation(
+                "lifecycle.generate",
+                "parquet.generate",
+                OperationClassV1::Generation,
+                &[],
+                false,
+                vec![OperationAuthorityKindV1::OutputTransaction],
+                None,
+                &mut profiles,
+            ),
+            operation(
                 "lifecycle.project",
                 "parquet.recognize",
                 OperationClassV1::RetainedProjection,
@@ -105,6 +126,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             functions: vec![
                 function("parquet.recognize", &[], &frontend_profile.profile_id),
                 function("parquet.query", &[], &frontend_profile.profile_id),
+                function("parquet.generate", &[], &frontend_profile.profile_id),
             ],
             profiles,
             operations,
@@ -126,6 +148,11 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             let request: LifecycleQueryRequest = serde_json::from_slice(&job.private_request)
                 .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "query"))?;
             return self.query(job, request, context);
+        }
+        if job.operation_key == "lifecycle.generate" {
+            let spec: GenerationSpec = serde_json::from_slice(&job.private_request)
+                .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "generation"))?;
+            return self.generate(job, spec, context);
         }
         let request: LifecycleRequest = serde_json::from_slice(&job.private_request)
             .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "request"))?;
@@ -166,6 +193,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             private_result,
             published_session_id: None,
             query_run: None,
+            generation_result: None,
         })
     }
 
@@ -213,6 +241,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             private_result,
             published_session_id: None,
             query_run: None,
+            generation_result: None,
         })
     }
 
@@ -243,6 +272,127 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
 }
 
 impl LifecycleTestAdapter {
+    fn generate(
+        &self,
+        job: AdapterJob,
+        spec: GenerationSpec,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        spec.validate()
+            .map_err(|_| AdapterFailure::new("invalidGenerationRequest", "generation"))?;
+        let plan = GenerationPlan {
+            outputs: spec
+                .tables
+                .iter()
+                .flat_map(|table| {
+                    spec.formats
+                        .iter()
+                        .map(move |format| lifecycle_output_identity(table.as_str(), *format))
+                })
+                .collect(),
+        };
+        let helper = &self.helper;
+        let scale_factor = spec.scale_factor;
+        let executor = |plan: &GenerationPlan,
+                        staging_root: &std::path::Path,
+                        context: &JobExecutionContext| {
+            let mut outputs = Vec::with_capacity(plan.outputs.len());
+            let mut acknowledged_rows = 0_u64;
+            for (index, output) in plan.outputs.iter().enumerate() {
+                context.check_cancelled()?;
+                let rows = lifecycle_rows(&output.table, scale_factor);
+                let output_path = staging_root.join(&output.relative_output_path);
+                let open_path = staging_root.join(&output.relative_open_path);
+                if let Some(parent) = output_path.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                }
+                if let Some(parent) = open_path.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                }
+                let byte_count = match output.format.as_str() {
+                    "orc" => helper.write(
+                        "orc",
+                        &output.table,
+                        &output_path,
+                        staging_root,
+                        rows,
+                        context,
+                    )?,
+                    "hudi" => {
+                        std::fs::create_dir_all(&output_path)
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                        let data = output_path.join("data.fake");
+                        let bytes = helper.write(
+                            "hudi",
+                            &output.table,
+                            &data,
+                            staging_root,
+                            rows,
+                            context,
+                        )?;
+                        std::fs::write(output_path.join(".hoodie.properties"), b"fake=true\n")
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                        bytes + 10
+                    }
+                    "paimon" | "delta" => {
+                        std::fs::create_dir_all(&output_path)
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                        let bytes = lifecycle_bytes(&output.table, &output.format, rows);
+                        std::fs::write(output_path.join("data.fake"), &bytes)
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                        bytes.len() as u64
+                    }
+                    "iceberg" => {
+                        std::fs::create_dir_all(&output_path)
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                        let bytes = lifecycle_bytes(&output.table, &output.format, rows);
+                        std::fs::write(&open_path, &bytes)
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                        bytes.len() as u64
+                    }
+                    _ => {
+                        let bytes = lifecycle_bytes(&output.table, &output.format, rows);
+                        std::fs::write(&output_path, &bytes)
+                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                        bytes.len() as u64
+                    }
+                };
+                acknowledged_rows = acknowledged_rows.saturating_add(rows);
+                context.report_generation_progress(
+                    "generating",
+                    Some(&output.table),
+                    Some(&output.format),
+                    acknowledged_rows,
+                    (index + 1) as u32,
+                    plan.outputs.len() as u32,
+                );
+                outputs.push(GenerationWrittenOutput {
+                    output_key: output.output_key.clone(),
+                    table: output.table.clone(),
+                    format: output.format.clone(),
+                    target_kind: output.target_kind,
+                    row_count: rows,
+                    byte_count,
+                    relative_output_path: output.relative_output_path.clone(),
+                    relative_open_path: output.relative_open_path.clone(),
+                });
+            }
+            let private_result = serde_json::to_vec(&serde_json::json!({
+                "kind": "lifecycleGeneration",
+                "outputCount": outputs.len(),
+                "complete": true,
+            }))
+            .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+            Ok(GenerationExecution {
+                private_result,
+                outputs,
+            })
+        };
+        execute_generation_job(&job, &context, plan, &executor)
+    }
+
     fn open(
         &self,
         job: AdapterJob,
@@ -344,6 +494,7 @@ impl LifecycleTestAdapter {
             private_result,
             published_session_id: Some(session_id),
             query_run: None,
+            generation_result: None,
         })
     }
 
@@ -509,6 +660,7 @@ impl LifecycleTestAdapter {
             private_result,
             published_session_id: None,
             query_run: Some(query_run),
+            generation_result: None,
         })
     }
 }
@@ -658,6 +810,85 @@ fn retained_account(retained_bytes: u64) -> serde_json::Value {
             "engineExecution",
         ],
     })
+}
+
+fn lifecycle_output_identity(table: &str, format: OutputFormat) -> GenerationOutputIdentity {
+    let format_name = format.as_str();
+    let (relative_output_path, relative_open_path, target_kind) = match format {
+        OutputFormat::Parquet => (
+            format!("parquet/{table}.parquet"),
+            format!("parquet/{table}.parquet"),
+            InspectionTargetKindV1::ParquetFile,
+        ),
+        OutputFormat::Orc => (
+            format!("orc/{table}.orc"),
+            format!("orc/{table}.orc"),
+            InspectionTargetKindV1::OrcFile,
+        ),
+        OutputFormat::Avro => (
+            format!("avro/{table}.avro"),
+            format!("avro/{table}.avro"),
+            InspectionTargetKindV1::AvroFile,
+        ),
+        OutputFormat::Csv => (
+            format!("csv/{table}.csv"),
+            format!("csv/{table}.csv"),
+            InspectionTargetKindV1::CsvFile,
+        ),
+        OutputFormat::Paimon => (
+            format!("paimon/{table}"),
+            format!("paimon/{table}"),
+            InspectionTargetKindV1::PaimonTable,
+        ),
+        OutputFormat::Iceberg => (
+            format!("iceberg/{table}"),
+            format!("iceberg/{table}/metadata/v1.metadata.json"),
+            InspectionTargetKindV1::IcebergTable,
+        ),
+        OutputFormat::Delta => (
+            format!("delta/{table}"),
+            format!("delta/{table}"),
+            InspectionTargetKindV1::DeltaTable,
+        ),
+        OutputFormat::Hudi => (
+            format!("hudi/{table}"),
+            format!("hudi/{table}"),
+            InspectionTargetKindV1::HudiTable,
+        ),
+    };
+    GenerationOutputIdentity {
+        output_key: format!("{table}-{format_name}"),
+        table: table.into(),
+        format: format_name.into(),
+        target_kind,
+        relative_output_path,
+        relative_open_path,
+    }
+}
+
+fn lifecycle_rows(table: &str, scale: ScaleFactor) -> u64 {
+    let thousandths = match scale {
+        ScaleFactor::Tiny => 1,
+        ScaleFactor::Small => 10,
+        ScaleFactor::Medium => 100,
+        ScaleFactor::Large => 1_000,
+    };
+    let full_scale = match table {
+        "region" => return 5,
+        "nation" => return 25,
+        "supplier" => 10_000,
+        "customer" => 150_000,
+        "part" => 200_000,
+        "partsupp" => 800_000,
+        "orders" => 1_500_000,
+        "lineitem" => 10_500_000,
+        _ => return 0,
+    };
+    (full_scale * thousandths / 1_000).min(10_000)
+}
+
+fn lifecycle_bytes(table: &str, format: &str, rows: u64) -> Vec<u8> {
+    format!("LIFECYCLE/{format}/{table}/rows={rows}\n").into_bytes()
 }
 
 fn lifecycle_provider(rows: u32) -> Result<Arc<dyn TableProvider>, AdapterFailure> {

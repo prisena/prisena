@@ -180,10 +180,10 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
                        required_authority: Vec<OperationAuthorityKindV1>| {
         OperationDeclarationV1 {
             operation_key: operation_key.into(),
-            function_id: if class == OperationClassV1::EngineExecution {
-                "parquet.query"
-            } else {
-                "parquet.recognize"
+            function_id: match class {
+                OperationClassV1::EngineExecution => "parquet.query",
+                OperationClassV1::Generation => "parquet.generate",
+                _ => "parquet.recognize",
             }
             .into(),
             class,
@@ -300,10 +300,10 @@ pub fn lifecycle_test_peer_operation_catalog_v1(platform: &PlatformIdentity) -> 
             .strip_prefix("lifecycle.")
             .expect("the lifecycle fixture owns one key prefix");
         operation.operation_key = format!("lifecycle-peer.{suffix}");
-        operation.function_id = if operation.class == OperationClassV1::EngineExecution {
-            "paimon.query"
-        } else {
-            "paimon.recognize"
+        operation.function_id = match operation.class {
+            OperationClassV1::EngineExecution => "paimon.query",
+            OperationClassV1::Generation => "paimon.generate",
+            _ => "paimon.recognize",
         }
         .into();
         operation.request_schema_sha256 = digest_bytes(
@@ -551,6 +551,7 @@ fn operation_contract_artifacts_with_policy_v1(
         worker_job_policy: crate::WorkerJobPolicyV1,
         worker_call_policy: crate::WorkerCallPolicyV1,
         query_run_envelope: crate::QueryRunEnvelopeV1,
+        generation_result_envelope: crate::GenerationResultEnvelopeV1,
         sdk: WorkerSdkIdentity,
     }
     let schema = schemars::schema_for!(ContractSchema);
@@ -570,6 +571,9 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("dual-inherited-unix-grpc-lanes", "v2"),
         named_revision("format-private-schema-digest-routing", "v1"),
         named_revision("grpc-rpc-lifetime-independent-job", "v2"),
+        named_revision("generation-create-one-child-output-authority", "v1"),
+        named_revision("generation-worker-local-publication-claim", "v1"),
+        named_revision("generation-result-binding-independent-receipt", "v1"),
         named_revision("job-execution-time-excludes-queue-and-readiness", "v1"),
         named_revision("query-engine-neutral-routing-and-run-envelope", "v1"),
         named_revision("query-evidence-independent-availability", "v1"),
@@ -846,6 +850,7 @@ mod tests {
                 "connection_revision",
                 "source_authority",
                 "query_settings_json",
+                "output_authority",
             ]
             .into_iter()
             .all(|field| message_fields["SubmitJobRequest"].contains(field))
@@ -887,6 +892,7 @@ mod tests {
                 "object_sha256",
                 "published_session",
                 "query_run_envelope_json",
+                "generation_result_envelope_json",
             ]
             .into_iter()
             .all(|field| message_fields["ResultReference"].contains(field))

@@ -37,16 +37,20 @@ source repository.
   requests fresh job credentials only after capacity, gates expiry and late
   completion, and fans Connection Revision revocation to every selected
   Workbench with finite acknowledgement. The static product still does not
-  dispatch those Jobs. A common Open result carries a Worker-minted Session
-  reference and releases it on discard or expiry; production Session arenas and
-  format adapters remain pending. Preserve the static product
-  for regression until the one Application Worker Cutover, but do not extend
-  it as the destination. ADR-0139 through
+  dispatch those Jobs. The non-shipping lifecycle adapter now owns a retained
+  Session arena and DataFusion Query path behind opaque host bindings. The
+  common Generate route also owns native create-only output grants,
+  mode-0700 staging, exact output validation, the no-replace publication claim,
+  explicit publication disposition and one current Window output binding; its
+  lifecycle proof writes all eight fake target shapes and launches supervised
+  fake ORC/Hudi helpers. Production format Session/writer adapters, real helper
+  resources and frontend integration remain pending. Preserve the static
+  product for regression until the one Application Worker Cutover, but do not
+  extend it as the destination. ADR-0139 through
   ADR-0146 accept a featureless format/engine-free host, one complete
   DataFusion/all-format Default Worker, private tonic/prost gRPC Jobs, live
-  per-Worker availability and Worker-owned generation. The transport/Job
-  foundation alone does not make those later target behaviors current product
-  behavior.
+  per-Worker availability and Worker-owned generation. These foundations alone
+  do not make the later target behaviors current product behavior.
 - For changes to Worker source/output authority, Sessions, Jobs, Query,
   generation, helpers, failure or teardown, read
   `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`. For inventory, package verification,
