@@ -11,7 +11,13 @@ mod process;
 // current nonshipping lifecycle adapter is its first caller.
 #[cfg_attr(not(feature = "lifecycle-test-adapter"), allow(dead_code))]
 mod query_engine;
+#[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+mod session_admission;
 
+#[cfg(feature = "format-csv")]
+mod csv_adapter;
+#[cfg(feature = "format-csv")]
+mod csv_source;
 #[cfg(feature = "format-parquet")]
 mod parquet_adapter;
 #[cfg(feature = "format-parquet")]
@@ -27,7 +33,11 @@ use std::sync::Arc;
 use adapter::{WorkerAssembly, assemble_worker};
 use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet};
 use prisena_format_plugin_contract::{PlatformIdentity, grpc::valid_wire_id};
+#[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+use session_admission::SessionAdmission;
 
+#[cfg(feature = "format-csv")]
+use csv_adapter::CsvAdapter;
 #[cfg(feature = "format-parquet")]
 use parquet_adapter::ParquetAdapter;
 #[cfg(feature = "lifecycle-test-adapter")]
@@ -118,9 +128,13 @@ fn assemble_compiled_worker(
         unreachable!("the feature probe and compiled module must agree");
     }
     if compiled.is_exact_production_set() {
+        #[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+        let admission = Arc::new(SessionAdmission::default());
         let adapters: Vec<Arc<dyn adapter::DefaultFormatAdapter>> = vec![
+            #[cfg(feature = "format-csv")]
+            Arc::new(CsvAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-parquet")]
-            Arc::new(ParquetAdapter::default()),
+            Arc::new(ParquetAdapter::new(Arc::clone(&admission))),
         ];
         // Remaining production adapters arrive in their ordered tickets. The
         // catalog deliberately reports IncompleteProductionClosure until all
@@ -133,6 +147,64 @@ fn assemble_compiled_worker(
         subject: "compiled-features".into(),
     }
     .into())
+}
+
+/// Builds the isolated production CSV adapter behind the same routing set
+/// consumed by the gRPC runtime. Native startup remains closed until the whole
+/// production format set is present.
+#[cfg(feature = "format-csv")]
+#[doc(hidden)]
+pub fn csv_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![Arc::new(CsvAdapter::new(admission))],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
+/// Builds the grouped Parquet/CSV production adapters for public routing and
+/// epoch-loss integration tests.
+#[cfg(all(feature = "format-parquet", feature = "format-csv"))]
+#[doc(hidden)]
+pub fn parquet_csv_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![
+            Arc::new(CsvAdapter::new(Arc::clone(&admission))),
+            Arc::new(ParquetAdapter::new(admission)),
+        ],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
 }
 
 /// Exact private lifecycle catalog used by integration tests that connect to
@@ -161,11 +233,12 @@ pub fn parquet_adapter_runtime_for_tests(
     NativeWorkerError,
 > {
     let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
     let assembly = assemble_worker(
         platform,
         CatalogMode::AdapterTest,
         &compiled,
-        vec![Arc::new(ParquetAdapter::default())],
+        vec![Arc::new(ParquetAdapter::new(admission))],
     )?;
     Ok((
         assembly.catalog().operation_catalog().clone(),
