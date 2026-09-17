@@ -25,6 +25,7 @@ pub const INVENTORY_SCHEMA_V1: &str = "prisena-format-inventory-v1";
 pub const PACKAGE_SCHEMA_V1: &str = "prisena-format-package-v1";
 pub const STARTUP_CONTRACT_VERSION_V1: &str = "prisena-format-plugin-startup-contract-v1";
 pub const CSV_FRONTEND_CONTRACT_REVISION_V1: &str = "csv-frontend-contract-v1";
+pub const AVRO_FRONTEND_CONTRACT_REVISION_V1: &str = "avro-frontend-contract-v1";
 pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contract-v1";
 pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
 pub const MAX_DIAGNOSTIC_SUBJECT_BYTES: usize = 96;
@@ -727,12 +728,18 @@ pub struct WorkerStartupStoppedV1 {
 pub const FUNCTION_CATALOG_SCHEMA_V1: &str = "prisena-format-function-catalog-v1";
 
 pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
+    let avro_frontend = frontend_contract("avro", AVRO_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let csv_frontend = frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let parquet_frontend =
         frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let paimon_frontend =
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let formats = vec![
+        FormatCatalogEntryV1 {
+            format_id: "avro".into(),
+            recognition_function_id: "avro.recognize".into(),
+            frontend_contract_sha256: avro_frontend,
+        },
         FormatCatalogEntryV1 {
             format_id: "csv".into(),
             recognition_function_id: "csv.recognize".into(),
@@ -750,6 +757,51 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
         },
     ];
     let mut functions = vec![
+        function("avro.recognize", "avro", &[], CoarseBuildGroupKind::Inspect),
+        function(
+            "avro.open",
+            "avro",
+            &["avro.recognize"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "avro.header",
+            "avro",
+            &["avro.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "avro.schema",
+            "avro",
+            &["avro.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "avro.blocks",
+            "avro",
+            &["avro.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "avro.quick-look",
+            "avro",
+            &["avro.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "avro.preview",
+            "avro",
+            &["avro.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "avro.block-detail",
+            "avro",
+            &["avro.blocks"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function("avro.query", "avro", &[], CoarseBuildGroupKind::Query),
+        function("avro.generate", "avro", &[], CoarseBuildGroupKind::Generate),
         function("csv.recognize", "csv", &[], CoarseBuildGroupKind::Inspect),
         function(
             "csv.open",
@@ -979,6 +1031,10 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
 
 fn managed_private_uses(function_id: &str) -> Vec<String> {
     let roles: &[&str] = match function_id {
+        "avro.recognize" => &["avro.recognizer"],
+        "avro.query" => &["avro.reader", "shared.query-engine"],
+        "avro.generate" => &["avro.writer"],
+        value if value.starts_with("avro.") => &["avro.reader"],
         "csv.recognize" => &["csv.recognizer"],
         "csv.query" => &["csv.provider", "csv.reader", "shared.query-engine"],
         "csv.generate" => &["csv.writer"],
@@ -1041,6 +1097,7 @@ pub struct FrontendContractIdentity {
 
 pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
     vec![
+        frontend_contract("avro", AVRO_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1),
@@ -1049,6 +1106,16 @@ pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
 
 fn frontend_contract(format_id: &str, revision: &str) -> FrontendContractIdentity {
     let files: &[(&str, &[u8])] = match format_id {
+        "avro" => &[
+            (
+                "src/components/avro/AvroStructureViews.tsx",
+                include_bytes!("../../../src/components/avro/AvroStructureViews.tsx"),
+            ),
+            (
+                "src/components/avro/quickLookAvro.ts",
+                include_bytes!("../../../src/components/avro/quickLookAvro.ts"),
+            ),
+        ],
         "csv" => &[
             (
                 "src/components/csv/CsvStructureViews.tsx",
@@ -1452,7 +1519,7 @@ mod tests {
         );
         assert_eq!(startup_contract.startup_contract_digest_sha256.0.len(), 64);
         let frontends = managed_frontend_contracts_v1();
-        assert_eq!(frontends.len(), 3);
+        assert_eq!(frontends.len(), 4);
         assert_eq!(
             frontends
                 .iter()

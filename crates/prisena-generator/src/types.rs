@@ -168,6 +168,25 @@ impl GenerationSpec {
         Ok(())
     }
 
+    /// Validate the standalone Avro writer without importing option or helper
+    /// policy owned by formats absent from the Avro Worker closure.
+    pub fn validate_avro(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Avro] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The Avro writer accepts only the Avro output format.",
+            ));
+        }
+        if !(1..=1024).contains(&self.format_options.avro.block_kib) {
+            return Err(GenerationError::new(
+                "invalidOption",
+                "Avro block size (KiB) must be between 1 and 1024.",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8

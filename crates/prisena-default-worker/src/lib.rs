@@ -11,9 +11,17 @@ mod process;
 // current nonshipping lifecycle adapter is its first caller.
 #[cfg_attr(not(feature = "lifecycle-test-adapter"), allow(dead_code))]
 mod query_engine;
-#[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+#[cfg(any(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro"
+))]
 mod session_admission;
 
+#[cfg(feature = "format-avro")]
+mod avro_adapter;
+#[cfg(feature = "format-avro")]
+mod avro_source;
 #[cfg(feature = "format-csv")]
 mod csv_adapter;
 #[cfg(feature = "format-csv")]
@@ -33,9 +41,15 @@ use std::sync::Arc;
 use adapter::{WorkerAssembly, assemble_worker};
 use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet};
 use prisena_format_plugin_contract::{PlatformIdentity, grpc::valid_wire_id};
-#[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+#[cfg(any(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro"
+))]
 use session_admission::SessionAdmission;
 
+#[cfg(feature = "format-avro")]
+use avro_adapter::AvroAdapter;
 #[cfg(feature = "format-csv")]
 use csv_adapter::CsvAdapter;
 #[cfg(feature = "format-parquet")]
@@ -128,9 +142,15 @@ fn assemble_compiled_worker(
         unreachable!("the feature probe and compiled module must agree");
     }
     if compiled.is_exact_production_set() {
-        #[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+        #[cfg(any(
+            feature = "format-parquet",
+            feature = "format-csv",
+            feature = "format-avro"
+        ))]
         let admission = Arc::new(SessionAdmission::default());
         let adapters: Vec<Arc<dyn adapter::DefaultFormatAdapter>> = vec![
+            #[cfg(feature = "format-avro")]
+            Arc::new(AvroAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-csv")]
             Arc::new(CsvAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-parquet")]
@@ -147,6 +167,34 @@ fn assemble_compiled_worker(
         subject: "compiled-features".into(),
     }
     .into())
+}
+
+/// Builds the isolated production Avro adapter behind the same routing set
+/// consumed by the gRPC runtime. Native startup remains closed until all eight
+/// production contributions are present.
+#[cfg(feature = "format-avro")]
+#[doc(hidden)]
+pub fn avro_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![Arc::new(AvroAdapter::new(admission))],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
 }
 
 /// Builds the isolated production CSV adapter behind the same routing set
@@ -197,6 +245,41 @@ pub fn parquet_csv_adapter_runtime_for_tests(
         CatalogMode::AdapterTest,
         &compiled,
         vec![
+            Arc::new(CsvAdapter::new(Arc::clone(&admission))),
+            Arc::new(ParquetAdapter::new(admission)),
+        ],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
+/// Builds the grouped Parquet/CSV/Avro adapters to prove routing, shared
+/// retention admission and epoch-loss cleanup across three real formats.
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro"
+))]
+#[doc(hidden)]
+pub fn parquet_csv_avro_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![
+            Arc::new(AvroAdapter::new(Arc::clone(&admission))),
             Arc::new(CsvAdapter::new(Arc::clone(&admission))),
             Arc::new(ParquetAdapter::new(admission)),
         ],

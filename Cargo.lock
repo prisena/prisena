@@ -5781,6 +5781,7 @@ dependencies = [
  "libc",
  "object_store",
  "prisena-avro",
+ "prisena-capture",
  "prisena-csv",
  "prisena-delta",
  "prisena-format-plugin-contract",

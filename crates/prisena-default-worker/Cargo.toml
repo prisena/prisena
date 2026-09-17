@@ -26,7 +26,21 @@ format-parquet = [
     "prisena-generator/parquet-writer",
 ]
 format-orc = ["dep:prisena-orc"]
-format-avro = ["dep:prisena-avro"]
+format-avro = [
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:http",
+    "dep:object_store",
+    "dep:prisena-avro",
+    "dep:prisena-capture",
+    "dep:prisena-generator",
+    "dep:prisena-model",
+    "dep:reqwest",
+    "dep:tokio-stream",
+    "dep:url",
+    "prisena-generator/avro-writer",
+]
 format-csv = [
     "dep:bytes",
     "dep:chrono",
@@ -80,6 +94,10 @@ name = "csv_worker"
 required-features = ["format-csv"]
 
 [[test]]
+name = "avro_worker"
+required-features = ["format-avro"]
+
+[[test]]
 name = "native_process"
 required-features = ["lifecycle-test-adapter"]
 
@@ -94,6 +112,7 @@ object_store = { workspace = true, optional = true }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-query = { path = "../prisena-query" }
+prisena-capture = { path = "../prisena-capture", optional = true }
 prisena-generator = { path = "../prisena-generator", optional = true, default-features = false }
 prisena-model = { path = "../prisena-model", optional = true }
 prisena-parquet = { path = "../prisena-parquet", optional = true }

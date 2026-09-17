@@ -179,7 +179,11 @@ pub struct AdapterContribution {
 pub enum CatalogMode {
     #[cfg(feature = "lifecycle-test-adapter")]
     LifecycleTest,
-    #[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+    #[cfg(any(
+        feature = "format-parquet",
+        feature = "format-csv",
+        feature = "format-avro"
+    ))]
     #[doc(hidden)]
     AdapterTest,
     Production,
@@ -426,7 +430,11 @@ pub fn validate_adapter_catalog(
     )?;
 
     match mode {
-        #[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+        #[cfg(any(
+            feature = "format-parquet",
+            feature = "format-csv",
+            feature = "format-avro"
+        ))]
         CatalogMode::AdapterTest => validate_adapter_test_closure(
             compiled,
             &formats,
@@ -500,7 +508,11 @@ fn validate_feature_topology(
         {
             Ok(())
         }
-        #[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+        #[cfg(any(
+            feature = "format-parquet",
+            feature = "format-csv",
+            feature = "format-avro"
+        ))]
         CatalogMode::AdapterTest
             if !compiled.has_lifecycle_test_adapter()
                 && !compiled.all_formats_feature
@@ -935,7 +947,11 @@ fn validate_production_closure(
     Ok(())
 }
 
-#[cfg(any(feature = "format-parquet", feature = "format-csv"))]
+#[cfg(any(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro"
+))]
 fn validate_adapter_test_closure(
     compiled: &CompiledFormatSet,
     formats: &BTreeMap<String, &AdapterContribution>,

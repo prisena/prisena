@@ -1,4 +1,4 @@
-#[cfg(feature = "all-writers")]
+#[cfg(feature = "avro-writer")]
 pub(crate) mod avro;
 #[cfg(feature = "all-writers")]
 mod child;

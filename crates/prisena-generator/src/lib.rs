@@ -3,6 +3,8 @@
 //! Writers receive only one newly owned output tree. Runtime ownership, bounded
 //! status, cancellation and publication stay behind a separate small interface.
 
+#[cfg(feature = "avro-writer")]
+mod avro_generation;
 #[cfg(feature = "csv-writer")]
 mod csv_generation;
 mod dataset;
@@ -16,6 +18,8 @@ pub mod runtime;
 pub mod types;
 mod writers;
 
+#[cfg(feature = "avro-writer")]
+pub use avro_generation::generate_avro;
 #[cfg(feature = "csv-writer")]
 pub use csv_generation::generate_csv;
 #[cfg(feature = "all-writers")]
