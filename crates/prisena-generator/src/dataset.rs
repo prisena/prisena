@@ -2,18 +2,25 @@
 //!
 //! Decimal values never pass through floating point. The upstream generators
 //! retain a process-wide deterministic text pool; rows/batches do not grow with SF.
+#[cfg(feature = "parquet-writer")]
 use std::collections::HashMap;
+#[cfg(feature = "parquet-writer")]
 use std::sync::Arc;
 
+#[cfg(feature = "parquet-writer")]
 use arrow_array::{
     ArrayRef, Date32Array, Decimal128Array, Int32Array, Int64Array, RecordBatch, StringArray,
 };
+#[cfg(feature = "parquet-writer")]
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
+#[cfg(feature = "parquet-writer")]
 use parquet::arrow::PARQUET_FIELD_ID_META_KEY;
 use serde::Serialize;
 use tpchgen::generators::*;
 
-use crate::{GenerationError, ScaleFactor, TpchTable};
+#[cfg(feature = "parquet-writer")]
+use crate::GenerationError;
+use crate::{ScaleFactor, TpchTable};
 
 pub(crate) const BATCH_ROWS: usize = 8192;
 
@@ -46,6 +53,7 @@ impl Column {
             scale: decimal.then_some(2),
         }
     }
+    #[cfg(feature = "parquet-writer")]
     pub fn arrow_type(&self) -> DataType {
         match self.kind {
             Kind::Long => DataType::Int64,
@@ -180,6 +188,7 @@ pub(crate) fn columns(table: TpchTable) -> Vec<Column> {
         .collect()
 }
 
+#[cfg(feature = "parquet-writer")]
 pub(crate) fn primary_key(table: TpchTable) -> &'static [&'static str] {
     match table {
         TpchTable::Region => &["r_regionkey"],
@@ -193,6 +202,7 @@ pub(crate) fn primary_key(table: TpchTable) -> &'static [&'static str] {
     }
 }
 
+#[cfg(feature = "parquet-writer")]
 pub(crate) fn schema(table: TpchTable, field_ids: bool) -> SchemaRef {
     Arc::new(Schema::new(
         columns(table)
@@ -314,10 +324,12 @@ pub(crate) fn rows(
     }
 }
 
+#[cfg(feature = "parquet-writer")]
 pub(crate) struct Batches {
     schema: SchemaRef,
     rows: Box<dyn Iterator<Item = Vec<Value>> + Send>,
 }
+#[cfg(feature = "parquet-writer")]
 impl Batches {
     pub fn new(table: TpchTable, scale: ScaleFactor, field_ids: bool) -> Self {
         Self {
@@ -326,6 +338,7 @@ impl Batches {
         }
     }
 }
+#[cfg(feature = "parquet-writer")]
 impl Iterator for Batches {
     type Item = Result<RecordBatch, GenerationError>;
     fn next(&mut self) -> Option<Self::Item> {
@@ -400,14 +413,19 @@ mod tests {
             let first = rows(table, ScaleFactor::Tiny).next().unwrap();
             assert_eq!(first, rows(table, ScaleFactor::Tiny).next().unwrap());
             assert_eq!(first.len(), columns(table).len());
-            let mut seen = 0;
-            for batch in Batches::new(table, ScaleFactor::Tiny, false) {
-                let batch = batch.unwrap();
-                assert!(batch.num_rows() <= BATCH_ROWS);
-                assert_eq!(batch.schema(), schema(table, false));
-                seen += batch.num_rows();
+            #[cfg(feature = "parquet-writer")]
+            {
+                let mut seen = 0;
+                for batch in Batches::new(table, ScaleFactor::Tiny, false) {
+                    let batch = batch.unwrap();
+                    assert!(batch.num_rows() <= BATCH_ROWS);
+                    assert_eq!(batch.schema(), schema(table, false));
+                    seen += batch.num_rows();
+                }
+                assert_eq!(seen, count, "{table:?}");
             }
-            assert_eq!(seen, count, "{table:?}");
+            #[cfg(not(feature = "parquet-writer"))]
+            assert_eq!(rows(table, ScaleFactor::Tiny).count(), count, "{table:?}");
         }
         let order = rows(TpchTable::Orders, ScaleFactor::Tiny).next().unwrap();
         assert_eq!(order[0], Value::Long(1));

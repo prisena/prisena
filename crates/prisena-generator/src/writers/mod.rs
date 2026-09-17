@@ -2,7 +2,7 @@
 pub(crate) mod avro;
 #[cfg(feature = "all-writers")]
 mod child;
-#[cfg(feature = "all-writers")]
+#[cfg(feature = "csv-writer")]
 pub(crate) mod csv;
 #[cfg(feature = "all-writers")]
 pub(crate) mod delta;
@@ -17,9 +17,11 @@ pub(crate) mod paimon;
 #[cfg(feature = "parquet-writer")]
 pub(crate) mod parquet;
 
+#[cfg(feature = "parquet-writer")]
+use crate::ParquetOptions;
 use crate::{
-    FormatOptions, GenerationError, GenerationObserver, OutputFormat, ParquetOptions, ScaleFactor,
-    TpchTable, WriterProgress,
+    FormatOptions, GenerationError, GenerationObserver, OutputFormat, ScaleFactor, TpchTable,
+    WriterProgress,
 };
 
 pub(crate) struct Context<'a> {
@@ -31,6 +33,7 @@ pub(crate) struct Context<'a> {
     pub completed: u32,
 }
 impl Context<'_> {
+    #[cfg(feature = "parquet-writer")]
     pub fn parquet_options(&self) -> &ParquetOptions {
         match self.format {
             OutputFormat::Parquet => &self.format_options.parquet,

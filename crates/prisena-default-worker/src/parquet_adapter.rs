@@ -43,18 +43,21 @@ use crate::parquet_source::{
     guarded_table_provider, local_open_path,
 };
 use crate::query_engine::{DataFusionSettings, execute_query_async};
+use crate::session_admission::SessionAdmission;
 
 const MIB: u64 = 1024 * 1024;
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 
 pub(crate) struct ParquetAdapter {
     sessions: Mutex<BTreeMap<String, ParquetSession>>,
+    admission: Arc<SessionAdmission>,
 }
 
-impl Default for ParquetAdapter {
-    fn default() -> Self {
+impl ParquetAdapter {
+    pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
             sessions: Mutex::new(BTreeMap::new()),
+            admission,
         }
     }
 }
@@ -170,8 +173,10 @@ impl DefaultFormatAdapter for ParquetAdapter {
     }
 
     fn release_session(&self, session_id: &str) {
-        if let Ok(mut sessions) = self.sessions.lock() {
-            sessions.remove(session_id);
+        if let Ok(mut sessions) = self.sessions.lock()
+            && sessions.remove(session_id).is_some()
+        {
+            self.admission.release(session_id);
         }
     }
 
@@ -179,18 +184,27 @@ impl DefaultFormatAdapter for ParquetAdapter {
         let Ok(mut sessions) = self.sessions.lock() else {
             return;
         };
+        let mut released = Vec::new();
         match OwnerKind::try_from(owner.kind).ok() {
-            Some(OwnerKind::Process) => {
-                sessions.retain(|_, session| {
-                    Some(session.window_id.as_str()) != owner.window_id.as_deref()
-                });
-            }
+            Some(OwnerKind::Process) => sessions.retain(|session_id, session| {
+                let keep = Some(session.window_id.as_str()) != owner.window_id.as_deref();
+                if !keep {
+                    released.push(session_id.clone());
+                }
+                keep
+            }),
             Some(OwnerKind::Session) => {
-                if let Some(session_id) = &owner.owner_id {
-                    sessions.remove(session_id);
+                if let Some(session_id) = &owner.owner_id
+                    && sessions.remove(session_id).is_some()
+                {
+                    released.push(session_id.clone());
                 }
             }
             _ => {}
+        }
+        drop(sessions);
+        for session_id in released {
+            self.admission.release(&session_id);
         }
     }
 }
@@ -216,7 +230,7 @@ impl ParquetAdapter {
             .window_id
             .clone()
             .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
-        let process_headroom = self.process_retained_headroom(job.read_policy)?;
+        let process_headroom = self.admission.retained_headroom(job.read_policy)?;
         context.check_cancelled()?;
         context.report_progress("capture", 0, None);
 
@@ -337,6 +351,9 @@ impl ParquetAdapter {
             remote_read_budget,
             applied_policy,
         };
+        let reservation = self
+            .admission
+            .reserve(&session_id, retained_bytes, job.read_policy)?;
         let mut sessions = self
             .sessions
             .lock()
@@ -344,8 +361,8 @@ impl ParquetAdapter {
         if sessions.contains_key(&session_id) {
             return Err(AdapterFailure::new("duplicateSession", "session"));
         }
-        enforce_open_admission(&sessions, retained_bytes, job.read_policy)?;
         sessions.insert(session_id.clone(), session);
+        reservation.commit();
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
             private_result,
@@ -574,23 +591,6 @@ impl ParquetAdapter {
             .as_deref()
             .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
         self.session(session_id, Some(window))
-    }
-
-    fn process_retained_headroom(&self, policy: AdapterReadPolicy) -> Result<u64, AdapterFailure> {
-        let process_limit = policy
-            .process_retained_mib
-            .checked_mul(MIB)
-            .ok_or_else(|| AdapterFailure::new("openBudgetOverflow", "worker"))?;
-        let retained = self
-            .sessions
-            .lock()
-            .map_err(|_| AdapterFailure::new("adapterState", "session"))?
-            .values()
-            .try_fold(0_u64, |total, session| {
-                total.checked_add(session.retained_bytes)
-            })
-            .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "worker"))?;
-        Ok(process_limit.saturating_sub(retained))
     }
 }
 
@@ -1162,40 +1162,6 @@ fn option_within(value: Option<u64>, maximum: Option<u64>) -> bool {
         (Some(value), Some(maximum)) => value <= maximum,
         (Some(_), None) => false,
     }
-}
-
-fn enforce_open_admission(
-    sessions: &BTreeMap<String, ParquetSession>,
-    retained_bytes: u64,
-    policy: AdapterReadPolicy,
-) -> Result<(), AdapterFailure> {
-    let session_limit = policy
-        .session_retained_mib
-        .checked_mul(MIB)
-        .ok_or_else(|| AdapterFailure::new("openBudgetOverflow", "session"))?;
-    let process_limit = policy
-        .process_retained_mib
-        .checked_mul(MIB)
-        .ok_or_else(|| AdapterFailure::new("openBudgetOverflow", "worker"))?;
-    let process_retained = sessions
-        .values()
-        .try_fold(0_u64, |total, session| {
-            total.checked_add(session.retained_bytes)
-        })
-        .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "worker"))?;
-    if retained_bytes > session_limit {
-        return Err(AdapterFailure::new("sessionRetentionLimit", "open"));
-    }
-    if sessions.len() as u64 >= policy.process_sessions {
-        return Err(AdapterFailure::new("workerSessionLimit", "open"));
-    }
-    if process_retained
-        .checked_add(retained_bytes)
-        .is_none_or(|total| total > process_limit)
-    {
-        return Err(AdapterFailure::new("workerRetentionLimit", "open"));
-    }
-    Ok(())
 }
 
 fn retained_account(retained_bytes: u64) -> serde_json::Value {

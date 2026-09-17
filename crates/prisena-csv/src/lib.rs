@@ -1,5 +1,7 @@
 //! The single fixed `csv-standard-v1` interpretation contract.
 
+pub mod quick_look;
+
 use std::collections::BTreeSet;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -108,6 +110,36 @@ pub async fn stage_csv_bytes(
     .await
 }
 
+/// Validate and retain one complete in-memory CSV source without attaching a
+/// shell-owned capture runtime. Format Workers use this after their own Job
+/// authority has bounded and revision-checked the source read.
+pub fn inspect_csv_bytes(bytes: Vec<u8>, policy: &CsvOpenBudget) -> CommandResult<StagedCsvOpen> {
+    let source_bytes = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    let (offset, bom) = csv_bom(bytes.get(..4).unwrap_or(&bytes))?;
+    let offset = usize::try_from(offset).map_err(|_| "CSV BOM offset overflowed")?;
+    inspect_csv_reader(
+        std::io::Cursor::new(bytes).with_position(offset as u64),
+        source_bytes,
+        bom,
+        policy,
+    )
+}
+
+/// Validate and retain one already-positioned CSV reader. The caller owns the
+/// source authority and may wrap the reader with cancellation or deadline
+/// checks before handing it to this format-native scan.
+pub fn inspect_csv_reader<R: Read>(
+    reader: R,
+    source_bytes: u64,
+    bom: &'static str,
+    policy: &CsvOpenBudget,
+) -> CommandResult<StagedCsvOpen> {
+    if source_bytes > policy.source_bytes {
+        return Err("CSV source exceeds csv-standard-v1 Open byte policy".to_owned());
+    }
+    scan_csv_reader(reader, source_bytes, bom, policy)
+}
+
 trait CursorPosition: Sized {
     fn with_position(self, position: u64) -> Self;
 }
@@ -152,7 +184,7 @@ where
     runtime
         .run_blocking(move || {
             let (reader, bom) = factory()?;
-            scan_csv_reader(reader, source_bytes, bom, &policy)
+            inspect_csv_reader(reader, source_bytes, bom, &policy)
         })
         .await
         .map_err(|error| error.to_string())

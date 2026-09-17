@@ -6,6 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use prisena_format_plugin_contract::{
@@ -30,9 +31,11 @@ use serde::{Serialize, de::DeserializeOwned};
 const STARTUP_FD: i32 = 198;
 const OPERATION_CONTROL_FD: i32 = 199;
 const OPERATION_DATA_FD: i32 = 200;
+static NATIVE_PROCESS_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
 fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
+    let _serial = native_process_test_lock();
     let (mut startup, child_startup) = UnixStream::pair().unwrap();
     let (operation_control, child_operation_control) = UnixStream::pair().unwrap();
     let (operation_data, child_operation_data) = UnixStream::pair().unwrap();
@@ -153,6 +156,7 @@ fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
 
 #[test]
 fn lifecycle_adapter_publishes_complete_bounded_worker_sessions() {
+    let _serial = native_process_test_lock();
     let mut worker = start_connected_worker();
     let open_policy = FrozenHostJobPolicy::new(
         0,
@@ -446,6 +450,7 @@ fn lifecycle_adapter_publishes_complete_bounded_worker_sessions() {
 
 #[test]
 fn lifecycle_generation_owns_helpers_and_publishes_one_create_only_child() {
+    let _serial = native_process_test_lock();
     let mut worker = start_connected_worker();
     let parent = tempfile::tempdir().unwrap();
     let canonical_parent = parent.path().canonicalize().unwrap();
@@ -581,6 +586,7 @@ fn lifecycle_generation_owns_helpers_and_publishes_one_create_only_child() {
 
 #[test]
 fn lifecycle_generation_cancel_reaps_helper_and_cleans_private_staging() {
+    let _serial = native_process_test_lock();
     let mut worker = start_connected_worker();
     let parent = tempfile::tempdir().unwrap();
     let canonical_parent = parent.path().canonicalize().unwrap();
@@ -685,6 +691,12 @@ struct ConnectedWorker {
     startup: UnixStream,
     request: WorkerStartupRequestV1,
     connection: WorkerConnection,
+}
+
+fn native_process_test_lock() -> MutexGuard<'static, ()> {
+    NATIVE_PROCESS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
 }
 
 impl ConnectedWorker {

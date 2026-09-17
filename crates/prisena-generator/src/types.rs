@@ -155,6 +155,19 @@ impl GenerationSpec {
         self.format_options.validate_parquet(self)
     }
 
+    /// Validate the standalone CSV writer request without importing option
+    /// policy or helper dependencies owned by absent formats.
+    pub fn validate_csv(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Csv] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The CSV writer accepts only the CSV output format.",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8
