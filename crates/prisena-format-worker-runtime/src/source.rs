@@ -160,6 +160,20 @@ impl AdapterSourceAuthority {
         }
     }
 
+    /// Returns the exact canonical table root carried by this grant.
+    ///
+    /// Table adapters use this only as the root of their own contained walk.
+    /// Child paths must still pass through [`Self::authorize_local_table_member`]
+    /// or [`Self::authorize_local_path`] before a later live read.
+    pub fn local_table_root(&self) -> Result<PathBuf, AdapterSourceAccessError> {
+        self.authorize_live()?;
+        match &self.inner.scope {
+            AdapterSourceScope::Local(LocalScope::TableRoot { root, .. }) => Ok(root.clone()),
+            AdapterSourceScope::Local(LocalScope::StandaloneFile { .. })
+            | AdapterSourceScope::Remote(_) => Err(AdapterSourceAccessError::OutsideScope),
+        }
+    }
+
     /// Resolves one relative member below an authorized table root.
     ///
     /// The returned path is canonical and must remain below the exact root.
@@ -626,6 +640,7 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(source.explicit_metadata_path(), Some(metadata.as_path()));
+        assert_eq!(source.local_table_root().unwrap(), root);
         assert_eq!(
             source
                 .authorize_local_table_member(Path::new("data.parquet"))

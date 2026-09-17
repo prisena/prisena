@@ -70,10 +70,24 @@ format-csv = [
     "prisena-generator/csv-writer",
 ]
 format-paimon = [
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:futures-util",
+    "dep:http",
+    "dep:object_store",
+    "dep:opendal",
+    "dep:paimon-datafusion",
+    "dep:prisena-capture",
+    "dep:prisena-generator",
+    "dep:prisena-model",
     "dep:prisena-paimon",
     "dep:prisena-parquet",
     "dep:prisena-orc",
     "dep:prisena-avro",
+    "dep:reqwest",
+    "dep:url",
+    "prisena-generator/paimon-writer",
 ]
 format-iceberg = [
     "dep:prisena-iceberg",
@@ -117,6 +131,10 @@ name = "orc_worker"
 required-features = ["format-orc"]
 
 [[test]]
+name = "paimon_worker"
+required-features = ["format-paimon"]
+
+[[test]]
 name = "native_process"
 required-features = ["lifecycle-test-adapter"]
 
@@ -130,6 +148,8 @@ futures-util = { workspace = true, optional = true }
 http = { version = "1", optional = true }
 libc = "0.2"
 object_store = { workspace = true, optional = true }
+opendal = { workspace = true, optional = true }
+paimon-datafusion = { workspace = true, optional = true }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-query = { path = "../prisena-query" }

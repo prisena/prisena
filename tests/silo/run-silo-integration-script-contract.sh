@@ -67,6 +67,10 @@ assert_contains 'docker cp "$HUDI_FIXTURE_DIRECTORY/v6_nonpartitioned/."'
 assert_contains 'PRISENA_SILO_ICEBERG_METADATA="$ICEBERG_METADATA_RELATIVE"'
 assert_contains 'PRISENA_SILO_DELTA_TABLE="$DELTA_TABLE_RELATIVE"'
 assert_contains 'PRISENA_SILO_HUDI_TABLE="$HUDI_TABLE_RELATIVE"'
+assert_contains 'cargo test -p prisena-default-worker --test paimon_worker --locked'
+assert_contains '--no-default-features --features format-paimon'
+assert_contains 'run_default_worker_silo_test silo_default_worker_paimon_round_trip'
+assert_contains 'run_default_worker_silo_test silo_default_worker_paimon_endpoint_unavailable_is_typed'
 assert_before 'trap cleanup EXIT INT TERM' \
   'cargo run --quiet -p prisena-iceberg --example generate_silo_fixture --locked --'
 

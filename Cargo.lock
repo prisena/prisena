@@ -5782,6 +5782,8 @@ dependencies = [
  "http",
  "libc",
  "object_store",
+ "opendal-core",
+ "paimon-datafusion",
  "prisena-avro",
  "prisena-capture",
  "prisena-csv",

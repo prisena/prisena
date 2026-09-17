@@ -200,6 +200,19 @@ impl GenerationSpec {
         self.format_options.validate_orc()
     }
 
+    /// Validate the Paimon writer without importing option policy owned by
+    /// unrelated table formats.
+    pub fn validate_paimon(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Paimon] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The Paimon writer accepts only the Paimon output format.",
+            ));
+        }
+        self.format_options.validate_paimon()
+    }
+
     fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8

@@ -1139,6 +1139,18 @@ impl PaimonSession {
         }
     }
 
+    /// Number of retained Parquet child arenas captured by the validated walk.
+    ///
+    /// This is a zero-I/O projection for container adapters that need to
+    /// publish child-format availability without exposing the walk itself.
+    pub fn parquet_subject_count(&self) -> usize {
+        self.walk
+            .data_files
+            .values()
+            .filter(|walked| matches!(walked.capture, ParquetCapture::Available(_)))
+            .count()
+    }
+
     pub fn external_data_file(
         &self,
         file_reference: &str,

@@ -16,19 +16,21 @@ all-writers = [
     "orc-writer",
     "avro-writer",
     "csv-writer",
+    "paimon-writer",
     "dep:deltalake",
     "dep:getrandom",
     "dep:iceberg",
-    "dep:paimon",
     "dep:rustix",
     "dep:tempfile",
-    "dep:tokio",
     "dep:url",
 ]
 parquet-writer = ["dep:arrow-array", "dep:arrow-schema", "dep:parquet"]
 orc-writer = ["dep:libc", "dep:sha2", "dep:tempfile"]
 avro-writer = ["dep:apache-avro"]
 csv-writer = ["dep:csv"]
+# Paimon's native writer consumes the same Arrow batches as the Parquet writer
+# and produces Parquet-backed data files, so that is its only writer closure.
+paimon-writer = ["parquet-writer", "dep:paimon", "dep:tokio"]
 
 [dependencies]
 apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"], optional = true }
