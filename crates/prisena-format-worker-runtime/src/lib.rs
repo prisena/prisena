@@ -3,11 +3,17 @@
 //! This crate owns the exact inherited-lane server, common message bounds,
 //! submission and result lifecycle, scheduling and private adapter dispatch.
 
+mod generation;
 mod grpc;
 mod job;
 mod native;
 mod source;
 
+pub use generation::{
+    AdapterOutputAuthority, GenerationExecution, GenerationExecutor, GenerationOutputIdentity,
+    GenerationPlan, GenerationPublicationControl, GenerationWrittenOutput, PublicationFenceOutcome,
+    execute_generation_job,
+};
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
 pub use job::{
     AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,

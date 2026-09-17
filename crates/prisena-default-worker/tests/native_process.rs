@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -13,8 +14,9 @@ use prisena_format_plugin_contract::{
     QuerySettingsSnapshotV1, Sha256Digest, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
     WorkerStartupHelloV1, WorkerStartupRequestV1, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
     grpc_wire::{
-        AckDisposition, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference,
-        SourceAuthority, source_authority,
+        AckDisposition, DelegatedOutputAuthority, GenerationOutputDisposition, JobState,
+        LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference, SourceAuthority,
+        source_authority,
     },
     managed_function_catalog_sha256, managed_operation_protocol_policy_v1,
     managed_startup_contract_identity_v1,
@@ -97,11 +99,19 @@ fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
         },
         worker_group_id: "prisena.default-worker.v1".into(),
         format_ids: vec!["parquet".into()],
-        provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
-        selected_function_ids: vec!["parquet.query".into(), "parquet.recognize".into()],
+        provided_functions: vec![
+            "parquet.generate".into(),
+            "parquet.query".into(),
+            "parquet.recognize".into(),
+        ],
+        selected_function_ids: vec![
+            "parquet.generate".into(),
+            "parquet.query".into(),
+            "parquet.recognize".into(),
+        ],
         compiled_private_roles: vec![
             "adapter.parquet.lifecycle-test.v1".into(),
-            "private-catalog.c23575aa2ecf435635e6c5461187fd6434eb14874b15b48140f61c133baf3d54"
+            "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
                 .into(),
         ],
         build_groups: vec![
@@ -112,6 +122,10 @@ fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
             CoarseBuildGroup {
                 format_id: "parquet".into(),
                 kind: CoarseBuildGroupKind::Query,
+            },
+            CoarseBuildGroup {
+                format_id: "parquet".into(),
+                kind: CoarseBuildGroupKind::Generate,
             },
         ],
         launch_nonce: "c".repeat(64),
@@ -271,6 +285,7 @@ fn lifecycle_adapter_publishes_complete_bounded_worker_sessions() {
                 source_reference: Some("source-open-complete".into()),
                 connection_revision: None,
                 source_authority: None,
+                output_authority: None,
             },
             engine_settings,
             open_policy,
@@ -403,6 +418,7 @@ fn lifecycle_adapter_publishes_complete_bounded_worker_sessions() {
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source("source-canceled")),
+                output_authority: None,
             },
             open_policy,
         )
@@ -426,6 +442,242 @@ fn lifecycle_adapter_publishes_complete_bounded_worker_sessions() {
     assert!(canceled.result.is_none());
 
     worker.stop();
+}
+
+#[test]
+fn lifecycle_generation_owns_helpers_and_publishes_one_create_only_child() {
+    let mut worker = start_connected_worker();
+    let parent = tempfile::tempdir().unwrap();
+    let canonical_parent = parent.path().canonicalize().unwrap();
+    let metadata = canonical_parent.metadata().unwrap();
+    let generation_id = "generation-native-1";
+    let directory_name = "tpch-native";
+    let authority = DelegatedOutputAuthority {
+        authority_id: Some("output-authority-native-1".into()),
+        owner_window_id: Some("window-native".into()),
+        generation_id: Some(generation_id.into()),
+        worker_group_id: Some("prisena.default-worker.v1".into()),
+        process_epoch: Some("epoch-1".into()),
+        function_id: Some("parquet.generate".into()),
+        operation_key: Some("lifecycle.generate".into()),
+        canonical_parent: canonical_parent.as_os_str().as_bytes().to_vec(),
+        parent_device: metadata.dev(),
+        parent_inode: metadata.ino(),
+        child_name: Some(directory_name.into()),
+    };
+    let policy = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1::default(),
+    )
+    .unwrap();
+    let prepared = worker
+        .connection
+        .prepare_job_with_policy(
+            HostJobRequest {
+                operation_key: "lifecycle.generate".into(),
+                owner: owner(OwnerKind::Generation, "window-native", generation_id),
+                session_id: None,
+                private_request: serde_json::to_vec(&serde_json::json!({
+                    "scaleFactor": "0.001",
+                    "tables": ["region"],
+                    "formats": [
+                        "parquet", "orc", "avro", "csv", "paimon", "iceberg", "delta", "hudi"
+                    ]
+                }))
+                .unwrap(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: None,
+                output_authority: Some(authority.clone()),
+            },
+            policy,
+        )
+        .unwrap();
+    let job = worker
+        .connection
+        .submit_prepared(&prepared)
+        .unwrap()
+        .job
+        .unwrap();
+    let terminal = worker.connection.wait_for_terminal(&job).unwrap();
+    assert_eq!(
+        JobState::try_from(terminal.state).unwrap(),
+        JobState::Succeeded,
+        "{:?}",
+        terminal.failure
+    );
+    assert_eq!(
+        GenerationOutputDisposition::try_from(terminal.generation_output_disposition).unwrap(),
+        GenerationOutputDisposition::Published
+    );
+    let reference = terminal.result.unwrap();
+    let result = worker.connection.fetch_result(reference.clone()).unwrap();
+    let generation = result.generation_result.unwrap();
+    assert_eq!(generation.generation_id, generation_id);
+    assert_eq!(generation.directory_name, directory_name);
+    assert_eq!(generation.outputs.len(), 8);
+    let published = canonical_parent.join(directory_name);
+    assert!(published.join("parquet/region.parquet").is_file());
+    assert!(published.join("orc/region.orc").is_file());
+    assert!(published.join("avro/region.avro").is_file());
+    assert!(published.join("csv/region.csv").is_file());
+    assert!(published.join("paimon/region/data.fake").is_file());
+    assert!(
+        published
+            .join("iceberg/region/metadata/v1.metadata.json")
+            .is_file()
+    );
+    assert!(published.join("delta/region/data.fake").is_file());
+    assert!(published.join("hudi/region/data.fake").is_file());
+    assert!(canonical_parent.read_dir().unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".prisena-generating-")
+    }));
+    assert_eq!(
+        worker.connection.acknowledge_result(reference).unwrap(),
+        AckDisposition::Claimed
+    );
+
+    let collision = worker
+        .connection
+        .prepare_job_with_policy(
+            HostJobRequest {
+                operation_key: "lifecycle.generate".into(),
+                owner: owner(
+                    OwnerKind::Generation,
+                    "window-native",
+                    "generation-native-2",
+                ),
+                session_id: None,
+                private_request: serde_json::to_vec(&serde_json::json!({
+                    "scaleFactor": "0.001",
+                    "tables": ["region"],
+                    "formats": ["parquet"]
+                }))
+                .unwrap(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: None,
+                output_authority: Some(DelegatedOutputAuthority {
+                    authority_id: Some("output-authority-native-2".into()),
+                    generation_id: Some("generation-native-2".into()),
+                    ..authority
+                }),
+            },
+            policy,
+        )
+        .unwrap();
+    assert_eq!(
+        worker.connection.submit_prepared(&collision).unwrap_err(),
+        WorkerConnectionError::InvalidRequest
+    );
+    assert!(published.join("parquet/region.parquet").is_file());
+    worker.stop();
+}
+
+#[test]
+fn lifecycle_generation_cancel_reaps_helper_and_cleans_private_staging() {
+    let mut worker = start_connected_worker();
+    let parent = tempfile::tempdir().unwrap();
+    let canonical_parent = parent.path().canonicalize().unwrap();
+    let metadata = canonical_parent.metadata().unwrap();
+    let generation_id = "generation-native-cancel";
+    let directory_name = "tpch-native-canceled";
+    let authority = DelegatedOutputAuthority {
+        authority_id: Some("output-authority-native-cancel".into()),
+        owner_window_id: Some("window-native".into()),
+        generation_id: Some(generation_id.into()),
+        worker_group_id: Some("prisena.default-worker.v1".into()),
+        process_epoch: Some("epoch-1".into()),
+        function_id: Some("parquet.generate".into()),
+        operation_key: Some("lifecycle.generate".into()),
+        canonical_parent: canonical_parent.as_os_str().as_bytes().to_vec(),
+        parent_device: metadata.dev(),
+        parent_inode: metadata.ino(),
+        child_name: Some(directory_name.into()),
+    };
+    let policy = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1::default(),
+    )
+    .unwrap();
+    let prepared = worker
+        .connection
+        .prepare_job_with_policy(
+            HostJobRequest {
+                operation_key: "lifecycle.generate".into(),
+                owner: owner(OwnerKind::Generation, "window-native", generation_id),
+                session_id: None,
+                private_request: serde_json::to_vec(&serde_json::json!({
+                    "scaleFactor": "0.001",
+                    "tables": ["orders"],
+                    "formats": ["orc"]
+                }))
+                .unwrap(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: None,
+                output_authority: Some(authority),
+            },
+            policy,
+        )
+        .unwrap();
+    let job = worker
+        .connection
+        .submit_prepared(&prepared)
+        .unwrap()
+        .job
+        .unwrap();
+    let helper_deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < helper_deadline && !has_lifecycle_helper(&canonical_parent) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        has_lifecycle_helper(&canonical_parent),
+        "the direct helper must be active before cancellation"
+    );
+
+    assert_eq!(
+        worker
+            .connection
+            .cancel_job(None, Some(job.clone()))
+            .unwrap(),
+        AckDisposition::Fenced
+    );
+    let terminal = worker.connection.wait_for_terminal(&job).unwrap();
+    assert_eq!(
+        JobState::try_from(terminal.state).unwrap(),
+        JobState::Canceled
+    );
+    assert_eq!(
+        GenerationOutputDisposition::try_from(terminal.generation_output_disposition).unwrap(),
+        GenerationOutputDisposition::NotPublished
+    );
+    assert!(terminal.result.is_none());
+    assert!(!canonical_parent.join(directory_name).exists());
+    assert_eq!(canonical_parent.read_dir().unwrap().count(), 0);
+    worker.stop();
+}
+
+fn has_lifecycle_helper(parent: &std::path::Path) -> bool {
+    parent.read_dir().ok().is_some_and(|entries| {
+        entries.filter_map(Result::ok).any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".prisena-generating-")
+                && entry.path().read_dir().ok().is_some_and(|children| {
+                    children
+                        .filter_map(Result::ok)
+                        .any(|child| child.file_name().to_string_lossy().starts_with(".helper-"))
+                })
+        })
+    })
 }
 
 struct ConnectedWorker {
@@ -524,6 +776,7 @@ fn start_connected_worker() -> ConnectedWorker {
             process_epoch: request.process_epoch.clone(),
             connection_epoch: 1,
             selected_function_ids: BTreeSet::from([
+                "parquet.generate".into(),
                 "parquet.query".into(),
                 "parquet.recognize".into(),
             ]),
@@ -558,6 +811,7 @@ fn submit_open(
                 source_reference: None,
                 connection_revision: None,
                 source_authority: Some(local_source(&format!("source-{open_id}"))),
+                output_authority: None,
             },
             policy,
         )
@@ -602,11 +856,19 @@ fn startup_request() -> WorkerStartupRequestV1 {
         },
         worker_group_id: "prisena.default-worker.v1".into(),
         format_ids: vec!["parquet".into()],
-        provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
-        selected_function_ids: vec!["parquet.query".into(), "parquet.recognize".into()],
+        provided_functions: vec![
+            "parquet.generate".into(),
+            "parquet.query".into(),
+            "parquet.recognize".into(),
+        ],
+        selected_function_ids: vec![
+            "parquet.generate".into(),
+            "parquet.query".into(),
+            "parquet.recognize".into(),
+        ],
         compiled_private_roles: vec![
             "adapter.parquet.lifecycle-test.v1".into(),
-            "private-catalog.c23575aa2ecf435635e6c5461187fd6434eb14874b15b48140f61c133baf3d54"
+            "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
                 .into(),
         ],
         build_groups: vec![
@@ -617,6 +879,10 @@ fn startup_request() -> WorkerStartupRequestV1 {
             CoarseBuildGroup {
                 format_id: "parquet".into(),
                 kind: CoarseBuildGroupKind::Query,
+            },
+            CoarseBuildGroup {
+                format_id: "parquet".into(),
+                kind: CoarseBuildGroupKind::Generate,
             },
         ],
         launch_nonce: "c".repeat(64),

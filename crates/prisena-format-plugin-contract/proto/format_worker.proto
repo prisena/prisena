@@ -209,6 +209,22 @@ message SourceAuthority {
   }
 }
 
+// Native-only cooperative grant for one create-new child below an exact local
+// parent. Renderer payloads contain only the opaque authority identity.
+message DelegatedOutputAuthority {
+  optional string authority_id = 1;
+  optional string owner_window_id = 2;
+  optional string generation_id = 3;
+  optional string worker_group_id = 4;
+  optional string process_epoch = 5;
+  optional string function_id = 6;
+  optional string operation_key = 7;
+  bytes canonical_parent = 8;
+  uint64 parent_device = 9;
+  uint64 parent_inode = 10;
+  optional string child_name = 11;
+}
+
 message SubmitJobRequest {
   optional CallContext context = 1;
   optional SubmissionReference submission = 2;
@@ -224,6 +240,7 @@ message SubmitJobRequest {
   optional string connection_revision = 12;
   optional SourceAuthority source_authority = 13;
   optional bytes query_settings_json = 14;
+  optional DelegatedOutputAuthority output_authority = 15;
 }
 
 enum SubmissionDisposition {
@@ -271,6 +288,18 @@ message JobProgress {
   optional string phase = 1;
   optional string completed = 2;
   optional string total = 3;
+  optional string current_table = 4;
+  optional string current_format = 5;
+  optional uint64 acknowledged_rows = 6;
+  optional uint32 completed_outputs = 7;
+  optional uint32 total_outputs = 8;
+}
+
+enum GenerationOutputDisposition {
+  GENERATION_OUTPUT_DISPOSITION_UNSPECIFIED = 0;
+  GENERATION_OUTPUT_DISPOSITION_NOT_PUBLISHED = 1;
+  GENERATION_OUTPUT_DISPOSITION_PUBLISHED = 2;
+  GENERATION_OUTPUT_DISPOSITION_UNKNOWN = 3;
 }
 
 message JobFailure {
@@ -290,6 +319,9 @@ message ResultReference {
   // Bounded common envelope for EngineExecution results. Engine-private
   // evidence remains in the separately transferred private result object.
   optional bytes query_run_envelope_json = 9;
+  // Bounded common envelope for a successfully published Generation. Writer-
+  // private evidence remains in the separately transferred private result.
+  optional bytes generation_result_envelope_json = 10;
 }
 
 message CredentialRequest {
@@ -310,6 +342,7 @@ message SubmissionSnapshot {
   optional CredentialRequest credential_request = 8;
   optional string job_policy_revision = 9;
   optional string admission_policy_revision = 10;
+  GenerationOutputDisposition generation_output_disposition = 11;
 }
 
 message PollJobsRequest {

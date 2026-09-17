@@ -7,9 +7,13 @@ Prisena is an environment for examining data-storage structure and query evidenc
 > Worker-owned Session attachment through opaque host handles. The common
 > Session Query route now freezes Worker-qualified engine/settings identity and
 > attaches only a validated bounded immutable Run; a non-shipping lifecycle
-> adapter proves the DataFusion path. Production format adapters, live frontend
-> integration and the Application Worker Cutover are still pending, so the
-> current application remains on the static compatibility baseline.
+> adapter proves the DataFusion path. Generate now has the common create-only
+> output grant, Worker-local staging/publication claim, bounded result and
+> Window-current published binding; the lifecycle adapter proves all eight fake
+> outputs and supervised one-shot helpers. Production format writers/resources,
+> live frontend integration and the Application Worker Cutover are still
+> pending, so the current application remains on the static compatibility
+> baseline.
 
 ## Language
 

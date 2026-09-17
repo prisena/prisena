@@ -1,12 +1,17 @@
 # Offline test-data generator
 
-> **Accepted Worker redirect; implementation pending.**
+> **Worker generation foundation implemented; product cutover pending.**
 > [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 > moves each Generate Job, writer, helper process, staging tree, validation,
 > publication claim and cleanup into the Default Format Worker. The host keeps
 > picker-authorized output grants, Window presentation, one current published
-> binding, Finder Reveal and ordinary Open. Existing behavior/test results
-> below describe the host-composed baseline and remain dated evidence only.
+> binding, Finder Reveal and ordinary Open. Issue #311 implements the common
+> authority/Job/publication/result/binding path and a non-shipping lifecycle
+> proof with all eight fake outputs and supervised fake ORC/Hudi helpers. Real
+> format writers and resource closures, frontend transitions, native product
+> acceptance and the application cutover remain pending. Existing behavior/test
+> results below describe the host-composed baseline and remain dated evidence
+> only.
 
 Implemented baseline status: format-specific advanced controls are implemented under
 [ADR-0089](decisions/0089-expose-format-native-generation-options.md). Advanced

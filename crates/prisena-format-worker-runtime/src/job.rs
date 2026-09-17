@@ -11,21 +11,23 @@ use prisena_format_plugin_contract::grpc::{
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
     CallPolicySnapshot, CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind,
-    CredentialRequest, JobFailure, JobPolicySnapshot, JobProgress, JobReference, JobState,
-    LookupSubmissionRequest, OwnerKind, OwnerReference, PollJobsReply, PollJobsRequest,
-    ProjectRetainedRequest, ResourceReport, ResourceUsage, ResultDisposition, ResultReference,
-    RetireSubmissionsRequest, RevokeConnectionRevisionRequest, SessionReference,
+    CredentialRequest, GenerationOutputDisposition, JobFailure, JobPolicySnapshot, JobProgress,
+    JobReference, JobState, LookupSubmissionRequest, OwnerKind, OwnerReference, PollJobsReply,
+    PollJobsRequest, ProjectRetainedRequest, ResourceReport, ResourceUsage, ResultDisposition,
+    ResultReference, RetireSubmissionsRequest, RevokeConnectionRevisionRequest, SessionReference,
     SubmissionDisposition, SubmissionReference, SubmissionSnapshot, SubmitJobReply,
     SubmitJobRequest, SupplyCredentialsRequest, TransferReference,
 };
 use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, MAX_CONTROL_TIMEOUT_SECONDS, MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, MIB,
+    GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
+    MAX_CONTROL_TIMEOUT_SECONDS, MAX_GENERATED_OUTPUTS, MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, MIB,
     OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, OperationDeclarationV1,
     QueryRunEnvelopeV1, QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerCallPolicyV1,
     WorkerJobPolicyV1, WorkerJobSettingsV1, decode_worker_call_policy_v1,
     decode_worker_job_policy_v1, decode_worker_job_settings_v1, encode_worker_call_policy_v1,
-    parse_worker_policy_revision_v1, validate_query_run_envelope_v1, validate_query_settings_v1,
-    validate_worker_job_settings_v1, worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
+    parse_worker_policy_revision_v1, validate_generation_result_envelope_v1,
+    validate_query_run_envelope_v1, validate_query_settings_v1, validate_worker_job_settings_v1,
+    worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
@@ -33,7 +35,10 @@ use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use zeroize::Zeroizing;
 
-use crate::source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority};
+use crate::{
+    generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
+    source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
+};
 
 #[cfg(test)]
 use prisena_format_plugin_contract::WorkerOpenReadPolicyV1;
@@ -228,6 +233,7 @@ pub struct AdapterJob {
     pub read_policy: AdapterReadPolicy,
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
+    pub output_authority: Option<AdapterOutputAuthority>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -252,6 +258,7 @@ pub struct AdapterResult {
     pub private_result: Vec<u8>,
     pub published_session_id: Option<String>,
     pub query_run: Option<QueryRunEnvelopeV1>,
+    pub generation_result: Option<GenerationResultEnvelopeV1>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -338,6 +345,7 @@ pub struct JobExecutionContext {
     source: Option<AdapterSourceAuthority>,
     credential_expiry: Option<u64>,
     unix_clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    publication: Option<Arc<GenerationPublicationControl>>,
 }
 
 impl JobExecutionContext {
@@ -384,7 +392,46 @@ impl JobExecutionContext {
             phase: Some(safe_value(phase, MAX_PROGRESS_VALUE_BYTES)),
             completed: Some(completed.to_string()),
             total: total.map(|value| value.to_string()),
+            current_table: None,
+            current_format: None,
+            acknowledged_rows: None,
+            completed_outputs: None,
+            total_outputs: None,
         });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn report_generation_progress(
+        &self,
+        phase: &str,
+        current_table: Option<&str>,
+        current_format: Option<&str>,
+        acknowledged_rows: u64,
+        completed_outputs: u32,
+        total_outputs: u32,
+    ) {
+        (self.progress)(JobProgress {
+            phase: Some(safe_value(phase, MAX_PROGRESS_VALUE_BYTES)),
+            completed: Some(completed_outputs.to_string()),
+            total: Some(total_outputs.to_string()),
+            current_table: current_table.map(|value| safe_value(value, MAX_PROGRESS_VALUE_BYTES)),
+            current_format: current_format.map(|value| safe_value(value, MAX_PROGRESS_VALUE_BYTES)),
+            acknowledged_rows: Some(acknowledged_rows),
+            completed_outputs: Some(completed_outputs),
+            total_outputs: Some(total_outputs),
+        });
+    }
+
+    pub fn claim_generation_publication(&self) -> Result<(), AdapterFailure> {
+        self.publication_control()?.claim()
+    }
+
+    pub(crate) fn publication_control(
+        &self,
+    ) -> Result<&Arc<GenerationPublicationControl>, AdapterFailure> {
+        self.publication
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("publicationUnavailable", "publication"))
     }
 }
 
@@ -471,6 +518,7 @@ struct ResultData {
     transfer_completed: bool,
     published_session_id: Option<String>,
     query_run_envelope_json: Option<Vec<u8>>,
+    generation_result_envelope_json: Option<Vec<u8>>,
     orphan_session_released: bool,
     receipt_reconcile_deadline: Option<Instant>,
 }
@@ -489,6 +537,8 @@ struct JobRecord {
     source_reference: Option<String>,
     connection_revision: Option<String>,
     source: Option<AdapterSourceAuthority>,
+    output_authority: Option<AdapterOutputAuthority>,
+    publication: Option<Arc<GenerationPublicationControl>>,
     credential_generation: Option<String>,
     declaration: OperationDeclarationV1,
     class: ScheduleClass,
@@ -553,6 +603,7 @@ impl JobRecord {
             }),
             call_policy: None,
             query_run_envelope_json: result.query_run_envelope_json.clone(),
+            generation_result_envelope_json: result.generation_result_envelope_json.clone(),
         });
         SubmissionSnapshot {
             submission: Some(SubmissionReference {
@@ -570,6 +621,18 @@ impl JobRecord {
             credential_request: self.credential_request.clone(),
             job_policy_revision: Some(self.policy.revision.clone()),
             admission_policy_revision: Some(worker_policy_revision_v1(admission_revision)),
+            generation_output_disposition: self.publication.as_ref().map_or(
+                GenerationOutputDisposition::Unspecified,
+                |publication| match publication.disposition() {
+                    GenerationOutputDispositionV1::NotPublished => {
+                        GenerationOutputDisposition::NotPublished
+                    }
+                    GenerationOutputDispositionV1::Published => {
+                        GenerationOutputDisposition::Published
+                    }
+                    GenerationOutputDispositionV1::Unknown => GenerationOutputDisposition::Unknown,
+                },
+            ) as i32,
         }
     }
 }
@@ -659,6 +722,7 @@ pub(crate) struct JobRuntime {
 struct ExecutionLaunch {
     job: AdapterJob,
     cancellation: CancellationToken,
+    publication: Option<Arc<GenerationPublicationControl>>,
     execution_timeout: Option<Duration>,
     cancel_drain: Duration,
 }
@@ -1050,6 +1114,42 @@ impl JobRuntime {
                     "source authority does not satisfy the operation declaration",
                 ));
             }
+            let process_epoch = self
+                .context
+                .worker_epoch
+                .clone()
+                .ok_or_else(|| Status::internal("Worker epoch is absent"))?;
+            let (output_authority, publication) = match (class, request.output_authority.clone()) {
+                (ScheduleClass::Generate, Some(authority)) => {
+                    let authority = AdapterOutputAuthority::decode(
+                        authority,
+                        &owner_key.window_id,
+                        &owner_key.owner_id,
+                        &self.worker_group_id,
+                        &process_epoch,
+                        &declaration.function_id,
+                        &declaration.operation_key,
+                    )
+                    .map_err(|_| {
+                        Status::invalid_argument("Generation output authority is invalid")
+                    })?;
+                    (
+                        Some(authority),
+                        Some(Arc::new(GenerationPublicationControl::default())),
+                    )
+                }
+                (ScheduleClass::Generate, None) => {
+                    return Err(Status::invalid_argument(
+                        "Generation output authority is required",
+                    ));
+                }
+                (_, Some(_)) => {
+                    return Err(Status::invalid_argument(
+                        "non-Generation Job carries output authority",
+                    ));
+                }
+                (_, None) => (None, None),
+            };
             let source_reference = source
                 .as_ref()
                 .map(|source| source.source_reference().to_owned());
@@ -1184,17 +1284,15 @@ impl JobRuntime {
                     owner,
                     owner_key,
                     worker_group_id: self.worker_group_id.clone(),
-                    process_epoch: self
-                        .context
-                        .worker_epoch
-                        .clone()
-                        .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
+                    process_epoch,
                     admission_policy_revision,
                     target_kind: declaration.opened_target_kind.or(session_target_kind),
                     session_id,
                     source_reference,
                     connection_revision,
                     source,
+                    output_authority,
+                    publication,
                     credential_generation: None,
                     declaration,
                     class,
@@ -1407,6 +1505,21 @@ impl JobRuntime {
             }
             if job.state == JobState::Canceling {
                 return Ok(ack(AckDisposition::AlreadyApplied, "canceling"));
+            }
+            if let Some(publication) = &job.publication {
+                match publication.install_fence() {
+                    PublicationFenceOutcome::Installed | PublicationFenceOutcome::AlreadyFenced => {
+                    }
+                    PublicationFenceOutcome::PublicationWon => {
+                        return Ok(ack(AckDisposition::AlreadyApplied, "published"));
+                    }
+                    PublicationFenceOutcome::Invalid => {
+                        self.worker_shutdown.cancel();
+                        return Err(Status::unavailable(
+                            "Generation publication state is invalid",
+                        ));
+                    }
+                }
             }
             let active_execution = job.state == JobState::Running;
             let cancel_drain = Duration::from_secs(job.policy.values.cancel_drain_seconds);
@@ -2312,10 +2425,12 @@ impl JobRuntime {
                 .as_ref()
                 .and_then(AdapterCredential::expires_unix_seconds),
             unix_clock: Arc::clone(&self.unix_clock),
+            publication: launch.publication.clone(),
         };
         let execution_timeout = launch.execution_timeout;
         let cancel_drain = launch.cancel_drain;
         let cancellation = launch.cancellation.clone();
+        let publication = launch.publication.clone();
         tokio::spawn(async move {
             let mut task =
                 tokio::task::spawn_blocking(move || adapter.execute(launch.job, context));
@@ -2324,12 +2439,34 @@ impl JobRuntime {
                     Ok(Ok(outcome)) => outcome,
                     Ok(Err(_)) => Err(AdapterFailure::new("adapterPanic", "operation")),
                     Err(_) => {
-                        cancellation.cancel();
-                        match tokio::time::timeout(cancel_drain, &mut task).await {
-                            Ok(_) => Err(AdapterFailure::new("executionTimeout", "operation")),
-                            Err(_) => {
+                        let publication_won = match publication
+                            .as_ref()
+                            .map(|publication| publication.install_fence())
+                        {
+                            Some(PublicationFenceOutcome::PublicationWon) => true,
+                            Some(PublicationFenceOutcome::Invalid) => {
                                 runtime.worker_shutdown.cancel();
                                 return;
+                            }
+                            _ => false,
+                        };
+                        if publication_won {
+                            match tokio::time::timeout(cancel_drain, &mut task).await {
+                                Ok(Ok(outcome)) => outcome,
+                                Ok(Err(_)) => Err(AdapterFailure::new("adapterPanic", "operation")),
+                                Err(_) => {
+                                    runtime.worker_shutdown.cancel();
+                                    return;
+                                }
+                            }
+                        } else {
+                            cancellation.cancel();
+                            match tokio::time::timeout(cancel_drain, &mut task).await {
+                                Ok(_) => Err(AdapterFailure::new("executionTimeout", "operation")),
+                                Err(_) => {
+                                    runtime.worker_shutdown.cancel();
+                                    return;
+                                }
                             }
                         }
                     }
@@ -2358,6 +2495,12 @@ impl JobRuntime {
                 .get(job_id)
                 .is_some_and(|job| job.state == JobState::Canceling);
             if canceled {
+                if outcome
+                    .as_ref()
+                    .is_ok_and(|result| result.generation_result.is_some())
+                {
+                    self.worker_shutdown.cancel();
+                }
                 if let Ok(result) = &outcome
                     && let Some(session_id) = &result.published_session_id
                 {
@@ -2440,6 +2583,8 @@ impl JobRuntime {
             job_policy_revision,
             job_policy,
             query_settings,
+            output_authority,
+            publication,
         ) = {
             let Some(job) = state.jobs.get(job_id) else {
                 return;
@@ -2459,12 +2604,15 @@ impl JobRuntime {
                 job.policy.revision.clone(),
                 job.policy.values,
                 job.query_settings.clone(),
+                job.output_authority.clone(),
+                job.publication.clone(),
             )
         };
         let AdapterResult {
             private_result,
             published_session_id,
             query_run,
+            generation_result,
         } = result;
         let published_session_id = match (class, published_session_id) {
             (ScheduleClass::Open, Some(session_id))
@@ -2577,6 +2725,74 @@ impl JobRuntime {
                 return;
             }
         };
+        let generation_result_envelope_json = match (class, generation_result) {
+            (ScheduleClass::Generate, Some(envelope)) => {
+                let Some(authority) = output_authority.as_ref() else {
+                    self.worker_shutdown.cancel();
+                    self.finish_failure_locked(
+                        state,
+                        job_id,
+                        AdapterFailure::new("missingOutputAuthority", "generation"),
+                    );
+                    return;
+                };
+                if publication.as_ref().map(|value| value.disposition())
+                    != Some(GenerationOutputDispositionV1::Published)
+                    || validate_generation_result_envelope_v1(
+                        &envelope,
+                        &declaration.operation_key,
+                        &declaration.function_id,
+                        &worker_group_id,
+                        &process_epoch,
+                        &authority.generation_id,
+                        &authority.authority_id,
+                        &authority.child_name,
+                    )
+                    .is_err()
+                    || envelope.job_policy_revision != job_policy_revision
+                    || envelope.job_policy != job_policy
+                    || envelope.admission_policy_revision != admission_policy_revision
+                {
+                    self.worker_shutdown.cancel();
+                    self.finish_failure_locked(
+                        state,
+                        job_id,
+                        AdapterFailure::new("invalidGenerationResultEnvelope", "generation"),
+                    );
+                    return;
+                }
+                match serde_json::to_vec(&envelope) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => {
+                        self.worker_shutdown.cancel();
+                        self.finish_failure_locked(
+                            state,
+                            job_id,
+                            AdapterFailure::new("invalidGenerationResultEnvelope", "serialization"),
+                        );
+                        return;
+                    }
+                }
+            }
+            (ScheduleClass::Generate, None) => {
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("missingGenerationResultEnvelope", "generation"),
+                );
+                return;
+            }
+            (_, None) => None,
+            (_, Some(_)) => {
+                self.worker_shutdown.cancel();
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("unexpectedGenerationResultEnvelope", "operation"),
+                );
+                return;
+            }
+        };
         if private_result.len() as u64 > result_reservation {
             if let Some(session_id) = published_session_id
                 && self.reserve_cleanup_locked(state).is_ok()
@@ -2634,6 +2850,7 @@ impl JobRuntime {
             transfer_completed: false,
             published_session_id,
             query_run_envelope_json,
+            generation_result_envelope_json,
             orphan_session_released: false,
             receipt_reconcile_deadline: None,
         });
@@ -2739,30 +2956,44 @@ impl JobRuntime {
         let now = Instant::now();
         let mut flush_after = None;
         let mut published = false;
+        let mut invalid = false;
         if let Ok(mut state) = self.state.lock()
             && let Some(job) = state.jobs.get_mut(job_id)
             && !job.terminal()
         {
-            match job.progress_updated_at {
-                None => {
-                    job.progress = Some(progress);
-                    job.progress_updated_at = Some(now);
-                    published = true;
-                }
-                Some(last) if now.duration_since(last) >= PROGRESS_INTERVAL => {
-                    job.progress = Some(progress);
-                    job.pending_progress = None;
-                    job.progress_updated_at = Some(now);
-                    published = true;
-                }
-                Some(last) => {
-                    job.pending_progress = Some(progress);
-                    if !job.progress_flush_scheduled {
-                        job.progress_flush_scheduled = true;
-                        flush_after = Some(PROGRESS_INTERVAL - now.duration_since(last));
+            if job.class == ScheduleClass::Generate
+                && !valid_generation_progress_transition(
+                    job.pending_progress.as_ref().or(job.progress.as_ref()),
+                    &progress,
+                )
+            {
+                invalid = true;
+            } else {
+                match job.progress_updated_at {
+                    None => {
+                        job.progress = Some(progress);
+                        job.progress_updated_at = Some(now);
+                        published = true;
+                    }
+                    Some(last) if now.duration_since(last) >= PROGRESS_INTERVAL => {
+                        job.progress = Some(progress);
+                        job.pending_progress = None;
+                        job.progress_updated_at = Some(now);
+                        published = true;
+                    }
+                    Some(last) => {
+                        job.pending_progress = Some(progress);
+                        if !job.progress_flush_scheduled {
+                            job.progress_flush_scheduled = true;
+                            flush_after = Some(PROGRESS_INTERVAL - now.duration_since(last));
+                        }
                     }
                 }
             }
+        }
+        if invalid {
+            self.worker_shutdown.cancel();
+            return;
         }
         if published {
             self.state_changed.notify_waiters();
@@ -2844,6 +3075,19 @@ impl JobRuntime {
 
     fn cancel_for_release_locked(&self, state: &mut RuntimeState, job_id: &str) {
         let active_execution = if let Some(job) = state.jobs.get_mut(job_id) {
+            if let Some(publication) = &job.publication {
+                match publication.install_fence() {
+                    PublicationFenceOutcome::PublicationWon => {
+                        job.owner_released = true;
+                        return;
+                    }
+                    PublicationFenceOutcome::Invalid => {
+                        self.worker_shutdown.cancel();
+                    }
+                    PublicationFenceOutcome::Installed | PublicationFenceOutcome::AlreadyFenced => {
+                    }
+                }
+            }
             let active_execution = matches!(job.state, JobState::Running | JobState::Canceling);
             job.owner_released = true;
             job.cancellation.cancel();
@@ -3472,8 +3716,10 @@ fn take_execution_locked(
             },
             source: job.source.clone(),
             credential: job.credential.take(),
+            output_authority: job.output_authority.clone(),
         },
         cancellation: job.cancellation.clone(),
+        publication: job.publication.clone(),
         execution_timeout: match job.class {
             ScheduleClass::Query => job.policy.values.query_execution_seconds,
             ScheduleClass::Generate => job.policy.values.generate_execution_seconds,
@@ -3535,6 +3781,41 @@ fn flush_pending_progress(job: &mut JobRecord, now: Instant) {
         job.progress_updated_at = Some(now);
     }
     job.progress_flush_scheduled = false;
+}
+
+fn valid_generation_progress_transition(
+    previous: Option<&JobProgress>,
+    next: &JobProgress,
+) -> bool {
+    let (Some(acknowledged_rows), Some(completed_outputs), Some(total_outputs)) = (
+        next.acknowledged_rows,
+        next.completed_outputs,
+        next.total_outputs,
+    ) else {
+        return false;
+    };
+    if total_outputs == 0
+        || total_outputs as usize > MAX_GENERATED_OUTPUTS
+        || completed_outputs > total_outputs
+        || next.completed.as_deref() != Some(completed_outputs.to_string().as_str())
+        || next.total.as_deref() != Some(total_outputs.to_string().as_str())
+        || next.current_table.is_some() != next.current_format.is_some()
+        || !matches!(
+            next.phase.as_deref(),
+            Some("preparing" | "generating" | "verifying" | "publishing" | "cleaning")
+        )
+    {
+        return false;
+    }
+    previous.is_none_or(|previous| {
+        previous
+            .acknowledged_rows
+            .is_some_and(|value| acknowledged_rows >= value)
+            && previous
+                .completed_outputs
+                .is_some_and(|value| completed_outputs >= value)
+            && previous.total_outputs == Some(total_outputs)
+    })
 }
 
 fn decode_credential(
@@ -3611,6 +3892,7 @@ fn unseen_snapshot(submission: SubmissionReference, reason: &str) -> SubmissionS
         credential_request: None,
         job_policy_revision: None,
         admission_policy_revision: None,
+        generation_output_disposition: GenerationOutputDisposition::Unspecified as i32,
     }
 }
 
@@ -3672,11 +3954,16 @@ fn unix_seconds() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
+        execute_generation_job,
+    };
     use prisena_format_plugin_contract::grpc_wire::{
-        AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialMaterial, LocalSourceAuthority,
-        LocalSourceForm, PollJobsRequest, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding,
-        RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority,
-        SubmissionReference, remote_endpoint, remote_region_binding, source_authority,
+        AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialMaterial, DelegatedOutputAuthority,
+        LocalSourceAuthority, LocalSourceForm, PollJobsRequest, RemoteAddressing, RemoteEndpoint,
+        RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity,
+        SourceAuthority, SubmissionReference, remote_endpoint, remote_region_binding,
+        source_authority,
     };
     use prisena_format_plugin_contract::{
         InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
@@ -3685,8 +3972,42 @@ mod tests {
         QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1, QueryWorkerBindingV1,
         Sha256Digest, default_query_settings_v1, lifecycle_test_operation_catalog_v1,
     };
-    use std::os::unix::ffi::OsStrExt;
+    use std::os::{unix::ffi::OsStrExt, unix::fs::MetadataExt};
+    use std::path::Path;
+    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
+    #[test]
+    fn generation_progress_must_be_complete_monotonic_and_bounded() {
+        let progress = |rows: u64, complete: u32, total: u32| JobProgress {
+            phase: Some("generating".into()),
+            completed: Some(complete.to_string()),
+            total: Some(total.to_string()),
+            current_table: Some("region".into()),
+            current_format: Some("parquet".into()),
+            acknowledged_rows: Some(rows),
+            completed_outputs: Some(complete),
+            total_outputs: Some(total),
+        };
+        let first = progress(5, 1, 3);
+        assert!(valid_generation_progress_transition(None, &first));
+        assert!(valid_generation_progress_transition(
+            Some(&first),
+            &progress(10, 2, 3)
+        ));
+        assert!(!valid_generation_progress_transition(
+            Some(&first),
+            &progress(4, 2, 3)
+        ));
+        assert!(!valid_generation_progress_transition(
+            Some(&first),
+            &progress(10, 2, 4)
+        ));
+        assert!(!valid_generation_progress_transition(
+            None,
+            &progress(0, 0, MAX_GENERATED_OUTPUTS as u32 + 1)
+        ));
+    }
 
     struct TestAdapter {
         released: AtomicBool,
@@ -3743,6 +4064,44 @@ mod tests {
             if job.private_request != b"publish-after-cancel" {
                 context.check_cancelled()?;
             }
+            if job.operation_key == "lifecycle.generate" {
+                let private_result = job.private_request.clone();
+                let plan = GenerationPlan {
+                    outputs: vec![GenerationOutputIdentity {
+                        output_key: "region-parquet".into(),
+                        table: "region".into(),
+                        format: "parquet".into(),
+                        target_kind: InspectionTargetKindV1::ParquetFile,
+                        relative_output_path: "parquet/region.parquet".into(),
+                        relative_open_path: "parquet/region.parquet".into(),
+                    }],
+                };
+                return execute_generation_job(
+                    &job,
+                    &context,
+                    plan,
+                    &move |_: &GenerationPlan, root: &Path, context: &JobExecutionContext| {
+                        context.check_cancelled()?;
+                        std::fs::create_dir(root.join("parquet"))
+                            .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
+                        std::fs::write(root.join("parquet/region.parquet"), b"fake")
+                            .map_err(|_| AdapterFailure::new("writeFailed", "output"))?;
+                        Ok(GenerationExecution {
+                            private_result: private_result.clone(),
+                            outputs: vec![GenerationWrittenOutput {
+                                output_key: "region-parquet".into(),
+                                table: "region".into(),
+                                format: "parquet".into(),
+                                target_kind: InspectionTargetKindV1::ParquetFile,
+                                row_count: 5,
+                                byte_count: 4,
+                                relative_output_path: "parquet/region.parquet".into(),
+                                relative_open_path: "parquet/region.parquet".into(),
+                            }],
+                        })
+                    },
+                );
+            }
             let published_session_id =
                 (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));
             let query_run = if job.operation_key == "lifecycle.query" {
@@ -3762,6 +4121,7 @@ mod tests {
                 private_result: job.private_request,
                 published_session_id,
                 query_run,
+                generation_result: None,
             })
         }
 
@@ -3778,6 +4138,7 @@ mod tests {
                 private_result: request.private_request,
                 published_session_id: None,
                 query_run: None,
+                generation_result: None,
             })
         }
 
@@ -3936,6 +4297,8 @@ mod tests {
             .iter()
             .find(|declaration| declaration.operation_key == operation_key)
             .unwrap();
+        let output_authority = (declaration.class == OperationClassV1::Generation)
+            .then(|| generation_output_authority(&owner, operation_key, &declaration.function_id));
         let mut request = SubmitJobRequest {
             context: None,
             submission: Some(SubmissionReference {
@@ -3983,9 +4346,36 @@ mod tests {
                 .as_ref()
                 .map(default_query_settings_v1)
                 .map(|settings| serde_json::to_vec(&settings).unwrap()),
+            output_authority,
         };
         request.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&request);
         request
+    }
+
+    fn generation_output_authority(
+        owner: &OwnerReference,
+        operation_key: &str,
+        function_id: &str,
+    ) -> DelegatedOutputAuthority {
+        static DIRECTORY: OnceLock<tempfile::TempDir> = OnceLock::new();
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let directory = DIRECTORY.get_or_init(|| tempfile::tempdir().unwrap());
+        let parent = directory.path().canonicalize().unwrap();
+        let metadata = parent.metadata().unwrap();
+        let suffix = NEXT.fetch_add(1, Ordering::Relaxed);
+        DelegatedOutputAuthority {
+            authority_id: Some(format!("output-authority-{suffix}")),
+            owner_window_id: owner.window_id.clone(),
+            generation_id: owner.owner_id.clone(),
+            worker_group_id: Some("test.worker".into()),
+            process_epoch: Some("test-epoch".into()),
+            function_id: Some(function_id.into()),
+            operation_key: Some(operation_key.into()),
+            canonical_parent: parent.as_os_str().as_bytes().to_vec(),
+            parent_device: metadata.dev(),
+            parent_inode: metadata.ino(),
+            child_name: Some(format!("generated-{suffix}")),
+        }
     }
 
     fn remote_source(reference: &str, revision: &str) -> SourceAuthority {
@@ -5479,6 +5869,7 @@ mod tests {
             source: Some(source.clone()),
             credential_expiry: Some(10),
             unix_clock: Arc::new(move || observed_clock.load(Ordering::Acquire)),
+            publication: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());

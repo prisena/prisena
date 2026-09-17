@@ -91,8 +91,12 @@ picker, current Window output binding, Finder Reveal and ordinary fresh Open.
 Cancellation reaches terminal state only after helper/staging drain; published
 output is never deleted by Tab/Window close, result expiry or Worker retry.
 Worker loss reports whether output is not published, published or unknown and
-never auto-retries/adopts it. Existing Generator UX remains, but the runtime,
-resource and native cancellation matrix needs implementation/acceptance.
+never auto-retries/adopts it. #311 implements the common native grant,
+Worker-local staging/publication claim, bounded result/current binding and a
+non-shipping eight-format fake-writer/helper proof. Existing static Generator
+UX remains active; production writers/resources, frontend transitions and the
+native cancellation/presentation matrix still need implementation and
+acceptance.
 
 ## Archived Format Plugin plan and implemented foundations
 
