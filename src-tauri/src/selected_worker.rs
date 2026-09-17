@@ -1,5 +1,6 @@
 // Format-neutral Selected Worker Cohort facade. Concrete format commands are
-// intentionally absent: every worker call crosses `dispatch_format_operation`.
+// intentionally absent: generic calls cross `dispatch_format_operation`, while
+// Session Query uses the semantic `dispatch_format_query` route.
 
 mod format_plugin_runtime;
 #[cfg(target_os = "macos")]
@@ -16,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use prisena_core::application_preferences::{
-    WorkerJobApplicationProjection, WorkerJobCatalogState, WorkerJobPolicyConstraint,
-    WorkerJobPolicyState,
+    EffectiveQueryEngine, WorkerJobApplicationProjection, WorkerJobCatalogState,
+    WorkerJobPolicyConstraint, WorkerJobPolicyState,
 };
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
@@ -31,6 +32,10 @@ use prisena_core::{
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
 use prisena_format_plugin_host::contract::grpc_wire::{
     AckDisposition, JobState, ResultDisposition, SubmissionDisposition,
+};
+use prisena_format_plugin_host::contract::{
+    QueryImplementationDeclarationV1, QuerySettingDescriptorV1, QuerySettingValueV1,
+    QuerySettingsSnapshotV1, validate_query_settings_v1,
 };
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
@@ -331,6 +336,14 @@ struct FormatOperationCommandRequest {
     private_payload_json: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FormatQueryCommandRequest {
+    function_id: String,
+    session_handle: String,
+    private_payload_json: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FormatOperationCommandResponse {
@@ -363,6 +376,8 @@ struct FormatJobPollResponse {
 struct FormatJobResultResponse {
     private_payload_json: String,
     publishes_session: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    query_run: Option<prisena_format_plugin_host::contract::QueryRunEnvelopeV1>,
 }
 
 #[derive(Debug, Serialize)]
@@ -539,6 +554,107 @@ async fn dispatch_format_operation<R: Runtime>(
 }
 
 #[tauri::command]
+async fn dispatch_format_query<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    request: FormatQueryCommandRequest,
+) -> Result<FormatOperationCommandResponse, String> {
+    let workbench = state.workbench(window.label())?;
+    serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
+        .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
+    let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
+        .map_err(command_error)?;
+    let declaration = workbench
+        .session_query_declaration(&request.function_id, &request.session_handle)
+        .map_err(command_error)?;
+    let (effective_settings, policy) = settings.frozen_query_configuration().await?;
+    let query_settings = freeze_query_settings(&declaration, effective_settings)?;
+    let response = tauri::async_runtime::spawn_blocking(move || {
+        let sequence = workbench.prepare_session_query_with_settings(
+            &request.function_id,
+            &request.session_handle,
+            payload,
+            query_settings,
+            policy,
+        )?;
+        match workbench.submit_prepared(sequence) {
+            Ok(submission) => Ok(FormatOperationCommandResponse {
+                submission_sequence: submission.sequence,
+                disposition: submission_disposition_name(submission.disposition),
+                job_id: submission.job_id,
+            }),
+            Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
+                Ok(FormatOperationCommandResponse {
+                    submission_sequence: sequence,
+                    disposition: "uncertain",
+                    job_id: None,
+                })
+            }
+            Err(error) => Err(error),
+        }
+    })
+    .await
+    .map_err(|_| "formatPluginQueryDispatchFailed".to_owned())?
+    .map_err(command_error)?;
+    Ok(response)
+}
+
+fn freeze_query_settings(
+    declaration: &QueryImplementationDeclarationV1,
+    effective: EffectiveQueryEngine,
+) -> Result<QuerySettingsSnapshotV1, String> {
+    let mut values = Vec::with_capacity(declaration.settings.len());
+    for descriptor in &declaration.settings {
+        let value = match (descriptor.key(), descriptor) {
+            ("queryEngine.memoryLimitMib", QuerySettingDescriptorV1::NullableInteger { .. }) => {
+                QuerySettingValueV1::NullableInteger {
+                    key: descriptor.key().into(),
+                    value: effective
+                        .memory_limit_mib
+                        .map(i64::try_from)
+                        .transpose()
+                        .map_err(|_| "queryEngineSettingsInvalid".to_owned())?,
+                }
+            }
+            ("queryEngine.diskSpill", QuerySettingDescriptorV1::Boolean { .. }) => {
+                QuerySettingValueV1::Boolean {
+                    key: descriptor.key().into(),
+                    value: effective.disk_spill,
+                }
+            }
+            ("queryEngine.targetPartitions", QuerySettingDescriptorV1::Integer { .. }) => {
+                QuerySettingValueV1::Integer {
+                    key: descriptor.key().into(),
+                    value: i64::from(effective.target_partitions),
+                }
+            }
+            ("queryEngine.batchSize", QuerySettingDescriptorV1::Integer { .. }) => {
+                QuerySettingValueV1::Integer {
+                    key: descriptor.key().into(),
+                    value: i64::from(effective.batch_size),
+                }
+            }
+            ("queryEngine.parquetPushdownFilters", QuerySettingDescriptorV1::Boolean { .. }) => {
+                QuerySettingValueV1::Boolean {
+                    key: descriptor.key().into(),
+                    value: effective.parquet_pushdown_filters,
+                }
+            }
+            _ => return Err("queryEngineSettingsProfileUnsupported".into()),
+        };
+        values.push(value);
+    }
+    let snapshot = QuerySettingsSnapshotV1 {
+        schema: declaration.settings_schema.clone(),
+        values,
+    };
+    validate_query_settings_v1(declaration, &snapshot)
+        .map_err(|_| "queryEngineSettingsInvalid".to_owned())?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
 async fn poll_format_job<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -621,6 +737,7 @@ async fn fetch_format_job_result<R: Runtime>(
         Ok(Some(FormatJobResultResponse {
             private_payload_json,
             publishes_session,
+            query_run: result.query_run,
         }))
     })
     .await
@@ -1140,6 +1257,7 @@ pub fn run() {
                     format_plugin_runtime::read_format_capability_directory,
                     format_plugin_runtime::retry_format_capability_entry,
                     dispatch_format_operation,
+                    dispatch_format_query,
                     lookup_format_submission,
                     retry_format_submission,
                     cancel_format_submission,
@@ -1278,6 +1396,7 @@ mod tests {
         let response = FormatJobResultResponse {
             private_payload_json: "{}".into(),
             publishes_session: true,
+            query_run: None,
         };
         let value = serde_json::to_value(response).unwrap();
         assert_eq!(value["privatePayloadJson"], "{}");
@@ -1319,6 +1438,73 @@ mod tests {
                 constraint: Some(WorkerJobPolicyConstraint::WorkerUnavailable),
             }
         );
+    }
+
+    #[test]
+    fn query_dispatch_freezes_every_committed_engine_setting_against_the_catalog() {
+        let catalog = prisena_format_plugin_host::contract::lifecycle_test_operation_catalog_v1(
+            &prisena_format_plugin_host::contract::PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            },
+        );
+        let mut declaration = catalog
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == "lifecycle.query")
+            .and_then(|operation| operation.query.as_ref())
+            .unwrap()
+            .clone();
+        declaration.settings = vec![
+            QuerySettingDescriptorV1::NullableInteger {
+                key: "queryEngine.memoryLimitMib".into(),
+                display_name: "Memory".into(),
+                minimum: 256,
+                maximum: 1_048_576,
+                default: None,
+            },
+            QuerySettingDescriptorV1::Boolean {
+                key: "queryEngine.diskSpill".into(),
+                display_name: "Spill".into(),
+                default: true,
+            },
+            QuerySettingDescriptorV1::Integer {
+                key: "queryEngine.targetPartitions".into(),
+                display_name: "Partitions".into(),
+                minimum: 0,
+                maximum: 64,
+                default: 0,
+            },
+            QuerySettingDescriptorV1::Integer {
+                key: "queryEngine.batchSize".into(),
+                display_name: "Batch size".into(),
+                minimum: 512,
+                maximum: 65_536,
+                default: 8_192,
+            },
+            QuerySettingDescriptorV1::Boolean {
+                key: "queryEngine.parquetPushdownFilters".into(),
+                display_name: "Pushdown".into(),
+                default: false,
+            },
+        ];
+        let snapshot = freeze_query_settings(
+            &declaration,
+            EffectiveQueryEngine {
+                memory_limit_mib: Some(512),
+                disk_spill: false,
+                target_partitions: 4,
+                batch_size: 1_024,
+                parquet_pushdown_filters: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(snapshot.schema, declaration.settings_schema);
+        assert_eq!(snapshot.values.len(), declaration.settings.len());
+        assert!(snapshot.values.contains(&QuerySettingValueV1::Integer {
+            key: "queryEngine.batchSize".into(),
+            value: 1_024,
+        }));
     }
 
     #[test]

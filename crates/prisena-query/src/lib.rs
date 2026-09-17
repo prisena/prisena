@@ -26,9 +26,11 @@ use serde_json::Value;
 
 use prisena_model::{CommandResult, DataTypeFamily, fnv1a, truncate_chars};
 
-const MAX_PREVIEW_ROWS: usize = 500;
-const MAX_BATCH_SUMMARIES: usize = 64;
-const MAX_CELL_CHARS: usize = 4_096;
+// These are the hard maxima admitted by ADR-0142's validated Worker Job
+// settings. Individual Jobs normally retain the smaller configured values.
+const MAX_RETAINED_ROWS: usize = 100_000;
+const MAX_BATCH_SUMMARIES: usize = 4_096;
+const MAX_CELL_CHARS: usize = 65_536;
 
 const MAX_PLAN_ARTIFACTS: usize = 4;
 const MAX_PLAN_RAW_BYTES: usize = 1_048_576;
@@ -73,6 +75,8 @@ pub struct ArrowBatchSummary {
     pub layout_signature: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExecutionRunOutput {
     pub plan_evidence: PlanEvidence,
     pub columns: Vec<ResultColumn>,
@@ -80,6 +84,37 @@ pub struct ExecutionRunOutput {
     pub total_rows: u64,
     pub total_batches: usize,
     pub batches: Vec<ArrowBatchSummary>,
+}
+
+impl ExecutionRunOutput {
+    pub fn retained_plan_artifacts(&self) -> usize {
+        self.plan_evidence.artifacts.len()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExecutionRetentionLimits {
+    pub rows: usize,
+    pub batch_summaries: usize,
+    pub cell_characters: usize,
+}
+
+impl ExecutionRetentionLimits {
+    pub const fn managed_defaults(rows: usize) -> Self {
+        Self {
+            rows,
+            batch_summaries: MAX_BATCH_SUMMARIES,
+            cell_characters: MAX_CELL_CHARS,
+        }
+    }
+
+    fn bounded(self) -> Self {
+        Self {
+            rows: self.rows.min(MAX_RETAINED_ROWS),
+            batch_summaries: self.batch_summaries.min(MAX_BATCH_SUMMARIES),
+            cell_characters: self.cell_characters.clamp(1, MAX_CELL_CHARS),
+        }
+    }
 }
 
 /// Versioned evidence bundle for one terminal execution run.
@@ -355,6 +390,22 @@ pub async fn execute_datafusion_run(
     run_id: &str,
     preview_rows: usize,
 ) -> CommandResult<ExecutionRunOutput> {
+    execute_datafusion_run_with_limits(
+        context,
+        dataframe,
+        run_id,
+        ExecutionRetentionLimits::managed_defaults(preview_rows),
+    )
+    .await
+}
+
+pub async fn execute_datafusion_run_with_limits(
+    context: &SessionContext,
+    dataframe: DataFrame,
+    run_id: &str,
+    retention: ExecutionRetentionLimits,
+) -> CommandResult<ExecutionRunOutput> {
+    let retention = retention.bounded();
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
     let optimized = dataframe
@@ -415,7 +466,7 @@ pub async fn execute_datafusion_run(
         })
         .collect();
 
-    let preview_limit = preview_rows.min(MAX_PREVIEW_ROWS);
+    let preview_limit = retention.rows;
     let mut rows = Vec::with_capacity(preview_limit);
     let mut total_rows = 0_u64;
     let mut total_batches = 0_usize;
@@ -430,7 +481,7 @@ pub async fn execute_datafusion_run(
         total_rows = total_rows.saturating_add(batch.num_rows() as u64);
         total_batches += 1;
 
-        if batches.len() < MAX_BATCH_SUMMARIES {
+        if batches.len() < retention.batch_summaries {
             batches.push(batch_summary(run_id, sequence, &batch));
         }
 
@@ -445,7 +496,10 @@ pub async fn execute_datafusion_run(
                         array_value_to_string(column.as_ref(), row_index).map_err(|error| {
                             format!("Could not format query preview value: {error}")
                         })?;
-                    row.push(Value::String(truncate_chars(value, MAX_CELL_CHARS)));
+                    row.push(Value::String(truncate_chars(
+                        value,
+                        retention.cell_characters,
+                    )));
                 }
             }
             rows.push(row);
@@ -1315,6 +1369,33 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(output_rows.contains(&"3"));
         assert!(executed.raw.text.contains("output_rows"));
+    }
+
+    #[tokio::test]
+    async fn configured_retention_can_exceed_the_legacy_default_window() {
+        let context = SessionContext::new();
+        let values = (0..600)
+            .map(|value| format!("({value})"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let dataframe = context
+            .sql(&format!("SELECT value FROM (VALUES {values}) AS t(value)"))
+            .await
+            .expect("query should plan");
+        let output = execute_datafusion_run_with_limits(
+            &context,
+            dataframe,
+            "run-configured-window",
+            ExecutionRetentionLimits {
+                rows: 600,
+                batch_summaries: 128,
+                cell_characters: 8_192,
+            },
+        )
+        .await
+        .expect("query should execute");
+        assert_eq!(output.total_rows, 600);
+        assert_eq!(output.rows.len(), 600);
     }
 
     #[test]

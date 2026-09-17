@@ -7,6 +7,10 @@
 mod adapter;
 mod catalog;
 mod process;
+// Production adapters connect this module during their ordered cutovers; the
+// current nonshipping lifecycle adapter is its first caller.
+#[cfg_attr(not(feature = "lifecycle-test-adapter"), allow(dead_code))]
+mod query_engine;
 
 #[cfg(feature = "lifecycle-test-adapter")]
 mod test_adapter;
@@ -163,7 +167,7 @@ mod tests {
             assembly.catalog().compiled_private_roles(),
             [
                 "adapter.parquet.lifecycle-test.v1",
-                "private-catalog.1ac20fbe8b1bf9fd72a00de3906f7194dc79966c375b479ce8352b2407d75290"
+                "private-catalog.c23575aa2ecf435635e6c5461187fd6434eb14874b15b48140f61c133baf3d54"
             ]
         );
     }

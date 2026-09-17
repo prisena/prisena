@@ -54,6 +54,7 @@ pub struct GrpcWorkerRuntimeConfig {
     pub operation_contract: OperationContractIdentity,
     pub operation_catalog: OperationCatalogV1,
     pub artifact: ArtifactIdentity,
+    pub worker_group_id: String,
     pub launch_nonce: String,
     pub process_epoch: String,
     pub connection_epoch: u64,
@@ -275,6 +276,7 @@ impl GrpcWorkerRuntime {
             self.policy,
             self.adapter,
             call_context,
+            self.config.worker_group_id.clone(),
             shutdown.clone(),
         )
         .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
@@ -1083,6 +1085,7 @@ mod tests {
                 manifest_sha256: digest('e'),
                 content_sha256: digest('f'),
             },
+            worker_group_id: "test.worker".into(),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch".into(),
             connection_epoch: 1,
@@ -1144,6 +1147,7 @@ mod tests {
                 worker_epoch: Some(expected.process_epoch.clone()),
                 connection_epoch: expected.connection_epoch,
             },
+            expected.worker_group_id.clone(),
             shutdown.clone(),
         )
         .unwrap();

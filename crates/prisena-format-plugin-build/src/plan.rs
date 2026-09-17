@@ -83,20 +83,6 @@ fn resolve_with_catalog(
                 },
             );
         }
-        if seen_groups.contains(&CoarseBuildGroupKind::Query)
-            && !seen_groups.contains(&CoarseBuildGroupKind::Inspect)
-        {
-            resolved.insert(
-                CoarseBuildGroup {
-                    format_id: definition.format_id.into(),
-                    kind: CoarseBuildGroupKind::Inspect,
-                },
-                ResolutionReasonV1::RequiredBy {
-                    format_id: definition.format_id.into(),
-                    group: "query".into(),
-                },
-            );
-        }
     }
 
     let resolved_group_set = resolved.keys().cloned().collect::<BTreeSet<_>>();
@@ -114,7 +100,13 @@ fn resolve_with_catalog(
             BuildFailure::new(BuildFailureCode::UnknownFormat, &build_group.format_id)
         })?;
         let private_roles = if mode == BuildModeV1::TestWorker {
-            vec!["parquet.recognizer".into()]
+            match build_group.kind {
+                CoarseBuildGroupKind::Inspect => vec!["parquet.recognizer".into()],
+                CoarseBuildGroupKind::Query => {
+                    vec!["parquet.reader".into(), "shared.query-engine".into()]
+                }
+                CoarseBuildGroupKind::Generate => Vec::new(),
+            }
         } else {
             definition.roles(build_group.kind)
         };
@@ -216,7 +208,7 @@ fn requested_formats(
             BuildModeV1::TestWorker,
             vec![RequestedFormatSelection {
                 format_id: "parquet".into(),
-                groups: vec![CoarseBuildGroupKind::Inspect],
+                groups: vec![CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Query],
             }],
         )),
         BuildSelection::CompatibilityAll => Ok((
@@ -279,13 +271,14 @@ fn selected_functions(
     catalog: &BuildCatalog,
 ) -> Result<Vec<String>, BuildFailure> {
     if test_worker {
-        if !requested.is_empty() && requested != ["parquet.recognize"] {
+        let expected = ["parquet.query".to_owned(), "parquet.recognize".to_owned()];
+        if !requested.is_empty() && requested != expected {
             return Err(BuildFailure::new(
                 BuildFailureCode::ConflictingSelection,
                 "test-worker-functions",
             ));
         }
-        return Ok(vec!["parquet.recognize".into()]);
+        return Ok(expected.into());
     }
 
     let index = catalog
@@ -578,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn query_implies_inspect_without_activating_generate() {
+    fn query_build_group_does_not_pull_in_inspection_or_generation() {
         let plan = resolve_with_catalog(
             request(BuildSelection::Formats(vec![RequestedFormatSelection {
                 format_id: "parquet".into(),
@@ -588,16 +581,16 @@ mod tests {
             &BuildCatalog::with_migrated(&["parquet"]),
         )
         .unwrap();
-        assert_eq!(plan.resolved_groups.len(), 2);
+        assert_eq!(plan.resolved_groups.len(), 1);
         assert!(plan.helpers.is_empty());
-        assert!(
-            plan.resolved_groups
-                .iter()
-                .any(
-                    |group| group.build_group.kind == CoarseBuildGroupKind::Inspect
-                        && matches!(group.reason, ResolutionReasonV1::RequiredBy { .. })
-                )
+        assert_eq!(
+            plan.resolved_groups[0].build_group.kind,
+            CoarseBuildGroupKind::Query
         );
+        assert!(matches!(
+            plan.resolved_groups[0].reason,
+            ResolutionReasonV1::Requested
+        ));
         assert!(plan.can_prepare());
     }
 
@@ -751,7 +744,7 @@ mod tests {
         let explicit = resolve_with_catalog(
             request(BuildSelection::Formats(vec![RequestedFormatSelection {
                 format_id: "parquet".into(),
-                groups: vec![CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Query],
+                groups: vec![CoarseBuildGroupKind::Query],
             }])),
             &inputs(),
             &catalog,
@@ -785,7 +778,7 @@ mod tests {
         let mut release_request =
             request(BuildSelection::Formats(vec![RequestedFormatSelection {
                 format_id: "parquet".into(),
-                groups: vec![CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Query],
+                groups: vec![CoarseBuildGroupKind::Query],
             }]));
         release_request.profile = BuildProfileV1::Release;
         let release = resolve_with_catalog(release_request, &inputs(), &catalog).unwrap();
@@ -798,7 +791,7 @@ mod tests {
         let changed_lock_plan = resolve_with_catalog(
             request(BuildSelection::Formats(vec![RequestedFormatSelection {
                 format_id: "parquet".into(),
-                groups: vec![CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Query],
+                groups: vec![CoarseBuildGroupKind::Query],
             }])),
             &changed_lock,
             &catalog,

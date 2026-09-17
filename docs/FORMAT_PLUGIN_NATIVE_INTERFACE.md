@@ -15,6 +15,12 @@
 > decode acceptance with idempotent receipt/attachment, retains File/Run
 > references, and releases the Worker Session in the background after the last
 > reference.
+> Session Query now resolves through that Session's Inspection owner, freezes
+> a declaration-validated engine settings snapshot in the gRPC Job, and
+> validates a bounded immutable Run envelope before attachment. The
+> non-shipping default-worker lifecycle adapter executes DataFusion against its
+> Session provider, fully drains results and reports independent native plan
+> and metric outcomes.
 > The selected host and runtime also implement exact local/remote source grants,
 > post-capacity credential request/supply, expiry/read gates and correlated
 > Connection Revision revocation with epoch failure on a missing acknowledgement.

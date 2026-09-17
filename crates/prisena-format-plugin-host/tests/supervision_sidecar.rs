@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
@@ -69,7 +70,18 @@ impl TempTree {
                 sha256: sha256(&executable_bytes),
             };
             let format = catalog.format(worker.format_id).unwrap();
-            let function = catalog.function(worker.function_id).unwrap();
+            let recognition_function = catalog.function(worker.function_id).unwrap();
+            let query_function_id = format!("{}.query", worker.format_id);
+            let query_function = catalog.function(&query_function_id).unwrap();
+            let function_ids = vec![query_function_id, worker.function_id.into()];
+            let compiled_private_roles = recognition_function
+                .uses
+                .iter()
+                .chain(&query_function.uses)
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
             let manifest = FormatPackageManifestV1 {
                 schema_version: PACKAGE_SCHEMA_V1.into(),
                 package_id: worker.package_id.into(),
@@ -77,18 +89,24 @@ impl TempTree {
                 platform: platform.clone(),
                 provider: FormatProviderV1::WorkerGroup {
                     worker_group_id: worker.worker_group_id.into(),
-                    build_groups: vec![CoarseBuildGroup {
-                        format_id: worker.format_id.into(),
-                        kind: CoarseBuildGroupKind::Inspect,
-                    }],
-                    compiled_private_roles: function.uses.clone(),
+                    build_groups: vec![
+                        CoarseBuildGroup {
+                            format_id: worker.format_id.into(),
+                            kind: CoarseBuildGroupKind::Inspect,
+                        },
+                        CoarseBuildGroup {
+                            format_id: worker.format_id.into(),
+                            kind: CoarseBuildGroupKind::Query,
+                        },
+                    ],
+                    compiled_private_roles,
                     executable_path,
                 },
                 artifact_files: vec![artifact.clone()],
                 formats: vec![FormatContributionV1 {
                     format_id: worker.format_id.into(),
                     frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-                    provided_functions: vec![worker.function_id.into()],
+                    provided_functions: function_ids.clone(),
                     source_modes: vec![SourceMode::LocalFd],
                     recognizers: vec![recognizer(worker.format_id)],
                 }],
@@ -105,7 +123,7 @@ impl TempTree {
                     manifest_sha256: sha256(&manifest_bytes),
                     content_sha256: content_identity(&artifact),
                 },
-                selected_functions: vec![worker.function_id.into()],
+                selected_functions: function_ids,
                 expected_worker: None,
             });
         }
@@ -266,11 +284,18 @@ fn real_sidecar_reaches_ready_then_correlated_shutdown_stops_and_reaps() {
         prisena_format_plugin_host::contract::StartupAdmissionState::Ready { .. }
     ));
     assert!(started.is_function_selected("parquet.recognize"));
+    assert!(started.is_function_selected("parquet.query"));
     assert!(!started.is_function_selected("parquet.open"));
     assert!(!started.is_function_selected("unknown.function"));
     let parquet = started.format("parquet").unwrap();
-    assert_eq!(parquet.provided_function_ids, ["parquet.recognize"]);
-    assert_eq!(parquet.selected_function_ids, ["parquet.recognize"]);
+    assert_eq!(
+        parquet.provided_function_ids,
+        ["parquet.query", "parquet.recognize"]
+    );
+    assert_eq!(
+        parquet.selected_function_ids,
+        ["parquet.query", "parquet.recognize"]
+    );
     fs::write(tree.root.join("candidate.parquet"), b"candidate").unwrap();
     let recognition_root =
         prisena_format_plugin_host::RecognitionRoot::open_authorized(&tree.root).unwrap();

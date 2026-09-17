@@ -17,10 +17,12 @@ use std::{
 
 use hyper_util::rt::TokioIo;
 use prisena_format_plugin_contract::{
-    ArtifactIdentity, OperationCatalogV1, OperationContractIdentity, OperationDeclarationV1,
-    OperationProtocolPolicyV1, WorkerCallPolicyV1, WorkerJobPolicyV1, WorkerJobSettingsV1,
-    WorkerOpenReadPolicyV1, encode_worker_call_policy_v1, encode_worker_job_policy_v1,
-    encode_worker_job_settings_v1,
+    ArtifactIdentity, InspectionTargetKindV1, MAX_QUERY_RUN_ENVELOPE_BYTES,
+    MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, OperationCatalogV1, OperationContractIdentity,
+    OperationDeclarationV1, OperationProtocolPolicyV1, QUERY_RUN_ENVELOPE_SCHEMA_V1,
+    QueryRunEnvelopeV1, QuerySettingsSnapshotV1, WorkerCallPolicyV1, WorkerJobPolicyV1,
+    WorkerJobSettingsV1, WorkerOpenReadPolicyV1, default_query_settings_v1,
+    encode_worker_call_policy_v1, encode_worker_job_policy_v1, encode_worker_job_settings_v1,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_ENCODED_MESSAGE_BYTES, CONTROL_ENCODED_MESSAGE_BYTES,
         HANDSHAKE_TIMEOUT_MILLIS, HTTP2_FLOW_CONTROL_WINDOW_BYTES, MAX_TRANSFER_OBJECT_BYTES,
@@ -40,7 +42,7 @@ use prisena_format_plugin_contract::{
         control_lane_client::ControlLaneClient,
     },
     managed_operation_protocol_policy_v1, operation_catalog_sha256, validate_operation_catalog_v1,
-    validate_worker_job_policy_v1, validate_worker_job_settings_v1,
+    validate_query_settings_v1, validate_worker_job_policy_v1, validate_worker_job_settings_v1,
     worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
 };
 use tokio::{net::UnixStream, runtime::Runtime};
@@ -111,6 +113,7 @@ pub struct HostSubmission {
 pub struct HostJobResult {
     pub reference: ResultReference,
     pub private_result: Vec<u8>,
+    pub query_run: Option<QueryRunEnvelopeV1>,
 }
 
 impl PreparedHostJob {
@@ -176,6 +179,10 @@ impl FrozenHostJobPolicy {
     pub const fn document_revision(&self) -> u64 {
         self.document_revision
     }
+
+    pub const fn values(&self) -> WorkerJobPolicyV1 {
+        self.values
+    }
 }
 
 #[derive(Clone)]
@@ -188,6 +195,7 @@ struct ConnectionInner {
     control: Mutex<ControlLaneClient<Channel>>,
     bulk: Mutex<BulkLaneClient<Channel>>,
     declarations: BTreeMap<String, OperationDeclarationV1>,
+    inspection_target_kinds: Vec<InspectionTargetKindV1>,
     live: AtomicBool,
     closing: AtomicBool,
     control_connector: Arc<ConnectorCounts>,
@@ -252,6 +260,16 @@ impl ConnectionInner {
 impl WorkerConnection {
     pub fn operation_declarations(&self) -> impl ExactSizeIterator<Item = &OperationDeclarationV1> {
         self.inner.declarations.values()
+    }
+
+    pub fn inspection_target_kinds(
+        &self,
+    ) -> impl ExactSizeIterator<Item = InspectionTargetKindV1> + '_ {
+        self.inner.inspection_target_kinds.iter().copied()
+    }
+
+    pub fn process_epoch(&self) -> Option<&str> {
+        self.inner.call_context.worker_epoch.as_deref()
     }
 
     pub fn is_live(&self) -> bool {
@@ -450,6 +468,7 @@ impl WorkerConnection {
             return Err(WorkerConnectionError::HandshakeMismatch);
         }
         let monitor_stop = CancellationToken::new();
+        let inspection_target_kinds = config.operation_catalog.inspection_target_kinds.clone();
         let inner = Arc::new(ConnectionInner {
             runtime,
             control: Mutex::new(control_client),
@@ -460,6 +479,7 @@ impl WorkerConnection {
                 .into_iter()
                 .map(|operation| (operation.operation_key.clone(), operation))
                 .collect(),
+            inspection_target_kinds,
             live: AtomicBool::new(true),
             closing: AtomicBool::new(false),
             control_connector,
@@ -511,6 +531,24 @@ impl WorkerConnection {
         request: HostJobRequest,
         frozen: FrozenHostJobPolicy,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
+        self.prepare_job_with_optional_query_settings(request, None, frozen)
+    }
+
+    pub fn prepare_query_job_with_policy(
+        &self,
+        request: HostJobRequest,
+        settings: QuerySettingsSnapshotV1,
+        frozen: FrozenHostJobPolicy,
+    ) -> Result<PreparedHostJob, WorkerConnectionError> {
+        self.prepare_job_with_optional_query_settings(request, Some(settings), frozen)
+    }
+
+    fn prepare_job_with_optional_query_settings(
+        &self,
+        request: HostJobRequest,
+        query_settings: Option<QuerySettingsSnapshotV1>,
+        frozen: FrozenHostJobPolicy,
+    ) -> Result<PreparedHostJob, WorkerConnectionError> {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
         }
@@ -531,6 +569,21 @@ impl WorkerConnection {
             .declarations
             .get(&request.operation_key)
             .ok_or(WorkerConnectionError::InvalidRequest)?;
+        let query_settings_json = match (&declaration.query, query_settings) {
+            (Some(query), settings) => {
+                let settings = settings.unwrap_or_else(|| default_query_settings_v1(query));
+                validate_query_settings_v1(query, &settings)
+                    .map_err(|_| WorkerConnectionError::InvalidRequest)?;
+                let encoded = serde_json::to_vec(&settings)
+                    .map_err(|_| WorkerConnectionError::InvalidRequest)?;
+                if encoded.len() > MAX_QUERY_SETTINGS_SNAPSHOT_BYTES {
+                    return Err(WorkerConnectionError::InvalidRequest);
+                }
+                Some(encoded)
+            }
+            (None, None) => None,
+            (None, Some(_)) => return Err(WorkerConnectionError::InvalidRequest),
+        };
         if request.private_request.len() > declaration.max_request_bytes as usize
             || request
                 .session_id
@@ -539,6 +592,12 @@ impl WorkerConnection {
         {
             return Err(WorkerConnectionError::InvalidRequest);
         }
+        let parameter_bytes = request
+            .private_request
+            .len()
+            .checked_add(query_settings_json.as_ref().map_or(0, Vec::len))
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
         let sequence = next_identity(&NEXT_HOST_SUBMISSION)?;
         let retryable_staged_input = (request.private_request.len() > INLINE_PRIVATE_JSON_BYTES)
             .then(|| {
@@ -554,7 +613,7 @@ impl WorkerConnection {
         self.reserve_pending_request(
             sequence,
             &request.owner,
-            request.private_request.len() as u64,
+            parameter_bytes,
             retryable_staged_input.clone(),
             frozen.settings.admission_policy(),
         )?;
@@ -608,6 +667,7 @@ impl WorkerConnection {
             source_reference: request.source_reference,
             connection_revision: request.connection_revision,
             source_authority: request.source_authority,
+            query_settings_json,
         };
         wire.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&wire);
         let mut policy = self.inner.policies.lock().map_err(|_| {
@@ -958,9 +1018,26 @@ impl WorkerConnection {
         while let Some(chunk) = stream.next_chunk()? {
             bytes.extend_from_slice(&chunk);
         }
+        let query_run = reference
+            .query_run_envelope_json
+            .as_deref()
+            .map(serde_json::from_slice)
+            .transpose()
+            .map_err(|_| {
+                self.fail_protocol();
+                WorkerConnectionError::WorkerLost
+            })?;
+        if query_run.as_ref().is_some_and(|run: &QueryRunEnvelopeV1| {
+            run.result_coverage.result_payload_bytes != reference.encoded_bytes
+                || run.result_coverage.result_payload_bytes != bytes.len() as u64
+        }) {
+            self.fail_protocol();
+            return Err(WorkerConnectionError::WorkerLost);
+        }
         Ok(HostJobResult {
             reference,
             private_result: bytes,
+            query_run,
         })
     }
 
@@ -2041,6 +2118,11 @@ fn valid_result_reference(result: &ResultReference, job_id: &str, context: &Call
                 .as_deref()
                 .is_some_and(|value| valid_wire_id(value, 96))
         })
+        && result.query_run_envelope_json.as_ref().is_none_or(|bytes| {
+            bytes.len() <= MAX_QUERY_RUN_ENVELOPE_BYTES
+                && serde_json::from_slice::<QueryRunEnvelopeV1>(bytes)
+                    .is_ok_and(|run| run.schema_version == QUERY_RUN_ENVELOPE_SCHEMA_V1)
+        })
 }
 
 fn decode_ack(acknowledgement: ControlAck) -> Result<AckDisposition, WorkerConnectionError> {
@@ -2092,7 +2174,10 @@ mod tests {
             launch_nonce: "1".repeat(64),
             process_epoch: "deadline-test".into(),
             connection_epoch: 1,
-            selected_function_ids: BTreeSet::from(["parquet.recognize".into()]),
+            selected_function_ids: BTreeSet::from([
+                "parquet.query".into(),
+                "parquet.recognize".into(),
+            ]),
             policy: managed_operation_protocol_policy_v1(),
         };
         let started = Instant::now();

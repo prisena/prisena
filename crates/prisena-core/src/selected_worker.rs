@@ -29,8 +29,10 @@ use prisena_format_plugin_contract::grpc_wire::{
     SupplyCredentialsRequest,
 };
 use prisena_format_plugin_contract::{
-    MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, OperationClassV1, OperationDeclarationV1,
-    WorkerJobSettingsV1, validate_worker_job_settings_v1,
+    InspectionTargetKindV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, OperationClassV1,
+    OperationDeclarationV1, QueryImplementationDeclarationV1, QueryRunEnvelopeV1,
+    QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerJobSettingsV1,
+    default_query_settings_v1, validate_query_run_envelope_v1, validate_worker_job_settings_v1,
 };
 use prisena_format_plugin_host::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostSubmission, PreparedHostJob,
@@ -279,6 +281,15 @@ pub struct WorkerPresentationBinding {
     pub epoch_reference: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeliveredQueryRun {
+    pub job_id: String,
+    pub session_handle: String,
+    pub worker: WorkerPresentationBinding,
+    pub envelope: QueryRunEnvelopeV1,
+}
+
 #[derive(Clone)]
 struct RoutedOperation {
     worker: WorkerPresentationBinding,
@@ -292,7 +303,8 @@ fn same_worker_epoch(left: &RoutedOperation, right: &RoutedOperation) -> bool {
 
 struct WorkerRegistryState {
     workers: BTreeMap<String, RegisteredWorker>,
-    operations: BTreeMap<String, RoutedOperation>,
+    operations: BTreeMap<(String, String), RoutedOperation>,
+    inspection_owners: BTreeMap<InspectionTargetKindV1, String>,
     policy_revision: u64,
     policy_settings: WorkerJobSettingsV1,
     applied_policy_revision: Option<u64>,
@@ -309,6 +321,7 @@ impl Default for WorkerRegistryState {
         Self {
             workers: BTreeMap::new(),
             operations: BTreeMap::new(),
+            inspection_owners: BTreeMap::new(),
             policy_revision: 0,
             policy_settings: WorkerJobSettingsV1::default(),
             applied_policy_revision: None,
@@ -356,6 +369,7 @@ impl FormatWorkerRegistry {
             .operation_declarations()
             .cloned()
             .collect::<Vec<_>>();
+        let inspection_target_kinds = connection.inspection_target_kinds().collect::<Vec<_>>();
         if declarations.is_empty() {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidCatalog,
@@ -384,14 +398,19 @@ impl FormatWorkerRegistry {
             state
                 .operations
                 .retain(|_, route| route.worker.worker_group_id != worker_group_id);
+            state
+                .inspection_owners
+                .retain(|_, owner| owner != &worker_group_id);
         }
-        if declarations
-            .iter()
-            .any(|declaration| state.operations.contains_key(&declaration.operation_key))
-        {
+        if inspection_target_kinds.iter().any(|target| {
+            state
+                .inspection_owners
+                .get(target)
+                .is_some_and(|owner| owner != &worker_group_id)
+        }) {
             return Err(SelectedHostError::new(
-                SelectedHostErrorCode::DuplicateOperation,
-                "operation",
+                SelectedHostErrorCode::DuplicateWorker,
+                "inspection-owner",
             ));
         }
         let existing_workers_are_current = state.workers.is_empty()
@@ -401,13 +420,18 @@ impl FormatWorkerRegistry {
             .map_err(SelectedHostError::from)?;
         for declaration in declarations {
             state.operations.insert(
-                declaration.operation_key.clone(),
+                (worker_group_id.clone(), declaration.operation_key.clone()),
                 RoutedOperation {
                     worker: binding.clone(),
                     declaration,
                     connection: Arc::clone(&connection),
                 },
             );
+        }
+        for target in inspection_target_kinds {
+            state
+                .inspection_owners
+                .insert(target, worker_group_id.clone());
         }
         state.workers.insert(
             worker_group_id,
@@ -499,7 +523,14 @@ impl FormatWorkerRegistry {
 
     pub fn operation_descriptor(&self, operation_key: &str) -> Option<FormatOperationDescriptor> {
         let state = self.state.lock().ok()?;
-        let route = state.operations.get(operation_key)?;
+        let mut routes = state
+            .operations
+            .values()
+            .filter(|route| route.declaration.operation_key == operation_key);
+        let route = routes.next()?;
+        if routes.next().is_some() {
+            return None;
+        }
         Some(FormatOperationDescriptor {
             worker_group_id: route.worker.worker_group_id.clone(),
             function_id: route.declaration.function_id.clone(),
@@ -515,19 +546,79 @@ impl FormatWorkerRegistry {
                 "worker-job-policy-pending",
             ));
         }
-        let route = state
+        let mut routes = state
             .operations
-            .get(operation_key)
-            .cloned()
-            .ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::UnknownOperation, "operation")
-            })?;
+            .values()
+            .filter(|route| route.declaration.operation_key == operation_key);
+        let route = routes.next().cloned().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::UnknownOperation, "operation")
+        })?;
+        if routes.next().is_some() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::DuplicateOperation,
+                "qualified-operation",
+            ));
+        }
         if route.connection.is_live() {
             Ok(route)
         } else {
             Err(SelectedHostError::new(
                 SelectedHostErrorCode::WorkerEpochFailed,
                 "worker",
+            ))
+        }
+    }
+
+    fn route_session_query(
+        &self,
+        worker_group_id: &str,
+        target_kind: InspectionTargetKindV1,
+        function_id: &str,
+    ) -> Result<RoutedOperation, SelectedHostError> {
+        let state = lock(&self.state)?;
+        if state.applied_policy_revision != Some(state.policy_revision) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "worker-job-policy-pending",
+            ));
+        }
+        if state
+            .inspection_owners
+            .get(&target_kind)
+            .map(String::as_str)
+            != Some(worker_group_id)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "inspection-owner",
+            ));
+        }
+        let mut routes = state.operations.values().filter(|route| {
+            route.worker.worker_group_id == worker_group_id
+                && route.declaration.function_id == function_id
+                && route.declaration.query.as_ref().is_some_and(|query| {
+                    query.default_for_owned_session
+                        && query.accepted_target_kinds.contains(&target_kind)
+                        && query
+                            .source_binding_kinds
+                            .contains(&QuerySourceBindingKindV1::OwnedSessionRevision)
+                })
+        });
+        let route = routes.next().cloned().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::UnknownOperation, "session-query")
+        })?;
+        if routes.next().is_some() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidCatalog,
+                "session-query-overlap",
+            ));
+        }
+        if route.connection.is_live() {
+            Ok(route)
+        } else {
+            Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "session-owner",
             ))
         }
     }
@@ -611,6 +702,8 @@ struct PreparedRecord {
     session_handle: Option<String>,
     open_request_id: Option<String>,
     source: Option<DelegatedSource>,
+    query_settings: Option<QuerySettingsSnapshotV1>,
+    job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
 }
 
 #[derive(Clone)]
@@ -626,6 +719,8 @@ struct JobRecord {
     pending_session_handle: Option<String>,
     source: Option<DelegatedSource>,
     credential_resolution_nonce: Option<String>,
+    query_settings: Option<QuerySettingsSnapshotV1>,
+    job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
 }
 
 struct DeliveredResult {
@@ -639,6 +734,7 @@ struct DeliveredResult {
 #[derive(Clone)]
 struct SessionRecord {
     route: RoutedOperation,
+    target_kind: InspectionTargetKindV1,
     worker_session_id: String,
     opening_job_id: String,
     source: DelegatedSource,
@@ -712,6 +808,20 @@ impl Workbench {
             delivered_results: state.delivered_results.len(),
             closed: self.closed.load(Ordering::Acquire),
         }
+    }
+
+    pub fn delivered_query_run(&self, job_id: &str) -> Option<DeliveredQueryRun> {
+        let state = self.state.lock().ok()?;
+        let delivered = state
+            .delivered_results
+            .iter()
+            .find(|delivered| delivered.job_id == job_id)?;
+        Some(DeliveredQueryRun {
+            job_id: delivered.job_id.clone(),
+            session_handle: delivered.session_handle.clone()?,
+            worker: delivered.route.worker.clone(),
+            envelope: delivered.result.query_run.clone()?,
+        })
     }
 
     pub fn accept_local_source(
@@ -874,6 +984,109 @@ impl Workbench {
     ) -> Result<u64, SelectedHostError> {
         self.ensure_open()?;
         let route = self.process.workers.route(operation_key)?;
+        if route.declaration.class == OperationClassV1::EngineExecution {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "query-semantic-route-required",
+            ));
+        }
+        self.prepare_routed_job(route, target, private_payload, None, policy)
+    }
+
+    pub fn prepare_session_query(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<u64, SelectedHostError> {
+        let route = self.resolve_session_query_route(function_id, session_handle)?;
+        self.prepare_routed_job(
+            route,
+            &FormatJobTarget::Session {
+                session_handle: session_handle.into(),
+            },
+            private_payload,
+            None,
+            policy,
+        )
+    }
+
+    pub fn prepare_session_query_with_settings(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+        private_payload: PrivateFormatPayload,
+        settings: QuerySettingsSnapshotV1,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<u64, SelectedHostError> {
+        let route = self.resolve_session_query_route(function_id, session_handle)?;
+        self.prepare_routed_job(
+            route,
+            &FormatJobTarget::Session {
+                session_handle: session_handle.into(),
+            },
+            private_payload,
+            Some(settings),
+            policy,
+        )
+    }
+
+    pub fn session_query_declaration(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+    ) -> Result<QueryImplementationDeclarationV1, SelectedHostError> {
+        self.resolve_session_query_route(function_id, session_handle)?
+            .declaration
+            .query
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidCatalog, "session-query")
+            })
+    }
+
+    fn resolve_session_query_route(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+    ) -> Result<RoutedOperation, SelectedHostError> {
+        self.ensure_open()?;
+        if !valid_id(function_id) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "query-function",
+            ));
+        }
+        let (session_route, target_kind) = {
+            let state = lock(&self.state)?;
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
+            })?;
+            (session.route.clone(), session.target_kind)
+        };
+        let route = self.process.workers.route_session_query(
+            &session_route.worker.worker_group_id,
+            target_kind,
+            function_id,
+        )?;
+        if !same_worker_epoch(&session_route, &route) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "session-query-owner",
+            ));
+        }
+        Ok(route)
+    }
+
+    fn prepare_routed_job(
+        &self,
+        route: RoutedOperation,
+        target: &FormatJobTarget,
+        private_payload: PrivateFormatPayload,
+        query_settings: Option<QuerySettingsSnapshotV1>,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<u64, SelectedHostError> {
+        let job_policy = policy.values();
         let (source, owner, worker_session_id, session_handle, open_request_id, opening) =
             match target {
                 FormatJobTarget::Opening { open_request_id } => {
@@ -958,33 +1171,49 @@ impl Workbench {
                 "connection-revoked",
             ));
         }
-        let prepared = route.connection.prepare_job_with_policy(
-            HostJobRequest {
-                operation_key: operation_key.into(),
-                owner: owner.clone(),
-                session_id: worker_session_id.clone(),
-                private_request: private_payload.into_bytes(),
-                source_reference: (!opening)
-                    .then(|| {
-                        source
-                            .as_ref()
-                            .map(|source| source.source_reference().to_owned())
-                    })
-                    .flatten(),
-                connection_revision: (!opening)
-                    .then(|| {
-                        source
-                            .as_ref()
-                            .and_then(DelegatedSource::connection_revision)
-                            .map(str::to_owned)
-                    })
-                    .flatten(),
-                source_authority: opening
-                    .then(|| source.as_ref().map(DelegatedSource::wire))
-                    .flatten(),
-            },
-            policy,
-        )?;
+        let query_settings = match (&route.declaration.query, query_settings) {
+            (Some(_), Some(settings)) => Some(settings),
+            (Some(query), None) => Some(default_query_settings_v1(query)),
+            (None, None) => None,
+            (None, Some(_)) => {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidCatalog,
+                    "unexpected-query-settings",
+                ));
+            }
+        };
+        let request = HostJobRequest {
+            operation_key: route.declaration.operation_key.clone(),
+            owner: owner.clone(),
+            session_id: worker_session_id.clone(),
+            private_request: private_payload.into_bytes(),
+            source_reference: (!opening)
+                .then(|| {
+                    source
+                        .as_ref()
+                        .map(|source| source.source_reference().to_owned())
+                })
+                .flatten(),
+            connection_revision: (!opening)
+                .then(|| {
+                    source
+                        .as_ref()
+                        .and_then(DelegatedSource::connection_revision)
+                        .map(str::to_owned)
+                })
+                .flatten(),
+            source_authority: opening
+                .then(|| source.as_ref().map(DelegatedSource::wire))
+                .flatten(),
+        };
+        let prepared = match query_settings.as_ref() {
+            Some(settings) => {
+                route
+                    .connection
+                    .prepare_query_job_with_policy(request, settings.clone(), policy)
+            }
+            None => route.connection.prepare_job_with_policy(request, policy),
+        }?;
         let sequence = prepared.submission().sequence;
         let mut state = lock(&self.state)?;
         if self.closed.load(Ordering::Acquire) {
@@ -1048,6 +1277,8 @@ impl Workbench {
                     session_handle,
                     open_request_id: open_request_id.clone(),
                     source,
+                    query_settings,
+                    job_policy,
                 },
             )
             .is_some()
@@ -1133,6 +1364,18 @@ impl Workbench {
         self.submit_prepared(sequence)
     }
 
+    pub fn submit_session_query(
+        &self,
+        function_id: &str,
+        session_handle: &str,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<FormatJobSubmission, SelectedHostError> {
+        let sequence =
+            self.prepare_session_query(function_id, session_handle, private_payload, policy)?;
+        self.submit_prepared(sequence)
+    }
+
     pub fn lookup_submission(
         &self,
         sequence: u64,
@@ -1173,6 +1416,8 @@ impl Workbench {
                 pending_session_handle: None,
                 source: record.source,
                 credential_resolution_nonce: None,
+                query_settings: record.query_settings,
+                job_policy: record.job_policy,
             });
             if let Some(open_request_id) = record.open_request_id
                 && let Some(opening) = state.openings.get_mut(&open_request_id)
@@ -1604,15 +1849,60 @@ impl Workbench {
         ensure_source_not_revoked(source.as_ref(), &state.revoked_connection_revisions)?;
         let job = state
             .jobs
-            .get_mut(job_id)
+            .get(job_id)
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
-        if job.fetched_result.is_none() {
+        let result = job.fetched_result.as_ref().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "result-not-fetched")
+        })?;
+        if job.route.declaration.class == OperationClassV1::EngineExecution {
+            let query = job.route.declaration.query.as_ref().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidCatalog, "query-declaration")
+            })?;
+            let envelope = result.query_run.as_ref().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidCatalog, "query-run-envelope")
+            })?;
+            let session_handle = job.session_handle.as_deref().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "query-session")
+            })?;
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
+            })?;
+            if !same_worker_epoch(&session.route, &job.route)
+                || envelope.run_id != job_id
+                || job.query_settings.as_ref() != Some(&envelope.settings)
+                || job.job_policy != envelope.job_policy
+                || validate_query_run_envelope_v1(
+                    envelope,
+                    query,
+                    &job.route.declaration.operation_key,
+                    &job.route.declaration.function_id,
+                    &job.route.worker.worker_group_id,
+                    job.route.connection.process_epoch().ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::WorkerEpochFailed,
+                            "worker-epoch",
+                        )
+                    })?,
+                    session.target_kind,
+                )
+                .is_err()
+            {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "query-run-correlation",
+                ));
+            }
+        } else if result.query_run.is_some() {
             return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "result-not-fetched",
+                SelectedHostErrorCode::InvalidCatalog,
+                "unexpected-query-run",
             ));
         }
-        job.result_validated = true;
+        state
+            .jobs
+            .get_mut(job_id)
+            .expect("Job presence was checked")
+            .result_validated = true;
         Ok(())
     }
 
@@ -1799,6 +2089,14 @@ impl Workbench {
                 state.sessions.insert(
                     session_handle.clone(),
                     SessionRecord {
+                        target_kind: record.route.declaration.opened_target_kind.ok_or_else(
+                            || {
+                                SelectedHostError::new(
+                                    SelectedHostErrorCode::InvalidCatalog,
+                                    "open-target-kind",
+                                )
+                            },
+                        )?,
                         route: record.route.clone(),
                         worker_session_id: worker_session_id.clone(),
                         opening_job_id: job_id.into(),
@@ -2528,6 +2826,8 @@ impl Workbench {
                     pending_session_handle: None,
                     source: record.source.clone(),
                     credential_resolution_nonce: None,
+                    query_settings: record.query_settings.clone(),
+                    job_policy: record.job_policy,
                 },
             );
             if let Some(open_request_id) = &record.open_request_id
@@ -2842,7 +3142,11 @@ mod tests {
     use std::thread::JoinHandle;
 
     use prisena_format_plugin_contract::{
-        ArtifactIdentity, PlatformIdentity, Sha256Digest, WorkerOpenReadPolicyV1,
+        ArtifactIdentity, InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
+        QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
+        QueryEvidenceOutcomeV1, QueryExecutionLocusV1, QueryProfileIdentityV1,
+        QueryResultCoverageV1, QueryRunEnvelopeV1, QuerySettingValueV1, QuerySettingsSnapshotV1,
+        QueryTargetBindingV1, QueryWorkerBindingV1, Sha256Digest, WorkerOpenReadPolicyV1,
         lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
     };
     use prisena_format_plugin_host::WorkerConnectionConfig;
@@ -2897,6 +3201,7 @@ mod tests {
                     }))
                     .unwrap(),
                     published_session_id: Some(session_id),
+                    query_run: None,
                 });
             }
             let session_id = job
@@ -2911,9 +3216,12 @@ mod tests {
             {
                 return Err(AdapterFailure::new("unknownSession", "session"));
             }
+            let query_run =
+                (job.operation_key == "lifecycle.query").then(|| host_test_query_run(&job));
             Ok(AdapterResult {
                 private_result: br#"{"result":"complete"}"#.to_vec(),
                 published_session_id: None,
+                query_run,
             })
         }
 
@@ -2936,6 +3244,7 @@ mod tests {
                 }))
                 .unwrap(),
                 published_session_id: None,
+                query_run: None,
             })
         }
 
@@ -2945,6 +3254,84 @@ mod tests {
 
         fn release_owner(&self, _owner: &OwnerReference) {
             self.sessions.lock().unwrap().clear();
+        }
+    }
+
+    fn host_test_query_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
+        let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        });
+        let declaration = catalog
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == "lifecycle.query")
+            .and_then(|operation| operation.query.as_ref())
+            .expect("lifecycle Query declaration");
+        QueryRunEnvelopeV1 {
+            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+            run_id: job.job_id.clone(),
+            function_id: job.function_id.clone(),
+            worker: QueryWorkerBindingV1 {
+                worker_group_id: job.worker_group_id.clone(),
+                process_epoch: job.process_epoch.clone(),
+                operation_key: job.operation_key.clone(),
+            },
+            target: QueryTargetBindingV1 {
+                target_kind: job
+                    .target_kind
+                    .unwrap_or(InspectionTargetKindV1::ParquetFile),
+                private_binding_schema: QueryProfileIdentityV1 {
+                    profile_id: "target.lifecycle.v1".into(),
+                    sha256: Sha256Digest("f".repeat(64)),
+                },
+                revision: "revision-test".into(),
+            },
+            engine: QueryEngineBindingV1 {
+                engine_id: "datafusion".into(),
+                version: QueryEngineVersionV1::Available {
+                    version: "54.1.0".into(),
+                },
+                execution_locus: QueryExecutionLocusV1::WorkerProcess,
+            },
+            job_policy_revision: job.policy_revision.clone(),
+            job_policy: job.job_policy,
+            admission_policy_revision: job.admission_policy_revision.clone(),
+            settings: job
+                .query_settings
+                .clone()
+                .unwrap_or(QuerySettingsSnapshotV1 {
+                    schema: declaration.settings_schema.clone(),
+                    values: vec![QuerySettingValueV1::Integer {
+                        key: "queryEngine.batchSize".into(),
+                        value: 8_192,
+                    }],
+                }),
+            result_coverage: QueryResultCoverageV1 {
+                total_rows: 0,
+                retained_rows: 0,
+                total_batches: 0,
+                retained_batch_summaries: 0,
+                total_cells: 0,
+                retained_cells: 0,
+                total_plan_artifacts: 0,
+                retained_plan_artifacts: 0,
+                cell_character_limit: job.result_policy.cell_characters,
+                result_payload_bytes: br#"{"result":"complete"}"#.len() as u64,
+                result_payload_limit_bytes: job.result_policy.payload_bytes,
+                complete_execution: true,
+            },
+            evidence: declaration
+                .evidence
+                .iter()
+                .map(|item| QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability: QueryEvidenceAvailabilityV1::Available,
+                    reason: None,
+                })
+                .collect(),
         }
     }
 
@@ -3324,6 +3711,7 @@ mod tests {
             "handle-reused".into(),
             SessionRecord {
                 route: old_route.clone(),
+                target_kind: InspectionTargetKindV1::ParquetFile,
                 worker_session_id: "session-reused".into(),
                 opening_job_id: "opening-job-old".into(),
                 source: DelegatedSource::local(
@@ -3363,17 +3751,15 @@ mod tests {
 
         let policy = frozen_policy();
         let query = workbench
-            .prepare_job(
-                "lifecycle.query",
-                &FormatJobTarget::Session {
-                    session_handle: "handle-reused".into(),
-                },
+            .prepare_session_query(
+                "parquet.query",
+                "handle-reused",
                 PrivateFormatPayload::new(Vec::new()).unwrap(),
                 policy,
             )
             .unwrap_err();
         assert_eq!(query.code, SelectedHostErrorCode::WorkerEpochFailed);
-        assert_eq!(query.subject, "session-epoch");
+        assert_eq!(query.subject, "session-query-owner");
 
         let projection = workbench
             .project_retained(
@@ -3430,11 +3816,9 @@ mod tests {
         assert_eq!(workbench.ownership_snapshot().sessions, 1);
 
         let peer_error = peer
-            .prepare_job(
-                "lifecycle.query",
-                &FormatJobTarget::Session {
-                    session_handle: first_attachment.session_handle.clone(),
-                },
+            .prepare_session_query(
+                "parquet.query",
+                &first_attachment.session_handle,
                 PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
                 frozen_policy(),
             )
@@ -3442,11 +3826,9 @@ mod tests {
         assert_eq!(peer_error.code, SelectedHostErrorCode::OwnerMismatch);
 
         let query = workbench
-            .submit_job(
-                "lifecycle.query",
-                &FormatJobTarget::Session {
-                    session_handle: first_attachment.session_handle.clone(),
-                },
+            .submit_session_query(
+                "parquet.query",
+                &first_attachment.session_handle,
                 PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
                 frozen_policy(),
             )
@@ -3457,6 +3839,23 @@ mod tests {
         workbench
             .accept_decoded_result(&query_job, query_result)
             .unwrap();
+        let delivered_run = workbench.delivered_query_run(&query_job).unwrap();
+        assert_eq!(
+            delivered_run.session_handle,
+            first_attachment.session_handle
+        );
+        assert_eq!(delivered_run.worker.worker_group_id, "test.parquet.worker");
+        assert_eq!(
+            delivered_run.envelope.target.target_kind,
+            InspectionTargetKindV1::ParquetFile
+        );
+        assert_eq!(delivered_run.envelope.engine.engine_id, "datafusion");
+        assert_eq!(
+            delivered_run.envelope.engine.version,
+            QueryEngineVersionV1::Available {
+                version: "54.1.0".into()
+            }
+        );
         workbench
             .retain_session_reference(&first_attachment.session_handle, SessionReferenceKind::Run)
             .unwrap();
@@ -3501,12 +3900,17 @@ mod tests {
         assert!(workbench.fetch_result(&query_job).unwrap().is_some());
         wait_for_session_release(&worker, "worker-session-reused");
 
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+        assert_eq!(
+            workbench.delivered_query_run(&query_job).unwrap().envelope,
+            delivered_run.envelope
+        );
+
         workbench.fence();
         peer.fence();
         let _ = workbench.shutdown();
         let _ = peer.shutdown();
-        let _ = worker.shutdown();
-        let _ = runtime.join();
     }
 
     #[test]
@@ -3605,11 +4009,9 @@ mod tests {
             )
             .unwrap();
         let old_call = workbench
-            .prepare_job(
-                "lifecycle.query",
-                &FormatJobTarget::Session {
-                    session_handle: old_attachment.session_handle.clone(),
-                },
+            .prepare_session_query(
+                "parquet.query",
+                &old_attachment.session_handle,
                 PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
                 frozen_policy(),
             )
@@ -3661,6 +4063,82 @@ mod tests {
         let _ = new_worker.shutdown();
         let _ = old_runtime.join();
         let _ = new_runtime.join();
+    }
+
+    #[test]
+    fn query_only_worker_never_replaces_the_inspection_owner_for_a_session_route() {
+        let platform = PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let owner_catalog = lifecycle_test_operation_catalog_v1(&platform);
+        let mut query_only_catalog = owner_catalog.clone();
+        query_only_catalog.inspection_target_kinds.clear();
+        query_only_catalog
+            .operations
+            .retain(|operation| operation.operation_key == "lifecycle.query");
+        let query = query_only_catalog.operations[0].query.as_mut().unwrap();
+        query.default_for_owned_session = false;
+        query.source_binding_kinds = vec![QuerySourceBindingKindV1::NamedSource];
+
+        let registry = FormatWorkerRegistry::default();
+        let (owner, owner_runtime) = connected_worker_with_catalog(
+            "test.parquet.worker",
+            "worker-query-owner",
+            1,
+            owner_catalog,
+        );
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-query-owner".into(),
+                "epoch-query-owner".into(),
+                Arc::clone(&owner),
+            )
+            .unwrap();
+        let (query_only, query_only_runtime) = connected_worker_with_catalog(
+            "test.query-only.worker",
+            "worker-query-only",
+            1,
+            query_only_catalog,
+        );
+        registry
+            .register_connection(
+                "test.query-only.worker".into(),
+                "entry-query-only".into(),
+                "epoch-query-only".into(),
+                Arc::clone(&query_only),
+            )
+            .unwrap();
+
+        assert_eq!(
+            registry.route("lifecycle.query").err().unwrap().code,
+            SelectedHostErrorCode::DuplicateOperation
+        );
+        let route = registry
+            .route_session_query(
+                "test.parquet.worker",
+                InspectionTargetKindV1::ParquetFile,
+                "parquet.query",
+            )
+            .unwrap();
+        assert_eq!(route.worker.worker_group_id, "test.parquet.worker");
+
+        owner.abort();
+        let failed = registry
+            .route_session_query(
+                "test.parquet.worker",
+                InspectionTargetKindV1::ParquetFile,
+                "parquet.query",
+            )
+            .err()
+            .unwrap();
+        assert_eq!(failed.code, SelectedHostErrorCode::WorkerEpochFailed);
+        assert_eq!(failed.subject, "session-owner");
+
+        let _ = query_only.shutdown();
+        let _ = owner_runtime.join();
+        let _ = query_only_runtime.join();
     }
 
     fn completed_open(
@@ -3744,10 +4222,32 @@ mod tests {
             architecture: std::env::consts::ARCH.into(),
         };
         let operation_catalog = lifecycle_test_operation_catalog_v1(&platform);
+        connected_worker_with_catalog(
+            "test.parquet.worker",
+            process_epoch,
+            connection_epoch,
+            operation_catalog,
+        )
+    }
+
+    fn connected_worker_with_catalog(
+        worker_group_id: &str,
+        process_epoch: &str,
+        connection_epoch: u64,
+        operation_catalog: prisena_format_plugin_contract::OperationCatalogV1,
+    ) -> (
+        Arc<WorkerConnection>,
+        JoinHandle<Result<(), GrpcRuntimeError>>,
+    ) {
         let artifact = ArtifactIdentity {
             manifest_sha256: Sha256Digest("a".repeat(64)),
             content_sha256: Sha256Digest("b".repeat(64)),
         };
+        let selected_function_ids = operation_catalog
+            .operations
+            .iter()
+            .map(|operation| operation.function_id.clone())
+            .collect();
         let launch_nonce = "c".repeat(64);
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
@@ -3758,6 +4258,7 @@ mod tests {
                 operation_contract: operation_catalog.operation_contract.clone(),
                 operation_catalog: operation_catalog.clone(),
                 artifact: artifact.clone(),
+                worker_group_id: worker_group_id.into(),
                 launch_nonce: launch_nonce.clone(),
                 process_epoch: process_epoch.into(),
                 connection_epoch,
@@ -3781,7 +4282,7 @@ mod tests {
                 launch_nonce,
                 process_epoch: process_epoch.into(),
                 connection_epoch,
-                selected_function_ids: BTreeSet::from(["parquet.recognize".into()]),
+                selected_function_ids,
                 policy: managed_operation_protocol_policy_v1(),
             },
         )

@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prisena_format_plugin_contract::{
-    CoarseBuildGroup, CoarseBuildGroupKind, FunctionCatalogEntryV1, OPERATION_CATALOG_SCHEMA_V1,
-    OperationCatalogV1, OperationClassV1, OperationDeclarationV1, PlatformIdentity, Sha256Digest,
-    grpc::valid_sha256_hex, grpc::valid_wire_id, managed_function_catalog_v1,
-    managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
-    validate_operation_catalog_v1,
+    CoarseBuildGroup, CoarseBuildGroupKind, FunctionCatalogEntryV1, InspectionTargetKindV1,
+    OPERATION_CATALOG_SCHEMA_V1, OperationCatalogV1, OperationClassV1, OperationDeclarationV1,
+    PlatformIdentity, Sha256Digest, grpc::valid_sha256_hex, grpc::valid_wire_id,
+    managed_function_catalog_v1, managed_operation_contract_identity_v1,
+    managed_operation_protocol_policy_v1, validate_operation_catalog_v1,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -65,18 +65,7 @@ impl FormatId {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum InspectionTargetKind {
-    ParquetFile,
-    OrcFile,
-    AvroFile,
-    CsvFile,
-    PaimonTable,
-    IcebergTable,
-    DeltaTable,
-    HudiTable,
-}
+pub type InspectionTargetKind = InspectionTargetKindV1;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompiledFormatSet {
@@ -446,6 +435,7 @@ pub fn validate_adapter_catalog(
     let operation_catalog = OperationCatalogV1 {
         schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
         operation_contract: managed_operation_contract_identity_v1(platform),
+        inspection_target_kinds: inspection_owners.keys().copied().collect(),
         operations: operations
             .values()
             .map(|(_, operation)| operation.operation.clone())
@@ -580,6 +570,18 @@ fn validate_operations(
         if accepted_targets.is_empty()
             || accepted_targets.len() != operation.accepted_target_kinds.len()
             || !accepted_targets.is_subset(&owned_targets)
+            || operation
+                .operation
+                .opened_target_kind
+                .is_some_and(|target| !accepted_targets.contains(&target))
+            || operation.operation.query.as_ref().is_some_and(|query| {
+                query
+                    .accepted_target_kinds
+                    .iter()
+                    .copied()
+                    .collect::<BTreeSet<_>>()
+                    != accepted_targets
+            })
         {
             return Err(CatalogError::new(
                 CatalogErrorCode::TargetKindMismatch,
@@ -606,21 +608,31 @@ fn validate_operations(
                 operation_key,
             ));
         }
-        if let Some(settings) = &operation.profiles.settings_profile_id {
-            require_profile(
-                profiles,
-                &contribution.adapter_id,
-                settings,
-                PrivateProfileKind::SettingsSchema,
-            )?;
-        }
-        for evidence in &operation.profiles.evidence_profile_ids {
-            require_profile(
-                profiles,
-                &contribution.adapter_id,
-                evidence,
-                PrivateProfileKind::Evidence,
-            )?;
+        let query = operation.operation.query.as_ref();
+        match (query, &operation.profiles.settings_profile_id) {
+            (Some(query), Some(settings)) => {
+                let profile = require_profile(
+                    profiles,
+                    &contribution.adapter_id,
+                    settings,
+                    PrivateProfileKind::SettingsSchema,
+                )?;
+                if profile.profile_id != query.settings_schema.profile_id
+                    || profile.sha256 != query.settings_schema.sha256
+                {
+                    return Err(CatalogError::new(
+                        CatalogErrorCode::ProfileDigestMismatch,
+                        operation_key,
+                    ));
+                }
+            }
+            (None, None) => {}
+            _ => {
+                return Err(CatalogError::new(
+                    CatalogErrorCode::UnknownProfile,
+                    operation_key,
+                ));
+            }
         }
         if operation
             .profiles
@@ -635,21 +647,70 @@ fn validate_operations(
                 operation_key,
             ));
         }
-        if let Some(editor) = &operation.profiles.editor_profile_id {
-            require_profile(
-                profiles,
-                &contribution.adapter_id,
-                editor,
-                PrivateProfileKind::Editor,
-            )?;
-        }
-        if operation.operation.class == OperationClassV1::EngineExecution
-            && operation.profiles.editor_profile_id.is_none()
-        {
-            return Err(CatalogError::new(
-                CatalogErrorCode::UnknownProfile,
-                operation_key,
-            ));
+        match query {
+            Some(query) => {
+                let declared_evidence = query
+                    .evidence
+                    .iter()
+                    .map(|item| (item.profile.profile_id.as_str(), &item.profile))
+                    .collect::<BTreeMap<_, _>>();
+                if declared_evidence.len() != operation.profiles.evidence_profile_ids.len() {
+                    return Err(CatalogError::new(
+                        CatalogErrorCode::UnknownProfile,
+                        operation_key,
+                    ));
+                }
+                for evidence in &operation.profiles.evidence_profile_ids {
+                    let profile = require_profile(
+                        profiles,
+                        &contribution.adapter_id,
+                        evidence,
+                        PrivateProfileKind::Evidence,
+                    )?;
+                    let Some(expected) = declared_evidence.get(evidence.as_str()) else {
+                        return Err(CatalogError::new(
+                            CatalogErrorCode::UnknownProfile,
+                            operation_key,
+                        ));
+                    };
+                    if profile.sha256 != expected.sha256 {
+                        return Err(CatalogError::new(
+                            CatalogErrorCode::ProfileDigestMismatch,
+                            operation_key,
+                        ));
+                    }
+                }
+                let editor = operation
+                    .profiles
+                    .editor_profile_id
+                    .as_ref()
+                    .ok_or_else(|| {
+                        CatalogError::new(CatalogErrorCode::UnknownProfile, operation_key)
+                    })?;
+                let profile = require_profile(
+                    profiles,
+                    &contribution.adapter_id,
+                    editor,
+                    PrivateProfileKind::Editor,
+                )?;
+                if profile.profile_id != query.editor_profile.profile_id
+                    || profile.sha256 != query.editor_profile.sha256
+                {
+                    return Err(CatalogError::new(
+                        CatalogErrorCode::ProfileDigestMismatch,
+                        operation_key,
+                    ));
+                }
+            }
+            None if !operation.profiles.evidence_profile_ids.is_empty()
+                || operation.profiles.editor_profile_id.is_some() =>
+            {
+                return Err(CatalogError::new(
+                    CatalogErrorCode::UnknownProfile,
+                    operation_key,
+                ));
+            }
+            None => {}
         }
     }
     Ok(())
@@ -1009,7 +1070,10 @@ mod tests {
             ["lifecycle.open", "lifecycle.project", "lifecycle.query"]
         );
         assert_eq!(catalog.format_ids(), ["parquet"]);
-        assert_eq!(catalog.function_ids(), ["parquet.recognize"]);
+        assert_eq!(
+            catalog.function_ids(),
+            ["parquet.query", "parquet.recognize"]
+        );
     }
 
     #[test]
@@ -1164,6 +1228,42 @@ mod tests {
         assert_eq!(
             error_for(&[wrong_digest]),
             CatalogErrorCode::ProfileDigestMismatch
+        );
+    }
+
+    #[test]
+    fn query_profiles_and_target_bindings_match_the_private_catalog() {
+        let mut wrong_settings = contribution();
+        wrong_settings
+            .operations
+            .iter_mut()
+            .find(|operation| operation.operation.class == OperationClassV1::EngineExecution)
+            .unwrap()
+            .operation
+            .query
+            .as_mut()
+            .unwrap()
+            .settings_schema
+            .sha256 = Sha256Digest("b".repeat(64));
+        assert_eq!(
+            error_for(&[wrong_settings]),
+            CatalogErrorCode::ProfileDigestMismatch
+        );
+
+        let mut wrong_targets = contribution();
+        wrong_targets
+            .operations
+            .iter_mut()
+            .find(|operation| operation.operation.class == OperationClassV1::EngineExecution)
+            .unwrap()
+            .operation
+            .query
+            .as_mut()
+            .unwrap()
+            .accepted_target_kinds = vec![InspectionTargetKindV1::PaimonTable];
+        assert_eq!(
+            error_for(&[wrong_targets]),
+            CatalogErrorCode::TargetKindMismatch
         );
     }
 

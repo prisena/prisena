@@ -1578,7 +1578,7 @@ fn validate_global(
     let mut total_magic_bytes = 0usize;
     let mut package_ids = BTreeSet::new();
     let mut worker_ids = BTreeSet::new();
-    let mut format_owners = BTreeMap::new();
+    let mut inspection_owners = BTreeMap::new();
     let mut function_owners = BTreeMap::new();
     let mut selected = BTreeMap::new();
     for package in packages {
@@ -1601,15 +1601,15 @@ fn validate_global(
                 worker,
             );
         }
-        for format in &package.formats {
-            if format_owners
-                .insert(format.format_id.clone(), package.provider_key.clone())
+        for target in package_inspection_targets(package) {
+            if inspection_owners
+                .insert(target, package.provider_key.clone())
                 .is_some()
             {
                 push_diagnostic(
                     diagnostics,
                     StartupAdmissionDiagnosticCode::DuplicateFormatOwner,
-                    &format.format_id,
+                    inspection_target_subject(target),
                 );
             }
         }
@@ -1617,6 +1617,10 @@ fn validate_global(
             if function_owners
                 .insert(function.clone(), package.provider_key.clone())
                 .is_some()
+                && catalog.function(function).is_none_or(|definition| {
+                    definition.build_group
+                        != prisena_format_plugin_contract::CoarseBuildGroupKind::Query
+                })
             {
                 push_diagnostic(
                     diagnostics,
@@ -1662,6 +1666,56 @@ fn validate_global(
     }
 }
 
+fn package_inspection_targets(
+    package: &AdmittedPackage,
+) -> Vec<prisena_format_plugin_contract::InspectionTargetKindV1> {
+    if let Some(catalog) = package
+        .verified_worker
+        .as_ref()
+        .and_then(|worker| worker.operation_catalog.as_ref())
+    {
+        return catalog.inspection_target_kinds.clone();
+    }
+    package
+        .formats
+        .iter()
+        .filter_map(|format| inspection_target_for_format(&format.format_id))
+        .collect()
+}
+
+fn inspection_target_for_format(
+    format_id: &str,
+) -> Option<prisena_format_plugin_contract::InspectionTargetKindV1> {
+    use prisena_format_plugin_contract::InspectionTargetKindV1::*;
+    Some(match format_id {
+        "parquet" => ParquetFile,
+        "orc" => OrcFile,
+        "avro" => AvroFile,
+        "csv" => CsvFile,
+        "paimon" => PaimonTable,
+        "iceberg" => IcebergTable,
+        "delta" => DeltaTable,
+        "hudi" => HudiTable,
+        _ => return None,
+    })
+}
+
+fn inspection_target_subject(
+    target: prisena_format_plugin_contract::InspectionTargetKindV1,
+) -> &'static str {
+    use prisena_format_plugin_contract::InspectionTargetKindV1::*;
+    match target {
+        ParquetFile => "parquet-file",
+        OrcFile => "orc-file",
+        AvroFile => "avro-file",
+        CsvFile => "csv-file",
+        PaimonTable => "paimon-table",
+        IcebergTable => "iceberg-table",
+        DeltaTable => "delta-table",
+        HudiTable => "hudi-table",
+    }
+}
+
 pub(crate) fn ready(
     packages: Vec<AdmittedPackage>,
     provider: &impl InventoryProvider,
@@ -1689,6 +1743,10 @@ pub(crate) fn ready(
     let mut verified_workers = BTreeMap::new();
     let mut recognitions = Vec::new();
     for mut package in packages {
+        let inspection_formats = package_inspection_targets(&package)
+            .into_iter()
+            .map(inspection_format_id)
+            .collect::<BTreeSet<_>>();
         let mut format_ids = package
             .formats
             .iter()
@@ -1718,9 +1776,16 @@ pub(crate) fn ready(
             );
         }
         for format in package.formats {
-            formats.insert(format.format_id.clone(), format);
+            if inspection_formats.contains(format.format_id.as_str()) {
+                formats.insert(format.format_id.clone(), format);
+            }
         }
-        recognitions.extend(package.recognitions);
+        recognitions.extend(
+            package
+                .recognitions
+                .into_iter()
+                .filter(|recognition| inspection_formats.contains(recognition.format_id.as_str())),
+        );
     }
     recognitions.sort_by(|left, right| left.format_id.cmp(&right.format_id));
     let verified = ReadyInventory {
@@ -1739,6 +1804,22 @@ pub(crate) fn ready(
         AdmissionOutcome::Ready(verified)
     } else {
         AdmissionOutcome::PendingWorkers(PendingWorkerInventory { verified })
+    }
+}
+
+fn inspection_format_id(
+    target: prisena_format_plugin_contract::InspectionTargetKindV1,
+) -> &'static str {
+    use prisena_format_plugin_contract::InspectionTargetKindV1::*;
+    match target {
+        ParquetFile => "parquet",
+        OrcFile => "orc",
+        AvroFile => "avro",
+        CsvFile => "csv",
+        PaimonTable => "paimon",
+        IcebergTable => "iceberg",
+        DeltaTable => "delta",
+        HudiTable => "hudi",
     }
 }
 

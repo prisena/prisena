@@ -6,15 +6,15 @@ use std::time::Duration;
 use prisena_format_plugin_contract::{
     CAPABILITY_DIRECTORY_SCHEMA_V1, CapabilityDirectoryInvalidationV1,
     CapabilityDirectoryRootStatusV1, CapabilityDirectoryRootV1, FormatCapabilityDirectoryV1,
-    MAX_ARTIFACT_FILES_PER_INVENTORY, MAX_ARTIFACT_FILES_PER_PACKAGE,
+    InspectionTargetKindV1, MAX_ARTIFACT_FILES_PER_INVENTORY, MAX_ARTIFACT_FILES_PER_PACKAGE,
     MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY, MAX_ARTIFACT_TOTAL_BYTES_PER_PACKAGE,
     MAX_CAPABILITY_DIRECTORY_BYTES, MAX_FORMATS_PER_PROVIDER, MAX_FUNCTION_IMPLEMENTATIONS,
-    MAX_INVENTORY_BYTES, MAX_RECOGNITION_BYTES_PER_CANDIDATE, MAX_RECOGNITION_RULES_PER_INVENTORY,
-    MAX_SELECTED_PACKAGES, OperationCatalogV1, PluginInventoryV1,
-    QualifiedFunctionImplementationV1, SelectedPackageV1, SelectedWorkerDeclarationV1,
-    SelectedWorkerOperationV1, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
-    WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerLaunchPolicyV1,
-    WorkerRecoveryStateV1,
+    MAX_INVENTORY_BYTES, MAX_QUERY_TARGET_KINDS, MAX_RECOGNITION_BYTES_PER_CANDIDATE,
+    MAX_RECOGNITION_RULES_PER_INVENTORY, MAX_SELECTED_PACKAGES, OperationCatalogV1,
+    OperationClassV1, PluginInventoryV1, QualifiedFunctionImplementationV1, SelectedPackageV1,
+    SelectedWorkerDeclarationV1, SelectedWorkerOperationV1, StartupAdmissionDiagnostic,
+    StartupAdmissionDiagnosticCode, WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1,
+    WorkerLaunchPolicyV1, WorkerRecoveryStateV1,
 };
 
 use crate::WorkerConnection;
@@ -159,6 +159,7 @@ struct PackageExpectation {
     worker_group_id: String,
     artifact: prisena_format_plugin_contract::ArtifactIdentity,
     format_ids: Vec<String>,
+    inspection_target_kinds: Vec<InspectionTargetKindV1>,
     provided_function_ids: Vec<String>,
     function_ids: Vec<String>,
     operations: Vec<SelectedWorkerOperationV1>,
@@ -842,6 +843,7 @@ fn package_expectation(
         package_id,
         worker_group_id,
         format_ids,
+        inspection_target_kinds,
         provided_function_ids,
         operations,
         artifact_paths,
@@ -868,6 +870,13 @@ fn package_expectation(
         return Err(StartupAdmissionDiagnosticCode::InvalidIdentifier);
     }
     let expected_format_set = expected_formats.iter().collect::<BTreeSet<_>>();
+    let mut expected_targets = inspection_target_kinds.clone();
+    expected_targets.sort();
+    if expected_targets.len() > MAX_QUERY_TARGET_KINDS
+        || expected_targets.windows(2).any(|pair| pair[0] == pair[1])
+    {
+        return Err(StartupAdmissionDiagnosticCode::DuplicateFormatOwner);
+    }
     let mut expected_provided = provided_function_ids.clone();
     expected_provided.sort();
     if expected_provided.is_empty()
@@ -905,6 +914,13 @@ fn package_expectation(
         || expected_operations.iter().any(|operation| {
             !valid_id(&operation.operation_key)
                 || !expected_provided_set.contains(&operation.function_id)
+                || (operation.class == OperationClassV1::EngineExecution)
+                    != catalog
+                        .function(&operation.function_id)
+                        .is_some_and(|function| {
+                            function.build_group
+                                == prisena_format_plugin_contract::CoarseBuildGroupKind::Query
+                        })
         })
         || expected_operations
             .windows(2)
@@ -944,6 +960,7 @@ fn package_expectation(
         worker_group_id: worker_group_id.clone(),
         artifact: selection.expected_artifact.clone(),
         format_ids: expected_formats,
+        inspection_target_kinds: expected_targets,
         provided_function_ids: expected_provided,
         function_ids: selected,
         operations: expected_operations,
@@ -1172,9 +1189,8 @@ fn validate_initial_declaration_graph(
     let mut implicated = BTreeMap::<usize, StartupAdmissionDiagnosticCode>::new();
     let mut packages = BTreeMap::<String, Vec<usize>>::new();
     let mut workers = BTreeMap::<String, Vec<usize>>::new();
-    let mut formats = BTreeMap::<String, Vec<usize>>::new();
+    let mut inspection_targets = BTreeMap::<InspectionTargetKindV1, Vec<usize>>::new();
     let mut functions = BTreeMap::<String, Vec<usize>>::new();
-    let mut operations = BTreeMap::<String, Vec<usize>>::new();
     let mut resource_paths = BTreeMap::<String, Vec<usize>>::new();
     let mut selected = BTreeMap::<String, usize>::new();
     let mut artifact_files = 0usize;
@@ -1198,20 +1214,19 @@ fn validate_initial_declaration_graph(
             .entry(package.worker_group_id.clone())
             .or_default()
             .push(index);
-        for format in &package.format_ids {
-            formats.entry(format.clone()).or_default().push(index);
+        for target in &package.inspection_target_kinds {
+            inspection_targets.entry(*target).or_default().push(index);
         }
         for function in &package.provided_function_ids {
-            functions.entry(function.clone()).or_default().push(index);
+            if catalog.function(function).is_some_and(|definition| {
+                definition.build_group
+                    != prisena_format_plugin_contract::CoarseBuildGroupKind::Query
+            }) {
+                functions.entry(function.clone()).or_default().push(index);
+            }
         }
         for function in &package.function_ids {
             selected.insert(function.clone(), index);
-        }
-        for operation in &package.operations {
-            operations
-                .entry(operation.operation_key.clone())
-                .or_default()
-                .push(index);
         }
         resource_paths
             .entry(entry.selection.manifest_path.to_ascii_lowercase())
@@ -1236,18 +1251,13 @@ fn validate_initial_declaration_graph(
         &mut implicated,
     );
     mark_collisions(
-        &formats,
+        &inspection_targets,
         StartupAdmissionDiagnosticCode::DuplicateFormatOwner,
         &mut implicated,
     );
     mark_collisions(
         &functions,
         StartupAdmissionDiagnosticCode::DuplicateFunctionOwner,
-        &mut implicated,
-    );
-    mark_collisions(
-        &operations,
-        StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
         &mut implicated,
     );
     mark_collisions(
@@ -1323,8 +1333,8 @@ fn validate_initial_declaration_graph(
     root_bound_failure
 }
 
-fn mark_collisions(
-    values: &BTreeMap<String, Vec<usize>>,
+fn mark_collisions<Key: Ord>(
+    values: &BTreeMap<Key, Vec<usize>>,
     code: StartupAdmissionDiagnosticCode,
     implicated: &mut BTreeMap<usize, StartupAdmissionDiagnosticCode>,
 ) {
@@ -1525,6 +1535,8 @@ fn complete_reverification(
 }
 
 fn facts_match_expectation(candidate: &PackageFacts, expected: &PackageExpectation) -> bool {
+    let mut inspection_target_kinds = candidate.operation_catalog.inspection_target_kinds.clone();
+    inspection_target_kinds.sort();
     let mut operations = candidate
         .operation_catalog
         .operations
@@ -1532,6 +1544,7 @@ fn facts_match_expectation(candidate: &PackageFacts, expected: &PackageExpectati
         .map(|operation| SelectedWorkerOperationV1 {
             operation_key: operation.operation_key.clone(),
             function_id: operation.function_id.clone(),
+            class: operation.class,
         })
         .collect::<Vec<_>>();
     operations.sort_by(|left, right| {
@@ -1543,6 +1556,7 @@ fn facts_match_expectation(candidate: &PackageFacts, expected: &PackageExpectati
         && candidate.worker_group_id == expected.worker_group_id
         && candidate.artifact == expected.artifact
         && candidate.format_ids == expected.format_ids
+        && inspection_target_kinds == expected.inspection_target_kinds
         && candidate.provided_function_ids == expected.provided_function_ids
         && candidate.function_ids == expected.function_ids
         && operations == expected.operations

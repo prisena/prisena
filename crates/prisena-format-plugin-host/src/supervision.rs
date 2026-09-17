@@ -269,29 +269,6 @@ pub(crate) fn supervise_pending_workers(
         }
         return Err(BlockedInventory { diagnostics });
     }
-    let mut operation_keys = BTreeSet::new();
-    let duplicate_operation_group = workers.iter().find_map(|(worker_group_id, worker)| {
-        worker.operation.as_ref().and_then(|connection| {
-            connection
-                .operation_declarations()
-                .any(|declaration| !operation_keys.insert(declaration.operation_key.clone()))
-                .then(|| worker_group_id.clone())
-        })
-    });
-    if let Some(worker_group_id) = duplicate_operation_group {
-        let clean = shutdown_workers(&mut workers);
-        let mut diagnostics = vec![diagnostic(
-            StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
-            &worker_group_id,
-        )];
-        if !clean {
-            diagnostics.push(diagnostic(
-                StartupAdmissionDiagnosticCode::WorkerShutdownFailure,
-                &worker_group_id,
-            ));
-        }
-        return Err(BlockedInventory { diagnostics });
-    }
     Ok(StartedInventory::new(
         pending.finalize_after_supervision(),
         workers,

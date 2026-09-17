@@ -6,8 +6,8 @@
 //! this module.
 
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, CodeTheme, EvidenceSetting, OpenBudgetSetting,
-    QueryEngineSetting, SettingsDomain, WorkerJobSetting,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, EvidenceSetting,
+    OpenBudgetSetting, QueryEngineSetting, SettingsDomain, WorkerJobSetting,
 };
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES,
@@ -335,6 +335,28 @@ impl ApplicationRegistryState {
             },
         )
         .map_err(|_| "workerJobPolicyInvalid".to_owned())
+    }
+
+    pub(crate) async fn frozen_query_configuration(
+        &self,
+    ) -> Result<(EffectiveQueryEngine, FrozenHostJobPolicy), String> {
+        let runtime = self.runtime.lock().await;
+        let authority = ready_authority_ref(&runtime)?;
+        let open = authority.open_budget_settings();
+        let evidence = authority.evidence_settings();
+        let policy = FrozenHostJobPolicy::new(
+            authority.snapshot().document_revision,
+            authority.worker_job_settings(),
+            WorkerOpenReadPolicyV1 {
+                session_retained_mib: open.session_retained_mib,
+                process_retained_mib: open.process_retained_mib,
+                process_sessions: u64::from(open.process_sessions),
+                open_deadline_seconds: open.open_deadline_seconds,
+                evidence_window_rows: u64::from(evidence.window_rows),
+            },
+        )
+        .map_err(|_| "workerJobPolicyInvalid".to_owned())?;
+        Ok((authority.query_engine_settings(), policy))
     }
 
     #[allow(dead_code)] // Consumed by the ordered remote Open cutover in #309.

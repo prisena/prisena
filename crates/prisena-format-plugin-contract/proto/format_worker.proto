@@ -223,6 +223,7 @@ message SubmitJobRequest {
   optional string source_reference = 11;
   optional string connection_revision = 12;
   optional SourceAuthority source_authority = 13;
+  optional bytes query_settings_json = 14;
 }
 
 enum SubmissionDisposition {
@@ -286,6 +287,9 @@ message ResultReference {
   bytes object_sha256 = 6;
   optional SessionReference published_session = 7;
   optional CallPolicySnapshot call_policy = 8;
+  // Bounded common envelope for EngineExecution results. Engine-private
+  // evidence remains in the separately transferred private result object.
+  optional bytes query_run_envelope_json = 9;
 }
 
 message CredentialRequest {

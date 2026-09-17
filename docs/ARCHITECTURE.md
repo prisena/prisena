@@ -72,8 +72,11 @@ its exact binding; the host contains no execution engine or engine-specific
 SQL/settings implementation. Independent Run engine provenance, declared native
 evidence outcomes and registered engine settings/editor profiles keep results
 interpretable without a Plan. Compute authority and named-source bindings are
-reserved for a later external-engine effort. This is accepted, unimplemented
-direction; DataFusion's workspace dependency policy remains unchanged.
+reserved for a later external-engine effort. The common route, settings and
+Run-envelope foundation plus a non-shipping DataFusion lifecycle adapter are
+implemented by #310; production format adapters, live frontend profiles and
+the cutover remain pending. DataFusion's workspace dependency policy remains
+unchanged.
 
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
 fixes the destination package graph: the featureless `prisena-core`/Tauri host,

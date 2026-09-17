@@ -3,7 +3,7 @@
   "packageId": "prisena.embedded.parquet-paimon.v1",
   "startupContract": {
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
-    "startupContractDigestSha256": "c9faa937b6746c6d3d0f539a96d61db181daf8e38dac2f98646d4f16261b3e29"
+    "startupContractDigestSha256": "bca3ae875a5b5c319e730dff0a507e4159f663b2a4e010ca69ec0118466a7600"
   },
   "platform": {
     "operatingSystem": "macos",

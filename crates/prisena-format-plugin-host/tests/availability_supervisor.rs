@@ -39,6 +39,7 @@ struct WorkerSpec {
     executable_name: &'static str,
     format_id: &'static str,
     function_id: &'static str,
+    query_function_id: &'static str,
     launch_policy: WorkerLaunchPolicyV1,
     peer_catalog: bool,
 }
@@ -55,6 +56,7 @@ fn parquet_worker(
         executable_name,
         format_id: "parquet",
         function_id: "parquet.recognize",
+        query_function_id: "parquet.query",
         launch_policy,
         peer_catalog: false,
     }
@@ -69,6 +71,7 @@ fn paimon_worker(executable_name: &'static str, launch_policy: WorkerLaunchPolic
         executable_name,
         format_id: "paimon",
         function_id: "paimon.recognize",
+        query_function_id: "paimon.query",
         launch_policy,
         peer_catalog: true,
     }
@@ -125,6 +128,11 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
         );
         let format = catalog.format(worker.format_id).unwrap();
         let function = catalog.function(worker.function_id).unwrap();
+        let query_function = catalog.function(worker.query_function_id).unwrap();
+        let mut compiled_private_roles = function.uses.clone();
+        compiled_private_roles.extend(query_function.uses.clone());
+        compiled_private_roles.sort();
+        compiled_private_roles.dedup();
         let manifest = FormatPackageManifestV1 {
             schema_version: PACKAGE_SCHEMA_V1.into(),
             package_id: worker.package_id.into(),
@@ -132,18 +140,27 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
             platform: platform.clone(),
             provider: FormatProviderV1::WorkerGroup {
                 worker_group_id: worker.worker_group_id.into(),
-                build_groups: vec![CoarseBuildGroup {
-                    format_id: worker.format_id.into(),
-                    kind: CoarseBuildGroupKind::Inspect,
-                }],
-                compiled_private_roles: function.uses.clone(),
+                build_groups: vec![
+                    CoarseBuildGroup {
+                        format_id: worker.format_id.into(),
+                        kind: CoarseBuildGroupKind::Inspect,
+                    },
+                    CoarseBuildGroup {
+                        format_id: worker.format_id.into(),
+                        kind: CoarseBuildGroupKind::Query,
+                    },
+                ],
+                compiled_private_roles,
                 executable_path: executable_path.clone(),
             },
             artifact_files: vec![executable.clone(), operation.clone()],
             formats: vec![FormatContributionV1 {
                 format_id: worker.format_id.into(),
                 frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-                provided_functions: vec![worker.function_id.into()],
+                provided_functions: vec![
+                    worker.query_function_id.into(),
+                    worker.function_id.into(),
+                ],
                 source_modes: vec![SourceMode::LocalFd],
                 recognizers: vec![recognizer(worker.format_id)],
             }],
@@ -160,7 +177,7 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
                 manifest_sha256: digest(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[executable, operation]),
             },
-            selected_functions: vec![worker.function_id.into()],
+            selected_functions: vec![worker.query_function_id.into(), worker.function_id.into()],
             expected_worker: Some(worker_expectation(
                 worker,
                 &operation_catalog,
@@ -179,7 +196,7 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
                 manifest_sha256: Sha256Digest("0".repeat(64)),
                 content_sha256: Sha256Digest("0".repeat(64)),
             },
-            selected_functions: vec!["paimon.recognize".into()],
+            selected_functions: vec!["paimon.query".into(), "paimon.recognize".into()],
             expected_worker: Some(worker_expectation(
                 &paimon_worker("worker-missing", WorkerLaunchPolicyV1::Eager),
                 &lifecycle_test_peer_operation_catalog_v1(&platform),
@@ -228,13 +245,15 @@ fn worker_expectation(
         package_id: worker.package_id.into(),
         worker_group_id: worker.worker_group_id.into(),
         format_ids: vec![worker.format_id.into()],
-        provided_function_ids: vec![worker.function_id.into()],
+        inspection_target_kinds: operation_catalog.inspection_target_kinds.clone(),
+        provided_function_ids: vec![worker.query_function_id.into(), worker.function_id.into()],
         operations: operation_catalog
             .operations
             .iter()
             .map(|operation| SelectedWorkerOperationV1 {
                 operation_key: operation.operation_key.clone(),
                 function_id: operation.function_id.clone(),
+                class: operation.class,
             })
             .collect(),
         artifact_paths,
