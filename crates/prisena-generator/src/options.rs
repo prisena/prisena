@@ -186,6 +186,25 @@ pub struct FormatOptions {
 }
 
 impl FormatOptions {
+    pub(crate) fn validate_orc(&self) -> Result<(), GenerationError> {
+        range("ORC stripe size (MiB)", self.orc.stripe_mib, 1, 128)?;
+        range("ORC compression buffer (KiB)", self.orc.buffer_kib, 4, 1024)?;
+        if self.orc.row_index_stride != 0 {
+            range(
+                "ORC Row Index stride",
+                self.orc.row_index_stride,
+                1000,
+                1_000_000,
+            )?;
+        }
+        if self.orc.row_index_stride == 0 && self.orc.bloom_columns != BloomColumns::None {
+            return Err(invalid(
+                "ORC Bloom Filters require a nonzero Row Index stride.",
+            ));
+        }
+        fpp("ORC Bloom Filter", self.orc.bloom_fpp)
+    }
+
     pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
         validate_parquet("Parquet", &self.parquet)?;
         validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
@@ -202,22 +221,7 @@ impl FormatOptions {
             1,
             1_048_576,
         )?;
-        range("ORC stripe size (MiB)", self.orc.stripe_mib, 1, 128)?;
-        range("ORC compression buffer (KiB)", self.orc.buffer_kib, 4, 1024)?;
-        if self.orc.row_index_stride != 0 {
-            range(
-                "ORC Row Index stride",
-                self.orc.row_index_stride,
-                1000,
-                1_000_000,
-            )?;
-        }
-        if self.orc.row_index_stride == 0 && self.orc.bloom_columns != BloomColumns::None {
-            return Err(invalid(
-                "ORC Bloom Filters require a nonzero Row Index stride.",
-            ));
-        }
-        fpp("ORC Bloom Filter", self.orc.bloom_fpp)?;
+        self.validate_orc()?;
         range("Avro block size (KiB)", self.avro.block_kib, 1, 1024)?;
         range(
             "Paimon target file size (MiB)",

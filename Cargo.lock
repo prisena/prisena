@@ -5773,10 +5773,12 @@ dependencies = [
 name = "prisena-default-worker"
 version = "0.1.0"
 dependencies = [
+ "async-stream",
  "async-trait",
  "bytes",
  "chrono",
  "datafusion",
+ "futures-util",
  "http",
  "libc",
  "object_store",
@@ -5908,11 +5910,13 @@ dependencies = [
  "deltalake",
  "getrandom 0.3.4",
  "iceberg",
+ "libc",
  "paimon",
  "parquet",
  "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tpchgen",

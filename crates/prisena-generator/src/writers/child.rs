@@ -2,7 +2,10 @@ use super::{Context, error};
 use crate::{GenerationError, dataset};
 use serde_json::json;
 use std::{
+    fs,
     io::{BufWriter, Read, Write},
+    os::fd::RawFd,
+    os::unix::process::CommandExt,
     path::Path,
     process::{ChildStdin, ChildStdout, Command, Stdio},
     thread,
@@ -24,7 +27,9 @@ pub(crate) fn write(
                 .ok_or_else(|| error("The output has no parent directory."))?,
         )
         .map_err(error)?;
-    let mut child = launch(temporary.path())
+    let inherited_descriptors = inheritable_descriptors()?;
+    let mut command = launch(temporary.path());
+    command
         .arg(context.format.as_str())
         .arg(path)
         .arg(context.table.as_str())
@@ -35,15 +40,21 @@ pub(crate) fn write(
         .env_clear()
         .env("PATH", "/nonexistent")
         .env("LANG", "en_US.UTF-8")
+        .env("HOME", temporary.path())
         .env("TMPDIR", temporary.path())
-        .current_dir(temporary.path())
-        .spawn()
-        .map_err(|_| {
-            GenerationError::new(
-                "runtimeUnavailable",
-                "The bundled generation runtime could not start.",
-            )
-        })?;
+        .current_dir(temporary.path());
+    // SAFETY: the closure performs only async-signal-safe fcntl calls and
+    // constructs no new descriptor. Stdio is preserved at 0/1/2; every
+    // unrelated descriptor observed as inheritable is marked close-on-exec.
+    unsafe {
+        command.pre_exec(move || close_inherited_descriptors(&inherited_descriptors));
+    }
+    let mut child = command.spawn().map_err(|_| {
+        GenerationError::new(
+            "runtimeUnavailable",
+            "The bundled generation runtime could not start.",
+        )
+    })?;
     let input = child
         .stdin
         .take()
@@ -118,6 +129,47 @@ pub(crate) fn write(
     result
 }
 
+fn inheritable_descriptors() -> Result<Vec<RawFd>, GenerationError> {
+    let mut descriptors = fs::read_dir("/dev/fd")
+        .map_err(error)?
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<RawFd>().ok())
+        .filter(|descriptor| *descriptor > libc::STDERR_FILENO)
+        .filter(|descriptor| {
+            // SAFETY: F_GETFD only observes the numeric descriptor. A failed
+            // lookup means the directory-enumeration descriptor already
+            // closed or the entry otherwise ceased to exist.
+            let flags = unsafe { libc::fcntl(*descriptor, libc::F_GETFD) };
+            flags >= 0 && flags & libc::FD_CLOEXEC == 0
+        })
+        .collect::<Vec<_>>();
+    descriptors.sort_unstable();
+    descriptors.dedup();
+    Ok(descriptors)
+}
+
+fn close_inherited_descriptors(descriptors: &[RawFd]) -> std::io::Result<()> {
+    for &descriptor in descriptors {
+        // SAFETY: this runs after fork and before exec. F_GETFD/F_SETFD only
+        // inspect or update the descriptor table; EBADF is an allowed race
+        // with another thread closing an observed descriptor before spawn.
+        let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFD) };
+        if flags < 0 {
+            let failure = std::io::Error::last_os_error();
+            if failure.raw_os_error() == Some(libc::EBADF) {
+                continue;
+            }
+            return Err(failure);
+        }
+        if flags & libc::FD_CLOEXEC == 0
+            && unsafe { libc::fcntl(descriptor, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
 fn stream_rows(context: &Context<'_>, input: ChildStdin) -> Result<u64, GenerationError> {
     let mut input = BufWriter::new(input);
     let header = json!({
@@ -147,10 +199,17 @@ fn stream_rows(context: &Context<'_>, input: ChildStdin) -> Result<u64, Generati
 }
 
 fn read_progress(context: &Context<'_>, mut output: ChildStdout) -> Result<u64, GenerationError> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ProgressLine {
+        rows_written: u64,
+    }
+
     let mut buffer = [0_u8; 1024];
     let mut line = Vec::new();
     let mut count = 0;
-    let mut valid = true;
+    let mut line_valid = true;
+    let mut protocol_failed = false;
     loop {
         let length = output.read(&mut buffer).map_err(error)?;
         if length == 0 {
@@ -158,22 +217,25 @@ fn read_progress(context: &Context<'_>, mut output: ChildStdout) -> Result<u64, 
         }
         for &byte in &buffer[..length] {
             if byte == b'\n' {
-                if valid
-                    && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&line)
-                    && let Some(rows) = value.get("rowsWritten").and_then(|value| value.as_u64())
-                    && (count..=6_100_000).contains(&rows)
-                {
-                    count = rows;
-                    context.progress(count);
+                match line_valid.then(|| serde_json::from_slice::<ProgressLine>(&line)) {
+                    Some(Ok(progress)) if (count..=6_100_000).contains(&progress.rows_written) => {
+                        count = progress.rows_written;
+                        context.progress(count);
+                    }
+                    _ => protocol_failed = true,
                 }
                 line.clear();
-                valid = true;
+                line_valid = true;
             } else if line.len() < 512 {
                 line.push(byte);
             } else {
-                valid = false;
+                line_valid = false;
             }
         }
     }
-    Ok(count)
+    if !line.is_empty() || !line_valid || protocol_failed {
+        Err(error("The writer emitted invalid progress."))
+    } else {
+        Ok(count)
+    }
 }

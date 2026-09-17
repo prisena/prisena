@@ -330,7 +330,7 @@ impl GeneratorRuntime {
             ));
         }
         if spec.formats.contains(&OutputFormat::Orc)
-            && !orc.as_ref().is_some_and(|runtime| runtime.writer.is_file())
+            && !orc.as_ref().is_some_and(OrcRuntime::is_available)
         {
             return Err(GenerationError::new(
                 "runtimeUnavailable",

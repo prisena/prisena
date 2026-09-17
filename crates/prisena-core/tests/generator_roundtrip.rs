@@ -303,13 +303,10 @@ async fn native_orc_without_java_reopens_all_eight_tpch_tables() {
 }
 
 fn prepared_orc() -> OrcRuntime {
-    let writer = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../src-tauri/resources/orc-generator/prisena-orc-writer");
-    assert!(
-        writer.is_file(),
-        "prepare native ORC resources before this explicit gate"
-    );
-    OrcRuntime { writer }
+    let root =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/orc-generator");
+    OrcRuntime::admit_resource_root(root)
+        .expect("prepare native ORC resources before this explicit gate")
 }
 
 async fn roundtrip(

@@ -187,6 +187,19 @@ impl GenerationSpec {
         Ok(())
     }
 
+    /// Validate the standalone ORC writer without importing the Hudi JVM or
+    /// option policy owned by formats absent from the ORC Worker closure.
+    pub fn validate_orc(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Orc] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The ORC writer accepts only the ORC output format.",
+            ));
+        }
+        self.format_options.validate_orc()
+    }
+
     fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8
@@ -208,11 +221,6 @@ impl GenerationSpec {
 pub struct JavaRuntime {
     pub java: PathBuf,
     pub helper_jar: PathBuf,
-}
-
-#[derive(Clone, Debug)]
-pub struct OrcRuntime {
-    pub writer: PathBuf,
 }
 
 #[derive(Clone, Debug)]
