@@ -7,26 +7,45 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 
+[features]
+default = ["all-writers"]
+# Compatibility core still composes the complete writer set. Format Workers
+# select only the writer closure owned by their adapter.
+all-writers = [
+    "parquet-writer",
+    "dep:apache-avro",
+    "dep:csv",
+    "dep:deltalake",
+    "dep:getrandom",
+    "dep:iceberg",
+    "dep:paimon",
+    "dep:rustix",
+    "dep:tempfile",
+    "dep:tokio",
+    "dep:url",
+]
+parquet-writer = []
+
 [dependencies]
-apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"] }
+apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"], optional = true }
 arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-csv = "1"
-deltalake = { workspace = true }
-getrandom = "0.3.4"
-iceberg = { workspace = true }
-paimon = { workspace = true }
+csv = { version = "1", optional = true }
+deltalake = { workspace = true, optional = true }
+getrandom = { version = "0.3.4", optional = true }
+iceberg = { workspace = true, optional = true }
+paimon = { workspace = true, optional = true }
 parquet = { workspace = true }
-rustix = { version = "1.1.4", features = ["fs"] }
+rustix = { version = "1.1.4", features = ["fs"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tempfile = "3"
-tokio = { version = "1", features = ["rt", "time", "net"] }
+tempfile = { version = "3", optional = true }
+tokio = { version = "1", features = ["rt", "time", "net"], optional = true }
 # Core rows are independent of Arrow. Keep the reviewed Apache-2.0 release
 # exact instead of importing tpchgen-arrow's independent Arrow version policy.
 tpchgen = "=2.0.2"
-url = "2"
+url = { version = "2", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -4,12 +4,19 @@
 //! status, cancellation and publication stay behind a separate small interface.
 
 mod dataset;
+#[cfg(feature = "all-writers")]
 mod generation;
 pub mod options;
+#[cfg(feature = "parquet-writer")]
+mod parquet_generation;
+#[cfg(feature = "all-writers")]
 pub mod runtime;
 pub mod types;
 mod writers;
 
+#[cfg(feature = "all-writers")]
 pub use generation::generate;
 pub use options::*;
+#[cfg(feature = "parquet-writer")]
+pub use parquet_generation::generate_parquet;
 pub use types::*;

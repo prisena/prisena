@@ -65,6 +65,7 @@ pub(crate) enum Value {
     Date(i32),
     Decimal(i128),
 }
+#[cfg_attr(not(feature = "all-writers"), allow(dead_code))]
 impl Value {
     pub fn text(&self) -> String {
         match self {

@@ -145,6 +145,56 @@ impl AdapterSourceAuthority {
         }
     }
 
+    /// Returns the exact canonical standalone file carried by this grant.
+    ///
+    /// Adapter request payloads must not carry renderer-supplied filesystem
+    /// paths. A standalone format adapter uses this accessor to recover the
+    /// already-authorized native path after checking that the grant is still
+    /// live.
+    pub fn local_standalone_file(&self) -> Result<PathBuf, AdapterSourceAccessError> {
+        self.authorize_live()?;
+        match &self.inner.scope {
+            AdapterSourceScope::Local(LocalScope::StandaloneFile { file }) => Ok(file.clone()),
+            AdapterSourceScope::Local(LocalScope::TableRoot { .. })
+            | AdapterSourceScope::Remote(_) => Err(AdapterSourceAccessError::OutsideScope),
+        }
+    }
+
+    /// Resolves one relative member below an authorized table root.
+    ///
+    /// The returned path is canonical and must remain below the exact root.
+    /// This is the local counterpart to [`Self::authorize_remote_key`] for a
+    /// table adapter's format-native child File Reference.
+    pub fn authorize_local_table_member(
+        &self,
+        relative: &Path,
+    ) -> Result<PathBuf, AdapterSourceAccessError> {
+        self.authorize_live()?;
+        if relative.as_os_str().is_empty()
+            || relative.is_absolute()
+            || relative.components().any(|component| {
+                matches!(
+                    component,
+                    std::path::Component::Prefix(_)
+                        | std::path::Component::RootDir
+                        | std::path::Component::ParentDir
+                        | std::path::Component::CurDir
+                )
+            })
+        {
+            return Err(AdapterSourceAccessError::OutsideScope);
+        }
+        let AdapterSourceScope::Local(LocalScope::TableRoot { root, .. }) = &self.inner.scope
+        else {
+            return Err(AdapterSourceAccessError::OutsideScope);
+        };
+        let canonical = canonical_existing(&root.join(relative))?;
+        canonical
+            .starts_with(root)
+            .then_some(canonical)
+            .ok_or(AdapterSourceAccessError::OutsideScope)
+    }
+
     pub fn authorize_local_path(
         &self,
         requested: &Path,
@@ -537,7 +587,14 @@ mod tests {
             None,
         ))
         .unwrap();
+        assert_eq!(source.local_standalone_file().unwrap(), file);
         assert_eq!(source.authorize_local_path(&file).unwrap(), file);
+        assert_eq!(
+            source
+                .authorize_local_table_member(Path::new("selected.parquet"))
+                .unwrap_err(),
+            AdapterSourceAccessError::OutsideScope
+        );
         assert_eq!(
             source.authorize_local_path(&sibling).unwrap_err(),
             AdapterSourceAccessError::OutsideScope
@@ -569,6 +626,18 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(source.explicit_metadata_path(), Some(metadata.as_path()));
+        assert_eq!(
+            source
+                .authorize_local_table_member(Path::new("data.parquet"))
+                .unwrap(),
+            member.canonicalize().unwrap()
+        );
+        assert_eq!(
+            source
+                .authorize_local_table_member(Path::new("../outside.parquet"))
+                .unwrap_err(),
+            AdapterSourceAccessError::OutsideScope
+        );
         assert!(source.authorize_local_path(&member).is_ok());
         assert_eq!(
             source.authorize_local_path(&outside).unwrap_err(),

@@ -94,27 +94,37 @@ pub(crate) fn execute_query(
         .enable_all()
         .build()
         .map_err(|error| format!("Could not create the Query runtime: {error}"))?;
-    runtime.block_on(async move {
-        let context = build_context(settings)
-            .map_err(|error| format!("Could not configure DataFusion: {error}"))?;
-        context
-            .register_table("data", provider)
-            .map_err(|error| format!("Could not register the Session provider: {error}"))?;
-        let options = SQLOptions::new()
-            .with_allow_ddl(false)
-            .with_allow_dml(false)
-            .with_allow_statements(false);
-        let dataframe = context
-            .sql_with_options(sql, options)
-            .await
-            .map_err(|error| format!("Read-only Query planning failed: {error}"))?;
-        let observed_engine_options = observe_engine_options(&context);
-        let execution =
-            execute_datafusion_run_with_limits(&context, dataframe, run_id, retention).await?;
-        Ok(DataFusionQueryOutput {
-            execution,
-            observed_engine_options,
-        })
+    runtime.block_on(execute_query_async(
+        provider, sql, run_id, settings, retention,
+    ))
+}
+
+pub(crate) async fn execute_query_async(
+    provider: Arc<dyn TableProvider>,
+    sql: &str,
+    run_id: &str,
+    settings: DataFusionSettings,
+    retention: ExecutionRetentionLimits,
+) -> Result<DataFusionQueryOutput, String> {
+    let context = build_context(settings)
+        .map_err(|error| format!("Could not configure DataFusion: {error}"))?;
+    context
+        .register_table("data", provider)
+        .map_err(|error| format!("Could not register the Session provider: {error}"))?;
+    let options = SQLOptions::new()
+        .with_allow_ddl(false)
+        .with_allow_dml(false)
+        .with_allow_statements(false);
+    let dataframe = context
+        .sql_with_options(sql, options)
+        .await
+        .map_err(|error| format!("Read-only Query planning failed: {error}"))?;
+    let observed_engine_options = observe_engine_options(&context);
+    let execution =
+        execute_datafusion_run_with_limits(&context, dataframe, run_id, retention).await?;
+    Ok(DataFusionQueryOutput {
+        execution,
+        observed_engine_options,
     })
 }
 

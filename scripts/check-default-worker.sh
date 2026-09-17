@@ -97,7 +97,17 @@ cargo check --locked -p prisena-default-worker --lib --bin prisena-default-worke
 cargo fmt --all -- --check
 cargo test --locked -p prisena-format-worker-runtime
 cargo test --locked -p prisena-default-worker
+cargo test --locked -p prisena-generator --lib \
+  --no-default-features --features parquet-writer
+cargo test --locked -p prisena-default-worker --lib \
+  --no-default-features --features format-parquet
+cargo test --locked -p prisena-default-worker --test parquet_worker \
+  --no-default-features --features format-parquet
 cargo clippy --locked -p prisena-format-worker-runtime --all-targets -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
+cargo clippy --locked -p prisena-generator --lib \
+  --no-default-features --features parquet-writer -- -D warnings
+cargo clippy --locked -p prisena-default-worker --all-targets \
+  --no-default-features --features format-parquet -- -D warnings
 
 printf '%s\n' "default Worker feature closures, isolated libraries, catalog fixtures, and graph are valid"

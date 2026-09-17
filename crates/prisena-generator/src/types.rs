@@ -138,6 +138,24 @@ pub struct GenerationSpec {
 
 impl GenerationSpec {
     pub fn validate(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        self.format_options.validate(self)
+    }
+
+    /// Validate the standalone Parquet writer request without importing the
+    /// validation policy of formats that are absent from its Worker closure.
+    pub fn validate_parquet(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Parquet] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The Parquet writer accepts only the Parquet output format.",
+            ));
+        }
+        self.format_options.validate_parquet(self)
+    }
+
+    fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8
             || self.formats.is_empty()
@@ -150,7 +168,7 @@ impl GenerationSpec {
                 "Select at least one table and format, without duplicate selections.",
             ));
         }
-        self.format_options.validate(self)
+        Ok(())
     }
 }
 
