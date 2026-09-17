@@ -12,7 +12,7 @@ pub(crate) mod iceberg;
 pub(crate) mod java;
 #[cfg(any(feature = "all-writers", feature = "orc-writer"))]
 pub(crate) mod orc;
-#[cfg(feature = "all-writers")]
+#[cfg(any(feature = "all-writers", feature = "paimon-writer"))]
 pub(crate) mod paimon;
 #[cfg(feature = "parquet-writer")]
 pub(crate) mod parquet;

@@ -15,7 +15,8 @@ mod query_engine;
     feature = "format-parquet",
     feature = "format-csv",
     feature = "format-avro",
-    feature = "format-orc"
+    feature = "format-orc",
+    feature = "format-paimon"
 ))]
 mod session_admission;
 
@@ -31,6 +32,10 @@ mod csv_source;
 mod orc_adapter;
 #[cfg(feature = "format-orc")]
 mod orc_source;
+#[cfg(feature = "format-paimon")]
+mod paimon_adapter;
+#[cfg(feature = "format-paimon")]
+mod paimon_source;
 #[cfg(feature = "format-parquet")]
 mod parquet_adapter;
 #[cfg(feature = "format-parquet")]
@@ -50,7 +55,8 @@ use prisena_format_plugin_contract::{PlatformIdentity, grpc::valid_wire_id};
     feature = "format-parquet",
     feature = "format-csv",
     feature = "format-avro",
-    feature = "format-orc"
+    feature = "format-orc",
+    feature = "format-paimon"
 ))]
 use session_admission::SessionAdmission;
 
@@ -60,6 +66,8 @@ use avro_adapter::AvroAdapter;
 use csv_adapter::CsvAdapter;
 #[cfg(feature = "format-orc")]
 use orc_adapter::OrcAdapter;
+#[cfg(feature = "format-paimon")]
+use paimon_adapter::PaimonAdapter;
 #[cfg(feature = "format-parquet")]
 use parquet_adapter::ParquetAdapter;
 #[cfg(feature = "lifecycle-test-adapter")]
@@ -154,7 +162,8 @@ fn assemble_compiled_worker(
             feature = "format-parquet",
             feature = "format-csv",
             feature = "format-avro",
-            feature = "format-orc"
+            feature = "format-orc",
+            feature = "format-paimon"
         ))]
         let admission = Arc::new(SessionAdmission::default());
         let adapters: Vec<Arc<dyn adapter::DefaultFormatAdapter>> = vec![
@@ -166,6 +175,8 @@ fn assemble_compiled_worker(
             Arc::new(ParquetAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-orc")]
             Arc::new(OrcAdapter::new(Arc::clone(&admission))),
+            #[cfg(feature = "format-paimon")]
+            Arc::new(PaimonAdapter::new(Arc::clone(&admission))),
         ];
         // Remaining production adapters arrive in their ordered tickets. The
         // catalog deliberately reports IncompleteProductionClosure until all
@@ -200,6 +211,33 @@ pub fn orc_adapter_runtime_for_tests(
         CatalogMode::AdapterTest,
         &compiled,
         vec![Arc::new(OrcAdapter::new(admission))],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
+/// Builds the isolated production Paimon adapter behind the common gRPC
+/// routing set. Native startup remains closed until all eight adapters exist.
+#[cfg(feature = "format-paimon")]
+#[doc(hidden)]
+pub fn paimon_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![Arc::new(PaimonAdapter::new(admission))],
     )?;
     Ok((
         assembly.catalog().operation_catalog().clone(),
@@ -430,6 +468,45 @@ fn grouped_parquet_csv_avro_orc_runtime(
             Arc::new(AvroAdapter::new(Arc::clone(&admission))),
             Arc::new(CsvAdapter::new(Arc::clone(&admission))),
             orc,
+            Arc::new(ParquetAdapter::new(admission)),
+        ],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
+/// Builds the first five production format adapters with one shared Session
+/// admission owner. This remains a test-only partial cohort.
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro",
+    feature = "format-orc",
+    feature = "format-paimon"
+))]
+#[doc(hidden)]
+pub fn parquet_csv_avro_orc_paimon_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![
+            Arc::new(AvroAdapter::new(Arc::clone(&admission))),
+            Arc::new(CsvAdapter::new(Arc::clone(&admission))),
+            Arc::new(OrcAdapter::new(Arc::clone(&admission))),
+            Arc::new(PaimonAdapter::new(Arc::clone(&admission))),
             Arc::new(ParquetAdapter::new(admission)),
         ],
     )?;

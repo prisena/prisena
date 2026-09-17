@@ -15,6 +15,8 @@ pub mod options;
 mod orc_generation;
 #[cfg(feature = "orc-writer")]
 mod orc_runtime;
+#[cfg(feature = "paimon-writer")]
+mod paimon_generation;
 #[cfg(feature = "parquet-writer")]
 mod parquet_generation;
 #[cfg(feature = "all-writers")]
@@ -33,6 +35,8 @@ pub use options::*;
 pub use orc_generation::generate_orc;
 #[cfg(feature = "orc-writer")]
 pub use orc_runtime::OrcRuntime;
+#[cfg(feature = "paimon-writer")]
+pub use paimon_generation::generate_paimon;
 #[cfg(feature = "parquet-writer")]
 pub use parquet_generation::generate_parquet;
 pub use types::*;

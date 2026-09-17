@@ -205,24 +205,7 @@ impl FormatOptions {
         fpp("ORC Bloom Filter", self.orc.bloom_fpp)
     }
 
-    pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
-        validate_parquet("Parquet", &self.parquet)?;
-        validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
-        validate_parquet("Delta Parquet", &self.delta.parquet)?;
-        range(
-            "Iceberg data file rows",
-            self.iceberg.data_file_rows,
-            1,
-            1_048_576,
-        )?;
-        range(
-            "Delta data file rows",
-            self.delta.data_file_rows,
-            1,
-            1_048_576,
-        )?;
-        self.validate_orc()?;
-        range("Avro block size (KiB)", self.avro.block_kib, 1, 1024)?;
+    pub(crate) fn validate_paimon(&self) -> Result<(), GenerationError> {
         range(
             "Paimon target file size (MiB)",
             self.paimon.target_file_mib,
@@ -246,6 +229,28 @@ impl FormatOptions {
                 "Reduce Paimon buckets or buffer size: their combined configured buffer must not exceed 256 MiB.",
             ));
         }
+        Ok(())
+    }
+
+    pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
+        validate_parquet("Parquet", &self.parquet)?;
+        validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
+        validate_parquet("Delta Parquet", &self.delta.parquet)?;
+        range(
+            "Iceberg data file rows",
+            self.iceberg.data_file_rows,
+            1,
+            1_048_576,
+        )?;
+        range(
+            "Delta data file rows",
+            self.delta.data_file_rows,
+            1,
+            1_048_576,
+        )?;
+        self.validate_orc()?;
+        range("Avro block size (KiB)", self.avro.block_kib, 1, 1024)?;
+        self.validate_paimon()?;
         range("Hudi Row Group size (MiB)", self.hudi.row_group_mib, 1, 64)?;
         range("Hudi page size (KiB)", self.hudi.page_kib, 4, 1024)?;
         range(

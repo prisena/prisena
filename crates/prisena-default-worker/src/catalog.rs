@@ -183,7 +183,8 @@ pub enum CatalogMode {
         feature = "format-parquet",
         feature = "format-csv",
         feature = "format-avro",
-        feature = "format-orc"
+        feature = "format-orc",
+        feature = "format-paimon"
     ))]
     #[doc(hidden)]
     AdapterTest,
@@ -435,7 +436,8 @@ pub fn validate_adapter_catalog(
             feature = "format-parquet",
             feature = "format-csv",
             feature = "format-avro",
-            feature = "format-orc"
+            feature = "format-orc",
+            feature = "format-paimon"
         ))]
         CatalogMode::AdapterTest => validate_adapter_test_closure(
             compiled,
@@ -514,7 +516,8 @@ fn validate_feature_topology(
             feature = "format-parquet",
             feature = "format-csv",
             feature = "format-avro",
-            feature = "format-orc"
+            feature = "format-orc",
+            feature = "format-paimon"
         ))]
         CatalogMode::AdapterTest
             if !compiled.has_lifecycle_test_adapter()
@@ -954,7 +957,8 @@ fn validate_production_closure(
     feature = "format-parquet",
     feature = "format-csv",
     feature = "format-avro",
-    feature = "format-orc"
+    feature = "format-orc",
+    feature = "format-paimon"
 ))]
 fn validate_adapter_test_closure(
     compiled: &CompiledFormatSet,
