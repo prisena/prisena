@@ -56,7 +56,10 @@ Registered engine profiles own syntax assistance and evidence presentation,
 while the executing Worker enforces read-only SQL and source/Revision rules.
 Compute Connections and named-source bindings are reserved; real external
 engines, their selection UI and credential provisioning remain a later effort.
-The new runtime and presentation still need implementation and acceptance.
+#310 implements the common target/owner route, typed settings handoff, bounded
+Run envelope, result/evidence coverage and the non-shipping DataFusion
+lifecycle proof. Production format adapters, live frontend profiles and the
+Application Worker Cutover remain pending.
 
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
 accepts one fixed application build with a format/engine-free host and one

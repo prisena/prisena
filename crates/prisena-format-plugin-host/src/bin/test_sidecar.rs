@@ -8,7 +8,11 @@ use prisena_format_plugin_contract::{
 };
 #[cfg(feature = "lifecycle-test-worker")]
 use prisena_format_plugin_contract::{
-    lifecycle_test_operation_catalog_v1, lifecycle_test_peer_operation_catalog_v1,
+    InspectionTargetKindV1, QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1,
+    QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1,
+    QueryExecutionLocusV1, QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1,
+    QueryTargetBindingV1, QueryWorkerBindingV1, Sha256Digest, lifecycle_test_operation_catalog_v1,
+    lifecycle_test_peer_operation_catalog_v1,
 };
 #[cfg(feature = "lifecycle-test-worker")]
 use prisena_format_worker_runtime::{
@@ -120,6 +124,7 @@ fn run() -> io::Result<()> {
                     operation_contract: operation_catalog.operation_contract.clone(),
                     operation_catalog,
                     artifact: request.artifact.clone(),
+                    worker_group_id: request.worker_group_id.clone(),
                     launch_nonce: request.launch_nonce.clone(),
                     process_epoch: request.process_epoch.clone(),
                     connection_epoch,
@@ -326,9 +331,81 @@ impl FormatWorkerAdapter for LifecycleAdapter {
             "evidenceWindowRows": job.read_policy.evidence_window_rows,
         }))
         .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+        let query_run = (job.operation_key == "lifecycle.query").then(|| {
+            let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            });
+            let declaration = catalog
+                .operations
+                .iter()
+                .find(|operation| operation.operation_key == "lifecycle.query")
+                .and_then(|operation| operation.query.as_ref())
+                .expect("lifecycle Query declaration");
+            QueryRunEnvelopeV1 {
+                schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+                run_id: job.job_id.clone(),
+                function_id: job.function_id.clone(),
+                worker: QueryWorkerBindingV1 {
+                    worker_group_id: job.worker_group_id.clone(),
+                    process_epoch: job.process_epoch.clone(),
+                    operation_key: job.operation_key.clone(),
+                },
+                target: QueryTargetBindingV1 {
+                    target_kind: job
+                        .target_kind
+                        .unwrap_or(InspectionTargetKindV1::ParquetFile),
+                    private_binding_schema: QueryProfileIdentityV1 {
+                        profile_id: "target.lifecycle.v1".into(),
+                        sha256: Sha256Digest("f".repeat(64)),
+                    },
+                    revision: "revision-test".into(),
+                },
+                engine: QueryEngineBindingV1 {
+                    engine_id: "datafusion".into(),
+                    version: QueryEngineVersionV1::Available {
+                        version: "54.1.0".into(),
+                    },
+                    execution_locus: QueryExecutionLocusV1::WorkerProcess,
+                },
+                job_policy_revision: job.policy_revision.clone(),
+                job_policy: job.job_policy,
+                admission_policy_revision: job.admission_policy_revision.clone(),
+                settings: job
+                    .query_settings
+                    .clone()
+                    .expect("host supplies declared Query settings"),
+                result_coverage: QueryResultCoverageV1 {
+                    total_rows: 0,
+                    retained_rows: 0,
+                    total_batches: 0,
+                    retained_batch_summaries: 0,
+                    total_cells: 0,
+                    retained_cells: 0,
+                    total_plan_artifacts: 0,
+                    retained_plan_artifacts: 0,
+                    cell_character_limit: job.result_policy.cell_characters,
+                    result_payload_bytes: result.len() as u64,
+                    result_payload_limit_bytes: job.result_policy.payload_bytes,
+                    complete_execution: true,
+                },
+                evidence: declaration
+                    .evidence
+                    .iter()
+                    .map(|item| QueryEvidenceOutcomeV1 {
+                        kind: item.kind,
+                        profile: item.profile.clone(),
+                        execution_binding: item.execution_binding,
+                        availability: QueryEvidenceAvailabilityV1::Available,
+                        reason: None,
+                    })
+                    .collect(),
+            }
+        });
         Ok(AdapterResult {
             private_result: result,
             published_session_id,
+            query_run,
         })
     }
 
@@ -347,6 +424,7 @@ impl FormatWorkerAdapter for LifecycleAdapter {
         Ok(AdapterResult {
             private_result,
             published_session_id: None,
+            query_run: None,
         })
     }
 }
@@ -449,33 +527,51 @@ fn validate_request(request: &WorkerStartupRequestV1, mode: &str) -> io::Result<
         operating_system: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
     };
-    let (format_id, function_id, private_role, worker_group_id) =
+    let (format_id, function_ids, private_roles, worker_group_id) =
         if mode.contains("paimon-slow-good") || mode.contains("peer") {
             (
                 "paimon",
-                "paimon.recognize",
-                "paimon.recognizer",
+                vec!["paimon.query", "paimon.recognize"],
+                vec![
+                    "paimon.child.avro-reader",
+                    "paimon.child.orc-reader",
+                    "paimon.child.parquet-reader",
+                    "paimon.provider",
+                    "paimon.reader",
+                    "paimon.recognizer",
+                    "shared.query-engine",
+                ],
                 "zz.paimon.worker",
             )
         } else {
             (
                 "parquet",
-                "parquet.recognize",
-                "parquet.recognizer",
+                vec!["parquet.query", "parquet.recognize"],
+                vec![
+                    "parquet.reader",
+                    "parquet.recognizer",
+                    "shared.query-engine",
+                ],
                 "test.parquet.worker",
             )
         };
-    let expected_build_groups = vec![CoarseBuildGroup {
-        format_id: format_id.into(),
-        kind: CoarseBuildGroupKind::Inspect,
-    }];
+    let expected_build_groups = vec![
+        CoarseBuildGroup {
+            format_id: format_id.into(),
+            kind: CoarseBuildGroupKind::Inspect,
+        },
+        CoarseBuildGroup {
+            format_id: format_id.into(),
+            kind: CoarseBuildGroupKind::Query,
+        },
+    ];
     let exact = request.startup_contract == managed_startup_contract_identity_v1(&platform)
         && request.function_catalog_sha256 == managed_function_catalog_sha256()
         && request.worker_group_id == worker_group_id
         && request.format_ids == [format_id]
-        && request.provided_functions == [function_id]
-        && request.selected_function_ids == [function_id]
-        && request.compiled_private_roles == [private_role]
+        && request.provided_functions == function_ids
+        && request.selected_function_ids == function_ids
+        && request.compiled_private_roles == private_roles
         && request.build_groups == expected_build_groups
         && valid_hex_digest(&request.artifact.manifest_sha256.0)
         && valid_hex_digest(&request.artifact.content_sha256.0)

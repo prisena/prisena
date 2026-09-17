@@ -378,9 +378,20 @@ fn render_test_worker_files(
     let format = catalog
         .format("parquet")
         .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "parquet"))?;
-    let function = catalog
+    let recognize_function = catalog
         .function("parquet.recognize")
         .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "recognize"))?;
+    let query_function = catalog
+        .function("parquet.query")
+        .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "query"))?;
+    let compiled_private_roles = recognize_function
+        .uses
+        .iter()
+        .chain(&query_function.uses)
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let platform_root = platform_directory(platform)?;
     let executable = ArtifactFileDeclarationV1 {
         artifact_id: "worker.main".into(),
@@ -407,18 +418,24 @@ fn render_test_worker_files(
         platform: platform.clone(),
         provider: FormatProviderV1::WorkerGroup {
             worker_group_id: "test.parquet.worker".into(),
-            build_groups: vec![CoarseBuildGroup {
-                format_id: "parquet".into(),
-                kind: CoarseBuildGroupKind::Inspect,
-            }],
-            compiled_private_roles: function.uses.clone(),
+            build_groups: vec![
+                CoarseBuildGroup {
+                    format_id: "parquet".into(),
+                    kind: CoarseBuildGroupKind::Inspect,
+                },
+                CoarseBuildGroup {
+                    format_id: "parquet".into(),
+                    kind: CoarseBuildGroupKind::Query,
+                },
+            ],
+            compiled_private_roles,
             executable_path: TEST_EXECUTABLE_PATH.into(),
         },
         artifact_files: vec![executable.clone(), operation_catalog.clone()],
         formats: vec![FormatContributionV1 {
             format_id: "parquet".into(),
             frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-            provided_functions: vec!["parquet.recognize".into()],
+            provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
             source_modes: vec![SourceMode::LocalFd],
             recognizers: vec![RecognizerDeclarationV1 {
                 candidate_kind: RecognitionCandidateKind::File,
@@ -442,18 +459,20 @@ fn render_test_worker_files(
                 manifest_sha256: sha256(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[executable, operation_catalog]),
             },
-            selected_functions: vec!["parquet.recognize".into()],
+            selected_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
             expected_worker: Some(SelectedWorkerDeclarationV1 {
                 package_id: TEST_PACKAGE_ID.into(),
                 worker_group_id: "test.parquet.worker".into(),
                 format_ids: vec!["parquet".into()],
-                provided_function_ids: vec!["parquet.recognize".into()],
+                inspection_target_kinds: operation_catalog_value.inspection_target_kinds.clone(),
+                provided_function_ids: vec!["parquet.query".into(), "parquet.recognize".into()],
                 operations: operation_catalog_value
                     .operations
                     .iter()
                     .map(|operation| SelectedWorkerOperationV1 {
                         operation_key: operation.operation_key.clone(),
                         function_id: operation.function_id.clone(),
+                        class: operation.class,
                     })
                     .collect(),
                 artifact_paths: vec![

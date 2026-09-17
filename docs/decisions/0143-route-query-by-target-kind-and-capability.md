@@ -15,8 +15,10 @@
 > engine feature in this one. Query ownership and evidence rules below remain.
 
 - **Status:** Accepted on 2026-09-16 after the owner confirmed all five
-  recommendations. Runtime, settings and frontend implementation remain
-  pending; this record defines the destination contract.
+  recommendations. The common Query routing, settings snapshot and immutable
+  Run-envelope foundation was implemented on 2026-09-17 by #310. Production
+  format adapters, live frontend profiles and the Application Worker Cutover
+  remain pending.
 - **Decision ticket:** [Decide engine-neutral query routing by target
   kind](https://github.com/prisena/prisena/issues/294)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing
@@ -46,7 +48,36 @@
 - Host Window/Tab/Workspace ownership, Connections/Keychain and one compiled
   frontend bundle remain. Recognition is separate from Query execution.
 
-## Current facts
+## Implemented foundation
+
+Issue #310 implements the engine-neutral portion of this decision in the
+common contract, Worker runtime, host and selected-worker command path:
+
+- operation catalogs declare unique Inspection target ownership separately
+  from repeatable, Worker-qualified Query implementations; Query-only build
+  groups no longer acquire an Inspect closure, and `namedSource` cannot satisfy
+  the current Session route;
+- a Session Query resolves through its Inspection owner, freezes the exact
+  Worker epoch, operation, Job policy and typed engine settings, and cannot be
+  taken over by another healthy Query declaration after owner failure;
+- gRPC carries the validated settings snapshot into the Job and returns a
+  bounded common Run envelope with target, Worker, engine/version/locus,
+  policy, settings, result coverage and independent evidence outcomes;
+- the Worker runtime checks the envelope against the accepted declaration and
+  payload before publication, while the host rechecks correlation before
+  attaching one immutable delivered Run; and
+- `prisena-query` fully drains the executed physical plan while independently
+  bounding retained rows, cells, batch summaries and plan artifacts.
+
+The non-shipping default-worker lifecycle adapter proves the DataFusion path:
+it registers the Session provider as `data`, applies the five current typed
+settings, enforces read-only SQL, observes engine options, captures native
+plans and terminal metrics from the same execution, and performs final
+Revision validation. This is foundation evidence only. The production eight
+format adapters and default application cutover remain in the following
+implementation issues.
+
+## Baseline facts at the decision
 
 At baseline `3ef5c9e`, global admission rejects every repeated format owner and
 then separately rejects repeated Function IDs; it does not distinguish

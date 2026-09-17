@@ -94,6 +94,7 @@ pub fn run_native_worker_process(
             operation_contract: config.operation_catalog.operation_contract.clone(),
             operation_catalog: config.operation_catalog,
             artifact: request.artifact.clone(),
+            worker_group_id: config.worker_group_id,
             launch_nonce: request.launch_nonce.clone(),
             process_epoch: request.process_epoch.clone(),
             connection_epoch: descriptors.connection_epoch,
@@ -481,6 +482,9 @@ mod tests {
             operation_catalog: OperationCatalogV1 {
                 schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
                 operation_contract,
+                inspection_target_kinds: vec![
+                    prisena_format_plugin_contract::InspectionTargetKindV1::ParquetFile,
+                ],
                 operations: vec![OperationDeclarationV1 {
                     operation_key: "test.open".into(),
                     function_id: "parquet.open".into(),
@@ -492,6 +496,10 @@ mod tests {
                     cancellable: true,
                     requires_execution_permit: false,
                     required_authority: vec![OperationAuthorityKindV1::LocalFileRead],
+                    opened_target_kind: Some(
+                        prisena_format_plugin_contract::InspectionTargetKindV1::ParquetFile,
+                    ),
+                    query: None,
                 }],
             },
             job_policy: JobRuntimePolicy::default(),

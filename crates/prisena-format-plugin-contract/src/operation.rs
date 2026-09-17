@@ -3,7 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::{
-    NamedSemanticRevision, PlatformIdentity, Sha256Digest, canonical_json_bytes, digest_bytes,
+    InspectionTargetKindV1, NamedSemanticRevision, PlatformIdentity, QueryEvidenceBindingV1,
+    QueryEvidenceDeclarationV1, QueryEvidenceKindV1, QueryExecutionLocusV1,
+    QueryImplementationDeclarationV1, QueryProfileIdentityV1, QuerySettingDescriptorV1,
+    QuerySourceBindingKindV1, Sha256Digest, canonical_json_bytes, digest_bytes,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_CONCURRENT_STREAMS, BULK_ENCODED_MESSAGE_BYTES,
         CONTROL_CONCURRENT_STREAMS, CONTROL_ENCODED_MESSAGE_BYTES, FILE_DESCRIPTOR_SET,
@@ -145,6 +148,11 @@ pub struct OperationDeclarationV1 {
     /// ordinary retained and physical live projections leave it false.
     pub requires_execution_permit: bool,
     pub required_authority: Vec<OperationAuthorityKindV1>,
+    /// The target kind minted by an Open operation. Other operation classes
+    /// leave this absent and use an EngineExecution's accepted target kinds.
+    pub opened_target_kind: Option<InspectionTargetKindV1>,
+    /// Present exactly for an engine-backed Query implementation.
+    pub query: Option<QueryImplementationDeclarationV1>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -152,6 +160,9 @@ pub struct OperationDeclarationV1 {
 pub struct OperationCatalogV1 {
     pub schema_version: String,
     pub operation_contract: OperationContractIdentity,
+    /// Target kinds for which this Worker is the unique Inspection owner.
+    /// A future Query-only Worker may leave this list empty.
+    pub inspection_target_kinds: Vec<InspectionTargetKindV1>,
     pub operations: Vec<OperationDeclarationV1>,
 }
 
@@ -169,7 +180,12 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
                        required_authority: Vec<OperationAuthorityKindV1>| {
         OperationDeclarationV1 {
             operation_key: operation_key.into(),
-            function_id: "parquet.recognize".into(),
+            function_id: if class == OperationClassV1::EngineExecution {
+                "parquet.query"
+            } else {
+                "parquet.recognize"
+            }
+            .into(),
             class,
             request_schema_sha256: digest_bytes(
                 format!("prisena-lifecycle-test-request-v1:{operation_key}").as_bytes(),
@@ -182,11 +198,16 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
             cancellable,
             requires_execution_permit,
             required_authority,
+            opened_target_kind: (class == OperationClassV1::Open)
+                .then_some(InspectionTargetKindV1::ParquetFile),
+            query: (class == OperationClassV1::EngineExecution)
+                .then(lifecycle_query_implementation_v1),
         }
     };
     OperationCatalogV1 {
         schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
         operation_contract,
+        inspection_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
         operations: vec![
             declaration(
                 "lifecycle.open",
@@ -237,18 +258,54 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
     }
 }
 
+fn lifecycle_query_implementation_v1() -> QueryImplementationDeclarationV1 {
+    let profile = |profile_id: &str| QueryProfileIdentityV1 {
+        profile_id: profile_id.into(),
+        sha256: digest_bytes(format!("prisena-lifecycle:{profile_id}").as_bytes()),
+    };
+    QueryImplementationDeclarationV1 {
+        accepted_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
+        engine_id: "datafusion".into(),
+        engine_display_name: "DataFusion".into(),
+        execution_locus: QueryExecutionLocusV1::WorkerProcess,
+        source_binding_kinds: vec![QuerySourceBindingKindV1::OwnedSessionRevision],
+        default_for_owned_session: true,
+        settings_schema: profile("settings.datafusion.lifecycle.v1"),
+        settings: vec![QuerySettingDescriptorV1::Integer {
+            key: "queryEngine.batchSize".into(),
+            display_name: "Batch size".into(),
+            minimum: 512,
+            maximum: 65_536,
+            default: 8_192,
+        }],
+        editor_profile: profile("editor.datafusion.lifecycle.v1"),
+        evidence: vec![QueryEvidenceDeclarationV1 {
+            kind: QueryEvidenceKindV1::Metrics,
+            profile: profile("evidence.datafusion.metrics.lifecycle.v1"),
+            execution_binding: QueryEvidenceBindingV1::SameExecution,
+            required: false,
+        }],
+    }
+}
+
 /// A second non-shipping catalog lets supervisor tests run two independent
 /// live process groups without manufacturing duplicate Function ownership.
 #[doc(hidden)]
 pub fn lifecycle_test_peer_operation_catalog_v1(platform: &PlatformIdentity) -> OperationCatalogV1 {
     let mut catalog = lifecycle_test_operation_catalog_v1(platform);
+    catalog.inspection_target_kinds = vec![InspectionTargetKindV1::PaimonTable];
     for operation in &mut catalog.operations {
         let suffix = operation
             .operation_key
             .strip_prefix("lifecycle.")
             .expect("the lifecycle fixture owns one key prefix");
         operation.operation_key = format!("lifecycle-peer.{suffix}");
-        operation.function_id = "paimon.recognize".into();
+        operation.function_id = if operation.class == OperationClassV1::EngineExecution {
+            "paimon.query"
+        } else {
+            "paimon.recognize"
+        }
+        .into();
         operation.request_schema_sha256 = digest_bytes(
             format!(
                 "prisena-lifecycle-test-request-v1:{}",
@@ -263,6 +320,12 @@ pub fn lifecycle_test_peer_operation_catalog_v1(platform: &PlatformIdentity) -> 
             )
             .as_bytes(),
         );
+        if operation.opened_target_kind.is_some() {
+            operation.opened_target_kind = Some(InspectionTargetKindV1::PaimonTable);
+        }
+        if let Some(query) = &mut operation.query {
+            query.accepted_target_kinds = vec![InspectionTargetKindV1::PaimonTable];
+        }
     }
     catalog
 }
@@ -308,6 +371,13 @@ pub fn validate_operation_catalog_v1(
     })?;
     if encoded.len() as u64 > policy.max_catalog_bytes
         || catalog.operations.len() > policy.max_declarations
+        || catalog.inspection_target_kinds.len() > crate::MAX_QUERY_TARGET_KINDS
+        || catalog
+            .inspection_target_kinds
+            .iter()
+            .collect::<BTreeSet<_>>()
+            .len()
+            != catalog.inspection_target_kinds.len()
     {
         return Err(catalog_error(
             OperationCatalogErrorCodeV1::BoundsExceeded,
@@ -315,6 +385,7 @@ pub fn validate_operation_catalog_v1(
         ));
     }
     let mut keys = BTreeSet::new();
+    let mut session_query_defaults = BTreeSet::new();
     for operation in &catalog.operations {
         if !keys.insert(operation.operation_key.as_str()) {
             return Err(catalog_error(
@@ -333,6 +404,11 @@ pub fn validate_operation_catalog_v1(
             || operation.required_authority.len() > policy.max_authorities_per_operation
             || (operation.class == OperationClassV1::EngineExecution
                 && !operation.requires_execution_permit)
+            || (operation.class == OperationClassV1::EngineExecution) != operation.query.is_some()
+            || (operation.class == OperationClassV1::Open) != operation.opened_target_kind.is_some()
+            || operation
+                .opened_target_kind
+                .is_some_and(|target| !catalog.inspection_target_kinds.contains(&target))
             || (operation.requires_execution_permit
                 && !matches!(
                     operation.class,
@@ -343,6 +419,38 @@ pub fn validate_operation_catalog_v1(
                 OperationCatalogErrorCodeV1::InvalidDeclaration,
                 "operation-declaration",
             ));
+        }
+        if let Some(query) = &operation.query {
+            crate::validate_query_implementation_v1(query).map_err(|_| {
+                catalog_error(
+                    OperationCatalogErrorCodeV1::InvalidDeclaration,
+                    "query-declaration",
+                )
+            })?;
+            if query.default_for_owned_session
+                && (!query
+                    .source_binding_kinds
+                    .contains(&QuerySourceBindingKindV1::OwnedSessionRevision)
+                    || !query
+                        .accepted_target_kinds
+                        .iter()
+                        .all(|target| catalog.inspection_target_kinds.contains(target)))
+            {
+                return Err(catalog_error(
+                    OperationCatalogErrorCodeV1::InvalidDeclaration,
+                    "query-session-owner",
+                ));
+            }
+            if query.default_for_owned_session
+                && query.accepted_target_kinds.iter().any(|target| {
+                    !session_query_defaults.insert((operation.function_id.as_str(), *target))
+                })
+            {
+                return Err(catalog_error(
+                    OperationCatalogErrorCodeV1::DuplicateOperation,
+                    "query-session-route",
+                ));
+            }
         }
         let authority = operation
             .required_authority
@@ -442,6 +550,7 @@ fn operation_contract_artifacts_with_policy_v1(
         worker_job_settings: crate::WorkerJobSettingsV1,
         worker_job_policy: crate::WorkerJobPolicyV1,
         worker_call_policy: crate::WorkerCallPolicyV1,
+        query_run_envelope: crate::QueryRunEnvelopeV1,
         sdk: WorkerSdkIdentity,
     }
     let schema = schemars::schema_for!(ContractSchema);
@@ -462,6 +571,9 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("format-private-schema-digest-routing", "v1"),
         named_revision("grpc-rpc-lifetime-independent-job", "v2"),
         named_revision("job-execution-time-excludes-queue-and-readiness", "v1"),
+        named_revision("query-engine-neutral-routing-and-run-envelope", "v1"),
+        named_revision("query-evidence-independent-availability", "v1"),
+        named_revision("query-owned-session-revision-binding", "v1"),
         named_revision("oldest-eligible-capacity-scheduling", "v1"),
         named_revision("open-result-session-orphan-release", "v1"),
         named_revision("owner-release-and-window-fence", "v2"),
@@ -539,8 +651,17 @@ fn operation_contract_artifacts_with_policy_v1(
 
 pub fn operation_catalog_sha256(catalog: &OperationCatalogV1) -> Sha256Digest {
     let mut catalog = catalog.clone();
+    catalog.inspection_target_kinds.sort();
     for operation in &mut catalog.operations {
         operation.required_authority.sort();
+        if let Some(query) = &mut operation.query {
+            query.accepted_target_kinds.sort();
+            query.source_binding_kinds.sort();
+            query
+                .settings
+                .sort_by(|left, right| left.key().cmp(right.key()));
+            query.evidence.sort_by_key(|item| item.kind);
+        }
     }
     catalog
         .operations
@@ -575,6 +696,8 @@ mod tests {
                 OperationAuthorityKindV1::RemoteRead,
                 OperationAuthorityKindV1::LocalFileRead,
             ],
+            opened_target_kind: Some(InspectionTargetKindV1::ParquetFile),
+            query: None,
         }
     }
 
@@ -722,6 +845,7 @@ mod tests {
                 "source_reference",
                 "connection_revision",
                 "source_authority",
+                "query_settings_json",
             ]
             .into_iter()
             .all(|field| message_fields["SubmitJobRequest"].contains(field))
@@ -762,6 +886,7 @@ mod tests {
                 "encoded_bytes",
                 "object_sha256",
                 "published_session",
+                "query_run_envelope_json",
             ]
             .into_iter()
             .all(|field| message_fields["ResultReference"].contains(field))
@@ -794,6 +919,7 @@ mod tests {
         let mut first = OperationCatalogV1 {
             schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
             operation_contract: identity.clone(),
+            inspection_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
             operations: vec![declaration("parquet.beta"), declaration("parquet.alpha")],
         };
         let mut second = first.clone();
@@ -819,6 +945,7 @@ mod tests {
         let valid = OperationCatalogV1 {
             schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
             operation_contract: identity.clone(),
+            inspection_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
             operations: vec![declaration("parquet.open")],
         };
         validate_operation_catalog_v1(&valid, &identity, &policy).unwrap();
@@ -877,5 +1004,44 @@ mod tests {
                 .code,
             OperationCatalogErrorCodeV1::InvalidAuthorityClosure
         );
+    }
+
+    #[test]
+    fn catalog_separates_inspection_ownership_from_query_implementations() {
+        let identity = managed_operation_contract_identity_v1(&platform());
+        let policy = managed_operation_protocol_policy_v1();
+        let mut owner = lifecycle_test_operation_catalog_v1(&platform());
+        validate_operation_catalog_v1(&owner, &identity, &policy).unwrap();
+        validate_operation_catalog_v1(
+            &lifecycle_test_peer_operation_catalog_v1(&platform()),
+            &identity,
+            &policy,
+        )
+        .unwrap();
+
+        let mut duplicate_default = owner
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == "lifecycle.query")
+            .unwrap()
+            .clone();
+        duplicate_default.operation_key = "lifecycle.query.alternate".into();
+        owner.operations.push(duplicate_default);
+        let duplicate = validate_operation_catalog_v1(&owner, &identity, &policy).unwrap_err();
+        assert_eq!(
+            duplicate.code,
+            OperationCatalogErrorCodeV1::DuplicateOperation
+        );
+        assert_eq!(duplicate.subject, "query-session-route");
+
+        let mut query_only = lifecycle_test_operation_catalog_v1(&platform());
+        query_only.inspection_target_kinds.clear();
+        query_only
+            .operations
+            .retain(|operation| operation.operation_key == "lifecycle.query");
+        let query = query_only.operations[0].query.as_mut().unwrap();
+        query.default_for_owned_session = false;
+        query.source_binding_kinds = vec![QuerySourceBindingKindV1::NamedSource];
+        validate_operation_catalog_v1(&query_only, &identity, &policy).unwrap();
     }
 }

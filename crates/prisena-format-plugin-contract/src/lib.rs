@@ -8,10 +8,12 @@
 pub mod grpc;
 mod job_policy;
 mod operation;
+mod query;
 
 pub use grpc::wire as grpc_wire;
 pub use job_policy::*;
 pub use operation::*;
+pub use query::*;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -336,6 +338,7 @@ pub struct SelectedWorkerDeclarationV1 {
     pub package_id: String,
     pub worker_group_id: String,
     pub format_ids: Vec<String>,
+    pub inspection_target_kinds: Vec<InspectionTargetKindV1>,
     pub provided_function_ids: Vec<String>,
     pub operations: Vec<SelectedWorkerOperationV1>,
     /// Trusted root-relative artifact ownership. The host validates this list
@@ -355,6 +358,7 @@ pub struct SelectedWorkerDeclarationV1 {
 pub struct SelectedWorkerOperationV1 {
     pub operation_key: String,
     pub function_id: String,
+    pub class: OperationClassV1,
 }
 
 #[derive(
@@ -791,12 +795,7 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             &["parquet.pages"],
             CoarseBuildGroupKind::Inspect,
         ),
-        function(
-            "parquet.query",
-            "parquet",
-            &["parquet.open"],
-            CoarseBuildGroupKind::Query,
-        ),
+        function("parquet.query", "parquet", &[], CoarseBuildGroupKind::Query),
         function(
             "parquet.generate",
             "parquet",
@@ -869,12 +868,7 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             &["paimon.open"],
             CoarseBuildGroupKind::Inspect,
         ),
-        function(
-            "paimon.query",
-            "paimon",
-            &["paimon.open"],
-            CoarseBuildGroupKind::Query,
-        ),
+        function("paimon.query", "paimon", &[], CoarseBuildGroupKind::Query),
         function(
             "paimon.generate",
             "paimon",

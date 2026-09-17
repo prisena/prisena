@@ -114,7 +114,7 @@ Jobs or results remain live.
 | `unclaimedResults` | 1..=1,024 |
 | `unclaimedResultMib` | 1..=1,024 MiB and ≥ `resultPayloadMib` |
 
-## Accepted engine ownership extension (ADR-0143; implementation pending)
+## Engine-owned Query settings handoff (ADR-0143; foundation implemented)
 
 [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md#declarative-engine-settings-and-the-sql-editor)
 preserves current DataFusion setting keys and defaults and places their engine
@@ -129,9 +129,15 @@ own schema and never transfer to another engine by matching names. Full engine
 option inventory is a declared or Worker-observed projection with explicit
 freshness, not a reason to import DataFusion into the host. Retain the strict
 document/OCC/reset/import contract, disclose unresolved support and keep engine
-correctness guards fixed. This adds neither arbitrary configuration passthrough
-nor an editable SQL dialect. Real multi-engine settings persistence belongs to
-the later external-engine effort.
+correctness guards fixed. The #310 foundation now freezes all five current
+Query Engine values with the same Settings Document Revision as the common Job
+policy, validates them against the admitted Query declaration, carries them in
+the gRPC Job envelope, and requires the successful Run envelope to report the
+exact same snapshot. The non-shipping default-worker lifecycle adapter applies
+and observes those DataFusion options. Production adapter integration and live
+settings inventory remain pending. This adds neither arbitrary configuration
+passthrough nor an editable SQL dialect. Real multi-engine settings persistence
+belongs to the later external-engine effort.
 
 ## 1. Scope and taxonomy — implemented baseline
 

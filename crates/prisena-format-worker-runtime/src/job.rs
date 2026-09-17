@@ -19,10 +19,12 @@ use prisena_format_plugin_contract::grpc_wire::{
     SubmitJobRequest, SupplyCredentialsRequest, TransferReference,
 };
 use prisena_format_plugin_contract::{
-    MAX_CONTROL_TIMEOUT_SECONDS, MIB, OperationAuthorityKindV1, OperationCatalogV1,
-    OperationClassV1, OperationDeclarationV1, WorkerCallPolicyV1, WorkerJobPolicyV1,
-    WorkerJobSettingsV1, decode_worker_call_policy_v1, decode_worker_job_policy_v1,
-    decode_worker_job_settings_v1, encode_worker_call_policy_v1, parse_worker_policy_revision_v1,
+    InspectionTargetKindV1, MAX_CONTROL_TIMEOUT_SECONDS, MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, MIB,
+    OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, OperationDeclarationV1,
+    QueryRunEnvelopeV1, QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerCallPolicyV1,
+    WorkerJobPolicyV1, WorkerJobSettingsV1, decode_worker_call_policy_v1,
+    decode_worker_job_policy_v1, decode_worker_job_settings_v1, encode_worker_call_policy_v1,
+    parse_worker_policy_revision_v1, validate_query_run_envelope_v1, validate_query_settings_v1,
     validate_worker_job_settings_v1, worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
 };
 use sha2::{Digest, Sha256};
@@ -212,10 +214,16 @@ pub struct AdapterJob {
     pub job_id: String,
     pub operation_key: String,
     pub function_id: String,
+    pub worker_group_id: String,
+    pub process_epoch: String,
     pub owner: OwnerReference,
     pub session_id: Option<String>,
     pub private_request: Vec<u8>,
+    pub query_settings: Option<QuerySettingsSnapshotV1>,
     pub policy_revision: String,
+    pub job_policy: WorkerJobPolicyV1,
+    pub admission_policy_revision: String,
+    pub target_kind: Option<InspectionTargetKindV1>,
     pub result_policy: AdapterResultPolicy,
     pub read_policy: AdapterReadPolicy,
     pub source: Option<AdapterSourceAuthority>,
@@ -243,6 +251,7 @@ pub struct AdapterReadPolicy {
 pub struct AdapterResult {
     pub private_result: Vec<u8>,
     pub published_session_id: Option<String>,
+    pub query_run: Option<QueryRunEnvelopeV1>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -461,6 +470,7 @@ struct ResultData {
     transfers: u32,
     transfer_completed: bool,
     published_session_id: Option<String>,
+    query_run_envelope_json: Option<Vec<u8>>,
     orphan_session_released: bool,
     receipt_reconcile_deadline: Option<Instant>,
 }
@@ -471,6 +481,10 @@ struct JobRecord {
     submission_digest: Vec<u8>,
     owner: OwnerReference,
     owner_key: OwnerKey,
+    worker_group_id: String,
+    process_epoch: String,
+    admission_policy_revision: String,
+    target_kind: Option<InspectionTargetKindV1>,
     session_id: Option<String>,
     source_reference: Option<String>,
     connection_revision: Option<String>,
@@ -479,6 +493,7 @@ struct JobRecord {
     declaration: OperationDeclarationV1,
     class: ScheduleClass,
     private_request: Option<Vec<u8>>,
+    query_settings: Option<QuerySettingsSnapshotV1>,
     parameter_bytes: u64,
     result_reservation: u64,
     policy: AcceptedJobPolicy,
@@ -537,6 +552,7 @@ impl JobRecord {
                 }
             }),
             call_policy: None,
+            query_run_envelope_json: result.query_run_envelope_json.clone(),
         });
         SubmissionSnapshot {
             submission: Some(SubmissionReference {
@@ -571,6 +587,7 @@ struct SessionOwner {
     window_id: String,
     claimed: bool,
     source: AdapterSourceAuthority,
+    target_kind: InspectionTargetKindV1,
 }
 
 impl ActiveCounts {
@@ -632,6 +649,7 @@ pub(crate) struct JobRuntime {
     adapter: Arc<dyn FormatWorkerAdapter>,
     declarations: BTreeMap<String, OperationDeclarationV1>,
     context: CallContext,
+    worker_group_id: String,
     worker_shutdown: CancellationToken,
     state_changed: Arc<Notify>,
     cleanup_active: Arc<AtomicU32>,
@@ -651,6 +669,7 @@ impl JobRuntime {
         policy: JobRuntimePolicy,
         adapter: Arc<dyn FormatWorkerAdapter>,
         context: CallContext,
+        worker_group_id: String,
         worker_shutdown: CancellationToken,
     ) -> Result<Arc<Self>, &'static str> {
         policy.validate()?;
@@ -690,6 +709,7 @@ impl JobRuntime {
             adapter,
             declarations,
             context,
+            worker_group_id,
             worker_shutdown,
             state_changed: Arc::new(Notify::new()),
             cleanup_active: Arc::new(AtomicU32::new(0)),
@@ -897,10 +917,38 @@ impl JobRuntime {
             }
             let class = ScheduleClass::from_declaration(&declaration)?;
             validate_owner_for_class(class, &owner_key, request.session.as_ref())?;
+            let query_settings = match (
+                class,
+                declaration.query.as_ref(),
+                request.query_settings_json.as_deref(),
+            ) {
+                (ScheduleClass::Query, Some(query), Some(encoded))
+                    if encoded.len() <= MAX_QUERY_SETTINGS_SNAPSHOT_BYTES =>
+                {
+                    let settings: QuerySettingsSnapshotV1 = serde_json::from_slice(encoded)
+                        .map_err(|_| Status::invalid_argument("Query settings are invalid"))?;
+                    validate_query_settings_v1(query, &settings).map_err(|_| {
+                        Status::failed_precondition("Query settings do not match the declaration")
+                    })?;
+                    Some(settings)
+                }
+                (ScheduleClass::Query, _, _) => {
+                    return Err(Status::failed_precondition(
+                        "Query settings snapshot is required",
+                    ));
+                }
+                (_, _, None) => None,
+                (_, _, Some(_)) => {
+                    return Err(Status::invalid_argument(
+                        "non-Query Job carries Query settings",
+                    ));
+                }
+            };
             let session_id = request
                 .session
                 .as_ref()
                 .and_then(|session| session.session_id.clone());
+            let mut session_target_kind = None;
             let source =
                 if let Some(session_id) = &session_id {
                     if request.source_authority.is_some() {
@@ -919,7 +967,10 @@ impl JobRuntime {
                                 "Session result has not been claimed",
                             ));
                         }
-                        Some(session) => session.source.clone(),
+                        Some(session) => {
+                            session_target_kind = Some(session.target_kind);
+                            session.source.clone()
+                        }
                         None => return Err(Status::not_found("unknown Session")),
                     };
                     if request.source_reference.as_deref() != Some(source.source_reference())
@@ -963,6 +1014,25 @@ impl JobRuntime {
                     }
                     None
                 };
+            if class == ScheduleClass::Query {
+                let query = declaration
+                    .query
+                    .as_ref()
+                    .ok_or_else(|| Status::failed_precondition("Query declaration is missing"))?;
+                let target_kind = session_target_kind.ok_or_else(|| {
+                    Status::failed_precondition("Query requires an owned Session Revision")
+                })?;
+                if !query.default_for_owned_session
+                    || !query
+                        .source_binding_kinds
+                        .contains(&QuerySourceBindingKindV1::OwnedSessionRevision)
+                    || !query.accepted_target_kinds.contains(&target_kind)
+                {
+                    return Err(Status::failed_precondition(
+                        "Query declaration does not match the owned Session target",
+                    ));
+                }
+            }
             if source
                 .as_ref()
                 .is_some_and(|source| !source_allowed_for_declaration(source, &declaration))
@@ -1061,17 +1131,41 @@ impl JobRuntime {
                 .next_job
                 .checked_add(1)
                 .ok_or_else(|| Status::resource_exhausted("Job identity exhausted"))?;
+            let query_settings_bytes = request
+                .query_settings_json
+                .as_ref()
+                .map_or(0_u64, |encoded| encoded.len() as u64);
+            let inline_private_bytes = request.inline_private_json.len() as u64;
+            let additional_queued_bytes = if request.staged_input.is_some() {
+                query_settings_bytes
+            } else {
+                inline_private_bytes.saturating_add(query_settings_bytes)
+            };
+            if state
+                .queued_parameter_bytes
+                .checked_add(additional_queued_bytes)
+                .is_none_or(|bytes| bytes > state.policy.queued_parameter_bytes)
+            {
+                return Err(Status::resource_exhausted(
+                    "queued parameter byte capacity is full",
+                ));
+            }
             let claim = claim_private_request(&mut state, &request, &declaration)?;
             let was_staged = claim.staged;
-            let parameter_bytes = claim.total;
+            let parameter_bytes = claim
+                .total
+                .checked_add(query_settings_bytes)
+                .ok_or_else(|| Status::resource_exhausted("queued parameter byte overflow"))?;
             let private_request = claim.bytes;
             state.next_job = next_job;
             let cancellation = CancellationToken::new();
             state.terminal_reservations += 1;
             state.result_reserved_bytes += declaration.max_response_bytes as u64;
-            if !was_staged {
-                state.queued_parameter_bytes += parameter_bytes;
-            }
+            state.queued_parameter_bytes += if was_staged {
+                query_settings_bytes
+            } else {
+                parameter_bytes
+            };
             state.submissions.insert(
                 submission.sequence,
                 SubmissionRecord {
@@ -1080,6 +1174,7 @@ impl JobRuntime {
                     fenced: false,
                 },
             );
+            let admission_policy_revision = worker_policy_revision_v1(state.admission_revision);
             state.jobs.insert(
                 job_id.clone(),
                 JobRecord {
@@ -1088,6 +1183,14 @@ impl JobRuntime {
                     submission_digest: submission.envelope_sha256.clone(),
                     owner,
                     owner_key,
+                    worker_group_id: self.worker_group_id.clone(),
+                    process_epoch: self
+                        .context
+                        .worker_epoch
+                        .clone()
+                        .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
+                    admission_policy_revision,
+                    target_kind: declaration.opened_target_kind.or(session_target_kind),
                     session_id,
                     source_reference,
                     connection_revision,
@@ -1096,6 +1199,7 @@ impl JobRuntime {
                     declaration,
                     class,
                     private_request: Some(private_request),
+                    query_settings,
                     parameter_bytes,
                     result_reservation: request
                         .operation_key
@@ -2321,15 +2425,48 @@ impl JobRuntime {
 
     fn finish_success_locked(&self, state: &mut RuntimeState, job_id: &str, result: AdapterResult) {
         release_running_resources(state, job_id);
-        let Some(job) = state.jobs.get(job_id) else {
-            return;
+        let (
+            class,
+            declaration,
+            result_reservation,
+            result_payload_limit,
+            window_id,
+            published_source,
+            unclaimed_result_ttl,
+            worker_group_id,
+            process_epoch,
+            admission_policy_revision,
+            target_kind,
+            job_policy_revision,
+            job_policy,
+            query_settings,
+        ) = {
+            let Some(job) = state.jobs.get(job_id) else {
+                return;
+            };
+            (
+                job.class,
+                job.declaration.clone(),
+                job.result_reservation,
+                job.policy.values.result_payload_mib.saturating_mul(MIB),
+                job.owner_key.window_id.clone(),
+                job.source.clone(),
+                Duration::from_secs(job.policy.values.unclaimed_result_seconds),
+                job.worker_group_id.clone(),
+                job.process_epoch.clone(),
+                job.admission_policy_revision.clone(),
+                job.target_kind,
+                job.policy.revision.clone(),
+                job.policy.values,
+                job.query_settings.clone(),
+            )
         };
-        let class = job.class;
-        let result_reservation = job.result_reservation;
-        let window_id = job.owner_key.window_id.clone();
-        let published_source = job.source.clone();
-        let unclaimed_result_ttl = Duration::from_secs(job.policy.values.unclaimed_result_seconds);
-        let published_session_id = match (class, result.published_session_id) {
+        let AdapterResult {
+            private_result,
+            published_session_id,
+            query_run,
+        } = result;
+        let published_session_id = match (class, published_session_id) {
             (ScheduleClass::Open, Some(session_id))
                 if valid_wire_id(&session_id, 96)
                     && !state.session_owners.contains_key(&session_id) =>
@@ -2364,7 +2501,83 @@ impl JobRuntime {
                 return;
             }
         };
-        if result.private_result.len() as u64 > result_reservation {
+        let query_run_envelope_json = match (class, query_run) {
+            (ScheduleClass::Query, Some(envelope)) => {
+                let Some(query) = declaration.query.as_ref() else {
+                    self.worker_shutdown.cancel();
+                    self.finish_failure_locked(
+                        state,
+                        job_id,
+                        AdapterFailure::new("invalidQueryDeclaration", "query"),
+                    );
+                    return;
+                };
+                let Some(target_kind) = target_kind else {
+                    self.worker_shutdown.cancel();
+                    self.finish_failure_locked(
+                        state,
+                        job_id,
+                        AdapterFailure::new("missingQueryTarget", "query"),
+                    );
+                    return;
+                };
+                if validate_query_run_envelope_v1(
+                    &envelope,
+                    query,
+                    &declaration.operation_key,
+                    &declaration.function_id,
+                    &worker_group_id,
+                    &process_epoch,
+                    target_kind,
+                )
+                .is_err()
+                    || envelope.job_policy_revision != job_policy_revision
+                    || envelope.job_policy != job_policy
+                    || envelope.admission_policy_revision != admission_policy_revision
+                    || query_settings.as_ref() != Some(&envelope.settings)
+                    || envelope.result_coverage.result_payload_bytes != private_result.len() as u64
+                    || envelope.result_coverage.result_payload_limit_bytes != result_payload_limit
+                {
+                    self.worker_shutdown.cancel();
+                    self.finish_failure_locked(
+                        state,
+                        job_id,
+                        AdapterFailure::new("invalidQueryRunEnvelope", "query"),
+                    );
+                    return;
+                }
+                match serde_json::to_vec(&envelope) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => {
+                        self.finish_failure_locked(
+                            state,
+                            job_id,
+                            AdapterFailure::new("invalidQueryRunEnvelope", "serialization"),
+                        );
+                        return;
+                    }
+                }
+            }
+            (ScheduleClass::Query, None) => {
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("missingQueryRunEnvelope", "query"),
+                );
+                return;
+            }
+            (_, None) => None,
+            (_, Some(_)) => {
+                self.worker_shutdown.cancel();
+                self.finish_failure_locked(
+                    state,
+                    job_id,
+                    AdapterFailure::new("unexpectedQueryRunEnvelope", "operation"),
+                );
+                return;
+            }
+        };
+        if private_result.len() as u64 > result_reservation {
             if let Some(session_id) = published_session_id
                 && self.reserve_cleanup_locked(state).is_ok()
             {
@@ -2393,6 +2606,9 @@ impl JobRuntime {
                     window_id,
                     claimed: false,
                     source,
+                    target_kind: declaration
+                        .opened_target_kind
+                        .expect("validated Open declaration has a target kind"),
                 },
             );
         }
@@ -2400,15 +2616,15 @@ impl JobRuntime {
             return;
         };
         flush_pending_progress(job, Instant::now());
-        let object_sha256 = Sha256::digest(&result.private_result).to_vec();
+        let object_sha256 = Sha256::digest(&private_result).to_vec();
         let result_id = format!("result-{}", job.id);
         job.state = JobState::Succeeded;
         job.result_disposition = ResultDisposition::Available;
         job.result = Some(ResultData {
             result_id,
-            schema_sha256: job.declaration.response_schema_sha256.0.clone(),
-            encoded_bytes: result.private_result.len() as u64,
-            bytes: Some(Arc::new(result.private_result)),
+            schema_sha256: declaration.response_schema_sha256.0,
+            encoded_bytes: private_result.len() as u64,
+            bytes: Some(Arc::new(private_result)),
             object_sha256,
             expires_at: Instant::now() + unclaimed_result_ttl,
             transfer_allowance_deadline: None,
@@ -2417,6 +2633,7 @@ impl JobRuntime {
             transfers: 0,
             transfer_completed: false,
             published_session_id,
+            query_run_envelope_json,
             orphan_session_released: false,
             receipt_reconcile_deadline: None,
         });
@@ -3225,10 +3442,16 @@ fn take_execution_locked(
             job_id: job.id.clone(),
             operation_key: job.declaration.operation_key.clone(),
             function_id: job.declaration.function_id.clone(),
+            worker_group_id: job.worker_group_id.clone(),
+            process_epoch: job.process_epoch.clone(),
             owner: job.owner.clone(),
             session_id: job.session_id.clone(),
             private_request,
+            query_settings: job.query_settings.clone(),
             policy_revision: job.policy.revision.clone(),
+            job_policy: job.policy.values,
+            admission_policy_revision: job.admission_policy_revision.clone(),
+            target_kind: job.target_kind,
             result_policy: AdapterResultPolicy {
                 rows: job.policy.values.result_rows,
                 batch_summaries: job.policy.values.result_batch_summaries,
@@ -3455,7 +3678,13 @@ mod tests {
         RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority,
         SubmissionReference, remote_endpoint, remote_region_binding, source_authority,
     };
-    use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
+    use prisena_format_plugin_contract::{
+        InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
+        QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
+        QueryEvidenceOutcomeV1, QueryExecutionLocusV1, QueryProfileIdentityV1,
+        QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1, QueryWorkerBindingV1,
+        Sha256Digest, default_query_settings_v1, lifecycle_test_operation_catalog_v1,
+    };
     use std::os::unix::ffi::OsStrExt;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
@@ -3516,9 +3745,23 @@ mod tests {
             }
             let published_session_id =
                 (job.operation_key == "lifecycle.open").then(|| format!("session-{}", job.job_id));
+            let query_run = if job.operation_key == "lifecycle.query" {
+                match job.private_request.as_slice() {
+                    b"missing-query-envelope" => None,
+                    b"mismatched-query-envelope" => {
+                        let mut run = test_query_run(&job);
+                        run.worker.worker_group_id = "forged.worker".into();
+                        Some(run)
+                    }
+                    _ => Some(test_query_run(&job)),
+                }
+            } else {
+                None
+            };
             Ok(AdapterResult {
                 private_result: job.private_request,
                 published_session_id,
+                query_run,
             })
         }
 
@@ -3534,6 +3777,7 @@ mod tests {
             Ok(AdapterResult {
                 private_result: request.private_request,
                 published_session_id: None,
+                query_run: None,
             })
         }
 
@@ -3559,6 +3803,82 @@ mod tests {
         }
     }
 
+    fn test_query_run(job: &AdapterJob) -> QueryRunEnvelopeV1 {
+        let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        });
+        let declaration = catalog
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == "lifecycle.query")
+            .and_then(|operation| operation.query.as_ref())
+            .expect("lifecycle Query declaration");
+        QueryRunEnvelopeV1 {
+            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+            run_id: job.job_id.clone(),
+            function_id: job.function_id.clone(),
+            worker: QueryWorkerBindingV1 {
+                worker_group_id: job.worker_group_id.clone(),
+                process_epoch: job.process_epoch.clone(),
+                operation_key: job.operation_key.clone(),
+            },
+            target: QueryTargetBindingV1 {
+                target_kind: job
+                    .target_kind
+                    .unwrap_or(InspectionTargetKindV1::ParquetFile),
+                private_binding_schema: QueryProfileIdentityV1 {
+                    profile_id: "target.lifecycle.v1".into(),
+                    sha256: test_digest(b"target.lifecycle.v1"),
+                },
+                revision: "revision-test".into(),
+            },
+            engine: QueryEngineBindingV1 {
+                engine_id: "datafusion".into(),
+                version: QueryEngineVersionV1::Available {
+                    version: "54.1.0".into(),
+                },
+                execution_locus: QueryExecutionLocusV1::WorkerProcess,
+            },
+            job_policy_revision: job.policy_revision.clone(),
+            job_policy: job.job_policy,
+            admission_policy_revision: job.admission_policy_revision.clone(),
+            settings: job
+                .query_settings
+                .clone()
+                .expect("Query jobs carry their frozen settings"),
+            result_coverage: QueryResultCoverageV1 {
+                total_rows: 0,
+                retained_rows: 0,
+                total_batches: 0,
+                retained_batch_summaries: 0,
+                total_cells: 0,
+                retained_cells: 0,
+                total_plan_artifacts: 0,
+                retained_plan_artifacts: 0,
+                cell_character_limit: job.result_policy.cell_characters,
+                result_payload_bytes: job.private_request.len() as u64,
+                result_payload_limit_bytes: job.result_policy.payload_bytes,
+                complete_execution: true,
+            },
+            evidence: declaration
+                .evidence
+                .iter()
+                .map(|item| QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability: QueryEvidenceAvailabilityV1::Available,
+                    reason: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn test_digest(bytes: &[u8]) -> Sha256Digest {
+        Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
+    }
+
     fn catalog() -> OperationCatalogV1 {
         lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: "macos".into(),
@@ -3580,6 +3900,7 @@ mod tests {
                 worker_epoch: Some("test-epoch".into()),
                 connection_epoch: 1,
             },
+            "test.worker".into(),
             shutdown.clone(),
         )
         .unwrap();
@@ -3657,6 +3978,11 @@ mod tests {
                     })),
                 }
             }),
+            query_settings_json: declaration
+                .query
+                .as_ref()
+                .map(default_query_settings_v1)
+                .map(|settings| serde_json::to_vec(&settings).unwrap()),
         };
         request.submission.as_mut().unwrap().envelope_sha256 = submission_envelope_sha256(&request);
         request
@@ -3835,6 +4161,52 @@ mod tests {
             runtime.submit(missing).unwrap_err().code(),
             tonic::Code::FailedPrecondition
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn query_success_requires_one_exactly_correlated_run_envelope() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+
+        for (sequence, payload, expected_code) in [
+            (
+                2,
+                b"missing-query-envelope".as_slice(),
+                "missingQueryRunEnvelope",
+            ),
+            (
+                3,
+                b"mismatched-query-envelope".as_slice(),
+                "invalidQueryRunEnvelope",
+            ),
+        ] {
+            let reply = runtime
+                .submit(request(
+                    &catalog,
+                    sequence,
+                    "lifecycle.query",
+                    owner(OwnerKind::Session, "window-1", &session_id),
+                    Some(&session_id),
+                    payload,
+                ))
+                .unwrap();
+            let id = job_id(&reply);
+            wait_for_state(&runtime, &id, JobState::Failed).await;
+            let snapshot = runtime
+                .poll(PollJobsRequest {
+                    context: None,
+                    jobs: vec![JobReference { job_id: Some(id) }],
+                })
+                .unwrap()
+                .jobs
+                .pop()
+                .unwrap();
+            assert_eq!(
+                snapshot.failure.and_then(|failure| failure.code).as_deref(),
+                Some(expected_code)
+            );
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4931,6 +5303,7 @@ mod tests {
                 worker_epoch: Some("test-epoch".into()),
                 connection_epoch: 1,
             },
+            "test.worker".into(),
             shutdown.clone(),
         )
         .unwrap();

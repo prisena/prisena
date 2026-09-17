@@ -8,9 +8,10 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use prisena_format_plugin_contract::{
-    ArtifactIdentity, CoarseBuildGroup, CoarseBuildGroupKind, PlatformIdentity, Sha256Digest,
-    WorkerJobSettingsV1, WorkerOpenReadPolicyV1, WorkerStartupHelloV1, WorkerStartupRequestV1,
-    WorkerStartupShutdownV1, WorkerStartupStoppedV1,
+    ArtifactIdentity, CoarseBuildGroup, CoarseBuildGroupKind, PlatformIdentity,
+    QueryEvidenceAvailabilityV1, QueryEvidenceKindV1, QueryRunEnvelopeV1, QuerySettingValueV1,
+    QuerySettingsSnapshotV1, Sha256Digest, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
+    WorkerStartupHelloV1, WorkerStartupRequestV1, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
     grpc_wire::{
         AckDisposition, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference,
         SourceAuthority, source_authority,
@@ -96,11 +97,11 @@ fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
         },
         worker_group_id: "prisena.default-worker.v1".into(),
         format_ids: vec!["parquet".into()],
-        provided_functions: vec!["parquet.recognize".into()],
-        selected_function_ids: vec!["parquet.recognize".into()],
+        provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
+        selected_function_ids: vec!["parquet.query".into(), "parquet.recognize".into()],
         compiled_private_roles: vec![
             "adapter.parquet.lifecycle-test.v1".into(),
-            "private-catalog.1ac20fbe8b1bf9fd72a00de3906f7194dc79966c375b479ce8352b2407d75290"
+            "private-catalog.c23575aa2ecf435635e6c5461187fd6434eb14874b15b48140f61c133baf3d54"
                 .into(),
         ],
         build_groups: vec![
@@ -223,6 +224,114 @@ fn lifecycle_adapter_publishes_complete_bounded_worker_sessions() {
         .unwrap();
     let overview: serde_json::Value = serde_json::from_slice(&overview).unwrap();
     assert_eq!(overview["overview"], "complete overview");
+
+    let query_declaration = worker
+        .connection
+        .operation_declarations()
+        .find(|operation| operation.operation_key == "lifecycle.query")
+        .and_then(|operation| operation.query.as_ref())
+        .unwrap();
+    let engine_settings = QuerySettingsSnapshotV1 {
+        schema: query_declaration.settings_schema.clone(),
+        values: vec![
+            QuerySettingValueV1::NullableInteger {
+                key: "queryEngine.memoryLimitMib".into(),
+                value: None,
+            },
+            QuerySettingValueV1::Boolean {
+                key: "queryEngine.diskSpill".into(),
+                value: true,
+            },
+            QuerySettingValueV1::Integer {
+                key: "queryEngine.targetPartitions".into(),
+                value: 1,
+            },
+            QuerySettingValueV1::Integer {
+                key: "queryEngine.batchSize".into(),
+                value: 512,
+            },
+            QuerySettingValueV1::Boolean {
+                key: "queryEngine.parquetPushdownFilters".into(),
+                value: false,
+            },
+        ],
+    };
+    let prepared_query = worker
+        .connection
+        .prepare_query_job_with_policy(
+            HostJobRequest {
+                operation_key: "lifecycle.query".into(),
+                owner: owner(OwnerKind::Session, "window-native", &session_id),
+                session_id: Some(session_id.clone()),
+                private_request: serde_json::to_vec(&serde_json::json!({
+                    "sql": "select id, value from data order by id",
+                    "planOnlyUnavailable": true,
+                }))
+                .unwrap(),
+                source_reference: Some("source-open-complete".into()),
+                connection_revision: None,
+                source_authority: None,
+            },
+            engine_settings,
+            open_policy,
+        )
+        .unwrap();
+    let query_job = worker
+        .connection
+        .submit_prepared(&prepared_query)
+        .unwrap()
+        .job
+        .unwrap();
+    let query_terminal = worker.connection.wait_for_terminal(&query_job).unwrap();
+    assert_eq!(
+        JobState::try_from(query_terminal.state).unwrap(),
+        JobState::Succeeded
+    );
+    let query_reference = query_terminal.result.unwrap();
+    let query_run: QueryRunEnvelopeV1 =
+        serde_json::from_slice(query_reference.query_run_envelope_json.as_deref().unwrap())
+            .unwrap();
+    assert_eq!(query_run.target.revision, open["revision"]);
+    assert_eq!(query_run.engine.engine_id, "datafusion");
+    assert_eq!(query_run.result_coverage.total_rows, 8);
+    assert_eq!(query_run.result_coverage.retained_rows, 8);
+    assert!(query_run.result_coverage.complete_execution);
+    let plan_only = query_run
+        .evidence
+        .iter()
+        .find(|evidence| evidence.kind == QueryEvidenceKindV1::PlanOnly)
+        .unwrap();
+    assert_eq!(
+        plan_only.availability,
+        QueryEvidenceAvailabilityV1::Unavailable
+    );
+    let query_result = worker
+        .connection
+        .fetch_result(query_reference.clone())
+        .unwrap();
+    let query_result: serde_json::Value =
+        serde_json::from_slice(&query_result.private_result).unwrap();
+    assert_eq!(query_result["output"]["execution"]["totalRows"], 8);
+    assert_eq!(
+        query_result["output"]["execution"]["rows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
+    assert!(
+        !query_result["output"]["observedEngineOptions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        worker
+            .connection
+            .acknowledge_result(query_reference)
+            .unwrap(),
+        AckDisposition::Claimed
+    );
 
     let at_capacity = submit_open(
         &worker.connection,
@@ -414,7 +523,10 @@ fn start_connected_worker() -> ConnectedWorker {
             launch_nonce: request.launch_nonce.clone(),
             process_epoch: request.process_epoch.clone(),
             connection_epoch: 1,
-            selected_function_ids: BTreeSet::from(["parquet.recognize".into()]),
+            selected_function_ids: BTreeSet::from([
+                "parquet.query".into(),
+                "parquet.recognize".into(),
+            ]),
             policy: managed_operation_protocol_policy_v1(),
         },
     )
@@ -490,11 +602,11 @@ fn startup_request() -> WorkerStartupRequestV1 {
         },
         worker_group_id: "prisena.default-worker.v1".into(),
         format_ids: vec!["parquet".into()],
-        provided_functions: vec!["parquet.recognize".into()],
-        selected_function_ids: vec!["parquet.recognize".into()],
+        provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
+        selected_function_ids: vec!["parquet.query".into(), "parquet.recognize".into()],
         compiled_private_roles: vec![
             "adapter.parquet.lifecycle-test.v1".into(),
-            "private-catalog.1ac20fbe8b1bf9fd72a00de3906f7194dc79966c375b479ce8352b2407d75290"
+            "private-catalog.c23575aa2ecf435635e6c5461187fd6434eb14874b15b48140f61c133baf3d54"
                 .into(),
         ],
         build_groups: vec![

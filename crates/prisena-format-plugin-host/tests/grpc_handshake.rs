@@ -30,7 +30,7 @@ fn host_config(artifact: ArtifactIdentity) -> WorkerConnectionConfig {
         launch_nonce: "1".repeat(64),
         process_epoch: "epoch-grpc-test".into(),
         connection_epoch: 1,
-        selected_function_ids: BTreeSet::from(["parquet.recognize".into()]),
+        selected_function_ids: BTreeSet::from(["parquet.query".into(), "parquet.recognize".into()]),
         policy: managed_operation_protocol_policy_v1(),
     }
 }
@@ -47,6 +47,7 @@ fn mismatched_artifact_fences_the_two_lane_handshake() {
             operation_contract: catalog.operation_contract.clone(),
             operation_catalog: catalog,
             artifact: artifact('a'),
+            worker_group_id: "test.worker".into(),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch-grpc-test".into(),
             connection_epoch: 1,
@@ -93,6 +94,7 @@ fn dropping_the_host_connection_closes_both_required_lanes() {
             operation_contract: catalog.operation_contract.clone(),
             operation_catalog: catalog,
             artifact: artifact('a'),
+            worker_group_id: "test.worker".into(),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch-grpc-test".into(),
             connection_epoch: 1,
@@ -128,6 +130,7 @@ fn losing_one_lane_before_hello_retires_the_worker_epoch() {
             operation_contract: catalog.operation_contract.clone(),
             operation_catalog: catalog,
             artifact: artifact('a'),
+            worker_group_id: "test.worker".into(),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch-grpc-test".into(),
             connection_epoch: 1,

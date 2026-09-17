@@ -1138,6 +1138,11 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
     let host_catalog = HostCatalog::managed(Vec::new()).unwrap();
     let format = host_catalog.format("parquet").unwrap();
     let function = host_catalog.function("parquet.recognize").unwrap();
+    let query_function = host_catalog.function("parquet.query").unwrap();
+    let mut compiled_private_roles = function.uses.clone();
+    compiled_private_roles.extend(query_function.uses.clone());
+    compiled_private_roles.sort();
+    compiled_private_roles.dedup();
     let manifest = FormatPackageManifestV1 {
         schema_version: PACKAGE_SCHEMA_V1.into(),
         package_id: "prisena.lifecycle.test.v1".into(),
@@ -1145,18 +1150,24 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
         platform: platform.clone(),
         provider: FormatProviderV1::WorkerGroup {
             worker_group_id: "test.parquet.worker".into(),
-            build_groups: vec![CoarseBuildGroup {
-                format_id: "parquet".into(),
-                kind: CoarseBuildGroupKind::Inspect,
-            }],
-            compiled_private_roles: function.uses.clone(),
+            build_groups: vec![
+                CoarseBuildGroup {
+                    format_id: "parquet".into(),
+                    kind: CoarseBuildGroupKind::Inspect,
+                },
+                CoarseBuildGroup {
+                    format_id: "parquet".into(),
+                    kind: CoarseBuildGroupKind::Query,
+                },
+            ],
+            compiled_private_roles,
             executable_path: worker_path,
         },
         artifact_files: vec![worker.clone(), operation_catalog_artifact.clone()],
         formats: vec![FormatContributionV1 {
             format_id: "parquet".into(),
             frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-            provided_functions: vec!["parquet.recognize".into()],
+            provided_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
             source_modes: vec![SourceMode::LocalFd],
             recognizers: vec![RecognizerDeclarationV1 {
                 candidate_kind: RecognitionCandidateKind::File,
@@ -1181,7 +1192,7 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
                 manifest_sha256: digest(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[worker, operation_catalog_artifact]),
             },
-            selected_functions: vec!["parquet.recognize".into()],
+            selected_functions: vec!["parquet.query".into(), "parquet.recognize".into()],
             expected_worker: None,
         }],
     };

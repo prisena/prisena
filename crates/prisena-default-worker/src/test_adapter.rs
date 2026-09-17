@@ -1,11 +1,21 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use datafusion::arrow::array::{StringArray, UInt64Array};
+use datafusion::arrow::datatypes::{DataType, Field, Schema};
+use datafusion::arrow::record_batch::RecordBatch;
+use datafusion::catalog::TableProvider;
+use datafusion::datasource::MemTable;
 use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
 use prisena_format_plugin_contract::{
-    OperationAuthorityKindV1, OperationClassV1, OperationDeclarationV1, PlatformIdentity,
-    Sha256Digest,
+    InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1, OperationDeclarationV1,
+    PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1, QueryEngineVersionV1,
+    QueryEvidenceAvailabilityV1, QueryEvidenceBindingV1, QueryEvidenceDeclarationV1,
+    QueryEvidenceKindV1, QueryEvidenceOutcomeV1, QueryExecutionLocusV1,
+    QueryImplementationDeclarationV1, QueryProfileIdentityV1, QueryResultCoverageV1,
+    QueryRunEnvelopeV1, QuerySettingDescriptorV1, QuerySourceBindingKindV1, QueryTargetBindingV1,
+    QueryWorkerBindingV1, Sha256Digest, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
@@ -19,6 +29,8 @@ use crate::catalog::{
     AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
     InspectionTargetKind, OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
 };
+use crate::query_engine::{DataFusionSettings, execute_query};
+use prisena_query::ExecutionRetentionLimits;
 
 const MIB: u64 = 1024 * 1024;
 const MAX_TEST_STRUCTURE_ITEMS: u32 = 256;
@@ -38,6 +50,7 @@ struct LifecycleSession {
     retained_bytes: u64,
     projection_limit: usize,
     applied_policy: AppliedOpenBudget,
+    provider: Arc<dyn TableProvider>,
 }
 
 impl DefaultFormatAdapter for LifecycleTestAdapter {
@@ -64,9 +77,9 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             ),
             operation(
                 "lifecycle.query",
-                "parquet.recognize",
+                "parquet.query",
                 OperationClassV1::EngineExecution,
-                &["lifecycle.open"],
+                &[],
                 true,
                 vec![OperationAuthorityKindV1::LocalFileRead],
                 Some(editor_profile.profile_id.clone()),
@@ -89,11 +102,10 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             adapter_id: "adapter.parquet.lifecycle-test.v1".into(),
             format_id: "parquet".into(),
             inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
-            functions: vec![function(
-                "parquet.recognize",
-                &[],
-                &frontend_profile.profile_id,
-            )],
+            functions: vec![
+                function("parquet.recognize", &[], &frontend_profile.profile_id),
+                function("parquet.query", &[], &frontend_profile.profile_id),
+            ],
             profiles,
             operations,
             production_ready: false,
@@ -105,11 +117,18 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
-        let request: LifecycleRequest = serde_json::from_slice(&job.private_request)
-            .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "request"))?;
         if job.operation_key == "lifecycle.open" {
+            let request: LifecycleRequest = serde_json::from_slice(&job.private_request)
+                .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "request"))?;
             return self.open(job, request, context);
         }
+        if job.operation_key == "lifecycle.query" {
+            let request: LifecycleQueryRequest = serde_json::from_slice(&job.private_request)
+                .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "query"))?;
+            return self.query(job, request, context);
+        }
+        let request: LifecycleRequest = serde_json::from_slice(&job.private_request)
+            .map_err(|_| AdapterFailure::new("privateSchemaMismatch", "request"))?;
         context.check_cancelled()?;
         if job.source.is_some() {
             context.authorize_read_attempt()?;
@@ -146,6 +165,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
         Ok(AdapterResult {
             private_result,
             published_session_id: None,
+            query_run: None,
         })
     }
 
@@ -192,6 +212,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
         Ok(AdapterResult {
             private_result,
             published_session_id: None,
+            query_run: None,
         })
     }
 
@@ -273,6 +294,7 @@ impl LifecycleTestAdapter {
             .map(|(index, node)| format!("{index}:{node}"))
             .collect::<Vec<_>>();
         let overview = request.value.clone();
+        let provider = lifecycle_provider(request.structure_items)?;
         let private_result = serde_json::to_vec(&serde_json::json!({
             "operationKey": job.operation_key,
             "value": request.value,
@@ -314,12 +336,179 @@ impl LifecycleTestAdapter {
                     .unwrap_or(usize::MAX)
                     .min(MAX_PROJECTION_ITEMS),
                 applied_policy,
+                provider,
             },
         );
         context.report_progress("publish", 3, Some(3));
         Ok(AdapterResult {
             private_result,
             published_session_id: Some(session_id),
+            query_run: None,
+        })
+    }
+
+    fn query(
+        &self,
+        job: AdapterJob,
+        request: LifecycleQueryRequest,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        context.check_cancelled()?;
+        let session_id = job
+            .session_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingSession", "query"))?;
+        let (revision, provider) = {
+            let sessions = self
+                .sessions
+                .lock()
+                .map_err(|_| AdapterFailure::new("adapterState", "session"))?;
+            let session = sessions
+                .get(session_id)
+                .ok_or_else(|| AdapterFailure::new("unknownSession", "session"))?;
+            if session.window_id != job.owner.window_id.as_deref().unwrap_or_default() {
+                return Err(AdapterFailure::new("sessionOwnerMismatch", "session"));
+            }
+            (session.revision.clone(), Arc::clone(&session.provider))
+        };
+        let contribution = self.contribution(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        });
+        let declaration = contribution
+            .operations
+            .iter()
+            .find(|operation| operation.operation.operation_key == job.operation_key)
+            .and_then(|operation| operation.operation.query.as_ref())
+            .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "query"))?;
+        let engine_settings = job
+            .query_settings
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "settings"))?;
+        validate_query_settings_v1(declaration, engine_settings)
+            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+        let settings = DataFusionSettings::decode(engine_settings)
+            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+        let rows = usize::try_from(job.result_policy.rows).unwrap_or(usize::MAX);
+        let batches = usize::try_from(job.result_policy.batch_summaries).unwrap_or(usize::MAX);
+        let cell_characters =
+            usize::try_from(job.result_policy.cell_characters).unwrap_or(usize::MAX);
+        context.report_progress("execute", 0, Some(2));
+        let output = execute_query(
+            provider,
+            &request.sql,
+            &job.job_id,
+            settings,
+            ExecutionRetentionLimits {
+                rows,
+                batch_summaries: batches,
+                cell_characters,
+            },
+        )
+        .map_err(|_| AdapterFailure::new("queryExecutionFailed", "datafusion"))?;
+        context.check_cancelled()?;
+        context.report_progress("validate", 1, Some(2));
+        let final_revision_valid = request.final_witness_valid
+            && self.sessions.lock().ok().and_then(|sessions| {
+                sessions
+                    .get(session_id)
+                    .map(|session| session.revision == revision)
+            }) == Some(true);
+        if !final_revision_valid {
+            return Err(AdapterFailure::new("finalWitnessMismatch", "revision"));
+        }
+
+        let total_rows = output.execution.total_rows;
+        let total_batches = output.execution.total_batches as u64;
+        let column_count = output.execution.columns.len() as u64;
+        let retained_rows = output.execution.rows.len() as u64;
+        let retained_cells = output
+            .execution
+            .rows
+            .iter()
+            .map(|row| row.len() as u64)
+            .sum();
+        let retained_plan_artifacts = output.execution.retained_plan_artifacts() as u64;
+        let evidence = declaration
+            .evidence
+            .iter()
+            .map(|item| {
+                let unavailable =
+                    request.plan_only_unavailable && item.kind == QueryEvidenceKindV1::PlanOnly;
+                QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability: if unavailable {
+                        QueryEvidenceAvailabilityV1::Unavailable
+                    } else {
+                        QueryEvidenceAvailabilityV1::Available
+                    },
+                    reason: unavailable.then(|| "optional-plan-unavailable".into()),
+                }
+            })
+            .collect();
+        let target_kind = job
+            .target_kind
+            .ok_or_else(|| AdapterFailure::new("missingQueryTarget", "query"))?;
+        let private_result = serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": "prisena-datafusion-query-result-v1",
+            "runId": job.job_id.clone(),
+            "sql": request.sql.clone(),
+            "targetRevision": revision.clone(),
+            "engineVersion": datafusion::DATAFUSION_VERSION,
+            "output": output,
+        }))
+        .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+        let query_run = QueryRunEnvelopeV1 {
+            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+            run_id: job.job_id.clone(),
+            function_id: job.function_id.clone(),
+            worker: QueryWorkerBindingV1 {
+                worker_group_id: job.worker_group_id.clone(),
+                process_epoch: job.process_epoch.clone(),
+                operation_key: job.operation_key.clone(),
+            },
+            target: QueryTargetBindingV1 {
+                target_kind,
+                private_binding_schema: QueryProfileIdentityV1 {
+                    profile_id: "target.parquet.lifecycle.v1".into(),
+                    sha256: digest(b"prisena-default-worker:target.parquet.lifecycle.v1"),
+                },
+                revision: revision.clone(),
+            },
+            engine: QueryEngineBindingV1 {
+                engine_id: declaration.engine_id.clone(),
+                version: QueryEngineVersionV1::Available {
+                    version: datafusion::DATAFUSION_VERSION.into(),
+                },
+                execution_locus: declaration.execution_locus,
+            },
+            job_policy_revision: job.policy_revision.clone(),
+            job_policy: job.job_policy,
+            admission_policy_revision: job.admission_policy_revision.clone(),
+            settings: engine_settings.clone(),
+            result_coverage: QueryResultCoverageV1 {
+                total_rows,
+                retained_rows,
+                total_batches,
+                retained_batch_summaries: output.execution.batches.len() as u64,
+                total_cells: total_rows.saturating_mul(column_count),
+                retained_cells,
+                total_plan_artifacts: retained_plan_artifacts,
+                retained_plan_artifacts,
+                cell_character_limit: job.result_policy.cell_characters,
+                result_payload_bytes: private_result.len() as u64,
+                result_payload_limit_bytes: job.result_policy.payload_bytes,
+                complete_execution: true,
+            },
+            evidence,
+        };
+        context.report_progress("complete", 2, Some(2));
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: None,
+            query_run: Some(query_run),
         })
     }
 }
@@ -339,6 +528,16 @@ struct LifecycleRequest {
     fail_after_capture: bool,
     #[serde(default = "default_true")]
     final_witness_valid: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LifecycleQueryRequest {
+    sql: String,
+    #[serde(default = "default_true")]
+    final_witness_valid: bool,
+    #[serde(default)]
+    plan_only_unavailable: bool,
 }
 
 #[derive(Deserialize)]
@@ -461,6 +660,25 @@ fn retained_account(retained_bytes: u64) -> serde_json::Value {
     })
 }
 
+fn lifecycle_provider(rows: u32) -> Result<Arc<dyn TableProvider>, AdapterFailure> {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::UInt64, false),
+        Field::new("value", DataType::Utf8, false),
+    ]));
+    let ids = UInt64Array::from((0..u64::from(rows)).collect::<Vec<_>>());
+    let values = StringArray::from(
+        (0..rows)
+            .map(|index| format!("row-{index}"))
+            .collect::<Vec<_>>(),
+    );
+    let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(ids), Arc::new(values)])
+        .map_err(|_| AdapterFailure::new("providerBuildFailed", "record-batch"))?;
+    Ok(Arc::new(
+        MemTable::try_new(schema, vec![vec![batch]])
+            .map_err(|_| AdapterFailure::new("providerBuildFailed", "mem-table"))?,
+    ))
+}
+
 fn default_true() -> bool {
     true
 }
@@ -505,6 +723,76 @@ fn operation(
         PrivateProfileKind::ResultSchema,
     );
     profiles.extend([request.clone(), result.clone()]);
+    let (query, settings_profile_id, evidence_profile_ids) =
+        if class == OperationClassV1::EngineExecution {
+            let settings = profile(
+                "settings.datafusion.lifecycle.v1",
+                PrivateProfileKind::SettingsSchema,
+            );
+            let evidence = [
+                (
+                    "evidence.datafusion.raw.lifecycle.v1",
+                    QueryEvidenceKindV1::Raw,
+                ),
+                (
+                    "evidence.datafusion.map.lifecycle.v1",
+                    QueryEvidenceKindV1::Map,
+                ),
+                (
+                    "evidence.datafusion.profile.lifecycle.v1",
+                    QueryEvidenceKindV1::Profile,
+                ),
+                (
+                    "evidence.datafusion.metrics.lifecycle.v1",
+                    QueryEvidenceKindV1::Metrics,
+                ),
+                (
+                    "evidence.datafusion.plan-only.lifecycle.v1",
+                    QueryEvidenceKindV1::PlanOnly,
+                ),
+            ]
+            .map(|(id, kind)| (profile(id, PrivateProfileKind::Evidence), kind));
+            profiles.push(settings.clone());
+            profiles.extend(evidence.iter().map(|(profile, _)| profile.clone()));
+            let editor = editor_profile_id
+                .as_ref()
+                .and_then(|id| profiles.iter().find(|profile| &profile.profile_id == id))
+                .expect("Query operation has an editor profile");
+            let query = QueryImplementationDeclarationV1 {
+                accepted_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
+                engine_id: "datafusion".into(),
+                engine_display_name: "DataFusion".into(),
+                execution_locus: QueryExecutionLocusV1::WorkerProcess,
+                source_binding_kinds: vec![QuerySourceBindingKindV1::OwnedSessionRevision],
+                default_for_owned_session: true,
+                settings_schema: query_profile(&settings),
+                settings: datafusion_setting_descriptors(),
+                editor_profile: query_profile(editor),
+                evidence: evidence
+                    .iter()
+                    .map(|(profile, kind)| QueryEvidenceDeclarationV1 {
+                        kind: *kind,
+                        profile: query_profile(profile),
+                        execution_binding: if *kind == QueryEvidenceKindV1::PlanOnly {
+                            QueryEvidenceBindingV1::PlanOnly
+                        } else {
+                            QueryEvidenceBindingV1::SameExecution
+                        },
+                        required: false,
+                    })
+                    .collect(),
+            };
+            (
+                Some(query),
+                Some(settings.profile_id),
+                evidence
+                    .into_iter()
+                    .map(|(profile, _)| profile.profile_id)
+                    .collect(),
+            )
+        } else {
+            (None, None, Vec::new())
+        };
     AdapterOperationDeclaration {
         operation: OperationDeclarationV1 {
             operation_key: operation_key.into(),
@@ -517,17 +805,63 @@ fn operation(
             cancellable: class != OperationClassV1::RetainedProjection,
             requires_execution_permit,
             required_authority,
+            opened_target_kind: (class == OperationClassV1::Open)
+                .then_some(InspectionTargetKindV1::ParquetFile),
+            query,
         },
         requires: requires.iter().map(|value| (*value).into()).collect(),
         accepted_target_kinds: vec![InspectionTargetKind::ParquetFile],
         profiles: OperationProfiles {
             request_profile_id: request.profile_id,
             result_profile_id: result.profile_id,
-            settings_profile_id: None,
-            evidence_profile_ids: Vec::new(),
+            settings_profile_id,
+            evidence_profile_ids,
             editor_profile_id,
         },
     }
+}
+
+fn query_profile(profile: &PrivateProfileDeclaration) -> QueryProfileIdentityV1 {
+    QueryProfileIdentityV1 {
+        profile_id: profile.profile_id.clone(),
+        sha256: profile.sha256.clone(),
+    }
+}
+
+fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
+    vec![
+        QuerySettingDescriptorV1::NullableInteger {
+            key: "queryEngine.memoryLimitMib".into(),
+            display_name: "Memory limit (MiB)".into(),
+            minimum: 256,
+            maximum: 1_048_576,
+            default: None,
+        },
+        QuerySettingDescriptorV1::Boolean {
+            key: "queryEngine.diskSpill".into(),
+            display_name: "Disk spill".into(),
+            default: true,
+        },
+        QuerySettingDescriptorV1::Integer {
+            key: "queryEngine.targetPartitions".into(),
+            display_name: "Target partitions".into(),
+            minimum: 0,
+            maximum: 64,
+            default: 0,
+        },
+        QuerySettingDescriptorV1::Integer {
+            key: "queryEngine.batchSize".into(),
+            display_name: "Batch size".into(),
+            minimum: 512,
+            maximum: 65_536,
+            default: 8_192,
+        },
+        QuerySettingDescriptorV1::Boolean {
+            key: "queryEngine.parquetPushdownFilters".into(),
+            display_name: "Parquet filter pushdown".into(),
+            default: false,
+        },
+    ]
 }
 
 fn profile(profile_id: &str, kind: PrivateProfileKind) -> PrivateProfileDeclaration {

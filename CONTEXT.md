@@ -4,10 +4,12 @@ Prisena is an environment for examining data-storage structure and query evidenc
 
 > **Status note:** The selected native foundation now implements Worker
 > availability, common asynchronous Jobs, delegated source authority and
-> Worker-owned Session attachment through opaque host handles. Production
-> format adapters, frontend integration and the Application Worker Cutover are
-> still pending, so the current application remains on the static compatibility
-> baseline.
+> Worker-owned Session attachment through opaque host handles. The common
+> Session Query route now freezes Worker-qualified engine/settings identity and
+> attaches only a validated bounded immutable Run; a non-shipping lifecycle
+> adapter proves the DataFusion path. Production format adapters, live frontend
+> integration and the Application Worker Cutover are still pending, so the
+> current application remains on the static compatibility baseline.
 
 ## Language
 
