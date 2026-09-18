@@ -232,6 +232,26 @@ impl FormatOptions {
         Ok(())
     }
 
+    pub(crate) fn validate_iceberg(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
+        validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
+        range(
+            "Iceberg data file rows",
+            self.iceberg.data_file_rows,
+            1,
+            1_048_576,
+        )?;
+        for &table in &spec.tables {
+            layout_guard(
+                "Iceberg",
+                table,
+                upper_rows(table, spec.scale_factor),
+                Some(self.iceberg.data_file_rows),
+                &self.iceberg.parquet,
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
         validate_parquet("Parquet", &self.parquet)?;
         validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;

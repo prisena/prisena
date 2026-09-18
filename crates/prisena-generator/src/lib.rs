@@ -10,6 +10,8 @@ mod csv_generation;
 mod dataset;
 #[cfg(feature = "all-writers")]
 mod generation;
+#[cfg(feature = "iceberg-writer")]
+mod iceberg_generation;
 pub mod options;
 #[cfg(feature = "orc-writer")]
 mod orc_generation;
@@ -30,6 +32,8 @@ pub use avro_generation::generate_avro;
 pub use csv_generation::generate_csv;
 #[cfg(feature = "all-writers")]
 pub use generation::generate;
+#[cfg(feature = "iceberg-writer")]
+pub use iceberg_generation::generate_iceberg;
 pub use options::*;
 #[cfg(feature = "orc-writer")]
 pub use orc_generation::generate_orc;

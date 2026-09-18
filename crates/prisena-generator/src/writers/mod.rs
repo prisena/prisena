@@ -6,7 +6,7 @@ mod child;
 pub(crate) mod csv;
 #[cfg(feature = "all-writers")]
 pub(crate) mod delta;
-#[cfg(feature = "all-writers")]
+#[cfg(any(feature = "all-writers", feature = "iceberg-writer"))]
 pub(crate) mod iceberg;
 #[cfg(feature = "all-writers")]
 pub(crate) mod java;

@@ -951,6 +951,22 @@ impl IcebergTable {
         let rebound = Arc::new(source.with_store(store));
         super::query::build_remote_query_provider(self, rebound).await
     }
+
+    /// Revalidate the complete retained positive and negative object closure
+    /// through a freshly reacquired caller-owned store. Worker composition
+    /// uses this after child capture and before Session publication, while
+    /// retaining no credential capability in the public interface.
+    pub async fn validate_remote_closure_with_store(
+        &self,
+        store: Arc<dyn IcebergRemoteStore>,
+    ) -> Result<(), IcebergOpenError> {
+        let source = self.arena.remote_source.as_ref().ok_or_else(|| {
+            IcebergOpenError::RemoteClosure(
+                "local Iceberg tables do not accept a remote store".to_owned(),
+            )
+        })?;
+        source.with_store(store).validate().await
+    }
 }
 
 #[derive(Clone, Debug)]
