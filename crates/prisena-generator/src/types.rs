@@ -213,6 +213,19 @@ impl GenerationSpec {
         self.format_options.validate_paimon()
     }
 
+    /// Validate the Iceberg writer without importing unrelated table writers
+    /// or their runtime and option policy.
+    pub fn validate_iceberg(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Iceberg] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The Iceberg writer accepts only the Iceberg output format.",
+            ));
+        }
+        self.format_options.validate_iceberg(self)
+    }
+
     fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8

@@ -71,6 +71,10 @@ assert_contains 'cargo test -p prisena-default-worker --test paimon_worker --loc
 assert_contains '--no-default-features --features format-paimon'
 assert_contains 'run_default_worker_silo_test silo_default_worker_paimon_round_trip'
 assert_contains 'run_default_worker_silo_test silo_default_worker_paimon_endpoint_unavailable_is_typed'
+assert_contains 'cargo test -p prisena-default-worker --test iceberg_worker --locked'
+assert_contains '--no-default-features --features format-iceberg'
+assert_contains 'run_default_worker_iceberg_silo_test silo_default_worker_iceberg_round_trip'
+assert_contains 'run_default_worker_iceberg_silo_test silo_default_worker_iceberg_endpoint_unavailable_is_typed'
 assert_before 'trap cleanup EXIT INT TERM' \
   'cargo run --quiet -p prisena-iceberg --example generate_silo_fixture --locked --'
 

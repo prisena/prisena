@@ -25,7 +25,8 @@ use super::local::IcebergLocalRoot;
 use super::remote::{IcebergRemoteArenaSource, IcebergRemoteObject};
 use super::{IcebergMemberContent, IcebergQueryAvailability, IcebergTable, reference_to_path};
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IcebergProviderInventory {
     pub manifest_list_paths: u64,
     pub manifest_paths: u64,
@@ -37,7 +38,8 @@ pub struct IcebergProviderInventory {
     pub unattached_active_delete_paths: u64,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IcebergQueryAudit {
     pub read_operations: u64,
     pub observed_paths: u64,

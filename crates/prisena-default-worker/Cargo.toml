@@ -90,10 +90,22 @@ format-paimon = [
     "prisena-generator/paimon-writer",
 ]
 format-iceberg = [
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:futures-util",
+    "dep:http",
+    "dep:object_store",
+    "dep:prisena-capture",
+    "dep:prisena-generator",
+    "dep:prisena-model",
     "dep:prisena-iceberg",
     "dep:prisena-parquet",
     "dep:prisena-orc",
     "dep:prisena-avro",
+    "dep:reqwest",
+    "dep:url",
+    "prisena-generator/iceberg-writer",
 ]
 format-delta = ["dep:prisena-delta", "dep:prisena-parquet"]
 format-hudi = ["dep:prisena-hudi", "dep:prisena-parquet"]
@@ -133,6 +145,10 @@ required-features = ["format-orc"]
 [[test]]
 name = "paimon_worker"
 required-features = ["format-paimon"]
+
+[[test]]
+name = "iceberg_worker"
+required-features = ["format-iceberg"]
 
 [[test]]
 name = "native_process"

@@ -29,6 +29,7 @@ pub const AVRO_FRONTEND_CONTRACT_REVISION_V1: &str = "avro-frontend-contract-v1"
 pub const ORC_FRONTEND_CONTRACT_REVISION_V1: &str = "orc-frontend-contract-v1";
 pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contract-v1";
 pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
+pub const ICEBERG_FRONTEND_CONTRACT_REVISION_V1: &str = "iceberg-frontend-contract-v1";
 pub const MAX_DIAGNOSTIC_SUBJECT_BYTES: usize = 96;
 pub const MAX_WORKER_DISPLAY_NAME_BYTES: usize = 96;
 pub const SHA256_HEX_LENGTH: usize = 64;
@@ -736,6 +737,8 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
         frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let paimon_frontend =
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
+    let iceberg_frontend =
+        frontend_contract("iceberg", ICEBERG_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let formats = vec![
         FormatCatalogEntryV1 {
             format_id: "avro".into(),
@@ -746,6 +749,11 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             format_id: "csv".into(),
             recognition_function_id: "csv.recognize".into(),
             frontend_contract_sha256: csv_frontend,
+        },
+        FormatCatalogEntryV1 {
+            format_id: "iceberg".into(),
+            recognition_function_id: "iceberg.recognize".into(),
+            frontend_contract_sha256: iceberg_frontend,
         },
         FormatCatalogEntryV1 {
             format_id: "orc".into(),
@@ -836,6 +844,127 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
         ),
         function("csv.query", "csv", &[], CoarseBuildGroupKind::Query),
         function("csv.generate", "csv", &[], CoarseBuildGroupKind::Generate),
+        function(
+            "iceberg.recognize",
+            "iceberg",
+            &[],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.open",
+            "iceberg",
+            &["iceberg.recognize"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.snapshot",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.schema",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.partition-specs",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.sort-orders",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.manifests",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.files",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.retained-values",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.quick-look",
+            "iceberg",
+            &["iceberg.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function("iceberg.query", "iceberg", &[], CoarseBuildGroupKind::Query),
+        function(
+            "iceberg.generate",
+            "iceberg",
+            &[],
+            CoarseBuildGroupKind::Generate,
+        ),
+        function(
+            "iceberg.child.parquet.structure",
+            "iceberg",
+            &["iceberg.files"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.parquet.preview",
+            "iceberg",
+            &["iceberg.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.parquet.page-introspect",
+            "iceberg",
+            &["iceberg.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.orc.structure",
+            "iceberg",
+            &["iceberg.files"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.orc.preview",
+            "iceberg",
+            &["iceberg.child.orc.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.orc.stream-introspect",
+            "iceberg",
+            &["iceberg.child.orc.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.avro.structure",
+            "iceberg",
+            &["iceberg.files"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.avro.preview",
+            "iceberg",
+            &["iceberg.child.avro.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "iceberg.child.avro.block-detail",
+            "iceberg",
+            &["iceberg.child.avro.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
         function("orc.recognize", "orc", &[], CoarseBuildGroupKind::Inspect),
         function(
             "orc.open",
@@ -1097,6 +1226,27 @@ fn managed_private_uses(function_id: &str) -> Vec<String> {
         "csv.query" => &["csv.provider", "csv.reader", "shared.query-engine"],
         "csv.generate" => &["csv.writer"],
         value if value.starts_with("csv.") => &["csv.reader"],
+        "iceberg.recognize" => &["iceberg.recognizer"],
+        "iceberg.open" | "iceberg.query" => &[
+            "iceberg.child.avro-reader",
+            "iceberg.child.orc-reader",
+            "iceberg.child.parquet-reader",
+            "iceberg.provider",
+            "iceberg.reader",
+            "shared.query-engine",
+        ],
+        "iceberg.generate" => &["iceberg.data.parquet-writer", "iceberg.writer"],
+        value if value.starts_with("iceberg.child.parquet.") => {
+            &["iceberg.child.parquet-reader", "iceberg.reader"]
+        }
+        value if value.starts_with("iceberg.child.orc.") => {
+            &["iceberg.child.orc-reader", "iceberg.reader"]
+        }
+        value if value.starts_with("iceberg.child.avro.") => {
+            &["iceberg.child.avro-reader", "iceberg.reader"]
+        }
+        "iceberg.quick-look" => &["iceberg.quick-look-projector", "iceberg.reader"],
+        value if value.starts_with("iceberg.") => &["iceberg.reader"],
         "orc.recognize" => &["orc.recognizer"],
         "orc.query" => &["orc.provider", "orc.reader", "shared.query-engine"],
         "orc.generate" => &["orc.helper-client", "orc.tpch", "orc.writer"],
@@ -1161,6 +1311,7 @@ pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
     vec![
         frontend_contract("avro", AVRO_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1),
+        frontend_contract("iceberg", ICEBERG_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("orc", ORC_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1),
@@ -1187,6 +1338,16 @@ fn frontend_contract(format_id: &str, revision: &str) -> FrontendContractIdentit
             (
                 "src/components/csv/quickLookCsv.ts",
                 include_bytes!("../../../src/components/csv/quickLookCsv.ts"),
+            ),
+        ],
+        "iceberg" => &[
+            (
+                "src/components/iceberg/IcebergStructureViews.tsx",
+                include_bytes!("../../../src/components/iceberg/IcebergStructureViews.tsx"),
+            ),
+            (
+                "src/components/iceberg/quickLookIceberg.ts",
+                include_bytes!("../../../src/components/iceberg/quickLookIceberg.ts"),
             ),
         ],
         "orc" => &[
@@ -1592,7 +1753,7 @@ mod tests {
         );
         assert_eq!(startup_contract.startup_contract_digest_sha256.0.len(), 64);
         let frontends = managed_frontend_contracts_v1();
-        assert_eq!(frontends.len(), 5);
+        assert_eq!(frontends.len(), 6);
         assert_eq!(
             frontends
                 .iter()

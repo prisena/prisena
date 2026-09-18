@@ -403,17 +403,36 @@ run_default_worker_silo_test() {
       "$test_name" -- --ignored --exact --nocapture
 }
 
+run_default_worker_iceberg_silo_test() {
+  local test_name=$1
+  env -u AWS_SESSION_TOKEN \
+    AWS_ACCESS_KEY_ID="$APP_ACCESS_KEY" \
+    AWS_SECRET_ACCESS_KEY="$APP_SECRET_KEY" \
+    PRISENA_SILO_ENDPOINT="$ENDPOINT" \
+    PRISENA_SILO_BUCKET="$BUCKET" \
+    PRISENA_SILO_PREFIX="$PREFIX" \
+    PRISENA_SILO_ICEBERG_METADATA="$ICEBERG_METADATA_RELATIVE" \
+    cargo test -p prisena-default-worker --test iceberg_worker --locked \
+      --no-default-features --features format-iceberg \
+      "$test_name" -- --ignored --exact --nocapture
+}
+
 echo "Running signed discovery plus Parquet, Paimon, Iceberg, Delta, and Hudi black-box checks"
 (CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_test silo_remote_workbench_round_trip)
 echo "Running the Paimon default Worker against the pinned Silo service"
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test silo_default_worker_paimon_round_trip)
+echo "Running the Iceberg default Worker against the pinned Silo service"
+(CDPATH= cd -- "$REPOSITORY_ROOT" && \
+  run_default_worker_iceberg_silo_test silo_default_worker_iceberg_round_trip)
 
 docker stop --time 10 "$CONTAINER_NAME" >/dev/null
 echo "Running endpoint-unavailable check"
 (CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_test silo_endpoint_unavailable_is_typed)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test silo_default_worker_paimon_endpoint_unavailable_is_typed)
+(CDPATH= cd -- "$REPOSITORY_ROOT" && \
+  run_default_worker_iceberg_silo_test silo_default_worker_iceberg_endpoint_unavailable_is_typed)
 
 docker start "$CONTAINER_NAME" >/dev/null
 refresh_endpoint
@@ -422,5 +441,7 @@ echo "Running post-restart recovery check"
 (CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_test silo_remote_workbench_round_trip)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test silo_default_worker_paimon_round_trip)
+(CDPATH= cd -- "$REPOSITORY_ROOT" && \
+  run_default_worker_iceberg_silo_test silo_default_worker_iceberg_round_trip)
 
 echo "Silo integration passed for $RELEASE_TAG ($RESOLVED_ARCHITECTURE)"

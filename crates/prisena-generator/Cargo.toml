@@ -17,12 +17,11 @@ all-writers = [
     "avro-writer",
     "csv-writer",
     "paimon-writer",
+    "iceberg-writer",
     "dep:deltalake",
     "dep:getrandom",
-    "dep:iceberg",
     "dep:rustix",
     "dep:tempfile",
-    "dep:url",
 ]
 parquet-writer = ["dep:arrow-array", "dep:arrow-schema", "dep:parquet"]
 orc-writer = ["dep:libc", "dep:sha2", "dep:tempfile"]
@@ -31,6 +30,9 @@ csv-writer = ["dep:csv"]
 # Paimon's native writer consumes the same Arrow batches as the Parquet writer
 # and produces Parquet-backed data files, so that is its only writer closure.
 paimon-writer = ["parquet-writer", "dep:paimon", "dep:tokio"]
+# Iceberg writes Parquet data plus one exact metadata/Manifest graph. The
+# published path is supplied before the caller atomically renames staging.
+iceberg-writer = ["parquet-writer", "dep:iceberg", "dep:tokio", "dep:url"]
 
 [dependencies]
 apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"], optional = true }
