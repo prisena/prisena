@@ -151,6 +151,10 @@ name = "iceberg_worker"
 required-features = ["format-iceberg"]
 
 [[test]]
+name = "silo_workers"
+required-features = ["format-paimon", "format-iceberg"]
+
+[[test]]
 name = "native_process"
 required-features = ["lifecycle-test-adapter"]
 
