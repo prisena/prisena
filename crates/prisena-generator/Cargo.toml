@@ -18,7 +18,7 @@ all-writers = [
     "csv-writer",
     "paimon-writer",
     "iceberg-writer",
-    "dep:deltalake",
+    "delta-writer",
     "dep:getrandom",
     "dep:rustix",
     "dep:tempfile",
@@ -33,6 +33,9 @@ paimon-writer = ["parquet-writer", "dep:paimon", "dep:tokio"]
 # Iceberg writes Parquet data plus one exact metadata/Manifest graph. The
 # published path is supplied before the caller atomically renames staging.
 iceberg-writer = ["parquet-writer", "dep:iceberg", "dep:tokio", "dep:url"]
+# Delta writes Parquet data files plus one exact JSON commit log through the
+# pinned delta-rs writer; the caller atomically renames the staged table root.
+delta-writer = ["parquet-writer", "dep:deltalake", "dep:tokio", "dep:url"]
 
 [dependencies]
 apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"], optional = true }

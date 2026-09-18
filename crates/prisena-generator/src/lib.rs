@@ -8,6 +8,8 @@ mod avro_generation;
 #[cfg(feature = "csv-writer")]
 mod csv_generation;
 mod dataset;
+#[cfg(feature = "delta-writer")]
+mod delta_generation;
 #[cfg(feature = "all-writers")]
 mod generation;
 #[cfg(feature = "iceberg-writer")]
@@ -30,6 +32,8 @@ mod writers;
 pub use avro_generation::generate_avro;
 #[cfg(feature = "csv-writer")]
 pub use csv_generation::generate_csv;
+#[cfg(feature = "delta-writer")]
+pub use delta_generation::generate_delta;
 #[cfg(feature = "all-writers")]
 pub use generation::generate;
 #[cfg(feature = "iceberg-writer")]

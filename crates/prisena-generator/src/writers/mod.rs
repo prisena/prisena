@@ -4,7 +4,7 @@ pub(crate) mod avro;
 mod child;
 #[cfg(feature = "csv-writer")]
 pub(crate) mod csv;
-#[cfg(feature = "all-writers")]
+#[cfg(any(feature = "all-writers", feature = "delta-writer"))]
 pub(crate) mod delta;
 #[cfg(any(feature = "all-writers", feature = "iceberg-writer"))]
 pub(crate) mod iceberg;

@@ -252,6 +252,26 @@ impl FormatOptions {
         Ok(())
     }
 
+    pub(crate) fn validate_delta(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
+        validate_parquet("Delta Parquet", &self.delta.parquet)?;
+        range(
+            "Delta data file rows",
+            self.delta.data_file_rows,
+            1,
+            1_048_576,
+        )?;
+        for &table in &spec.tables {
+            layout_guard(
+                "Delta",
+                table,
+                upper_rows(table, spec.scale_factor),
+                Some(self.delta.data_file_rows),
+                &self.delta.parquet,
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
         validate_parquet("Parquet", &self.parquet)?;
         validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;

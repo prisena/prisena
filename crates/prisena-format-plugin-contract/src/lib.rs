@@ -30,6 +30,7 @@ pub const ORC_FRONTEND_CONTRACT_REVISION_V1: &str = "orc-frontend-contract-v1";
 pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contract-v1";
 pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
 pub const ICEBERG_FRONTEND_CONTRACT_REVISION_V1: &str = "iceberg-frontend-contract-v1";
+pub const DELTA_FRONTEND_CONTRACT_REVISION_V1: &str = "delta-frontend-contract-v1";
 pub const MAX_DIAGNOSTIC_SUBJECT_BYTES: usize = 96;
 pub const MAX_WORKER_DISPLAY_NAME_BYTES: usize = 96;
 pub const SHA256_HEX_LENGTH: usize = 64;
@@ -739,6 +740,8 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let iceberg_frontend =
         frontend_contract("iceberg", ICEBERG_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
+    let delta_frontend =
+        frontend_contract("delta", DELTA_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let formats = vec![
         FormatCatalogEntryV1 {
             format_id: "avro".into(),
@@ -749,6 +752,11 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             format_id: "csv".into(),
             recognition_function_id: "csv.recognize".into(),
             frontend_contract_sha256: csv_frontend,
+        },
+        FormatCatalogEntryV1 {
+            format_id: "delta".into(),
+            recognition_function_id: "delta.recognize".into(),
+            frontend_contract_sha256: delta_frontend,
         },
         FormatCatalogEntryV1 {
             format_id: "iceberg".into(),
@@ -844,6 +852,85 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
         ),
         function("csv.query", "csv", &[], CoarseBuildGroupKind::Query),
         function("csv.generate", "csv", &[], CoarseBuildGroupKind::Generate),
+        function(
+            "delta.recognize",
+            "delta",
+            &[],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.open",
+            "delta",
+            &["delta.recognize"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.revision",
+            "delta",
+            &["delta.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.log",
+            "delta",
+            &["delta.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.files",
+            "delta",
+            &["delta.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.change-data",
+            "delta",
+            &["delta.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.tombstones",
+            "delta",
+            &["delta.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.provider-inventory",
+            "delta",
+            &["delta.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.quick-look",
+            "delta",
+            &["delta.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function("delta.query", "delta", &[], CoarseBuildGroupKind::Query),
+        function(
+            "delta.generate",
+            "delta",
+            &[],
+            CoarseBuildGroupKind::Generate,
+        ),
+        function(
+            "delta.child.parquet.structure",
+            "delta",
+            &["delta.files"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.child.parquet.preview",
+            "delta",
+            &["delta.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "delta.child.parquet.page-introspect",
+            "delta",
+            &["delta.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
         function(
             "iceberg.recognize",
             "iceberg",
@@ -1226,6 +1313,19 @@ fn managed_private_uses(function_id: &str) -> Vec<String> {
         "csv.query" => &["csv.provider", "csv.reader", "shared.query-engine"],
         "csv.generate" => &["csv.writer"],
         value if value.starts_with("csv.") => &["csv.reader"],
+        "delta.recognize" => &["delta.recognizer"],
+        "delta.open" | "delta.query" => &[
+            "delta.child.parquet-reader",
+            "delta.provider",
+            "delta.reader",
+            "shared.query-engine",
+        ],
+        "delta.generate" => &["delta.data.parquet-writer", "delta.writer"],
+        value if value.starts_with("delta.child.parquet.") => {
+            &["delta.child.parquet-reader", "delta.reader"]
+        }
+        "delta.quick-look" => &["delta.quick-look-projector", "delta.reader"],
+        value if value.starts_with("delta.") => &["delta.reader"],
         "iceberg.recognize" => &["iceberg.recognizer"],
         "iceberg.open" | "iceberg.query" => &[
             "iceberg.child.avro-reader",
@@ -1311,6 +1411,7 @@ pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
     vec![
         frontend_contract("avro", AVRO_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1),
+        frontend_contract("delta", DELTA_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("iceberg", ICEBERG_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("orc", ORC_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1),
@@ -1338,6 +1439,16 @@ fn frontend_contract(format_id: &str, revision: &str) -> FrontendContractIdentit
             (
                 "src/components/csv/quickLookCsv.ts",
                 include_bytes!("../../../src/components/csv/quickLookCsv.ts"),
+            ),
+        ],
+        "delta" => &[
+            (
+                "src/components/delta/DeltaStructureViews.tsx",
+                include_bytes!("../../../src/components/delta/DeltaStructureViews.tsx"),
+            ),
+            (
+                "src/components/delta/quickLookDelta.ts",
+                include_bytes!("../../../src/components/delta/quickLookDelta.ts"),
             ),
         ],
         "iceberg" => &[
@@ -1753,7 +1864,7 @@ mod tests {
         );
         assert_eq!(startup_contract.startup_contract_digest_sha256.0.len(), 64);
         let frontends = managed_frontend_contracts_v1();
-        assert_eq!(frontends.len(), 6);
+        assert_eq!(frontends.len(), 7);
         assert_eq!(
             frontends
                 .iter()
