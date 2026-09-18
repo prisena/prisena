@@ -12,7 +12,7 @@ PAIMON_FIXTURE_ROOT="$REPOSITORY_ROOT/test-data/paimon"
 PAIMON_FIXTURES=(append_only pk_mor pk_dv showcase_pk_dv schema_evo orc_append partitioned_buckets)
 DELTA_FIXTURE_DIRECTORY="$REPOSITORY_ROOT/test-data/delta/table-with-dv-small"
 HUDI_FIXTURE_ARCHIVE="$REPOSITORY_ROOT/test-data/hudi/v6_nonpartitioned.zip.fixture"
-DEFAULT_WORKER_SILO_FEATURES="format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg"
+DEFAULT_WORKER_SILO_FEATURES="format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta"
 
 # The gate needs test behavior, not debug symbols or incremental compilation.
 # Both settings materially reduce the bounded runner's linked-output footprint.
@@ -405,6 +405,7 @@ run_default_worker_silo_test() {
     PRISENA_SILO_PREFIX="$PREFIX" \
     PRISENA_SILO_PAIMON_PREFIX="$PAIMON_TABLE_PREFIX" \
     PRISENA_SILO_ICEBERG_METADATA="$ICEBERG_METADATA_RELATIVE" \
+    PRISENA_SILO_DELTA_TABLE="$DELTA_TABLE_RELATIVE" \
     cargo test -p prisena-default-worker --test silo_workers --locked \
       --no-default-features --features "$DEFAULT_WORKER_SILO_FEATURES" \
       "$test_name" -- --ignored --exact --nocapture
@@ -418,6 +419,9 @@ echo "Running the Paimon default Worker against the pinned Silo service"
 echo "Running the Iceberg default Worker against the pinned Silo service"
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test iceberg_worker::silo_default_worker_iceberg_round_trip)
+echo "Running the Delta default Worker against the pinned Silo service"
+(CDPATH= cd -- "$REPOSITORY_ROOT" && \
+  run_default_worker_silo_test delta_worker::silo_default_worker_delta_round_trip)
 
 docker stop --time 10 "$CONTAINER_NAME" >/dev/null
 echo "Running endpoint-unavailable check"
@@ -426,6 +430,8 @@ echo "Running endpoint-unavailable check"
   run_default_worker_silo_test paimon_worker::silo_default_worker_paimon_endpoint_unavailable_is_typed)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test iceberg_worker::silo_default_worker_iceberg_endpoint_unavailable_is_typed)
+(CDPATH= cd -- "$REPOSITORY_ROOT" && \
+  run_default_worker_silo_test delta_worker::silo_default_worker_delta_endpoint_unavailable_is_typed)
 
 docker start "$CONTAINER_NAME" >/dev/null
 refresh_endpoint
@@ -436,5 +442,7 @@ echo "Running post-restart recovery check"
   run_default_worker_silo_test paimon_worker::silo_default_worker_paimon_round_trip)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test iceberg_worker::silo_default_worker_iceberg_round_trip)
+(CDPATH= cd -- "$REPOSITORY_ROOT" && \
+  run_default_worker_silo_test delta_worker::silo_default_worker_delta_round_trip)
 
 echo "Silo integration passed for $RELEASE_TAG ($RESOLVED_ARCHITECTURE)"

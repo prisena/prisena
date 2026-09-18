@@ -1053,10 +1053,24 @@ impl ConnectedWorker {
             feature = "format-csv",
             feature = "format-avro",
             feature = "format-orc",
-            feature = "format-iceberg"
+            feature = "format-iceberg",
+            not(feature = "format-delta")
         ))]
         let (catalog, adapter) =
             prisena_default_worker::parquet_csv_avro_orc_paimon_iceberg_adapter_runtime_for_tests(
+                &platform,
+            )
+            .unwrap();
+        #[cfg(all(
+            feature = "format-parquet",
+            feature = "format-csv",
+            feature = "format-avro",
+            feature = "format-orc",
+            feature = "format-iceberg",
+            feature = "format-delta"
+        ))]
+        let (catalog, adapter) =
+            prisena_default_worker::parquet_csv_avro_orc_paimon_iceberg_delta_adapter_runtime_for_tests(
                 &platform,
             )
             .unwrap();

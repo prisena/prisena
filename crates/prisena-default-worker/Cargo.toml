@@ -107,7 +107,22 @@ format-iceberg = [
     "dep:url",
     "prisena-generator/iceberg-writer",
 ]
-format-delta = ["dep:prisena-delta", "dep:prisena-parquet"]
+format-delta = [
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:futures-util",
+    "dep:http",
+    "dep:object_store",
+    "dep:prisena-capture",
+    "dep:prisena-generator",
+    "dep:prisena-model",
+    "dep:prisena-delta",
+    "dep:prisena-parquet",
+    "dep:reqwest",
+    "dep:url",
+    "prisena-generator/delta-writer",
+]
 format-hudi = ["dep:prisena-hudi", "dep:prisena-parquet"]
 all-formats = [
     "format-parquet",
@@ -151,8 +166,12 @@ name = "iceberg_worker"
 required-features = ["format-iceberg"]
 
 [[test]]
+name = "delta_worker"
+required-features = ["format-delta"]
+
+[[test]]
 name = "silo_workers"
-required-features = ["format-paimon", "format-iceberg"]
+required-features = ["format-paimon", "format-iceberg", "format-delta"]
 
 [[test]]
 name = "native_process"

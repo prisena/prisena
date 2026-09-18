@@ -226,6 +226,19 @@ impl GenerationSpec {
         self.format_options.validate_iceberg(self)
     }
 
+    /// Validate the Delta writer without importing unrelated table writers
+    /// or their runtime and option policy.
+    pub fn validate_delta(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Delta] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The Delta writer accepts only the Delta output format.",
+            ));
+        }
+        self.format_options.validate_delta(self)
+    }
+
     fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8
