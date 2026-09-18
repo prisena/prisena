@@ -272,6 +272,25 @@ impl FormatOptions {
         Ok(())
     }
 
+    pub(crate) fn validate_hudi(&self) -> Result<(), GenerationError> {
+        range("Hudi Row Group size (MiB)", self.hudi.row_group_mib, 1, 64)?;
+        range("Hudi page size (KiB)", self.hudi.page_kib, 4, 1024)?;
+        range(
+            "Hudi maximum file size (MiB)",
+            self.hudi.max_file_mib,
+            1,
+            128,
+        )?;
+        if self.hudi.page_kib > self.hudi.row_group_mib * 1024
+            || self.hudi.row_group_mib > self.hudi.max_file_mib
+        {
+            return Err(invalid(
+                "Hudi page size must not exceed Row Group size, and Row Group size must not exceed maximum file size.",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
         validate_parquet("Parquet", &self.parquet)?;
         validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
@@ -291,21 +310,7 @@ impl FormatOptions {
         self.validate_orc()?;
         range("Avro block size (KiB)", self.avro.block_kib, 1, 1024)?;
         self.validate_paimon()?;
-        range("Hudi Row Group size (MiB)", self.hudi.row_group_mib, 1, 64)?;
-        range("Hudi page size (KiB)", self.hudi.page_kib, 4, 1024)?;
-        range(
-            "Hudi maximum file size (MiB)",
-            self.hudi.max_file_mib,
-            1,
-            128,
-        )?;
-        if self.hudi.page_kib > self.hudi.row_group_mib * 1024
-            || self.hudi.row_group_mib > self.hudi.max_file_mib
-        {
-            return Err(invalid(
-                "Hudi page size must not exceed Row Group size, and Row Group size must not exceed maximum file size.",
-            ));
-        }
+        self.validate_hudi()?;
         for &format in &spec.formats {
             for &table in &spec.tables {
                 let rows = upper_rows(table, spec.scale_factor);

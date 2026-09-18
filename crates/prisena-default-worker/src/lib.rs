@@ -18,7 +18,8 @@ mod query_engine;
     feature = "format-orc",
     feature = "format-paimon",
     feature = "format-iceberg",
-    feature = "format-delta"
+    feature = "format-delta",
+    feature = "format-hudi"
 ))]
 mod session_admission;
 
@@ -34,6 +35,12 @@ mod csv_source;
 mod delta_adapter;
 #[cfg(feature = "format-delta")]
 mod delta_source;
+#[cfg(feature = "format-hudi")]
+mod hudi_adapter;
+#[cfg(feature = "format-hudi")]
+mod hudi_local;
+#[cfg(feature = "format-hudi")]
+mod hudi_source;
 #[cfg(feature = "format-iceberg")]
 mod iceberg_adapter;
 #[cfg(feature = "format-iceberg")]
@@ -68,7 +75,8 @@ use prisena_format_plugin_contract::{PlatformIdentity, grpc::valid_wire_id};
     feature = "format-orc",
     feature = "format-paimon",
     feature = "format-iceberg",
-    feature = "format-delta"
+    feature = "format-delta",
+    feature = "format-hudi"
 ))]
 use session_admission::SessionAdmission;
 
@@ -78,6 +86,8 @@ use avro_adapter::AvroAdapter;
 use csv_adapter::CsvAdapter;
 #[cfg(feature = "format-delta")]
 use delta_adapter::DeltaAdapter;
+#[cfg(feature = "format-hudi")]
+use hudi_adapter::HudiAdapter;
 #[cfg(feature = "format-iceberg")]
 use iceberg_adapter::IcebergAdapter;
 #[cfg(feature = "format-orc")]
@@ -181,7 +191,8 @@ fn assemble_compiled_worker(
             feature = "format-orc",
             feature = "format-paimon",
             feature = "format-iceberg",
-            feature = "format-delta"
+            feature = "format-delta",
+            feature = "format-hudi"
         ))]
         let admission = Arc::new(SessionAdmission::default());
         let adapters: Vec<Arc<dyn adapter::DefaultFormatAdapter>> = vec![
@@ -191,6 +202,8 @@ fn assemble_compiled_worker(
             Arc::new(CsvAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-delta")]
             Arc::new(DeltaAdapter::new(Arc::clone(&admission))),
+            #[cfg(feature = "format-hudi")]
+            Arc::new(HudiAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-parquet")]
             Arc::new(ParquetAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-orc")]
@@ -200,9 +213,9 @@ fn assemble_compiled_worker(
             #[cfg(feature = "format-iceberg")]
             Arc::new(IcebergAdapter::new(Arc::clone(&admission))),
         ];
-        // Remaining production adapters arrive in their ordered tickets. The
-        // catalog deliberately reports IncompleteProductionClosure until all
-        // eight contributions are present, before Hello can be emitted.
+        // The exact production feature set composes all eight contributions;
+        // the catalog still reports IncompleteProductionClosure for any other
+        // topology before Hello can be emitted.
         return assemble_worker(platform, CatalogMode::Production, &compiled, adapters)
             .map_err(Into::into);
     }
@@ -314,6 +327,63 @@ pub fn delta_adapter_runtime_for_tests(
         CatalogMode::AdapterTest,
         &compiled,
         vec![Arc::new(DeltaAdapter::new(admission))],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
+/// Builds the isolated production Hudi adapter behind the common gRPC
+/// routing set without a bundled JVM helper; generation reports the helper as
+/// unavailable.
+#[cfg(feature = "format-hudi")]
+#[doc(hidden)]
+pub fn hudi_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![Arc::new(HudiAdapter::new(admission))],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
+/// Builds the isolated Hudi adapter with an explicitly admitted copied JVM
+/// helper closure. Tests use this seam to prove generation without consulting
+/// ambient paths or environment variables.
+#[cfg(feature = "format-hudi")]
+#[doc(hidden)]
+pub fn hudi_adapter_runtime_with_helper_for_tests(
+    platform: &PlatformIdentity,
+    helper: prisena_generator::HudiRuntime,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![Arc::new(HudiAdapter::with_helper(admission, helper))],
     )?;
     Ok((
         assembly.catalog().operation_catalog().clone(),
@@ -676,6 +746,104 @@ pub fn parquet_csv_avro_orc_paimon_iceberg_delta_adapter_runtime_for_tests(
     ))
 }
 
+/// Builds all eight production format adapters with one shared Session
+/// admission owner for grouped routing tests.
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro",
+    feature = "format-orc",
+    feature = "format-paimon",
+    feature = "format-iceberg",
+    feature = "format-delta",
+    feature = "format-hudi"
+))]
+#[doc(hidden)]
+pub fn parquet_csv_avro_orc_paimon_iceberg_delta_hudi_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    grouped_all_formats_runtime(platform, None)
+}
+
+/// The same eight-format test composition with an explicitly admitted Hudi
+/// JVM helper closure.
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro",
+    feature = "format-orc",
+    feature = "format-paimon",
+    feature = "format-iceberg",
+    feature = "format-delta",
+    feature = "format-hudi"
+))]
+#[doc(hidden)]
+pub fn parquet_csv_avro_orc_paimon_iceberg_delta_hudi_adapter_runtime_with_helper_for_tests(
+    platform: &PlatformIdentity,
+    helper: prisena_generator::HudiRuntime,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    grouped_all_formats_runtime(platform, Some(helper))
+}
+
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro",
+    feature = "format-orc",
+    feature = "format-paimon",
+    feature = "format-iceberg",
+    feature = "format-delta",
+    feature = "format-hudi"
+))]
+fn grouped_all_formats_runtime(
+    platform: &PlatformIdentity,
+    hudi_helper: Option<prisena_generator::HudiRuntime>,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let hudi: Arc<dyn adapter::DefaultFormatAdapter> = match hudi_helper {
+        Some(helper) => Arc::new(HudiAdapter::with_helper(Arc::clone(&admission), helper)),
+        None => Arc::new(HudiAdapter::new(Arc::clone(&admission))),
+    };
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![
+            Arc::new(AvroAdapter::new(Arc::clone(&admission))),
+            Arc::new(CsvAdapter::new(Arc::clone(&admission))),
+            Arc::new(DeltaAdapter::new(Arc::clone(&admission))),
+            hudi,
+            Arc::new(IcebergAdapter::new(Arc::clone(&admission))),
+            Arc::new(OrcAdapter::new(Arc::clone(&admission))),
+            Arc::new(PaimonAdapter::new(Arc::clone(&admission))),
+            Arc::new(ParquetAdapter::new(admission)),
+        ],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
 /// Exact private lifecycle catalog used by integration tests that connect to
 /// the non-shipping default Worker binary.
 #[cfg(feature = "lifecycle-test-adapter")]
@@ -746,6 +914,22 @@ fn catalog_error_code(code: CatalogErrorCode) -> &'static str {
         CatalogErrorCode::TargetKindMismatch => "targetKindMismatch",
         CatalogErrorCode::InvalidOperationCatalog => "invalidOperationCatalog",
         CatalogErrorCode::IncompleteProductionClosure => "incompleteProductionClosure",
+    }
+}
+
+#[cfg(all(test, feature = "all-formats", not(feature = "lifecycle-test-adapter")))]
+mod production_tests {
+    use super::*;
+
+    #[test]
+    fn exact_production_feature_set_assembles_the_complete_catalog() {
+        let assembly = assemble_compiled_worker(&native_platform()).unwrap();
+        assert_eq!(
+            assembly.catalog().format_ids(),
+            [
+                "avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"
+            ]
+        );
     }
 }
 

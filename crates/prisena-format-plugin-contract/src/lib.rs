@@ -31,6 +31,7 @@ pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contra
 pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
 pub const ICEBERG_FRONTEND_CONTRACT_REVISION_V1: &str = "iceberg-frontend-contract-v1";
 pub const DELTA_FRONTEND_CONTRACT_REVISION_V1: &str = "delta-frontend-contract-v1";
+pub const HUDI_FRONTEND_CONTRACT_REVISION_V1: &str = "hudi-frontend-contract-v1";
 pub const MAX_DIAGNOSTIC_SUBJECT_BYTES: usize = 96;
 pub const MAX_WORKER_DISPLAY_NAME_BYTES: usize = 96;
 pub const SHA256_HEX_LENGTH: usize = 64;
@@ -742,6 +743,7 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
         frontend_contract("iceberg", ICEBERG_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let delta_frontend =
         frontend_contract("delta", DELTA_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
+    let hudi_frontend = frontend_contract("hudi", HUDI_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let formats = vec![
         FormatCatalogEntryV1 {
             format_id: "avro".into(),
@@ -757,6 +759,11 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             format_id: "delta".into(),
             recognition_function_id: "delta.recognize".into(),
             frontend_contract_sha256: delta_frontend,
+        },
+        FormatCatalogEntryV1 {
+            format_id: "hudi".into(),
+            recognition_function_id: "hudi.recognize".into(),
+            frontend_contract_sha256: hudi_frontend,
         },
         FormatCatalogEntryV1 {
             format_id: "iceberg".into(),
@@ -929,6 +936,75 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             "delta.child.parquet.page-introspect",
             "delta",
             &["delta.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function("hudi.recognize", "hudi", &[], CoarseBuildGroupKind::Inspect),
+        function(
+            "hudi.open",
+            "hudi",
+            &["hudi.recognize"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.instant",
+            "hudi",
+            &["hudi.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.timeline",
+            "hudi",
+            &["hudi.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.layout",
+            "hudi",
+            &["hudi.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.artifacts",
+            "hudi",
+            &["hudi.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.raw-values",
+            "hudi",
+            &["hudi.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.provider-inventory",
+            "hudi",
+            &["hudi.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.quick-look",
+            "hudi",
+            &["hudi.open"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function("hudi.query", "hudi", &[], CoarseBuildGroupKind::Query),
+        function("hudi.generate", "hudi", &[], CoarseBuildGroupKind::Generate),
+        function(
+            "hudi.child.parquet.structure",
+            "hudi",
+            &["hudi.artifacts"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.child.parquet.preview",
+            "hudi",
+            &["hudi.child.parquet.structure"],
+            CoarseBuildGroupKind::Inspect,
+        ),
+        function(
+            "hudi.child.parquet.page-introspect",
+            "hudi",
+            &["hudi.child.parquet.structure"],
             CoarseBuildGroupKind::Inspect,
         ),
         function(
@@ -1294,6 +1370,12 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
                 role: ArtifactFileRole::Helper,
             }];
         }
+        if function.function_id == "hudi.generate" {
+            function.required_artifacts = vec![RequiredArtifactV1 {
+                artifact_id: "generator.hudi-jvm".into(),
+                role: ArtifactFileRole::Helper,
+            }];
+        }
     }
     functions.sort_by(|left, right| left.function_id.cmp(&right.function_id));
     FunctionCatalogV1 {
@@ -1326,6 +1408,20 @@ fn managed_private_uses(function_id: &str) -> Vec<String> {
         }
         "delta.quick-look" => &["delta.quick-look-projector", "delta.reader"],
         value if value.starts_with("delta.") => &["delta.reader"],
+        "hudi.recognize" => &["hudi.recognizer"],
+        "hudi.open" | "hudi.query" => &[
+            "hudi.child.parquet-reader",
+            "hudi.log-reader",
+            "hudi.provider",
+            "hudi.reader",
+            "shared.query-engine",
+        ],
+        "hudi.generate" => &["hudi.helper-client", "hudi.tpch", "hudi.writer"],
+        value if value.starts_with("hudi.child.parquet.") => {
+            &["hudi.child.parquet-reader", "hudi.reader"]
+        }
+        "hudi.quick-look" => &["hudi.quick-look-projector", "hudi.reader"],
+        value if value.starts_with("hudi.") => &["hudi.reader"],
         "iceberg.recognize" => &["iceberg.recognizer"],
         "iceberg.open" | "iceberg.query" => &[
             "iceberg.child.avro-reader",
@@ -1412,6 +1508,7 @@ pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
         frontend_contract("avro", AVRO_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("delta", DELTA_FRONTEND_CONTRACT_REVISION_V1),
+        frontend_contract("hudi", HUDI_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("iceberg", ICEBERG_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("orc", ORC_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1),
@@ -1449,6 +1546,16 @@ fn frontend_contract(format_id: &str, revision: &str) -> FrontendContractIdentit
             (
                 "src/components/delta/quickLookDelta.ts",
                 include_bytes!("../../../src/components/delta/quickLookDelta.ts"),
+            ),
+        ],
+        "hudi" => &[
+            (
+                "src/components/hudi/HudiStructureViews.tsx",
+                include_bytes!("../../../src/components/hudi/HudiStructureViews.tsx"),
+            ),
+            (
+                "src/components/hudi/quickLookHudi.ts",
+                include_bytes!("../../../src/components/hudi/quickLookHudi.ts"),
             ),
         ],
         "iceberg" => &[
@@ -1864,7 +1971,7 @@ mod tests {
         );
         assert_eq!(startup_contract.startup_contract_digest_sha256.0.len(), 64);
         let frontends = managed_frontend_contracts_v1();
-        assert_eq!(frontends.len(), 7);
+        assert_eq!(frontends.len(), 8);
         assert_eq!(
             frontends
                 .iter()

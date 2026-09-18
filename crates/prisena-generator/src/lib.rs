@@ -12,6 +12,10 @@ mod dataset;
 mod delta_generation;
 #[cfg(feature = "all-writers")]
 mod generation;
+#[cfg(feature = "hudi-writer")]
+mod hudi_generation;
+#[cfg(feature = "hudi-writer")]
+mod hudi_runtime;
 #[cfg(feature = "iceberg-writer")]
 mod iceberg_generation;
 pub mod options;
@@ -36,6 +40,10 @@ pub use csv_generation::generate_csv;
 pub use delta_generation::generate_delta;
 #[cfg(feature = "all-writers")]
 pub use generation::generate;
+#[cfg(feature = "hudi-writer")]
+pub use hudi_generation::generate_hudi;
+#[cfg(feature = "hudi-writer")]
+pub use hudi_runtime::HudiRuntime;
 #[cfg(feature = "iceberg-writer")]
 pub use iceberg_generation::generate_iceberg;
 pub use options::*;

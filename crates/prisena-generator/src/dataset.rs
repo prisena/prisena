@@ -188,7 +188,11 @@ pub(crate) fn columns(table: TpchTable) -> Vec<Column> {
         .collect()
 }
 
-#[cfg(any(feature = "parquet-writer", feature = "orc-writer"))]
+#[cfg(any(
+    feature = "parquet-writer",
+    feature = "orc-writer",
+    feature = "hudi-writer"
+))]
 pub(crate) fn primary_key(table: TpchTable) -> &'static [&'static str] {
     match table {
         TpchTable::Region => &["r_regionkey"],

@@ -1,6 +1,10 @@
 #[cfg(feature = "avro-writer")]
 pub(crate) mod avro;
-#[cfg(any(feature = "all-writers", feature = "orc-writer"))]
+#[cfg(any(
+    feature = "all-writers",
+    feature = "orc-writer",
+    feature = "hudi-writer"
+))]
 mod child;
 #[cfg(feature = "csv-writer")]
 pub(crate) mod csv;
@@ -8,7 +12,7 @@ pub(crate) mod csv;
 pub(crate) mod delta;
 #[cfg(any(feature = "all-writers", feature = "iceberg-writer"))]
 pub(crate) mod iceberg;
-#[cfg(feature = "all-writers")]
+#[cfg(any(feature = "all-writers", feature = "hudi-writer"))]
 pub(crate) mod java;
 #[cfg(any(feature = "all-writers", feature = "orc-writer"))]
 pub(crate) mod orc;

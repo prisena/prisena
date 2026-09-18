@@ -5,6 +5,8 @@
 
 #[path = "delta_worker.rs"]
 mod delta_worker;
+#[path = "hudi_worker.rs"]
+mod hudi_worker;
 #[path = "iceberg_worker.rs"]
 mod iceberg_worker;
 #[path = "paimon_worker.rs"]
