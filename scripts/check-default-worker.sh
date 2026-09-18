@@ -149,6 +149,8 @@ cargo test --locked -p prisena-default-worker --test paimon_worker \
   --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon
 cargo test --locked -p prisena-default-worker --test iceberg_worker \
   --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg
+cargo test --locked -p prisena-default-worker --test paimon_worker \
+  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg
 cargo clippy --locked -p prisena-format-worker-runtime --all-targets -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \

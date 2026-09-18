@@ -12,6 +12,7 @@ PAIMON_FIXTURE_ROOT="$REPOSITORY_ROOT/test-data/paimon"
 PAIMON_FIXTURES=(append_only pk_mor pk_dv showcase_pk_dv schema_evo orc_append partitioned_buckets)
 DELTA_FIXTURE_DIRECTORY="$REPOSITORY_ROOT/test-data/delta/table-with-dv-small"
 HUDI_FIXTURE_ARCHIVE="$REPOSITORY_ROOT/test-data/hudi/v6_nonpartitioned.zip.fixture"
+DEFAULT_WORKER_SILO_FEATURES="format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg"
 
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -399,7 +400,7 @@ run_default_worker_silo_test() {
     PRISENA_SILO_PREFIX="$PREFIX" \
     PRISENA_SILO_PAIMON_PREFIX="$PAIMON_TABLE_PREFIX" \
     cargo test -p prisena-default-worker --test paimon_worker --locked \
-      --no-default-features --features format-paimon \
+      --no-default-features --features "$DEFAULT_WORKER_SILO_FEATURES" \
       "$test_name" -- --ignored --exact --nocapture
 }
 
@@ -413,7 +414,7 @@ run_default_worker_iceberg_silo_test() {
     PRISENA_SILO_PREFIX="$PREFIX" \
     PRISENA_SILO_ICEBERG_METADATA="$ICEBERG_METADATA_RELATIVE" \
     cargo test -p prisena-default-worker --test iceberg_worker --locked \
-      --no-default-features --features format-iceberg \
+      --no-default-features --features "$DEFAULT_WORKER_SILO_FEATURES" \
       "$test_name" -- --ignored --exact --nocapture
 }
 
