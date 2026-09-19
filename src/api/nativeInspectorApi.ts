@@ -999,12 +999,18 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       openRequestId: string,
       kind: "file" | "directory",
       formats: readonly ManagedFormatId[],
+      presentingWindow?: string,
     ): Promise<PickResult> {
       const opening = trackOpening(openRequestId, null);
       let accepted: Record<string, unknown>;
       try {
         const raw = record(await host<unknown>("pick_local_open_source", {
-          request: { openRequestId, kind, operationKeys: openOperationKeys(formats) },
+          request: {
+            openRequestId,
+            kind,
+            operationKeys: openOperationKeys(formats),
+            ...(presentingWindow === undefined ? {} : { presentingWindow }),
+          },
         }));
         if (raw.kind === "canceled") {
           opening.status = "canceled";

@@ -1022,7 +1022,7 @@ export const inspectorApi = {
         340,
       );
     }
-    return native.pickSource(openRequestId, "file", ["parquet"]);
+    return native.pickSource(openRequestId, "file", ["parquet"], presentingWindow);
   },
 
   async pickOrc(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1033,7 +1033,7 @@ export const inspectorApi = {
         180,
       );
     }
-    return native.pickSource(openRequestId, "file", ["orc"]);
+    return native.pickSource(openRequestId, "file", ["orc"], presentingWindow);
   },
 
   async pickAvro(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1044,7 +1044,7 @@ export const inspectorApi = {
         180,
       );
     }
-    return native.pickSource(openRequestId, "file", ["avro"]);
+    return native.pickSource(openRequestId, "file", ["avro"], presentingWindow);
   },
 
   async pickCsv(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1055,7 +1055,7 @@ export const inspectorApi = {
         180,
       );
     }
-    return native.pickSource(openRequestId, "file", ["csv"]);
+    return native.pickSource(openRequestId, "file", ["csv"], presentingWindow);
   },
 
   async getAvroHeader(sessionId: string, fileReference?: string): Promise<AvroHeaderEvidence> {
@@ -1249,7 +1249,7 @@ export const inspectorApi = {
         340,
       );
     }
-    return native.pickSource(openRequestId, "directory", ["paimon"]);
+    return native.pickSource(openRequestId, "directory", ["paimon"], presentingWindow);
   },
 
   async pickIcebergTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1265,12 +1265,12 @@ export const inspectorApi = {
         ),
       }), 340);
     }
-    return native.pickSource(openRequestId, "file", ["iceberg"]);
+    return native.pickSource(openRequestId, "file", ["iceberg"], presentingWindow);
   },
 
   async pickDeltaTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) return mockPick(openRequestId, () => ({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }), 340);
-    return native.pickSource(openRequestId, "directory", ["delta"]);
+    return native.pickSource(openRequestId, "directory", ["delta"], presentingWindow);
   },
 
   async getDeltaRevisionAccount(sessionId: string): Promise<DeltaArenaRoot> {
@@ -1294,7 +1294,7 @@ export const inspectorApi = {
     return native.getDeltaAccountPage(sessionId, request);
   },
   async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return native.getDeltaRetainedRaw(sessionId, request); },
-  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)} return native.pickSource(openRequestId, "directory", ["hudi"]); },
+  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)} return native.pickSource(openRequestId, "directory", ["hudi"], presentingWindow); },
   async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)} return native.getHudiRevisionAccount(sessionId); },
   async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)} return native.getHudiAccountPage(sessionId, request); },
   async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)} return native.getHudiRetainedRaw(sessionId, request); },

@@ -2,6 +2,11 @@
 //! supervises the Default Format Worker (ADR-0144).
 
 mod connection_runtime;
+#[cfg(target_os = "macos")]
+mod editor_window_configuration;
+#[cfg(target_os = "macos")]
+mod editor_window_presentation;
+mod editor_windows;
 mod format_plugin_runtime;
 mod host;
 #[cfg(target_os = "macos")]
@@ -9,6 +14,10 @@ mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
 mod macos_keychain;
 mod native_shell_copy;
+#[cfg(target_os = "macos")]
+mod native_tab_drag_reveal;
+#[cfg(target_os = "macos")]
+mod native_window_management;
 mod workspace_webview;
 
 pub(crate) use host::SelectedHostState;

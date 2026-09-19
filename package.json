@@ -28,7 +28,7 @@
     "icon": "bun run scripts/generate-app-icon.ts",
     "format-plugins:check": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- check",
     "format-plugins:write": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write",
-    "format-host:check": "scripts/check-selected-host-graph.sh",
+    "format-host:check": "scripts/check-host-graph.sh",
     "default-worker:check": "scripts/check-default-worker.sh",
     "prisena:plan": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- plan",
     "prisena:prepare": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- prepare",
@@ -37,8 +37,7 @@
     "prisena:build": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- build",
     "test:frontend": "bun test tests",
     "test:silo": "scripts/ci/run-silo-integration.sh",
-    "preview": "vite preview",
-    "tauri": "tauri"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",
@@ -60,7 +59,6 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.0.0",
     "@types/bun": "^1.4.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

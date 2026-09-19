@@ -22,8 +22,8 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ ! -x node_modules/.bin/tauri ]]; then
-  echo "Installing prototype frontend and local Tauri CLI dependencies..."
+if [[ ! -d node_modules ]]; then
+  echo "Installing prototype frontend dependencies..."
   if ! bun install --frozen-lockfile; then
     echo "Locked install failed: bun.lock does not match package.json dependencies." >&2
     echo "If the change was intentional, run 'bun install', commit bun.lock, and retry." >&2
@@ -31,4 +31,6 @@ if [[ ! -x node_modules/.bin/tauri ]]; then
   fi
 fi
 
-exec bun run tauri dev
+# The fixed Application Build Plan prepares the Worker package and helpers,
+# then runs the development host against the frontend development server.
+exec bun run prisena:dev -- "$@"

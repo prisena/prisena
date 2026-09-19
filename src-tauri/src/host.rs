@@ -1,7 +1,7 @@
 //! The Tauri shell: Window creation, native pickers, the application menu and
 //! the command facade over the format-neutral host in `prisena-core`.
 
-use crate::{connection_runtime, format_plugin_runtime, native_shell_copy, workspace_webview};
+use crate::{connection_runtime, editor_windows, format_plugin_runtime, native_shell_copy};
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -34,7 +34,7 @@ use prisena_format_plugin_host::contract::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 const OPEN_FILE_MENU_ID: &str = "prisena.file.open";
@@ -115,6 +115,11 @@ impl SelectedHostState {
     }
 
     fn workbench(&self, window_id: &str) -> Result<Arc<Workbench>, String> {
+        // An Editor Window's own invoke arrives as its opener (ADR-0120); a
+        // label from the minted popup namespace must never grow a Workbench.
+        if editor_windows::is_editor_window_label(window_id) {
+            return Err(r#"{"code":"invalidAuthority","subject":"editor-window"}"#.to_owned());
+        }
         let mut windows = self
             .inner
             .windows
@@ -1240,6 +1245,10 @@ struct LocalOpenSourceCommandRequest {
     open_request_id: String,
     kind: LocalPickKind,
     operation_keys: BTreeMap<String, String>,
+    /// The Editor Window the reader asked from, when one did (ADR-0121); the
+    /// picker sheet is presented on it only if it is this owner's own child.
+    #[serde(default)]
+    presenting_window: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -1288,7 +1297,17 @@ async fn pick_local_open_source<R: Runtime>(
         return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
     }
     let app = window.app_handle().clone();
-    let parent = window.clone();
+    let presenting = {
+        let directory = app.state::<editor_windows::EditorWindowDirectory>();
+        editor_windows::presenting_window_label(
+            window.label(),
+            request.presenting_window.as_deref(),
+            |label| directory.editor_window_owner(label),
+        )
+    };
+    let parent = presenting
+        .and_then(|label| app.get_webview_window(&label))
+        .unwrap_or_else(|| window.clone());
     let kind = request.kind;
     let selected = tokio::task::spawn_blocking(move || {
         let dialog = app.dialog().file().set_parent(&parent);
@@ -1626,10 +1645,6 @@ unavailable_command!(
     resolve_aws_bucket_region,
     check_mounted_root,
     open_mounted_root,
-    get_workspace_window_geometry,
-    present_editor_window,
-    focus_workspace_window,
-    close_editor_window,
 );
 
 #[tauri::command]
@@ -1767,18 +1782,10 @@ fn build_workbench_window<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
 ) -> tauri::Result<WebviewWindow<R>> {
-    let builder = workspace_webview::workspace_webview_builder(app, label, WebviewUrl::default())
-        .title(native_shell_copy::HOST_TITLE)
-        .inner_size(1440.0, 920.0)
-        .min_inner_size(1080.0, 700.0)
-        .resizable(true)
-        .decorations(true);
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(14.0, 17.0));
-    builder.build()
+    let window =
+        editor_windows::owner_window_builder(app, label, native_shell_copy::HOST_TITLE).build()?;
+    editor_windows::prepare_owner_window(&window)?;
+    Ok(window)
 }
 
 fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
@@ -1849,6 +1856,17 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         OPEN_SETTINGS_MENU_ID => OPEN_SETTINGS_EVENT,
         _ => return,
     };
+    // The focused presentation may be an Editor Window; its Workspace owner
+    // holds the action and presents the picker on the window that asked.
+    let directory = app.state::<editor_windows::EditorWindowDirectory>();
+    if let Some((native_label, owner)) = directory.focused_window_menu_target(app) {
+        if let Some(window) = app.get_webview_window(&owner) {
+            let payload = (native_label != owner)
+                .then(|| serde_json::json!({ "presentingWindow": native_label }));
+            let _ = window.emit(event, payload);
+        }
+        return;
+    }
     if let Some(window) = app
         .webview_windows()
         .values()
@@ -1870,6 +1888,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(format_plugins)
         .manage(host)
+        .manage(editor_windows::EditorWindowDirectory::default())
         .setup(move |app| {
             connection_runtime::install_application_registry(app);
             let registry = app.state::<connection_runtime::ApplicationRegistryState>();
@@ -1892,7 +1911,12 @@ pub fn run() {
         .menu(application_menu)
         .on_menu_event(|app, event| dispatch_menu(app, event.id().as_ref()))
         .on_window_event(move |window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
+            let app = window.app_handle();
+            let directory = app.state::<editor_windows::EditorWindowDirectory>();
+            editor_windows::observe_window_event(app, &directory, window.label(), event);
+            if matches!(event, tauri::WindowEvent::Destroyed)
+                && !editor_windows::is_editor_window_label(window.label())
+            {
                 window_plugins.cancel_owner(window.label());
                 window_host.retire_window(window.label());
             }
@@ -1953,10 +1977,10 @@ pub fn run() {
                     connection_runtime::import_connection_settings,
                     connection_runtime::reset_application_settings,
                     new_workbench_window,
-                    get_workspace_window_geometry,
-                    present_editor_window,
-                    focus_workspace_window,
-                    close_editor_window,
+                    editor_windows::get_workspace_window_geometry,
+                    editor_windows::present_editor_window,
+                    editor_windows::focus_workspace_window,
+                    editor_windows::close_editor_window,
                     close_workbench_window,
                 ]);
             format_plugin_runtime::guard_invoke_handler(commands)

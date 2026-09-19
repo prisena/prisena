@@ -1951,7 +1951,7 @@ mod tests {
         let calls = executor.calls();
         assert!(calls.contains(&"dev-server:dev".to_owned()));
         assert!(calls.contains(&"cargo:host".to_owned()));
-        assert!(calls.contains(&"features:host=selected-worker".to_owned()));
+        assert!(calls.contains(&"features:host=".to_owned()));
         assert!(calls.last().unwrap() == "run:host:run");
         assert!(!calls.iter().any(|call| call.starts_with("bun:")));
         // The active tree still verifies as prepared: a development receipt
@@ -2047,7 +2047,7 @@ mod tests {
         let calls = executor.calls();
         assert!(calls.contains(&"bun:icon".to_owned()));
         assert!(calls.contains(&"bun:build:native".to_owned()));
-        assert!(calls.contains(&"features:host=selected-worker,tauri/custom-protocol".to_owned()));
+        assert!(calls.contains(&"features:host=tauri/custom-protocol".to_owned()));
         assert!(calls.contains(&"helper:generator.orc-native:application-verify".to_owned()));
         let bundle_paths = receipt
             .artifacts
