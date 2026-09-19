@@ -193,6 +193,19 @@ impl Drop for StartedInventory {
     }
 }
 
+/// Admit and completely verify the fixed inventory (every package, artifact,
+/// declaration and recognizer) without starting any worker. Build-time
+/// verification uses it where launching every Worker is a separate lane.
+pub fn verify_inventory(
+    provider: &impl InventoryProvider,
+    catalog: &HostCatalog,
+) -> Result<(), BlockedInventory> {
+    match admit_inventory(provider, catalog) {
+        AdmissionOutcome::Ready(_) | AdmissionOutcome::PendingWorkers(_) => Ok(()),
+        AdmissionOutcome::Blocked(blocked) => Err(blocked),
+    }
+}
+
 /// Admit the fixed inventory and start every selected worker as one cohort.
 /// There is deliberately no embedded fallback after a selected worker fails.
 pub fn start_inventory(provider: &impl InventoryProvider, catalog: &HostCatalog) -> StartupOutcome {

@@ -6,6 +6,14 @@
 > verify/launch/reap them for matching Generate Jobs. Host build/resource graph
 > and phase-complete receipt rules below remain unchanged.
 
+> **Application Build Plan implemented on 2026-09-19 by
+> [#321](https://github.com/prisena/prisena/issues/321).** `prisena:*` resolve
+> the fixed V2 plan, stage the all-format Default Format Worker package with
+> both helper closures, write prepared/development/application receipts,
+> assemble the exact per-target `.app` and gate normal/build host edges on both
+> macOS targets ([contract](../APPLICATION_BUILD_PLAN.md)). The host cutover
+> and product routing switch remain with #322 and #323.
+
 > **Frontend availability follow-up accepted in
 > [ADR-0145](0145-derive-frontend-capability-availability-from-live-worker-state.md).**
 > The fixed bundle generates the complete Frontend Format Registry; the native

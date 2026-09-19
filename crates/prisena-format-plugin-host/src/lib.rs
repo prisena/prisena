@@ -41,7 +41,7 @@ pub use recognition::{
 };
 pub use supervision::{
     FunctionRuntimeStatus, StartedInventory, StartupOutcome, start_inventory,
-    start_inventory_with_operations,
+    start_inventory_with_operations, verify_inventory,
 };
 
 pub use prisena_format_plugin_contract as contract;

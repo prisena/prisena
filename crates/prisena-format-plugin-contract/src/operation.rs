@@ -3,10 +3,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::{
-    InspectionTargetKindV1, NamedSemanticRevision, PlatformIdentity, QueryEvidenceBindingV1,
-    QueryEvidenceDeclarationV1, QueryEvidenceKindV1, QueryExecutionLocusV1,
+    CoarseBuildGroup, InspectionTargetKindV1, NamedSemanticRevision, PlatformIdentity,
+    QueryEvidenceBindingV1, QueryEvidenceDeclarationV1, QueryEvidenceKindV1, QueryExecutionLocusV1,
     QueryImplementationDeclarationV1, QueryProfileIdentityV1, QuerySettingDescriptorV1,
-    QuerySourceBindingKindV1, Sha256Digest, canonical_json_bytes, digest_bytes,
+    QuerySourceBindingKindV1, Sha256Digest, StartupContractIdentity, canonical_json_bytes,
+    digest_bytes,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_CONCURRENT_STREAMS, BULK_ENCODED_MESSAGE_BYTES,
         CONTROL_CONCURRENT_STREAMS, CONTROL_ENCODED_MESSAGE_BYTES, FILE_DESCRIPTOR_SET,
@@ -164,6 +165,29 @@ pub struct OperationCatalogV1 {
     /// A future Query-only Worker may leave this list empty.
     pub inspection_target_kinds: Vec<InspectionTargetKindV1>,
     pub operations: Vec<OperationDeclarationV1>,
+}
+
+pub const WORKER_PACKAGE_DECLARATION_SCHEMA_V1: &str = "prisena-worker-package-declaration-v1";
+pub const MAX_WORKER_PACKAGE_DECLARATION_BYTES: u64 = 1024 * 1024;
+
+/// What one first-party Worker executable declares about itself for the
+/// Application Build Plan (ADR-0144). The build orchestrator asks the freshly
+/// built executable to print this declaration, renders the package manifest and
+/// fixed inventory from it, and then proves the staged bytes through real
+/// startup admission; the declaration itself is never runtime authority.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerPackageDeclarationV1 {
+    pub schema_version: String,
+    pub platform: PlatformIdentity,
+    pub startup_contract: StartupContractIdentity,
+    pub function_catalog_sha256: Sha256Digest,
+    pub worker_group_id: String,
+    pub format_ids: Vec<String>,
+    pub provided_function_ids: Vec<String>,
+    pub compiled_private_roles: Vec<String>,
+    pub build_groups: Vec<CoarseBuildGroup>,
+    pub operation_catalog: OperationCatalogV1,
 }
 
 /// Catalog for the non-shipping lifecycle worker used before the first format

@@ -8,7 +8,8 @@
 > or helper-selection rules below for new work. The fixed Application Build Plan
 > always packages one complete Default Format Worker and both helper closures.
 > Closed source manifests, worktree-local cache separation, reports and atomic
-> staging survive through the phase-complete receipt design. The body is
+> staging survive through the phase-complete receipt design, implemented in
+> [APPLICATION_BUILD_PLAN.md](APPLICATION_BUILD_PLAN.md). The body is
 > historical implementation evidence for those reusable foundations.
 
 Historical status: ADR-0137's build-planning, receipt, report, and staging foundation is

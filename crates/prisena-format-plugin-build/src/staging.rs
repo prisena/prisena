@@ -1,113 +1,60 @@
-use std::collections::BTreeSet;
-use std::ffi::CString;
-use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+//! The orchestrator: one fixed plan, one closed source manifest, one atomic
+//! active tree, phase-complete receipts and archived reports (ADR-0144).
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_contract::{
-    ArtifactFileDeclarationV1, ArtifactFileRole, ArtifactIdentity, CoarseBuildGroup,
-    CoarseBuildGroupKind, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
-    INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY,
-    OPERATION_CATALOG_ARTIFACT_ID_V1, PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1,
-    RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1,
-    SelectedWorkerDeclarationV1, SelectedWorkerOperationV1, SourceMode,
-    lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
-    managed_startup_contract_identity_v1,
+    INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILE_BYTES, PluginInventoryV1, Sha256Digest,
 };
-use prisena_format_plugin_host::{
-    EmbeddedProviderDefinition, ExplicitInventoryProvider, HostCatalog, StartupOutcome,
-    managed_embedded_migration_provider_v1, start_inventory, start_inventory_with_operations,
-};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::model::{
-    BUILD_RECEIPT_SCHEMA_V1, BUILD_REPORT_SCHEMA_V1, BuildArtifactV1, BuildCacheObservationV1,
-    BuildCacheStateV1, BuildCommandReportV1, BuildExecutionReportV1, BuildFailure,
-    BuildFailureCode, BuildModeV1, BuildPlanV1, BuildReceiptV1, BuildRequest, BuildResourceUsageV1,
-    BuildWorkReasonV1, BuildWorkReportV1, BuildWorkStateV1, CargoTimingUnitReportV1,
-    CargoUnitReportV1, FormatBuildSourceManifestV1, PreparedFile, PreparedFileContent,
-    PreparedTree,
+use crate::application::assemble_application;
+use crate::executor::{
+    AdmissionRequest, BuildExecutor, BuildTrace, BunScriptRequest, CargoBuildRequest, DevServer,
+    NativeExecutor,
 };
-use crate::plan::{resolve_build_plan, sha256};
-use crate::source_manifest::{cache_identity_inputs, collect_source_manifest};
+use crate::helpers::{prepare_helpers, render_helper_trees, verify_helper_copies};
+use crate::host_graph::classify_cargo_units;
+use crate::identity::{
+    digest_json, frontend_inputs_identity, hex_digest, pretty_json, receipt_identity,
+    update_length_prefixed, workspace_identity,
+};
+use crate::model::{
+    APPLICATION_BUILD_RECEIPT_SCHEMA_V2, APPLICATION_BUILD_REPORT_SCHEMA_V2,
+    ApplicationBuildPlanV2, ApplicationBuildReceiptV2, ArtifactSizeReportV2, BuildArtifactRoleV2,
+    BuildArtifactV2, BuildCacheObservationV2, BuildCacheStateV2, BuildExecutionReportV2,
+    BuildFailure, BuildFailureCode, BuildPhaseV2, BuildRequest, BuildResourceUsageV2,
+    BuildWorkReportV2, BuildWorkStateV2, PreparedFile, PreparedFileContent, PreparedTree,
+    ReceiptIdentitiesV2, SourceManifestV2,
+};
+use crate::plan::{
+    FRONTEND_CATALOG_CARGO_PACKAGE, FRONTEND_CATALOG_EXECUTABLE, platform_directory,
+    resolve_build_plan,
+};
+use crate::source_manifest::{collect_source_manifest, plan_inputs};
+use crate::tree::{
+    ensure_workspace_directory, measure_regular_file, measure_tree, read_small_regular_file,
+    remove_path_without_following, replace_active_tree, replace_file, validate_prepared_tree,
+    validate_relative_path, verify_macho_architecture, write_new_file, write_or_verify,
+    write_prepared_file,
+};
+use crate::worker::{FORMAT_TREE, RenderedWorkerPackage, build_worker_package};
 
-const ACTIVE_RECEIPT_FILE: &str = "receipt.json";
-const FORMAT_TREE: &str = "format-plugins";
-const COMPATIBILITY_RESOURCE_ROOT: &str = "src-tauri/resources/format-plugins";
-const FRONTEND_CONSTANTS: &str = "formatPluginStartup.generated.ts";
-const ORC_HELPER_ID: &str = "generator.orc-native";
-const ORC_HELPER_SCRIPT: &str = "scripts/prepare-orc-generator.py";
-const ORC_HELPER_SOURCE: &str = "src-tauri/resources/orc-generator";
-const ORC_HELPER_TREE: &str = "orc-generator";
-const HUDI_HELPER_ID: &str = "generator.hudi-jvm";
-const HUDI_HELPER_SCRIPT: &str = "scripts/prepare-generator-runtime.py";
-const HUDI_HELPER_SOURCE: &str = "src-tauri/resources/generator-runtime";
-const HUDI_HELPER_TREE: &str = "generator-runtime";
-const TEST_PACKAGE_ID: &str = "prisena.test.parquet.v1";
-const TEST_MANIFEST_PATH: &str = "packages/prisena-test-parquet-v1/manifest.json";
-const TEST_EXECUTABLE_PATH: &str = "packages/prisena-test-parquet-v1/worker-good";
-const TEST_OPERATION_CATALOG_PATH: &str = "packages/prisena-test-parquet-v1/operation-catalog.json";
-const MAX_STAGED_FILES: usize = 4_096;
-const MAX_STAGED_BYTES: u64 = MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY;
+pub(crate) const ACTIVE_RECEIPT_FILE: &str = "receipt.json";
 const MAX_RECEIPT_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_CARGO_UNITS: usize = 100_000;
-const MAX_CARGO_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_HELPER_LOG_LINE_BYTES: usize = 1024 * 1024;
 static NEXT_STAGE: AtomicU64 = AtomicU64::new(1);
 static NEXT_REPORT: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct FileMeasurement {
-    bytes: u64,
-    unix_mode: u32,
-    sha256: prisena_format_plugin_contract::Sha256Digest,
-}
-
-struct TreeSource {
-    relative_path: PathBuf,
-    source_path: PathBuf,
-    measurement: FileMeasurement,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct HelperDefinition {
-    helper_id: &'static str,
-    script: &'static str,
-    source_root: &'static str,
-    staging_root: &'static str,
-    materialize_file_symlinks: bool,
-}
-
-const HELPERS: [HelperDefinition; 2] = [
-    HelperDefinition {
-        helper_id: ORC_HELPER_ID,
-        script: ORC_HELPER_SCRIPT,
-        source_root: ORC_HELPER_SOURCE,
-        staging_root: ORC_HELPER_TREE,
-        materialize_file_symlinks: false,
-    },
-    HelperDefinition {
-        helper_id: HUDI_HELPER_ID,
-        script: HUDI_HELPER_SCRIPT,
-        source_root: HUDI_HELPER_SOURCE,
-        staging_root: HUDI_HELPER_TREE,
-        materialize_file_symlinks: true,
-    },
-];
-
-#[derive(Default)]
-struct BuildTrace {
-    cache_observations: Vec<BuildCacheObservationV1>,
-    commands: Vec<BuildCommandReportV1>,
-    cargo_units: Vec<CargoUnitReportV1>,
-    cargo_timing_units: Vec<CargoTimingUnitReportV1>,
-    helper_work: Vec<BuildWorkReportV1>,
+pub(crate) fn next_stage_number() -> u64 {
+    NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
 }
 
 #[derive(Clone, Copy)]
@@ -117,13 +64,69 @@ struct UsageSnapshot {
     maximum_resident_set_size_bytes: u64,
 }
 
-#[derive(Clone, Debug)]
+/// Everything one operation observes before its report is archived.
+struct Run {
+    started: Instant,
+    usage_before: UsageSnapshot,
+    trace: BuildTrace,
+    cache_observations: Vec<BuildCacheObservationV2>,
+    work: Vec<BuildWorkReportV2>,
+}
+
+impl Run {
+    fn start() -> Result<Self, BuildFailure> {
+        Ok(Self {
+            started: Instant::now(),
+            usage_before: usage_snapshot()?,
+            trace: BuildTrace::default(),
+            cache_observations: Vec::new(),
+            work: Vec::new(),
+        })
+    }
+
+    fn record_work(&mut self, role: impl Into<String>, state: BuildWorkStateV2) {
+        self.work.push(BuildWorkReportV2 {
+            role: role.into(),
+            state,
+        });
+    }
+}
+
+struct PreparedPhase {
+    plan: ApplicationBuildPlanV2,
+    source_manifest: SourceManifestV2,
+    receipt: ApplicationBuildReceiptV2,
+}
+
+struct HostBuild {
+    executable: PathBuf,
+    artifact: BuildArtifactV2,
+}
+
+/// A development receipt plus the running frontend server and the host
+/// executable the caller launches with it.
+pub struct DevelopmentLaunch {
+    pub receipt: ApplicationBuildReceiptV2,
+    pub executable: PathBuf,
+    server: Box<dyn DevServer>,
+}
+
+#[derive(Clone)]
 pub struct FormatBuildWorkspace {
     repository_root: PathBuf,
+    executor: Arc<dyn BuildExecutor>,
 }
 
 impl FormatBuildWorkspace {
     pub fn open(repository_root: impl AsRef<Path>) -> Result<Self, BuildFailure> {
+        Self::open_with_executor(repository_root, Arc::new(NativeExecutor))
+    }
+
+    /// Open one canonical Git worktree root with the given tool executor.
+    pub fn open_with_executor(
+        repository_root: impl AsRef<Path>,
+        executor: Arc<dyn BuildExecutor>,
+    ) -> Result<Self, BuildFailure> {
         let candidate = repository_root
             .as_ref()
             .canonicalize()
@@ -154,6 +157,7 @@ impl FormatBuildWorkspace {
         }
         Ok(Self {
             repository_root: candidate,
+            executor,
         })
     }
 
@@ -161,71 +165,603 @@ impl FormatBuildWorkspace {
         &self.repository_root
     }
 
-    pub fn plan(&self, request: BuildRequest) -> Result<BuildPlanV1, BuildFailure> {
+    pub fn plan(&self, request: BuildRequest) -> Result<ApplicationBuildPlanV2, BuildFailure> {
         validate_build_environment(&self.repository_root)?;
-        let inputs = cache_identity_inputs(&self.repository_root)?;
+        let inputs = plan_inputs(&self.repository_root)?;
         resolve_build_plan(request, &inputs)
     }
 
-    pub fn prepare(&self, request: BuildRequest) -> Result<BuildReceiptV1, BuildFailure> {
-        let started = Instant::now();
-        let usage_before = usage_snapshot()?;
-        let mut trace = BuildTrace::default();
+    /// Build the Worker package and helpers, stage them atomically and return
+    /// the `prepared` receipt.
+    pub fn prepare(
+        &self,
+        request: BuildRequest,
+    ) -> Result<ApplicationBuildReceiptV2, BuildFailure> {
+        Ok(self.prepare_phase(request)?.receipt)
+    }
+
+    /// Verify the active tree against the current plan and source without
+    /// building anything.
+    pub fn verify(&self, request: BuildRequest) -> Result<ApplicationBuildReceiptV2, BuildFailure> {
         let plan = self.plan(request)?;
-        if !plan.can_prepare() {
-            return Err(BuildFailure::new(
-                BuildFailureCode::FormatNotMigrated,
-                plan.unmigrated_formats.join(","),
-            ));
-        }
-        create_cache_directories(&self.repository_root, &plan, &mut trace)?;
         let source_manifest =
             collect_source_manifest(&self.repository_root, &plan.source_input_roots)?;
-        prepare_helpers(&self.repository_root, &plan, &mut trace)?;
-        let mut tree = self.render_tree(&plan, &mut trace)?;
-        tree.files
-            .extend(render_helper_trees(&self.repository_root, &plan)?);
-        let receipt = stage_complete_tree(
+        self.verify_active_tree(&plan, &source_manifest, None)
+    }
+
+    /// Prepare, start the frontend development server, build the host and
+    /// write the `development` receipt. The returned launch runs the host.
+    pub fn develop(&self, request: BuildRequest) -> Result<DevelopmentLaunch, BuildFailure> {
+        let prepared = self.prepare_phase(request)?;
+        let plan = &prepared.plan;
+        let mut run = Run::start()?;
+        create_cache_directories(
             &self.repository_root,
-            &plan,
-            &source_manifest,
-            tree,
-            &mut trace,
+            plan,
+            &mut run,
+            BuildPhaseV2::Development,
         )?;
-        self.verify_active_plan(&plan, &source_manifest, Some(&mut trace))?;
-        let report = build_execution_report(
-            &plan,
-            &source_manifest,
-            &receipt,
-            trace,
-            started.elapsed(),
-            usage_before,
-            usage_snapshot()?,
+        let mut server = self.executor.frontend_dev_server(
+            &self.repository_root,
+            &plan.frontend.dev_script,
+            &mut run.trace,
+        )?;
+        let result = (|| {
+            let host = self.build_host(plan, &mut run, BuildPhaseV2::Development)?;
+            self.require_unchanged_source(plan, &prepared.source_manifest)?;
+            let receipt = phase_receipt(
+                &self.repository_root,
+                BuildPhaseV2::Development,
+                plan,
+                &prepared.source_manifest,
+                &prepared.receipt,
+                vec![host.artifact.clone()],
+            )?;
+            let receipt_path = self
+                .repository_root
+                .join(&plan.cache.development_root)
+                .join(ACTIVE_RECEIPT_FILE);
+            replace_file(&receipt_path, &bounded_receipt(&receipt)?, 0o644)?;
+            run.record_work("frontend", BuildWorkStateV2::DevServer);
+            run.record_work("host", BuildWorkStateV2::Built);
+            let report = execution_report(
+                "dev",
+                BuildPhaseV2::Development,
+                plan,
+                &prepared.source_manifest,
+                &receipt,
+                run,
+            )?;
+            archive_build_records(&self.repository_root, &report)?;
+            Ok((receipt, host.executable))
+        })();
+        match result {
+            Ok((receipt, executable)) => Ok(DevelopmentLaunch {
+                receipt,
+                executable,
+                server,
+            }),
+            Err(failure) => {
+                server.stop();
+                Err(failure)
+            }
+        }
+    }
+
+    /// Run the development host until it exits, then stop the server.
+    pub fn run_development(
+        &self,
+        mut launch: DevelopmentLaunch,
+        arguments: &[OsString],
+    ) -> Result<(), BuildFailure> {
+        let mut trace = BuildTrace::default();
+        let result = self.executor.run_executable(
+            &self.repository_root,
+            "host:run",
+            &launch.executable,
+            arguments,
+            &mut trace,
         );
+        launch.server.stop();
+        result
+    }
+
+    /// Prepare, compile the icon and frontend, build the host, assemble the
+    /// application and write the `application` receipt.
+    pub fn build(&self, request: BuildRequest) -> Result<ApplicationBuildReceiptV2, BuildFailure> {
+        let prepared = self.prepare_phase(request)?;
+        let plan = &prepared.plan;
+        let mut run = Run::start()?;
+        create_cache_directories(
+            &self.repository_root,
+            plan,
+            &mut run,
+            BuildPhaseV2::Application,
+        )?;
+        let receipt_path = self
+            .repository_root
+            .join(&plan.cache.application_root)
+            .join(ACTIVE_RECEIPT_FILE);
+        // The frontend bundle is rebuilt unless the previous application
+        // receipt of this plan recorded the same frontend input identity and
+        // the current output re-hashes to exactly its recorded artifacts. A
+        // reused bundle keeps `dist` untouched, so the host's embedded-asset
+        // build script stays fresh for a private Worker edit (ADR-0144).
+        let reusable = self.reusable_frontend_output(plan, &prepared, &receipt_path)?;
+        let frontend_artifacts = match reusable {
+            Some(artifacts) => {
+                run.record_work("frontend", BuildWorkStateV2::ReusedAndVerified);
+                artifacts
+            }
+            None => {
+                self.executor.bun_script(
+                    &self.repository_root,
+                    &BunScriptRequest {
+                        role: "frontend:build".into(),
+                        script: plan.frontend.build_script.clone(),
+                    },
+                    &mut run.trace,
+                )?;
+                run.record_work("frontend", BuildWorkStateV2::Built);
+                self.frontend_output_artifacts(plan)?
+            }
+        };
+        let host = self.build_host(plan, &mut run, BuildPhaseV2::Application)?;
+        run.record_work("host", BuildWorkStateV2::Built);
+        self.require_unchanged_source(plan, &prepared.source_manifest)?;
+        // Icons are bundle inputs only; compiling them after the host build
+        // keeps their rewritten files out of the host's change detection.
+        self.executor.bun_script(
+            &self.repository_root,
+            &BunScriptRequest {
+                role: "icon".into(),
+                script: plan.application.icon_script.clone(),
+            },
+            &mut run.trace,
+        )?;
+        run.record_work("icon", BuildWorkStateV2::Built);
+        let active_root = self.repository_root.join(&plan.cache.active_staging_root);
+        let assembled = assemble_application(
+            &self.repository_root,
+            plan,
+            &active_root,
+            &host.executable,
+            self.executor.as_ref(),
+            &mut run.trace,
+        )?;
+        run.record_work("application", BuildWorkStateV2::Built);
+        self.require_unchanged_source(plan, &prepared.source_manifest)?;
+        let mut extra = vec![host.artifact];
+        extra.extend(frontend_artifacts);
+        extra.extend(assembled.artifacts);
+        let receipt = phase_receipt(
+            &self.repository_root,
+            BuildPhaseV2::Application,
+            plan,
+            &prepared.source_manifest,
+            &prepared.receipt,
+            extra,
+        )?;
+        replace_file(&receipt_path, &bounded_receipt(&receipt)?, 0o644)?;
+        let report = execution_report(
+            "build",
+            BuildPhaseV2::Application,
+            plan,
+            &prepared.source_manifest,
+            &receipt,
+            run,
+        )?;
         archive_build_records(&self.repository_root, &report)?;
         Ok(receipt)
     }
 
-    pub fn verify(&self, request: BuildRequest) -> Result<BuildReceiptV1, BuildFailure> {
-        let plan = self.plan(request)?;
-        if !plan.can_prepare() {
-            return Err(BuildFailure::new(
-                BuildFailureCode::FormatNotMigrated,
-                plan.unmigrated_formats.join(","),
-            ));
-        }
-        let source_manifest =
-            collect_source_manifest(&self.repository_root, &plan.source_input_roots)?;
-        self.verify_active_plan(&plan, &source_manifest, None)
+    fn frontend_output_artifacts(
+        &self,
+        plan: &ApplicationBuildPlanV2,
+    ) -> Result<Vec<BuildArtifactV2>, BuildFailure> {
+        validate_relative_path(Path::new(&plan.frontend.output_root))?;
+        Ok(
+            measure_tree(&self.repository_root.join(&plan.frontend.output_root))
+                .map_err(|failure| BuildFailure::new(failure.code, "frontend-output"))?
+                .into_iter()
+                .map(|file| BuildArtifactV2 {
+                    role: BuildArtifactRoleV2::FrontendOutput,
+                    path: Path::new(&plan.frontend.output_root)
+                        .join(file.relative_path)
+                        .to_string_lossy()
+                        .into_owned(),
+                    bytes: file.measurement.bytes.to_string(),
+                    unix_mode: format!("{:04o}", file.measurement.unix_mode & 0o7777),
+                    sha256: file.measurement.sha256,
+                })
+                .collect(),
+        )
     }
 
-    fn verify_active_plan(
+    /// The previous application receipt's frontend output, when it was built
+    /// from the same plan and frontend inputs and still exists byte for byte.
+    fn reusable_frontend_output(
         &self,
-        plan: &BuildPlanV1,
-        source_manifest: &FormatBuildSourceManifestV1,
+        plan: &ApplicationBuildPlanV2,
+        prepared: &PreparedPhase,
+        receipt_path: &Path,
+    ) -> Result<Option<Vec<BuildArtifactV2>>, BuildFailure> {
+        let Ok(bytes) = read_small_regular_file(receipt_path, MAX_RECEIPT_BYTES) else {
+            return Ok(None);
+        };
+        let Ok(previous) = serde_json::from_slice::<ApplicationBuildReceiptV2>(&bytes) else {
+            return Ok(None);
+        };
+        if previous.schema_version != APPLICATION_BUILD_RECEIPT_SCHEMA_V2
+            || previous.phase != BuildPhaseV2::Application
+            || previous.receipt_id != receipt_identity(&previous)
+            || previous.workspace_sha256 != workspace_identity(&self.repository_root)
+            || previous.plan_sha256 != digest_json(plan)?
+            || previous.identities.frontend_inputs_sha256
+                != prepared.receipt.identities.frontend_inputs_sha256
+        {
+            return Ok(None);
+        }
+        let recorded = previous
+            .artifacts
+            .into_iter()
+            .filter(|artifact| artifact.role == BuildArtifactRoleV2::FrontendOutput)
+            .collect::<Vec<_>>();
+        if recorded.is_empty() {
+            return Ok(None);
+        }
+        let Ok(current) = self.frontend_output_artifacts(plan) else {
+            return Ok(None);
+        };
+        Ok((current == recorded).then_some(current))
+    }
+
+    fn prepare_phase(&self, request: BuildRequest) -> Result<PreparedPhase, BuildFailure> {
+        let mut run = Run::start()?;
+        let plan = self.plan(request)?;
+        if plan.workers.len() != plan.cache.worker_targets.len() {
+            return Err(BuildFailure::new(
+                BuildFailureCode::StagingFailed,
+                "worker-cache-count",
+            ));
+        }
+        create_cache_directories(
+            &self.repository_root,
+            &plan,
+            &mut run,
+            BuildPhaseV2::Prepared,
+        )?;
+        let source_manifest =
+            collect_source_manifest(&self.repository_root, &plan.source_input_roots)?;
+        self.check_frontend_catalog(&plan, &mut run.trace)?;
+        // Helpers first: the Worker package binds each helper's manifest.
+        prepare_helpers(
+            &self.repository_root,
+            &plan,
+            self.executor.as_ref(),
+            &mut run.trace,
+        )?;
+        let mut packages = Vec::with_capacity(plan.workers.len());
+        for (worker, target) in plan.workers.iter().zip(&plan.cache.worker_targets) {
+            packages.push(build_worker_package(
+                &self.repository_root,
+                &plan,
+                worker,
+                target,
+                self.executor.as_ref(),
+                &mut run.trace,
+            )?);
+            run.record_work(
+                format!("worker:{}", worker.worker_group_id),
+                BuildWorkStateV2::Built,
+            );
+        }
+        let identities = ReceiptIdentitiesV2 {
+            startup_contract: plan.input_identities.startup_contract.clone(),
+            function_catalog_sha256: plan.input_identities.function_catalog_sha256.clone(),
+            operation_contract: plan.input_identities.operation_contract.clone(),
+            worker_operation_catalog_sha256: packages
+                .iter()
+                .map(|package| package.operation_catalog_sha256.clone())
+                .collect(),
+            frontend_constants_sha256: measure_regular_file(
+                &self
+                    .repository_root
+                    .join(&plan.frontend.generated_constants),
+                MAX_ARTIFACT_FILE_BYTES,
+            )?
+            .sha256,
+            frontend_inputs_sha256: frontend_inputs_identity(
+                &source_manifest,
+                &plan.frontend.input_roots,
+            ),
+        };
+        let tree = self.render_active_tree(&plan, &packages)?;
+        let receipt =
+            self.stage_complete_tree(&plan, &source_manifest, tree, identities, &mut run.trace)?;
+        let verified = self.verify_active_tree(&plan, &source_manifest, Some(&mut run.trace))?;
+        if verified != receipt {
+            return Err(BuildFailure::new(
+                BuildFailureCode::ReceiptMismatch,
+                "post-activation",
+            ));
+        }
+        for helper in &plan.helpers {
+            run.record_work(
+                format!("helper:{}", helper.helper_id),
+                BuildWorkStateV2::PreparedAndVerified,
+            );
+        }
+        run.record_work("frontend", BuildWorkStateV2::NotRun);
+        run.record_work("host", BuildWorkStateV2::NotRun);
+        let report = execution_report(
+            "prepare",
+            BuildPhaseV2::Prepared,
+            &plan,
+            &source_manifest,
+            &receipt,
+            run,
+        )?;
+        archive_build_records(&self.repository_root, &report)?;
+        Ok(PreparedPhase {
+            plan,
+            source_manifest,
+            receipt,
+        })
+    }
+
+    /// The tracked generated frontend constants must match the catalog the
+    /// Worker declares; the host's asset generator performs that check.
+    fn check_frontend_catalog(
+        &self,
+        plan: &ApplicationBuildPlanV2,
+        trace: &mut BuildTrace,
+    ) -> Result<(), BuildFailure> {
+        let target = self.repository_root.join(&plan.cache.host_target);
+        self.executor.cargo_build(
+            &self.repository_root,
+            &CargoBuildRequest {
+                role: "frontend-catalog".into(),
+                package: FRONTEND_CATALOG_CARGO_PACKAGE.into(),
+                executable: FRONTEND_CATALOG_EXECUTABLE.into(),
+                default_features: true,
+                features: Vec::new(),
+                profile: plan.profile,
+                target_directory: target.clone(),
+                extra_arguments: Vec::new(),
+            },
+            trace,
+        )?;
+        let executable = target
+            .join(plan.profile.cargo_directory())
+            .join(FRONTEND_CATALOG_EXECUTABLE);
+        self.executor.run_executable(
+            &self.repository_root,
+            "frontend-catalog:check",
+            &executable,
+            &[OsString::from("check")],
+            trace,
+        )
+    }
+
+    fn build_host(
+        &self,
+        plan: &ApplicationBuildPlanV2,
+        run: &mut Run,
+        phase: BuildPhaseV2,
+    ) -> Result<HostBuild, BuildFailure> {
+        let target = self.repository_root.join(&plan.cache.host_target);
+        let units_before = run.trace.cargo_units.len();
+        let features = match phase {
+            BuildPhaseV2::Application => plan.host.application_cargo_features.clone(),
+            BuildPhaseV2::Prepared | BuildPhaseV2::Development => plan.host.cargo_features.clone(),
+        };
+        self.executor.cargo_build(
+            &self.repository_root,
+            &CargoBuildRequest {
+                role: "host".into(),
+                package: plan.host.cargo_package.clone(),
+                executable: plan.host.executable.clone(),
+                default_features: false,
+                features,
+                profile: plan.profile,
+                target_directory: target,
+                extra_arguments: Vec::new(),
+            },
+            &mut run.trace,
+        )?;
+        let violations = classify_cargo_units(
+            &run.trace.cargo_units[units_before..]
+                .iter()
+                .filter(|unit| unit.role == "host")
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+        if let Some(violation) = violations.first() {
+            return Err(BuildFailure::new(
+                BuildFailureCode::HostGraphViolation,
+                violation.package.as_str(),
+            ));
+        }
+        let relative = Path::new(&plan.cache.host_target)
+            .join(plan.profile.cargo_directory())
+            .join(&plan.host.executable);
+        let executable = self.repository_root.join(&relative);
+        verify_macho_architecture(&executable, &plan.platform)?;
+        let measurement = measure_regular_file(&executable, MAX_ARTIFACT_FILE_BYTES)?;
+        Ok(HostBuild {
+            executable,
+            artifact: BuildArtifactV2 {
+                role: BuildArtifactRoleV2::HostExecutable,
+                path: relative.to_string_lossy().into_owned(),
+                bytes: measurement.bytes.to_string(),
+                unix_mode: format!("{:04o}", measurement.unix_mode & 0o7777),
+                sha256: measurement.sha256,
+            },
+        })
+    }
+
+    fn require_unchanged_source(
+        &self,
+        plan: &ApplicationBuildPlanV2,
+        source_manifest: &SourceManifestV2,
+    ) -> Result<(), BuildFailure> {
+        let current = collect_source_manifest(&self.repository_root, &plan.source_input_roots)?;
+        if current != *source_manifest {
+            return Err(BuildFailure::new(
+                BuildFailureCode::SourceChanged,
+                "source-manifest",
+            ));
+        }
+        Ok(())
+    }
+
+    fn render_active_tree(
+        &self,
+        plan: &ApplicationBuildPlanV2,
+        packages: &[RenderedWorkerPackage],
+    ) -> Result<PreparedTree, BuildFailure> {
+        let platform_root = Path::new(FORMAT_TREE).join(platform_directory(&plan.platform)?);
+        let inventory = PluginInventoryV1 {
+            schema_version: INVENTORY_SCHEMA_V1.into(),
+            startup_contract: plan.input_identities.startup_contract.clone(),
+            function_catalog_sha256: plan.input_identities.function_catalog_sha256.clone(),
+            packages: packages
+                .iter()
+                .map(|package| package.package.clone())
+                .collect(),
+        };
+        let mut files = vec![PreparedFile {
+            relative_path: platform_root.join("inventory.json"),
+            role: BuildArtifactRoleV2::Inventory,
+            content: PreparedFileContent::Bytes(pretty_json(&inventory)?),
+            unix_mode: 0o644,
+        }];
+        for package in packages {
+            files.extend(package.files.iter().map(|file| PreparedFile {
+                relative_path: file.relative_path.clone(),
+                role: file.role,
+                content: match &file.content {
+                    PreparedFileContent::Bytes(bytes) => PreparedFileContent::Bytes(bytes.clone()),
+                    PreparedFileContent::Copy(path) => PreparedFileContent::Copy(path.clone()),
+                },
+                unix_mode: file.unix_mode,
+            }));
+        }
+        let constants = Path::new(&plan.frontend.generated_constants);
+        let constants_name = constants.file_name().ok_or_else(|| {
+            BuildFailure::new(BuildFailureCode::StagingFailed, "frontend-constants")
+        })?;
+        files.push(PreparedFile {
+            relative_path: Path::new(FORMAT_TREE).join(constants_name),
+            role: BuildArtifactRoleV2::FrontendConstants,
+            content: PreparedFileContent::Copy(self.repository_root.join(constants)),
+            unix_mode: 0o644,
+        });
+        files.extend(render_helper_trees(&self.repository_root, plan)?);
+        Ok(PreparedTree { files })
+    }
+
+    fn stage_complete_tree(
+        &self,
+        plan: &ApplicationBuildPlanV2,
+        source_manifest: &SourceManifestV2,
+        tree: PreparedTree,
+        identities: ReceiptIdentitiesV2,
+        trace: &mut BuildTrace,
+    ) -> Result<ApplicationBuildReceiptV2, BuildFailure> {
+        validate_prepared_tree(&tree)?;
+        let active_relative = Path::new(&plan.cache.active_staging_root);
+        let active_root = self.repository_root.join(active_relative);
+        let parent_relative = active_relative
+            .parent()
+            .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "staging-parent"))?;
+        ensure_workspace_directory(&self.repository_root, parent_relative)?;
+        let staging = self.repository_root.join(parent_relative).join(format!(
+            ".active-stage-{}-{}",
+            std::process::id(),
+            next_stage_number()
+        ));
+        fs::create_dir(&staging)
+            .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "staging-create"))?;
+
+        let result = (|| {
+            let mut artifacts = Vec::with_capacity(tree.files.len());
+            for file in &tree.files {
+                validate_relative_path(&file.relative_path)?;
+                let destination = staging.join(&file.relative_path);
+                let parent = destination.parent().ok_or_else(|| {
+                    BuildFailure::new(BuildFailureCode::StagingFailed, "artifact-parent")
+                })?;
+                fs::create_dir_all(parent).map_err(|_| {
+                    BuildFailure::new(BuildFailureCode::StagingFailed, "artifact-parent")
+                })?;
+                write_prepared_file(&destination, file)?;
+                let measurement = measure_regular_file(&destination, MAX_ARTIFACT_FILE_BYTES)?;
+                artifacts.push(BuildArtifactV2 {
+                    role: file.role,
+                    path: active_relative
+                        .join(&file.relative_path)
+                        .to_string_lossy()
+                        .into_owned(),
+                    bytes: measurement.bytes.to_string(),
+                    unix_mode: format!("{:04o}", measurement.unix_mode & 0o7777),
+                    sha256: measurement.sha256,
+                });
+            }
+            artifacts.sort_by(|left, right| left.path.cmp(&right.path));
+            let mut receipt = ApplicationBuildReceiptV2 {
+                schema_version: APPLICATION_BUILD_RECEIPT_SCHEMA_V2.into(),
+                phase: BuildPhaseV2::Prepared,
+                receipt_id: Sha256Digest("0".repeat(64)),
+                workspace_sha256: workspace_identity(&self.repository_root),
+                plan_sha256: digest_json(plan)?,
+                source_manifest_sha256: source_manifest.content_sha256.clone(),
+                identities,
+                artifacts,
+            };
+            receipt.receipt_id = receipt_identity(&receipt);
+            write_new_file(
+                &staging.join(ACTIVE_RECEIPT_FILE),
+                &bounded_receipt(&receipt)?,
+                0o644,
+            )?;
+            self.executor.admit(
+                &AdmissionRequest {
+                    platform_root: staging
+                        .join(FORMAT_TREE)
+                        .join(platform_directory(&plan.platform)?),
+                    platform: plan.platform.clone(),
+                },
+                trace,
+            )?;
+            verify_helper_copies(
+                &self.repository_root,
+                &staging,
+                plan,
+                "staged-verify",
+                self.executor.as_ref(),
+                trace,
+            )?;
+            self.require_unchanged_source(plan, source_manifest)?;
+            replace_active_tree(&staging, &active_root)?;
+            Ok(receipt)
+        })();
+
+        if result.is_err() && fs::symlink_metadata(&staging).is_ok() {
+            let _ = remove_path_without_following(&staging);
+        }
+        result
+    }
+
+    fn verify_active_tree(
+        &self,
+        plan: &ApplicationBuildPlanV2,
+        source_manifest: &SourceManifestV2,
         trace: Option<&mut BuildTrace>,
-    ) -> Result<BuildReceiptV1, BuildFailure> {
-        let active_root = self.repository_root.join(&plan.cache.active_staging_root);
+    ) -> Result<ApplicationBuildReceiptV2, BuildFailure> {
+        let active_relative = Path::new(&plan.cache.active_staging_root);
+        let active_root = self.repository_root.join(active_relative);
         let receipt_path = active_root.join(ACTIVE_RECEIPT_FILE);
         let receipt_metadata = fs::symlink_metadata(&receipt_path).map_err(|_| {
             BuildFailure::new(BuildFailureCode::ReceiptUnavailable, ACTIVE_RECEIPT_FILE)
@@ -240,970 +776,272 @@ impl FormatBuildWorkspace {
             ));
         }
         let receipt_bytes = read_small_regular_file(&receipt_path, MAX_RECEIPT_BYTES)?;
-        let receipt: BuildReceiptV1 = serde_json::from_slice(&receipt_bytes).map_err(|_| {
-            BuildFailure::new(BuildFailureCode::ReceiptMismatch, ACTIVE_RECEIPT_FILE)
-        })?;
-        let plan_sha256 = digest_json(plan)?;
-        if receipt.schema_version != BUILD_RECEIPT_SCHEMA_V1
-            || receipt.workspace_sha256 != workspace_identity(&self.repository_root)
-            || receipt.plan_sha256 != plan_sha256
+        let receipt: ApplicationBuildReceiptV2 =
+            serde_json::from_slice(&receipt_bytes).map_err(|_| {
+                BuildFailure::new(BuildFailureCode::ReceiptMismatch, ACTIVE_RECEIPT_FILE)
+            })?;
+        if receipt.schema_version != APPLICATION_BUILD_RECEIPT_SCHEMA_V2 {
+            return Err(BuildFailure::new(
+                BuildFailureCode::ReceiptMismatch,
+                "receipt-schema",
+            ));
+        }
+        if receipt.receipt_id != receipt_identity(&receipt) {
+            return Err(BuildFailure::new(
+                BuildFailureCode::ReceiptMismatch,
+                "receipt-identity",
+            ));
+        }
+        if receipt.phase != BuildPhaseV2::Prepared {
+            return Err(BuildFailure::new(
+                BuildFailureCode::WrongPhase,
+                receipt.phase.name(),
+            ));
+        }
+        if receipt.workspace_sha256 != workspace_identity(&self.repository_root)
+            || receipt.plan_sha256 != digest_json(plan)?
             || receipt.source_manifest_sha256 != source_manifest.content_sha256
-            || receipt.receipt_id != receipt_identity(&receipt)
+            || receipt.identities.startup_contract != plan.input_identities.startup_contract
+            || receipt.identities.function_catalog_sha256
+                != plan.input_identities.function_catalog_sha256
+            || receipt.identities.operation_contract != plan.input_identities.operation_contract
         {
             return Err(BuildFailure::new(
                 BuildFailureCode::ReceiptMismatch,
                 "active-receipt",
             ));
         }
-        let format_root = active_root.join(FORMAT_TREE);
-        let artifacts = collect_artifacts(&active_root, &[ACTIVE_RECEIPT_FILE])?;
-        if artifacts != receipt.artifacts {
+        let expected = receipt
+            .artifacts
+            .iter()
+            .map(|artifact| {
+                let relative = Path::new(&artifact.path)
+                    .strip_prefix(active_relative)
+                    .map_err(|_| {
+                        BuildFailure::new(BuildFailureCode::ReceiptMismatch, "artifact-root")
+                    })?;
+                Ok((
+                    relative.to_path_buf(),
+                    artifact.bytes.clone(),
+                    artifact.unix_mode.clone(),
+                    artifact.sha256.clone(),
+                ))
+            })
+            .collect::<Result<Vec<_>, BuildFailure>>()?;
+        let mut actual = measure_tree(&active_root)?
+            .into_iter()
+            .filter(|file| file.relative_path != Path::new(ACTIVE_RECEIPT_FILE))
+            .map(|file| {
+                (
+                    file.relative_path,
+                    file.measurement.bytes.to_string(),
+                    format!("{:04o}", file.measurement.unix_mode & 0o7777),
+                    file.measurement.sha256,
+                )
+            })
+            .collect::<Vec<_>>();
+        actual.sort();
+        let mut expected = expected;
+        expected.sort();
+        if actual != expected {
             return Err(BuildFailure::new(
                 BuildFailureCode::ActiveTreeMismatch,
                 FORMAT_TREE,
             ));
         }
-        verify_admitted_tree(&format_root, plan)?;
-        verify_helper_trees(
+        let mut scratch = BuildTrace::default();
+        let trace = trace.unwrap_or(&mut scratch);
+        self.executor.admit(
+            &AdmissionRequest {
+                platform_root: active_root
+                    .join(FORMAT_TREE)
+                    .join(platform_directory(&plan.platform)?),
+                platform: plan.platform.clone(),
+            },
+            trace,
+        )?;
+        verify_helper_copies(
             &self.repository_root,
             &active_root,
             plan,
             "active-verify",
+            self.executor.as_ref(),
             trace,
         )?;
         Ok(receipt)
     }
-
-    fn render_tree(
-        &self,
-        plan: &BuildPlanV1,
-        trace: &mut BuildTrace,
-    ) -> Result<PreparedTree, BuildFailure> {
-        match plan.mode {
-            BuildModeV1::CompatibilityAll => copy_compatibility_tree(&self.repository_root),
-            BuildModeV1::SelectedWorker if plan.resolved_groups.is_empty() => {
-                render_host_only_tree(&self.repository_root, &plan.platform)
-            }
-            BuildModeV1::TestWorker => self.render_test_worker_tree(plan, trace),
-            BuildModeV1::SelectedWorker => Err(BuildFailure::new(
-                BuildFailureCode::FormatNotMigrated,
-                plan.unmigrated_formats.join(","),
-            )),
-        }
-    }
-
-    fn render_test_worker_tree(
-        &self,
-        plan: &BuildPlanV1,
-        trace: &mut BuildTrace,
-    ) -> Result<PreparedTree, BuildFailure> {
-        if plan.platform.operating_system != std::env::consts::OS
-            || plan.platform.architecture != std::env::consts::ARCH
-        {
-            return Err(BuildFailure::new(
-                BuildFailureCode::UnsupportedPlatform,
-                "test-worker-target",
-            ));
-        }
-        let target =
-            plan.cache.worker_targets.first().ok_or_else(|| {
-                BuildFailure::new(BuildFailureCode::StagingFailed, "worker-cache")
-            })?;
-        let target = self.repository_root.join(target);
-        let mut command = Command::new("cargo");
-        command
-            .current_dir(&self.repository_root)
-            .args([
-                "build",
-                "--locked",
-                "--offline",
-                "-p",
-                "prisena-format-plugin-host",
-                "--bin",
-                "prisena-format-plugin-test-sidecar",
-                "--features",
-                "lifecycle-test-worker",
-                "--target-dir",
-            ])
-            .arg(&target);
-        if plan.profile == crate::model::BuildProfileV1::Release {
-            command.arg("--release");
-        }
-        command.args(["--timings", "--message-format=json-render-diagnostics"]);
-        run_cargo_command(command, "worker:test.parquet.worker", &target, trace)?;
-        let executable = target
-            .join(plan.profile.cargo_directory())
-            .join("prisena-format-plugin-test-sidecar");
-        let executable_measurement = measure_regular_file(&executable, MAX_ARTIFACT_FILE_BYTES)?;
-        render_test_worker_files(
-            &self.repository_root,
-            &plan.platform,
-            executable,
-            executable_measurement,
-        )
-    }
 }
 
-fn render_host_only_tree(
-    repository_root: &Path,
-    platform: &PlatformIdentity,
-) -> Result<PreparedTree, BuildFailure> {
-    let catalog = HostCatalog::managed([managed_embedded_migration_provider_v1()])
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "host-catalog"))?;
-    let inventory = PluginInventoryV1 {
-        schema_version: INVENTORY_SCHEMA_V1.into(),
-        startup_contract: managed_startup_contract_identity_v1(platform),
-        function_catalog_sha256: catalog.sha256().clone(),
-        packages: Vec::new(),
-    };
-    let mut files = vec![PreparedFile {
-        relative_path: Path::new(FORMAT_TREE)
-            .join(platform_directory(platform)?)
-            .join("inventory.json"),
-        content: PreparedFileContent::Bytes(pretty_json(&inventory)?),
-        unix_mode: 0o644,
-    }];
-    files.push(frontend_constants(repository_root)?);
-    Ok(PreparedTree { files })
-}
-
-fn render_test_worker_files(
-    repository_root: &Path,
-    platform: &PlatformIdentity,
-    executable_path: PathBuf,
-    executable_measurement: FileMeasurement,
-) -> Result<PreparedTree, BuildFailure> {
-    let catalog = HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new())
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "host-catalog"))?;
-    let format = catalog
-        .format("parquet")
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "parquet"))?;
-    let recognize_function = catalog
-        .function("parquet.recognize")
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "recognize"))?;
-    let query_function = catalog
-        .function("parquet.query")
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "query"))?;
-    let generate_function = catalog
-        .function("parquet.generate")
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "generate"))?;
-    let compiled_private_roles = recognize_function
-        .uses
-        .iter()
-        .chain(&query_function.uses)
-        .chain(&generate_function.uses)
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let platform_root = platform_directory(platform)?;
-    let executable = ArtifactFileDeclarationV1 {
-        artifact_id: "worker.main".into(),
-        role: ArtifactFileRole::Worker,
-        path: TEST_EXECUTABLE_PATH.into(),
-        bytes: executable_measurement.bytes.to_string(),
-        unix_mode: "0700".into(),
-        sha256: executable_measurement.sha256.clone(),
-    };
-    let operation_catalog_value = lifecycle_test_operation_catalog_v1(platform);
-    let operation_catalog_bytes = pretty_json(&operation_catalog_value)?;
-    let operation_catalog = ArtifactFileDeclarationV1 {
-        artifact_id: OPERATION_CATALOG_ARTIFACT_ID_V1.into(),
-        role: ArtifactFileRole::PrivateSchema,
-        path: TEST_OPERATION_CATALOG_PATH.into(),
-        bytes: operation_catalog_bytes.len().to_string(),
-        unix_mode: "0644".into(),
-        sha256: sha256(&operation_catalog_bytes),
-    };
-    let manifest = FormatPackageManifestV1 {
-        schema_version: PACKAGE_SCHEMA_V1.into(),
-        package_id: TEST_PACKAGE_ID.into(),
-        startup_contract: managed_startup_contract_identity_v1(platform),
-        platform: platform.clone(),
-        provider: FormatProviderV1::WorkerGroup {
-            worker_group_id: "test.parquet.worker".into(),
-            build_groups: vec![
-                CoarseBuildGroup {
-                    format_id: "parquet".into(),
-                    kind: CoarseBuildGroupKind::Inspect,
-                },
-                CoarseBuildGroup {
-                    format_id: "parquet".into(),
-                    kind: CoarseBuildGroupKind::Query,
-                },
-                CoarseBuildGroup {
-                    format_id: "parquet".into(),
-                    kind: CoarseBuildGroupKind::Generate,
-                },
-            ],
-            compiled_private_roles,
-            executable_path: TEST_EXECUTABLE_PATH.into(),
-        },
-        artifact_files: vec![executable.clone(), operation_catalog.clone()],
-        formats: vec![FormatContributionV1 {
-            format_id: "parquet".into(),
-            frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-            provided_functions: vec![
-                "parquet.generate".into(),
-                "parquet.query".into(),
-                "parquet.recognize".into(),
-            ],
-            source_modes: vec![SourceMode::LocalFd],
-            recognizers: vec![RecognizerDeclarationV1 {
-                candidate_kind: RecognitionCandidateKind::File,
-                all: vec![RecognitionRuleV1::Extension {
-                    extension: ".parquet".into(),
-                }],
-            }],
-        }],
-    };
-    let manifest_bytes = pretty_json(&manifest)?;
-    let inventory = PluginInventoryV1 {
-        schema_version: INVENTORY_SCHEMA_V1.into(),
-        startup_contract: managed_startup_contract_identity_v1(platform),
-        function_catalog_sha256: managed_function_catalog_sha256(),
-        packages: vec![SelectedPackageV1 {
-            entry_id: "default-format-worker".into(),
-            display_name: "Default Format Worker".into(),
-            launch_policy: prisena_format_plugin_contract::WorkerLaunchPolicyV1::Lazy,
-            manifest_path: TEST_MANIFEST_PATH.into(),
-            expected_artifact: ArtifactIdentity {
-                manifest_sha256: sha256(&manifest_bytes),
-                content_sha256: artifact_content_identity(&[executable, operation_catalog]),
-            },
-            selected_functions: vec![
-                "parquet.generate".into(),
-                "parquet.query".into(),
-                "parquet.recognize".into(),
-            ],
-            expected_worker: Some(SelectedWorkerDeclarationV1 {
-                package_id: TEST_PACKAGE_ID.into(),
-                worker_group_id: "test.parquet.worker".into(),
-                format_ids: vec!["parquet".into()],
-                inspection_target_kinds: operation_catalog_value.inspection_target_kinds.clone(),
-                provided_function_ids: vec![
-                    "parquet.generate".into(),
-                    "parquet.query".into(),
-                    "parquet.recognize".into(),
-                ],
-                operations: operation_catalog_value
-                    .operations
-                    .iter()
-                    .map(|operation| SelectedWorkerOperationV1 {
-                        operation_key: operation.operation_key.clone(),
-                        function_id: operation.function_id.clone(),
-                        class: operation.class,
-                    })
-                    .collect(),
-                artifact_paths: vec![
-                    TEST_EXECUTABLE_PATH.into(),
-                    TEST_OPERATION_CATALOG_PATH.into(),
-                ],
-                artifact_file_count: 2,
-                artifact_total_bytes: (executable_measurement.bytes
-                    + operation_catalog_bytes.len() as u64)
-                    .to_string(),
-                recognition_rule_count: 1,
-                recognition_magic_bytes: 0,
-            }),
-        }],
-    };
-    Ok(PreparedTree {
-        files: vec![
-            PreparedFile {
-                relative_path: Path::new(FORMAT_TREE)
-                    .join(&platform_root)
-                    .join(TEST_EXECUTABLE_PATH),
-                content: PreparedFileContent::Copy(executable_path),
-                unix_mode: 0o700,
-            },
-            PreparedFile {
-                relative_path: Path::new(FORMAT_TREE)
-                    .join(&platform_root)
-                    .join(TEST_OPERATION_CATALOG_PATH),
-                content: PreparedFileContent::Bytes(operation_catalog_bytes),
-                unix_mode: 0o644,
-            },
-            PreparedFile {
-                relative_path: Path::new(FORMAT_TREE)
-                    .join(&platform_root)
-                    .join(TEST_MANIFEST_PATH),
-                content: PreparedFileContent::Bytes(manifest_bytes),
-                unix_mode: 0o644,
-            },
-            PreparedFile {
-                relative_path: Path::new(FORMAT_TREE)
-                    .join(&platform_root)
-                    .join("inventory.json"),
-                content: PreparedFileContent::Bytes(pretty_json(&inventory)?),
-                unix_mode: 0o644,
-            },
-            frontend_constants(repository_root)?,
-        ],
-    })
-}
-
-fn copy_compatibility_tree(repository_root: &Path) -> Result<PreparedTree, BuildFailure> {
-    let source = repository_root.join(COMPATIBILITY_RESOURCE_ROOT);
-    let files = collect_tree_sources(&source)?
-        .into_iter()
-        .map(|file| PreparedFile {
-            relative_path: Path::new(FORMAT_TREE).join(file.relative_path),
-            content: PreparedFileContent::Copy(file.source_path),
-            unix_mode: file.measurement.unix_mode & 0o7777,
-        })
-        .collect();
-    Ok(PreparedTree { files })
-}
-
-fn frontend_constants(repository_root: &Path) -> Result<PreparedFile, BuildFailure> {
-    let path = repository_root
-        .join(COMPATIBILITY_RESOURCE_ROOT)
-        .join(FRONTEND_CONSTANTS);
-    Ok(PreparedFile {
-        relative_path: Path::new(FORMAT_TREE).join(FRONTEND_CONSTANTS),
-        content: PreparedFileContent::Copy(path),
-        unix_mode: 0o644,
-    })
-}
-
-fn selected_helper_definitions(plan: &BuildPlanV1) -> Result<Vec<HelperDefinition>, BuildFailure> {
-    let requested = plan
-        .helpers
-        .iter()
-        .map(|helper| helper.helper_id.as_str())
-        .collect::<BTreeSet<_>>();
-    if requested.len() != plan.helpers.len() {
+fn bounded_receipt(receipt: &ApplicationBuildReceiptV2) -> Result<Vec<u8>, BuildFailure> {
+    let bytes = pretty_json(receipt)?;
+    if bytes.len() as u64 > MAX_RECEIPT_BYTES {
         return Err(BuildFailure::new(
             BuildFailureCode::StagingFailed,
-            "duplicate-helper",
+            "receipt-size",
         ));
     }
-    let definitions = HELPERS
+    Ok(bytes)
+}
+
+/// A later phase's receipt carries every prepared artifact plus its own.
+fn phase_receipt(
+    repository_root: &Path,
+    phase: BuildPhaseV2,
+    plan: &ApplicationBuildPlanV2,
+    source_manifest: &SourceManifestV2,
+    prepared: &ApplicationBuildReceiptV2,
+    extra: Vec<BuildArtifactV2>,
+) -> Result<ApplicationBuildReceiptV2, BuildFailure> {
+    if prepared.phase != BuildPhaseV2::Prepared {
+        return Err(BuildFailure::new(
+            BuildFailureCode::WrongPhase,
+            prepared.phase.name(),
+        ));
+    }
+    let mut artifacts = prepared.artifacts.clone();
+    artifacts.extend(extra);
+    artifacts.sort_by(|left, right| left.path.cmp(&right.path));
+    let paths = artifacts
         .iter()
-        .copied()
-        .filter(|helper| requested.contains(helper.helper_id))
-        .collect::<Vec<_>>();
-    if definitions.len() != requested.len() {
+        .map(|artifact| artifact.path.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    if paths.len() != artifacts.len() {
         return Err(BuildFailure::new(
             BuildFailureCode::StagingFailed,
-            "unknown-helper",
+            "duplicate-artifact",
         ));
     }
-    Ok(definitions)
-}
-
-fn prepare_helpers(
-    repository_root: &Path,
-    plan: &BuildPlanV1,
-    trace: &mut BuildTrace,
-) -> Result<(), BuildFailure> {
-    for helper in selected_helper_definitions(plan)? {
-        run_helper_command(repository_root, helper, None, "prepare", Some(trace))?;
-    }
-    Ok(())
-}
-
-fn render_helper_trees(
-    repository_root: &Path,
-    plan: &BuildPlanV1,
-) -> Result<Vec<PreparedFile>, BuildFailure> {
-    let mut prepared = Vec::new();
-    for helper in selected_helper_definitions(plan)? {
-        let source_root = repository_root.join(helper.source_root);
-        let sources =
-            collect_tree_sources_with_options(&source_root, helper.materialize_file_symlinks)?;
-        prepared.extend(sources.into_iter().map(|source| PreparedFile {
-            relative_path: Path::new(helper.staging_root).join(source.relative_path),
-            content: PreparedFileContent::Copy(source.source_path),
-            unix_mode: source.measurement.unix_mode & 0o7777,
-        }));
-    }
-    Ok(prepared)
-}
-
-fn verify_helper_trees(
-    repository_root: &Path,
-    staged_root: &Path,
-    plan: &BuildPlanV1,
-    phase: &str,
-    mut trace: Option<&mut BuildTrace>,
-) -> Result<(), BuildFailure> {
-    let selected = selected_helper_definitions(plan)?;
-    for helper in HELPERS {
-        let staged = staged_root.join(helper.staging_root);
-        if selected.contains(&helper) {
-            run_helper_command(
-                repository_root,
-                helper,
-                Some(&staged),
-                phase,
-                trace.as_deref_mut(),
-            )?;
-            if phase == "active-verify"
-                && let Some(trace) = trace.as_deref_mut()
-            {
-                trace.helper_work.push(BuildWorkReportV1 {
-                    role: helper.helper_id.into(),
-                    state: BuildWorkStateV1::PreparedAndVerified,
-                    reason: BuildWorkReasonV1::SelectedByFormatBuildPlan,
-                });
-            }
-        } else if fs::symlink_metadata(&staged).is_ok() {
-            return Err(BuildFailure::new(
-                BuildFailureCode::ActiveTreeMismatch,
-                helper.staging_root,
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn run_helper_command(
-    repository_root: &Path,
-    helper: HelperDefinition,
-    verify_copy: Option<&Path>,
-    phase: &str,
-    trace: Option<&mut BuildTrace>,
-) -> Result<(), BuildFailure> {
-    let mut command = Command::new("python3");
-    command.current_dir(repository_root).arg(helper.script);
-    if let Some(path) = verify_copy {
-        command.arg("--verify-copy").arg(path);
-    }
-    let argv = command_argv(&command)?;
-    let started = Instant::now();
-    command.stdout(Stdio::piped()).stderr(Stdio::inherit());
-    let mut child = command
-        .spawn()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, helper.helper_id))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::CommandFailed, helper.helper_id))?;
-    let mut stdout = BufReader::new(stdout);
-    loop {
-        match read_bounded_utf8_line(&mut stdout, MAX_HELPER_LOG_LINE_BYTES) {
-            Ok(Some(line)) => eprintln!("{line}"),
-            Ok(None) => break,
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error);
-            }
-        }
-    }
-    let status = child
-        .wait()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, helper.helper_id))?;
-    if status.success() {
-        if let Some(trace) = trace {
-            trace.commands.push(BuildCommandReportV1 {
-                role: format!("helper:{}:{phase}", helper.helper_id),
-                argv,
-                wall_milliseconds: duration_milliseconds(started.elapsed()),
-            });
-        }
-        Ok(())
-    } else {
-        Err(BuildFailure::new(
-            BuildFailureCode::CommandFailed,
-            helper.helper_id,
-        ))
-    }
-}
-
-fn stage_complete_tree(
-    repository_root: &Path,
-    plan: &BuildPlanV1,
-    source_manifest: &FormatBuildSourceManifestV1,
-    tree: PreparedTree,
-    trace: &mut BuildTrace,
-) -> Result<BuildReceiptV1, BuildFailure> {
-    validate_prepared_tree(&tree)?;
-    let active_root = repository_root.join(&plan.cache.active_staging_root);
-    let active_relative = Path::new(&plan.cache.active_staging_root);
-    let parent_relative = active_relative
-        .parent()
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "staging-parent"))?;
-    ensure_workspace_directory(repository_root, parent_relative)?;
-    let parent = repository_root.join(parent_relative);
-    let staging = parent.join(format!(
-        ".active-stage-{}-{}",
-        std::process::id(),
-        NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&staging)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "staging-create"))?;
-
-    let result = (|| {
-        for file in &tree.files {
-            validate_relative_path(&file.relative_path)?;
-            let destination = staging.join(&file.relative_path);
-            let parent = destination.parent().ok_or_else(|| {
-                BuildFailure::new(BuildFailureCode::StagingFailed, "artifact-parent")
-            })?;
-            fs::create_dir_all(parent).map_err(|_| {
-                BuildFailure::new(BuildFailureCode::StagingFailed, "artifact-parent")
-            })?;
-            write_prepared_file(&destination, file)?;
-        }
-        let artifacts = collect_artifacts(&staging, &[])?;
-        let mut receipt = BuildReceiptV1 {
-            schema_version: BUILD_RECEIPT_SCHEMA_V1.into(),
-            receipt_id: prisena_format_plugin_contract::Sha256Digest("0".repeat(64)),
-            workspace_sha256: workspace_identity(repository_root),
-            plan_sha256: digest_json(plan)?,
-            source_manifest_sha256: source_manifest.content_sha256.clone(),
-            artifacts,
-        };
-        receipt.receipt_id = receipt_identity(&receipt);
-        let receipt_bytes = pretty_json(&receipt)?;
-        if receipt_bytes.len() as u64 > MAX_RECEIPT_BYTES {
-            return Err(BuildFailure::new(
-                BuildFailureCode::StagingFailed,
-                "receipt-size",
-            ));
-        }
-        write_new_file(&staging.join(ACTIVE_RECEIPT_FILE), &receipt_bytes, 0o644)?;
-        verify_admitted_tree(&staging.join(FORMAT_TREE), plan)?;
-        verify_helper_trees(
-            repository_root,
-            &staging,
-            plan,
-            "staged-verify",
-            Some(trace),
-        )?;
-        let final_source_manifest =
-            collect_source_manifest(repository_root, &plan.source_input_roots)?;
-        if final_source_manifest != *source_manifest {
-            return Err(BuildFailure::new(
-                BuildFailureCode::SourceChanged,
-                "source-manifest",
-            ));
-        }
-        replace_active_tree(&staging, &active_root)?;
-        Ok(receipt)
-    })();
-
-    if result.is_err() && fs::symlink_metadata(&staging).is_ok() {
-        let _ = remove_path_without_following(&staging);
-    }
-    result
-}
-
-fn replace_active_tree(staging: &Path, active: &Path) -> Result<(), BuildFailure> {
-    if fs::symlink_metadata(active).is_ok() {
-        swap_directories(staging, active)?;
-        remove_path_without_following(staging)
-            .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "old-active"))?;
-    } else {
-        fs::rename(staging, active)
-            .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "active-rename"))?;
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn swap_directories(left: &Path, right: &Path) -> Result<(), BuildFailure> {
-    let left = CString::new(left.as_os_str().as_bytes())
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "stage-path"))?;
-    let right = CString::new(right.as_os_str().as_bytes())
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "active-path"))?;
-    let result = unsafe {
-        libc::renameatx_np(
-            libc::AT_FDCWD,
-            left.as_ptr(),
-            libc::AT_FDCWD,
-            right.as_ptr(),
-            libc::RENAME_SWAP,
-        )
+    let mut receipt = ApplicationBuildReceiptV2 {
+        schema_version: APPLICATION_BUILD_RECEIPT_SCHEMA_V2.into(),
+        phase,
+        receipt_id: Sha256Digest("0".repeat(64)),
+        workspace_sha256: workspace_identity(repository_root),
+        plan_sha256: digest_json(plan)?,
+        source_manifest_sha256: source_manifest.content_sha256.clone(),
+        identities: prepared.identities.clone(),
+        artifacts,
     };
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "active-swap",
-        ))
-    }
+    receipt.receipt_id = receipt_identity(&receipt);
+    Ok(receipt)
 }
 
-#[cfg(not(target_os = "macos"))]
-fn swap_directories(_left: &Path, _right: &Path) -> Result<(), BuildFailure> {
-    Err(BuildFailure::new(
-        BuildFailureCode::UnsupportedPlatform,
-        "atomic-swap",
-    ))
-}
-
-fn verify_admitted_tree(format_root: &Path, plan: &BuildPlanV1) -> Result<(), BuildFailure> {
-    let platform_root = format_root.join(platform_directory(&plan.platform)?);
-    let catalog = if plan.mode == BuildModeV1::TestWorker {
-        HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new())
-    } else {
-        HostCatalog::managed([managed_embedded_migration_provider_v1()])
-    }
-    .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "host-catalog"))?;
-    let provider = ExplicitInventoryProvider::new(
-        platform_root,
-        "inventory.json".into(),
-        managed_startup_contract_identity_v1(&plan.platform),
-        catalog.sha256().clone(),
-        plan.platform.clone(),
-    );
-    let startup = if plan.mode == BuildModeV1::TestWorker {
-        start_inventory_with_operations(&provider, &catalog)
-    } else {
-        start_inventory(&provider, &catalog)
-    };
-    match startup {
-        StartupOutcome::Ready(started) => started
-            .shutdown()
-            .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "worker-shutdown")),
-        StartupOutcome::Blocked(_) => Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "startup-admission",
-        )),
-    }
-}
-
-fn run_cargo_command(
-    mut command: Command,
-    role: &str,
-    target_directory: &Path,
-    trace: &mut BuildTrace,
-) -> Result<(), BuildFailure> {
-    let argv = command_argv(&command)?;
-    let started = Instant::now();
-    command.stdout(Stdio::piped()).stderr(Stdio::inherit());
-    let mut child = command
-        .spawn()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, role))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::CommandFailed, role))?;
-    let messages = (|| {
-        let mut stdout = BufReader::new(stdout);
-        while let Some(line) = read_bounded_utf8_line(&mut stdout, MAX_CARGO_MESSAGE_BYTES)? {
-            let value: serde_json::Value = serde_json::from_str(&line)
-                .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-json"))?;
-            match value.get("reason").and_then(serde_json::Value::as_str) {
-                Some("compiler-artifact") => {
-                    if trace.cargo_units.len() >= MAX_CARGO_UNITS {
-                        return Err(BuildFailure::new(
-                            BuildFailureCode::CommandFailed,
-                            "cargo-unit-count",
-                        ));
-                    }
-                    let package_id = value
-                        .get("package_id")
-                        .and_then(serde_json::Value::as_str)
-                        .ok_or_else(|| {
-                            BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-package")
-                        })?;
-                    let target = value
-                        .get("target")
-                        .and_then(serde_json::Value::as_object)
-                        .ok_or_else(|| {
-                            BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-target")
-                        })?;
-                    let target_name = target
-                        .get("name")
-                        .and_then(serde_json::Value::as_str)
-                        .ok_or_else(|| {
-                            BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-target")
-                        })?;
-                    let target_kinds = target
-                        .get("kind")
-                        .and_then(serde_json::Value::as_array)
-                        .ok_or_else(|| {
-                            BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-target")
-                        })?
-                        .iter()
-                        .map(|kind| {
-                            kind.as_str().map(str::to_owned).ok_or_else(|| {
-                                BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-target")
-                            })
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let fresh = value
-                        .get("fresh")
-                        .and_then(serde_json::Value::as_bool)
-                        .ok_or_else(|| {
-                            BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-fresh")
-                        })?;
-                    trace.cargo_units.push(CargoUnitReportV1 {
-                        package_id: package_id.into(),
-                        target_name: target_name.into(),
-                        target_kinds,
-                        fresh,
-                    });
-                }
-                Some("compiler-message") => {
-                    if let Some(rendered) = value
-                        .pointer("/message/rendered")
-                        .and_then(serde_json::Value::as_str)
-                    {
-                        eprint!("{rendered}");
-                    }
-                }
-                Some("build-finished" | "build-script-executed") => {}
-                _ => {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::CommandFailed,
-                        "cargo-message",
-                    ));
-                }
-            }
-        }
-        Ok(())
-    })();
-    if let Err(error) = messages {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error);
-    }
-    let status = child
-        .wait()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, role))?;
-    if !status.success() {
-        return Err(BuildFailure::new(BuildFailureCode::CommandFailed, role));
-    }
-    trace.commands.push(BuildCommandReportV1 {
-        role: role.into(),
-        argv,
-        wall_milliseconds: duration_milliseconds(started.elapsed()),
-    });
-    trace.cargo_units.sort_by(|left, right| {
-        (
-            &left.package_id,
-            &left.target_name,
-            &left.target_kinds,
-            left.fresh,
-        )
-            .cmp(&(
-                &right.package_id,
-                &right.target_name,
-                &right.target_kinds,
-                right.fresh,
-            ))
-    });
-    trace.cargo_units.dedup();
-    trace.cargo_timing_units = read_cargo_timing_units(target_directory)?;
-    Ok(())
-}
-
-fn command_argv(command: &Command) -> Result<Vec<String>, BuildFailure> {
-    std::iter::once(command.get_program())
-        .chain(command.get_args())
-        .map(|argument| {
-            argument
-                .to_str()
-                .map(str::to_owned)
-                .ok_or_else(|| BuildFailure::new(BuildFailureCode::CommandFailed, "command-argv"))
-        })
-        .collect()
-}
-
-fn read_bounded_utf8_line(
-    reader: &mut impl BufRead,
-    maximum: usize,
-) -> Result<Option<String>, BuildFailure> {
-    let mut bytes = Vec::new();
-    loop {
-        let available = reader
-            .fill_buf()
-            .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "command-output"))?;
-        if available.is_empty() {
-            if bytes.is_empty() {
-                return Ok(None);
-            }
-            break;
-        }
-        let (consumed, complete) = available
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map_or((available.len(), false), |index| (index + 1, true));
-        if bytes.len().saturating_add(consumed) > maximum {
-            return Err(BuildFailure::new(
-                BuildFailureCode::CommandFailed,
-                "command-output-bound",
-            ));
-        }
-        bytes.extend_from_slice(&available[..consumed]);
-        reader.consume(consumed);
-        if complete {
-            break;
-        }
-    }
-    if bytes.last() == Some(&b'\n') {
-        bytes.pop();
-        if bytes.last() == Some(&b'\r') {
-            bytes.pop();
-        }
-    }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "command-output-utf8"))
-}
-
-#[derive(Deserialize)]
-struct RawCargoTimingUnit {
-    name: String,
-    version: Option<String>,
-    target: String,
-    mode: String,
-    start: serde_json::Number,
-    duration: serde_json::Number,
-}
-
-fn read_cargo_timing_units(
-    target_directory: &Path,
-) -> Result<Vec<CargoTimingUnitReportV1>, BuildFailure> {
-    let path = target_directory
-        .join("cargo-timings")
-        .join("cargo-timing.html");
-    let bytes = read_small_regular_file(&path, 64 * 1024 * 1024)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-timing"))?;
-    parse_cargo_timing_units(&bytes)
-}
-
-fn parse_cargo_timing_units(document: &[u8]) -> Result<Vec<CargoTimingUnitReportV1>, BuildFailure> {
-    const MARKER: &[u8] = b"const UNIT_DATA = ";
-    let marker = document
-        .windows(MARKER.len())
-        .position(|window| window == MARKER)
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-timing"))?;
-    let source = &document[marker + MARKER.len()..];
-    let mut values =
-        serde_json::Deserializer::from_slice(source).into_iter::<Vec<RawCargoTimingUnit>>();
-    let raw = values
-        .next()
-        .transpose()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-timing-json"))?
-        .ok_or_else(|| BuildFailure::new(BuildFailureCode::CommandFailed, "cargo-timing-json"))?;
-    if !source[values.byte_offset()..].starts_with(b";") || raw.len() > MAX_CARGO_UNITS {
-        return Err(BuildFailure::new(
-            BuildFailureCode::CommandFailed,
-            "cargo-timing-boundary",
-        ));
-    }
-    raw.into_iter()
-        .map(|unit| {
-            for value in [unit.name.as_str(), unit.target.as_str(), unit.mode.as_str()] {
-                if value.len() > 1024 || value.contains(['\n', '\r', '\0']) {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::CommandFailed,
-                        "cargo-timing-value",
-                    ));
-                }
-            }
-            if unit
-                .version
-                .as_ref()
-                .is_some_and(|version| version.len() > 128 || version.contains(['\n', '\r', '\0']))
-            {
-                return Err(BuildFailure::new(
-                    BuildFailureCode::CommandFailed,
-                    "cargo-timing-value",
-                ));
-            }
-            Ok(CargoTimingUnitReportV1 {
-                name: unit.name,
-                version: unit.version,
-                target: unit.target,
-                mode: unit.mode,
-                start_seconds: valid_timing_number(unit.start)?,
-                duration_seconds: valid_timing_number(unit.duration)?,
-            })
-        })
-        .collect()
-}
-
-fn valid_timing_number(value: serde_json::Number) -> Result<String, BuildFailure> {
-    if value
-        .as_f64()
-        .is_some_and(|value| value.is_finite() && value >= 0.0)
-    {
-        Ok(value.to_string())
-    } else {
-        Err(BuildFailure::new(
-            BuildFailureCode::CommandFailed,
-            "cargo-timing-number",
-        ))
-    }
-}
-
-fn build_execution_report(
-    plan: &BuildPlanV1,
-    source_manifest: &FormatBuildSourceManifestV1,
-    receipt: &BuildReceiptV1,
-    mut trace: BuildTrace,
-    wall: Duration,
-    usage_before: UsageSnapshot,
-    usage_after: UsageSnapshot,
-) -> BuildExecutionReportV1 {
-    for helper in HELPERS {
-        if !trace
-            .helper_work
-            .iter()
-            .any(|work| work.role == helper.helper_id)
-        {
-            trace.helper_work.push(BuildWorkReportV1 {
-                role: helper.helper_id.into(),
-                state: BuildWorkStateV1::NotSelected,
-                reason: BuildWorkReasonV1::AbsentFromFormatBuildPlan,
-            });
-        }
-    }
-    trace
-        .helper_work
+fn execution_report(
+    operation: &str,
+    phase: BuildPhaseV2,
+    plan: &ApplicationBuildPlanV2,
+    source_manifest: &SourceManifestV2,
+    receipt: &ApplicationBuildReceiptV2,
+    mut run: Run,
+) -> Result<BuildExecutionReportV2, BuildFailure> {
+    let usage_after = usage_snapshot()?;
+    run.work.sort_by(|left, right| left.role.cmp(&right.role));
+    run.cache_observations
         .sort_by(|left, right| left.role.cmp(&right.role));
-    let report_id = report_identity(receipt);
-    BuildExecutionReportV1 {
-        schema_version: BUILD_REPORT_SCHEMA_V1.into(),
-        report_id,
-        operation: "prepare".into(),
+    Ok(BuildExecutionReportV2 {
+        schema_version: APPLICATION_BUILD_REPORT_SCHEMA_V2.into(),
+        report_id: report_identity(receipt),
+        operation: operation.into(),
+        phase,
         environment_allowlist: Vec::new(),
         plan: plan.clone(),
         source_manifest: source_manifest.clone(),
         receipt: receipt.clone(),
-        cache_observations: trace.cache_observations,
-        commands: trace.commands,
-        cargo_units: trace.cargo_units,
-        cargo_timing_units: trace.cargo_timing_units,
-        helper_work: trace.helper_work,
-        frontend_work: BuildWorkReportV1 {
-            role: "frontend".into(),
-            state: BuildWorkStateV1::NotRun,
-            reason: BuildWorkReasonV1::FoundationPrepareOnly,
-        },
-        resource_usage: BuildResourceUsageV1 {
-            wall_milliseconds: duration_milliseconds(wall),
+        cache_observations: run.cache_observations,
+        commands: run.trace.commands,
+        cargo_units: run.trace.cargo_units,
+        cargo_timing_units: run.trace.cargo_timing_units,
+        work: run.work,
+        artifact_sizes: artifact_sizes(plan, receipt),
+        resource_usage: BuildResourceUsageV2 {
+            wall_milliseconds: duration_milliseconds(run.started.elapsed()),
             user_cpu_microseconds: usage_after
                 .user_microseconds
-                .saturating_sub(usage_before.user_microseconds)
+                .saturating_sub(run.usage_before.user_microseconds)
                 .to_string(),
             system_cpu_microseconds: usage_after
                 .system_microseconds
-                .saturating_sub(usage_before.system_microseconds)
+                .saturating_sub(run.usage_before.system_microseconds)
                 .to_string(),
             maximum_resident_set_size_bytes: usage_after
                 .maximum_resident_set_size_bytes
                 .to_string(),
         },
-    }
+    })
 }
 
-fn report_identity(receipt: &BuildReceiptV1) -> prisena_format_plugin_contract::Sha256Digest {
+/// Logical sizes per artifact group: one Worker package, each helper closure,
+/// the host executable, the frontend output and the whole application.
+fn artifact_sizes(
+    plan: &ApplicationBuildPlanV2,
+    receipt: &ApplicationBuildReceiptV2,
+) -> Vec<ArtifactSizeReportV2> {
+    let active = Path::new(&plan.cache.active_staging_root);
+    let mut groups: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
+    for artifact in &receipt.artifacts {
+        let path = Path::new(&artifact.path);
+        let (role, root) = match artifact.role {
+            BuildArtifactRoleV2::Inventory => {
+                ("inventory", path.parent().unwrap_or(path).to_path_buf())
+            }
+            BuildArtifactRoleV2::WorkerPackage => (
+                "workerPackage",
+                plan.workers
+                    .iter()
+                    .filter_map(|worker| {
+                        platform_directory(&plan.platform).ok().map(|platform| {
+                            active
+                                .join(FORMAT_TREE)
+                                .join(platform)
+                                .join(&worker.package_directory)
+                        })
+                    })
+                    .find(|root| path.starts_with(root))
+                    .unwrap_or_else(|| path.to_path_buf()),
+            ),
+            BuildArtifactRoleV2::FrontendConstants => ("frontendConstants", path.to_path_buf()),
+            BuildArtifactRoleV2::Helper => (
+                "helper",
+                plan.helpers
+                    .iter()
+                    .map(|helper| active.join(&helper.staging_root))
+                    .find(|root| path.starts_with(root))
+                    .unwrap_or_else(|| path.to_path_buf()),
+            ),
+            BuildArtifactRoleV2::HostExecutable => ("hostExecutable", path.to_path_buf()),
+            BuildArtifactRoleV2::FrontendOutput => {
+                ("frontendOutput", PathBuf::from(&plan.frontend.output_root))
+            }
+            BuildArtifactRoleV2::Application => (
+                "application",
+                Path::new(&plan.cache.application_root).join(&plan.application.bundle_name),
+            ),
+        };
+        let entry = groups
+            .entry((role.to_owned(), root.to_string_lossy().into_owned()))
+            .or_insert((0, 0));
+        entry.0 = entry
+            .0
+            .saturating_add(artifact.bytes.parse::<u64>().unwrap_or(u64::MAX));
+        entry.1 += 1;
+    }
+    groups
+        .into_iter()
+        .map(|((role, path), (bytes, count))| ArtifactSizeReportV2 {
+            role,
+            path,
+            logical_bytes: bytes.to_string(),
+            file_count: count.to_string(),
+        })
+        .collect()
+}
+
+fn report_identity(receipt: &ApplicationBuildReceiptV2) -> Sha256Digest {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
     let mut material = Sha256::new();
-    material.update(b"prisena-format-build-report-run-v1\0");
+    material.update(b"prisena-application-build-report-run-v2\0");
     update_length_prefixed(&mut material, receipt.receipt_id.0.as_bytes());
     material.update(timestamp.to_be_bytes());
     material.update(std::process::id().to_be_bytes());
@@ -1323,6 +1161,8 @@ fn rustc_release(output: &str) -> Option<&str> {
     }
 }
 
+/// Ambient compiler or target overrides would silently change the identity
+/// of every unit without appearing in the plan; they are rejected by name.
 fn is_build_environment_override(key: &str) -> bool {
     matches!(
         key,
@@ -1348,6 +1188,7 @@ fn is_build_environment_override(key: &str) -> bool {
             | "LIBRARY_PATH"
             | "CMAKE_PREFIX_PATH"
             | "CMAKE_TOOLCHAIN_FILE"
+            | "TAURI_CONFIG"
     ) || key.starts_with("CARGO_PROFILE_")
         || key.starts_with("CARGO_TARGET_")
         || key.starts_with("CARGO_BUILD_")
@@ -1355,7 +1196,7 @@ fn is_build_environment_override(key: &str) -> bool {
 
 fn archive_build_records(
     repository_root: &Path,
-    report: &BuildExecutionReportV1,
+    report: &BuildExecutionReportV2,
 ) -> Result<(), BuildFailure> {
     let receipts = repository_root.join(&report.plan.cache.receipts_root);
     let reports = repository_root
@@ -1384,34 +1225,37 @@ fn archive_build_records(
 
 fn create_cache_directories(
     repository_root: &Path,
-    plan: &BuildPlanV1,
-    trace: &mut BuildTrace,
+    plan: &ApplicationBuildPlanV2,
+    run: &mut Run,
+    phase: BuildPhaseV2,
 ) -> Result<(), BuildFailure> {
     let mut paths = vec![
         ("host".to_owned(), &plan.cache.host_target),
-        ("frontend".to_owned(), &plan.cache.frontend_cache),
         ("receipts".to_owned(), &plan.cache.receipts_root),
         ("reports".to_owned(), &plan.cache.reports_root),
     ];
-    if plan.cache.worker_targets.len() != plan.worker_groups.len() {
-        return Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "worker-cache-count",
-        ));
-    }
     paths.extend(
         plan.cache
             .worker_targets
             .iter()
-            .zip(&plan.worker_groups)
+            .zip(&plan.workers)
             .map(|(path, worker)| (format!("worker:{}", worker.worker_group_id), path)),
     );
+    match phase {
+        BuildPhaseV2::Prepared => {}
+        BuildPhaseV2::Development => {
+            paths.push(("development".to_owned(), &plan.cache.development_root));
+        }
+        BuildPhaseV2::Application => {
+            paths.push(("application".to_owned(), &plan.cache.application_root));
+        }
+    }
     for (role, path) in paths {
         let absolute = repository_root.join(path);
         let state = if fs::symlink_metadata(&absolute).is_ok() {
-            BuildCacheStateV1::Existing
+            BuildCacheStateV2::Existing
         } else {
-            BuildCacheStateV1::Created
+            BuildCacheStateV2::Created
         };
         ensure_workspace_directory(repository_root, Path::new(path))?;
         let metadata = fs::symlink_metadata(&absolute)
@@ -1422,841 +1266,848 @@ fn create_cache_directories(
                 "cache-type",
             ));
         }
-        trace.cache_observations.push(BuildCacheObservationV1 {
+        run.cache_observations.push(BuildCacheObservationV2 {
             role,
             path: path.clone(),
             state,
         });
     }
-    trace
-        .cache_observations
-        .sort_by(|left, right| left.role.cmp(&right.role));
     Ok(())
-}
-
-fn ensure_workspace_directory(
-    repository_root: &Path,
-    relative_path: &Path,
-) -> Result<(), BuildFailure> {
-    validate_relative_path(relative_path)?;
-    let mut current = repository_root.to_path_buf();
-    for component in relative_path.components() {
-        let Component::Normal(component) = component else {
-            return Err(BuildFailure::new(
-                BuildFailureCode::StagingFailed,
-                "cache-path",
-            ));
-        };
-        current.push(component);
-        match fs::symlink_metadata(&current) {
-            Ok(metadata) => {
-                if !metadata.is_dir() || metadata.file_type().is_symlink() {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::StagingFailed,
-                        "cache-path",
-                    ));
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
-            Err(_) => {
-                return Err(BuildFailure::new(
-                    BuildFailureCode::StagingFailed,
-                    "cache-path",
-                ));
-            }
-        }
-    }
-    let absolute = repository_root.join(relative_path);
-    fs::create_dir_all(&absolute)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "cache"))?;
-    let canonical = absolute
-        .canonicalize()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "cache"))?;
-    if !canonical.starts_with(repository_root) {
-        return Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "cache-boundary",
-        ));
-    }
-    Ok(())
-}
-
-fn collect_artifacts(
-    root: &Path,
-    excluded_paths: &[&str],
-) -> Result<Vec<BuildArtifactV1>, BuildFailure> {
-    let excluded = excluded_paths
-        .iter()
-        .map(PathBuf::from)
-        .collect::<BTreeSet<_>>();
-    let files = collect_tree_sources(root)?;
-    Ok(files
-        .into_iter()
-        .filter(|file| !excluded.contains(&file.relative_path))
-        .map(|file| BuildArtifactV1 {
-            path: file.relative_path.to_string_lossy().into_owned(),
-            bytes: file.measurement.bytes.to_string(),
-            unix_mode: format!("{:04o}", file.measurement.unix_mode & 0o7777),
-            sha256: file.measurement.sha256,
-        })
-        .collect())
-}
-
-fn collect_tree_sources(root: &Path) -> Result<Vec<TreeSource>, BuildFailure> {
-    collect_tree_sources_with_options(root, false)
-}
-
-fn collect_tree_sources_with_options(
-    root: &Path,
-    materialize_file_symlinks: bool,
-) -> Result<Vec<TreeSource>, BuildFailure> {
-    fn visit(
-        root: &Path,
-        boundary: &Path,
-        directory: &Path,
-        materialize_file_symlinks: bool,
-        files: &mut Vec<TreeSource>,
-        total: &mut u64,
-    ) -> Result<bool, BuildFailure> {
-        let metadata = fs::symlink_metadata(directory)
-            .map_err(|_| BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree"))?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err(BuildFailure::new(
-                BuildFailureCode::ActiveTreeMismatch,
-                "tree",
-            ));
-        }
-        let mut entries = fs::read_dir(directory)
-            .map_err(|_| BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree"))?;
-        entries.sort_by_key(|entry| entry.file_name());
-        let mut nonempty = false;
-        for entry in entries {
-            nonempty = true;
-            let path = entry.path();
-            let metadata = fs::symlink_metadata(&path)
-                .map_err(|_| BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree"))?;
-            if metadata.is_dir() && !metadata.file_type().is_symlink() {
-                if !visit(
-                    root,
-                    boundary,
-                    &path,
-                    materialize_file_symlinks,
-                    files,
-                    total,
-                )? {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "empty-directory",
-                    ));
-                }
-            } else if metadata.is_file() && !metadata.file_type().is_symlink() {
-                if files.len() >= MAX_STAGED_FILES {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "file-count",
-                    ));
-                }
-                let measurement = measure_regular_file(&path, MAX_ARTIFACT_FILE_BYTES)?;
-                *total = total.checked_add(measurement.bytes).ok_or_else(|| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-bytes")
-                })?;
-                if *total > MAX_STAGED_BYTES {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "tree-bytes",
-                    ));
-                }
-                let relative = path.strip_prefix(root).map_err(|_| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-path")
-                })?;
-                validate_relative_path(relative)?;
-                files.push(TreeSource {
-                    relative_path: relative.to_path_buf(),
-                    source_path: path,
-                    measurement,
-                });
-            } else if metadata.file_type().is_symlink() && materialize_file_symlinks {
-                let target = fs::read_link(&path).map_err(|_| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-symlink")
-                })?;
-                if target.is_absolute() {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "tree-symlink",
-                    ));
-                }
-                let source_path = path.canonicalize().map_err(|_| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-symlink")
-                })?;
-                if !source_path.starts_with(boundary) {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "tree-symlink-boundary",
-                    ));
-                }
-                let measurement = measure_regular_file(&source_path, MAX_ARTIFACT_FILE_BYTES)?;
-                *total = total.checked_add(measurement.bytes).ok_or_else(|| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-bytes")
-                })?;
-                if files.len() >= MAX_STAGED_FILES || *total > MAX_STAGED_BYTES {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "tree-bound",
-                    ));
-                }
-                let relative = path.strip_prefix(root).map_err(|_| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-path")
-                })?;
-                validate_relative_path(relative)?;
-                files.push(TreeSource {
-                    relative_path: relative.to_path_buf(),
-                    source_path,
-                    measurement,
-                });
-            } else {
-                return Err(BuildFailure::new(
-                    BuildFailureCode::ActiveTreeMismatch,
-                    "special-file",
-                ));
-            }
-        }
-        Ok(nonempty)
-    }
-
-    let boundary = root
-        .canonicalize()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree"))?;
-    let mut files = Vec::new();
-    let mut total = 0;
-    if !visit(
-        root,
-        &boundary,
-        root,
-        materialize_file_symlinks,
-        &mut files,
-        &mut total,
-    )? {
-        return Err(BuildFailure::new(
-            BuildFailureCode::ActiveTreeMismatch,
-            "empty-tree",
-        ));
-    }
-    files.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
-    Ok(files)
-}
-
-fn validate_prepared_tree(tree: &PreparedTree) -> Result<(), BuildFailure> {
-    if tree.files.is_empty() || tree.files.len() > MAX_STAGED_FILES {
-        return Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "prepared-file-count",
-        ));
-    }
-    let mut paths = BTreeSet::new();
-    let mut folded = BTreeSet::new();
-    let mut total = 0u64;
-    for file in &tree.files {
-        validate_relative_path(&file.relative_path)?;
-        let path = file.relative_path.to_string_lossy().into_owned();
-        if !paths.insert(path.clone()) || !folded.insert(path.to_ascii_lowercase()) {
-            return Err(BuildFailure::new(
-                BuildFailureCode::StagingFailed,
-                "duplicate-artifact",
-            ));
-        }
-        let bytes = match &file.content {
-            PreparedFileContent::Bytes(bytes) => bytes.len() as u64,
-            PreparedFileContent::Copy(path) => {
-                measure_regular_file(path, MAX_ARTIFACT_FILE_BYTES)?.bytes
-            }
-        };
-        total = total
-            .checked_add(bytes)
-            .ok_or_else(|| BuildFailure::new(BuildFailureCode::StagingFailed, "prepared-bytes"))?;
-        if total > MAX_STAGED_BYTES || file.unix_mode & !0o7777 != 0 || file.unix_mode & 0o600 == 0
-        {
-            return Err(BuildFailure::new(
-                BuildFailureCode::StagingFailed,
-                "prepared-artifact",
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_relative_path(path: &Path) -> Result<(), BuildFailure> {
-    let text = path.to_str();
-    if path.as_os_str().as_bytes().len() > 4_096
-        || text.is_none_or(|text| text.contains(['\n', '\r', '\0']))
-        || path.is_absolute()
-        || path.as_os_str().is_empty()
-        || path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-    {
-        Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "artifact-path",
-        ))
-    } else {
-        Ok(())
-    }
-}
-
-fn write_prepared_file(path: &Path, prepared: &PreparedFile) -> Result<(), BuildFailure> {
-    match &prepared.content {
-        PreparedFileContent::Bytes(bytes) => write_new_file(path, bytes, prepared.unix_mode),
-        PreparedFileContent::Copy(source) => copy_new_file(source, path, prepared.unix_mode),
-    }
-}
-
-fn copy_new_file(source: &Path, destination: &Path, unix_mode: u32) -> Result<(), BuildFailure> {
-    let before_identity = path_file_identity(source)?;
-    let before = measure_regular_file(source, MAX_ARTIFACT_FILE_BYTES)?;
-    let mut input = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-        .open(source)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::SourceChanged, "copy-source"))?;
-    let opened_identity = object_identity(
-        &input
-            .metadata()
-            .map_err(|_| BuildFailure::new(BuildFailureCode::SourceChanged, "copy-source"))?,
-    );
-    if opened_identity != before_identity {
-        return Err(BuildFailure::new(
-            BuildFailureCode::SourceChanged,
-            "copy-source",
-        ));
-    }
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(unix_mode)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-        .open(destination)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "copy-destination"))?;
-    let mut buffer = vec![0_u8; 1024 * 1024];
-    loop {
-        let read = input
-            .read(&mut buffer)
-            .map_err(|_| BuildFailure::new(BuildFailureCode::SourceChanged, "copy-source"))?;
-        if read == 0 {
-            break;
-        }
-        output
-            .write_all(&buffer[..read])
-            .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "copy-destination"))?;
-    }
-    output
-        .sync_all()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "copy-destination"))?;
-    fs::set_permissions(destination, fs::Permissions::from_mode(unix_mode))
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "artifact-mode"))?;
-    let after_identity = object_identity(
-        &input
-            .metadata()
-            .map_err(|_| BuildFailure::new(BuildFailureCode::SourceChanged, "copy-source"))?,
-    );
-    if after_identity != opened_identity {
-        return Err(BuildFailure::new(
-            BuildFailureCode::SourceChanged,
-            "copy-source",
-        ));
-    }
-    let copied = measure_regular_file(destination, MAX_ARTIFACT_FILE_BYTES)?;
-    if copied.bytes != before.bytes || copied.sha256 != before.sha256 {
-        return Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "copy-verification",
-        ));
-    }
-    Ok(())
-}
-
-fn write_new_file(path: &Path, bytes: &[u8], unix_mode: u32) -> Result<(), BuildFailure> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(unix_mode)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-        .open(path)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "write-artifact"))?;
-    file.write_all(bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "write-artifact"))?;
-    fs::set_permissions(path, fs::Permissions::from_mode(unix_mode))
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "artifact-mode"))
-}
-
-fn write_or_verify(path: &Path, bytes: &[u8]) -> Result<(), BuildFailure> {
-    match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-        .open(path)
-    {
-        Ok(mut file) => file
-            .write_all(bytes)
-            .and_then(|_| file.sync_all())
-            .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "write-report")),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let actual = read_small_regular_file(path, 64 * 1024 * 1024)?;
-            if actual == bytes {
-                Ok(())
-            } else {
-                Err(BuildFailure::new(
-                    BuildFailureCode::ReceiptMismatch,
-                    "existing-report",
-                ))
-            }
-        }
-        Err(_) => Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "write-report",
-        )),
-    }
-}
-
-fn read_small_regular_file(path: &Path, maximum: u64) -> Result<Vec<u8>, BuildFailure> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptUnavailable, "file"))?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > maximum {
-        return Err(BuildFailure::new(
-            BuildFailureCode::ReceiptMismatch,
-            "file-type",
-        ));
-    }
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-        .open(path)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptUnavailable, "file"))?;
-    let opened = file
-        .metadata()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "file"))?;
-    let capacity = usize::try_from(opened.len())
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "file-size"))?;
-    let mut bytes = Vec::with_capacity(capacity);
-    file.read_to_end(&mut bytes)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "file"))?;
-    let after = file
-        .metadata()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "file"))?;
-    if opened.dev() != after.dev()
-        || opened.ino() != after.ino()
-        || opened.len() != after.len()
-        || opened.mtime() != after.mtime()
-        || opened.mtime_nsec() != after.mtime_nsec()
-        || bytes.len() as u64 != opened.len()
-    {
-        return Err(BuildFailure::new(BuildFailureCode::SourceChanged, "file"));
-    }
-    Ok(bytes)
-}
-
-fn measure_regular_file(path: &Path, maximum: u64) -> Result<FileMeasurement, BuildFailure> {
-    let before = path_file_identity(path)?;
-    if before.2 > maximum {
-        return Err(BuildFailure::new(
-            BuildFailureCode::StagingFailed,
-            "artifact-size",
-        ));
-    }
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-        .open(path)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptUnavailable, "artifact"))?;
-    let opened_metadata = file
-        .metadata()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "artifact"))?;
-    if object_identity(&opened_metadata) != before {
-        return Err(BuildFailure::new(
-            BuildFailureCode::SourceChanged,
-            "artifact",
-        ));
-    }
-    let mut digest = Sha256::new();
-    let mut bytes = 0u64;
-    let mut buffer = vec![0_u8; 1024 * 1024];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "artifact"))?;
-        if read == 0 {
-            break;
-        }
-        bytes = bytes
-            .checked_add(read as u64)
-            .ok_or_else(|| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "artifact-size"))?;
-        if bytes > maximum {
-            return Err(BuildFailure::new(
-                BuildFailureCode::StagingFailed,
-                "artifact-size",
-            ));
-        }
-        digest.update(&buffer[..read]);
-    }
-    let after_metadata = file
-        .metadata()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "artifact"))?;
-    if object_identity(&after_metadata) != before || bytes != before.2 {
-        return Err(BuildFailure::new(
-            BuildFailureCode::SourceChanged,
-            "artifact",
-        ));
-    }
-    Ok(FileMeasurement {
-        bytes,
-        unix_mode: after_metadata.permissions().mode(),
-        sha256: hex_digest(&digest.finalize()),
-    })
-}
-
-type ObjectIdentity = (u64, u64, u64, i64, i64, i64, i64);
-
-fn path_file_identity(path: &Path) -> Result<ObjectIdentity, BuildFailure> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptUnavailable, "artifact"))?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return Err(BuildFailure::new(
-            BuildFailureCode::ReceiptMismatch,
-            "artifact-type",
-        ));
-    }
-    Ok(object_identity(&metadata))
-}
-
-fn object_identity(metadata: &fs::Metadata) -> ObjectIdentity {
-    (
-        metadata.dev(),
-        metadata.ino(),
-        metadata.len(),
-        metadata.mtime(),
-        metadata.mtime_nsec(),
-        metadata.ctime(),
-        metadata.ctime_nsec(),
-    )
-}
-
-fn remove_path_without_following(path: &Path) -> Result<(), std::io::Error> {
-    let metadata = fs::symlink_metadata(path)?;
-    if metadata.is_dir() && !metadata.file_type().is_symlink() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
-}
-
-fn platform_directory(platform: &PlatformIdentity) -> Result<PathBuf, BuildFailure> {
-    match (
-        platform.operating_system.as_str(),
-        platform.architecture.as_str(),
-    ) {
-        ("macos", "aarch64") => Ok("macos-aarch64".into()),
-        ("macos", "x86_64") => Ok("macos-x86_64".into()),
-        _ => Err(BuildFailure::new(
-            BuildFailureCode::UnsupportedPlatform,
-            "platform",
-        )),
-    }
-}
-
-fn pretty_json(value: &impl Serialize) -> Result<Vec<u8>, BuildFailure> {
-    let mut bytes = serde_json::to_vec_pretty(value)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, "json"))?;
-    bytes.push(b'\n');
-    Ok(bytes)
-}
-
-fn digest_json(
-    value: &impl Serialize,
-) -> Result<prisena_format_plugin_contract::Sha256Digest, BuildFailure> {
-    let bytes = serde_json::to_vec(value)
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ReceiptMismatch, "json"))?;
-    Ok(sha256(&bytes))
-}
-
-fn receipt_identity(receipt: &BuildReceiptV1) -> prisena_format_plugin_contract::Sha256Digest {
-    let mut material = Sha256::new();
-    material.update(b"prisena-format-build-receipt-v1\0");
-    update_length_prefixed(&mut material, receipt.schema_version.as_bytes());
-    update_length_prefixed(&mut material, receipt.workspace_sha256.0.as_bytes());
-    update_length_prefixed(&mut material, receipt.plan_sha256.0.as_bytes());
-    update_length_prefixed(&mut material, receipt.source_manifest_sha256.0.as_bytes());
-    material.update((receipt.artifacts.len() as u64).to_be_bytes());
-    for artifact in &receipt.artifacts {
-        update_length_prefixed(&mut material, artifact.path.as_bytes());
-        update_length_prefixed(&mut material, artifact.bytes.as_bytes());
-        update_length_prefixed(&mut material, artifact.unix_mode.as_bytes());
-        update_length_prefixed(&mut material, artifact.sha256.0.as_bytes());
-    }
-    hex_digest(&material.finalize())
-}
-
-fn workspace_identity(repository_root: &Path) -> prisena_format_plugin_contract::Sha256Digest {
-    let mut material = Sha256::new();
-    material.update(b"prisena-format-build-worktree-v1\0");
-    update_length_prefixed(&mut material, repository_root.as_os_str().as_bytes());
-    hex_digest(&material.finalize())
-}
-
-fn artifact_content_identity(
-    artifacts: &[ArtifactFileDeclarationV1],
-) -> prisena_format_plugin_contract::Sha256Digest {
-    let mut artifacts = artifacts.iter().collect::<Vec<_>>();
-    artifacts.sort_by(|left, right| left.path.cmp(&right.path));
-    let mut material = Sha256::new();
-    material.update(b"prisena-format-artifact-content-v1\0");
-    material.update((artifacts.len() as u64).to_be_bytes());
-    for artifact in artifacts {
-        for value in [
-            artifact.artifact_id.as_bytes(),
-            artifact_role_name(artifact.role).as_bytes(),
-            artifact.path.as_bytes(),
-            artifact.sha256.0.as_bytes(),
-        ] {
-            update_length_prefixed(&mut material, value);
-        }
-        let bytes = artifact.bytes.parse::<u64>().unwrap_or(u64::MAX);
-        let mode = u32::from_str_radix(&artifact.unix_mode, 8).unwrap_or(u32::MAX);
-        material.update(bytes.to_be_bytes());
-        material.update(mode.to_be_bytes());
-    }
-    hex_digest(&material.finalize())
-}
-
-fn artifact_role_name(role: ArtifactFileRole) -> &'static str {
-    match role {
-        ArtifactFileRole::Worker => "worker",
-        ArtifactFileRole::Helper => "helper",
-        ArtifactFileRole::PrivateSchema => "privateSchema",
-        ArtifactFileRole::Resource => "resource",
-        ArtifactFileRole::Notice => "notice",
-        ArtifactFileRole::Provenance => "provenance",
-    }
-}
-
-fn update_length_prefixed(material: &mut Sha256, value: &[u8]) {
-    material.update((value.len() as u64).to_be_bytes());
-    material.update(value);
-}
-
-fn hex_digest(bytes: &[u8]) -> prisena_format_plugin_contract::Sha256Digest {
-    let mut value = String::with_capacity(bytes.len() * 2);
-    use std::fmt::Write as _;
-    for byte in bytes {
-        write!(&mut value, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    prisena_format_plugin_contract::Sha256Digest(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{BuildProfileV1, BuildSelection};
-    use prisena_format_plugin_contract::CoarseBuildGroupKind;
+    use crate::executor::{BunScriptRequest, DevServer, HelperRequest};
+    use crate::model::BuildProfileV2;
+    use crate::tree::{collect_tree_sources, collect_tree_sources_with_options, macho_header};
+    use prisena_format_plugin_contract::{
+        CoarseBuildGroup, CoarseBuildGroupKind, PlatformIdentity,
+        WORKER_PACKAGE_DECLARATION_SCHEMA_V1, WorkerPackageDeclarationV1,
+        lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
+        managed_function_catalog_v1, managed_startup_contract_identity_v1,
+    };
+    use prisena_format_plugin_host::{
+        EmbeddedProviderDefinition, ExplicitInventoryProvider, HostCatalog, verify_inventory,
+    };
+    use std::collections::BTreeSet;
     use std::os::unix::fs::symlink;
+    use std::sync::Mutex;
 
-    fn test_plan(root: &Path) -> BuildPlanV1 {
-        let workspace = FormatBuildWorkspace {
-            repository_root: root.to_path_buf(),
+    /// Deterministic tool fakes that write the same artifact shapes the real
+    /// tools produce, plus real host admission of the rendered inventory.
+    #[derive(Default)]
+    struct FakeExecutor {
+        calls: Mutex<Vec<String>>,
+        mutate_declaration: Option<fn(&mut WorkerPackageDeclarationV1)>,
+        fail_helper_phase: Option<&'static str>,
+        wrong_architecture: Option<&'static str>,
+        generation: Mutex<u64>,
+    }
+
+    impl FakeExecutor {
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        fn record(&self, call: impl Into<String>) {
+            self.calls.lock().unwrap().push(call.into());
+        }
+    }
+
+    struct NoServer;
+
+    impl DevServer for NoServer {
+        fn stop(&mut self) {}
+    }
+
+    fn current_platform() -> PlatformIdentity {
+        BuildRequest::for_current_platform(BuildProfileV2::Dev).platform
+    }
+
+    fn other_platform() -> PlatformIdentity {
+        let mut platform = current_platform();
+        platform.architecture = if platform.architecture == "aarch64" {
+            "x86_64".into()
+        } else {
+            "aarch64".into()
         };
+        platform
+    }
+
+    impl BuildExecutor for FakeExecutor {
+        fn cargo_build(
+            &self,
+            _repository_root: &Path,
+            request: &CargoBuildRequest,
+            trace: &mut BuildTrace,
+        ) -> Result<(), BuildFailure> {
+            self.record(format!("cargo:{}", request.role));
+            self.record(format!(
+                "features:{}={}",
+                request.role,
+                request.features.join(",")
+            ));
+            let directory = request
+                .target_directory
+                .join(request.profile.cargo_directory());
+            fs::create_dir_all(&directory).unwrap();
+            let platform = if self.wrong_architecture == Some(request.role.as_str()) {
+                other_platform()
+            } else {
+                current_platform()
+            };
+            let mut bytes = macho_header(&platform).to_vec();
+            bytes.extend_from_slice(request.role.as_bytes());
+            let generation = {
+                let mut generation = self.generation.lock().unwrap();
+                *generation += 1;
+                *generation
+            };
+            bytes.extend_from_slice(&generation.to_be_bytes());
+            let executable = directory.join(&request.executable);
+            let _ = fs::remove_file(&executable);
+            fs::write(&executable, bytes).unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+            trace.cargo_units.push(crate::model::CargoUnitReportV2 {
+                role: request.role.clone(),
+                package_id: format!("path+file:///fixture/crates/{}#0.1.0", request.package),
+                target_name: request.executable.clone(),
+                target_kinds: vec!["bin".into()],
+                fresh: false,
+            });
+            Ok(())
+        }
+
+        fn worker_declaration(
+            &self,
+            executable: &Path,
+            _trace: &mut BuildTrace,
+        ) -> Result<Vec<u8>, BuildFailure> {
+            self.record("declaration");
+            assert!(executable.is_file());
+            let platform = current_platform();
+            let catalog = managed_function_catalog_v1();
+            let mut format_ids = catalog
+                .formats
+                .iter()
+                .map(|format| format.format_id.clone())
+                .collect::<Vec<_>>();
+            format_ids.sort();
+            let mut provided = catalog
+                .functions
+                .iter()
+                .map(|function| function.function_id.clone())
+                .collect::<Vec<_>>();
+            provided.sort();
+            let compiled_private_roles = catalog
+                .functions
+                .iter()
+                .flat_map(|function| function.uses.iter().cloned())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let mut build_groups = Vec::new();
+            for format_id in &format_ids {
+                for kind in [
+                    CoarseBuildGroupKind::Inspect,
+                    CoarseBuildGroupKind::Query,
+                    CoarseBuildGroupKind::Generate,
+                ] {
+                    build_groups.push(CoarseBuildGroup {
+                        format_id: format_id.clone(),
+                        kind,
+                    });
+                }
+            }
+            let mut declaration = WorkerPackageDeclarationV1 {
+                schema_version: WORKER_PACKAGE_DECLARATION_SCHEMA_V1.into(),
+                startup_contract: managed_startup_contract_identity_v1(&platform),
+                function_catalog_sha256: managed_function_catalog_sha256(),
+                operation_catalog: lifecycle_test_operation_catalog_v1(&platform),
+                platform,
+                worker_group_id: "prisena.default-worker.v1".into(),
+                format_ids,
+                provided_function_ids: provided,
+                compiled_private_roles,
+                build_groups,
+            };
+            if let Some(mutate) = self.mutate_declaration {
+                mutate(&mut declaration);
+            }
+            Ok(serde_json::to_vec_pretty(&declaration).unwrap())
+        }
+
+        fn helper(
+            &self,
+            repository_root: &Path,
+            request: &HelperRequest,
+            _trace: &mut BuildTrace,
+        ) -> Result<(), BuildFailure> {
+            self.record(format!("helper:{}:{}", request.helper_id, request.phase));
+            if self.fail_helper_phase == Some(request.phase.as_str()) {
+                return Err(BuildFailure::new(
+                    BuildFailureCode::CommandFailed,
+                    request.helper_id.as_str(),
+                ));
+            }
+            let (source, materialize) = match request.helper_id.as_str() {
+                "generator.orc-native" => ("src-tauri/resources/orc-generator", false),
+                "generator.hudi-jvm" => ("src-tauri/resources/generator-runtime", true),
+                other => panic!("unknown helper {other}"),
+            };
+            let source = repository_root.join(source);
+            match &request.verify_copy {
+                None => {
+                    if !source.exists() {
+                        fs::create_dir_all(source.join("licenses")).unwrap();
+                        fs::write(
+                            source.join("manifest.json"),
+                            format!("{{\"helper\":\"{}\",\"files\":2}}\n", request.helper_id),
+                        )
+                        .unwrap();
+                        if materialize {
+                            fs::create_dir_all(source.join("runtime/bin")).unwrap();
+                            fs::write(source.join("runtime/bin/java"), b"jvm").unwrap();
+                            fs::set_permissions(
+                                source.join("runtime/bin/java"),
+                                fs::Permissions::from_mode(0o755),
+                            )
+                            .unwrap();
+                            fs::write(source.join("NOTICE.txt"), b"notice").unwrap();
+                            symlink("../NOTICE.txt", source.join("licenses/NOTICE")).unwrap();
+                        } else {
+                            fs::write(source.join("prisena-orc-writer"), b"orc").unwrap();
+                            fs::set_permissions(
+                                source.join("prisena-orc-writer"),
+                                fs::Permissions::from_mode(0o755),
+                            )
+                            .unwrap();
+                            fs::write(source.join("licenses/LICENSE"), b"license").unwrap();
+                        }
+                    }
+                    Ok(())
+                }
+                Some(copy) => {
+                    let expected = collect_tree_sources_with_options(&source, materialize)
+                        .unwrap()
+                        .into_iter()
+                        .map(|file| (file.relative_path, file.measurement.sha256))
+                        .collect::<Vec<_>>();
+                    let actual = collect_tree_sources(copy)
+                        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "copy"))?
+                        .into_iter()
+                        .map(|file| (file.relative_path, file.measurement.sha256))
+                        .collect::<Vec<_>>();
+                    if expected == actual {
+                        Ok(())
+                    } else {
+                        Err(BuildFailure::new(
+                            BuildFailureCode::CommandFailed,
+                            request.helper_id.as_str(),
+                        ))
+                    }
+                }
+            }
+        }
+
+        fn bun_script(
+            &self,
+            repository_root: &Path,
+            request: &BunScriptRequest,
+            _trace: &mut BuildTrace,
+        ) -> Result<(), BuildFailure> {
+            self.record(format!("bun:{}", request.script));
+            match request.script.as_str() {
+                "icon" => {
+                    let icons = repository_root.join("src-tauri/icons");
+                    fs::create_dir_all(&icons).unwrap();
+                    fs::write(icons.join("AppIcon.icns"), b"icns").unwrap();
+                    fs::write(icons.join("Assets.car"), b"car").unwrap();
+                }
+                "build:native" => {
+                    let dist = repository_root.join("dist");
+                    let _ = fs::remove_dir_all(&dist);
+                    fs::create_dir_all(dist.join("assets")).unwrap();
+                    fs::write(dist.join("index.html"), b"<html></html>").unwrap();
+                    fs::write(dist.join("assets/app.js"), b"console.log(1)").unwrap();
+                }
+                other => panic!("unexpected script {other}"),
+            }
+            Ok(())
+        }
+
+        fn frontend_dev_server(
+            &self,
+            _repository_root: &Path,
+            script: &str,
+            _trace: &mut BuildTrace,
+        ) -> Result<Box<dyn DevServer>, BuildFailure> {
+            self.record(format!("dev-server:{script}"));
+            Ok(Box::new(NoServer))
+        }
+
+        fn admit(
+            &self,
+            request: &AdmissionRequest,
+            _trace: &mut BuildTrace,
+        ) -> Result<(), BuildFailure> {
+            self.record("admit");
+            let catalog = HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new()).unwrap();
+            let provider = ExplicitInventoryProvider::new(
+                request.platform_root.clone(),
+                "inventory.json".into(),
+                managed_startup_contract_identity_v1(&request.platform),
+                catalog.sha256().clone(),
+                request.platform.clone(),
+            );
+            match verify_inventory(&provider, &catalog) {
+                Ok(()) => Ok(()),
+                Err(blocked) => Err(BuildFailure::new(
+                    BuildFailureCode::StagingFailed,
+                    format!(
+                        "startup-admission:{}",
+                        blocked
+                            .diagnostics
+                            .iter()
+                            .map(|diagnostic| format!(
+                                "{:?}/{}",
+                                diagnostic.code, diagnostic.subject
+                            ))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    ),
+                )),
+            }
+        }
+
+        fn run_executable(
+            &self,
+            _repository_root: &Path,
+            role: &str,
+            executable: &Path,
+            _arguments: &[OsString],
+            _trace: &mut BuildTrace,
+        ) -> Result<(), BuildFailure> {
+            self.record(format!("run:{role}"));
+            assert!(executable.is_file(), "{}", executable.display());
+            Ok(())
+        }
+    }
+
+    fn open(root: &Path, executor: FakeExecutor) -> (FormatBuildWorkspace, Arc<FakeExecutor>) {
+        let executor = Arc::new(executor);
+        let workspace = FormatBuildWorkspace::open_with_executor(root, executor.clone()).unwrap();
+        (workspace, executor)
+    }
+
+    fn request() -> BuildRequest {
+        BuildRequest::for_current_platform(BuildProfileV2::Dev)
+    }
+
+    fn active_root(workspace: &FormatBuildWorkspace) -> PathBuf {
         workspace
-            .plan(BuildRequest::for_current_platform(
-                BuildSelection::HostOnly,
-                Vec::new(),
-                BuildProfileV1::Dev,
-            ))
-            .unwrap()
+            .repository_root()
+            .join(workspace.plan(request()).unwrap().cache.active_staging_root)
+    }
+
+    fn platform_dir() -> String {
+        platform_directory(&current_platform()).unwrap()
     }
 
     #[test]
-    fn atomic_active_tree_replaces_extra_files_and_receipt_verifies() {
+    fn prepare_stages_an_admitted_package_tree_and_verify_reproduces_the_receipt() {
         let root = fixture_repository();
-        let workspace = FormatBuildWorkspace::open(root.path()).unwrap();
-        let request = BuildRequest::for_current_platform(
-            BuildSelection::HostOnly,
-            Vec::new(),
-            BuildProfileV1::Dev,
+        let (workspace, executor) = open(root.path(), FakeExecutor::default());
+        let receipt = workspace.prepare(request()).unwrap();
+        assert_eq!(receipt.phase, BuildPhaseV2::Prepared);
+        assert_eq!(receipt.schema_version, APPLICATION_BUILD_RECEIPT_SCHEMA_V2);
+        let roles = receipt
+            .artifacts
+            .iter()
+            .map(|artifact| artifact.role)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            roles,
+            BTreeSet::from([
+                BuildArtifactRoleV2::Inventory,
+                BuildArtifactRoleV2::WorkerPackage,
+                BuildArtifactRoleV2::FrontendConstants,
+                BuildArtifactRoleV2::Helper,
+            ])
         );
-        let first = workspace.prepare(request.clone()).unwrap();
-        let active = root
-            .path()
-            .join(test_plan(root.path()).cache.active_staging_root);
-        fs::write(active.join("format-plugins/extra"), b"extra").unwrap();
-        let second = workspace.prepare(request.clone()).unwrap();
-        assert_eq!(first.receipt_id, second.receipt_id);
-        assert!(!active.join("format-plugins/extra").exists());
-        assert_eq!(workspace.verify(request).unwrap(), second);
-    }
-
-    #[test]
-    fn active_tree_or_source_drift_invalidates_the_receipt() {
-        let root = fixture_repository();
-        let workspace = FormatBuildWorkspace::open(root.path()).unwrap();
-        let request = BuildRequest::for_current_platform(
-            BuildSelection::HostOnly,
-            Vec::new(),
-            BuildProfileV1::Dev,
+        let package_files = receipt
+            .artifacts
+            .iter()
+            .filter(|artifact| artifact.role == BuildArtifactRoleV2::WorkerPackage)
+            .map(|artifact| artifact.path.rsplit('/').next().unwrap().to_owned())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            package_files,
+            BTreeSet::from([
+                "prisena-default-worker".to_owned(),
+                "operation-catalog.json".to_owned(),
+                "manifest.json".to_owned(),
+                "generator.orc-native.json".to_owned(),
+                "generator.hudi-jvm.json".to_owned(),
+            ])
         );
-        workspace.prepare(request.clone()).unwrap();
-        let plan = workspace.plan(request.clone()).unwrap();
-        let active = root.path().join(plan.cache.active_staging_root);
-        fs::write(
+        assert!(receipt.artifacts.iter().any(|artifact| {
+            artifact.path.ends_with("generator-runtime/licenses/NOTICE") && artifact.bytes == "6"
+        }));
+        assert_eq!(receipt.identities.worker_operation_catalog_sha256.len(), 1);
+        assert_eq!(workspace.verify(request()).unwrap(), receipt);
+        let calls = executor.calls();
+        assert!(calls.contains(&"cargo:frontend-catalog".to_owned()));
+        assert!(calls.contains(&"run:frontend-catalog:check".to_owned()));
+        assert!(calls.contains(&"cargo:worker:prisena.default-worker.v1".to_owned()));
+        assert!(calls.contains(&"helper:generator.hudi-jvm:staged-verify".to_owned()));
+        assert!(!calls.iter().any(|call| call == "cargo:host"));
+        let active = active_root(&workspace);
+        assert!(active.join("receipt.json").is_file());
+        assert!(
             active
                 .join("format-plugins")
-                .join(platform_directory(&plan.platform).unwrap())
-                .join("inventory.json"),
-            b"{}",
-        )
-        .unwrap();
-        assert_eq!(
-            workspace.verify(request.clone()).unwrap_err().code,
-            BuildFailureCode::ActiveTreeMismatch
+                .join(platform_dir())
+                .join("packages/prisena-default-worker-v1/prisena-default-worker")
+                .is_file()
         );
-        workspace.prepare(request.clone()).unwrap();
-        fs::create_dir(root.path().join("docs")).unwrap();
-        fs::write(root.path().join("docs/irrelevant.md"), b"irrelevant").unwrap();
-        assert!(workspace.verify(request.clone()).is_ok());
-        fs::write(root.path().join("src/input.ts"), b"changed").unwrap();
-        assert_eq!(
-            plan.cache.cache_cohort_sha256,
-            workspace
-                .plan(request.clone())
-                .unwrap()
-                .cache
-                .cache_cohort_sha256
-        );
-        assert_eq!(
-            workspace.verify(request).unwrap_err().code,
-            BuildFailureCode::ReceiptMismatch
-        );
-    }
-
-    #[test]
-    fn active_tree_rejects_empty_directories_and_symlinks() {
-        let root = fixture_repository();
-        let workspace = FormatBuildWorkspace::open(root.path()).unwrap();
-        let request = BuildRequest::for_current_platform(
-            BuildSelection::HostOnly,
-            Vec::new(),
-            BuildProfileV1::Dev,
-        );
-        workspace.prepare(request.clone()).unwrap();
-        let active = root.path().join(
-            workspace
-                .plan(request.clone())
-                .unwrap()
-                .cache
-                .active_staging_root,
-        );
-        fs::set_permissions(
-            active.join(ACTIVE_RECEIPT_FILE),
-            fs::Permissions::from_mode(0o600),
-        )
-        .unwrap();
-        assert_eq!(
-            workspace.verify(request.clone()).unwrap_err().code,
-            BuildFailureCode::ReceiptMismatch
-        );
-        workspace.prepare(request.clone()).unwrap();
-        fs::create_dir(active.join("format-plugins/empty")).unwrap();
-        assert_eq!(
-            workspace.verify(request.clone()).unwrap_err().code,
-            BuildFailureCode::ActiveTreeMismatch
-        );
-        workspace.prepare(request.clone()).unwrap();
-        symlink(
-            "inventory.json",
-            active
-                .join("format-plugins")
-                .join(
-                    platform_directory(&workspace.plan(request.clone()).unwrap().platform).unwrap(),
-                )
-                .join("inventory-link"),
-        )
-        .unwrap();
-        assert_eq!(
-            workspace.verify(request).unwrap_err().code,
-            BuildFailureCode::ActiveTreeMismatch
-        );
-    }
-
-    #[test]
-    fn receipt_is_bound_to_one_canonical_worktree() {
-        let first_root = fixture_repository();
-        let second_root = fixture_repository();
-        let first = FormatBuildWorkspace::open(first_root.path()).unwrap();
-        let second = FormatBuildWorkspace::open(second_root.path()).unwrap();
-        let request = BuildRequest::for_current_platform(
-            BuildSelection::HostOnly,
-            Vec::new(),
-            BuildProfileV1::Dev,
-        );
-        first.prepare(request.clone()).unwrap();
-        let first_active = first_root.path().join(
-            first
-                .plan(request.clone())
-                .unwrap()
-                .cache
-                .active_staging_root,
-        );
-        let second_active = second_root.path().join(
-            second
-                .plan(request.clone())
-                .unwrap()
-                .cache
-                .active_staging_root,
-        );
-        copy_regular_tree(&first_active, &second_active);
-        let failure = second.verify(request).unwrap_err();
-        assert_eq!(failure.code, BuildFailureCode::ReceiptMismatch);
-    }
-
-    #[test]
-    fn prepare_keeps_tracked_plugin_resources_unchanged_and_writes_complete_report() {
-        let root = fixture_repository();
-        let tracked = root
-            .path()
-            .join("src-tauri/resources/format-plugins/formatPluginStartup.generated.ts");
-        let before = fs::read(&tracked).unwrap();
-        let workspace = FormatBuildWorkspace::open(root.path()).unwrap();
-        let request = BuildRequest::for_current_platform(
-            BuildSelection::HostOnly,
-            Vec::new(),
-            BuildProfileV1::Dev,
-        );
-        let receipt = workspace.prepare(request.clone()).unwrap();
-        assert_eq!(fs::read(&tracked).unwrap(), before);
-        let reports = root
-            .path()
-            .join(workspace.plan(request).unwrap().cache.reports_root);
+        let plan = workspace.plan(request()).unwrap();
+        let reports = root.path().join(&plan.cache.reports_root);
         let report_paths = fs::read_dir(reports)
             .unwrap()
             .map(|entry| entry.unwrap().path().join("report.json"))
             .filter(|path| path.is_file())
             .collect::<Vec<_>>();
         assert_eq!(report_paths.len(), 1);
-        let report: BuildExecutionReportV1 =
+        let report: BuildExecutionReportV2 =
             serde_json::from_slice(&fs::read(&report_paths[0]).unwrap()).unwrap();
-        assert_eq!(report.schema_version, BUILD_REPORT_SCHEMA_V1);
+        assert_eq!(report.phase, BuildPhaseV2::Prepared);
+        assert_eq!(report.operation, "prepare");
         assert_eq!(report.receipt, receipt);
-        assert!(report.commands.is_empty());
-        assert!(report.cargo_units.is_empty());
-        assert!(report.cargo_timing_units.is_empty());
-        assert_eq!(report.helper_work.len(), HELPERS.len());
-        assert_eq!(report.frontend_work.state, BuildWorkStateV1::NotRun);
         assert!(
             report
-                .resource_usage
-                .wall_milliseconds
-                .parse::<u64>()
-                .is_ok()
+                .work
+                .iter()
+                .any(|work| work.role == "worker:prisena.default-worker.v1"
+                    && work.state == BuildWorkStateV2::Built)
+        );
+        assert!(
+            report
+                .work
+                .iter()
+                .any(|work| work.role == "host" && work.state == BuildWorkStateV2::NotRun)
+        );
+        assert!(
+            report
+                .cache_observations
+                .iter()
+                .any(|cache| cache.role == "worker:prisena.default-worker.v1"
+                    && cache.state == BuildCacheStateV2::Created)
+        );
+        assert!(
+            report
+                .artifact_sizes
+                .iter()
+                .any(|size| size.role == "workerPackage" && size.file_count == "5")
+        );
+        assert!(
+            report
+                .artifact_sizes
+                .iter()
+                .any(|size| size.role == "helper" && size.path.ends_with("generator-runtime"))
+        );
+        assert_eq!(report.cargo_units.len(), 2);
+        assert_eq!(
+            fs::read(
+                root.path()
+                    .join("src-tauri/resources/format-plugins/formatPluginStartup.generated.ts")
+            )
+            .unwrap(),
+            b"generated"
+        );
+    }
+
+    #[test]
+    fn active_tree_or_source_drift_invalidates_the_receipt() {
+        let root = fixture_repository();
+        let (workspace, _) = open(root.path(), FakeExecutor::default());
+        workspace.prepare(request()).unwrap();
+        let plan = workspace.plan(request()).unwrap();
+        let active = active_root(&workspace);
+        fs::write(
+            active
+                .join("format-plugins")
+                .join(platform_dir())
+                .join("inventory.json"),
+            b"{}",
+        )
+        .unwrap();
+        assert_eq!(
+            workspace.verify(request()).unwrap_err().code,
+            BuildFailureCode::ActiveTreeMismatch
+        );
+        workspace.prepare(request()).unwrap();
+        fs::create_dir(root.path().join("docs")).unwrap();
+        fs::write(root.path().join("docs/irrelevant.md"), b"irrelevant").unwrap();
+        assert!(workspace.verify(request()).is_ok());
+        fs::write(root.path().join("src/input.ts"), b"changed").unwrap();
+        assert_eq!(plan.cache, workspace.plan(request()).unwrap().cache);
+        assert_eq!(
+            workspace.verify(request()).unwrap_err().code,
+            BuildFailureCode::ReceiptMismatch
+        );
+        workspace.prepare(request()).unwrap();
+        fs::create_dir(active.join("format-plugins/empty")).unwrap();
+        assert_eq!(
+            workspace.verify(request()).unwrap_err().code,
+            BuildFailureCode::ActiveTreeMismatch
+        );
+        workspace.prepare(request()).unwrap();
+        symlink(
+            "inventory.json",
+            active
+                .join("format-plugins")
+                .join(platform_dir())
+                .join("inventory-link"),
+        )
+        .unwrap();
+        assert_eq!(
+            workspace.verify(request()).unwrap_err().code,
+            BuildFailureCode::ActiveTreeMismatch
+        );
+    }
+
+    #[test]
+    fn a_receipt_of_another_phase_or_worktree_never_verifies_the_active_tree() {
+        let root = fixture_repository();
+        let (workspace, _) = open(root.path(), FakeExecutor::default());
+        let receipt = workspace.prepare(request()).unwrap();
+        let active = active_root(&workspace);
+        let mut development = receipt.clone();
+        development.phase = BuildPhaseV2::Development;
+        development.receipt_id = receipt_identity(&development);
+        replace_file(
+            &active.join(ACTIVE_RECEIPT_FILE),
+            &pretty_json(&development).unwrap(),
+            0o644,
+        )
+        .unwrap();
+        assert_eq!(
+            workspace.verify(request()).unwrap_err().code,
+            BuildFailureCode::WrongPhase
+        );
+        let mut tampered = receipt.clone();
+        tampered.artifacts.pop();
+        replace_file(
+            &active.join(ACTIVE_RECEIPT_FILE),
+            &pretty_json(&tampered).unwrap(),
+            0o644,
+        )
+        .unwrap();
+        assert_eq!(
+            workspace.verify(request()).unwrap_err().code,
+            BuildFailureCode::ReceiptMismatch
+        );
+        replace_file(
+            &active.join(ACTIVE_RECEIPT_FILE),
+            &pretty_json(&receipt).unwrap(),
+            0o600,
+        )
+        .unwrap();
+        assert_eq!(
+            workspace.verify(request()).unwrap_err().code,
+            BuildFailureCode::ReceiptMismatch
+        );
+        replace_file(
+            &active.join(ACTIVE_RECEIPT_FILE),
+            &pretty_json(&receipt).unwrap(),
+            0o644,
+        )
+        .unwrap();
+        assert_eq!(workspace.verify(request()).unwrap(), receipt);
+
+        let second_root = fixture_repository();
+        let (second, _) = open(second_root.path(), FakeExecutor::default());
+        let second_active = active_root(&second);
+        copy_regular_tree(&active, &second_active);
+        assert_eq!(
+            second.verify(request()).unwrap_err().code,
+            BuildFailureCode::ReceiptMismatch
+        );
+    }
+
+    #[test]
+    fn atomic_replacement_drops_extra_files_and_a_failed_stage_keeps_the_active_tree() {
+        let root = fixture_repository();
+        let (workspace, _) = open(root.path(), FakeExecutor::default());
+        let first = workspace.prepare(request()).unwrap();
+        let active = active_root(&workspace);
+        fs::write(active.join("format-plugins/extra"), b"extra").unwrap();
+        let second = workspace.prepare(request()).unwrap();
+        assert_ne!(
+            first.receipt_id, second.receipt_id,
+            "the rebuilt executable differs"
+        );
+        assert!(!active.join("format-plugins/extra").exists());
+        assert_eq!(workspace.verify(request()).unwrap(), second);
+
+        let (failing, _) = open(
+            root.path(),
+            FakeExecutor {
+                fail_helper_phase: Some("staged-verify"),
+                ..FakeExecutor::default()
+            },
+        );
+        let failure = failing.prepare(request()).unwrap_err();
+        assert_eq!(failure.code, BuildFailureCode::CommandFailed);
+        assert_eq!(workspace.verify(request()).unwrap(), second);
+        let leftovers = fs::read_dir(active.parent().unwrap())
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name() != "active")
+            .count();
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn a_worker_declaration_that_differs_from_the_plan_never_activates() {
+        let root = fixture_repository();
+        let (workspace, _) = open(
+            root.path(),
+            FakeExecutor {
+                mutate_declaration: Some(|declaration| {
+                    declaration.format_ids.retain(|format| format != "hudi");
+                }),
+                ..FakeExecutor::default()
+            },
+        );
+        let failure = workspace.prepare(request()).unwrap_err();
+        assert_eq!(failure.code, BuildFailureCode::WorkerDeclarationInvalid);
+        assert_eq!(failure.subject, "declaration-formats");
+        assert!(!active_root(&workspace).exists());
+        let (wrong_contract, _) = open(
+            root.path(),
+            FakeExecutor {
+                mutate_declaration: Some(|declaration| {
+                    declaration.operation_catalog.operations.clear();
+                    declaration.operation_catalog.schema_version = "other".into();
+                }),
+                ..FakeExecutor::default()
+            },
+        );
+        assert_eq!(
+            wrong_contract.prepare(request()).unwrap_err().subject,
+            "declaration-operation-catalog"
+        );
+        let (wrong_architecture, _) = open(
+            root.path(),
+            FakeExecutor {
+                wrong_architecture: Some("worker:prisena.default-worker.v1"),
+                ..FakeExecutor::default()
+            },
+        );
+        assert_eq!(
+            wrong_architecture.prepare(request()).unwrap_err().subject,
+            "executable-architecture"
+        );
+        assert!(!active_root(&workspace).exists());
+    }
+
+    #[test]
+    fn develop_writes_a_development_receipt_that_covers_the_host_executable() {
+        let root = fixture_repository();
+        let (workspace, executor) = open(root.path(), FakeExecutor::default());
+        let launch = workspace.develop(request()).unwrap();
+        let plan = workspace.plan(request()).unwrap();
+        assert_eq!(launch.receipt.phase, BuildPhaseV2::Development);
+        let host = launch
+            .receipt
+            .artifacts
+            .iter()
+            .filter(|artifact| artifact.role == BuildArtifactRoleV2::HostExecutable)
+            .collect::<Vec<_>>();
+        assert_eq!(host.len(), 1);
+        assert!(host[0].path.starts_with(&plan.cache.host_target));
+        assert_eq!(host[0].unix_mode, "0755");
+        assert_eq!(
+            launch.executable,
+            workspace.repository_root().join(&host[0].path)
+        );
+        let stored: ApplicationBuildReceiptV2 = serde_json::from_slice(
+            &fs::read(
+                root.path()
+                    .join(&plan.cache.development_root)
+                    .join("receipt.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored, launch.receipt);
+        assert_eq!(stored.receipt_id, receipt_identity(&stored));
+        assert!(stored.artifacts.len() > 1);
+        workspace
+            .run_development(launch, &[OsString::from("--flag")])
+            .unwrap();
+        let calls = executor.calls();
+        assert!(calls.contains(&"dev-server:dev".to_owned()));
+        assert!(calls.contains(&"cargo:host".to_owned()));
+        assert!(calls.contains(&"features:host=selected-worker".to_owned()));
+        assert!(calls.last().unwrap() == "run:host:run");
+        assert!(!calls.iter().any(|call| call.starts_with("bun:")));
+        // The active tree still verifies as prepared: a development receipt
+        // never replaces the prepared one.
+        assert_eq!(
+            workspace.verify(request()).unwrap().phase,
+            BuildPhaseV2::Prepared
+        );
+    }
+
+    #[test]
+    fn build_assembles_exactly_one_platform_tree_and_writes_the_application_receipt() {
+        let root = fixture_repository();
+        let (workspace, executor) = open(root.path(), FakeExecutor::default());
+        let plan = workspace.plan(request()).unwrap();
+        let bundle = root
+            .path()
+            .join(&plan.cache.application_root)
+            .join("Prisena.app");
+        fs::create_dir_all(bundle.join("Contents")).unwrap();
+        fs::write(bundle.join("Contents/stale"), b"stale").unwrap();
+        let receipt = workspace.build(request()).unwrap();
+        assert_eq!(receipt.phase, BuildPhaseV2::Application);
+        assert!(!bundle.join("Contents/stale").exists());
+        for expected in [
+            "Contents/Info.plist",
+            "Contents/PkgInfo",
+            "Contents/MacOS/prisena",
+            "Contents/Resources/AppIcon.icns",
+            "Contents/Resources/Assets.car",
+            &format!(
+                "Contents/Resources/format-plugins/{}/inventory.json",
+                platform_dir()
+            ),
+            &format!(
+                "Contents/Resources/format-plugins/{}/packages/prisena-default-worker-v1/prisena-default-worker",
+                platform_dir()
+            ),
+            "Contents/Resources/orc-generator/manifest.json",
+            "Contents/Resources/generator-runtime/licenses/NOTICE",
+        ] {
+            assert!(bundle.join(expected).is_file(), "{expected}");
+        }
+        assert!(
+            !bundle
+                .join("Contents/Resources/format-plugins/formatPluginStartup.generated.ts")
+                .exists()
+        );
+        assert!(
+            !bundle
+                .join("Contents/Resources/format-plugins")
+                .join(platform_directory(&other_platform()).unwrap())
+                .exists()
+        );
+        assert_eq!(
+            fs::metadata(bundle.join("Contents/MacOS/prisena"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o755
+        );
+        let plist = fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap();
+        assert!(plist.contains("<string>app.prisena.desktop</string>"));
+        assert!(plist.contains("<key>CFBundleIconName</key>"));
+        let application = receipt
+            .artifacts
+            .iter()
+            .filter(|artifact| artifact.role == BuildArtifactRoleV2::Application)
+            .count();
+        assert_eq!(application, measure_tree(&bundle).unwrap().len());
+        assert!(receipt.artifacts.iter().any(|artifact| artifact.role
+            == BuildArtifactRoleV2::FrontendOutput
+            && artifact.path == "dist/index.html"));
+        assert_eq!(
+            receipt
+                .artifacts
+                .iter()
+                .filter(|artifact| artifact.role == BuildArtifactRoleV2::HostExecutable)
+                .count(),
+            1
+        );
+        let stored: ApplicationBuildReceiptV2 = serde_json::from_slice(
+            &fs::read(
+                root.path()
+                    .join(&plan.cache.application_root)
+                    .join("receipt.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored, receipt);
+        let calls = executor.calls();
+        assert!(calls.contains(&"bun:icon".to_owned()));
+        assert!(calls.contains(&"bun:build:native".to_owned()));
+        assert!(calls.contains(&"features:host=selected-worker,tauri/custom-protocol".to_owned()));
+        assert!(calls.contains(&"helper:generator.orc-native:application-verify".to_owned()));
+        let bundle_paths = receipt
+            .artifacts
+            .iter()
+            .filter(|artifact| artifact.role == BuildArtifactRoleV2::Application)
+            .map(|artifact| artifact.path.clone())
+            .collect::<Vec<_>>();
+        assert!(bundle_paths.iter().all(|path| {
+            path.starts_with(&format!("{}/Prisena.app/", plan.cache.application_root))
+        }));
+        let report_dirs = fs::read_dir(root.path().join(&plan.cache.reports_root))
+            .unwrap()
+            .count();
+        assert_eq!(report_dirs, 2);
+
+        let (wrong_host, _) = open(
+            root.path(),
+            FakeExecutor {
+                wrong_architecture: Some("host"),
+                ..FakeExecutor::default()
+            },
+        );
+        assert_eq!(
+            wrong_host.build(request()).unwrap_err().subject,
+            "executable-architecture"
+        );
+        assert_eq!(
+            workspace.verify(request()).unwrap().phase,
+            BuildPhaseV2::Prepared
+        );
+
+        // Unchanged frontend inputs reuse the exact previous bundle; touched
+        // output or a frontend source edit rebuilds it.
+        let (again, executor) = open(root.path(), FakeExecutor::default());
+        let second = again.build(request()).unwrap();
+        assert!(!executor.calls().contains(&"bun:build:native".to_owned()));
+        let frontend = |receipt: &ApplicationBuildReceiptV2| {
+            receipt
+                .artifacts
+                .iter()
+                .filter(|artifact| artifact.role == BuildArtifactRoleV2::FrontendOutput)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(frontend(&second), frontend(&receipt));
+        let calls = executor.calls();
+        let icon_index = calls.iter().position(|call| call == "bun:icon").unwrap();
+        let host_index = calls.iter().position(|call| call == "cargo:host").unwrap();
+        assert!(host_index < icon_index);
+        fs::write(root.path().join("dist/index.html"), b"tampered").unwrap();
+        let (tampered, executor) = open(root.path(), FakeExecutor::default());
+        tampered.build(request()).unwrap();
+        assert!(executor.calls().contains(&"bun:build:native".to_owned()));
+        fs::write(root.path().join("src/input.ts"), b"edited frontend").unwrap();
+        let (edited, executor) = open(root.path(), FakeExecutor::default());
+        let third = edited.build(request()).unwrap();
+        assert!(executor.calls().contains(&"bun:build:native".to_owned()));
+        assert_ne!(
+            third.identities.frontend_inputs_sha256,
+            second.identities.frontend_inputs_sha256
         );
     }
 
@@ -2292,10 +2143,17 @@ mod tests {
             "RUSTC_WRAPPER",
             "MACOSX_DEPLOYMENT_TARGET",
             "CMAKE_TOOLCHAIN_FILE",
+            "TAURI_CONFIG",
         ] {
             assert!(is_build_environment_override(key), "{key}");
         }
-        for key in ["RUST_LOG", "PATH", "HOME", "AWS_SECRET_ACCESS_KEY"] {
+        for key in [
+            "RUST_LOG",
+            "PATH",
+            "HOME",
+            "AWS_SECRET_ACCESS_KEY",
+            "PROTOC",
+        ] {
             assert!(!is_build_environment_override(key), "{key}");
         }
         assert_eq!(
@@ -2313,66 +2171,10 @@ mod tests {
         let root = fixture_repository();
         let outside = tempfile::tempdir().unwrap();
         symlink(outside.path(), root.path().join(".scratch")).unwrap();
-        let workspace = FormatBuildWorkspace::open(root.path()).unwrap();
-        let request = BuildRequest::for_current_platform(
-            BuildSelection::HostOnly,
-            Vec::new(),
-            BuildProfileV1::Dev,
-        );
-        let failure = workspace.prepare(request).unwrap_err();
+        let (workspace, _) = open(root.path(), FakeExecutor::default());
+        let failure = workspace.prepare(request()).unwrap_err();
         assert_eq!(failure.code, BuildFailureCode::StagingFailed);
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn unmigrated_selection_fails_before_cache_or_helper_side_effects() {
-        let root = fixture_repository();
-        let workspace = FormatBuildWorkspace::open(root.path()).unwrap();
-        let request = BuildRequest::for_current_platform(
-            BuildSelection::Formats(vec![crate::model::RequestedFormatSelection {
-                format_id: "orc".into(),
-                groups: vec![CoarseBuildGroupKind::Generate],
-            }]),
-            Vec::new(),
-            BuildProfileV1::Dev,
-        );
-        let failure = workspace.prepare(request).unwrap_err();
-        assert_eq!(failure.code, BuildFailureCode::FormatNotMigrated);
-        assert!(!root.path().join(".scratch").exists());
-        assert!(!root.path().join(ORC_HELPER_SOURCE).exists());
-    }
-
-    #[test]
-    fn command_output_reader_enforces_line_and_utf8_bounds() {
-        let mut valid = BufReader::new(b"first\r\nsecond".as_slice());
-        assert_eq!(
-            read_bounded_utf8_line(&mut valid, 16).unwrap(),
-            Some("first".into())
-        );
-        assert_eq!(
-            read_bounded_utf8_line(&mut valid, 16).unwrap(),
-            Some("second".into())
-        );
-        assert_eq!(read_bounded_utf8_line(&mut valid, 16).unwrap(), None);
-        let mut oversized = BufReader::new(b"12345\n".as_slice());
-        assert!(read_bounded_utf8_line(&mut oversized, 4).is_err());
-        let mut invalid = BufReader::new([0xff, b'\n'].as_slice());
-        assert!(read_bounded_utf8_line(&mut invalid, 4).is_err());
-    }
-
-    #[test]
-    fn cargo_timing_parser_reads_only_the_literal_unit_array() {
-        let document = br#"<script>
-const UNIT_DATA = [{"name":"crate]name","version":"1.0.0","target":"","mode":"todo","start":0.12,"duration":1.5}];
-globalThis.must_not_run = true;
-</script>"#;
-        let units = parse_cargo_timing_units(document).unwrap();
-        assert_eq!(units.len(), 1);
-        assert_eq!(units[0].name, "crate]name");
-        assert_eq!(units[0].start_seconds, "0.12");
-        assert_eq!(units[0].duration_seconds, "1.5");
-        assert!(parse_cargo_timing_units(b"const UNIT_DATA = [process.exit()];").is_err());
-        assert!(parse_cargo_timing_units(b"const UNIT_DATA = [] trailing").is_err());
     }
 
     fn copy_regular_tree(source: &Path, destination: &Path) {
@@ -2384,22 +2186,40 @@ globalThis.must_not_run = true;
             if entry.file_type().unwrap().is_dir() {
                 copy_regular_tree(&source_path, &destination_path);
             } else {
-                fs::copy(source_path, destination_path).unwrap();
+                fs::copy(&source_path, &destination_path).unwrap();
+                fs::set_permissions(
+                    &destination_path,
+                    fs::metadata(&source_path).unwrap().permissions(),
+                )
+                .unwrap();
             }
         }
     }
 
     fn fixture_repository() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
+        let rustc = Command::new("rustc")
+            .args(["--version", "--verbose"])
+            .output()
+            .unwrap();
+        let release = rustc_release(std::str::from_utf8(&rustc.stdout).unwrap())
+            .unwrap()
+            .to_owned();
+        let toolchain = format!("[toolchain]\nchannel = \"{release}\"\n");
+        let tauri_config = r#"{"productName":"Prisena","version":"0.1.0","identifier":"app.prisena.desktop","bundle":{"macOS":{"minimumSystemVersion":"26.0"}}}"#;
+        let info_plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleIconFile</key>\n  <string>AppIcon</string>\n  <key>CFBundleIconName</key>\n  <string>AppIcon</string>\n</dict>\n</plist>\n";
         let files = [
+            (
+                ".gitignore",
+                b"/.scratch/\n/dist/\n/src-tauri/icons/\n/src-tauri/resources/generator-runtime/\n/src-tauri/resources/orc-generator/\n".as_slice(),
+            ),
             ("Cargo.toml", b"[workspace]\n".as_slice()),
             ("Cargo.lock", b"lock".as_slice()),
-            (
-                "rust-toolchain.toml",
-                b"[toolchain]\nchannel = \"1.94.0\"\n".as_slice(),
-            ),
+            ("rust-toolchain.toml", toolchain.as_bytes()),
             ("bun.lock", b"bun".as_slice()),
-            ("package.json", b"{}".as_slice()),
+            ("package.json", br#"{"packageManager":"bun@1.4.0"}"#.as_slice()),
+            ("src-tauri/tauri.conf.json", tauri_config.as_bytes()),
+            ("src-tauri/Info.plist", info_plist.as_bytes()),
             (
                 "src-tauri/resources/format-plugins/formatPluginStartup.generated.ts",
                 b"generated".as_slice(),

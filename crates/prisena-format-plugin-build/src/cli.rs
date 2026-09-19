@@ -1,11 +1,6 @@
 use std::ffi::OsString;
 
-use prisena_format_plugin_contract::CoarseBuildGroupKind;
-
-use crate::{
-    BuildFailure, BuildFailureCode, BuildProfileV1, BuildRequest, BuildSelection,
-    RequestedFormatSelection,
-};
+use crate::{BuildFailure, BuildFailureCode, BuildProfileV2, BuildRequest};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CliCommandKind {
@@ -14,6 +9,7 @@ pub enum CliCommandKind {
     Verify,
     Dev,
     Build,
+    HostGraph,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -22,6 +18,18 @@ pub struct CliInvocation {
     pub request: BuildRequest,
     pub passthrough: Vec<OsString>,
 }
+
+/// Every retired V1 selection flag fails by name. The fixed plan takes no
+/// selection input from arguments, environment or configuration (ADR-0144).
+const RETIRED_SELECTION_FLAGS: [&str; 7] = [
+    "--select",
+    "--function",
+    "--all",
+    "--host-only",
+    "--test-worker",
+    "--compatibility-all",
+    "--migrated",
+];
 
 pub fn parse_arguments<I>(arguments: I) -> Result<CliInvocation, BuildFailure>
 where
@@ -37,18 +45,16 @@ where
             "verify" => Some(CliCommandKind::Verify),
             "dev" => Some(CliCommandKind::Dev),
             "build" => Some(CliCommandKind::Build),
+            "host-graph" => Some(CliCommandKind::HostGraph),
             _ => None,
         })
         .ok_or_else(|| BuildFailure::new(BuildFailureCode::InvalidArguments, "command"))?;
 
-    let mut formats = Vec::new();
-    let mut functions = Vec::new();
-    let mut exclusive = None;
     let mut profile_seen = false;
     let mut profile = if command == CliCommandKind::Build {
-        BuildProfileV1::Release
+        BuildProfileV2::Release
     } else {
-        BuildProfileV1::Dev
+        BuildProfileV2::Dev
     };
     let arguments = arguments.collect::<Vec<_>>();
     let separator = arguments
@@ -65,43 +71,34 @@ where
         let flag = arguments[index]
             .to_str()
             .ok_or_else(|| BuildFailure::new(BuildFailureCode::InvalidArguments, "argument"))?;
+        let name = flag.split('=').next().unwrap_or(flag);
+        if RETIRED_SELECTION_FLAGS.contains(&name) {
+            return Err(BuildFailure::new(BuildFailureCode::InvalidArguments, name));
+        }
         match flag {
-            "--select" | "--function" | "--profile" => {
+            "--profile" => {
                 index += 1;
                 let value = arguments
                     .get(index)
                     .and_then(|value| value.to_str())
                     .ok_or_else(|| BuildFailure::new(BuildFailureCode::InvalidArguments, flag))?;
-                match flag {
-                    "--select" => formats.push(parse_format_selection(value)?),
-                    "--function" => functions.push(value.to_owned()),
-                    "--profile" => {
-                        if profile_seen {
-                            return Err(BuildFailure::new(
-                                BuildFailureCode::DuplicateSelection,
-                                "profile",
-                            ));
-                        }
-                        profile_seen = true;
-                        profile = match value {
-                            "dev" => BuildProfileV1::Dev,
-                            "release" => BuildProfileV1::Release,
-                            _ => {
-                                return Err(BuildFailure::new(
-                                    BuildFailureCode::InvalidArguments,
-                                    "profile",
-                                ));
-                            }
-                        };
-                    }
-                    _ => unreachable!(),
+                if profile_seen {
+                    return Err(BuildFailure::new(
+                        BuildFailureCode::InvalidArguments,
+                        "profile-repeated",
+                    ));
                 }
-            }
-            "--host-only" => set_exclusive(&mut exclusive, BuildSelection::HostOnly)?,
-            "--test-worker" => set_exclusive(&mut exclusive, BuildSelection::TestWorker)?,
-            "--all" => set_exclusive(&mut exclusive, BuildSelection::AllMigrated)?,
-            "--compatibility-all" => {
-                set_exclusive(&mut exclusive, BuildSelection::CompatibilityAll)?
+                profile_seen = true;
+                profile = match value {
+                    "dev" => BuildProfileV2::Dev,
+                    "release" => BuildProfileV2::Release,
+                    _ => {
+                        return Err(BuildFailure::new(
+                            BuildFailureCode::InvalidArguments,
+                            "profile",
+                        ));
+                    }
+                };
             }
             _ => {
                 return Err(BuildFailure::new(BuildFailureCode::InvalidArguments, flag));
@@ -109,40 +106,13 @@ where
         }
         index += 1;
     }
-
-    if exclusive.is_some() && !formats.is_empty() {
-        return Err(BuildFailure::new(
-            BuildFailureCode::ConflictingSelection,
-            "selection-mode",
-        ));
-    }
-    let selection = if let Some(selection) = exclusive {
-        selection
-    } else if !formats.is_empty() {
-        BuildSelection::Formats(formats)
-    } else if command == CliCommandKind::Dev {
-        BuildSelection::Formats(vec![RequestedFormatSelection {
-            format_id: "parquet".into(),
-            groups: vec![CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Query],
-        }])
-    } else {
+    if command == CliCommandKind::HostGraph && (profile_seen || !passthrough.is_empty()) {
         return Err(BuildFailure::new(
             BuildFailureCode::InvalidArguments,
-            "selection-required",
-        ));
-    };
-    if !functions.is_empty()
-        && matches!(
-            selection,
-            BuildSelection::HostOnly | BuildSelection::CompatibilityAll
-        )
-    {
-        return Err(BuildFailure::new(
-            BuildFailureCode::ConflictingSelection,
-            "functions",
+            "host-graph-arguments",
         ));
     }
-    if !passthrough.is_empty() && !matches!(command, CliCommandKind::Dev | CliCommandKind::Build) {
+    if !passthrough.is_empty() && command != CliCommandKind::Dev {
         return Err(BuildFailure::new(
             BuildFailureCode::InvalidArguments,
             "passthrough",
@@ -150,62 +120,8 @@ where
     }
     Ok(CliInvocation {
         command,
-        request: BuildRequest::for_current_platform(selection, functions, profile),
+        request: BuildRequest::for_current_platform(profile),
         passthrough,
-    })
-}
-
-fn set_exclusive(
-    selection: &mut Option<BuildSelection>,
-    value: BuildSelection,
-) -> Result<(), BuildFailure> {
-    if selection.is_some() {
-        Err(BuildFailure::new(
-            BuildFailureCode::ConflictingSelection,
-            "selection-mode",
-        ))
-    } else {
-        *selection = Some(value);
-        Ok(())
-    }
-}
-
-fn parse_format_selection(value: &str) -> Result<RequestedFormatSelection, BuildFailure> {
-    let mut split = value.split(':');
-    let format_id = split.next().unwrap_or_default();
-    let groups = split.next();
-    if split.next().is_some()
-        || format_id.is_empty()
-        || !format_id
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    {
-        return Err(BuildFailure::new(
-            BuildFailureCode::InvalidArguments,
-            "select",
-        ));
-    }
-    let groups = match groups {
-        None => vec![CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Query],
-        Some(groups) if !groups.is_empty() => groups
-            .split(',')
-            .map(|group| match group {
-                "inspect" => Ok(CoarseBuildGroupKind::Inspect),
-                "query" => Ok(CoarseBuildGroupKind::Query),
-                "generate" => Ok(CoarseBuildGroupKind::Generate),
-                _ => Err(BuildFailure::new(BuildFailureCode::UnknownGroup, group)),
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-        Some(_) => {
-            return Err(BuildFailure::new(
-                BuildFailureCode::InvalidArguments,
-                "select-groups",
-            ));
-        }
-    };
-    Ok(RequestedFormatSelection {
-        format_id: format_id.into(),
-        groups,
     })
 }
 
@@ -218,100 +134,79 @@ mod tests {
     }
 
     #[test]
-    fn development_defaults_only_to_parquet_inspect_and_query() {
-        let invocation = parse(&["dev"]).unwrap();
-        let BuildSelection::Formats(formats) = invocation.request.selection else {
-            panic!("development default did not select one format");
-        };
-        assert_eq!(formats.len(), 1);
-        assert_eq!(formats[0].format_id, "parquet");
-        assert_eq!(
-            formats[0].groups,
-            [CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Query]
-        );
-    }
-
-    #[test]
-    fn artifact_commands_require_an_explicit_selection() {
-        for command in ["plan", "prepare", "verify", "build"] {
-            assert_eq!(
-                parse(&[command]).unwrap_err().code,
-                BuildFailureCode::InvalidArguments
-            );
+    fn every_command_resolves_the_same_fixed_composition() {
+        for command in ["plan", "prepare", "verify", "dev"] {
+            let invocation = parse(&[command]).unwrap();
+            assert_eq!(invocation.request.profile, BuildProfileV2::Dev);
+            assert!(invocation.passthrough.is_empty());
         }
-    }
-
-    #[test]
-    fn parses_repeatable_groups_and_rejects_ambient_or_conflicting_input() {
-        let invocation = parse(&[
-            "prepare",
-            "--select",
-            "csv:generate",
-            "--select",
-            "parquet:inspect,query",
-            "--profile",
-            "release",
-        ])
-        .unwrap();
-        assert!(matches!(
-            invocation.request.selection,
-            BuildSelection::Formats(ref formats) if formats.len() == 2
-        ));
-        assert_eq!(invocation.request.profile, BuildProfileV1::Release);
         assert_eq!(
-            parse(&["prepare", "--host-only", "--select", "csv"])
-                .unwrap_err()
-                .code,
-            BuildFailureCode::ConflictingSelection
+            parse(&["build"]).unwrap().request.profile,
+            BuildProfileV2::Release
         );
         assert_eq!(
-            parse(&["prepare", "--select", "CSV"]).unwrap_err().code,
-            BuildFailureCode::InvalidArguments
-        );
-        assert_eq!(
-            parse(&[
-                "prepare",
-                "--host-only",
-                "--profile",
-                "dev",
-                "--profile",
-                "release",
-            ])
-            .unwrap_err()
-            .code,
-            BuildFailureCode::DuplicateSelection
-        );
-        assert_eq!(
-            parse(&["prepare", "--select", "csv:inspect,inspect",])
+            parse(&["build", "--profile", "dev"])
                 .unwrap()
                 .request
-                .selection,
-            BuildSelection::Formats(vec![RequestedFormatSelection {
-                format_id: "csv".into(),
-                groups: vec![CoarseBuildGroupKind::Inspect, CoarseBuildGroupKind::Inspect],
-            }])
+                .profile,
+            BuildProfileV2::Dev
+        );
+        assert_eq!(
+            parse(&["host-graph"]).unwrap().command,
+            CliCommandKind::HostGraph
         );
     }
 
     #[test]
-    fn only_dev_and_build_accept_literal_runner_arguments() {
-        let invocation = parse(&[
-            "build",
+    fn retired_selection_flags_fail_by_name() {
+        for flag in [
+            "--select",
+            "--function",
+            "--all",
+            "--host-only",
+            "--test-worker",
             "--compatibility-all",
-            "--",
-            "--debug",
-            "--no-bundle",
-        ])
-        .unwrap();
+        ] {
+            let failure = parse(&["prepare", flag, "parquet"]).unwrap_err();
+            assert_eq!(failure.code, BuildFailureCode::InvalidArguments);
+            assert_eq!(failure.subject, flag);
+        }
         assert_eq!(
-            invocation.passthrough,
-            [OsString::from("--debug"), OsString::from("--no-bundle")]
+            parse(&["prepare", "--select=parquet"]).unwrap_err().subject,
+            "--select"
         );
         assert_eq!(
-            parse(&["prepare", "--host-only", "--", "--debug"])
+            parse(&["prepare", "--flavor", "x"]).unwrap_err().subject,
+            "--flavor"
+        );
+        assert_eq!(parse(&["ship"]).unwrap_err().subject, "command");
+    }
+
+    #[test]
+    fn profile_is_the_only_option_and_only_dev_takes_runner_arguments() {
+        assert_eq!(
+            parse(&["prepare", "--profile", "dev", "--profile", "release"])
                 .unwrap_err()
-                .code,
-            BuildFailureCode::InvalidArguments
+                .subject,
+            "profile-repeated"
+        );
+        assert_eq!(
+            parse(&["prepare", "--profile", "fast"])
+                .unwrap_err()
+                .subject,
+            "profile"
+        );
+        let dev = parse(&["dev", "--", "--debug"]).unwrap();
+        assert_eq!(dev.passthrough, [OsString::from("--debug")]);
+        assert_eq!(
+            parse(&["build", "--", "--debug"]).unwrap_err().subject,
+            "passthrough"
+        );
+        assert_eq!(
+            parse(&["host-graph", "--profile", "dev"])
+                .unwrap_err()
+                .subject,
+            "host-graph-arguments"
         );
     }
 }

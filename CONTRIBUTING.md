@@ -67,8 +67,9 @@ do not add new selection flags, cohorts, per-format cutovers, framed fallbacks,
 candidate commit or `available/notSelected` behavior.
 
 Ordinary `bun run tauri dev/build` still runs the static all-format
-application. The older `prisena:*` selection modes remain a non-shipping build
-foundation until replacement. The Worker uses tonic/prost over two inherited
+application until the host cutover. `bun run prisena:*` implement the fixed
+[Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) for the isolated
+`selected-worker` host composition. The Worker uses tonic/prost over two inherited
 Unix streams and the non-shipping lifecycle adapter exercises its common Job
 state, scheduling, cancellation and result receipt. Its focused Rust gates are:
 
@@ -91,12 +92,13 @@ cargo test --locked -p prisena-core --no-default-features --features selected-wo
 cargo test --locked -p prisena --no-default-features --features selected-worker --lib
 ```
 
-The target keeps `bun run prisena:plan|prepare|verify|dev|build` but removes all
-selection/migration inputs. It will resolve one fixed Application Build Plan,
-use worktree-local host/Worker/frontend/helper caches, hash closed current
-source, atomically stage the exact Worker Package, and write phase-complete
-prepared/development/application receipts. Until that implementation lands,
-do not claim current receipts cover the host, frontend or final `.app`.
+`bun run prisena:plan|prepare|verify|dev|build` take no selection or migration
+input. They resolve one fixed Application Build Plan, use worktree-local
+host/Worker/frontend/helper caches, hash closed current source, atomically
+stage the exact all-format Worker Package with both helper closures and write
+phase-complete `prepared`/`development`/`application` receipts. A receipt
+proves only its named phase; the application receipt covers the host, the
+frontend and the assembled unsigned `.app`.
 
 Every redirect PR runs the checks assigned by its implementation issue plus the
 relevant existing behavior matrix. The final cutover additionally requires all
@@ -137,13 +139,13 @@ DataFusion checkout.
 | --- | --- | --- |
 | `./run-prototype.sh` | Native Tauri development app | Real local Parquet and DataFusion execution |
 | `bun run tauri dev` | Native Tauri development app | Real local Parquet and DataFusion execution |
-| `bun run prisena:plan -- --select FORMAT[:GROUPS]` | Resolve one Format Build Plan | Works for all eight formats without compiling; does not imply that a format has migrated |
-| `bun run prisena:prepare -- --host-only` | Selected Worker foundation | Stages an empty-format startup inventory and exact receipt/report |
-| `bun run prisena:prepare -- --test-worker` | Non-shipping worker foundation | Builds, stages, admits, connects operation lanes, shuts down, and reaps the lifecycle sidecar |
-| `bun run prisena:build -- --host-only --profile dev` | Format-neutral Selected Worker host | Builds the one frontend and isolated host binary without any format/engine implementation |
-| `bun run format-host:check` | Selected host dependency gate | Rejects format leaves/providers, DataFusion, Query, Generator, capture, or worker runtime in the normal host graph |
+| `bun run prisena:plan` | Fixed Application Build Plan | Prints the deterministic plan for the current macOS target and profile without compiling; no selection or migration input exists |
+| `bun run prisena:prepare` | Prepared phase | Builds the all-format Default Format Worker, validates its printed package declaration, renders and admits its package, prepares and verifies both helper closures and atomically replaces the active tree with a `prepared` receipt |
+| `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission and helper verification against the `prepared` receipt |
+| `bun run prisena:dev` | Development phase | Prepared phase plus the frontend dev server and the isolated host executable with a `development` receipt; arguments after a second `--` reach the host |
+| `bun run prisena:build` | Application phase | Prepared phase plus icon, frontend and release host builds and the exact per-target unsigned `Prisena.app` with an `application` receipt |
+| `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the fmt/check/cohort steps |
 | `bun run default-worker:check` | Default Worker package gate | Checks the eight exact feature/child closures, isolated libraries, `all-formats` binary, catalog failures, Clippy and the shell-free dependency graph |
-| `bun run prisena:verify -- --host-only` | Active-tree verification | Rehashes current source and every staged artifact, then repeats startup/helper admission; replace `--host-only` with the exact explicit selection being checked |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |

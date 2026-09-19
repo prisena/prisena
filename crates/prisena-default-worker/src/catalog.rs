@@ -493,7 +493,18 @@ pub fn validate_adapter_catalog(
     let private_catalog_sha256 = digest_json(&canonical_contributions(contributions))?;
     let mut compiled_private_roles = adapter_ids.clone();
     compiled_private_roles.push(format!("private-catalog.{}", private_catalog_sha256.0));
+    // Every private role the public catalog attributes to a provided Function
+    // is compiled with its adapter. The host admits a package only when each
+    // selected Function's private closure is declared compiled, so the
+    // declaration names that closure explicitly instead of only the adapters.
+    let public_catalog = managed_function_catalog_v1();
+    for function in &public_catalog.functions {
+        if functions.contains_key(&function.function_id) {
+            compiled_private_roles.extend(function.uses.iter().cloned());
+        }
+    }
     compiled_private_roles.sort();
+    compiled_private_roles.dedup();
     let mut format_ids = formats.keys().cloned().collect::<Vec<_>>();
     format_ids.sort();
     let mut function_ids = functions.keys().cloned().collect::<Vec<_>>();

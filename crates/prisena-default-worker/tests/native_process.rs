@@ -112,11 +112,7 @@ fn lifecycle_binary_sends_exact_hello_and_confirms_clean_stop() {
             "parquet.query".into(),
             "parquet.recognize".into(),
         ],
-        compiled_private_roles: vec![
-            "adapter.parquet.lifecycle-test.v1".into(),
-            "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
-                .into(),
-        ],
+        compiled_private_roles: lifecycle_private_roles(),
         build_groups: vec![
             CoarseBuildGroup {
                 format_id: "parquet".into(),
@@ -878,11 +874,7 @@ fn startup_request() -> WorkerStartupRequestV1 {
             "parquet.query".into(),
             "parquet.recognize".into(),
         ],
-        compiled_private_roles: vec![
-            "adapter.parquet.lifecycle-test.v1".into(),
-            "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
-                .into(),
-        ],
+        compiled_private_roles: lifecycle_private_roles(),
         build_groups: vec![
             CoarseBuildGroup {
                 format_id: "parquet".into(),
@@ -933,4 +925,26 @@ fn read_frame<T: DeserializeOwned>(stream: &mut UnixStream) -> T {
     let mut payload = vec![0; u32::from_be_bytes(header) as usize];
     stream.read_exact(&mut payload).unwrap();
     serde_json::from_slice(&payload).unwrap()
+}
+
+/// The lifecycle adapter's compiled private roles: its adapter id, the
+/// private-catalog digest and every public-catalog role its three Parquet
+/// Functions use.
+fn lifecycle_private_roles() -> Vec<String> {
+    let mut roles = vec![
+        "adapter.parquet.lifecycle-test.v1".to_owned(),
+        "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
+            .to_owned(),
+    ];
+    for function in &prisena_format_plugin_contract::managed_function_catalog_v1().functions {
+        if matches!(
+            function.function_id.as_str(),
+            "parquet.generate" | "parquet.query" | "parquet.recognize"
+        ) {
+            roles.extend(function.uses.iter().cloned());
+        }
+    }
+    roles.sort();
+    roles.dedup();
+    roles
 }
