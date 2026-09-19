@@ -711,11 +711,25 @@ mod tests {
         let StartupAdmissionState::Ready { snapshot } = runtime.presentation() else {
             panic!("checked startup inventory was blocked");
         };
-        assert_eq!(snapshot.functions.len(), 33);
-        assert!(snapshot.functions.iter().all(|function| {
-            function.decision
-                == prisena_format_plugin_host::contract::FormatFunctionDecisionKind::Available
-        }));
+        // The envelope names the complete managed catalog; the compatibility
+        // inventory selects only the two in-process formats' functions.
+        assert_eq!(
+            snapshot.functions.len(),
+            prisena_format_plugin_host::contract::managed_function_catalog_v1()
+                .functions
+                .len()
+        );
+        assert_eq!(
+            snapshot
+                .functions
+                .iter()
+                .filter(|function| {
+                    function.decision
+                        == prisena_format_plugin_host::contract::FormatFunctionDecisionKind::Available
+                })
+                .count(),
+            33
+        );
         assert!(runtime.commands_are_ready());
         assert!(runtime.is_function_available("parquet.open"));
         assert!(runtime.is_function_available("paimon.query"));
@@ -954,7 +968,12 @@ mod selected_tests {
         let StartupAdmissionState::Ready { snapshot } = runtime.presentation() else {
             panic!("host-only selected inventory was blocked");
         };
-        assert_eq!(snapshot.functions.len(), 33);
+        assert_eq!(
+            snapshot.functions.len(),
+            prisena_format_plugin_host::contract::managed_function_catalog_v1()
+                .functions
+                .len()
+        );
         assert!(
             snapshot
                 .functions
