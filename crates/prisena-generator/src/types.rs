@@ -239,6 +239,19 @@ impl GenerationSpec {
         self.format_options.validate_delta(self)
     }
 
+    /// Validate the Hudi writer without importing unrelated table writers or
+    /// their option policy. Only the bundled JVM helper consumes these options.
+    pub fn validate_hudi(&self) -> Result<(), GenerationError> {
+        self.validate_selection()?;
+        if self.formats.as_slice() != [OutputFormat::Hudi] {
+            return Err(GenerationError::new(
+                "invalidRequest",
+                "The Hudi writer accepts only the Hudi output format.",
+            ));
+        }
+        self.format_options.validate_hudi()
+    }
+
     fn validate_selection(&self) -> Result<(), GenerationError> {
         if self.tables.is_empty()
             || self.tables.len() > 8

@@ -186,7 +186,8 @@ pub enum CatalogMode {
         feature = "format-orc",
         feature = "format-paimon",
         feature = "format-iceberg",
-        feature = "format-delta"
+        feature = "format-delta",
+        feature = "format-hudi"
     ))]
     #[doc(hidden)]
     AdapterTest,
@@ -441,7 +442,8 @@ pub fn validate_adapter_catalog(
             feature = "format-orc",
             feature = "format-paimon",
             feature = "format-iceberg",
-            feature = "format-delta"
+            feature = "format-delta",
+            feature = "format-hudi"
         ))]
         CatalogMode::AdapterTest => validate_adapter_test_closure(
             compiled,
@@ -523,7 +525,8 @@ fn validate_feature_topology(
             feature = "format-orc",
             feature = "format-paimon",
             feature = "format-iceberg",
-            feature = "format-delta"
+            feature = "format-delta",
+            feature = "format-hudi"
         ))]
         CatalogMode::AdapterTest
             if !compiled.has_lifecycle_test_adapter()
@@ -966,7 +969,8 @@ fn validate_production_closure(
     feature = "format-orc",
     feature = "format-paimon",
     feature = "format-iceberg",
-    feature = "format-delta"
+    feature = "format-delta",
+    feature = "format-hudi"
 ))]
 fn validate_adapter_test_closure(
     compiled: &CompiledFormatSet,

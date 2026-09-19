@@ -19,6 +19,7 @@ all-writers = [
     "paimon-writer",
     "iceberg-writer",
     "delta-writer",
+    "hudi-writer",
     "dep:getrandom",
     "dep:rustix",
     "dep:tempfile",
@@ -36,6 +37,9 @@ iceberg-writer = ["parquet-writer", "dep:iceberg", "dep:tokio", "dep:url"]
 # Delta writes Parquet data files plus one exact JSON commit log through the
 # pinned delta-rs writer; the caller atomically renames the staged table root.
 delta-writer = ["parquet-writer", "dep:deltalake", "dep:tokio", "dep:url"]
+# Hudi streams rows into the exact admitted bundled JVM helper through the
+# shared one-shot child adapter; no Rust Parquet writer enters this closure.
+hudi-writer = ["dep:libc", "dep:sha2", "dep:tempfile"]
 
 [dependencies]
 apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"], optional = true }

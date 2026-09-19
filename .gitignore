@@ -7,6 +7,10 @@
 # naming it are committed together or not at all.
 !/test-data/paimon/**/*.parquet
 !/test-data/delta/**/*.parquet
+# Hudi COPY_ON_WRITE base files are the data members of the tiny generated
+# tables the default Worker's fake JVM helper copies as its output; they are
+# committed together with their timeline.
+!/test-data/default-worker/**/*.parquet
 *.png
 !docs/assets/prisena-optical-layer-concept.png
 !docs/assets/icon-concepts/prisena-ocean-glass-light.png

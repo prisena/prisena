@@ -123,7 +123,24 @@ format-delta = [
     "dep:url",
     "prisena-generator/delta-writer",
 ]
-format-hudi = ["dep:prisena-hudi", "dep:prisena-parquet"]
+format-hudi = [
+    "dep:async-stream",
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:chrono",
+    "dep:futures-util",
+    "dep:http",
+    "dep:object_store",
+    "dep:prisena-capture",
+    "dep:prisena-generator",
+    "dep:prisena-model",
+    "dep:prisena-hudi",
+    "dep:prisena-parquet",
+    "dep:reqwest",
+    "dep:rustix",
+    "dep:url",
+    "prisena-generator/hudi-writer",
+]
 all-formats = [
     "format-parquet",
     "format-orc",
@@ -170,8 +187,12 @@ name = "delta_worker"
 required-features = ["format-delta"]
 
 [[test]]
+name = "hudi_worker"
+required-features = ["format-hudi"]
+
+[[test]]
 name = "silo_workers"
-required-features = ["format-paimon", "format-iceberg", "format-delta"]
+required-features = ["format-paimon", "format-iceberg", "format-delta", "format-hudi"]
 
 [[test]]
 name = "native_process"
@@ -197,6 +218,7 @@ prisena-generator = { path = "../prisena-generator", optional = true, default-fe
 prisena-model = { path = "../prisena-model", optional = true }
 prisena-parquet = { path = "../prisena-parquet", optional = true }
 reqwest = { version = "=0.12.28", default-features = false, features = ["http2", "rustls-tls-native-roots", "stream"], optional = true }
+rustix = { version = "1.1.4", features = ["fs"], optional = true }
 prisena-orc = { path = "../prisena-orc", optional = true }
 prisena-avro = { path = "../prisena-avro", optional = true }
 prisena-csv = { path = "../prisena-csv", optional = true }
@@ -214,3 +236,4 @@ url = { version = "2.5.8", optional = true }
 
 [dev-dependencies]
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
+zip = { version = "8", default-features = false, features = ["deflate"] }

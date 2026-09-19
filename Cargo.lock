@@ -5800,6 +5800,7 @@ dependencies = [
  "prisena-parquet",
  "prisena-query",
  "reqwest 0.12.28",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5807,6 +5808,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "url",
+ "zip",
 ]
 
 [[package]]
