@@ -40,7 +40,7 @@ use prisena_generator::{
 };
 use prisena_iceberg::{
     IcebergCurrentLocalOpen, IcebergMemberFormat, IcebergNumericResourceVector, IcebergOpenError,
-    IcebergOpenLimits, IcebergPageKind, IcebergPageRequest, IcebergRemoteObject,
+    IcebergOpenLimits, IcebergOverview, IcebergPageKind, IcebergPageRequest, IcebergRemoteObject,
     IcebergRemoteStageOpen, IcebergRetainedValueRequest, IcebergTable,
 };
 use prisena_model::quick_look::QuickLookRequest;
@@ -96,6 +96,7 @@ struct IcebergWorkerSession {
     source_reference: String,
     format: Arc<IcebergTable>,
     source: IcebergSessionSource,
+    identity: IcebergSourceIdentity,
     parquet_children: BTreeMap<String, ParquetChild>,
     orc_children: BTreeMap<String, OrcChild>,
     avro_children: BTreeMap<String, AvroChild>,
@@ -123,6 +124,65 @@ enum IcebergSessionSource {
 enum ChildSource {
     Local { path: PathBuf, witness: FileWitness },
     Remote(IcebergRemoteObject),
+}
+
+/// The Target identity the frontend Overview carries beside the arena's own
+/// reading: the metadata file that was opened, named as the source of the
+/// Session. Delta and Hudi publish the same five fields.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IcebergSourceIdentity {
+    source_name: String,
+    source_path: String,
+    source_revision: String,
+    file_size: u64,
+    modified_at: String,
+}
+
+impl IcebergSourceIdentity {
+    fn new(overview: &IcebergOverview, source_name: String, file_size: u64, modified_at: String) -> Self {
+        Self {
+            source_name,
+            source_path: overview.metadata_location.clone(),
+            source_revision: format!(
+                "iceberg·{}·snapshot·{}",
+                overview
+                    .bound_snapshot
+                    .metadata_sha256
+                    .chars()
+                    .take(12)
+                    .collect::<String>(),
+                overview.bound_snapshot.snapshot_id
+            ),
+            file_size,
+            modified_at,
+        }
+    }
+}
+
+fn rfc3339_from_nanos(modified_nanos: u128) -> String {
+    let seconds = i64::try_from(modified_nanos / 1_000_000_000).unwrap_or(0);
+    let nanos = u32::try_from(modified_nanos % 1_000_000_000).unwrap_or(0);
+    chrono::DateTime::<chrono::Utc>::from_timestamp(seconds, nanos)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+/// The arena Overview with the Session's Target identity merged in.
+fn overview_with_identity(
+    format: &IcebergTable,
+    identity: &IcebergSourceIdentity,
+) -> Result<Value, AdapterFailure> {
+    let mut overview = serde_json::to_value(format.overview())
+        .map_err(|_| AdapterFailure::new("privateResult", "overview"))?;
+    let identity = serde_json::to_value(identity)
+        .map_err(|_| AdapterFailure::new("privateResult", "identity"))?;
+    if let (Some(target), Some(fields)) = (overview.as_object_mut(), identity.as_object()) {
+        for (key, value) in fields {
+            target.insert(key.clone(), value.clone());
+        }
+    }
+    Ok(overview)
 }
 
 #[derive(Clone)]
@@ -243,13 +303,21 @@ impl DefaultFormatAdapter for IcebergAdapter {
         let session = self.session(&request.session_id, None)?;
         let bytes = match request.operation_key.as_str() {
             "iceberg.snapshot.v1" => {
-                decode::<EmptyRequest>(&request.private_request, "snapshot")?;
-                encode(&serde_json::json!({
-                    "overview": session.format.overview(),
-                    "currentRevision": session.format.revision_root(),
-                    "appliedOpenBudget": session.applied_policy,
-                    "retainedAccount": retained_account(session.retained_bytes),
-                }))?
+                let request = decode::<SnapshotProjectionRequest>(&request.private_request, "snapshot")?;
+                match request.view {
+                    SnapshotView::Root => encode(&serde_json::json!({
+                        "overview": overview_with_identity(&session.format, &session.identity)?,
+                        "currentRevision": session.format.revision_root(),
+                        "appliedOpenBudget": session.applied_policy,
+                        "retainedAccount": retained_account(session.retained_bytes),
+                    }))?,
+                    SnapshotView::SnapshotSummary => encode_leaf(session.format.page(IcebergPageRequest {
+                        kind: IcebergPageKind::SnapshotSummary,
+                        parent_ref: None,
+                        offset: request.offset,
+                        limit: request.limit.min(session.projection_limit),
+                    }))?,
+                }
             }
             "iceberg.schema.v1" => project_iceberg_page(
                 &session,
@@ -598,7 +666,7 @@ impl IcebergAdapter {
         );
         let private_result = encode(&serde_json::json!({
             "schemaVersion": "prisena-iceberg-open-result-v1",
-            "overview": opened.format.overview(),
+            "overview": overview_with_identity(&opened.format, &opened.identity)?,
             "currentRevision": opened.format.revision_root(),
             "childStructure": {
                 "parquet": opened.parquet_children.len(),
@@ -619,6 +687,7 @@ impl IcebergAdapter {
             source_reference: authority.source_reference().to_owned(),
             format: opened.format,
             source: opened.source,
+            identity: opened.identity,
             parquet_children: opened.parquet_children,
             orc_children: opened.orc_children,
             avro_children: opened.avro_children,
@@ -883,6 +952,7 @@ impl IcebergAdapter {
 struct OpenedIceberg {
     format: Arc<IcebergTable>,
     source: IcebergSessionSource,
+    identity: IcebergSourceIdentity,
     parquet_children: BTreeMap<String, ParquetChild>,
     orc_children: BTreeMap<String, OrcChild>,
     avro_children: BTreeMap<String, AvroChild>,
@@ -993,6 +1063,15 @@ async fn open_local(
         .map_err(source_access_failure)?;
     metadata_witness.ensure(&authorized_metadata)?;
     validate_local_children(&parquet_children, &orc_children, &avro_children)?;
+    let identity = IcebergSourceIdentity::new(
+        &format.overview(),
+        authorized_metadata
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| authorized_metadata.display().to_string()),
+        metadata_witness.bytes,
+        rfc3339_from_nanos(metadata_witness.modified_nanos),
+    );
     Ok(OpenedIceberg {
         format: Arc::new(format),
         source: IcebergSessionSource::Local {
@@ -1000,6 +1079,7 @@ async fn open_local(
             metadata: authorized_metadata,
             metadata_witness,
         },
+        identity,
         parquet_children,
         orc_children,
         avro_children,
@@ -1017,6 +1097,8 @@ async fn open_remote(
     let metadata_location = remote.metadata_location(metadata_relative_path)?;
     let metadata_object = remote.object(&metadata_location).await?;
     let metadata_bytes = remote.read_object(&metadata_object).await?;
+    let metadata_size = metadata_object.size;
+    let metadata_modified_at = remote.modified_at(&metadata_object).await?;
     let mut request = IcebergRemoteStageOpen::new(
         remote.authorized_prefix(),
         metadata_object,
@@ -1133,11 +1215,23 @@ async fn open_remote(
         .validate_remote_closure_with_store(Arc::new(remote.clone()))
         .await
         .map_err(|_| remote.failure_or("sourceChanged", "revision"))?;
+    let identity = IcebergSourceIdentity::new(
+        &format.overview(),
+        metadata_relative_path
+            .rsplit('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(metadata_relative_path)
+            .to_owned(),
+        metadata_size,
+        metadata_modified_at,
+    );
     Ok(OpenedIceberg {
         format: Arc::new(format),
         source: IcebergSessionSource::Remote {
             _metadata_relative_path: metadata_relative_path.to_owned(),
         },
+        identity,
         parquet_children,
         orc_children,
         avro_children,
@@ -1847,10 +1941,6 @@ struct QueryRequest {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EmptyRequest {}
-
-#[derive(Deserialize)]
 #[serde(
     tag = "view",
     rename_all = "camelCase",
@@ -2083,6 +2173,27 @@ fn default_preview_limit() -> usize {
 
 fn default_projection_limit() -> usize {
     100
+}
+
+/// `iceberg.snapshot.v1` answers the bound revision root by default and the
+/// snapshot summary page when asked for that view.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SnapshotProjectionRequest {
+    #[serde(default)]
+    view: SnapshotView,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default = "default_projection_limit")]
+    limit: usize,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SnapshotView {
+    #[default]
+    Root,
+    SnapshotSummary,
 }
 
 fn project_iceberg_page(

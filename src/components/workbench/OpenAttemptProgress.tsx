@@ -66,7 +66,9 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
       label: t(isRemote ? "workspace.openDownloaded" : "workspace.openMetadataRequested"),
       value: isRemote
         ? remote ? formats.bytes(remote.wireBodyBytes.completed) : "—"
-        : progress ? formats.bytes(progress.metadataSourceReadBytes) : "—",
+        : progress && progress.metadataSourceReadBytes !== null
+          ? formats.bytes(progress.metadataSourceReadBytes)
+          : "—",
       of: t(isRemote ? "workspace.openDownloadedDetail" : "workspace.openMetadataRequestedDetail"),
     },
     // `arrowDown` rather than a second `run`: `workbench.run` means "Run the

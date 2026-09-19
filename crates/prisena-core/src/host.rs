@@ -1128,6 +1128,40 @@ impl Workbench {
         }
     }
 
+    /// Reuse one attached Session's source authority for a later Open. With
+    /// no operation key the Session's own Open operation reads the source's
+    /// latest revision; a file-format Open operation reads one member of a
+    /// table source through its `tableMember` request field. The source is
+    /// installed under a fresh reference so the new Opening never shares
+    /// identity with the Session it came from, live or lost.
+    pub fn reopen_session_source(
+        &self,
+        session_handle: &str,
+        open_request_id: &str,
+        operation_key: Option<&str>,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let (session_operation_key, source) = {
+            let state = lock(&self.state)?;
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
+            })?;
+            (
+                session.route.declaration.operation_key.clone(),
+                session.source.clone(),
+            )
+        };
+        let route = self
+            .process
+            .workers
+            .route(operation_key.unwrap_or(session_operation_key.as_str()))?;
+        ensure_open_route(&route)?;
+        let reference = mint_private_identity("source")?;
+        let source = source.with_reference(reference.clone())?;
+        self.install_source(open_request_id, route, source)?;
+        Ok(reference)
+    }
+
     pub fn accept_local_source(
         &self,
         operation_key: &str,

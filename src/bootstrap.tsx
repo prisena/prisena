@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { EditorWindowApp } from "./components/workbench/EditorWindowApp";
 import { editorWindowId } from "./editorWindows";
+import { bindNativeFormatCapabilities } from "./api/nativeInspectorApi";
 import {
   FormatFrontendProvider,
   FormatFrontendRegistryFailure,
@@ -50,6 +51,7 @@ export async function bootstrapPrisena(
     return;
   }
   const store = (dependencies.createStore ?? createRealmFormatCapabilityStore)();
+  bindNativeFormatCapabilities(() => store.getSnapshot().capabilities);
   const currentEditorWindowId = dependencies.currentEditorWindowId ?? editorWindowId;
   mount(
     <StrictMode>

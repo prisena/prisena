@@ -10,6 +10,7 @@ import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAI
  */
 import { evidenceWindowRows } from "../evidenceWindow";
 import { createGeneratorApi } from "./generatorApi";
+import { boundNativeFormatCapabilities, createNativeInspectorApi } from "./nativeInspectorApi";
 import {
   normalizeIcebergPage,
   normalizeIcebergRetainedValueWindow,
@@ -398,32 +399,25 @@ function browserQuickLookAccount(
   );
 }
 
+/**
+ * The Worker-backed data layer of a native Window. Its capability facade is
+ * bound by the realm's bootstrap; the Browser Mock never reaches it.
+ */
+const native = createNativeInspectorApi({ capabilities: boundNativeFormatCapabilities });
+
 export const inspectorApi = {
-  ...createGeneratorApi(isTauri),
+  ...createGeneratorApi(isTauri, native.generator),
   async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
     if (!isTauri()) {
       browserWorkspaceRoots.add(mockWorkspaceRoot.rootId);
       return mockDelay({ kind: "boundCaller", root: { ...mockWorkspaceRoot } }, 220);
     }
-    const raw = await invoke<unknown>("pick_local_workspace_root");
-    const envelope = record(raw);
-    if (envelope.kind === "canceled") return { kind: "canceled" };
-    if (envelope.kind === "boundCaller" && envelope.root != null) {
-      return { kind: "boundCaller", root: normalizeWorkspaceRoot(envelope.root) };
-    }
-    if (envelope.kind === "focusedExisting") {
-      return { kind: "focusedExisting", windowId: text(envelope.windowId) };
-    }
-    if (envelope.kind === "openedWindow") {
-      return { kind: "openedWindow", windowId: text(envelope.windowId) };
-    }
-    throw new Error("Native Workspace Root picker returned an invalid response");
+    return native.pickWorkspaceRoot();
   },
 
   async getWindowWorkspaceRoot(): Promise<WorkspaceRoot | null> {
     if (!isTauri()) return null;
-    const raw = await invoke<unknown>("get_window_workspace_root");
-    return raw == null ? null : normalizeWorkspaceRoot(raw);
+    return native.getWindowWorkspaceRoot();
   },
 
   async getConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
@@ -946,16 +940,7 @@ export const inspectorApi = {
         truncated: false,
       }, 180);
     }
-    return normalizeWorkspaceEntryPage(
-      await invoke<unknown>("list_workspace_entries", {
-        rootId,
-        parentEntryId: parentEntryId ?? null,
-        cursor: cursor ?? null,
-        limit: evidenceWindowRows(),
-      }),
-      rootId,
-      parentEntryId,
-    );
+    return native.listWorkspaceEntries(rootId, parentEntryId, cursor, evidenceWindowRows());
   },
 
   async recognizeWorkspaceEntries(
@@ -978,15 +963,7 @@ export const inspectorApi = {
       const items = templates.filter((entry) => published.has(entry.entryId));
       return mockDelay({ rootId, generation, items, remaining: 0 }, 90);
     }
-    return normalizeWorkspaceEntryRecognitionBatch(
-      await invoke<unknown>("recognize_workspace_entries", {
-        rootId,
-        generation,
-        limit: 16,
-      }),
-      rootId,
-      generation,
-    );
+    return native.recognizeWorkspaceEntries(rootId, generation);
   },
 
   async activateWorkspaceEntry(
@@ -1025,14 +1002,7 @@ export const inspectorApi = {
 
       }, 0, discardBrowserOpenResult);
     }
-    return normalizeWorkspaceActivation(
-      await invokeRemoteSessionCommand<unknown>("activate_workspace_entry", {
-        rootId,
-        entryId,
-        mode,
-        openRequestId,
-      }),
-    );
+    return native.activateWorkspaceEntry(rootId, entryId, mode, openRequestId);
   },
 
   async removeWorkspaceRoot(rootId: string): Promise<boolean> {
@@ -1041,11 +1011,7 @@ export const inspectorApi = {
       browserMountedWorkspaceRoots.delete(rootId);
       return mockDelay(removed, 80);
     }
-    const raw = await invoke<unknown>("close_workspace_path");
-    if (typeof raw !== "boolean") {
-      throw new Error("Native Workspace Root removal returned an invalid response");
-    }
-    return raw;
+    return native.removeWorkspaceRoot(rootId);
   },
 
   async pickParquet(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1056,12 +1022,7 @@ export const inspectorApi = {
         340,
       );
     }
-    const raw = await invoke<unknown>("pick_parquet", pickArgs(openRequestId, presentingWindow));
-    const envelope = record(raw);
-    return {
-      canceled: envelope.canceled === true,
-      file: normalizeOverview(raw),
-    };
+    return native.pickSource(openRequestId, "file", ["parquet"]);
   },
 
   async pickOrc(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1072,12 +1033,7 @@ export const inspectorApi = {
         180,
       );
     }
-    const raw = await invoke<unknown>("pick_orc", pickArgs(openRequestId, presentingWindow));
-    const envelope = record(raw);
-    return {
-      canceled: envelope.canceled === true,
-      file: normalizeOverview(raw),
-    };
+    return native.pickSource(openRequestId, "file", ["orc"]);
   },
 
   async pickAvro(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1088,9 +1044,7 @@ export const inspectorApi = {
         180,
       );
     }
-    const raw = await invoke<unknown>("pick_avro", pickArgs(openRequestId, presentingWindow));
-    const envelope = record(raw);
-    return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
+    return native.pickSource(openRequestId, "file", ["avro"]);
   },
 
   async pickCsv(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1101,9 +1055,7 @@ export const inspectorApi = {
         180,
       );
     }
-    const raw = await invoke<unknown>("pick_csv", pickArgs(openRequestId, presentingWindow));
-    const envelope = record(raw);
-    return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
+    return native.pickSource(openRequestId, "file", ["csv"]);
   },
 
   async getAvroHeader(sessionId: string, fileReference?: string): Promise<AvroHeaderEvidence> {
@@ -1111,7 +1063,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroHeader, 80);
     }
-    return normalizeAvroHeader(await invoke<unknown>("get_avro_header", { sessionId, fileReference }));
+    return native.getAvroHeader(sessionId, fileReference);
   },
 
   async getAvroSchema(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
@@ -1119,10 +1071,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroSchemaPage(offset, limit), 80);
     }
-    return normalizeBoundedPage(
-      await invoke<unknown>("get_avro_schema", { sessionId, fileReference, offset, limit }),
-      normalizeAvroSchemaNode,
-    );
+    return native.getAvroSchema(sessionId, offset, limit, fileReference);
   },
 
   /** The Avro half of `getOrcFileEvidence`, on the same terms. */
@@ -1134,9 +1083,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroFileEvidence(), 60);
     }
-    return normalizeAvroFileEvidence(
-      await invoke<unknown>("get_avro_file_overview", { sessionId, fileReference }),
-    );
+    return native.getAvroFileEvidence(sessionId, fileReference);
   },
 
   async getAvroBlocks(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroBlock>> {
@@ -1144,10 +1091,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroBlockPage(offset, limit), 80);
     }
-    return normalizeBoundedPage(
-      await invoke<unknown>("get_avro_blocks", { sessionId, fileReference, offset, limit }),
-      normalizeAvroBlock,
-    );
+    return native.getAvroBlocks(sessionId, offset, limit, fileReference);
   },
 
   async introspectAvroBlock(
@@ -1159,11 +1103,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroBlockDetail(blockOrdinal), 120);
     }
-    return normalizeAvroBlockDetail(await invoke<unknown>("introspect_avro_block", {
-      sessionId,
-      fileReference,
-      blockOrdinal,
-    }));
+    return native.introspectAvroBlock(sessionId, blockOrdinal, fileReference);
   },
 
   async getOrcSchema(
@@ -1176,10 +1116,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockOrcSchemaPage(offset, limit), 80);
     }
-    return normalizeBoundedPage(
-      await invoke<unknown>("get_orc_schema", { sessionId, fileReference, offset, limit }),
-      normalizeOrcSchemaNode,
-    );
+    return native.getOrcSchema(sessionId, offset, limit, fileReference);
   },
 
   /**
@@ -1198,9 +1135,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockOrcFileEvidence(), 60);
     }
-    return normalizeOrcFileEvidence(
-      await invoke<unknown>("get_orc_file_overview", { sessionId, fileReference }),
-    );
+    return native.getOrcFileEvidence(sessionId, fileReference);
   },
 
   async getOrcStripes(
@@ -1213,10 +1148,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockOrcStripePage(offset, limit), 80);
     }
-    return normalizeBoundedPage(
-      await invoke<unknown>("get_orc_stripes", { sessionId, fileReference, offset, limit }),
-      normalizeOrcStripe,
-    );
+    return native.getOrcStripes(sessionId, offset, limit, fileReference);
   },
 
   async getOrcStripeColumns(
@@ -1231,16 +1163,7 @@ export const inspectorApi = {
       if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
       return mockDelay(mockOrcColumnPage(offset, limit), 80);
     }
-    return normalizeBoundedPage(
-      await invoke<unknown>("get_orc_stripe_columns", {
-        sessionId,
-        fileReference,
-        stripeOrdinal,
-        offset,
-        limit,
-      }),
-      normalizeOrcColumn,
-    );
+    return native.getOrcStripeColumns(sessionId, stripeOrdinal, offset, limit, fileReference);
   },
 
   async getOrcStreams(
@@ -1256,17 +1179,7 @@ export const inspectorApi = {
       if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
       return mockDelay(mockOrcStreamPage(columnId, offset, limit), 80);
     }
-    return normalizeBoundedPage(
-      await invoke<unknown>("get_orc_streams", {
-        sessionId,
-        fileReference,
-        stripeOrdinal,
-        columnId,
-        offset,
-        limit,
-      }),
-      normalizeOrcStream,
-    );
+    return native.getOrcStreams(sessionId, stripeOrdinal, columnId, offset, limit, fileReference);
   },
 
   async introspectOrcStream(
@@ -1282,14 +1195,7 @@ export const inspectorApi = {
       if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
       return mockDelay(mockOrcStreamDetail(streamOrdinal, offset, limit), 120);
     }
-    return normalizeOrcStreamDetail(await invoke<unknown>("introspect_orc_stream", {
-      sessionId,
-      fileReference,
-      stripeOrdinal,
-      streamOrdinal,
-      offset,
-      limit,
-    }));
+    return native.introspectOrcStream(sessionId, stripeOrdinal, streamOrdinal, fileReference, offset, limit);
   },
 
   async previewOrcData(
@@ -1302,11 +1208,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockFormatPreview("orcFile", offset, limit), 120);
     }
-    return normalizeFormatPreview(
-      await invoke<unknown>("preview_orc_data", { sessionId, fileReference, offset, limit }),
-      offset,
-      limit,
-    );
+    return native.previewOrcData(sessionId, offset, limit, fileReference);
   },
 
   async previewAvroData(
@@ -1319,11 +1221,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockFormatPreview("avroFile", offset, limit), 120);
     }
-    return normalizeFormatPreview(
-      await invoke<unknown>("preview_avro_data", { sessionId, fileReference, offset, limit }),
-      offset,
-      limit,
-    );
+    return native.previewAvroData(sessionId, offset, limit, fileReference);
   },
 
   async previewCsvData(
@@ -1335,11 +1233,7 @@ export const inspectorApi = {
       requireBrowserFormatSubject(sessionId, "csvFile");
       return mockDelay(mockFormatPreview("csvFile", offset, limit), 120);
     }
-    return normalizeFormatPreview(
-      await invoke<unknown>("preview_csv_data", { sessionId, offset, limit }),
-      offset,
-      limit,
-    );
+    return native.previewCsvData(sessionId, offset, limit);
   },
 
   /**
@@ -1355,12 +1249,7 @@ export const inspectorApi = {
         340,
       );
     }
-    const raw = await invoke<unknown>("pick_paimon_table", pickArgs(openRequestId, presentingWindow));
-    const envelope = record(raw);
-    return {
-      canceled: envelope.canceled === true,
-      file: normalizeOverview(raw),
-    };
+    return native.pickSource(openRequestId, "directory", ["paimon"]);
   },
 
   async pickIcebergTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
@@ -1376,19 +1265,12 @@ export const inspectorApi = {
         ),
       }), 340);
     }
-    const raw = await invoke<unknown>("pick_iceberg_metadata_json", pickArgs(openRequestId, presentingWindow));
-    const envelope = record(raw);
-    return {
-      canceled: envelope.canceled === true,
-      file: normalizeOverview(raw),
-    };
+    return native.pickSource(openRequestId, "file", ["iceberg"]);
   },
 
   async pickDeltaTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!isTauri()) return mockPick(openRequestId, () => ({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }), 340);
-    const raw = await invoke<unknown>("pick_delta_table", pickArgs(openRequestId, presentingWindow));
-    const envelope = record(raw);
-    return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
+    return native.pickSource(openRequestId, "directory", ["delta"]);
   },
 
   async getDeltaRevisionAccount(sessionId: string): Promise<DeltaArenaRoot> {
@@ -1397,7 +1279,7 @@ export const inspectorApi = {
       if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta");
       return mockDelay(mockDeltaRoot(), 90);
     }
-    return normalizeDeltaArenaRoot(await invoke<unknown>("get_delta_revision_account", { sessionId }));
+    return native.getDeltaRevisionAccount(sessionId);
   },
 
   async getDeltaAccountPage(sessionId: string, request: DeltaPageRequest): Promise<DeltaPage> {
@@ -1409,14 +1291,13 @@ export const inspectorApi = {
       if (overview.targetKind !== "deltaTable" || overview.sections[kind] !== request.parentRef) throw new Error("Mock Delta page parent is not owned by this Session");
       return mockDelay(mockDeltaPage(request, kind), 120);
     }
-    return normalizeDeltaPage(await invoke<unknown>("get_delta_account_page", { sessionId, request }), request, kind);
+    return native.getDeltaAccountPage(sessionId, request);
   },
-  async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return normalizeDeltaRetainedRawWindow(await invoke<unknown>("get_delta_retained_raw", { sessionId, request }), request); },
-  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)}const raw=await invoke<unknown>("pick_hudi_table",pickArgs(openRequestId,presentingWindow));return{canceled:record(raw).canceled===true,file:normalizeOverview(raw)}},
-  async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)}return normalizeHudiArenaRoot(await invoke<unknown>("get_hudi_revision_account",{sessionId}))},
-  async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)}return normalizeHudiPage(await invoke<unknown>("get_hudi_account_page",{sessionId,request}),request)},
-  async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)}return normalizeHudiRaw(await invoke<unknown>("get_hudi_retained_raw",{sessionId,request}),request)},
-
+  async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return native.getDeltaRetainedRaw(sessionId, request); },
+  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)} return native.pickSource(openRequestId, "directory", ["hudi"]); },
+  async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)} return native.getHudiRevisionAccount(sessionId); },
+  async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)} return native.getHudiAccountPage(sessionId, request); },
+  async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)} return native.getHudiRetainedRaw(sessionId, request); },
   async getIcebergRevisionAccount(sessionId: string): Promise<IcebergRevisionRoot> {
     if (!isTauri()) {
       const overview = browserIcebergSession(sessionId);
@@ -1425,9 +1306,7 @@ export const inspectorApi = {
         overview.query.status === "available",
       ), 90);
     }
-    return normalizeIcebergRevisionRoot(
-      await invoke<unknown>("get_iceberg_revision_account", { sessionId }),
-    );
+    return native.getIcebergRevisionAccount(sessionId);
   },
 
   async getIcebergAccountPage(
@@ -1442,10 +1321,7 @@ export const inspectorApi = {
         overview.query.status === "available",
       ), 120);
     }
-    return normalizeIcebergPage(
-      await invoke<unknown>("get_iceberg_account_page", { sessionId, request }),
-      request,
-    );
+    return native.getIcebergAccountPage(sessionId, request);
   },
 
   async getIcebergRetainedValue(
@@ -1457,15 +1333,7 @@ export const inspectorApi = {
       browserIcebergSession(sessionId);
       return mockDelay(mockIcebergRetainedValue(request), 120);
     }
-    return normalizeIcebergRetainedValueWindow(
-      await invoke<unknown>("get_iceberg_retained_value", {
-        sessionId,
-        valueRef: request.valueRef,
-        offset: request.offset,
-        length: request.length,
-      }),
-      request,
-    );
+    return native.getIcebergRetainedValue(sessionId, request);
   },
 
   async getPaimonManifests(
@@ -1485,10 +1353,7 @@ export const inspectorApi = {
         items: mockPaimonManifests.slice(start, start + limit),
       }, 200);
     }
-    const raw = record(
-      await invoke<unknown>("get_paimon_manifests", { sessionId, offset, limit }),
-    );
-    return decodePageEnvelope(raw, "Manifest page", { offset, limit }, normalizeManifest);
+    return native.getPaimonManifests(sessionId, offset, limit);
   },
 
   /** Zero-source-I/O root projection of the Session's retained Paimon account. */
@@ -1499,10 +1364,7 @@ export const inspectorApi = {
       const overview = browserPaimonSession(sessionId);
       return mockDelay(browserPaimonCurrentRevisionRoot(overview), 90);
     }
-    return normalizePaimonCurrentRevisionRoot(
-      await invoke<unknown>("get_paimon_current_revision_account", { sessionId }),
-      "native",
-    );
+    return native.getPaimonCurrentRevisionAccount(sessionId);
   },
 
   /** One closed, bounded Current Revision collection projection. */
@@ -1515,11 +1377,7 @@ export const inspectorApi = {
       const overview = browserPaimonSession(sessionId);
       return mockDelay(browserPaimonAccountPage(overview, request), 120);
     }
-    return normalizePaimonAccountPage(
-      await invoke<unknown>("get_paimon_account_page", { sessionId, request }),
-      request,
-      "native",
-    );
+    return native.getPaimonAccountPage(sessionId, request);
   },
 
   /**
@@ -1539,11 +1397,7 @@ export const inspectorApi = {
       const overview = browserPaimonSession(sessionId);
       return mockDelay(browserPaimonLocatedAccountItemPage(overview, request), 120);
     }
-    return normalizePaimonLocatedAccountPage(
-      await invoke<unknown>("locate_paimon_account_item", { sessionId, request }),
-      request,
-      "native",
-    );
+    return native.locatePaimonAccountItem(sessionId, request);
   },
 
   /**
@@ -1565,9 +1419,7 @@ export const inspectorApi = {
     if (!isTauri()) {
       return mockDelay(browserQuickLookAccount(sessionId, request, fileReference), 120);
     }
-    return normalizeQuickLookAccount(
-      await invoke<unknown>("get_quick_look_account", { sessionId, fileReference, request }),
-    );
+    return native.getQuickLookAccount(sessionId, request, fileReference);
   },
 
   async getPaimonManifestEntries(
@@ -1596,31 +1448,7 @@ export const inspectorApi = {
         entries: summary.entries,
       }, 200);
     }
-    const raw = record(
-      await invoke<unknown>("get_paimon_manifest_entries", {
-        sessionId,
-        manifest,
-        offset,
-        limit,
-      }),
-    );
-    const returned = requiredText(raw.manifest, "manifest");
-    if (returned !== manifest) {
-      throw new Error("Manifest entry page does not match the requested manifest");
-    }
-    // The manifest window carries two fields the shared envelope knows
-    // nothing about, so it decodes the envelope and adds its own.
-    return {
-      ...decodePageEnvelope(
-        raw,
-        "Manifest entry page",
-        { offset, limit },
-        normalizeManifestEntry,
-      ),
-      manifest: returned,
-      manifestFileName: text(raw.manifestFileName),
-      entries: normalizeEntryAvailability(raw.entries),
-    };
+    return native.getPaimonManifestEntries(sessionId, manifest, offset, limit);
   },
 
   async getPaimonRetainedValue(
@@ -1669,48 +1497,7 @@ export const inspectorApi = {
         bytesBase64: offset === 0 ? "eyJtb2NrIjp0cnVlfQ==" : "",
       }, 120);
     }
-    const raw = record(
-      await invoke<unknown>("get_paimon_retained_value", {
-        sessionId,
-        retainedValueReference,
-        offset,
-        // Zero asks the native Session to apply the Open Budget frozen for it.
-        limit,
-      }),
-    );
-    const reference = normalizePaimonReference(raw.reference, "retained-value");
-    if (reference !== retainedValueReference) {
-      throw new Error("Retained value window does not match the requested reference");
-    }
-    const returnedOffset = requiredNonNegativeInteger(raw.offset, "retained-value offset");
-    const returnedLimit = requiredNonNegativeInteger(raw.limit, "retained-value limit");
-    const total = requiredNonNegativeInteger(raw.total, "retained-value total");
-    if (
-      returnedLimit < 1
-      || returnedLimit > 64 * 1024
-      || returnedOffset !== Math.min(offset, total)
-      || (limit > 0 && returnedLimit !== Math.min(limit, 64 * 1024))
-    ) {
-      throw new Error("Retained value window does not match the requested bounds");
-    }
-    const bytesBase64 = requiredText(raw.bytesBase64, "bytesBase64");
-    let returnedBytes: number;
-    try {
-      returnedBytes = atob(bytesBase64).length;
-    } catch {
-      throw new Error("Retained value window returned invalid base64");
-    }
-    if (returnedBytes > returnedLimit || returnedOffset + returnedBytes > total) {
-      throw new Error("Retained value window returned impossible byte bounds");
-    }
-    return {
-      reference,
-      kind: requiredText(raw.kind, "kind"),
-      offset: returnedOffset,
-      limit: returnedLimit,
-      total,
-      bytesBase64,
-    };
+    return native.getPaimonRetainedValue(sessionId, retainedValueReference, offset, limit);
   },
 
   /** Logical rows for the bound table or one retained partition/bucket. */
@@ -1750,7 +1537,7 @@ export const inspectorApi = {
         capturedColumns: overview.fields.length, totalColumns: overview.fields.length, byteLimited: false, warnings: [],
       }, 120);
     }
-    return normalizePaimonRowsPreview(await invokeRemoteSessionCommand<unknown>("preview_paimon_rows", { sessionId, scope, offset, limit }), offset, limit);
+    return native.previewPaimonRows(sessionId, scope, offset, limit);
   },
 
   /** Physical File Rows for one data file the validated walk authorized. */
@@ -1790,18 +1577,7 @@ export const inspectorApi = {
       if (preview.kind === "rows") preview.semantics = "physicalFileRows";
       return mockDelay(preview, 360);
     }
-    return normalizeParquetPreview(
-      await invoke<unknown>("preview_paimon_file_rows", {
-        sessionId,
-        fileReference,
-        offset,
-        limit: limitToSend,
-      }),
-      offset,
-      limitToSend,
-      { kind: "file" },
-      true,
-    );
+    return native.previewPaimonFileRows(sessionId, fileReference, offset, limit);
   },
 
   /**
@@ -1833,21 +1609,7 @@ export const inspectorApi = {
 
       }, 0, discardBrowserOpenResult);
     }
-    // The typed envelope, not plain `invoke`: ADR-0117 resolves a member's
-    // credentials after its queue wait, so `credentialExpired` and `revoked`
-    // are outcomes this command reaches — and only this path can turn them into
-    // an unlock or reconnect affordance instead of a raw sentence.
-    const overview = normalizeOverview(
-      await invokeRemoteSessionCommand<unknown>("open_paimon_data_file_as_target", {
-        sessionId,
-        fileReference,
-        openRequestId,
-      }),
-    );
-    if (!overview) {
-      throw new Error("Native session did not return a file overview");
-    }
-    return overview;
+    return native.openPaimonDataFileAsTarget(sessionId, fileReference, openRequestId);
   },
 
   async openTableMemberAsTarget(
@@ -1892,19 +1654,7 @@ export const inspectorApi = {
 
       }, 0, discardBrowserOpenResult);
     }
-    // The typed envelope, not plain `invoke`: ADR-0117 resolves a member's
-    // credentials after its queue wait, so `credentialExpired` and `revoked`
-    // are outcomes this command reaches — and only this path can turn them into
-    // an unlock or reconnect affordance instead of a raw sentence.
-    const overview = normalizeOverview(
-      await invokeRemoteSessionCommand<unknown>("open_table_member_as_target", {
-        sessionId,
-        fileReference,
-        openRequestId,
-      }),
-    );
-    if (!overview) throw new Error("Native session did not return a member overview");
-    return overview;
+    return native.openTableMemberAsTarget(sessionId, fileReference, openRequestId);
   },
 
   async openLatestRevision(
@@ -1921,43 +1671,25 @@ export const inspectorApi = {
 
       }, 0, discardBrowserOpenResult);
     }
-    const overview = normalizeOverview(
-      await invokeRemoteSessionCommand<unknown>("open_latest_revision", {
-        sessionId,
-        openRequestId,
-      }),
-    );
-    if (!overview) throw new Error("Native session did not return a file overview");
-    return overview;
+    return native.openLatestRevision(sessionId, openRequestId);
   },
 
   async getOpenRequests(openRequestIds: string[]): Promise<OpenAttemptSnapshot[]> {
     if (!isTauri()) return browserOpenSnapshots(openRequestIds);
-    const raw = await invoke<unknown>("get_open_requests", { openRequestIds });
-    if (!Array.isArray(raw) || raw.length > openRequestIds.length) throw new Error("Invalid Open request batch");
-    const seen = new Set<string>();
-    return raw.map(value => {
-      const id = requiredText(record(value).openRequestId, "openRequestId");
-      if (!openRequestIds.includes(id) || seen.has(id)) throw new Error("Unexpected Open request in batch");
-      seen.add(id);
-      return normalizeOpenAttempt(value, id);
-    });
+    return native.getOpenRequests(openRequestIds);
   },
   async cancelOpenRequest(openRequestId: string): Promise<"accepted" | "alreadyRequested" | "tooLate" | "notRegistered"> {
     if (!isTauri()) return cancelBrowserRequest(openRequestId);
-    const raw = await invoke<unknown>("cancel_open_request", { openRequestId });
-    if (raw !== "accepted" && raw !== "alreadyRequested" && raw !== "tooLate" && raw !== "notRegistered") throw new Error("Invalid Open cancellation result");
-    return raw;
+    return native.cancelOpenRequest(openRequestId);
   },
 
   async getOpenAttempt(openRequestId: string): Promise<OpenAttemptSnapshot> {
     if (!isTauri()) {
       throw new Error("Mock Open attempt is no longer current");
     }
-    return normalizeOpenAttempt(
-      await invoke<unknown>("get_open_attempt", { openRequestId }),
-      openRequestId,
-    );
+    const [snapshot] = await native.getOpenRequests([openRequestId]);
+    if (!snapshot) throw new Error("That Open request is not tracked by this Window");
+    return snapshot;
   },
 
   async cancelOpenAttempt(openRequestId: string): Promise<boolean> {
@@ -1969,20 +1701,13 @@ export const inspectorApi = {
       cancelBrowserOpen(openRequestId);
       return mockDelay(true, 40);
     }
-    const raw = await invoke<unknown>("cancel_open_attempt", { openRequestId });
-    if (typeof raw !== "boolean") {
-      throw new Error("Native Open cancellation returned an invalid response");
-    }
-    return raw;
+    const outcome = await native.cancelOpenRequest(openRequestId);
+    return outcome === "accepted" || outcome === "alreadyRequested";
   },
 
   async closeInspectionSession(sessionId: string): Promise<boolean> {
     if (!isTauri()) return mockDelay(browserSessions.delete(sessionId), 80);
-    const raw = await invoke<unknown>("close_inspection_session", { sessionId });
-    if (typeof raw !== "boolean") {
-      throw new Error("Native session close returned an invalid response");
-    }
-    return raw;
+    return native.closeInspectionSession(sessionId);
   },
 
   async getRowGroups(
@@ -2005,15 +1730,7 @@ export const inspectorApi = {
         items: fixture.rowGroups.slice(offset, Math.min(total, offset + limit)),
       });
     }
-    const raw = record(
-      await invoke<unknown>("get_row_groups", {
-        sessionId,
-        fileReference,
-        offset,
-        limit,
-      }),
-    );
-    return decodePageEnvelope(raw, "Row Group page", { offset, limit }, normalizeRowGroup);
+    return native.getRowGroups(sessionId, offset, limit, fileReference);
   },
 
   async getColumnChunks(
@@ -2038,21 +1755,7 @@ export const inspectorApi = {
         items: items.slice(offset, offset + limit),
       });
     }
-    const raw = record(
-      await invoke<unknown>("get_column_chunks", {
-        sessionId,
-        fileReference,
-        rowGroup,
-        offset,
-        limit,
-      }),
-    );
-    return decodePageEnvelope(
-      raw,
-      "Column Chunk page",
-      { offset, limit },
-      (item) => normalizeColumnChunk(item, rowGroup),
-    );
+    return native.getColumnChunks(sessionId, rowGroup, offset, limit, fileReference);
   },
 
   async getParquetPages(
@@ -2094,20 +1797,7 @@ export const inspectorApi = {
         warnings: ["Browser preview uses illustrative Page headers."],
       });
     }
-    return normalizeParquetPagePage(
-      await invoke<unknown>("get_parquet_pages", {
-        sessionId,
-        fileReference,
-        rowGroup,
-        column,
-        offset,
-        limit,
-      }),
-      rowGroup,
-      column,
-      offset,
-      limit,
-    );
+    return native.getParquetPages(sessionId, rowGroup, column, offset, limit, fileReference);
   },
 
   async getParquetPageDetail(
@@ -2153,18 +1843,7 @@ export const inspectorApi = {
         280,
       );
     }
-    return normalizeParquetPageDetail(
-      await invokeRemoteSessionCommand<unknown>("get_parquet_page_detail", {
-        sessionId,
-        fileReference,
-        rowGroup,
-        column,
-        page,
-      }),
-      rowGroup,
-      column,
-      page,
-    );
+    return native.getParquetPageDetail(sessionId, rowGroup, column, page, fileReference);
   },
 
   async previewParquetData(
@@ -2203,19 +1882,7 @@ export const inspectorApi = {
       }
       return mockDelay(preview, 360);
     }
-    return normalizeParquetPreview(
-      await invokeRemoteSessionCommand<unknown>("preview_parquet_data", {
-        sessionId,
-        fileReference,
-        scope,
-        offset,
-        limit,
-      }),
-      offset,
-      limit,
-      scope,
-      fileReference !== undefined,
-    );
+    return native.previewParquetData(sessionId, scope, offset, limit, fileReference);
   },
 
   async runQuery(
@@ -2300,12 +1967,7 @@ export const inspectorApi = {
           : { status: "noPaimonScan" as const },
       }, 880);
     }
-    const raw = await invokeRemoteSessionCommand<unknown>("run_query", {
-      sessionId,
-      sql,
-      previewRows: 500,
-    });
-    return normalizeQuery(raw, sql);
+    return native.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery);
   },
 };
 
@@ -2321,17 +1983,31 @@ export type * from "./types";
 export { RemoteSessionCommandError } from "./decode";
 export { createOpenRequestId } from "./browserFixtures";
 export {
-  abortFormatOpen,
-  closeFormatGeneration,
+  acknowledgeFormatJobResult,
+  cancelFormatJob,
+  claimFormatJobResult,
   closeFormatSession,
-  commitFormatOpen,
-  discardFormatRun,
+  discardFormatJobResult,
+  dispatchFormatGeneration,
   dispatchFormatOperation,
-  type FormatOperationAccounting,
-  type FormatOperationDisposition,
-  type FormatOperationProgress,
-  type FormatOperationResult,
-  type FormatOperationTarget,
+  dispatchFormatQuery,
+  fetchFormatJobResult,
+  formatHostErrorMessage,
+  FormatJobFailure,
+  pollFormatJob,
+  projectRetainedFormatEvidence,
+  runFormatJob,
+  type FormatDispatchResponse,
+  type FormatJobReceipt,
+  type FormatJobResult,
+  type FormatJobSnapshot,
+  type FormatJobTarget,
   type FormatOperationTransport,
-  type PublishedFormatSession,
+  type FormatSessionAttachment,
+  type PublishedGenerationBinding,
 } from "./formatOperation";
+export {
+  bindNativeFormatCapabilities,
+  createNativeInspectorApi,
+  type NativeInspectorApi,
+} from "./nativeInspectorApi";

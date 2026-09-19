@@ -1559,6 +1559,38 @@ fn begin_session_reopen<R: Runtime>(
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionSourceReopenRequest {
+    session_handle: String,
+    open_request_id: String,
+    #[serde(default)]
+    operation_key: Option<String>,
+}
+
+/// Install one attached Session's source under a new Opening: the Session's
+/// own Open operation for Open Latest Revision, or a file-format Open
+/// operation that reads one member of the table source. Returns the new
+/// source reference.
+#[tauri::command]
+fn reopen_session_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionSourceReopenRequest,
+) -> Result<String, String> {
+    if !valid_wire_id(&request.open_request_id, 96) {
+        return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
+    }
+    let workbench = state.workbench(window.label())?;
+    workbench
+        .reopen_session_source(
+            &request.session_handle,
+            &request.open_request_id,
+            request.operation_key.as_deref(),
+        )
+        .map_err(command_error)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ReopenedRouteRequest {
     session_handle: String,
     #[serde(default)]
@@ -1893,6 +1925,7 @@ pub fn run() {
                     retain_session_reference,
                     release_session_reference,
                     begin_session_reopen,
+                    reopen_session_source,
                     validate_reopened_route,
                     pick_local_workspace_root,
                     pick_generation_directory,

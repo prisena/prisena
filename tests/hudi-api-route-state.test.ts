@@ -20,6 +20,7 @@ import {
   routeToParquetLevel,
 } from "../src/workbench/inspectionRoute";
 import { normalizeHudiRaw } from "../src/api/hudiDecode";
+import { openNativeSession, tableOpenResult } from "./nativeHostFake";
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
 import {
   createInspectorWorkspaceState,
@@ -63,62 +64,33 @@ describe("Hudi frontend vertical seams", () => {
              });
        });
 
-  test("keeps native picker, page and raw commands path and Instant free",
-       async () => {
-         const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-         const calls: Array<{command : string; args : unknown}> = [];
-         const pageRequest = {
-           kind : "rawValues" as const,
-           parentRef : null,
-           offset : 0,
-           limit : 100
-         };
-         const rawRequest = {
-           valueRef : `hudi·${"c".repeat(64)}`,
-           offset : 0,
-           length : 64
-         };
-         Object.defineProperty(globalThis, "window", {
-           configurable : true,
-           value : {
-             __TAURI_INTERNALS__ : {
-               invoke : async (command: string, args: unknown) => {
-                 calls.push({command, args});
-                 if (command === "pick_hudi_table")
-                   return {
-                     canceled : false,
-                     overview : mockHudiOverviewWire("native-hudi")
-                   };
-                 if (command === "get_hudi_revision_account")
-                   return mockHudiRootWire();
-                 if (command === "get_hudi_account_page")
-                   return mockHudiPageWire(pageRequest);
-                 if (command === "get_hudi_retained_raw")
-                   return mockHudiRawWire(rawRequest);
-                 throw new Error("unexpected invoke");
-               }
-             }
-           }
-         });
-         try {
-           await inspectorApi.pickHudiTable("open-native-hudi");
-           await inspectorApi.getHudiRevisionAccount("native-hudi");
-           await inspectorApi.getHudiAccountPage("native-hudi", pageRequest);
-           await inspectorApi.getHudiRetainedRaw("native-hudi", rawRequest);
-           expect(calls.map((call) => call.command)).toEqual([
-             "pick_hudi_table", "get_hudi_revision_account",
-             "get_hudi_account_page", "get_hudi_retained_raw"
-           ]);
-           expect(JSON.stringify(calls))
-               .not.toMatch(/sourcePath|requestedTime|tableRoot/);
-         } finally {
-           if (previous)
-             Object.defineProperty(globalThis, "window", previous);
-           else
-             Reflect.deleteProperty(globalThis, "window");
-         }
-       });
-
+  test("keeps Worker page and raw projections path and Instant free", async () => {
+    const projections: Array<{ operationKey: string; payload: unknown }> = [];
+    const pageRequest = { kind: "rawValues" as const, parentRef: null, offset: 0, limit: 100 };
+    const rawRequest = { valueRef: `hudi·${"c".repeat(64)}`, offset: 0, length: 64 };
+    const opened = await openNativeSession({
+      format: "hudi",
+      openResult: tableOpenResult("hudi", mockHudiOverviewWire("native-hudi") as Record<string, unknown>),
+      projection: (operationKey, _sessionHandle, payload) => {
+        projections.push({ operationKey, payload });
+        if (operationKey === "hudi.instant.v1") return { overview: { format: mockHudiRootWire() } };
+        if (operationKey === "hudi.raw-values.v1") {
+          return (payload as { view: string }).view === "page" ? mockHudiPageWire(pageRequest) : mockHudiRawWire(rawRequest);
+        }
+        throw new Error(`unexpected ${operationKey}`);
+      },
+    });
+    expect(opened.overview.targetKind).toBe("hudiTable");
+    await opened.native.getHudiRevisionAccount(opened.sessionId);
+    await opened.native.getHudiAccountPage(opened.sessionId, pageRequest);
+    await opened.native.getHudiRetainedRaw(opened.sessionId, rawRequest);
+    expect(projections).toEqual([
+      { operationKey: "hudi.instant.v1", payload: {} },
+      { operationKey: "hudi.raw-values.v1", payload: { view: "page", offset: 0, limit: 100 } },
+      { operationKey: "hudi.raw-values.v1", payload: { view: "window", valueReference: rawRequest.valueRef, offset: 0, length: 64 } },
+    ]);
+    expect(JSON.stringify(opened.since())).not.toMatch(/sourcePath|requestedTime|tableRoot/);
+  });
   test("keeps member routes and drops Instant-scoped refs on Open Latest",
        () => {
          const request = {

@@ -1741,7 +1741,8 @@ export interface OpenAttemptProgress {
   reservedRetainedBytes: number;
   workingBytes: number;
   accountedHighWaterBytes: number;
-  metadataSourceReadBytes: number;
+  /** Source bytes the capture read for metadata; `null` while the Worker reports no ledger. */
+  metadataSourceReadBytes: number | null;
   witnessedSubjects: number;
   providerPaths: number;
   opaqueHandles: number;

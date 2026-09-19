@@ -105,6 +105,15 @@ pub enum PaimonExternalDataFormat {
     Avro,
 }
 
+/// One walked data file addressed the way a standalone Open addresses it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonDataFileMember {
+    pub file_reference: String,
+    pub relative_path: String,
+    pub format: &'static str,
+}
+
 #[derive(Clone, Debug)]
 pub struct PaimonExternalDataFile {
     pub path: PathBuf,
@@ -1149,6 +1158,40 @@ impl PaimonSession {
             .values()
             .filter(|walked| matches!(walked.capture, ParquetCapture::Available(_)))
             .count()
+    }
+
+    /// The path a standalone Open of one walked data file takes, relative to
+    /// the table root the walk was authorized under, with the format that
+    /// Open belongs to. Zero source I/O: both come from the validated walk.
+    pub fn data_file_member(
+        &self,
+        file_reference: &str,
+        root: &Path,
+    ) -> CommandResult<PaimonDataFileMember> {
+        let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
+            "That file reference was not produced by this session's validated walk".to_string()
+        })?;
+        let relative = walked
+            .path
+            .strip_prefix(root)
+            .map_err(|_| "That data file is not inside the table root".to_string())?;
+        let format = match &walked.capture {
+            ParquetCapture::Available(_) => "parquet",
+            ParquetCapture::External(DataFileFormat::Orc) => "orc",
+            ParquetCapture::External(DataFileFormat::Avro) => "avro",
+            ParquetCapture::External(_) => "unknown",
+            ParquetCapture::Unavailable(reason) => {
+                return Err(format!(
+                    "Data file `{}` has terminal unavailable structure from Open: {reason}",
+                    walked.file_name
+                ));
+            }
+        };
+        Ok(PaimonDataFileMember {
+            file_reference: file_reference.to_owned(),
+            relative_path: relative.to_string_lossy().into_owned(),
+            format,
+        })
     }
 
     pub fn external_data_file(
