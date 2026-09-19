@@ -27,9 +27,8 @@ pub use availability::{
     FormatCapabilitySupervisor, ReadyWorker, WorkerAvailabilityRequest,
 };
 pub use catalog::{
-    CatalogError, CatalogErrorCode, EmbeddedFormatDefinition, EmbeddedProviderDefinition,
+    CatalogError, CatalogErrorCode,
     HostCatalog, HostFormatDefinition, HostFunctionDefinition,
-    MANAGED_EMBEDDED_MIGRATION_REVISION_V1, managed_embedded_migration_provider_v1,
 };
 pub use operation::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostResultStream, HostSubmission,

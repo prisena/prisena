@@ -89,7 +89,6 @@ impl InventoryProvider for ExplicitInventoryProvider {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AdmittedProvider {
-    EmbeddedMigration { embedded_revision: String },
     WorkerGroup { worker_group_id: String },
 }
 
@@ -284,7 +283,6 @@ pub(crate) enum AdmissionOutcome {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum ProviderKey {
-    Embedded(String),
     Worker(String),
 }
 
@@ -1030,7 +1028,7 @@ fn validate_package_selection(
         ));
     }
 
-    let validated_provider = validate_provider(manifest, catalog)?;
+    let validated_provider = validate_provider(manifest)?;
     let provider = validated_provider.provider;
     let provider_key = validated_provider.key;
     let build_groups = validated_provider.build_groups;
@@ -1284,106 +1282,10 @@ fn validate_package_selection(
     })
 }
 
-fn validate_provider<'a>(
-    manifest: &'a FormatPackageManifestV1,
-    catalog: &HostCatalog,
-) -> Result<ValidatedProvider<'a>, StartupAdmissionDiagnostic> {
+fn validate_provider(
+    manifest: &FormatPackageManifestV1,
+) -> Result<ValidatedProvider<'_>, StartupAdmissionDiagnostic> {
     match &manifest.provider {
-        FormatProviderV1::EmbeddedMigration {
-            embedded_revision,
-            build_groups,
-            compiled_private_roles,
-        } => {
-            let Some(compiled) = catalog.embedded_provider(embedded_revision) else {
-                return Err(diagnostic(
-                    StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-                    embedded_revision,
-                ));
-            };
-            if build_groups.is_empty() || build_groups.len() > MAX_BUILD_GROUPS_PER_PROVIDER {
-                return Err(diagnostic(
-                    StartupAdmissionDiagnosticCode::InvalidBuildGroup,
-                    &manifest.package_id,
-                ));
-            }
-            if manifest
-                .artifact_files
-                .iter()
-                .any(|artifact| artifact.role == ArtifactFileRole::Worker)
-            {
-                return Err(diagnostic(
-                    StartupAdmissionDiagnosticCode::InvalidManifest,
-                    &manifest.package_id,
-                ));
-            }
-            let manifest_build_groups = build_groups.iter().cloned().collect::<BTreeSet<_>>();
-            let compiled_build_groups = compiled
-                .build_groups
-                .iter()
-                .cloned()
-                .collect::<BTreeSet<_>>();
-            if manifest_build_groups.len() != build_groups.len()
-                || compiled_build_groups.len() != compiled.build_groups.len()
-                || manifest_build_groups != compiled_build_groups
-                || manifest.formats.len() != compiled.formats.len()
-                || compiled_private_roles != &compiled.compiled_private_roles
-            {
-                return Err(diagnostic(
-                    StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-                    embedded_revision,
-                ));
-            }
-            for format in &manifest.formats {
-                let Some(compiled_format) = compiled
-                    .formats
-                    .iter()
-                    .find(|candidate| candidate.format_id == format.format_id)
-                else {
-                    return Err(diagnostic(
-                        StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-                        embedded_revision,
-                    ));
-                };
-                let manifest_functions = format
-                    .provided_functions
-                    .iter()
-                    .cloned()
-                    .collect::<BTreeSet<_>>();
-                let compiled_functions = compiled_format
-                    .provided_functions
-                    .iter()
-                    .cloned()
-                    .collect::<BTreeSet<_>>();
-                let manifest_modes = format.source_modes.iter().copied().collect::<BTreeSet<_>>();
-                let compiled_modes = compiled_format
-                    .source_modes
-                    .iter()
-                    .copied()
-                    .collect::<BTreeSet<_>>();
-                if format.frontend_contract_sha256 != compiled_format.frontend_contract_sha256
-                    || manifest_functions.len() != format.provided_functions.len()
-                    || compiled_functions.len() != compiled_format.provided_functions.len()
-                    || manifest_functions != compiled_functions
-                    || manifest_modes.len() != format.source_modes.len()
-                    || compiled_modes.len() != compiled_format.source_modes.len()
-                    || manifest_modes != compiled_modes
-                    || format.recognizers != compiled_format.recognizers
-                {
-                    return Err(diagnostic(
-                        StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-                        embedded_revision,
-                    ));
-                }
-            }
-            Ok(ValidatedProvider {
-                provider: AdmittedProvider::EmbeddedMigration {
-                    embedded_revision: embedded_revision.clone(),
-                },
-                key: ProviderKey::Embedded(embedded_revision.clone()),
-                build_groups,
-                compiled_private_roles,
-            })
-        }
         FormatProviderV1::WorkerGroup {
             worker_group_id,
             build_groups,
@@ -1595,9 +1497,8 @@ fn validate_global(
                 &package.package_id,
             );
         }
-        if let ProviderKey::Worker(worker) = &package.provider_key
-            && !worker_ids.insert(worker.clone())
-        {
+        let ProviderKey::Worker(worker) = &package.provider_key;
+        if !worker_ids.insert(worker.clone()) {
             push_diagnostic(
                 diagnostics,
                 StartupAdmissionDiagnosticCode::DuplicateWorkerGroup,
@@ -1756,7 +1657,8 @@ pub(crate) fn ready(
             .map(|format| format.format_id.clone())
             .collect::<Vec<_>>();
         format_ids.sort();
-        if let AdmittedProvider::WorkerGroup { worker_group_id } = &package.provider {
+        {
+            let AdmittedProvider::WorkerGroup { worker_group_id } = &package.provider;
             worker_groups.insert(
                 worker_group_id.clone(),
                 AdmittedWorkerGroup {
@@ -1916,12 +1818,10 @@ mod tests {
     };
 
     use crate::MAX_DIRECTORY_ENTRIES_PER_CANDIDATE;
-    use crate::{EmbeddedFormatDefinition, EmbeddedProviderDefinition};
 
     use super::*;
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
-    const EMBEDDED_REVISION: &str = "embedded.main.v1";
 
     struct TempTree {
         root: PathBuf,
@@ -2021,35 +1921,6 @@ mod tests {
                         }],
                     },
                 ],
-            }
-        }
-
-        fn embedded_manifest(&self, package: &str, revision: &str) -> FormatPackageManifestV1 {
-            let catalog = catalog();
-            let parquet = catalog.format("parquet").unwrap();
-            FormatPackageManifestV1 {
-                schema_version: PACKAGE_SCHEMA_V1.into(),
-                package_id: package.into(),
-                startup_contract: managed_startup_contract_identity_v1(&test_platform()),
-                platform: test_platform(),
-                provider: FormatProviderV1::EmbeddedMigration {
-                    embedded_revision: revision.into(),
-                    build_groups: vec![build_group("parquet", CoarseBuildGroupKind::Inspect)],
-                    compiled_private_roles: vec!["parquet.recognizer".into()],
-                },
-                artifact_files: Vec::new(),
-                formats: vec![FormatContributionV1 {
-                    format_id: "parquet".into(),
-                    frontend_contract_sha256: parquet.frontend_contract_sha256.clone(),
-                    provided_functions: vec!["parquet.recognize".into()],
-                    source_modes: vec![SourceMode::LocalFd],
-                    recognizers: vec![RecognizerDeclarationV1 {
-                        candidate_kind: RecognitionCandidateKind::File,
-                        all: vec![RecognitionRuleV1::Extension {
-                            extension: ".parquet".into(),
-                        }],
-                    }],
-                }],
             }
         }
 
@@ -2167,33 +2038,7 @@ mod tests {
     }
 
     fn catalog() -> HostCatalog {
-        HostCatalog::managed([embedded_definition()]).unwrap()
-    }
-
-    fn embedded_definition() -> EmbeddedProviderDefinition {
-        let declaration = managed_function_catalog_v1();
-        let parquet = declaration
-            .formats
-            .into_iter()
-            .find(|format| format.format_id == "parquet")
-            .unwrap();
-        EmbeddedProviderDefinition {
-            embedded_revision: EMBEDDED_REVISION.into(),
-            build_groups: vec![build_group("parquet", CoarseBuildGroupKind::Inspect)],
-            compiled_private_roles: vec!["parquet.recognizer".into()],
-            formats: vec![EmbeddedFormatDefinition {
-                format_id: "parquet".into(),
-                frontend_contract_sha256: parquet.frontend_contract_sha256,
-                provided_functions: vec!["parquet.recognize".into()],
-                source_modes: vec![SourceMode::LocalFd],
-                recognizers: vec![RecognizerDeclarationV1 {
-                    candidate_kind: RecognitionCandidateKind::File,
-                    all: vec![RecognitionRuleV1::Extension {
-                        extension: ".parquet".into(),
-                    }],
-                }],
-            }],
-        }
+        HostCatalog::managed().unwrap()
     }
 
     fn assert_blocked(outcome: AdmissionOutcome, code: StartupAdmissionDiagnosticCode) {
@@ -2228,10 +2073,7 @@ mod tests {
             compiled_private_roles,
             build_groups,
             ..
-        } = &mut manifest.provider
-        else {
-            unreachable!();
-        };
+        } = &mut manifest.provider;
         compiled_private_roles.extend(["zeta.private".into(), "alpha.private".into()]);
         build_groups.reverse();
         let provider = tree.install(vec![(
@@ -2346,96 +2188,6 @@ mod tests {
     }
 
     #[test]
-    fn embedded_migration_is_explicit_and_revision_exact() {
-        let tree = TempTree::new("embedded");
-        let valid = tree.embedded_manifest("embedded.parquet", EMBEDDED_REVISION);
-        let provider = tree.install(vec![(
-            "packages/embedded.parquet/manifest.json".into(),
-            valid,
-            vec!["parquet.recognize".into()],
-        )]);
-        let AdmissionOutcome::Ready(ready) = admit_inventory(&provider, &catalog()) else {
-            panic!("compiled embedded revision was blocked");
-        };
-        assert_eq!(ready.worker_groups().count(), 0);
-        assert!(matches!(
-            ready.format("parquet").unwrap().provider,
-            AdmittedProvider::EmbeddedMigration { .. }
-        ));
-
-        let invalid = tree.embedded_manifest("embedded.parquet", "embedded.other.v1");
-        let provider = tree.install(vec![(
-            "packages/embedded.parquet/manifest.json".into(),
-            invalid,
-            vec!["parquet.recognize".into()],
-        )]);
-        assert_blocked(
-            admit_inventory(&provider, &catalog()),
-            StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-        );
-
-        let mut forged_function = tree.embedded_manifest("embedded.parquet", EMBEDDED_REVISION);
-        forged_function.formats[0]
-            .provided_functions
-            .push("parquet.open".into());
-        let provider = tree.install(vec![(
-            "packages/embedded.parquet/manifest.json".into(),
-            forged_function,
-            vec!["parquet.recognize".into()],
-        )]);
-        assert_blocked(
-            admit_inventory(&provider, &catalog()),
-            StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-        );
-
-        let mut forged_recognizer = tree.embedded_manifest("embedded.parquet", EMBEDDED_REVISION);
-        forged_recognizer.formats[0].recognizers[0].all = vec![RecognitionRuleV1::Extension {
-            extension: ".invented".into(),
-        }];
-        let provider = tree.install(vec![(
-            "packages/embedded.parquet/manifest.json".into(),
-            forged_recognizer,
-            vec!["parquet.recognize".into()],
-        )]);
-        assert_blocked(
-            admit_inventory(&provider, &catalog()),
-            StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-        );
-
-        let mut forged_group = tree.embedded_manifest("embedded.parquet", EMBEDDED_REVISION);
-        let FormatProviderV1::EmbeddedMigration { build_groups, .. } = &mut forged_group.provider
-        else {
-            unreachable!();
-        };
-        build_groups.push(build_group("parquet", CoarseBuildGroupKind::Query));
-        let provider = tree.install(vec![(
-            "packages/embedded.parquet/manifest.json".into(),
-            forged_group,
-            vec!["parquet.recognize".into()],
-        )]);
-        assert_blocked(
-            admit_inventory(&provider, &catalog()),
-            StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-        );
-
-        let mut forged_format = tree.embedded_manifest("embedded.parquet", EMBEDDED_REVISION);
-        forged_format.formats.push(
-            tree.worker_manifest("scratch.worker", "worker")
-                .formats
-                .remove(1),
-        );
-        let provider = tree.install(vec![(
-            "packages/embedded.parquet/manifest.json".into(),
-            forged_format,
-            vec!["parquet.recognize".into()],
-        )]);
-        assert_blocked(
-            admit_inventory(&provider, &catalog()),
-            StartupAdmissionDiagnosticCode::EmbeddedRevisionMismatch,
-        );
-    }
-
-    #[test]
     fn rejects_tampered_manifest_and_artifact_bytes() {
         let tree = TempTree::new("tamper");
         let manifest = tree.worker_manifest("core.formats", "worker");
@@ -2479,10 +2231,7 @@ mod tests {
         escaped.artifact_files[0].sha256 = sha256(bytes);
         let FormatProviderV1::WorkerGroup {
             executable_path, ..
-        } = &mut escaped.provider
-        else {
-            unreachable!();
-        };
+        } = &mut escaped.provider;
         *executable_path = "packages/sibling/worker".into();
         let provider = escape_tree.install_without_artifact_preflight(
             "packages/core.formats/manifest.json",
@@ -2569,11 +2318,11 @@ mod tests {
         let tree = TempTree::new("cohort-preflight");
         let first = loaded(
             "packages/Case/manifest.json",
-            tree.embedded_manifest("first.formats", EMBEDDED_REVISION),
+            tree.worker_manifest("first.formats", "worker"),
         );
         let second = loaded(
             "packages/case/manifest.json",
-            tree.embedded_manifest("second.formats", EMBEDDED_REVISION),
+            tree.worker_manifest("second.formats", "worker"),
         );
         let mut diagnostics = Vec::new();
         preflight_cohort_artifacts(
@@ -2591,7 +2340,7 @@ mod tests {
         for package_index in 0..3 {
             let package_id = format!("package{package_index}.formats");
             let manifest_path = format!("packages/{package_id}/manifest.json");
-            let mut manifest = tree.embedded_manifest(&package_id, EMBEDDED_REVISION);
+            let mut manifest = tree.worker_manifest(&package_id, "worker");
             manifest.artifact_files = (0..100)
                 .map(|artifact_index| ArtifactFileDeclarationV1 {
                     artifact_id: format!("resource.{artifact_index}"),
@@ -2814,11 +2563,11 @@ mod tests {
         manifest.formats[0]
             .provided_functions
             .push("parquet.open".into());
-        if let FormatProviderV1::WorkerGroup {
+        {
+            let FormatProviderV1::WorkerGroup {
             compiled_private_roles,
             ..
-        } = &mut manifest.provider
-        {
+        } = &mut manifest.provider;
             compiled_private_roles.push("parquet.reader".into());
         }
         let provider = closure_tree.install(vec![(
@@ -2836,11 +2585,11 @@ mod tests {
         manifest.formats[0]
             .provided_functions
             .extend(["parquet.open".into(), "parquet.query".into()]);
-        if let FormatProviderV1::WorkerGroup {
+        {
+            let FormatProviderV1::WorkerGroup {
             compiled_private_roles,
             ..
-        } = &mut manifest.provider
-        {
+        } = &mut manifest.provider;
             compiled_private_roles.extend(["parquet.reader".into(), "shared.query-engine".into()]);
         }
         let provider = build_tree.install(vec![(
@@ -2862,11 +2611,11 @@ mod tests {
         manifest.formats[0]
             .provided_functions
             .push("parquet.query".into());
-        if let FormatProviderV1::WorkerGroup {
+        {
+            let FormatProviderV1::WorkerGroup {
             compiled_private_roles,
             ..
-        } = &mut manifest.provider
-        {
+        } = &mut manifest.provider;
             compiled_private_roles.extend(["parquet.reader".into(), "shared.query-engine".into()]);
         }
         let provider = provided_tree.install(vec![(
@@ -2910,7 +2659,7 @@ mod tests {
             role: ArtifactFileRole::Resource,
         });
         let private_catalog =
-            HostCatalog::new(declaration, Vec::<EmbeddedProviderDefinition>::new()).unwrap();
+            HostCatalog::new(declaration).unwrap();
 
         let tree = TempTree::new("private-closure");
         let missing_private = tree.worker_manifest("core.formats", "worker");
@@ -2931,10 +2680,7 @@ mod tests {
         let FormatProviderV1::WorkerGroup {
             compiled_private_roles,
             ..
-        } = &mut missing_resource.provider
-        else {
-            unreachable!();
-        };
+        } = &mut missing_resource.provider;
         compiled_private_roles.push("parquet.private.recognizer".into());
         for (artifact_id, name) in [
             ("resource.one", "resource-one"),
@@ -2987,17 +2733,13 @@ mod tests {
         let mut parquet = tree.worker_manifest("parquet.formats", "worker");
         parquet.formats.truncate(1);
         parquet.formats[0].recognizers = heavy_recognizers();
-        let FormatProviderV1::WorkerGroup { build_groups, .. } = &mut parquet.provider else {
-            unreachable!();
-        };
+        let FormatProviderV1::WorkerGroup { build_groups, .. } = &mut parquet.provider;
         build_groups.retain(|group| group.format_id == "parquet");
 
         let mut paimon = tree.worker_manifest("paimon.formats", "worker");
         paimon.formats.remove(0);
         paimon.formats[0].recognizers = heavy_recognizers();
-        let FormatProviderV1::WorkerGroup { build_groups, .. } = &mut paimon.provider else {
-            unreachable!();
-        };
+        let FormatProviderV1::WorkerGroup { build_groups, .. } = &mut paimon.provider;
         build_groups.retain(|group| group.format_id == "paimon");
 
         let provider = tree.install(vec![

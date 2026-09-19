@@ -1,151 +1,32 @@
 [package]
 name = "prisena-core"
 version = "0.1.0"
-description = "Prisena Workbench host with mutually exclusive static-compatibility and selected-worker compositions"
+description = "Prisena's format-neutral Workbench host: Windows, Workspaces, Settings/Connection authority and Format Worker supervision"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
 
-[features]
-default = ["compatibility-all"]
-compatibility-all = [
-    "dep:prisena-capture",
-    "dep:prisena-avro",
-    "dep:prisena-csv",
-    "dep:prisena-delta",
-    "dep:prisena-generator",
-    "dep:prisena-hudi",
-    "dep:prisena-iceberg",
-    "dep:prisena-orc",
-    "dep:prisena-paimon",
-    "dep:prisena-parquet",
-    "dep:prisena-query",
-    "prisena-model/arrow",
-    "dep:paimon-datafusion",
-    "dep:datafusion",
-    "dep:async-trait",
-    "dep:async-stream",
-    "dep:bytes",
-    "dep:http",
-    "dep:futures-util",
-    "dep:object_store",
-    "dep:opendal",
-    "dep:percent-encoding",
-    "dep:quick-xml",
-    "dep:reqwest",
-    "dep:sha2",
-    "dep:tokio-stream",
-]
-selected-worker = []
-
 [dependencies]
-# The kernel composes the per-concern crates; it owns Sessions, Workspace
-# discovery, and the union across formats, and no evidence logic of its own.
-prisena-capture = { path = "../prisena-capture", optional = true }
-prisena-avro = { path = "../prisena-avro", optional = true }
-prisena-csv = { path = "../prisena-csv", optional = true }
-prisena-delta = { path = "../prisena-delta", optional = true }
-prisena-generator = { path = "../prisena-generator", optional = true }
-prisena-iceberg = { path = "../prisena-iceberg", optional = true }
-prisena-hudi = { path = "../prisena-hudi", optional = true }
+# The host owns Windows, Workspaces, Settings/Connection authority and Worker
+# supervision. It composes no format crate and no execution engine.
 prisena-model = { path = "../prisena-model" }
-prisena-orc = { path = "../prisena-orc", optional = true }
-prisena-paimon = { path = "../prisena-paimon", optional = true }
-prisena-parquet = { path = "../prisena-parquet", optional = true }
-prisena-query = { path = "../prisena-query", optional = true }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
-# Registering a pinned Paimon table as the read-only `data` table happens where
-# Sessions meet execution, so the kernel keeps this one provider dependency.
-paimon-datafusion = { workspace = true, optional = true }
-datafusion = { workspace = true, optional = true }
-async-trait = { version = "0.1", optional = true }
-async-stream = { version = "0.3", optional = true }
-bytes = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.3.4"
-http = { version = "1", optional = true }
-futures-util = { version = "0.3", optional = true }
-object_store = { workspace = true, optional = true }
-opendal = { workspace = true, optional = true }
-percent-encoding = { version = "=2.3.2", optional = true }
-quick-xml = { version = "=0.39.4", optional = true }
 reqsign-aws-core = "=3.1.0"
 reqsign-core = "=3.3.0"
-reqwest = { version = "=0.12.28", default-features = false, features = ["http2", "rustls-tls-native-roots", "stream"], optional = true }
 rustix = { version = "1.1.4", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = { version = "0.10.9", optional = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
-tokio-stream = { version = "0.1", optional = true }
 url = "2.5.8"
 zeroize = "1.9"
 
 [dev-dependencies]
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
-arrow-array = { workspace = true }
-arrow-schema = { workspace = true }
-http-body = "1"
-iceberg = { workspace = true }
 paimon = { workspace = true }
 parquet = { workspace = true, features = ["arrow"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }
-zip = { version = "8", default-features = false, features = ["deflate"] }
 
-[[test]]
-name = "connection_authority_contract"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "connection_registry_contract"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "delta_local_contract"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "generator_roundtrip"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "hudi_local_contract"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "iceberg_local_contract"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "process_admission"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "remote_access_contract"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "remote_process_admission"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "settings_migration_contract"
-required-features = ["compatibility-all"]
-
-[[test]]
-name = "silo_remote_workbench"
-required-features = ["compatibility-all"]
-
-[[example]]
-name = "generate_demo_parquet"
-required-features = ["compatibility-all"]
-
-[[example]]
-name = "measure_parquet_open"
-required-features = ["compatibility-all"]
-
-[[example]]
-name = "measure_physical_scale"
-required-features = ["compatibility-all"]

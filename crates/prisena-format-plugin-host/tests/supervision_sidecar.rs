@@ -13,8 +13,8 @@ use prisena_format_plugin_host::contract::{
     Sha256Digest, SourceMode, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
-    EmbeddedProviderDefinition, ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog,
-    StartupOutcome, managed_embedded_migration_provider_v1, start_inventory,
+    ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, StartupOutcome,
+    start_inventory,
     start_inventory_with_operations,
 };
 use sha2::{Digest, Sha256};
@@ -38,7 +38,7 @@ impl TempTree {
     }
 
     fn install(&self, workers: &[WorkerSpec]) -> (ExplicitInventoryProvider, HostCatalog) {
-        let catalog = HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new()).unwrap();
+        let catalog = HostCatalog::managed().unwrap();
         self.install_for_catalog(workers, catalog)
     }
 
@@ -237,15 +237,6 @@ fn startup(tree: &TempTree, workers: &[WorkerSpec]) -> StartupOutcome {
     start_inventory(&provider, &catalog)
 }
 
-fn startup_with_catalog(
-    tree: &TempTree,
-    workers: &[WorkerSpec],
-    catalog: HostCatalog,
-) -> StartupOutcome {
-    let (provider, catalog) = tree.install_for_catalog(workers, catalog);
-    start_inventory(&provider, &catalog)
-}
-
 fn assert_blocked_code(outcome: StartupOutcome, expected: &str) {
     let StartupOutcome::Blocked(blocked) = outcome else {
         panic!("worker failure published Ready");
@@ -345,16 +336,6 @@ fn real_sidecar_rejects_bad_hello_oversized_frame_and_early_exit() {
     let mut forged = parquet_worker("worker-good");
     forged.worker_group_id = "forged.parquet.worker";
     assert_blocked_code(startup(&tree, &[forged]), "WorkerProtocolFailure");
-}
-
-#[test]
-fn selected_worker_failure_blocks_instead_of_using_compiled_embedded_provider() {
-    let tree = TempTree::new("no-embedded-fallback");
-    let catalog = HostCatalog::managed([managed_embedded_migration_provider_v1()]).unwrap();
-    assert_blocked_code(
-        startup_with_catalog(&tree, &[parquet_worker("worker-bad-hello")], catalog),
-        "WorkerIdentityMismatch",
-    );
 }
 
 #[test]

@@ -20,7 +20,6 @@ use crate::application_settings::{
 use reqsign_aws_core::{Credential, EnvCredentialProvider, ProfileCredentialProvider};
 use reqsign_core::{Context, Error as ReqsignError, FileRead, ProvideCredential, StaticEnv};
 use serde::Serialize;
-#[cfg(feature = "selected-worker")]
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fmt;
@@ -45,7 +44,6 @@ pub struct ConnectionAuthority {
     credential_runtime: CredentialRuntime,
     credential_now: CredentialNow,
     native_credential_store: Option<NativeCredentialStore>,
-    #[cfg(feature = "selected-worker")]
     pending_worker_revision_fences: BTreeSet<String>,
 }
 
@@ -319,7 +317,6 @@ pub(crate) struct RemoteLeaseMaterial {
     pub(crate) connection_id: String,
     pub(crate) connection_display_name: String,
     pub(crate) connection_revision: String,
-    #[cfg_attr(not(feature = "selected-worker"), allow(dead_code))]
     pub(crate) credential_binding_id: String,
     pub(crate) endpoint: ConnectionEndpoint,
     pub(crate) addressing: Addressing,
@@ -329,12 +326,10 @@ pub(crate) struct RemoteLeaseMaterial {
     pub(crate) prefix: String,
     pub(crate) region_binding: RegionBinding,
     pub(crate) credential: RemoteCredentialMaterial,
-    #[cfg_attr(not(feature = "selected-worker"), allow(dead_code))]
     pub(crate) credential_expires_at: Option<SystemTime>,
 }
 
 /// Exact non-secret remote location installed in one trusted Worker epoch.
-#[cfg(feature = "selected-worker")]
 pub(crate) struct RemoteSessionBindingMaterial {
     pub(crate) connection_id: String,
     pub(crate) connection_display_name: String,
@@ -668,7 +663,6 @@ impl ConnectionAuthority {
             credential_runtime: CredentialRuntime::System,
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: None,
-            #[cfg(feature = "selected-worker")]
             pending_worker_revision_fences: BTreeSet::new(),
         }
     }
@@ -685,7 +679,6 @@ impl ConnectionAuthority {
             credential_runtime: CredentialRuntime::System,
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: Some(native_credential_store),
-            #[cfg(feature = "selected-worker")]
             pending_worker_revision_fences: BTreeSet::new(),
         }
     }
@@ -705,7 +698,6 @@ impl ConnectionAuthority {
             },
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: None,
-            #[cfg(feature = "selected-worker")]
             pending_worker_revision_fences: BTreeSet::new(),
         }
     }
@@ -1546,7 +1538,6 @@ impl ConnectionAuthority {
             if gate.revoke() {
                 revoked_revision_count += 1;
                 affected_active_lease_count += gate.active_leases.load(Ordering::Acquire);
-                #[cfg(feature = "selected-worker")]
                 self.pending_worker_revision_fences
                     .insert(key.connection_revision.clone());
             }
@@ -1560,7 +1551,6 @@ impl ConnectionAuthority {
     /// Transfers every newly installed native Revision fence to the shell so
     /// it can require matching acknowledgements from affected Worker epochs.
     /// Revisions are sorted, unique and contain no credential material.
-    #[cfg(feature = "selected-worker")]
     pub fn take_worker_revision_fences(&mut self) -> Vec<String> {
         std::mem::take(&mut self.pending_worker_revision_fences)
             .into_iter()
@@ -1700,7 +1690,6 @@ impl ConnectionAuthority {
                 && let Some(gate) = weak_gate.upgrade()
                 && gate.revoke()
             {
-                #[cfg(feature = "selected-worker")]
                 self.pending_worker_revision_fences
                     .insert(key.connection_revision.clone());
             }
@@ -2325,7 +2314,6 @@ impl SessionSourceAuthority {
         }
     }
 
-    #[cfg(feature = "selected-worker")]
     pub(crate) fn remote_binding(&self) -> RemoteSessionBindingMaterial {
         RemoteSessionBindingMaterial {
             connection_id: self.connection._connection_id.clone(),
@@ -3334,7 +3322,6 @@ mod tests {
         assert_eq!(ready.proof, ConnectionCheckProof::LocalConstructionOnly);
     }
 
-    #[cfg(feature = "selected-worker")]
     #[tokio::test]
     async fn session_source_freezes_without_credentials_and_survives_edit_and_forget_until_revoke()
     {
@@ -3468,7 +3455,6 @@ mod tests {
         authority
             .revoke_previous("connection.source", &current_revision)
             .expect("install the exact old-Revision fence");
-        #[cfg(feature = "selected-worker")]
         {
             assert_eq!(
                 authority.take_worker_revision_fences(),

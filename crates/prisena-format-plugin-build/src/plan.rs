@@ -5,7 +5,7 @@ use prisena_format_plugin_contract::{
     managed_function_catalog_sha256, managed_function_catalog_v1,
     managed_operation_contract_identity_v1, managed_startup_contract_identity_v1,
 };
-use prisena_format_plugin_host::{EmbeddedProviderDefinition, HostCatalog};
+use prisena_format_plugin_host::HostCatalog;
 use serde::Serialize;
 
 use crate::identity::sha256;
@@ -134,7 +134,7 @@ pub(crate) fn resolve_build_plan(
 ) -> Result<ApplicationBuildPlanV2, BuildFailure> {
     validate_platform(&request.platform)?;
     let catalog = managed_function_catalog_v1();
-    HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new())
+    HostCatalog::managed()
         .map_err(|_| BuildFailure::new(BuildFailureCode::InvalidCatalog, "managed-catalog"))?;
 
     let mut format_ids = catalog

@@ -49,7 +49,7 @@ pub enum FunctionRuntimeStatus {
     WorkerEpochFailed,
 }
 
-/// One fully started inventory, whether its selected providers are embedded,
+/// One fully started inventory, whether its selected providers are
 /// supervised workers, or a mixture of both.
 pub struct StartedInventory {
     inner: Box<StartedInventoryInner>,
@@ -124,10 +124,8 @@ impl StartedInventory {
             {
                 return None;
             }
-            match &format.provider {
-                AdmittedProvider::WorkerGroup { worker_group_id } => Some(worker_group_id.as_str()),
-                AdmittedProvider::EmbeddedMigration { .. } => None,
-            }
+            let AdmittedProvider::WorkerGroup { worker_group_id } = &format.provider;
+            Some(worker_group_id.as_str())
         });
         match worker_group {
             Some(worker_group_id) => match self.inner.workers.get_mut(worker_group_id) {

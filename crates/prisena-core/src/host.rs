@@ -1,22 +1,7 @@
-// Format-neutral selected Worker host. Concrete format behavior remains in
-// Worker adapters; this module owns only Window-scoped request/display state.
-
-pub mod application_preferences;
-pub mod application_settings;
-#[allow(dead_code)]
-pub mod connection_registry;
-pub mod open_budget_config;
-#[path = "selected_source_authority.rs"]
-mod source_authority;
-#[path = "selected_workspace.rs"]
-pub mod workspace_root;
-pub use source_authority::{LocalSourceSelection, RemoteSourceSelection};
-
-pub mod model {
-    pub use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy};
-}
-
-pub use prisena_model::CommandResult;
+//! The Window-scoped host: Host Session Handles, Worker Presentation
+//! Bindings, bounded Session Presentation Records, Job routing, generation
+//! publication and epoch-loss state. Concrete format behavior remains in
+//! Worker adapters.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -49,7 +34,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
 use crate::connection_registry::{AccessLease, SessionAccessIntent, SessionSourceAuthority};
-use crate::source_authority::{DelegatedSource, ResolvedCredential};
+use crate::source_authority::{
+    DelegatedSource, LocalSourceSelection, RemoteSourceSelection, ResolvedCredential,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -214,7 +201,13 @@ pub enum FormatJobTarget {
     Generation { generation_id: String },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum WorkspaceSourceSelection {
     StandaloneFile {
         root_id: String,
@@ -731,7 +724,7 @@ impl ProcessWorkbenchRuntime {
         Ok(Workbench {
             window_id: window_id.into(),
             process: Arc::clone(self),
-            workspace: workspace_root::SelectedWorkspaceRegistry::default(),
+            workspace: crate::workspace_root::SelectedWorkspaceRegistry::default(),
             state: Mutex::new(WorkbenchState::default()),
             closed: AtomicBool::new(false),
             shutdown_started: AtomicBool::new(false),
@@ -875,7 +868,7 @@ struct WorkbenchState {
 pub struct Workbench {
     window_id: String,
     process: Arc<ProcessWorkbenchRuntime>,
-    workspace: workspace_root::SelectedWorkspaceRegistry,
+    workspace: crate::workspace_root::SelectedWorkspaceRegistry,
     state: Mutex<WorkbenchState>,
     closed: AtomicBool,
     shutdown_started: AtomicBool,
@@ -886,7 +879,7 @@ impl Workbench {
         &self.window_id
     }
 
-    pub fn workspace(&self) -> &workspace_root::SelectedWorkspaceRegistry {
+    pub fn workspace(&self) -> &crate::workspace_root::SelectedWorkspaceRegistry {
         &self.workspace
     }
 
@@ -1159,7 +1152,7 @@ impl Workbench {
         match selection {
             WorkspaceSourceSelection::StandaloneFile { root_id, entry_id } => {
                 let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
-                if entry.structural_kind != workspace_root::WorkspaceStructuralKind::File {
+                if entry.structural_kind != crate::workspace_root::WorkspaceStructuralKind::File {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
                         "workspace-file",
@@ -1173,7 +1166,7 @@ impl Workbench {
             }
             WorkspaceSourceSelection::TableRoot { root_id, entry_id } => {
                 let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
-                if entry.structural_kind != workspace_root::WorkspaceStructuralKind::Directory {
+                if entry.structural_kind != crate::workspace_root::WorkspaceStructuralKind::Directory {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
                         "workspace-table",
@@ -1192,8 +1185,8 @@ impl Workbench {
             } => {
                 let root = self.workspace.resolve_entry(&root_id, &root_entry_id)?;
                 let metadata = self.workspace.resolve_entry(&root_id, &metadata_entry_id)?;
-                if root.structural_kind != workspace_root::WorkspaceStructuralKind::Directory
-                    || metadata.structural_kind != workspace_root::WorkspaceStructuralKind::File
+                if root.structural_kind != crate::workspace_root::WorkspaceStructuralKind::Directory
+                    || metadata.structural_kind != crate::workspace_root::WorkspaceStructuralKind::File
                 {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
@@ -4526,29 +4519,29 @@ mod tests {
         }
     }
 
-    impl workspace_root::WorkspaceFormatRecognizer for WorkspaceRecognizer {
+    impl crate::workspace_root::WorkspaceFormatRecognizer for WorkspaceRecognizer {
         fn bind_local_root(
             &self,
             _root: &Path,
-        ) -> Result<Arc<dyn workspace_root::BoundWorkspaceFormatRecognizer>, String> {
+        ) -> Result<Arc<dyn crate::workspace_root::BoundWorkspaceFormatRecognizer>, String> {
             Ok(Arc::new(BoundWorkspaceRecognizer))
         }
     }
 
-    impl workspace_root::BoundWorkspaceFormatRecognizer for BoundWorkspaceRecognizer {
+    impl crate::workspace_root::BoundWorkspaceFormatRecognizer for BoundWorkspaceRecognizer {
         fn recognize(
             &self,
             candidate_relative_path: &Path,
-        ) -> workspace_root::WorkspaceFormatRecognition {
+        ) -> crate::workspace_root::WorkspaceFormatRecognition {
             if candidate_relative_path
                 .extension()
                 .is_some_and(|extension| extension == "test")
             {
-                workspace_root::WorkspaceFormatRecognition::Candidate {
+                crate::workspace_root::WorkspaceFormatRecognition::Candidate {
                     format_id: "parquet".into(),
                 }
             } else {
-                workspace_root::WorkspaceFormatRecognition::NotTarget
+                crate::workspace_root::WorkspaceFormatRecognition::NotTarget
             }
         }
     }

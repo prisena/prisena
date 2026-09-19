@@ -1,15 +1,7 @@
-// Format-neutral Selected Worker Cohort facade. Concrete format commands are
-// intentionally absent: generic calls cross `dispatch_format_operation`, while
-// Session Query uses the semantic `dispatch_format_query` route.
+//! The Tauri shell: Window creation, native pickers, the application menu and
+//! the command facade over the format-neutral host in `prisena-core`.
 
-mod format_plugin_runtime;
-#[cfg(target_os = "macos")]
-mod macos_credential_sheet;
-#[cfg(target_os = "macos")]
-mod macos_keychain;
-mod native_shell_copy;
-mod selected_connection_runtime;
-mod workspace_webview;
+use crate::{connection_runtime, format_plugin_runtime, native_shell_copy, workspace_webview};
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -22,15 +14,17 @@ use prisena_core::application_preferences::{
 };
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
-    WorkspaceFormatRecognizer, WorkspaceRootSummary,
+    WorkspaceFormatRecognition, WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment, PrivateFormatPayload,
-    ProcessWorkbenchRuntime, PublishedGenerationBinding, SelectedGenerationDestination,
-    SelectedHostError, SessionReferenceKind, Workbench,
+    FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment, LocalSourceSelection,
+    PrivateFormatPayload, ProcessWorkbenchRuntime, PublishedGenerationBinding,
+    SelectedGenerationDestination, SelectedHostError, SessionPresentationState,
+    SessionReferenceKind, Workbench, WorkerPresentationBinding, WorkspaceSourceSelection,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
+use prisena_format_plugin_host::contract::grpc::valid_wire_id;
 use prisena_format_plugin_host::contract::grpc_wire::{
     AckDisposition, GenerationOutputDisposition, JobState, ResultDisposition, SubmissionDisposition,
 };
@@ -52,7 +46,7 @@ const OPEN_FOLDER_EVENT: &str = "prisena://native-menu/open-folder";
 const OPEN_SETTINGS_EVENT: &str = "prisena://native-menu/open-settings";
 
 #[derive(Clone)]
-struct SelectedHostState {
+pub(crate) struct SelectedHostState {
     inner: Arc<SelectedHostStateInner>,
 }
 
@@ -141,7 +135,7 @@ impl SelectedHostState {
         Ok(workbench)
     }
 
-    fn apply_worker_job_settings(
+    pub(crate) fn apply_worker_job_settings(
         &self,
         document_revision: u64,
         settings: prisena_format_plugin_host::contract::WorkerJobSettingsV1,
@@ -153,7 +147,7 @@ impl SelectedHostState {
             .map_err(command_error)
     }
 
-    fn install_worker_revision_fences(&self, revisions: &[String]) -> Result<(), String> {
+    pub(crate) fn install_worker_revision_fences(&self, revisions: &[String]) -> Result<(), String> {
         let workbenches = self
             .inner
             .windows
@@ -176,7 +170,7 @@ impl SelectedHostState {
         first_error.map_or(Ok(()), Err)
     }
 
-    fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
+    pub(crate) fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
         if !self.inner.catalog_verified.load(Ordering::Acquire) {
             return WorkerJobApplicationProjection::default();
         }
@@ -536,7 +530,7 @@ async fn dispatch_format_operation<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatOperationCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     let workbench = state.workbench(window.label())?;
@@ -600,7 +594,7 @@ async fn dispatch_format_generation<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatGenerationCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
@@ -667,7 +661,7 @@ async fn dispatch_format_generation<R: Runtime>(
 async fn dispatch_format_query<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatQueryCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     let workbench = state.workbench(window.label())?;
@@ -768,7 +762,7 @@ fn freeze_query_settings(
 async fn poll_format_job<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatJobIdRequest,
 ) -> Result<Option<FormatJobPollResponse>, String> {
     let workbench = state.workbench(window.label())?;
@@ -1199,6 +1193,391 @@ fn close_workspace_path<R: Runtime>(
     Ok(removed)
 }
 
+/// One Explorer entry (or entry pair) accepted as an Open source. The
+/// frontend chooses the Open operation from the live capability directory;
+/// the host resolves the entry to its canonical path and installs the source.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WorkspaceSourceCommandRequest {
+    operation_key: String,
+    open_request_id: String,
+    selection: WorkspaceSourceSelection,
+}
+
+#[tauri::command]
+async fn accept_workspace_entry_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: WorkspaceSourceCommandRequest,
+) -> Result<String, String> {
+    let workbench = state.workbench(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        workbench.accept_workspace_source(
+            &request.operation_key,
+            &request.open_request_id,
+            request.selection,
+        )
+    })
+    .await
+    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
+    .map_err(command_error)
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum LocalPickKind {
+    File,
+    Directory,
+}
+
+/// A native picker followed by host recognition and source installation. The
+/// map names the Open operation the frontend selected for each format it can
+/// currently request; an unrequestable format is refused before the picker
+/// result becomes authority.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LocalOpenSourceCommandRequest {
+    open_request_id: String,
+    kind: LocalPickKind,
+    operation_keys: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum LocalSourceSelectionKind {
+    StandaloneFile,
+    TableRoot,
+    TableRootWithMetadata,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum LocalOpenSourceResponse {
+    Canceled,
+    NotRecognized {
+        display_path: String,
+    },
+    Unavailable {
+        display_path: String,
+        code: String,
+        retryable: bool,
+    },
+    Accepted {
+        source_reference: String,
+        format_id: String,
+        selection: LocalSourceSelectionKind,
+        display_name: String,
+        display_path: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        metadata_relative_path: Option<String>,
+    },
+}
+
+#[tauri::command]
+async fn pick_local_open_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    request: LocalOpenSourceCommandRequest,
+) -> Result<LocalOpenSourceResponse, String> {
+    if !valid_wire_id(&request.open_request_id, 96) {
+        return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
+    }
+    let app = window.app_handle().clone();
+    let parent = window.clone();
+    let kind = request.kind;
+    let selected = tokio::task::spawn_blocking(move || {
+        let dialog = app.dialog().file().set_parent(&parent);
+        match kind {
+            LocalPickKind::File => dialog
+                .set_title(native_shell_copy::OPEN_FILE)
+                .blocking_pick_file(),
+            LocalPickKind::Directory => dialog
+                .set_title(native_shell_copy::OPEN_FOLDER)
+                .blocking_pick_folder(),
+        }
+    })
+    .await
+    .map_err(|_| "openPickerFailed".to_owned())?;
+    let Some(path) = selected else {
+        return Ok(LocalOpenSourceResponse::Canceled);
+    };
+    let path = path
+        .into_path()
+        .map_err(|_| "openPickerNonLocal".to_owned())?;
+    let workbench = state.workbench(window.label())?;
+    let recognizer = format_plugins.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        accept_picked_path(&workbench, &recognizer, &request, &path)
+    })
+    .await
+    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
+}
+
+fn accept_picked_path(
+    workbench: &Workbench,
+    recognizer: &dyn WorkspaceFormatRecognizer,
+    request: &LocalOpenSourceCommandRequest,
+    path: &std::path::Path,
+) -> Result<LocalOpenSourceResponse, String> {
+    let metadata =
+        std::fs::symlink_metadata(path).map_err(|_| "openPickerUnavailable".to_owned())?;
+    if metadata.file_type().is_symlink() || !(metadata.is_file() || metadata.is_dir()) {
+        return Err("openPickerUnavailable".to_owned());
+    }
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| "openPickerUnavailable".to_owned())?;
+    let display_path = canonical.to_string_lossy().into_owned();
+    let (Some(parent), Some(name)) = (canonical.parent(), canonical.file_name()) else {
+        return Ok(LocalOpenSourceResponse::NotRecognized { display_path });
+    };
+    let display_name = name.to_string_lossy().into_owned();
+    let bound = recognizer
+        .bind_local_root(parent)
+        .map_err(|_| "formatPluginRecognizerUnavailable".to_owned())?;
+    let format_id = match bound.recognize(std::path::Path::new(name)) {
+        WorkspaceFormatRecognition::NotTarget => {
+            return Ok(LocalOpenSourceResponse::NotRecognized { display_path });
+        }
+        WorkspaceFormatRecognition::Unavailable { code, retryable } => {
+            return Ok(LocalOpenSourceResponse::Unavailable {
+                display_path,
+                code,
+                retryable,
+            });
+        }
+        WorkspaceFormatRecognition::Candidate { format_id } => format_id,
+    };
+    let Some(operation_key) = request.operation_keys.get(&format_id) else {
+        return Err("formatPluginOperationUnavailable".to_owned());
+    };
+    let (selection, selection_kind, metadata_relative_path) = if metadata.is_dir() {
+        (
+            LocalSourceSelection::TableRoot(&canonical),
+            LocalSourceSelectionKind::TableRoot,
+            None,
+        )
+    } else if format_id == "iceberg" {
+        // A metadata file names its table root two levels up
+        // (`<table>/metadata/<version>.metadata.json`); the Worker validates
+        // the layout when it opens the table.
+        let root = parent
+            .parent()
+            .filter(|_| parent.file_name().is_some_and(|name| name == "metadata"))
+            .unwrap_or(parent);
+        let relative = canonical
+            .strip_prefix(root)
+            .map_err(|_| "openPickerUnavailable".to_owned())?
+            .to_string_lossy()
+            .into_owned();
+        (
+            LocalSourceSelection::TableRootWithMetadata {
+                root,
+                metadata: &canonical,
+            },
+            LocalSourceSelectionKind::TableRootWithMetadata,
+            Some(relative),
+        )
+    } else {
+        (
+            LocalSourceSelection::StandaloneFile(&canonical),
+            LocalSourceSelectionKind::StandaloneFile,
+            None,
+        )
+    };
+    let source_reference = workbench
+        .accept_local_source(operation_key, &request.open_request_id, selection)
+        .map_err(command_error)?;
+    Ok(LocalOpenSourceResponse::Accepted {
+        source_reference,
+        format_id,
+        selection: selection_kind,
+        display_name,
+        display_path,
+        metadata_relative_path,
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionPresentationResponse {
+    state: SessionPresentationState,
+    worker: WorkerPresentationBinding,
+    source_reference: String,
+    file_references: u32,
+    run_references: u32,
+    sql_draft: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    latest_run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    validated_route_intent_json: Option<String>,
+}
+
+fn private_payload_json(payload: PrivateFormatPayload) -> Result<String, String> {
+    String::from_utf8(payload.into_bytes()).map_err(|_| "formatPluginPrivateResponseInvalid".to_owned())
+}
+
+fn private_payload_from_json(json: Option<String>) -> Result<Option<PrivateFormatPayload>, String> {
+    json.map(|json| {
+        serde_json::from_str::<serde_json::Value>(&json)
+            .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
+        PrivateFormatPayload::new(json.into_bytes()).map_err(command_error)
+    })
+    .transpose()
+}
+
+#[tauri::command]
+fn read_session_presentation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    session_handle: String,
+) -> Result<SessionPresentationResponse, String> {
+    let workbench = state.workbench(window.label())?;
+    let record = workbench
+        .session_presentation(&session_handle)
+        .map_err(command_error)?;
+    Ok(SessionPresentationResponse {
+        state: record.state,
+        worker: record.attachment.worker,
+        source_reference: record.attachment.source_reference,
+        file_references: record.file_references,
+        run_references: record.run_references,
+        sql_draft: record.sql_draft,
+        latest_run_id: record.latest_run_id,
+        validated_route_intent_json: record
+            .validated_route_intent
+            .map(private_payload_json)
+            .transpose()?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionPresentationUpdateRequest {
+    session_handle: String,
+    sql_draft: String,
+    #[serde(default)]
+    validated_route_intent_json: Option<String>,
+    #[serde(default)]
+    latest_run_id: Option<String>,
+}
+
+#[tauri::command]
+fn update_session_presentation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionPresentationUpdateRequest,
+) -> Result<(), String> {
+    let workbench = state.workbench(window.label())?;
+    let route_intent = private_payload_from_json(request.validated_route_intent_json)?;
+    workbench
+        .update_session_presentation(
+            &request.session_handle,
+            request.sql_draft,
+            route_intent,
+            request.latest_run_id,
+        )
+        .map_err(command_error)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionReferenceRequest {
+    session_handle: String,
+    kind: SessionReferenceKind,
+}
+
+#[tauri::command]
+fn retain_session_reference<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionReferenceRequest,
+) -> Result<(), String> {
+    let workbench = state.workbench(window.label())?;
+    workbench
+        .retain_session_reference(&request.session_handle, request.kind)
+        .map_err(command_error)
+}
+
+#[tauri::command]
+async fn release_session_reference<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionReferenceRequest,
+) -> Result<bool, String> {
+    let workbench = state.workbench(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        workbench.release_session_reference(&request.session_handle, request.kind)
+    })
+    .await
+    .map_err(|_| "formatPluginSessionCloseFailed".to_owned())?
+    .map_err(command_error)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionReopenRequest {
+    failed_session_handle: String,
+    open_request_id: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionReopenResponse {
+    open_request_id: String,
+    source_reference: String,
+    sql_draft: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    requested_route_intent_json: Option<String>,
+}
+
+#[tauri::command]
+fn begin_session_reopen<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionReopenRequest,
+) -> Result<SessionReopenResponse, String> {
+    let workbench = state.workbench(window.label())?;
+    let seed = workbench
+        .begin_reopen(&request.failed_session_handle, &request.open_request_id)
+        .map_err(command_error)?;
+    Ok(SessionReopenResponse {
+        open_request_id: seed.open_request_id,
+        source_reference: seed.source_reference,
+        sql_draft: seed.sql_draft,
+        requested_route_intent_json: seed
+            .requested_route_intent
+            .map(private_payload_json)
+            .transpose()?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReopenedRouteRequest {
+    session_handle: String,
+    #[serde(default)]
+    route_intent_json: Option<String>,
+}
+
+#[tauri::command]
+fn validate_reopened_route<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: ReopenedRouteRequest,
+) -> Result<(), String> {
+    let workbench = state.workbench(window.label())?;
+    let route_intent = private_payload_from_json(request.route_intent_json)?;
+    workbench
+        .validate_reopened_route(&request.session_handle, route_intent)
+        .map_err(command_error)
+}
+
 macro_rules! unavailable_command {
     ($($name:ident),+ $(,)?) => {
         $(
@@ -1215,15 +1594,10 @@ unavailable_command!(
     resolve_aws_bucket_region,
     check_mounted_root,
     open_mounted_root,
-    activate_workspace_entry,
-    get_open_attempt,
-    get_open_requests,
-    get_quick_look_account,
     get_workspace_window_geometry,
     present_editor_window,
     focus_workspace_window,
     close_editor_window,
-    open_latest_revision,
 );
 
 #[tauri::command]
@@ -1362,7 +1736,7 @@ fn build_workbench_window<R: Runtime>(
     label: &str,
 ) -> tauri::Result<WebviewWindow<R>> {
     let builder = workspace_webview::workspace_webview_builder(app, label, WebviewUrl::default())
-        .title(native_shell_copy::SELECTED_HOST_TITLE)
+        .title(native_shell_copy::HOST_TITLE)
         .inner_size(1440.0, 920.0)
         .min_inner_size(1080.0, 700.0)
         .resizable(true)
@@ -1465,8 +1839,8 @@ pub fn run() {
         .manage(format_plugins)
         .manage(host)
         .setup(move |app| {
-            selected_connection_runtime::install_application_registry(app);
-            let registry = app.state::<selected_connection_runtime::ApplicationRegistryState>();
+            connection_runtime::install_application_registry(app);
+            let registry = app.state::<connection_runtime::ApplicationRegistryState>();
             let _ = tauri::async_runtime::block_on(registry.reconcile_credential_cleanup());
             if let Ok((revision, settings)) =
                 tauri::async_runtime::block_on(registry.worker_job_policy())
@@ -1512,6 +1886,14 @@ pub fn run() {
                     project_retained_format_evidence,
                     close_format_session,
                     close_inspection_session,
+                    accept_workspace_entry_source,
+                    pick_local_open_source,
+                    read_session_presentation,
+                    update_session_presentation,
+                    retain_session_reference,
+                    release_session_reference,
+                    begin_session_reopen,
+                    validate_reopened_route,
                     pick_local_workspace_root,
                     pick_generation_directory,
                     get_current_published_generation,
@@ -1522,31 +1904,26 @@ pub fn run() {
                     recognize_workspace_entries,
                     remove_workspace_root,
                     close_workspace_path,
-                    get_open_attempt,
-                    get_open_requests,
-                    get_quick_look_account,
                     open_mounted_root,
-                    activate_workspace_entry,
-                    selected_connection_runtime::read_application_settings,
-                    selected_connection_runtime::read_engine_options,
-                    selected_connection_runtime::apply_application_settings_mutation,
-                    selected_connection_runtime::get_connection_registry,
-                    selected_connection_runtime::recover_connection_registry,
-                    selected_connection_runtime::apply_connection_mutation,
-                    selected_connection_runtime::check_connection,
+                    connection_runtime::read_application_settings,
+                    connection_runtime::read_engine_options,
+                    connection_runtime::apply_application_settings_mutation,
+                    connection_runtime::get_connection_registry,
+                    connection_runtime::recover_connection_registry,
+                    connection_runtime::apply_connection_mutation,
+                    connection_runtime::check_connection,
                     discover_buckets,
                     resolve_aws_bucket_region,
                     check_mounted_root,
-                    selected_connection_runtime::revoke_previous_connection_revisions,
-                    selected_connection_runtime::export_connection_settings,
-                    selected_connection_runtime::import_connection_settings,
-                    selected_connection_runtime::reset_application_settings,
+                    connection_runtime::revoke_previous_connection_revisions,
+                    connection_runtime::export_connection_settings,
+                    connection_runtime::import_connection_settings,
+                    connection_runtime::reset_application_settings,
                     new_workbench_window,
                     get_workspace_window_geometry,
                     present_editor_window,
                     focus_workspace_window,
                     close_editor_window,
-                    open_latest_revision,
                     close_workbench_window,
                 ]);
             format_plugin_runtime::guard_invoke_handler(commands)

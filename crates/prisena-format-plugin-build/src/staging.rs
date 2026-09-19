@@ -1288,7 +1288,7 @@ mod tests {
         managed_function_catalog_v1, managed_startup_contract_identity_v1,
     };
     use prisena_format_plugin_host::{
-        EmbeddedProviderDefinition, ExplicitInventoryProvider, HostCatalog, verify_inventory,
+        ExplicitInventoryProvider, HostCatalog, verify_inventory,
     };
     use std::collections::BTreeSet;
     use std::os::unix::fs::symlink;
@@ -1553,7 +1553,7 @@ mod tests {
             _trace: &mut BuildTrace,
         ) -> Result<(), BuildFailure> {
             self.record("admit");
-            let catalog = HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new()).unwrap();
+            let catalog = HostCatalog::managed().unwrap();
             let provider = ExplicitInventoryProvider::new(
                 request.platform_root.clone(),
                 "inventory.json".into(),
