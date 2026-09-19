@@ -58,8 +58,8 @@ source repository.
   `docs/FORMAT_PLUGIN_STARTUP.md`. For Function/profile registration, live
   Callability, Status Bar recovery, lost File/Run presentation or multi-realm
   state, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`.
-- For Application Build Plan/cache/receipt/staging work, read ADR-0144 and the
-  build section of `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`.
+- For Application Build Plan/cache/receipt/staging work, read ADR-0144 and
+  `docs/APPLICATION_BUILD_PLAN.md`.
   `docs/FORMAT_PLUGIN_BUILDS.md`, `docs/FORMAT_PLUGIN_MIGRATION.md` and
   `docs/FORMAT_PLUGIN_CAPABILITIES.md` are archived historical inputs: their
   selection flags, two cohorts, per-format cutovers, `embeddedMigration`,

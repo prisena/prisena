@@ -9,30 +9,117 @@ use prisena_format_plugin_contract::Sha256Digest;
 use sha2::{Digest, Sha256};
 
 use crate::model::{
-    BUILD_SOURCE_SCHEMA_V1, BuildFailure, BuildFailureCode, FormatBuildSourceManifestV1,
-    FormatSourceEntryV1,
+    APPLICATION_BUILD_SOURCE_SCHEMA_V2, BuildFailure, BuildFailureCode, SourceEntryV2,
+    SourceManifestV2,
 };
-use crate::plan::CacheIdentityInputs;
+use crate::plan::{
+    ApplicationIdentityInputs, FRONTEND_PACKAGE_MANAGER_KEY, HOST_TAURI_CONFIG, PlanInputs,
+};
 
 const MAX_SOURCE_FILES: usize = 100_000;
 const MAX_SOURCE_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
-pub(crate) fn cache_identity_inputs(
-    repository_root: &Path,
-) -> Result<CacheIdentityInputs, BuildFailure> {
-    Ok(CacheIdentityInputs {
+pub(crate) fn plan_inputs(repository_root: &Path) -> Result<PlanInputs, BuildFailure> {
+    Ok(PlanInputs {
         cargo_lock_sha256: read_required_digest(repository_root, "Cargo.lock")?,
         rust_toolchain_sha256: read_required_digest(repository_root, "rust-toolchain.toml")?,
         bun_lock_sha256: read_required_digest(repository_root, "bun.lock")?,
         package_json_sha256: read_required_digest(repository_root, "package.json")?,
+        package_manager: declared_package_manager(repository_root)?,
+        application: application_identity(repository_root)?,
     })
+}
+
+const MAX_TRACKED_JSON_BYTES: u64 = 1024 * 1024;
+
+fn read_tracked_json(
+    repository_root: &Path,
+    relative: &str,
+) -> Result<serde_json::Value, BuildFailure> {
+    validate_relative_path(relative)?;
+    reject_symlink_ancestors(repository_root, Path::new(relative))?;
+    let path = repository_root.join(relative);
+    let metadata = std::fs::symlink_metadata(&path)
+        .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, relative))?;
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > MAX_TRACKED_JSON_BYTES
+    {
+        return Err(BuildFailure::new(
+            BuildFailureCode::SourceInputInvalid,
+            relative,
+        ));
+    }
+    serde_json::from_slice(
+        &std::fs::read(&path)
+            .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, relative))?,
+    )
+    .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, relative))
+}
+
+/// The exact `packageManager` pin of the root package manifest; the frontend
+/// cache cohort and plan record it verbatim.
+fn declared_package_manager(repository_root: &Path) -> Result<String, BuildFailure> {
+    let value = read_tracked_json(repository_root, "package.json")?;
+    let manager = value
+        .get(FRONTEND_PACKAGE_MANAGER_KEY)
+        .and_then(serde_json::Value::as_str)
+        .filter(|manager| {
+            manager.len() <= 64
+                && manager
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'@' | b'.' | b'-'))
+        })
+        .ok_or_else(|| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "packageManager"))?;
+    Ok(manager.to_owned())
+}
+
+/// Bundle identity from the tracked Tauri configuration. Only these four
+/// fields reach the plan; the orchestrator never lets the configuration choose
+/// resources or targets (ADR-0144).
+fn application_identity(repository_root: &Path) -> Result<ApplicationIdentityInputs, BuildFailure> {
+    let value = read_tracked_json(repository_root, HOST_TAURI_CONFIG)?;
+    let text = |pointer: &str, subject: &'static str, valid: fn(&str) -> bool| {
+        value
+            .pointer(pointer)
+            .and_then(serde_json::Value::as_str)
+            .filter(|text| !text.is_empty() && text.len() <= 64 && valid(text))
+            .map(str::to_owned)
+            .ok_or_else(|| BuildFailure::new(BuildFailureCode::SourceInputInvalid, subject))
+    };
+    Ok(ApplicationIdentityInputs {
+        product_name: text("/productName", "productName", |text| {
+            text.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'-' | b'_'))
+        })?,
+        bundle_identifier: text("/identifier", "identifier", |text| {
+            text.bytes().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'-')
+            })
+        })?,
+        version: text("/version", "version", dotted_number)?,
+        minimum_system_version: text(
+            "/bundle/macOS/minimumSystemVersion",
+            "minimumSystemVersion",
+            dotted_number,
+        )?,
+    })
+}
+
+fn dotted_number(text: &str) -> bool {
+    !text.starts_with('.')
+        && !text.ends_with('.')
+        && !text.contains("..")
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'.')
 }
 
 pub(crate) fn collect_source_manifest(
     repository_root: &Path,
     roots: &[String],
-) -> Result<FormatBuildSourceManifestV1, BuildFailure> {
+) -> Result<SourceManifestV2, BuildFailure> {
     let mut command = Command::new("git");
     command
         .arg("-C")
@@ -93,7 +180,7 @@ pub(crate) fn collect_source_manifest(
                 "source-bytes",
             ));
         }
-        entries.push(FormatSourceEntryV1 {
+        entries.push(SourceEntryV2 {
             path,
             bytes: bytes.to_string(),
             unix_mode: format!("{:04o}", mode & 0o7777),
@@ -102,8 +189,8 @@ pub(crate) fn collect_source_manifest(
     }
 
     let content_sha256 = source_manifest_identity(&entries);
-    Ok(FormatBuildSourceManifestV1 {
-        schema_version: BUILD_SOURCE_SCHEMA_V1.into(),
+    Ok(SourceManifestV2 {
+        schema_version: APPLICATION_BUILD_SOURCE_SCHEMA_V2.into(),
         entries,
         content_sha256,
     })
@@ -252,9 +339,9 @@ fn object_identity(metadata: &std::fs::Metadata) -> (u64, u64, u64, i64, i64, i6
     )
 }
 
-fn source_manifest_identity(entries: &[FormatSourceEntryV1]) -> Sha256Digest {
+fn source_manifest_identity(entries: &[SourceEntryV2]) -> Sha256Digest {
     let mut material = Sha256::new();
-    material.update(b"prisena-format-build-source-v1\0");
+    material.update(b"prisena-application-build-source-v2\0");
     material.update((entries.len() as u64).to_be_bytes());
     for entry in entries {
         update_length_prefixed(&mut material, entry.path.as_bytes());

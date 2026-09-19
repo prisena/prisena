@@ -218,11 +218,15 @@ it on restart.
 
 ## Development and packaged resources
 
-`bun run prisena:prepare/dev/build/verify` use the fixed Application Build Plan.
-Preparation verifies one current-platform Worker Package and both generator
-helper closures in an atomic worktree-local active tree. Unbundled development
-reads only that fixed tree. Application build copies exactly the matching
-Worker/resource subtree into the `.app` and writes a phase-complete receipt.
+`bun run prisena:prepare/dev/build/verify` implement the fixed
+[Application Build Plan](APPLICATION_BUILD_PLAN.md). Preparation builds and
+admits one current-platform Worker Package with both generator helper closures
+in an atomic worktree-local active tree. Unbundled development reads only that
+fixed tree. Application build copies exactly the matching Worker/resource
+subtree into the `.app` and writes a phase-complete receipt. A package's
+`helper` artifacts are the closure manifests of the helper trees staged beside
+`format-plugins/`; the host verifies them as plain descriptors and never
+executes them, because only the owning Worker launches helpers (ADR-0146).
 
 `format-host:check` proves that final core/Tauri normal/build dependency graphs
 contain no Worker runtime, engine, format, Query, Generator or helper. The

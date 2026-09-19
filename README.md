@@ -1114,6 +1114,7 @@ waiting behind hidden flags.
 - [Format Worker native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md)
 - [Format Worker startup and availability](docs/FORMAT_PLUGIN_STARTUP.md)
 - [Format-native frontend registration and live availability](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md)
+- [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md)
 - [Archived Format Plugin migration handoff](docs/FORMAT_PLUGIN_MIGRATION.md)
 - [Archived selective Format Plugin build contract](docs/FORMAT_PLUGIN_BUILDS.md)
 - [Paimon Table Target specification](docs/PAIMON_TABLE_TARGET.md)

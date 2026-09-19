@@ -66,8 +66,11 @@ mod test_adapter;
 use std::sync::Arc;
 
 use adapter::{WorkerAssembly, assemble_worker};
-use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet};
-use prisena_format_plugin_contract::{PlatformIdentity, grpc::valid_wire_id};
+use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet, DEFAULT_WORKER_ID};
+use prisena_format_plugin_contract::{
+    PlatformIdentity, WORKER_PACKAGE_DECLARATION_SCHEMA_V1, WorkerPackageDeclarationV1,
+    grpc::valid_wire_id, managed_function_catalog_sha256, managed_startup_contract_identity_v1,
+};
 #[cfg(any(
     feature = "format-parquet",
     feature = "format-csv",
@@ -150,6 +153,49 @@ pub fn run_native_default_worker() -> Result<(), NativeWorkerError> {
     let platform = native_platform();
     let assembly = assemble_compiled_worker(&platform)?;
     process::run(assembly, &platform)
+}
+
+/// The exact package declaration of this compiled executable (ADR-0144). The
+/// Application Build Plan renders the package manifest and fixed inventory from
+/// it and then proves the staged bytes through real startup admission; nothing
+/// printed here grants runtime authority.
+pub fn package_declaration() -> Result<WorkerPackageDeclarationV1, NativeWorkerError> {
+    let platform = native_platform();
+    let assembly = assemble_compiled_worker(&platform)?;
+    let catalog = assembly.catalog();
+    Ok(WorkerPackageDeclarationV1 {
+        schema_version: WORKER_PACKAGE_DECLARATION_SCHEMA_V1.into(),
+        startup_contract: managed_startup_contract_identity_v1(&platform),
+        function_catalog_sha256: managed_function_catalog_sha256(),
+        platform,
+        worker_group_id: DEFAULT_WORKER_ID.into(),
+        format_ids: catalog.format_ids().to_vec(),
+        provided_function_ids: catalog.function_ids().to_vec(),
+        compiled_private_roles: catalog.compiled_private_roles().to_vec(),
+        build_groups: catalog.build_groups().to_vec(),
+        operation_catalog: catalog.operation_catalog().clone(),
+    })
+}
+
+/// Print the package declaration as one pretty JSON document and report
+/// whether the process should exit successfully. Only the build orchestrator
+/// asks for it, before any inherited stream or Job exists.
+pub fn print_package_declaration() -> i32 {
+    match package_declaration().and_then(|declaration| {
+        serde_json::to_string_pretty(&declaration).map_err(|_| NativeWorkerError {
+            code: "packageDeclarationUnserializable",
+            subject: "package-declaration".into(),
+        })
+    }) {
+        Ok(json) => {
+            println!("{json}");
+            0
+        }
+        Err(error) => {
+            eprintln!("prisena default worker: {error}");
+            1
+        }
+    }
 }
 
 /// Runs the doc-hidden lifecycle helper mode before Worker startup.
@@ -941,12 +987,23 @@ mod tests {
     fn current_default_build_assembles_only_the_nonshipping_adapter() {
         let assembly = assemble_compiled_worker(&native_platform()).unwrap();
         assert_eq!(assembly.catalog().format_ids(), ["parquet"]);
-        assert_eq!(
-            assembly.catalog().compiled_private_roles(),
-            [
-                "adapter.parquet.lifecycle-test.v1",
-                "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
-            ]
-        );
+        let mut expected = vec![
+            "adapter.parquet.lifecycle-test.v1".to_owned(),
+            "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
+                .to_owned(),
+        ];
+        for function in &prisena_format_plugin_contract::managed_function_catalog_v1().functions {
+            if assembly
+                .catalog()
+                .function_ids()
+                .contains(&function.function_id)
+            {
+                expected.extend(function.uses.iter().cloned());
+            }
+        }
+        expected.sort();
+        expected.dedup();
+        assert_eq!(assembly.catalog().compiled_private_roles(), expected);
+        assert!(expected.contains(&"shared.query-engine".to_owned()));
     }
 }

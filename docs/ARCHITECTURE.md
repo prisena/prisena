@@ -1379,14 +1379,16 @@ shell's job because only the shell can obtain that authorization; validating it
 is the kernel's, so no frontend can widen discovery by handing over a string.
 
 `prisena-format-plugin-build` is a separate build-time module. Its
-`FormatBuildWorkspace` interface accepts one complete request and owns strict
-selection parsing, coarse/private closure, worktree-local cache identities,
-tracked-plus-dirty source manifests, selected helper preparation, streamed
-artifact assembly, startup admission, exact receipts, execution reports, and
-atomic active staging. It depends on the startup contract and host admission
-modules but no Tauri shell. Its current host-only and test-worker profiles are
-foundation evidence; the static all-format application remains the
-Compatibility Cohort.
+`FormatBuildWorkspace` interface accepts one fixed request (profile and current
+macOS target) and owns the deterministic Application Build Plan, worktree-local
+cache cohorts, the closed tracked-plus-dirty source manifest, the all-format
+Default Format Worker build and package declaration, helper preparation,
+startup admission, atomic active staging, host and frontend builds, `.app`
+assembly, phase-complete receipts, execution reports and the engine-free host
+graph gate (see [the build plan](APPLICATION_BUILD_PLAN.md)). It depends on the
+startup contract and host admission modules but no Tauri shell. Until the
+cutover the host it builds still carries the `selected-worker` feature and the
+static all-format application remains the shipped default.
 
 `prisena-format-plugin-contract` also owns the complete operation envelope and
 identity. `prisena-format-worker-runtime` is the first-party worker-side module;
@@ -1413,7 +1415,7 @@ to the implementation.
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Format frontend registration | The generated catalog (`formatPluginStartup.generated.ts`), eight `FormatFrontendModule`s, strict directory decoder/admission, one `FormatCapabilityStore` per realm and the `FormatCapabilities` facade under `src/formats/frontend/` | Keep one frontend bundle; cross-check every compiled module against the generated eight-format catalog (one owner per Function, exact ownership, acyclic same-format prerequisites); strictly decode the native Format Capability Directory and admit it per root/Worker scope; derive Function Callability (`syncing` / `requestable` / `unavailable` with a reason) from live Worker state through one observable store per main/Editor realm; map actions through format-owned helpers, with `notProvided`, `notApplicable` and `unresolved` carrying no fabricated Function ID; keep table child routes parent-owned; perform no discovery, native authority or Workspace lifecycle transition beyond handing each applied directory to the owner reducer's epoch-loss transition |
-| Format build orchestration | `FormatBuildWorkspace` and `prisena-format-build` in `crates/prisena-format-plugin-build` | Resolve one argument-only Format Build Selection into exact coarse groups, private roles, functions, helpers, worker grouping, cache roles, and source roots; hash the closed current source closure; build the test worker or retain the Compatibility Cohort; stream and atomically replace one worktree-local active tree; independently re-admit it; bind it to an exact receipt; and archive commands, cache state, Cargo Fresh units and timings, helper/frontend work, artifacts, and resource counters. Own no runtime format operation or Tauri lifecycle |
+| Format build orchestration | `FormatBuildWorkspace`, `prisena-format-build` and `check_host_graph` in `crates/prisena-format-plugin-build` | Resolve the fixed Application Build Plan (one all-format Default Format Worker, one frontend, one host and both helper closures) for the current macOS target and profile; hash the closed current source closure; build the Worker into its own cache cohort, validate its printed package declaration and render manifest, operation catalog, helper manifests and inventory; prepare and verify helper closures; admit the staged tree through real startup; atomically replace one worktree-local active tree; build the host and frontend and assemble the exact per-platform `.app`; bind every phase to a prepared/development/application receipt; archive commands, cache state, Cargo units and timings, work, sizes and resource counters; and reject engine, format, Worker-runtime or helper packages in the host graph. Own no runtime format operation or Tauri lifecycle |
 | Format operation contract | Generated Protobuf descriptor, exact contract/catalog identities and fixed gRPC bounds in `crates/prisena-format-plugin-contract` | Define the two common gRPC services and typed identity/lifecycle/authority/policy/transfer messages; derive one platform/SDK-specific identity from the descriptor set, RPC modes, fixed bounds and semantic revisions; keep format-private JSON behind exact schema digests without defining a common evidence shape |
 | Format worker runtime | `run_native_worker_process`, `GrpcWorkerRuntime` and its private `JobRuntime` in `crates/prisena-format-worker-runtime` | Validate the cleared process envelope, exact three inherited Unix streams, startup Request/Hello/Stopped correlation and compiled catalog before serving two one-shot tonic connections; bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity; own bounded submission retirement, oldest-eligible queues, class/Session/Window capacity, credential readiness, coalesced progress, cancel drain, repeatable result fetch/receipt/expiry, orphan Open Session release, retained projection admission, owner release and shutdown around one private adapter seam |
 | Default Format Worker package | Private adapter catalog and one `prisena-default-worker` executable in `crates/prisena-default-worker` | Own unconditional DataFusion and the eight exact internal format-feature closures; validate unique owners, prerequisite graphs, complete callable Functions and private profiles; bind the canonical private-catalog digest into Request/Hello; route every Session-bound Job/projection and Session/process cleanup through the publishing adapter. Only the non-shipping lifecycle adapter is assembled today, while incomplete production and isolated-feature binaries fail before Hello |
