@@ -13,18 +13,18 @@ import {
 } from "../src/api/paimonBrowserFixtures";
 import {
   inspectionOutlineAncestorIds,
-  projectInspectionOutline,
+  projectInspectionOutline as projectInspectionOutlineWith,
 } from "../src/components/workbench/inspectionOutlineModel";
 import {
   inspectionOutlineRowVisual,
   loadInspectionOutlineRow,
 } from "../src/components/workbench/InspectionSessionOutline";
 import {
-  projectInspectionNavigation,
-  projectQuickInspectionNavigation,
+  projectInspectionNavigation as projectInspectionNavigationWith,
+  projectQuickInspectionNavigation as projectQuickInspectionNavigationWith,
   type InspectionNavigationNode,
 } from "../src/components/workbench/inspectionNavigationModel";
-import { projectActiveTabTools } from "../src/components/workbench/activeTabTools";
+import { projectActiveTabTools as projectActiveTabToolsWith } from "../src/components/workbench/activeTabTools";
 import {
   makeMockColumnChunks,
   makeMockParquetPages,
@@ -61,7 +61,36 @@ import {
 } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import { evidenceWindowRows } from "../src/evidenceWindow";
-import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
+import {
+  createReducedFormatFrontendsForTest,
+  createCompleteFormatFrontendsForTest,
+} from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+/** Test-local default: production call sites read the live realm directory. */
+const projectActiveTabTools = (
+  a0: Parameters<typeof projectActiveTabToolsWith>[0],
+  capabilities: Parameters<typeof projectActiveTabToolsWith>[1] = completeFormatFrontends,
+) => projectActiveTabToolsWith(a0, capabilities);
+
+/** Test-local default: production call sites read the live realm directory. */
+const projectQuickInspectionNavigation = (
+  a0: Parameters<typeof projectQuickInspectionNavigationWith>[0], a1: Parameters<typeof projectQuickInspectionNavigationWith>[1],
+  capabilities: Parameters<typeof projectQuickInspectionNavigationWith>[2] = completeFormatFrontends,
+) => projectQuickInspectionNavigationWith(a0, a1, capabilities);
+
+/** Test-local default: production call sites read the live realm directory. */
+const projectInspectionNavigation = (
+  a0: Parameters<typeof projectInspectionNavigationWith>[0], a1: Parameters<typeof projectInspectionNavigationWith>[1],
+  capabilities: Parameters<typeof projectInspectionNavigationWith>[2] = completeFormatFrontends,
+) => projectInspectionNavigationWith(a0, a1, capabilities);
+
+/** Test-local default: production call sites read the live realm directory. */
+const projectInspectionOutline = (
+  a0: Parameters<typeof projectInspectionOutlineWith>[0], a1: Parameters<typeof projectInspectionOutlineWith>[1], a2: Parameters<typeof projectInspectionOutlineWith>[2],
+  capabilities: Parameters<typeof projectInspectionOutlineWith>[3] = completeFormatFrontends,
+) => projectInspectionOutlineWith(a0, a1, a2, capabilities);
+
 import { parquetPageCollectionKey } from "../src/workbench/previewScope";
 
 const labels: InspectionNavigationLabels = {
@@ -188,6 +217,8 @@ function session(options: {
       modifiedAt: mockPaimonOverview.modifiedAt,
       openedAt: mockPaimonOverview.modifiedAt,
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       hasError: false,
       closing: false,
       route,
@@ -313,7 +344,7 @@ describe("Bound Revision Outline projection", () => {
       }),
     };
     const admitted = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.membership",
@@ -331,7 +362,9 @@ describe("Bound Revision Outline projection", () => {
       `account-data-file:${identity.dataFileIdentityReference}`,
     );
 
-    expect(admitted.decision("parquet.open").decision).toBe("notSelected");
+    expect(admitted.capability("parquet.open").callability).toEqual({
+      state: "unavailable", reason: "notDeclared", entryReference: null, code: null,
+    });
     expect(identityNode?.children[0]).toMatchObject({
       id: "nested-row-groups",
       route: {
@@ -360,7 +393,7 @@ describe("Bound Revision Outline projection", () => {
     });
 
     const membershipOnly = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.membership",
@@ -386,7 +419,7 @@ describe("Bound Revision Outline projection", () => {
 
   test("gates Paimon logical and retained-format child Preview independently", () => {
     const logicalOnly = createReducedFormatFrontendsForTest({
-      available: ["paimon.recognize", "paimon.open"],
+      declared: ["paimon.recognize", "paimon.open"],
     });
     expect(projectActiveTabTools(session({
       route: { root: "file", file: paimonRoute({ page: "overview" }) },
@@ -426,7 +459,7 @@ describe("Bound Revision Outline projection", () => {
       },
     });
     const childStructureOnly = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.membership",
@@ -434,7 +467,7 @@ describe("Bound Revision Outline projection", () => {
       ],
     });
     const childPreview = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.membership",
@@ -447,7 +480,7 @@ describe("Bound Revision Outline projection", () => {
       .not.toContain("preview");
     expect(projectActiveTabTools(topLevelOrc, childPreview).availableViews)
       .toContain("preview");
-    expect(childPreview.decision("parquet.preview").decision).toBe("notSelected");
+    expect(childPreview.capability("parquet.preview").callability.state).toBe("unavailable");
 
     const contradicted = session({
       routePage: identities,
@@ -511,7 +544,7 @@ describe("Bound Revision Outline projection", () => {
       error: null,
     };
     const withoutIntrospection = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.membership",

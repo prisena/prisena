@@ -9,6 +9,7 @@
  * is what keeps the browser preview's ids from colliding.
  */
 import { browserOpen, cancelBrowserRequest } from "./browserOpenRequests";
+import { browserMockWorkerPresentationBinding } from "../formats/frontend/browserMock";
 import {
   makeMockParquetPages,
   mockDelay,
@@ -151,9 +152,11 @@ export function freshMockOverview<T extends FileOverview>(
   entryId: string | null = primaryMockEntryId,
 ): T {
   browserSessionSequence += 1;
+  const worker = browserMockWorkerPresentationBinding();
   const overview = {
     ...template,
     sessionId: `${template.sessionId}-open-${browserSessionSequence}`,
+    ...(worker === null ? {} : { worker }),
   };
   browserSessions.set(overview.sessionId, { entryId, overview });
   return overview;

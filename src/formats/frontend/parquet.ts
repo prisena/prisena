@@ -7,7 +7,7 @@ import {
   notApplicableFormatNativeAction,
   projectFormatNativeAction,
   projectedFunction,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
   type ParquetFunctionId,
@@ -42,14 +42,14 @@ function requiredFunction(route: ParquetFileRoute): ParquetFunctionId {
 
 /** Explicit Page Introspect for a standalone Parquet Session. */
 export function projectParquetPageIntrospect(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   route: ParquetFileRoute,
 ): FormatNativeActionProjection<"pageIntrospect"> {
   if (route.page !== "page") {
     return notApplicableFormatNativeAction("parquetFile", "pageIntrospect");
   }
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "parquetFile",
     "pageIntrospect",
     "parquet.page-introspect",
@@ -58,11 +58,11 @@ export function projectParquetPageIntrospect(
 
 /** Every standalone Parquet structural Route retains a bounded Preview scope. */
 export function projectParquetPreview(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   _route: ParquetFileRoute,
 ): FormatNativeActionProjection<"preview"> {
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "parquetFile",
     "preview",
     "parquet.preview",
@@ -71,14 +71,14 @@ export function projectParquetPreview(
 
 /** Use the existing format-native subject mapper as the applicability owner. */
 export function projectParquetQuickLook(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   route: ParquetFileRoute,
 ): FormatNativeActionProjection<"quickLook"> {
   if (parquetQuickLookSubject(route) === null) {
     return notApplicableFormatNativeAction("parquetFile", "quickLook");
   }
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "parquetFile",
     "quickLook",
     "parquet.quick-look",
@@ -88,13 +88,14 @@ export function projectParquetQuickLook(
 export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "parquetFile",
+    formatId: "parquet",
     functionIds: PARQUET_FUNCTION_IDS,
     queryFunctionId: "parquet.query",
   }),
   dispatchOperation: dispatchFormatOperation,
   projectRoute(
     route: Parameters<FormatFrontendModule["projectRoute"]>[0],
-    admitted: AdmittedFormatFunctions,
+    capabilities: FormatCapabilities,
   ) {
     if (route.kind !== "parquetFile") {
       throw new FormatFrontendError(
@@ -104,7 +105,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     }
     return freezeRouteProjection(
       "parquetFile",
-      projectedFunction(admitted, requiredFunction(route.page)),
+      projectedFunction(capabilities, requiredFunction(route.page)),
     );
   },
 });

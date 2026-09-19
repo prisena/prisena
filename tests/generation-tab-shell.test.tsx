@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
 import {
   FormatFrontendProvider,
-  bundledFormatFrontends,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { I18nProvider } from "../src/i18n";
 import { ThemeProvider } from "../src/theme";
 import type { GenerationTabBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
@@ -28,7 +31,7 @@ const workspaceActions = {
   navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {},
   async openFile() {}, async openOrc() {}, async openAvro() {}, async openCsv() {}, async openPaimonTable() {}, async openIcebergTable() {},
   async openDeltaTable() {}, async openHudiTable() {}, async openGeneratedTarget() {}, async pickWorkspaceRoot() {}, async loadWorkspaceEntries() {},
-  async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {}, async retryFailedOpen() {},
+  async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {}, async retryFailedOpen() {}, async reopenLostSession() {},
   async openLatestRevision() {},
 } satisfies InspectorWorkspaceActions;
 
@@ -47,7 +50,7 @@ describe("generation Tab in the Workbench shell", () => {
     };
     const markup = renderToStaticMarkup(
       <I18nProvider>
-        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+        <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
           <ThemeProvider>
             <InspectorWorkbench auxiliaryWindow generatorController={controller}
               workspaceRoot={null}
@@ -68,7 +71,7 @@ describe("generation Tab in the Workbench shell", () => {
     const pane: WorkspacePaneBinding = { id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab };
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+        <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
           <ThemeProvider>
             <InspectorWorkbench
               generatorController={idleGeneratorController()}

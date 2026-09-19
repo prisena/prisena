@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+/** Test-local default: production call sites read the live realm directory. */
+const projectActiveTabTools = (
+  a0: Parameters<typeof projectActiveTabToolsWith>[0],
+  capabilities: Parameters<typeof projectActiveTabToolsWith>[1] = completeFormatFrontends,
+) => projectActiveTabToolsWith(a0, capabilities);
+
 import { mockOverview, mockQueryResult } from "../src/mockData";
 import type { InspectionSessionBinding, InspectionTabBinding, QueryResult } from "../src/types";
 import { projectActiveRunContext } from "../src/components/workbench/activeRunContext";
-import { projectActiveTabTools } from "../src/components/workbench/activeTabTools";
+import { projectActiveTabTools as projectActiveTabToolsWith } from "../src/components/workbench/activeTabTools";
 
 function query(runId: string): QueryResult {
   return { ...mockQueryResult, runId };
@@ -58,6 +67,8 @@ const reference = {
   modifiedAt: "2026-08-08T00:00:00Z",
   openedAt: "2026-08-08T00:00:00Z",
   duplicateOrdinal: 1,
+  presentation: { state: "live" as const },
+  resourceReport: "notReported" as const,
   hasError: false,
   closing: false,
 };

@@ -84,8 +84,9 @@ import {
   tabContextMenuEntries,
 } from "./workbenchContextMenus";
 import {
-  useAdmittedFormatFunctions,
-  type AdmittedFormatFunctions,
+  isRequestableCallability,
+  useFormatCapabilities,
+  type FormatCapabilities,
 } from "../../formats/frontend";
 
 export const PaneNavigation = memo(function PaneNavigation({
@@ -804,12 +805,12 @@ function Breadcrumbs({
   onNavigate(route: InspectionRoute): void;
 }) {
   const { t } = useI18n();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
   const items = breadcrumbItems(session, t);
   const currentRouteAvailable = breadcrumbRouteAvailable(
     session,
     session.route,
-    admittedFormatFunctions,
+    formatCapabilities,
   );
   return (
     <nav className="structural-breadcrumbs" aria-label={t("workspace.breadcrumbAria")}>
@@ -819,7 +820,7 @@ function Breadcrumbs({
           const route = item.route && breadcrumbRouteAvailable(
             session,
             item.route,
-            admittedFormatFunctions,
+            formatCapabilities,
           )
             ? item.route
             : undefined;
@@ -893,14 +894,14 @@ function Breadcrumbs({
 function breadcrumbRouteAvailable(
   session: InspectionSessionBinding,
   route: InspectionRoute,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
 ): boolean {
   if (route.root !== "file") return true;
   if (
     session.data.targetKind !== "parquetFile"
     && session.data.targetKind !== "paimonTable"
   ) return true;
-  return admittedFormatFunctions.projectRoute(route.file).required.decision === "available";
+  return isRequestableCallability(formatCapabilities.projectRoute(route.file).required.callability);
 }
 
 function breadcrumbIcon(

@@ -7,6 +7,7 @@ import {
   ActivePageDetailContextRail,
 } from "./ActiveDataContextRail";
 import { projectActivePhysicalEntriesContext } from "./activeTabTools";
+import { useFormatCapabilities } from "../../formats/frontend";
 import {
   FileDataToolFrame,
   useFileDataToolPresentation,
@@ -19,7 +20,8 @@ export function PhysicalEntriesToolView() {
   const { metadataColumnsVisible } = useFileDataToolPresentation();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
-  const context = projectActivePhysicalEntriesContext(session);
+  const formatCapabilities = useFormatCapabilities();
+  const context = projectActivePhysicalEntriesContext(session, formatCapabilities);
 
   if (!context || !session) return null;
   const state = context.detailState;

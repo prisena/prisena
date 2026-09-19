@@ -1,76 +1,89 @@
 import type { FileRoute, TargetKind } from "../../types";
 import type { dispatchFormatOperation } from "../../api/formatOperation";
+import type {
+  FormatFunctionId,
+  ManagedFormatId,
+  ManagedFormatTargetKind,
+} from "./catalog";
+import type {
+  FormatCapabilityDirectory,
+  QualifiedFunctionImplementation,
+} from "./directory";
 
-export type ManagedFormatTargetKind = "parquetFile" | "paimonTable";
+export type {
+  AvroFunctionId,
+  CsvFunctionId,
+  DeltaFunctionId,
+  FormatFunctionId,
+  HudiFunctionId,
+  IcebergFunctionId,
+  ManagedFormatId,
+  ManagedFormatTargetKind,
+  OrcFunctionId,
+  PaimonFunctionId,
+  ParquetFunctionId,
+} from "./catalog";
 
-export type ParquetFunctionId =
-  | "parquet.recognize"
-  | "parquet.open"
-  | "parquet.schema"
-  | "parquet.row-groups"
-  | "parquet.column-chunks"
-  | "parquet.pages"
-  | "parquet.quick-look"
-  | "parquet.preview"
-  | "parquet.page-introspect"
-  | "parquet.query"
-  | "parquet.generate";
-
-export type PaimonFunctionId =
-  | "paimon.recognize"
-  | "paimon.open"
-  | "paimon.snapshot"
-  | "paimon.schema"
-  | "paimon.manifests"
-  | "paimon.membership"
-  | "paimon.layout"
-  | "paimon.changelog"
-  | "paimon.indexes"
-  | "paimon.quick-look"
-  | "paimon.logical-preview"
-  | "paimon.query"
-  | "paimon.generate"
-  | "paimon.child.parquet.structure"
-  | "paimon.child.parquet.preview"
-  | "paimon.child.parquet.page-introspect"
-  | "paimon.child.orc.structure"
-  | "paimon.child.orc.preview"
-  | "paimon.child.orc.stream-introspect"
-  | "paimon.child.avro.structure"
-  | "paimon.child.avro.preview"
-  | "paimon.child.avro.block-detail";
-
-export type FormatFunctionId = ParquetFunctionId | PaimonFunctionId;
+/** A Worker state under which activation may create a bounded host request. */
+export type RequestableWorkerStatus = "checking" | "notStarted" | "starting" | "ready";
 
 /**
- * A defined function is either admitted by the frozen startup snapshot or
- * deliberately not selected for this application lifetime. Compilation is a
- * separate, coarser packaging decision.
- * `notProvided` is not a function decision: it means a requested native action
- * has no function counterpart and therefore carries no Function ID.
+ * Why a declared Function cannot be requested right now. Each reason names the
+ * scope that failed: the Worker entry, the root inventory/contract, this
+ * realm's synchronization, or the fixed build that never declared it.
  */
-export type FormatFunctionDecision = "available" | "notSelected";
+export type FormatFunctionUnavailableReason =
+  | "workerFailed"
+  | "workerStopping"
+  | "workerRejected"
+  | "rootFailed"
+  | "rootStopping"
+  | "rootRejected"
+  | "syncFault"
+  | "notDeclared";
 
-export interface FormatFunctionSelection {
-  /** Kept as a string so admission can reject untrusted manifest values. */
-  readonly id: string;
-  readonly decision: FormatFunctionDecision;
-}
+/**
+ * Function Callability (ADR-0145): derived from the live directory, never
+ * copied into a format module and never an authorization. `requestable` is a
+ * presentation fact; native admission still decides every call.
+ */
+export type FormatFunctionCallability =
+  | { readonly state: "syncing" }
+  | {
+      readonly state: "requestable";
+      readonly workerStatus: RequestableWorkerStatus;
+      readonly entryReference: string;
+      readonly epochReference: string | null;
+    }
+  | {
+      readonly state: "unavailable";
+      readonly reason: FormatFunctionUnavailableReason;
+      readonly entryReference: string | null;
+      /** One safe fixed code explaining the scope's failure, when the directory carries one. */
+      readonly code: string | null;
+    };
 
-export interface FormatFunctionSnapshot {
-  readonly id: FormatFunctionId;
+export type RequestableFormatFunctionCallability = Extract<
+  FormatFunctionCallability,
+  { state: "requestable" }
+>;
+
+export interface FormatCapabilityProjection {
+  readonly functionId: FormatFunctionId;
   readonly owner: ManagedFormatTargetKind;
-  readonly decision: FormatFunctionDecision;
+  readonly callability: FormatFunctionCallability;
+  /** The verified qualified implementation of the selected Worker, when any. */
+  readonly implementation: QualifiedFunctionImplementation | null;
 }
 
 export interface ProjectedFormatFunction {
   readonly functionId: FormatFunctionId;
-  readonly decision: FormatFunctionDecision;
+  readonly callability: FormatFunctionCallability;
 }
 
 /**
- * Format actions stay named by their caller. A real function counterpart keeps
- * its startup decision; an action with no counterpart has no synthetic ID.
+ * Format actions stay named by their caller. A real Function counterpart keeps
+ * its live Callability; an action with no counterpart has no synthetic ID.
  */
 export type FormatNativeActionProjection<Action extends string = string> =
   | {
@@ -78,7 +91,7 @@ export type FormatNativeActionProjection<Action extends string = string> =
       readonly targetKind: TargetKind;
       readonly action: Action;
       readonly functionId: FormatFunctionId;
-      readonly decision: FormatFunctionDecision;
+      readonly callability: FormatFunctionCallability;
     }
   | {
       readonly kind: "notProvided";
@@ -99,26 +112,36 @@ export type FormatNativeActionProjection<Action extends string = string> =
 
 export interface FormatFrontendRouteProjection {
   readonly targetKind: ManagedFormatTargetKind;
-  /** The one function that owns this exact format-native File Route. */
+  /** The one Function that owns this exact format-native File Route. */
   readonly required: ProjectedFormatFunction;
 }
 
 export interface FormatFrontendModuleDescriptor {
   readonly targetKind: ManagedFormatTargetKind;
+  readonly formatId: ManagedFormatId;
+  /** Exactly the generated catalog's Functions for this format, in catalog order. */
   readonly functionIds: readonly FormatFunctionId[];
   /** Workbench Query asks the descriptor directly; it is not a File Route. */
-  readonly queryFunctionId: FormatFunctionId | null;
+  readonly queryFunctionId: FormatFunctionId;
 }
 
-export interface AdmittedFormatFunctions {
-  /** A runtime-immutable view over every known function decision. */
-  readonly snapshot: ReadonlyMap<FormatFunctionId, FormatFunctionSnapshot>;
-  decision(functionId: FormatFunctionId): FormatFunctionSnapshot;
-  /** Reject an operation before it reaches native I/O when it is unavailable. */
-  requireAvailable(functionId: FormatFunctionId): FormatFunctionSnapshot;
-  /** Project only format-native File Routes through their owning adapter. */
+export type FormatCapabilityPhase = "syncing" | "synced" | "faulted";
+
+/**
+ * The one narrow facade every route, Tool, Outline, Query and I/O consumer
+ * reads. It hides directory revisions, Worker tables and events; a new facade
+ * replaces the old one atomically whenever the realm's directory changes.
+ */
+export interface FormatCapabilities {
+  readonly phase: FormatCapabilityPhase;
+  /** The last valid decoded directory this realm applied, if any. */
+  readonly directory: FormatCapabilityDirectory | null;
+  capability(functionId: FormatFunctionId): FormatCapabilityProjection;
+  /** Reject an operation before native I/O when its Function is not requestable. */
+  requireRequestable(functionId: FormatFunctionId): FormatCapabilityProjection;
+  /** Project only format-native File Routes through their owning module. */
   projectRoute(route: FileRoute): FormatFrontendRouteProjection;
-  /** Project Workbench-owned Query from a descriptor without invoking an adapter. */
+  /** Project Workbench-owned Query from a descriptor without invoking a module. */
   projectQuery(
     targetKind: ManagedFormatTargetKind,
   ): FormatNativeActionProjection<"query">;
@@ -137,22 +160,19 @@ export interface FormatFrontendModule {
    */
   projectRoute(
     route: FileRoute,
-    admitted: AdmittedFormatFunctions,
+    capabilities: FormatCapabilities,
   ): FormatFrontendRouteProjection;
 }
 
 export type FormatFrontendErrorCode =
+  | "invalidCatalog"
   | "unknownFunction"
-  | "invalidSelection"
-  | "invalidDecision"
-  | "duplicateFunction"
   | "duplicateTargetKind"
   | "duplicateFunctionOwner"
   | "frontendOwnerMismatch"
-  | "availableWithoutFrontendOwner"
+  | "incompleteModuleOwnership"
   | "unknownFunctionDependency"
   | "functionDependencyCycle"
-  | "incompleteFunctionClosure"
   | "unsupportedTargetKind"
   | "routeTargetMismatch"
   | "conflictingChildRoute"
@@ -161,9 +181,9 @@ export type FormatFrontendErrorCode =
   | "invalidProjection"
   | "projectionTargetMismatch"
   | "undeclaredProjectedFunction"
-  | "projectionDecisionMismatch"
+  | "projectionCallabilityMismatch"
   | "functionUnavailable"
-  | "missingStartupProvider";
+  | "missingCapabilityProvider";
 
 export class FormatFrontendError extends Error {
   readonly code: FormatFrontendErrorCode;
@@ -176,21 +196,40 @@ export class FormatFrontendError extends Error {
   }
 }
 
-export function projectedFunction(
-  admitted: AdmittedFormatFunctions,
-  functionId: FormatFunctionId,
-): ProjectedFormatFunction {
-  const value = admitted.decision(functionId);
-  return Object.freeze({ functionId, decision: value.decision });
+export function isRequestableCallability(
+  callability: FormatFunctionCallability,
+): callability is RequestableFormatFunctionCallability {
+  return callability.state === "requestable";
 }
 
-/** Legacy formats remain statically available until their adapters migrate. */
-export function formatFileRouteIsAvailable(
-  admitted: AdmittedFormatFunctions,
+/** The presentation test every route, Tool and Outline gate shares. */
+export function formatActionIsRequestable(
+  action: FormatNativeActionProjection,
+): boolean {
+  return action.kind === "function" && isRequestableCallability(action.callability);
+}
+
+export function formatFunctionIsRequestable(
+  capabilities: FormatCapabilities,
+  functionId: FormatFunctionId,
+): boolean {
+  return isRequestableCallability(capabilities.capability(functionId).callability);
+}
+
+export function projectedFunction(
+  capabilities: FormatCapabilities,
+  functionId: FormatFunctionId,
+): ProjectedFormatFunction {
+  const value = capabilities.capability(functionId);
+  return Object.freeze({ functionId, callability: value.callability });
+}
+
+/** Every File Route is format-native now; each of the eight modules owns its own. */
+export function formatFileRouteIsRequestable(
+  capabilities: FormatCapabilities,
   route: FileRoute,
 ): boolean {
-  if (route.kind !== "parquetFile" && route.kind !== "paimonTable") return true;
-  return admitted.projectRoute(route).required.decision === "available";
+  return isRequestableCallability(capabilities.projectRoute(route).required.callability);
 }
 
 export function freezeRouteProjection(
@@ -204,7 +243,7 @@ export function freezeRouteProjection(
 }
 
 export function projectFormatNativeAction<Action extends string>(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   targetKind: TargetKind,
   action: Action,
   functionId: FormatFunctionId | null,
@@ -212,7 +251,7 @@ export function projectFormatNativeAction<Action extends string>(
   if (functionId === null) {
     return Object.freeze({ kind: "notProvided", targetKind, action });
   }
-  const value = admitted.decision(functionId);
+  const value = capabilities.capability(functionId);
   if (value.owner !== targetKind) {
     throw new FormatFrontendError(
       "frontendOwnerMismatch",
@@ -224,7 +263,7 @@ export function projectFormatNativeAction<Action extends string>(
     targetKind,
     action,
     functionId,
-    decision: value.decision,
+    callability: value.callability,
   });
 }
 
@@ -236,7 +275,7 @@ export function notApplicableFormatNativeAction<Action extends string>(
   return Object.freeze({ kind: "notApplicable", targetKind, action });
 }
 
-/** The action cannot yet choose a child function without retained source data. */
+/** The action cannot yet choose a child Function without retained source data. */
 export function unresolvedChildFormatAction<Action extends string>(
   targetKind: TargetKind,
   action: Action,

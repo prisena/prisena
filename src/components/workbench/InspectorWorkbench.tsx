@@ -97,8 +97,9 @@ import {
 } from "./FileDataToolPresentation";
 import { WorkbenchDockHost } from "./WorkbenchDockHost";
 import { ContextMenuProvider } from "../overlays/ContextMenu";
+import { WorkerAvailabilityPanelProvider } from "./workerAvailabilityPanel";
 import { useNoTextSelectionGuard } from "../../shared/textSelection";
-import { useAdmittedFormatFunctions } from "../../formats/frontend";
+import { useFormatCapabilities } from "../../formats/frontend";
 import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import { OpenAttemptProgress } from "./OpenAttemptProgress";
 import { WorkspaceWelcome } from "./WorkspaceWelcome";
@@ -170,6 +171,7 @@ export function InspectorWorkbench({
       actions={workspaceActions}
     >
       <ContextMenuProvider>
+        <WorkerAvailabilityPanelProvider>
         <FileDataToolPresentationProvider>
           <InspectorWorkbenchLayout
             capabilities={capabilities}
@@ -181,6 +183,7 @@ export function InspectorWorkbench({
             browserPreview={browserPreview}
           />
         </FileDataToolPresentationProvider>
+        </WorkerAvailabilityPanelProvider>
       </ContextMenuProvider>
     </WorkbenchProjectionProvider>
   );
@@ -201,7 +204,7 @@ function InspectorWorkbenchLayout({
   capabilities: WorkbenchWindowCapabilities;
 }) {
   const { t } = useI18n();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
   const {
     paneMap,
     paneCount,
@@ -239,8 +242,8 @@ function InspectorWorkbenchLayout({
   const activeSession = activePane?.activeSession ?? null;
   const activeOpeningTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
   const activeTabTools = useMemo(
-    () => projectActiveTabTools(activeSession, admittedFormatFunctions),
-    [activeSession, admittedFormatFunctions],
+    () => projectActiveTabTools(activeSession, formatCapabilities),
+    [activeSession, formatCapabilities],
   );
   useEffect(() => {
     const element = workbenchRef.current;

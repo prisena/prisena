@@ -1,4 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import {
+  FormatFrontendProvider,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
+} from "../src/formats/frontend";
+
+const fixedCapabilityStore = createFixedFormatCapabilityStore(createCompleteFormatFrontendsForTest());
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -60,6 +67,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openMountedRoot() {},
   async cancelOpenAttempt() {},
   async retryFailedOpen() {},
+  async reopenLostSession() {},
   activatePane() {},
   activateTab() {},
   async closeTab() {},
@@ -176,6 +184,8 @@ function renderPhysicalEntries(
     modifiedAt: mockOverview.modifiedAt,
     openedAt: mockOverview.modifiedAt,
     duplicateOrdinal: 1,
+    presentation: { state: "live" as const },
+    resourceReport: "notReported" as const,
     hasError: false,
     closing: false,
     route,
@@ -234,6 +244,7 @@ function renderPhysicalEntries(
   };
 
   return renderToStaticMarkup(
+    <FormatFrontendProvider store={fixedCapabilityStore}>
     <I18nProvider locale="en">
       <WorkbenchProjectionProvider
         panes={[pane]}
@@ -247,6 +258,7 @@ function renderPhysicalEntries(
           <PhysicalEntriesToolView />
         </FileDataToolPresentationProvider>
       </WorkbenchProjectionProvider>
-    </I18nProvider>,
+    </I18nProvider>
+  </FormatFrontendProvider>,
   );
 }

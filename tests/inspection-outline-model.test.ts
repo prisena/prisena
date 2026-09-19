@@ -19,7 +19,7 @@ import type {
 } from "../src/types";
 import {
   inspectionOutlineAncestorIds,
-  projectInspectionOutline,
+  projectInspectionOutline as projectInspectionOutlineWith,
 } from "../src/components/workbench/inspectionOutlineModel";
 import {
   InspectionSessionOutline,
@@ -31,15 +31,36 @@ import {
 } from "../src/components/workbench/InspectionSessionOutline";
 import { I18nProvider } from "../src/i18n";
 import {
-  projectInspectionNavigation,
-  projectQuickInspectionNavigation,
+  projectInspectionNavigation as projectInspectionNavigationWith,
+  projectQuickInspectionNavigation as projectQuickInspectionNavigationWith,
   type InspectionNavigationLabels,
 } from "../src/components/workbench/inspectionNavigationModel";
 import {
   FormatFrontendProvider,
-  bundledFormatFrontends,
   createReducedFormatFrontendsForTest,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+/** Test-local default: production call sites read the live realm directory. */
+const projectQuickInspectionNavigation = (
+  a0: Parameters<typeof projectQuickInspectionNavigationWith>[0], a1: Parameters<typeof projectQuickInspectionNavigationWith>[1],
+  capabilities: Parameters<typeof projectQuickInspectionNavigationWith>[2] = completeFormatFrontends,
+) => projectQuickInspectionNavigationWith(a0, a1, capabilities);
+
+/** Test-local default: production call sites read the live realm directory. */
+const projectInspectionNavigation = (
+  a0: Parameters<typeof projectInspectionNavigationWith>[0], a1: Parameters<typeof projectInspectionNavigationWith>[1],
+  capabilities: Parameters<typeof projectInspectionNavigationWith>[2] = completeFormatFrontends,
+) => projectInspectionNavigationWith(a0, a1, capabilities);
+
+/** Test-local default: production call sites read the live realm directory. */
+const projectInspectionOutline = (
+  a0: Parameters<typeof projectInspectionOutlineWith>[0], a1: Parameters<typeof projectInspectionOutlineWith>[1], a2: Parameters<typeof projectInspectionOutlineWith>[2],
+  capabilities: Parameters<typeof projectInspectionOutlineWith>[3] = completeFormatFrontends,
+) => projectInspectionOutlineWith(a0, a1, a2, capabilities);
+
 import { parquetPageCollectionKey } from "../src/workbench/previewScope";
 import {
   createInspectionOutlineDisclosureState,
@@ -164,6 +185,8 @@ function session(
       modifiedAt: "2026-08-08T00:00:00Z",
       openedAt: "2026-08-08T00:00:00Z",
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       hasError: false,
       closing: false,
     },
@@ -283,6 +306,8 @@ function paimonSession({
       modifiedAt: mockPaimonOverview.modifiedAt,
       openedAt: "2026-08-08T00:00:00Z",
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       hasError: false,
       closing: false,
     },
@@ -388,7 +413,7 @@ function entryAt(ordinal: number) {
 describe("full Inspection Outline projection", () => {
   test("filters Parquet routes and Query through a reduced function snapshot", () => {
     const admitted = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -413,7 +438,7 @@ describe("full Inspection Outline projection", () => {
 
   test("retains an unavailable Paimon route as a container for an available descendant", () => {
     const admitted = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.schema",
@@ -710,7 +735,7 @@ describe("full Inspection Outline projection", () => {
       .toMatchObject({ label: "Stored payload", current: true });
 
     const throughPages = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -734,7 +759,7 @@ describe("full Inspection Outline projection", () => {
     });
 
     const throughRowGroups = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -774,7 +799,7 @@ describe("full Inspection Outline projection", () => {
     ))).toBe(true);
 
     const throughColumns = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -1266,7 +1291,7 @@ describe("Outline disclosure ownership and accessibility", () => {
       createElement(
         FormatFrontendProvider,
         {
-          admitted: bundledFormatFrontends,
+          store: createFixedFormatCapabilityStore(completeFormatFrontends),
           children: createElement(InspectionSessionOutline, {
             session: session(),
             labels,

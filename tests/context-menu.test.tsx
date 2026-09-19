@@ -62,6 +62,8 @@ function fileTab(tabId: string, sessionId = `session-${tabId}`): FileTab {
     modifiedAt: "2026-09-01T08:00:00Z",
     openedAt: "2026-09-09T08:00:00Z",
     duplicateOrdinal: 1,
+    presentation: { state: "live" as const },
+    resourceReport: "notReported" as const,
     hasError: false,
     closing: false,
   };

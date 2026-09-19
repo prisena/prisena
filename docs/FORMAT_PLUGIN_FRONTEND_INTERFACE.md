@@ -1,13 +1,18 @@
 # Format-native frontend registration and live availability
 
 > [!IMPORTANT]
-> **Native directory implemented; frontend implementation pending.** The
-> `selected-worker` host now publishes the bounded full-read directory,
+> **Native directory and frontend implemented; product cutover pending.** The
+> `selected-worker` host publishes the bounded full-read directory,
 > application-wide revision event and exact-revision retry command described
-> below. Production frontend registration still covers only Parquet/Paimon,
-> reads one immutable Ready/Blocked startup snapshot and uses
-> `available/notSelected`. The generated all-format registry, observable store,
-> Callability projection and presentation remain follow-up work.
+> below. The frontend now generates its eight-format catalog from the Rust
+> contract (`src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`),
+> cross-checks the eight compiled modules under `src/formats/frontend/`, decodes
+> the directory strictly, keeps one observable store per realm, derives Function
+> Callability, publishes the Status Bar Worker Availability Summary/panel with
+> Retry, and marks Sessions lost on epoch loss with same-slot Reopen. Until the
+> application cutover, the default `compatibility-all` build registers no
+> directory command, so native realms show a synchronization fault there while
+> the Browser Mock exercises every state through the same decoder and store.
 
 Read this document when changing Function/profile registration, route/action
 projection, live Worker availability, multi-realm updates, lost Session/Run

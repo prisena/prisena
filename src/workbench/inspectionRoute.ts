@@ -1,4 +1,5 @@
 import type {
+  TargetKind,
   DeltaArenaRoot,
   AvroFileRoute,
   CsvFileRoute,
@@ -120,6 +121,20 @@ export function addressedAvroSubjectKey(route: InspectionRoute): string | null {
   if (route.file.kind === "avroFile") return "session";
   const fileReference = addressedFileReference(route);
   return fileReference === undefined ? null : `file:${fileReference}`;
+}
+
+/** The landing Route of any Session target; every format has an overview page. */
+export function overviewFileRoute(kind: TargetKind): FileRoute {
+  switch (kind) {
+    case "parquetFile": return parquetRoute({ page: "overview" });
+    case "orcFile": return orcRoute({ page: "overview" });
+    case "avroFile": return avroRoute({ page: "overview" });
+    case "csvFile": return csvRoute({ page: "overview" });
+    case "paimonTable": return paimonRoute({ page: "overview" });
+    case "icebergTable": return icebergRoute({ page: "overview" });
+    case "deltaTable": return deltaRoute({ page: "overview" });
+    case "hudiTable": return hudiRoute({ page: "overview" });
+  }
 }
 
 export function csvRoute(page: CsvFileRoute): FileRoute {

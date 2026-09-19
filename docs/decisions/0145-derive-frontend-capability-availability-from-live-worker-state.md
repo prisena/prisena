@@ -10,8 +10,10 @@
   recommended design without another per-question approval round. The native
   bounded directory, full-read command, revision event and retry command were
   implemented in the `selected-worker` composition on 2026-09-17. The generated
-  frontend registry, observable store, Status Bar, lost-Session/Reopen behavior
-  and Browser Mock acceptance remain pending.
+  frontend registry, observable store, Status Bar surface, lost-Session/Reopen
+  behavior and Browser Mock scenarios were implemented on 2026-09-19; the
+  native multi-Window process-loss/retry gate closes with the application
+  cutover.
 - **Decision ticket:** [Decide frontend availability derived from live worker
   catalogs](https://github.com/prisena/prisena/issues/297)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

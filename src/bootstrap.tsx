@@ -5,46 +5,91 @@ import { EditorWindowApp } from "./components/workbench/EditorWindowApp";
 import { editorWindowId } from "./editorWindows";
 import {
   FormatFrontendProvider,
-  FormatPluginStartupFailure,
-  loadFormatPluginStartup,
-  type FormatPluginStartup,
+  FormatFrontendRegistryFailure,
+  browserMockCapabilityDirectory,
+  createFormatCapabilityStore,
+  isNativeRealm,
+  nativeCapabilityDirectoryDependencies,
+  validateFormatFrontendRegistry,
+  windowVisibility,
+  type FormatCapabilityStore,
 } from "./formats/frontend";
 import { I18nProvider } from "./i18n";
 import { ThemeProvider } from "./theme";
 
 export interface PrisenaBootstrapDependencies {
-  readonly loadStartup?: () => Promise<FormatPluginStartup>;
+  /** Test seam. Production validates the eight bundled modules against the generated catalog. */
+  readonly validateRegistry?: () => void;
+  /** Test seam. Production subscribes to the native directory or the Browser Mock's. */
+  readonly createStore?: () => FormatCapabilityStore;
   readonly mount?: (content: ReactNode) => void;
   readonly currentEditorWindowId?: () => string | null;
 }
 
 /**
- * Hold the first React mount until this renderer realm has decoded the one
- * process startup result. Detached Editor realms call the same function and
- * construct their own immutable frontend registry from that result.
+ * Mount the ordinary Workbench immediately with a syncing capability
+ * directory. Only a corrupt compiled registry keeps a full-screen failure:
+ * the application cannot map its own routes then. Native package, Worker or
+ * directory failures render through the Status Bar while the host stays
+ * usable (ADR-0145).
  */
 export async function bootstrapPrisena(
   dependencies: PrisenaBootstrapDependencies = {},
 ): Promise<void> {
-  const startup = await (dependencies.loadStartup ?? loadFormatPluginStartup)();
-  const currentEditorWindowId = dependencies.currentEditorWindowId
-    ?? editorWindowId;
-  const content = startup.status === "ready"
-    ? (
+  const mount = dependencies.mount ?? mountRoot;
+  try {
+    (dependencies.validateRegistry ?? validateFormatFrontendRegistry)();
+  } catch (error) {
+    mount(
+      <StrictMode>
         <I18nProvider locale="en">
-          <FormatFrontendProvider admitted={startup.admittedFormatFunctions}>
-            <ThemeProvider>
-              <ReadyApplication currentEditorWindowId={currentEditorWindowId} />
-            </ThemeProvider>
-          </FormatFrontendProvider>
+          <FormatFrontendRegistryFailure error={error} />
         </I18nProvider>
-      )
-    : (
-        <I18nProvider locale="en">
-          <FormatPluginStartupFailure startup={startup} />
-        </I18nProvider>
-      );
-  (dependencies.mount ?? mountRoot)(<StrictMode>{content}</StrictMode>);
+      </StrictMode>,
+    );
+    return;
+  }
+  const store = (dependencies.createStore ?? createRealmFormatCapabilityStore)();
+  const currentEditorWindowId = dependencies.currentEditorWindowId ?? editorWindowId;
+  mount(
+    <StrictMode>
+      <I18nProvider locale="en">
+        <FormatFrontendProvider store={store}>
+          <ThemeProvider>
+            <ReadyApplication currentEditorWindowId={currentEditorWindowId} />
+          </ThemeProvider>
+        </FormatFrontendProvider>
+      </I18nProvider>
+    </StrictMode>,
+  );
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("beforeunload", () => store.stop());
+  }
+  await store.start();
+}
+
+/** One store per realm: native Windows read the application registry, the Browser Mock its fixture. */
+export function createRealmFormatCapabilityStore(): FormatCapabilityStore {
+  if (isNativeRealm()) {
+    return createFormatCapabilityStore({
+      ...nativeCapabilityDirectoryDependencies(),
+      onVisible: windowVisibility,
+    });
+  }
+  const mock = browserMockCapabilityDirectory();
+  if (typeof window !== "undefined") {
+    // A console seam for driving Worker states in the Browser Mock; it is not
+    // reachable from native realms and drives nothing but the mock fixture.
+    (window as Window & { __prisenaBrowserMock?: unknown }).__prisenaBrowserMock = {
+      capabilityDirectory: mock,
+    };
+  }
+  return createFormatCapabilityStore({
+    listen: mock.listen,
+    read: mock.read,
+    retry: mock.retry,
+    onVisible: windowVisibility,
+  });
 }
 
 function ReadyApplication({

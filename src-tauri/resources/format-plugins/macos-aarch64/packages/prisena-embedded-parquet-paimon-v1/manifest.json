@@ -3,7 +3,7 @@
   "packageId": "prisena.embedded.parquet-paimon.v1",
   "startupContract": {
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
-    "startupContractDigestSha256": "2f94ddbac31d7145d6891e4a134eb6dcbe15694f38ccc97aae8c8df95cf206dc"
+    "startupContractDigestSha256": "b6145ed3dc745b1809eb7bc98f432d81eab8ebff3e644202a7f523e665f4ab54"
   },
   "platform": {
     "operatingSystem": "macos",
@@ -58,7 +58,7 @@
   "formats": [
     {
       "formatId": "paimon",
-      "frontendContractSha256": "da83306a485d8f8d61868b012061e7d90d28183a3ec58fae95d142ddebfd7483",
+      "frontendContractSha256": "46f6d1ca1d87c112428843b3e8a5edc2bdee11a212a8c48feb1641f8c2ed5aa4",
       "providedFunctions": [
         "paimon.changelog",
         "paimon.child.avro.block-detail",
@@ -105,7 +105,7 @@
     },
     {
       "formatId": "parquet",
-      "frontendContractSha256": "771acf4d67a90800b851dcfb80256431e7538c5802c2ddbd89fa4c58a60bef98",
+      "frontendContractSha256": "db2a6c79351539b6d0a94e63f56ece97b526376002a3d2c2d530e914ed2941cd",
       "providedFunctions": [
         "parquet.column-chunks",
         "parquet.generate",

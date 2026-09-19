@@ -7,8 +7,9 @@
 > lazy Workers, publishes the bounded revisioned capability directory, keeps
 > offline recognition, isolates epoch loss and supports exact-revision retry.
 > The application still defaults to the static `compatibility-all` composition.
-> The observable frontend store, Status Bar recovery surface, lost-Session
-> presentation and final provider cutover remain later tickets.
+> The observable frontend store, Status Bar recovery surface and lost-Session
+> presentation now exist in the frontend; the final provider cutover remains a
+> later ticket.
 
 Read this document for inventory admission, package verification, Worker
 Availability, lazy start/retry, recognition, frontend status publication and

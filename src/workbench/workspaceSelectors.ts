@@ -859,6 +859,8 @@ export function projectInspectionSessionReference(
     modifiedAt: session.overview.modifiedAt,
     openedAt: session.openedAt,
     duplicateOrdinal: session.duplicateOrdinal,
+    presentation: session.presentation,
+    resourceReport: session.resourceReport,
   };
 }
 

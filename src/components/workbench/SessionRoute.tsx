@@ -54,6 +54,7 @@ import {
   deltaRoute,
   hudiRoute,
   inspectionRouteKey,
+  overviewFileRoute,
   orcRoute,
   paimonAccountRequestForPage,
   paimonAccountRequestForRoute,
@@ -183,7 +184,7 @@ import {
   type WorkbenchScrollMemory,
 } from "./WorkbenchProjectionContext";
 import {
-  formatFileRouteIsAvailable,
+  formatFileRouteIsRequestable,
   projectPaimonAvroBlockDetail,
   projectPaimonOrcStreamIntrospect,
   projectPaimonParquetPageIntrospect,
@@ -193,11 +194,16 @@ import {
   projectParquetPreview,
   projectParquetQuickLook,
   resolvePaimonChildFormat,
-  useAdmittedFormatFunctions,
-  type AdmittedFormatFunctions,
-  type FormatFunctionId,
+  formatActionIsRequestable,
+  formatFunctionIsRequestable,
+  isRequestableCallability,
+  useFormatCapabilities,
+  type FormatCapabilities,
   type FormatNativeActionProjection,
+  type ProjectedFormatFunction,
 } from "../../formats/frontend";
+import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
+import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
 
 export const SessionRoute = memo(function SessionRoute({
   session,
@@ -208,23 +214,24 @@ export const SessionRoute = memo(function SessionRoute({
   const { runningSessionId, scrollMemory } = useWorkbenchPane();
   const openReadersBusy = useOpenReadersBusy();
   const workspaceActions = useWorkbenchActions();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
+  const lost = session.tab.presentation.state === "lost";
   const onNavigate = useCallback((route: InspectionRoute) => {
+    // A lost Session keeps its last delivered evidence but no route action:
+    // Reopen is the only way forward (ADR-0145).
+    if (lost) return;
     if (
       route.root === "file"
-      && !formatFileRouteIsAvailable(admittedFormatFunctions, route.file)
+      && !formatFileRouteIsRequestable(formatCapabilities, route.file)
     ) return;
-    if (
-      route.root === "query"
-      && (session.data.targetKind === "parquetFile"
-        || session.data.targetKind === "paimonTable")
-    ) {
-      const query = admittedFormatFunctions.projectQuery(session.data.targetKind);
-      if (query.kind !== "function" || query.decision !== "available") return;
+    if (route.root === "query") {
+      const query = formatCapabilities.projectQuery(session.data.targetKind);
+      if (!formatActionIsRequestable(query)) return;
     }
     workspaceActions.navigate(session.tab.tabId, route);
   }, [
-    admittedFormatFunctions,
+    formatCapabilities,
+    lost,
     session.data.targetKind,
     session.tab.tabId,
     workspaceActions,
@@ -246,16 +253,23 @@ export const SessionRoute = memo(function SessionRoute({
         * is inert on the routes that draw no identity bar — Query, the Run
         * pages, and the Revision page itself, which names the hash rather
         * than printing it as an address. */}
+      {lost && session.tab.kind === "file" && <LostSessionBanner session={session} />}
+      <div
+        className={lost ? "session-lost__evidence" : undefined}
+        aria-disabled={lost || undefined}
+      >
       <RevisionLinkScope onOpen={openRevision}>
         <SessionRouteView
           session={session}
-          admittedFormatFunctions={admittedFormatFunctions}
+          formatCapabilities={formatCapabilities}
           scrollMemory={scrollMemory}
           // Native arbitrates Query start against Open dispatch at one Window
           // gate and *refuses* rather than queues, so this is a real wait with
           // a real cause. Carrying the cause rather than a bare boolean is what
           // stops the Run button from simply going dead with nothing to read.
-          queryBlockedReason={openReadersBusy
+          queryBlockedReason={lost
+            ? t("workerAvailability.lostBody")
+            : openReadersBusy
             ? t("query.blockedByOpen")
             : runningSessionId && runningSessionId !== session.tab.sessionId
               ? t("query.blockedByOtherRun")
@@ -263,6 +277,7 @@ export const SessionRoute = memo(function SessionRoute({
           onNavigate={onNavigate}
         />
       </RevisionLinkScope>
+      </div>
     </ScrollablePage>
     {session.tab.kind === "file" && pendingQuery && (
       <QueryLoadingPage tab={session.tab} progress={pendingQuery} />
@@ -350,13 +365,13 @@ function structureReadInFlight(
 
 function SessionRouteView({
   session,
-  admittedFormatFunctions,
+  formatCapabilities,
   scrollMemory,
   queryBlockedReason = null,
   onNavigate,
 }: {
   session: InspectionSessionBinding;
-  admittedFormatFunctions: AdmittedFormatFunctions;
+  formatCapabilities: FormatCapabilities;
   scrollMemory: WorkbenchScrollMemory;
   queryBlockedReason?: string | null;
   onNavigate(route: InspectionRoute): void;
@@ -368,12 +383,14 @@ function SessionRouteView({
   // One page for all eight target kinds, so the branch is a root rather than a
   // per-format render (ADR-0109).
   if (route.root === "revision") return <RevisionAccountPage session={session} />;
+  // A lost Session already explains itself in its banner and keeps its last
+  // delivered evidence visible; only a live Session swaps an unavailable
+  // Function's page for the Callability explanation (ADR-0145).
+  const lost = session.tab.presentation.state === "lost";
   if (route.root === "query") {
-    if (data.targetKind === "parquetFile" || data.targetKind === "paimonTable") {
-      const query = admittedFormatFunctions.projectQuery(data.targetKind);
-      if (query.kind === "function" && query.decision === "notSelected") {
-        return <FormatFunctionUnavailable functionId={query.functionId} />;
-      }
+    const query = formatCapabilities.projectQuery(data.targetKind);
+    if (!lost && query.kind === "function" && !isRequestableCallability(query.callability)) {
+      return <FormatFunctionUnavailable projection={query} />;
     }
     return (
       <QueryEditor
@@ -417,13 +434,10 @@ function SessionRouteView({
     return <ArrowAccountPage query={data.query} />;
   }
 
-  if (
-    (data.targetKind === "parquetFile" && route.file.kind === "parquetFile")
-    || (data.targetKind === "paimonTable" && route.file.kind === "paimonTable")
-  ) {
-    const required = admittedFormatFunctions.projectRoute(route.file).required;
-    if (required.decision === "notSelected") {
-      return <FormatFunctionUnavailable functionId={required.functionId} />;
+  if (!lost && data.targetKind === route.file.kind) {
+    const required = formatCapabilities.projectRoute(route.file).required;
+    if (!isRequestableCallability(required.callability)) {
+      return <FormatFunctionUnavailable projection={required} />;
     }
   }
 
@@ -431,7 +445,7 @@ function SessionRouteView({
     return (
       <PaimonRouteView
         session={session}
-        admittedFormatFunctions={admittedFormatFunctions}
+        formatCapabilities={formatCapabilities}
         data={data}
         actions={actions}
         tableScroll={tableScroll}
@@ -513,11 +527,11 @@ function SessionRouteView({
     ? null
     : parquetFilePreviewScope(page);
   const pageIntrospectAdmission = projectParquetPageIntrospect(
-    admittedFormatFunctions,
+    formatCapabilities,
     page,
   );
   const canOpenParquetRoute = (destination: ParquetFileRoute) => (
-    formatFileRouteIsAvailable(admittedFormatFunctions, parquetRoute(destination))
+    formatFileRouteIsRequestable(formatCapabilities, parquetRoute(destination))
   );
   const schemaAvailable = canOpenParquetRoute({ page: "schema" });
   const rowGroupsAvailable = canOpenParquetRoute({ page: "row-groups" });
@@ -534,7 +548,7 @@ function SessionRouteView({
       quickLookExpanded={ui.quickLookExpanded}
       quickLookHover={ui.quickLookHover}
       quickLookAvailable={formatActionIsPresented(projectParquetQuickLook(
-        admittedFormatFunctions,
+        formatCapabilities,
         page,
       ))}
       canOpenRoute={canOpenParquetRoute}
@@ -576,7 +590,7 @@ function SessionRouteView({
       scope={previewScope}
       ui={ui}
       actions={actions}
-      previewAdmission={projectParquetPreview(admittedFormatFunctions, page)}
+      previewAdmission={projectParquetPreview(formatCapabilities, page)}
       introspect={page.page === "page"
         ? {
             admission: pageIntrospectAdmission,
@@ -600,19 +614,108 @@ function SessionRouteView({
   );
 }
 
+/**
+ * The lost-state banner of a File Tab whose Worker epoch ended (ADR-0145).
+ * The evidence below it stays visible as last delivered; every route action
+ * is disabled; Reopen is requestable only once the format's Open Function can
+ * take a request, and never restarts the Worker itself.
+ */
+function LostSessionBanner({ session }: { session: InspectionSessionBinding }) {
+  const { t } = useI18n();
+  const panel = useWorkerAvailabilityPanel();
+  const workspaceActions = useWorkbenchActions();
+  const formatCapabilities = useFormatCapabilities();
+  const presentation = session.tab.presentation;
+  if (presentation.state !== "lost") return null;
+  const open = formatCapabilities
+    .projectRoute(overviewFileRoute(session.data.targetKind))
+    .required.callability;
+  const reopenable = isRequestableCallability(open);
+  const waits = reopenable && open.workerStatus !== "ready";
+  const reportKey = session.tab.resourceReport === "lastReported"
+    ? "workerAvailability.resourceReportLastReported"
+    : session.tab.resourceReport === "current"
+      ? "workerAvailability.resourceReportCurrent"
+      : "workerAvailability.resourceReportNotReported";
+  const titleId = `session-lost-${session.tab.tabId}`;
+  return (
+    <section
+      className="session-lost"
+      role="status"
+      aria-labelledby={titleId}
+      data-entry-reference={presentation.entryReference}
+      data-epoch-reference={presentation.epochReference}
+    >
+      <h2 id={titleId} className="session-lost__title">{t("workerAvailability.lostTitle")}</h2>
+      <p className="session-lost__body">{t("workerAvailability.lostBody")}</p>
+      <p className="session-lost__body">{t("workerAvailability.lostRunsKept")}</p>
+      <dl className="session-lost__facts">
+        <dt>{t("workerAvailability.lostEvidenceLabel")}</dt>
+        <dd>{session.tab.sourceRevision}</dd>
+        <dt>{t("workerAvailability.resourceReportLabel")}</dt>
+        <dd data-resource-report={session.tab.resourceReport}>{t(reportKey)}</dd>
+      </dl>
+      <div className="session-lost__actions">
+        <button
+          type="button"
+          className="session-lost__reopen"
+          aria-disabled={!reopenable || undefined}
+          data-reopen={reopenable ? (waits ? "waits" : "ready") : "blocked"}
+          onClick={() => {
+            if (reopenable) void workspaceActions.reopenLostSession(session.tab.tabId);
+            else panel.open(presentation.entryReference);
+          }}
+        >
+          {t("workerAvailability.reopen")}
+        </button>
+        <button
+          type="button"
+          className="session-lost__status"
+          onClick={() => panel.open(presentation.entryReference)}
+        >
+          {t("workerAvailability.showStatus")}
+        </button>
+        <span className="session-lost__hint">
+          {reopenable
+            ? waits ? t("workerAvailability.reopenWaits") : null
+            : t("workerAvailability.reopenBlocked")}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A declared Function whose Worker cannot take a request right now. The page
+ * stays visible, explains the live directory state and links the one shared
+ * Worker Availability surface; it never dispatches and never restarts a Worker.
+ */
 function FormatFunctionUnavailable({
-  functionId,
+  projection,
 }: {
-  functionId: FormatFunctionId;
+  projection: ProjectedFormatFunction;
 }) {
   const { t } = useI18n();
+  const panel = useWorkerAvailabilityPanel();
+  const callability = projection.callability;
+  const state = callability.state === "unavailable" ? callability.reason : callability.state;
   return (
     <div
       className="empty-table format-function-unavailable"
       role="status"
-      data-format-function-id={functionId}
+      data-format-function-id={projection.functionId}
+      data-callability={state}
     >
-      {t("formatFrontend.notIncluded")}
+      <p>{t(formatCallabilityMessageKey(callability))}</p>
+      {callability.state === "unavailable" && (
+        <button
+          type="button"
+          className="format-function-unavailable__status"
+          onClick={() => panel.open(callability.entryReference)}
+        >
+          {t("workerAvailability.showStatus")}
+        </button>
+      )}
     </div>
   );
 }
@@ -1242,7 +1345,7 @@ function MemberStructurePendingCard({
  */
 function PaimonRouteView({
   session,
-  admittedFormatFunctions,
+  formatCapabilities,
   data,
   actions,
   tableScroll,
@@ -1250,7 +1353,7 @@ function PaimonRouteView({
   onNavigate,
 }: {
   session: InspectionSessionBinding;
-  admittedFormatFunctions: AdmittedFormatFunctions;
+  formatCapabilities: FormatCapabilities;
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
   tableScroll: number;
@@ -1304,7 +1407,7 @@ function PaimonRouteView({
       scope={tablePreviewScope}
       ui={ui}
       actions={actions}
-      previewAdmission={projectPaimonPreview(admittedFormatFunctions, page)}
+      previewAdmission={projectPaimonPreview(formatCapabilities, page)}
     >
       {content}
     </StructureRoutePage>
@@ -1332,8 +1435,8 @@ function PaimonRouteView({
     routeAccountRequest,
   );
   const functionAvailable = (functionId: Parameters<
-    AdmittedFormatFunctions["decision"]
-  >[0]) => admittedFormatFunctions.decision(functionId).decision === "available";
+    FormatCapabilities["capability"]
+  >[0]) => formatFunctionIsRequestable(formatCapabilities, functionId);
   const manifestsAvailable = functionAvailable("paimon.manifests");
   const membershipAvailable = functionAvailable("paimon.membership");
   const layoutAvailable = functionAvailable("paimon.layout");
@@ -1408,7 +1511,7 @@ function PaimonRouteView({
   const sectionNavigation = (key: PaimonCurrentRevisionSectionKey) => {
     const destination = routeForPaimonCurrentRevisionSection(key);
     return destination?.root === "file"
-      && formatFileRouteIsAvailable(admittedFormatFunctions, destination.file)
+      && formatFileRouteIsRequestable(formatCapabilities, destination.file)
       ? () => onNavigate(destination)
       : undefined;
   };
@@ -1433,7 +1536,7 @@ function PaimonRouteView({
   ) => {
     const target = overviewDestinationRoute(destination);
     return target.root !== "file"
-      || formatFileRouteIsAvailable(admittedFormatFunctions, target.file);
+      || formatFileRouteIsRequestable(formatCapabilities, target.file);
   };
   const openOverviewRevisionDestination = (
     destination: PaimonOverviewRevisionDestination,
@@ -1630,7 +1733,7 @@ function PaimonRouteView({
       : parquetFilePreviewScope(within ?? { page: "overview" })
     : null;
   const content = dataFileRouteContent({
-    admittedFormatFunctions,
+    formatCapabilities,
     identity,
     formats,
     dataFilePage: page,
@@ -1667,14 +1770,14 @@ function PaimonRouteView({
       ui={ui}
       actions={actions}
       previewAdmission={projectPaimonPreview(
-        admittedFormatFunctions,
+        formatCapabilities,
         page,
         resolvedChildFormat,
       )}
       introspect={within?.page === "page"
         ? {
             admission: projectPaimonParquetPageIntrospect(
-              admittedFormatFunctions,
+              formatCapabilities,
               page,
             ),
             busy: Boolean(nested && subjectKey && pageDetailIsLoading(
@@ -1774,7 +1877,7 @@ function decodedFileEvidence({
 }
 
 function dataFileRouteContent({
-  admittedFormatFunctions,
+  formatCapabilities,
   identity,
   formats,
   dataFilePage,
@@ -1795,7 +1898,7 @@ function dataFileRouteContent({
   route,
   onNavigate,
 }: {
-  admittedFormatFunctions: AdmittedFormatFunctions;
+  formatCapabilities: FormatCapabilities;
   identity: PaimonDataFileIdentityItem;
   /**
    * The data file level this content is for. It arrives narrowed rather than
@@ -1822,15 +1925,15 @@ function dataFileRouteContent({
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
   const parquetPageIntrospect = projectPaimonParquetPageIntrospect(
-    admittedFormatFunctions,
+    formatCapabilities,
     dataFilePage,
   );
   const orcStreamIntrospect = projectPaimonOrcStreamIntrospect(
-    admittedFormatFunctions,
+    formatCapabilities,
     dataFilePage,
   );
   const avroBlockDetail = projectPaimonAvroBlockDetail(
-    admittedFormatFunctions,
+    formatCapabilities,
     dataFilePage,
   );
   const parquetPageIntrospectAvailable = formatActionIsPresented(parquetPageIntrospect);
@@ -1852,16 +1955,14 @@ function dataFileRouteContent({
   });
   const canOpenPhysical = (physicalRoute: NonNullable<
     Extract<PaimonTableRoute, { page: "data-file" }>["physical"]
-  >) => formatFileRouteIsAvailable(
-    admittedFormatFunctions,
+  >) => formatFileRouteIsRequestable(
+    formatCapabilities,
     paimonRoute({ ...dataFilePage, within: null, physical: physicalRoute }),
   );
   const childStructureAvailable = identity.fileFormat === "orc"
-    ? admittedFormatFunctions
-      .decision("paimon.child.orc.structure").decision === "available"
+    ? formatFunctionIsRequestable(formatCapabilities, "paimon.child.orc.structure")
     : identity.fileFormat === "avro"
-      ? admittedFormatFunctions
-        .decision("paimon.child.avro.structure").decision === "available"
+      ? formatFunctionIsRequestable(formatCapabilities, "paimon.child.avro.structure")
       : true;
   const decoded = childStructureAvailable
     ? decodedFileEvidence({
@@ -1877,8 +1978,8 @@ function dataFileRouteContent({
   // Manifest's identity record is a different subject: it says what the
   // Revision claims about this file, not what the file is.
   const standaloneTargetAvailable = identity.fileFormat !== "parquet"
-    || formatFileRouteIsAvailable(
-      admittedFormatFunctions,
+    || formatFileRouteIsRequestable(
+      formatCapabilities,
       parquetRoute({ page: "overview" }),
     );
   const openStandalone = standaloneReference !== null
@@ -2068,13 +2169,13 @@ function dataFileRouteContent({
       quickLookExpanded={ui.quickLookExpanded}
       quickLookHover={ui.quickLookHover}
       quickLookAvailable={formatActionIsPresented(projectPaimonQuickLook(
-        admittedFormatFunctions,
+        formatCapabilities,
         dataFilePage,
       ))}
       canOpenRoute={(destination) => {
         const target = routeToParquetLevel(route, destination);
         return target.root === "file"
-          && formatFileRouteIsAvailable(admittedFormatFunctions, target.file);
+          && formatFileRouteIsRequestable(formatCapabilities, target.file);
       }}
       onOpenQuickLookIdentity={(quickLookIdentity) => {
         const level = parquetQuickLookRoute(quickLookIdentity);
@@ -2325,7 +2426,7 @@ function formatActionIsPresented(
   action: FormatNativeActionProjection | undefined,
 ): boolean {
   if (action === undefined) return true;
-  if (action.kind === "function") return action.decision === "available";
+  if (action.kind === "function") return isRequestableCallability(action.callability);
   return action.kind === "unresolved";
 }
 

@@ -18,10 +18,12 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_host::contract::{
-    ArtifactIdentity, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
-    INVENTORY_SCHEMA_V1, PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1, SelectedPackageV1,
-    Sha256Digest, managed_function_catalog_sha256, managed_function_catalog_v1,
-    managed_startup_contract_artifacts_v1, managed_startup_contract_identity_v1,
+    ArtifactIdentity, CAPABILITY_DIRECTORY_SCHEMA_V1, FormatContributionV1,
+    FormatPackageManifestV1, FormatProviderV1, FunctionCatalogV1, INVENTORY_SCHEMA_V1,
+    InspectionTargetKindV1, OPERATION_CONTRACT_VERSION_V1, PACKAGE_SCHEMA_V1, PlatformIdentity,
+    PluginInventoryV1, SelectedPackageV1, Sha256Digest, managed_function_catalog_sha256,
+    managed_function_catalog_v1, managed_startup_contract_artifacts_v1,
+    managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
     MANAGED_EMBEDDED_MIGRATION_REVISION_V1, managed_embedded_migration_provider_v1,
@@ -192,11 +194,20 @@ fn embedded_manifest(platform: &PlatformIdentity) -> FormatPackageManifestV1 {
     }
 }
 
+/// The embedded inventory selects exactly the functions its in-process
+/// provider still serves; the remaining managed formats belong to the default
+/// Format Worker and are never selected through this compatibility inventory.
 fn selected_functions() -> Vec<String> {
+    let provided = managed_embedded_migration_provider_v1()
+        .formats
+        .into_iter()
+        .flat_map(|format| format.provided_functions)
+        .collect::<BTreeSet<_>>();
     managed_function_catalog_v1()
         .functions
         .into_iter()
         .map(|function| function.function_id)
+        .filter(|function_id| provided.contains(function_id))
         .collect()
 }
 
@@ -234,8 +245,16 @@ fn render_frontend_constants(
     expected_identities: &BTreeMap<String, Value>,
 ) -> Result<String, Box<dyn Error>> {
     let identities = serde_json::to_string_pretty(expected_identities)?;
-    let diagnostics = startup_diagnostic_codes()?;
-    let diagnostics = serde_json::to_string_pretty(&diagnostics)?;
+    let schema = startup_contract_schema()?;
+    let diagnostics = pretty_enum(&schema, "StartupAdmissionDiagnosticCode")?;
+    let worker_statuses = pretty_enum(&schema, "WorkerAvailabilityStatusV1")?;
+    let recovery_states = pretty_enum(&schema, "WorkerRecoveryStateV1")?;
+    let root_statuses = pretty_enum(&schema, "CapabilityDirectoryRootStatusV1")?;
+    let launch_policies = pretty_enum(&schema, "WorkerLaunchPolicyV1")?;
+    let operation_classes = pretty_enum(&schema, "OperationClassV1")?;
+    let catalog = managed_function_catalog_v1();
+    let formats = serde_json::to_string_pretty(&frontend_format_catalog(&catalog)?)?;
+    let functions = serde_json::to_string_pretty(&frontend_function_catalog(&catalog)?)?;
     let mut output = String::new();
     writeln!(
         output,
@@ -269,31 +288,179 @@ fn render_frontend_constants(
     writeln!(output)?;
     writeln!(
         output,
+        "export const FORMAT_PLUGIN_CAPABILITY_DIRECTORY_SCHEMA_VERSION ="
+    )?;
+    writeln!(output, "  \"{CAPABILITY_DIRECTORY_SCHEMA_V1}\" as const;")?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_OPERATION_CONTRACT_VERSION ="
+    )?;
+    writeln!(output, "  \"{OPERATION_CONTRACT_VERSION_V1}\" as const;")?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "/** The complete managed format catalog: one frontend owner per target kind. */"
+    )?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze({formats} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "/** Every managed Function with its semantic owner and prerequisite closure. */"
+    )?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_FUNCTION_CATALOG = Object.freeze({functions} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
         "export const FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES = Object.freeze({diagnostics} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_WORKER_AVAILABILITY_STATUSES = Object.freeze({worker_statuses} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_WORKER_RECOVERY_STATES = Object.freeze({recovery_states} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_CAPABILITY_ROOT_STATUSES = Object.freeze({root_statuses} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_WORKER_LAUNCH_POLICIES = Object.freeze({launch_policies} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_OPERATION_CLASSES = Object.freeze({operation_classes} as const);"
     )?;
     Ok(output)
 }
 
-fn startup_diagnostic_codes() -> Result<Vec<String>, Box<dyn Error>> {
+/// The exact frontend target kind each managed format presents. The frontend
+/// registry cross-checks its compiled modules against this generated mapping,
+/// so an unknown format here is a build defect rather than a runtime guess.
+fn inspection_target_kind(format_id: &str) -> Result<InspectionTargetKindV1, Box<dyn Error>> {
+    Ok(match format_id {
+        "parquet" => InspectionTargetKindV1::ParquetFile,
+        "orc" => InspectionTargetKindV1::OrcFile,
+        "avro" => InspectionTargetKindV1::AvroFile,
+        "csv" => InspectionTargetKindV1::CsvFile,
+        "paimon" => InspectionTargetKindV1::PaimonTable,
+        "iceberg" => InspectionTargetKindV1::IcebergTable,
+        "delta" => InspectionTargetKindV1::DeltaTable,
+        "hudi" => InspectionTargetKindV1::HudiTable,
+        other => return Err(format!("managed catalog names unknown format {other}").into()),
+    })
+}
+
+fn frontend_format_catalog(catalog: &FunctionCatalogV1) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut seen = BTreeSet::new();
+    catalog
+        .formats
+        .iter()
+        .map(|format| {
+            if !seen.insert(format.format_id.as_str()) {
+                return Err(format!("managed catalog repeats format {}", format.format_id).into());
+            }
+            Ok(json!({
+                "formatId": format.format_id,
+                "targetKind": inspection_target_kind(&format.format_id)?,
+                "recognitionFunctionId": format.recognition_function_id,
+                "frontendContractSha256": format.frontend_contract_sha256,
+            }))
+        })
+        .collect()
+}
+
+fn frontend_function_catalog(catalog: &FunctionCatalogV1) -> Result<Vec<Value>, Box<dyn Error>> {
+    let formats = catalog
+        .formats
+        .iter()
+        .map(|format| format.format_id.as_str())
+        .collect::<BTreeSet<_>>();
+    let functions = catalog
+        .functions
+        .iter()
+        .map(|function| function.function_id.as_str())
+        .collect::<BTreeSet<_>>();
+    if functions.len() != catalog.functions.len() {
+        return Err("managed catalog repeats a function".into());
+    }
+    catalog
+        .functions
+        .iter()
+        .map(|function| {
+            if !formats.contains(function.owner_format_id.as_str()) {
+                return Err(format!(
+                    "managed function {} names unknown owner {}",
+                    function.function_id, function.owner_format_id
+                )
+                .into());
+            }
+            if let Some(unknown) = function
+                .requires
+                .iter()
+                .find(|required| !functions.contains(required.as_str()))
+            {
+                return Err(format!(
+                    "managed function {} requires unknown {unknown}",
+                    function.function_id
+                )
+                .into());
+            }
+            Ok(json!({
+                "functionId": function.function_id,
+                "ownerFormatId": function.owner_format_id,
+                "requires": function.requires,
+                "buildGroup": function.build_group,
+            }))
+        })
+        .collect()
+}
+
+fn startup_contract_schema() -> Result<Value, Box<dyn Error>> {
     let schema = managed_startup_contract_artifacts_v1(&platform(SUPPORTED_PLATFORMS[0]));
-    let schema: Value = serde_json::from_slice(&schema.canonical_schema_json)?;
+    Ok(serde_json::from_slice(&schema.canonical_schema_json)?)
+}
+
+fn pretty_enum(schema: &Value, definition: &str) -> Result<String, Box<dyn Error>> {
+    Ok(serde_json::to_string_pretty(&schema_enum(
+        schema, definition,
+    )?)?)
+}
+
+/// One closed string enum copied from the Rust contract schema so the frontend
+/// decoder shares the exact camelCase spellings instead of retyping them.
+fn schema_enum(schema: &Value, definition: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let definitions = schema
         .get("definitions")
         .or_else(|| schema.get("$defs"))
         .and_then(Value::as_object)
         .ok_or("startup schema has no definitions")?;
     let values = definitions
-        .get("StartupAdmissionDiagnosticCode")
+        .get(definition)
         .and_then(|definition| definition.get("enum"))
         .and_then(Value::as_array)
-        .ok_or("startup diagnostic schema has no string enum")?;
+        .ok_or_else(|| format!("startup schema definition {definition} has no string enum"))?;
     values
         .iter()
         .map(|value| {
             value
                 .as_str()
                 .map(str::to_owned)
-                .ok_or_else(|| "startup diagnostic enum contains a non-string value".into())
+                .ok_or_else(|| format!("{definition} enum contains a non-string value").into())
         })
         .collect()
 }
@@ -624,14 +791,25 @@ mod tests {
                 panic!("checked embedded inventory must reach the public Ready terminal");
             };
             assert_eq!(started.formats().count(), 2);
-            assert_eq!(started.startup_envelope().functions.len(), 33);
-            assert!(
-                started
-                    .startup_envelope()
-                    .functions
-                    .iter()
-                    .all(|function| { function.decision == FormatFunctionDecisionKind::Available })
+            // The envelope names the complete managed catalog; only the two
+            // embedded formats' functions are selected by this inventory.
+            let functions = &started.startup_envelope().functions;
+            assert_eq!(
+                functions.len(),
+                managed_function_catalog_v1().functions.len()
             );
+            assert_eq!(
+                functions
+                    .iter()
+                    .filter(|function| function.decision == FormatFunctionDecisionKind::Available)
+                    .count(),
+                33
+            );
+            assert!(functions.iter().all(|function| {
+                (function.decision == FormatFunctionDecisionKind::Available)
+                    == (function.function_id.starts_with("parquet.")
+                        || function.function_id.starts_with("paimon."))
+            }));
             assert!(started.is_function_selected("parquet.open"));
             assert!(started.is_function_selected("paimon.query"));
             started.shutdown().unwrap();
@@ -718,11 +896,90 @@ mod tests {
 
     #[test]
     fn generated_frontend_diagnostics_come_from_the_rust_schema() {
-        let codes = startup_diagnostic_codes().unwrap();
+        let schema = startup_contract_schema().unwrap();
+        let codes = schema_enum(&schema, "StartupAdmissionDiagnosticCode").unwrap();
         assert_eq!(codes.len(), 58);
         assert_eq!(codes.first().unwrap(), "invalidInventoryLocation");
         assert_eq!(codes.last().unwrap(), "workerShutdownFailure");
         assert_eq!(codes.iter().collect::<BTreeSet<_>>().len(), codes.len());
+        assert_eq!(
+            schema_enum(&schema, "WorkerAvailabilityStatusV1").unwrap(),
+            [
+                "checking",
+                "notStarted",
+                "starting",
+                "ready",
+                "failed",
+                "stopping"
+            ]
+        );
+        assert_eq!(
+            schema_enum(&schema, "WorkerRecoveryStateV1").unwrap(),
+            ["none", "cleanupPending", "retryable", "repairRequired"]
+        );
+        assert_eq!(
+            schema_enum(&schema, "CapabilityDirectoryRootStatusV1").unwrap(),
+            ["ready", "failed", "stopping"]
+        );
+        assert_eq!(
+            schema_enum(&schema, "WorkerLaunchPolicyV1").unwrap(),
+            ["eager", "lazy"]
+        );
+        assert_eq!(
+            schema_enum(&schema, "OperationClassV1").unwrap(),
+            [
+                "open",
+                "retainedProjection",
+                "liveRead",
+                "engineExecution",
+                "generation",
+                "control"
+            ]
+        );
+        assert!(schema_enum(&schema, "NotADefinition").is_err());
+    }
+
+    #[test]
+    fn generated_frontend_catalog_names_every_format_and_function_once() {
+        let catalog = managed_function_catalog_v1();
+        let formats = frontend_format_catalog(&catalog).unwrap();
+        assert_eq!(formats.len(), 8);
+        assert_eq!(
+            formats
+                .iter()
+                .map(|format| format["targetKind"].as_str().unwrap().to_owned())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                "avroFile".to_owned(),
+                "csvFile".to_owned(),
+                "deltaTable".to_owned(),
+                "hudiTable".to_owned(),
+                "icebergTable".to_owned(),
+                "orcFile".to_owned(),
+                "paimonTable".to_owned(),
+                "parquetFile".to_owned(),
+            ])
+        );
+        let functions = frontend_function_catalog(&catalog).unwrap();
+        assert_eq!(functions.len(), catalog.functions.len());
+        assert!(functions.iter().all(|function| {
+            function["buildGroup"].as_str().is_some()
+                && function["requires"].as_array().is_some()
+                && function["ownerFormatId"].as_str().is_some()
+        }));
+        assert!(inspection_target_kind("telepathy").is_err());
+
+        let mut duplicated = catalog.clone();
+        duplicated.functions.push(duplicated.functions[0].clone());
+        assert!(frontend_function_catalog(&duplicated).is_err());
+        let mut misowned = catalog.clone();
+        misowned.functions[0].owner_format_id = "telepathy".into();
+        assert!(frontend_function_catalog(&misowned).is_err());
+        let mut dangling = catalog;
+        dangling.functions[0]
+            .requires
+            .push("parquet.telepathy".into());
+        assert!(frontend_function_catalog(&dangling).is_err());
     }
 
     #[test]

@@ -1,13 +1,12 @@
 import type { RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
-import type { InspectorWorkspaceState } from "./workspaceState";
+import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import { getSessionState, getTabState } from "./workspaceSelectors";
 import {
   FormatFrontendError,
-  bundledFormatFrontends,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
 } from "../formats/frontend";
 
 export const SELECT_ALL_SQL = "SELECT * FROM data";
@@ -20,17 +19,17 @@ export async function executeSessionQuery(
   sessionId: string,
   tabId: string,
   sql: string,
-  formatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatFunctions: FormatCapabilities,
 ): Promise<QueryExecutionOutcome> {
   const session = getSessionState(workspaceRef.current, sessionId);
   const tab = getTabState(workspaceRef.current, tabId);
-  if (!session || session.closeRequest || tab?.kind !== "file" || tab.sessionId !== sessionId) return "closed";
+  if (!session || !sessionIsLive(session) || tab?.kind !== "file" || tab.sessionId !== sessionId) return "closed";
   const overview = session.overview;
   if (overview.targetKind === "parquetFile" || overview.targetKind === "paimonTable") {
     const action = formatFunctions.projectQuery(overview.targetKind);
     if (action.kind !== "function") return "unavailable";
     try {
-      formatFunctions.requireAvailable(action.functionId);
+      formatFunctions.requireRequestable(action.functionId);
     } catch (error) {
       if (error instanceof FormatFrontendError && error.code === "functionUnavailable") {
         return "unavailable";

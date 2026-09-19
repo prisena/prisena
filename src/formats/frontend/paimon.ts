@@ -17,7 +17,7 @@ import {
   projectFormatNativeAction,
   projectedFunction,
   unresolvedChildFormatAction,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
   type PaimonFunctionId,
@@ -319,13 +319,13 @@ function childPreviewFunction(
  * while a member landing page needs its already-resolved retained file format.
  */
 export function projectPaimonPreview(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   route: PaimonTableRoute,
   resolvedChildFormat: PaimonDataFileFormat | null = null,
 ): FormatNativeActionProjection<"preview"> {
   if (isLogicalPreviewRoute(route)) {
     return projectFormatNativeAction(
-      admitted,
+      capabilities,
       "paimonTable",
       "preview",
       "paimon.logical-preview",
@@ -339,7 +339,7 @@ export function projectPaimonPreview(
     return unresolvedChildFormatAction("paimonTable", "preview");
   }
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "paimonTable",
     "preview",
     functionId,
@@ -351,14 +351,14 @@ export function projectPaimonPreview(
  * and Avro children have no Paimon Quick Look counterpart in this contract.
  */
 export function projectPaimonQuickLook(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   route: PaimonTableRoute,
 ): FormatNativeActionProjection<"quickLook"> {
   if (route.page === "data-file") {
     const childFormat = childFormatFromRoute(route);
     if (childFormat === "orc" || childFormat === "avro") {
       return projectFormatNativeAction(
-        admitted,
+        capabilities,
         "paimonTable",
         "quickLook",
         null,
@@ -369,7 +369,7 @@ export function projectPaimonQuickLook(
     return notApplicableFormatNativeAction("paimonTable", "quickLook");
   }
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "paimonTable",
     "quickLook",
     "paimon.quick-look",
@@ -378,7 +378,7 @@ export function projectPaimonQuickLook(
 
 /** Explicit Parquet Page Introspect owned by a Paimon member-file route. */
 export function projectPaimonParquetPageIntrospect(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   route: PaimonTableRoute,
 ): FormatNativeActionProjection<"pageIntrospect"> {
   let functionId: PaimonFunctionId | null = null;
@@ -392,7 +392,7 @@ export function projectPaimonParquetPageIntrospect(
     return notApplicableFormatNativeAction("paimonTable", "pageIntrospect");
   }
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "paimonTable",
     "pageIntrospect",
     functionId,
@@ -401,7 +401,7 @@ export function projectPaimonParquetPageIntrospect(
 
 /** Explicit ORC Stream Introspect owned by a Paimon member-file route. */
 export function projectPaimonOrcStreamIntrospect(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   route: PaimonTableRoute,
 ): FormatNativeActionProjection<"streamIntrospect"> {
   if (route.page === "data-file") childFormatFromRoute(route);
@@ -413,7 +413,7 @@ export function projectPaimonOrcStreamIntrospect(
     return notApplicableFormatNativeAction("paimonTable", "streamIntrospect");
   }
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "paimonTable",
     "streamIntrospect",
     "paimon.child.orc.stream-introspect",
@@ -422,7 +422,7 @@ export function projectPaimonOrcStreamIntrospect(
 
 /** Explicit Avro Block Detail owned by a Paimon member-file route. */
 export function projectPaimonAvroBlockDetail(
-  admitted: AdmittedFormatFunctions,
+  capabilities: FormatCapabilities,
   route: PaimonTableRoute,
 ): FormatNativeActionProjection<"blockDetail"> {
   if (route.page === "data-file") childFormatFromRoute(route);
@@ -434,7 +434,7 @@ export function projectPaimonAvroBlockDetail(
     return notApplicableFormatNativeAction("paimonTable", "blockDetail");
   }
   return projectFormatNativeAction(
-    admitted,
+    capabilities,
     "paimonTable",
     "blockDetail",
     "paimon.child.avro.block-detail",
@@ -444,13 +444,14 @@ export function projectPaimonAvroBlockDetail(
 export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "paimonTable",
+    formatId: "paimon",
     functionIds: PAIMON_FUNCTION_IDS,
     queryFunctionId: "paimon.query",
   }),
   dispatchOperation: dispatchFormatOperation,
   projectRoute(
     route: Parameters<FormatFrontendModule["projectRoute"]>[0],
-    admitted: AdmittedFormatFunctions,
+    capabilities: FormatCapabilities,
   ) {
     if (route.kind !== "paimonTable") {
       throw new FormatFrontendError(
@@ -460,7 +461,7 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
     }
     return freezeRouteProjection(
       "paimonTable",
-      projectedFunction(admitted, requiredFunction(route.page)),
+      projectedFunction(capabilities, requiredFunction(route.page)),
     );
   },
 });

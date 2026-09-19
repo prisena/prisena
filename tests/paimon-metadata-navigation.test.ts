@@ -1,4 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { inspectorApi } from "../src/api";
 import { browserPaimonAccountPage } from "../src/api/paimonBrowserFixtures";
 import { browserPaimonQuickLookAccount } from "../src/api/quickLookBrowserFixtures";
@@ -209,7 +212,7 @@ function workspaceIO() {
     workspaceRef.current = next;
     return true;
   };
-  return { workspaceRef, dispatch, io: createInspectionSessionIO({ workspaceRef, dispatch }) };
+  return { workspaceRef, dispatch, io: createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: completeFormatFrontends }) };
 }
 
 describe("Paimon lineage Session I/O", () => {

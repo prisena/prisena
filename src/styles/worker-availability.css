@@ -1,0 +1,60 @@
+/* Worker Availability (ADR-0145): the Status Bar summary, its anchored panel,
+   the unavailable-Function page and the lost-Session banner. One surface
+   explains every Worker state; nothing here is modal. */
+.status-bar__workers { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 260px; padding: 0 6px; height: 20px; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: 3px; font: inherit; font-size: 11px; white-space: nowrap; cursor: default; }
+.status-bar__workers:hover, .status-bar__workers[data-state="open"] { color: var(--text-primary); background: var(--surface-hover); }
+.status-bar__workers:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.status-bar__workers .truncate { overflow: hidden; text-overflow: ellipsis; }
+.status-bar__workers-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.status-bar__workers[data-tone="ready"] .status-bar__workers-dot { background: var(--status-success-fg); }
+.status-bar__workers[data-tone="busy"] .status-bar__workers-dot { background: var(--status-warning-fg); animation: worker-availability-pulse 1.4s ease-in-out infinite; }
+.status-bar__workers[data-tone="failed"] .status-bar__workers-dot,
+.status-bar__workers[data-tone="fault"] .status-bar__workers-dot { background: var(--status-danger-fg, #d13438); }
+.status-bar__workers[data-tone="failed"], .status-bar__workers[data-tone="fault"] { color: var(--status-warning-fg); }
+@keyframes worker-availability-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .status-bar__workers[data-tone="busy"] .status-bar__workers-dot { animation: none; } }
+
+.worker-availability { z-index: 1400; width: min(92vw, 440px); max-height: min(70vh, 520px); display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; color: var(--text-primary); background: var(--surface-action); border: 1px solid var(--border-widget); border-radius: var(--radius-outer); box-shadow: var(--shadow-widget); font-size: var(--font-size-md); -webkit-app-region: no-drag; }
+.worker-availability__header { display: grid; gap: 4px; padding: 10px 12px 8px; border-bottom: 1px solid var(--border-subtle); }
+.worker-availability__title { margin: 0; font-size: var(--font-size-md); font-weight: 600; }
+.worker-availability__description { margin: 0; color: var(--text-muted); font-size: 11px; line-height: 1.4; }
+.worker-availability__revision { color: var(--text-muted); font-size: 11px; }
+.worker-availability__body { min-height: 0; overflow: auto; padding: 8px 12px 12px; display: grid; gap: 10px; align-content: start; }
+.worker-availability__notice { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--status-warning-border); border-radius: var(--radius-control); background: var(--status-warning-soft); color: var(--status-warning-fg); }
+.worker-availability__notice h3 { margin: 0; font-size: 12px; font-weight: 600; }
+.worker-availability__notice p { margin: 0; font-size: 11px; line-height: 1.4; }
+.worker-availability__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.worker-availability__entry { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-secondary, transparent); }
+.worker-availability__entry:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
+.worker-availability__entry-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.worker-availability__entry-name { flex: 1; min-width: 0; margin: 0; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worker-availability__entry-facts { margin: 0; color: var(--text-muted); font-size: 11px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.worker-availability__entry-facts code { font-size: 11px; }
+.worker-availability__entry-explanation { margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-secondary); }
+.worker-availability__entry-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.worker-availability__button { padding: 2px 10px; font: inherit; font-size: 11px; color: var(--text-primary); background: var(--surface-hover); border: 1px solid var(--border-widget); border-radius: 3px; cursor: default; }
+.worker-availability__button:hover { background: var(--surface-active, var(--surface-hover)); }
+.worker-availability__button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
+.worker-availability__button[aria-disabled="true"] { opacity: 0.55; }
+.worker-availability__functions { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 11px; color: var(--text-muted); }
+.worker-availability__functions li { display: flex; justify-content: space-between; gap: 8px; }
+.worker-availability__functions code { font-size: 11px; }
+.worker-availability__toggle { padding: 0; font: inherit; font-size: 11px; color: var(--text-link, var(--text-primary)); background: none; border: none; cursor: default; text-decoration: underline; }
+.worker-availability__toggle:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
+
+.format-function-unavailable { display: grid; gap: 8px; justify-items: center; text-align: center; }
+.format-function-unavailable p { margin: 0; }
+.format-function-unavailable__status, .session-lost__status, .session-lost__reopen { padding: 3px 12px; font: inherit; font-size: var(--font-size-md); color: var(--text-primary); background: var(--surface-hover); border: 1px solid var(--border-widget); border-radius: 3px; cursor: default; }
+.format-function-unavailable__status:focus-visible, .session-lost__status:focus-visible, .session-lost__reopen:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
+.session-lost__reopen[aria-disabled="true"] { opacity: 0.55; }
+
+.session-lost { display: grid; gap: 6px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--status-warning-border); border-radius: var(--radius-control); background: var(--status-warning-soft); color: var(--text-primary); }
+.session-lost__title { margin: 0; font-size: var(--font-size-md); font-weight: 600; color: var(--status-warning-fg); }
+.session-lost__body { margin: 0; font-size: var(--font-size-md); line-height: 1.4; color: var(--text-secondary); }
+.session-lost__facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 11px; color: var(--text-muted); }
+.session-lost__facts dd { margin: 0; color: var(--text-secondary); }
+.session-lost__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.session-lost__hint { font-size: 11px; color: var(--text-muted); }
+/* Last delivered evidence stays readable; nothing in it acts any more. */
+.session-lost__evidence { pointer-events: none; }
+.session-lost__evidence a, .session-lost__evidence button { cursor: default; }

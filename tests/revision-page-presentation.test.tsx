@@ -38,6 +38,8 @@ function session(overview: FileOverview | null, targetKind = "parquetFile"): Ins
     modifiedAt: overview?.modifiedAt ?? "",
     openedAt: OPENED_AT,
     duplicateOrdinal: 1,
+    presentation: { state: "live" as const },
+    resourceReport: "notReported" as const,
     hasError: false,
     closing: false,
     route: { root: "revision" },

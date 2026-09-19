@@ -71,6 +71,7 @@ import {
   type InspectorWorkspaceState,
   type OpeningTabState,
   type SessionOpenPlacement,
+  sessionIsLive,
 } from "./workspaceState";
 import type { InspectorWorkspaceAction } from "./workspaceActions";
 import {
@@ -218,7 +219,11 @@ function reduceInspectorWorkspace(
       // refusal from the dispatch result and reports it.
       if (Object.keys(state.openAttempts).length >= MAX_WINDOW_PENDING_OPENS) return state;
       const replacement = action.replaceTabId ? state.tabs[action.replaceTabId] : null;
-      const tabId = replacement?.kind === "opening" && replacement.failure !== null
+      const replacingFailedOpen = replacement?.kind === "opening" && replacement.failure !== null;
+      // A lost File Tab hands its exact slot to the Reopen attempt (ADR-0145).
+      const replacingLostFile = replacement?.kind === "file"
+        && state.sessions[replacement.sessionId]?.presentation.state === "lost";
+      const tabId = replacingFailedOpen
         ? replacement.id : `opening-${action.openRequestId}`;
       const started: InspectorWorkspaceState = {
         ...state,
@@ -231,8 +236,9 @@ function reduceInspectorWorkspace(
           heldPhaseUnits: null, failure: null,
         } },
       };
-      return tabId === replacement?.id ? started
-        : placeNewTab(started, tabId, action.placement ?? "current", state.activePaneId);
+      if (replacingFailedOpen) return started;
+      if (replacingLostFile) return replaceTabInSlot(started, replacement.id, tabId);
+      return placeNewTab(started, tabId, action.placement ?? "current", state.activePaneId);
     }
     case "workspace/open-progress": {
       const attempt = state.openAttempts[action.openRequestId];
@@ -338,6 +344,8 @@ function reduceInspectorWorkspace(
       return applyWorkspaceEntryRecognition(state, action.batch);
     case "session/opened":
       return openSession(state, action);
+    case "workers/directory-applied":
+      return applyWorkerDirectory(state, action);
     case "pane/activate":
       return state.panes[action.paneId]
         ? { ...state, activePaneId: action.paneId }
@@ -2112,7 +2120,7 @@ function reduceInspectorWorkspace(
         state.runningSessionId !== null
         || Object.values(state.openAttempts).some(({ snapshot }) => snapshot?.status === "running" || snapshot?.status === "canceling")
         || !session
-        || session.closeRequest !== null
+        || !sessionIsLive(session)
         || sessionHasPendingActivity(state, action.sessionId)
         || (session.overview.targetKind === "icebergTable"
           && session.overview.query.status === "disabled")
@@ -2295,6 +2303,9 @@ function openSession(
     openedAt: action.session.openedAt,
     duplicateOrdinal: nextDuplicateOrdinal(state, action.session.overview),
     scrollByRoute: {},
+    worker: action.session.overview.worker ?? null,
+    presentation: { state: "live" },
+    resourceReport: "notReported",
   };
   const page: InspectionTabState = {
     id: sessionId,
@@ -3036,6 +3047,140 @@ export function quickLookRowFilters(
   }
   if (held === text) return filters;
   return { ...filters, [key]: text };
+}
+
+/**
+ * One atomic epoch-loss transition for every matching Session (ADR-0145). A
+ * Session stays live only while its exact entry is ready on the same epoch.
+ * Loss keeps identity, SQL, route intent, retained evidence and Tab placement,
+ * invalidates every pending request so late old-epoch replies are rejected,
+ * and turns a current resource report into a last-reported one.
+ */
+function applyWorkerDirectory(
+  state: InspectorWorkspaceState,
+  action: Extract<InspectorWorkspaceAction, { type: "workers/directory-applied" }>,
+): InspectorWorkspaceState {
+  const entries = new Map(action.workers.map((worker) => [worker.entryReference, worker]));
+  let next = state;
+  for (const session of Object.values(state.sessions)) {
+    if (session.worker === null || session.presentation.state !== "live") continue;
+    const entry = entries.get(session.worker.entryReference);
+    if (
+      entry !== undefined
+      && entry.status === "ready"
+      && entry.epochReference === session.worker.epochReference
+    ) continue;
+    const lost: InspectionSessionState = {
+      ...invalidateSessionRequests(session),
+      presentation: {
+        state: "lost",
+        entryReference: session.worker.entryReference,
+        epochReference: session.worker.epochReference,
+        directoryRevision: action.directoryRevision,
+      },
+      resourceReport: session.resourceReport === "current"
+        ? "lastReported"
+        : session.resourceReport,
+    };
+    next = {
+      ...next,
+      sessions: { ...next.sessions, [session.id]: lost },
+      runningSessionId: next.runningSessionId === session.id ? null : next.runningSessionId,
+    };
+    for (const tab of Object.values(next.tabs)) {
+      if (tab.kind !== "file" || tab.sessionId !== session.id) continue;
+      next = updateTab(clearQueryProgress(next, tab.id), tab.id, (current) => (
+        current.kind === "file"
+          ? {
+              ...current,
+              preview: current.preview?.loading ? null : current.preview,
+              pageDetail: current.pageDetail?.loading ? null : current.pageDetail,
+            }
+          : current
+      ));
+    }
+  }
+  return next;
+}
+
+function invalidateSessionRequests(session: InspectionSessionState): InspectionSessionState {
+  const quickLook = Object.fromEntries(
+    Object.entries(session.quickLook).filter(([, value]) => !value.loading),
+  );
+  const paimon = session.paimonCurrentRevision;
+  const iceberg = session.icebergRevision;
+  const delta = session.deltaRevision;
+  const hudi = session.hudiRevision;
+  return {
+    ...session,
+    pendingMetadata: null,
+    pendingOutlineColumn: null,
+    pendingOutlinePage: null,
+    quickLook: Object.keys(quickLook).length === Object.keys(session.quickLook).length
+      ? session.quickLook
+      : quickLook,
+    metadata: {
+      ...session.metadata,
+      orcStreamDetail: session.metadata.orcStreamDetail?.loading ? null : session.metadata.orcStreamDetail,
+      avroBlockDetail: session.metadata.avroBlockDetail?.loading ? null : session.metadata.avroBlockDetail,
+    },
+    paimonCurrentRevision: {
+      ...paimon,
+      rootPending: null,
+      routePage: { ...paimon.routePage, pending: null },
+      outlinePending: null,
+      rawValuePending: null,
+      retainedText: {
+        snapshotJson: { ...paimon.retainedText.snapshotJson, pending: null },
+        schemaJson: { ...paimon.retainedText.schemaJson, pending: null },
+      },
+    },
+    paimonOutlineStructure: { ...session.paimonOutlineStructure, pending: {} },
+    icebergRevision: {
+      ...iceberg,
+      rootPending: null,
+      routePage: { ...iceberg.routePage, pending: null },
+      outlinePending: null,
+      rawValuePending: null,
+    },
+    deltaRevision: {
+      ...delta,
+      rootPending: null,
+      routePage: { ...delta.routePage, pending: null },
+      outlinePending: null,
+      retainedRawPending: null,
+    },
+    hudiRevision: {
+      ...hudi,
+      rootPending: null,
+      routePage: { ...hudi.routePage, pending: null },
+      outlinePending: null,
+      rawPending: null,
+    },
+  };
+}
+
+/** Hand one Tab's exact slot to another Tab and release the old record. */
+function replaceTabInSlot(
+  state: InspectorWorkspaceState,
+  oldTabId: string,
+  newTabId: string,
+): InspectorWorkspaceState {
+  const paneId = findTabPaneId(state, oldTabId);
+  if (!paneId) return placeNewTab(state, newTabId, "current", state.activePaneId);
+  const pane = state.panes[paneId];
+  const swapped: InspectorWorkspaceState = {
+    ...state,
+    panes: {
+      ...state.panes,
+      [paneId]: {
+        ...pane,
+        tabIds: pane.tabIds.map((id) => (id === oldTabId ? newTabId : id)),
+        activeTabId: pane.activeTabId === oldTabId ? newTabId : pane.activeTabId,
+      },
+    },
+  };
+  return removeTabRecord(swapped, oldTabId);
 }
 
 function updateSession(

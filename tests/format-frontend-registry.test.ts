@@ -2,10 +2,18 @@ import { describe, expect, test } from "bun:test";
 import {
   ALL_FORMAT_FUNCTION_IDS,
   BUNDLED_FORMAT_FRONTEND_MODULES,
+  FORMAT_FUNCTION_REQUIRES,
+  FormatCatalogError,
   FormatFrontendError,
-  admitFormatFrontends,
-  bundledFormatFrontends,
+  MANAGED_FORMAT_CATALOG,
+  MANAGED_FORMAT_TARGET_KINDS,
+  catalogFunctionIdsForFormat,
+  createCompleteFormatFrontendsForTest,
+  createFormatCapabilities,
+  createFormatCapabilitiesFromDirectory,
   createReducedFormatFrontendsForTest,
+  formatFileRouteIsRequestable,
+  formatFunctionClosure,
   paimonAccountFunctionId,
   paimonChildStructureAdmission,
   paimonFrontendModule,
@@ -19,64 +27,20 @@ import {
   projectParquetPageIntrospect,
   projectParquetPreview,
   projectParquetQuickLook,
+  validateFormatCatalog,
+  validateFormatFrontendRegistry,
   validateFormatFunctionDependencyGraph,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
   type FormatFrontendModule,
-  type FormatFrontendRouteProjection,
+  type FormatFunctionCallability,
   type FormatFunctionDependencyGraph,
-  type FormatFunctionDecision,
   type FormatFunctionId,
   type PaimonFunctionId,
-  type ProjectedFormatFunction,
 } from "../src/formats/frontend";
-import type { PaimonDataFileFormat, PaimonTableRoute, ParquetFileRoute } from "../src/types";
+import type { FileRoute, PaimonDataFileFormat, PaimonTableRoute, ParquetFileRoute } from "../src/types";
+import { directoryWire, workerWire } from "./formatCapabilityFixtures";
 
-const DOCUMENTED_REQUIRES = {
-  "parquet.recognize": [],
-  "parquet.open": ["parquet.recognize"],
-  "parquet.schema": ["parquet.open"],
-  "parquet.row-groups": ["parquet.open"],
-  "parquet.column-chunks": ["parquet.row-groups"],
-  "parquet.pages": ["parquet.column-chunks"],
-  "parquet.quick-look": ["parquet.open"],
-  "parquet.preview": ["parquet.open"],
-  "parquet.page-introspect": ["parquet.pages"],
-  "parquet.query": [],
-  "parquet.generate": [],
-  "paimon.recognize": [],
-  "paimon.open": ["paimon.recognize"],
-  "paimon.snapshot": ["paimon.open"],
-  "paimon.schema": ["paimon.open"],
-  "paimon.manifests": ["paimon.open"],
-  "paimon.membership": ["paimon.open"],
-  "paimon.layout": ["paimon.open"],
-  "paimon.changelog": ["paimon.open"],
-  "paimon.indexes": ["paimon.open"],
-  "paimon.quick-look": ["paimon.open"],
-  "paimon.logical-preview": ["paimon.open"],
-  "paimon.query": [],
-  "paimon.generate": [],
-  "paimon.child.parquet.structure": ["paimon.membership"],
-  "paimon.child.parquet.preview": ["paimon.child.parquet.structure"],
-  "paimon.child.parquet.page-introspect": ["paimon.child.parquet.structure"],
-  "paimon.child.orc.structure": ["paimon.membership"],
-  "paimon.child.orc.preview": ["paimon.child.orc.structure"],
-  "paimon.child.orc.stream-introspect": ["paimon.child.orc.structure"],
-  "paimon.child.avro.structure": ["paimon.membership"],
-  "paimon.child.avro.preview": ["paimon.child.avro.structure"],
-  "paimon.child.avro.block-detail": ["paimon.child.avro.structure"],
-} as const satisfies FormatFunctionDependencyGraph;
-
-function documentedClosure(functionId: FormatFunctionId): FormatFunctionId[] {
-  const closure = new Set<FormatFunctionId>();
-  const visit = (id: FormatFunctionId) => {
-    if (closure.has(id)) return;
-    closure.add(id);
-    for (const required of DOCUMENTED_REQUIRES[id]) visit(required);
-  };
-  visit(functionId);
-  return [...closure];
-}
+const complete = createCompleteFormatFrontendsForTest();
 
 function errorCode(run: () => unknown): string | null {
   try {
@@ -87,10 +51,7 @@ function errorCode(run: () => unknown): string | null {
   }
 }
 
-function projectParquet(
-  registry: AdmittedFormatFunctions,
-  page: ParquetFileRoute,
-) {
+function projectParquet(registry: FormatCapabilities, page: ParquetFileRoute) {
   return registry.projectRoute({ kind: "parquetFile", page });
 }
 
@@ -106,50 +67,161 @@ function paimonDataFile(
   };
 }
 
+const READY: FormatFunctionCallability = {
+  state: "requestable",
+  workerStatus: "ready",
+  entryReference: "worker-entry-test",
+  epochReference: "worker-entry-test:1",
+};
+
+describe("generated format catalog", () => {
+  test("declares eight formats, one owner per Function and an acyclic same-format prerequisite graph", () => {
+    expect(() => validateFormatCatalog()).not.toThrow();
+    expect(MANAGED_FORMAT_CATALOG.map((format) => format.formatId))
+      .toEqual(["avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"]);
+    expect([...MANAGED_FORMAT_TARGET_KINDS].sort()).toEqual([
+      "avroFile", "csvFile", "deltaTable", "hudiTable", "icebergTable", "orcFile", "paimonTable", "parquetFile",
+    ]);
+    expect(ALL_FORMAT_FUNCTION_IDS).toHaveLength(109);
+    expect(new Set(ALL_FORMAT_FUNCTION_IDS).size).toBe(ALL_FORMAT_FUNCTION_IDS.length);
+    expect(FORMAT_FUNCTION_REQUIRES["parquet.page-introspect"]).toEqual(["parquet.pages"]);
+    expect(formatFunctionClosure("parquet.page-introspect")).toEqual([
+      "parquet.pages", "parquet.column-chunks", "parquet.row-groups", "parquet.open", "parquet.recognize",
+    ]);
+    for (const format of MANAGED_FORMAT_CATALOG) {
+      const ids = catalogFunctionIdsForFormat(format.formatId);
+      expect(ids).toContain(`${format.formatId}.query`);
+      expect(ids).toContain(`${format.formatId}.generate`);
+      expect(ids).toContain(format.recognitionFunctionId);
+    }
+    const cyclic = {
+      ...FORMAT_FUNCTION_REQUIRES,
+      "parquet.recognize": ["parquet.open"],
+    } as FormatFunctionDependencyGraph;
+    expect(() => validateFormatFunctionDependencyGraph(cyclic)).toThrow(FormatCatalogError);
+    const dangling = {
+      ...FORMAT_FUNCTION_REQUIRES,
+      "parquet.open": ["parquet.telepathy"],
+    } as unknown as FormatFunctionDependencyGraph;
+    expect(() => validateFormatFunctionDependencyGraph(dangling)).toThrow(FormatCatalogError);
+  });
+});
+
 describe("format frontend registry", () => {
-  test("shares one bundled registry whose defined functions have only startup decisions", () => {
-    expect(bundledFormatFrontends.snapshot.size).toBe(ALL_FORMAT_FUNCTION_IDS.length);
-    expect([...bundledFormatFrontends.snapshot.values()].every(
-      ({ decision }) => decision === "available" || decision === "notSelected",
-    )).toBe(true);
-    expect([...bundledFormatFrontends.snapshot.values()].every(
-      ({ decision }) => decision === "available",
-    )).toBe(true);
-    expect(BUNDLED_FORMAT_FRONTEND_MODULES.map(
-      ({ descriptor }) => descriptor.targetKind,
-    )).toEqual(["parquetFile", "paimonTable"]);
+  test("cross-checks all eight bundled modules against the generated catalog", () => {
+    const modules = validateFormatFrontendRegistry();
+    expect([...modules.keys()].sort()).toEqual([...MANAGED_FORMAT_TARGET_KINDS].sort());
+    expect(BUNDLED_FORMAT_FRONTEND_MODULES).toHaveLength(8);
+    for (const module of modules.values()) {
+      expect([...module.descriptor.functionIds].sort())
+        .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());
+      expect(module.descriptor.queryFunctionId).toBe(`${module.descriptor.formatId}.query` as FormatFunctionId);
+      expect(Object.isFrozen(module)).toBe(true);
+    }
   });
 
-  test("projects only the required function for a format-native File Route", () => {
-    expect(projectParquet(bundledFormatFrontends, { page: "schema" })).toEqual({
-      targetKind: "parquetFile",
-      required: { functionId: "parquet.schema", decision: "available" },
-    });
-    expect(projectParquet(bundledFormatFrontends, {
-      page: "page",
-      rowGroup: 2,
-      column: 3,
-      parquetPage: 4,
-    }).required.functionId).toBe("parquet.pages");
-    expect(projectParquet(bundledFormatFrontends, {
-      page: "page-stored-payload",
-      rowGroup: 2,
-      column: 3,
-      parquetPage: 4,
-    }).required.functionId).toBe("parquet.page-introspect");
+  test("fails a corrupt module set at build time with the implicated scope", () => {
+    const withoutOrc = BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "orcFile");
+    expect(errorCode(() => validateFormatFrontendRegistry(withoutOrc))).toBe("incompleteModuleOwnership");
+    expect(errorCode(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, parquetFrontendModule])))
+      .toBe("duplicateTargetKind");
 
-    const paimonTop = bundledFormatFrontends.projectRoute({
-      kind: "paimonTable",
-      page: paimonDataFile(),
+    const partial: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      descriptor: {
+        ...parquetFrontendModule.descriptor,
+        functionIds: parquetFrontendModule.descriptor.functionIds.filter((id) => id !== "parquet.pages"),
+      },
+    };
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [partial] })))
+      .toBe("incompleteModuleOwnership");
+
+    const misowned: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      descriptor: {
+        ...parquetFrontendModule.descriptor,
+        functionIds: [...parquetFrontendModule.descriptor.functionIds, "paimon.open"],
+      },
+    };
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [misowned] })))
+      .toBe("frontendOwnerMismatch");
+
+    const unknown: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      descriptor: {
+        ...parquetFrontendModule.descriptor,
+        functionIds: [...parquetFrontendModule.descriptor.functionIds, "parquet.telepathy" as FormatFunctionId],
+      },
+    };
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [unknown] }))).toBe("unknownFunction");
+
+    const wrongFormat: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      descriptor: { ...parquetFrontendModule.descriptor, formatId: "orc" },
+    };
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [wrongFormat] }))).toBe("frontendOwnerMismatch");
+
+    const queryImpersonator: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      descriptor: { ...parquetFrontendModule.descriptor, queryFunctionId: "parquet.open" },
+    };
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [queryImpersonator] }))).toBe("invalidModule");
+
+    const bypassTransport: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      dispatchOperation: (async () => {
+        throw new Error("bypass");
+      }) as FormatFrontendModule["dispatchOperation"],
+    };
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [bypassTransport] }))).toBe("invalidModule");
+  });
+
+  test("projects the owning Function of every format-native File Route through its own module", () => {
+    expect(projectParquet(complete, { page: "schema" })).toEqual({
+      targetKind: "parquetFile",
+      required: { functionId: "parquet.schema", callability: READY },
     });
-    expect(paimonTop.required.functionId).toBe("paimon.membership");
-    const paimonPage = bundledFormatFrontends.projectRoute({
-      kind: "paimonTable",
-      page: paimonDataFile({
-        within: { page: "page", rowGroup: 0, column: 1, parquetPage: 2 },
-      }),
-    });
-    expect(paimonPage.required.functionId).toBe("paimon.child.parquet.structure");
+    expect(projectParquet(complete, { page: "page-stored-payload", rowGroup: 2, column: 3, parquetPage: 4 })
+      .required.functionId).toBe("parquet.page-introspect");
+    const expectations: Array<[FileRoute, FormatFunctionId]> = [
+      [{ kind: "orcFile", page: { page: "stream-entries", stripe: 0, stream: 1, family: "rowIndex" } }, "orc.stream-introspect"],
+      [{ kind: "orcFile", page: { page: "column", stripe: 0, column: 1 } }, "orc.streams"],
+      [{ kind: "avroFile", page: { page: "block-stored-payload", block: 1 } }, "avro.block-detail"],
+      [{ kind: "avroFile", page: { page: "header" } }, "avro.header"],
+      [{ kind: "csvFile", page: { page: "contract" } }, "csv.contract"],
+      [{ kind: "icebergTable", page: { page: "sort-orders" } }, "iceberg.sort-orders"],
+      [{ kind: "icebergTable", page: { page: "manifest", manifestRef: "m" } }, "iceberg.manifests"],
+      [{ kind: "icebergTable", page: { page: "file-identity", identityRef: "i", fileRef: null, within: { page: "page-stored-payload", rowGroup: 0, column: 0, parquetPage: 0 }, physical: null } }, "iceberg.child.parquet.page-introspect"],
+      [{ kind: "icebergTable", page: { page: "file-identity", identityRef: "i", fileRef: null, within: null, physical: { kind: "avroFile", page: { page: "block", block: 0 } } } }, "iceberg.child.avro.structure"],
+      [{ kind: "icebergTable", page: { page: "file-identity", identityRef: "i", fileRef: null, within: null, physical: null } }, "iceberg.files"],
+      [{ kind: "deltaTable", page: { page: "protocol" } }, "delta.revision"],
+      [{ kind: "deltaTable", page: { page: "action-occurrence", actionRef: "a", request: { parentRef: null, cursor: null, limit: 1 } as never } }, "delta.log"],
+      [{ kind: "deltaTable", page: { page: "active-file", fileReference: "f", within: { page: "row-group", rowGroup: 0 }, request: { parentRef: null, cursor: null, limit: 1 } as never } }, "delta.child.parquet.structure"],
+      [{ kind: "deltaTable", page: { page: "tombstone", tombstoneRef: "t", request: { parentRef: null, cursor: null, limit: 1 } as never } }, "delta.tombstones"],
+      [{ kind: "hudiTable", page: { page: "file-slices" } }, "hudi.layout"],
+      [{ kind: "hudiTable", page: { page: "active-base-file", fileRef: "f", within: null, request: { kind: "activeBaseFiles", parentRef: null, cursor: null, limit: 1 } as never } }, "hudi.artifacts"],
+      [{ kind: "hudiTable", page: { page: "raw-value", valueRef: "v", request: { kind: "rawValues", parentRef: null, cursor: null, limit: 1 } as never } }, "hudi.raw-values"],
+    ];
+    for (const [route, functionId] of expectations) {
+      const projection = complete.projectRoute(route);
+      expect(projection.targetKind).toBe(route.kind);
+      expect(projection.required.functionId).toBe(functionId);
+      expect(formatFileRouteIsRequestable(complete, route)).toBe(true);
+    }
+    expect(errorCode(() => complete.projectRoute({
+      kind: "icebergTable",
+      page: {
+        page: "file-identity",
+        identityRef: "i",
+        fileRef: null,
+        within: { page: "overview" },
+        physical: { kind: "orcFile", page: { page: "overview" } },
+      },
+    }))).toBe("conflictingChildRoute");
+    expect(errorCode(() => complete.projectRoute({ kind: "xlsxFile" } as unknown as FileRoute)))
+      .toBe("unsupportedTargetKind");
+    expect(errorCode(() => parquetFrontendModule.projectRoute({ kind: "orcFile", page: { page: "overview" } }, complete)))
+      .toBe("routeTargetMismatch");
   });
 
   test("owns Paimon account and child-request capability mappings in one module", () => {
@@ -159,58 +231,31 @@ describe("format frontend registry", () => {
       "manifestEntries",
     ] as const).map(paimonAccountFunctionId)).toEqual(Array(3).fill("paimon.manifests"));
     expect(paimonAccountFunctionId("dataFileIdentities")).toBe("paimon.membership");
-    expect((["partitions", "bucketCoordinates"] as const).map(paimonAccountFunctionId))
-      .toEqual(["paimon.layout", "paimon.layout"]);
-    expect(paimonAccountFunctionId("changelogEntries")).toBe("paimon.changelog");
-    expect((["indexEntries", "deletionVectors"] as const).map(paimonAccountFunctionId))
-      .toEqual(["paimon.indexes", "paimon.indexes"]);
-
-    expect(paimonChildStructureAdmission("parquetPages")).toEqual({
-      functionId: "paimon.child.parquet.structure",
-      format: "parquet",
-    });
     expect(paimonChildStructureAdmission("orcStreams")).toEqual({
       functionId: "paimon.child.orc.structure",
       format: "orc",
     });
-    expect(paimonChildStructureAdmission("avroBlocks")).toEqual({
-      functionId: "paimon.child.avro.structure",
-      format: "avro",
+    const paimonPage = complete.projectRoute({
+      kind: "paimonTable",
+      page: paimonDataFile({ within: { page: "page", rowGroup: 0, column: 1, parquetPage: 2 } }),
     });
+    expect(paimonPage.required.functionId).toBe("paimon.child.parquet.structure");
   });
 
-  test("maps Paimon logical and resolved member Preview without adding offers to routes", () => {
-    for (const page of ["overview", "snapshot", "schema", "current-revision", "data-files"] as const) {
-      expect(projectPaimonPreview(bundledFormatFrontends, { page })).toMatchObject({
-        kind: "function",
-        functionId: "paimon.logical-preview",
-      });
-    }
-    expect(projectPaimonPreview(bundledFormatFrontends, { page: "layout" })).toMatchObject({
-      kind: "function",
-      functionId: "paimon.logical-preview",
-    });
-
+  test("keeps notProvided, notApplicable and unresolved meanings without inventing Function IDs", () => {
     const expected: Readonly<Record<Exclude<PaimonDataFileFormat, "unknown">, PaimonFunctionId>> = {
       parquet: "paimon.child.parquet.preview",
       orc: "paimon.child.orc.preview",
       avro: "paimon.child.avro.preview",
     };
     for (const fileFormat of ["parquet", "orc", "avro"] as const) {
-      expect(projectPaimonPreview(
-        bundledFormatFrontends,
-        paimonDataFile(),
-        fileFormat,
-      )).toMatchObject({
+      expect(projectPaimonPreview(complete, paimonDataFile(), fileFormat)).toMatchObject({
         kind: "function",
         functionId: expected[fileFormat],
+        callability: READY,
       });
     }
-    const unresolved = projectPaimonPreview(
-      bundledFormatFrontends,
-      paimonDataFile(),
-      "unknown",
-    );
+    const unresolved = projectPaimonPreview(complete, paimonDataFile(), "unknown");
     expect(unresolved).toEqual({
       kind: "unresolved",
       targetKind: "paimonTable",
@@ -218,446 +263,157 @@ describe("format frontend registry", () => {
       required: "resolvedChildFormat",
     });
     expect("functionId" in unresolved).toBe(false);
-    expect(projectPaimonPreview(
-      bundledFormatFrontends,
-      paimonDataFile(),
-    ).kind).toBe("unresolved");
-    expect(projectPaimonPreview(
-      bundledFormatFrontends,
-      paimonDataFile({ within: { page: "overview" } }),
-      "unknown",
-    )).toEqual({
-      kind: "unresolved",
-      targetKind: "paimonTable",
-      action: "preview",
-      required: "resolvedChildFormat",
-    });
-
-    expect(projectPaimonPreview(bundledFormatFrontends, paimonDataFile({
-      within: { page: "page-stored-payload", rowGroup: 0, column: 1, parquetPage: 2 },
-    }))).toMatchObject({ functionId: "paimon.child.parquet.preview" });
-    expect(projectPaimonPreview(bundledFormatFrontends, paimonDataFile({
-      physical: {
-        kind: "orcFile",
-        page: { page: "stream-stored-payload", stripe: 0, stream: 1 },
-      },
-    }))).toMatchObject({ functionId: "paimon.child.orc.preview" });
-
-    expect(projectPaimonPreview(bundledFormatFrontends, {
-      page: "manifest",
-      manifest: "manifest-1",
-    })).toEqual({
+    expect(projectPaimonPreview(complete, { page: "manifest", manifest: "manifest-1" })).toEqual({
       kind: "notApplicable",
       targetKind: "paimonTable",
       action: "preview",
-    });
-
-    expect(projectParquetPreview(
-      bundledFormatFrontends,
-      { page: "page-stored-payload", rowGroup: 0, column: 1, parquetPage: 2 },
-    )).toMatchObject({
-      kind: "function",
-      functionId: "parquet.preview",
-    });
-  });
-
-  test("keeps standalone and Paimon-member Parquet Page Introspect ownership separate", () => {
-    const page = { page: "page", rowGroup: 0, column: 1, parquetPage: 2 } as const;
-    expect(projectParquetPageIntrospect(bundledFormatFrontends, page)).toMatchObject({
-      targetKind: "parquetFile",
-      functionId: "parquet.page-introspect",
-    });
-    expect(projectPaimonParquetPageIntrospect(
-      bundledFormatFrontends,
-      paimonDataFile({ within: page }),
-    )).toMatchObject({
-      targetKind: "paimonTable",
-      functionId: "paimon.child.parquet.page-introspect",
-    });
-    expect(projectParquetPageIntrospect(
-      bundledFormatFrontends,
-      { page: "overview" },
-    )).toEqual({
-      kind: "notApplicable",
-      targetKind: "parquetFile",
-      action: "pageIntrospect",
-    });
-  });
-
-  test("keeps Paimon ORC Stream Introspect and Avro Block Detail distinct", () => {
-    expect(projectPaimonOrcStreamIntrospect(
-      bundledFormatFrontends,
-      paimonDataFile({
-        physical: {
-          kind: "orcFile",
-          page: { page: "stream", stripe: 0, stream: 1 },
-        },
-      }),
-    )).toMatchObject({
-      action: "streamIntrospect",
-      functionId: "paimon.child.orc.stream-introspect",
-    });
-    expect(projectPaimonAvroBlockDetail(
-      bundledFormatFrontends,
-      paimonDataFile({
-        physical: { kind: "avroFile", page: { page: "block", block: 2 } },
-      }),
-    )).toMatchObject({
-      action: "blockDetail",
-      functionId: "paimon.child.avro.block-detail",
-    });
-    expect(projectPaimonOrcStreamIntrospect(
-      bundledFormatFrontends,
-      paimonDataFile({
-        physical: { kind: "avroFile", page: { page: "block", block: 2 } },
-      }),
-    ).kind).toBe("notApplicable");
-  });
-
-  test("does not claim Paimon Quick Look for ORC or Avro children", () => {
-    expect(projectPaimonQuickLook(bundledFormatFrontends, paimonDataFile({
-      within: { page: "row-group", rowGroup: 0 },
-    }))).toMatchObject({
-      kind: "function",
-      functionId: "paimon.quick-look",
     });
     for (const physical of [
       { kind: "orcFile", page: { page: "overview" } },
       { kind: "avroFile", page: { page: "overview" } },
     ] as const) {
-      const action = projectPaimonQuickLook(
-        bundledFormatFrontends,
-        paimonDataFile({ physical }),
-      );
+      const action = projectPaimonQuickLook(complete, paimonDataFile({ physical }));
       expect(action.kind).toBe("notProvided");
       expect("functionId" in action).toBe(false);
     }
-    expect(projectPaimonQuickLook(bundledFormatFrontends, {
-      page: "manifest",
-      manifest: "manifest-1",
-    })).toEqual({
-      kind: "notApplicable",
-      targetKind: "paimonTable",
-      action: "quickLook",
-    });
+    expect(projectParquetQuickLook(complete, { page: "page", rowGroup: 0, column: 1, parquetPage: 2 }).kind)
+      .toBe("notApplicable");
+    expect(projectParquetPreview(complete, { page: "overview" })).toMatchObject({ functionId: "parquet.preview" });
+    expect(projectParquetPageIntrospect(complete, { page: "overview" }).kind).toBe("notApplicable");
+    expect(projectPaimonParquetPageIntrospect(
+      complete,
+      paimonDataFile({ within: { page: "page", rowGroup: 0, column: 1, parquetPage: 2 } }),
+    )).toMatchObject({ functionId: "paimon.child.parquet.page-introspect" });
+    expect(projectPaimonOrcStreamIntrospect(complete, paimonDataFile({
+      physical: { kind: "orcFile", page: { page: "stream", stripe: 0, stream: 1 } },
+    }))).toMatchObject({ functionId: "paimon.child.orc.stream-introspect" });
+    expect(projectPaimonAvroBlockDetail(complete, paimonDataFile({
+      physical: { kind: "avroFile", page: { page: "block", block: 2 } },
+    }))).toMatchObject({ functionId: "paimon.child.avro.block-detail" });
+    const csvIntrospect = projectFormatNativeAction(complete, "csvFile", "introspect", null);
+    expect(csvIntrospect).toEqual({ kind: "notProvided", targetKind: "csvFile", action: "introspect" });
+    expect(errorCode(() => projectFormatNativeAction(complete, "orcFile", "preview", "parquet.preview")))
+      .toBe("frontendOwnerMismatch");
+    expect(errorCode(() => projectPaimonPreview(
+      complete,
+      paimonDataFile({ within: { page: "overview" } }),
+      "orc",
+    ))).toBe("resolvedChildFormatMismatch");
   });
 
-  test("uses Parquet's existing Quick Look subject mapping as action applicability", () => {
-    expect(projectParquetQuickLook(
-      bundledFormatFrontends,
-      { page: "column-chunk", rowGroup: 0, column: 1 },
-    )).toMatchObject({
-      kind: "function",
-      functionId: "parquet.quick-look",
-    });
-    expect(projectParquetQuickLook(
-      bundledFormatFrontends,
-      { page: "page", rowGroup: 0, column: 1, parquetPage: 2 },
-    )).toEqual({
-      kind: "notApplicable",
-      targetKind: "parquetFile",
-      action: "quickLook",
-    });
-  });
-
-  test("keeps Paimon child capability closure independent of standalone Parquet", () => {
-    const registry = createReducedFormatFrontendsForTest({
-      available: [
-        "paimon.recognize",
-        "paimon.open",
-        "paimon.membership",
-        "paimon.child.parquet.structure",
-        "paimon.child.parquet.preview",
-      ],
-    });
-    expect(registry.decision("parquet.open").decision).toBe("notSelected");
-    expect(registry.projectRoute({
-      kind: "paimonTable",
-      page: paimonDataFile({ within: { page: "row-group", rowGroup: 0 } }),
-    }).required).toEqual({
-      functionId: "paimon.child.parquet.structure",
-      decision: "available",
-    });
-    expect(projectPaimonPreview(
-      registry,
-      paimonDataFile(),
-      "parquet",
-    )).toMatchObject({ decision: "available" });
-  });
-
-  test("represents a missing native action without inventing a function ID", () => {
-    const csvIntrospect = projectFormatNativeAction(
-      bundledFormatFrontends,
-      "csvFile",
-      "introspect",
-      null,
-    );
-    expect(csvIntrospect).toEqual({
-      kind: "notProvided",
-      targetKind: "csvFile",
-      action: "introspect",
-    });
-    expect("functionId" in csvIntrospect).toBe(false);
-    expect(bundledFormatFrontends.decision("parquet.preview").decision).toBe("available");
-
-    const invalidNotProvided = [{
-      id: "parquet.preview",
-      decision: "notProvided",
-    }] as unknown as Parameters<typeof admitFormatFrontends>[0];
-    expect(errorCode(() => admitFormatFrontends(invalidNotProvided))).toBe("invalidDecision");
-  });
-
-  test("maps Workbench Query from the descriptor without running route projection", () => {
-    let routeProjectionCalls = 0;
-    const queryDescriptorModule: FormatFrontendModule = {
-      descriptor: {
-        targetKind: "parquetFile",
-        functionIds: [...parquetFrontendModule.descriptor.functionIds],
-        queryFunctionId: "parquet.query",
-      },
-      dispatchOperation: parquetFrontendModule.dispatchOperation,
-      projectRoute(route, admitted) {
-        routeProjectionCalls += 1;
-        return parquetFrontendModule.projectRoute(route, admitted);
-      },
-    };
-    const registry = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open", "parquet.query"],
-      modules: [queryDescriptorModule, paimonFrontendModule],
-    });
-    expect(registry.projectQuery("parquetFile")).toEqual({
+  test("derives Function Callability from the Worker state instead of copying it into modules", () => {
+    const cases: Array<[Parameters<typeof createReducedFormatFrontendsForTest>[0], Partial<FormatFunctionCallability>]> = [
+      [{ declared: ["parquet.recognize", "parquet.open"], workerStatus: "checking" }, { state: "requestable", workerStatus: "checking", epochReference: null }],
+      [{ declared: ["parquet.recognize", "parquet.open"], workerStatus: "notStarted" }, { state: "requestable", workerStatus: "notStarted" }],
+      [{ declared: ["parquet.recognize", "parquet.open"], workerStatus: "starting" }, { state: "requestable", workerStatus: "starting" }],
+      [{ declared: ["parquet.recognize", "parquet.open"], workerStatus: "ready" }, { state: "requestable", workerStatus: "ready", epochReference: "worker-entry-test:1" }],
+      [{ declared: ["parquet.recognize", "parquet.open"], workerStatus: "failed" }, { state: "unavailable", reason: "workerFailed", code: "workerLaunchFailed" }],
+      [{ declared: ["parquet.recognize", "parquet.open"], workerStatus: "stopping" }, { state: "unavailable", reason: "workerStopping" }],
+    ];
+    for (const [selection, expected] of cases) {
+      const registry = createReducedFormatFrontendsForTest(selection);
+      expect(registry.capability("parquet.open").callability).toMatchObject(expected);
+      expect(registry.capability("parquet.schema").callability).toMatchObject({ state: "unavailable", reason: "notDeclared" });
+      expect(projectParquet(registry, { page: "overview" }).required.callability).toBe(registry.capability("parquet.open").callability);
+    }
+    const ready = createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.open", "parquet.query"] });
+    expect(ready.projectQuery("parquetFile")).toEqual({
       kind: "function",
       targetKind: "parquetFile",
       action: "query",
       functionId: "parquet.query",
-      decision: "available",
+      callability: READY,
     });
-    expect(routeProjectionCalls).toBe(0);
+    expect(ready.projectQuery("orcFile").kind).toBe("function");
+    expect(ready.projectQuery("orcFile")).toMatchObject({ callability: { state: "unavailable", reason: "notDeclared" } });
+    expect(errorCode(() => ready.requireRequestable("parquet.schema"))).toBe("functionUnavailable");
+    expect(ready.requireRequestable("parquet.open").functionId).toBe("parquet.open");
+    expect(errorCode(() => ready.capability("parquet.telepathy" as FormatFunctionId))).toBe("unknownFunction");
+  });
 
-    const queryImpersonator: FormatFrontendModule = {
-      descriptor: {
-        ...parquetFrontendModule.descriptor,
-        queryFunctionId: "parquet.open",
+  test("keeps syncing, root and synchronization outcomes visible but unavailable", () => {
+    const syncing = createFormatCapabilities({ phase: "syncing", admitted: null, fault: null });
+    expect(syncing.capability("hudi.open").callability).toEqual({ state: "syncing" });
+    expect(syncing.projectQuery("hudiTable")).toMatchObject({ kind: "function", callability: { state: "syncing" } });
+    const faulted = createFormatCapabilities({ phase: "faulted", admitted: null, fault: { code: "readFailed" } });
+    expect(faulted.capability("hudi.open").callability).toEqual({
+      state: "unavailable", reason: "syncFault", entryReference: null, code: "readFailed",
+    });
+    const rootFailed = createFormatCapabilitiesFromDirectory(directoryWire({
+      root: {
+        ...(directoryWire().root as Record<string, unknown>),
+        status: "failed",
+        diagnostics: [{ code: "inventoryUnavailable", subject: "inventory.json" }],
       },
-      dispatchOperation: parquetFrontendModule.dispatchOperation,
-      projectRoute: parquetFrontendModule.projectRoute,
-    };
-    expect(errorCode(() => createReducedFormatFrontendsForTest({
-      modules: [queryImpersonator, paimonFrontendModule],
-    }))).toBe("invalidModule");
-  });
-
-  test("rejects unknown, duplicate, invalid, and null selections", () => {
-    expect(errorCode(() => admitFormatFrontends([
-      { id: "parquet.telepathy", decision: "available" },
-    ]))).toBe("unknownFunction");
-    expect(errorCode(() => admitFormatFrontends([
-      { id: "parquet.open", decision: "available" },
-      { id: "parquet.open", decision: "notSelected" },
-    ]))).toBe("duplicateFunction");
-    expect(errorCode(() => admitFormatFrontends(
-      [null] as unknown as Parameters<typeof admitFormatFrontends>[0],
-    ))).toBe("invalidSelection");
-    expect(errorCode(() => admitFormatFrontends(
-      null as unknown as Parameters<typeof admitFormatFrontends>[0],
-    ))).toBe("invalidSelection");
-    const invalidDecision = [
-      { id: "parquet.recognize", decision: "enabled" },
-    ] as unknown as Parameters<typeof admitFormatFrontends>[0];
-    expect(errorCode(() => admitFormatFrontends(invalidDecision))).toBe("invalidDecision");
-  });
-
-  test("enforces dependency closure and rejects dependency cycles", () => {
-    expect(Object.keys(DOCUMENTED_REQUIRES).sort()).toEqual([...ALL_FORMAT_FUNCTION_IDS].sort());
-    validateFormatFunctionDependencyGraph(DOCUMENTED_REQUIRES);
-    for (const functionId of ALL_FORMAT_FUNCTION_IDS) {
-      const closure = documentedClosure(functionId);
-      expect(() => createReducedFormatFrontendsForTest({ available: closure })).not.toThrow();
-      for (const required of DOCUMENTED_REQUIRES[functionId]) {
-        expect(errorCode(() => createReducedFormatFrontendsForTest({
-          available: closure.filter((id) => id !== required),
-        }))).toBe("incompleteFunctionClosure");
-      }
-    }
-    const cyclic = {
-      ...DOCUMENTED_REQUIRES,
-      "parquet.recognize": ["parquet.open"],
-    } as FormatFunctionDependencyGraph;
-    expect(errorCode(() => validateFormatFunctionDependencyGraph(cyclic)))
-      .toBe("functionDependencyCycle");
-  });
-
-  test("rejects duplicate targets, owner mismatch, and available functions without owners", () => {
-    const duplicateParquet: FormatFrontendModule = {
-      descriptor: {
-        targetKind: "parquetFile",
-        functionIds: [],
-        queryFunctionId: null,
-      },
-      dispatchOperation: parquetFrontendModule.dispatchOperation,
-      projectRoute: parquetFrontendModule.projectRoute,
-    };
-    expect(errorCode(() => admitFormatFrontends(
-      [],
-      [parquetFrontendModule, duplicateParquet],
-    ))).toBe("duplicateTargetKind");
-
-    const wrongOwner: FormatFrontendModule = {
-      descriptor: {
-        targetKind: "paimonTable",
-        functionIds: ["parquet.schema"],
-        queryFunctionId: null,
-      },
-      dispatchOperation: paimonFrontendModule.dispatchOperation,
-      projectRoute: paimonFrontendModule.projectRoute,
-    };
-    expect(errorCode(() => admitFormatFrontends([], [wrongOwner])))
-      .toBe("frontendOwnerMismatch");
-
-    expect(errorCode(() => admitFormatFrontends([
-      { id: "parquet.recognize", decision: "available" },
-    ], [paimonFrontendModule]))).toBe("availableWithoutFrontendOwner");
-
-    const bypassTransport: FormatFrontendModule = {
-      ...parquetFrontendModule,
-      dispatchOperation: (async () => {
-        throw new Error("bypass");
-      }) as FormatFrontendModule["dispatchOperation"],
-    };
-    expect(errorCode(() => createReducedFormatFrontendsForTest({
-      modules: [bypassTransport, paimonFrontendModule],
-    }))).toBe("invalidModule");
-  });
-
-  test("defensively freezes registrations, snapshots, actions, and mutable projections", () => {
-    const ids = [...parquetFrontendModule.descriptor.functionIds];
-    const mutableProjection: {
-      targetKind: "parquetFile";
-      required: ProjectedFormatFunction;
-    } = {
-      targetKind: "parquetFile",
-      required: { functionId: "parquet.open", decision: "available" },
-    };
-    const mutableDescriptor: {
-      targetKind: "parquetFile";
-      functionIds: FormatFunctionId[];
-      queryFunctionId: FormatFunctionId | null;
-    } = {
-        targetKind: "parquetFile",
-        functionIds: ids,
-        queryFunctionId: "parquet.query",
-    };
-    const mutableModule: {
-      descriptor: typeof mutableDescriptor;
-      dispatchOperation: FormatFrontendModule["dispatchOperation"];
-      projectRoute: FormatFrontendModule["projectRoute"];
-    } = {
-      descriptor: mutableDescriptor,
-      dispatchOperation: parquetFrontendModule.dispatchOperation,
-      projectRoute: () => mutableProjection,
-    };
-    const registry = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open", "parquet.query"],
-      modules: [mutableModule, paimonFrontendModule],
+    }, []));
+    expect(rootFailed.capability("csv.open").callability).toEqual({
+      state: "unavailable", reason: "rootFailed", entryReference: null, code: "inventoryUnavailable",
     });
-    const projection = projectParquet(registry, { page: "overview" });
-    ids.length = 0;
-    mutableDescriptor.queryFunctionId = null;
-    mutableModule.dispatchOperation = (async () => {
-      throw new Error("mutated transport");
-    }) as FormatFrontendModule["dispatchOperation"];
-    mutableModule.projectRoute = () => { throw new Error("mutated registration"); };
-    mutableProjection.required = {
-      functionId: "parquet.schema",
-      decision: "notSelected" as FormatFunctionDecision,
-    };
-
-    expect(projection).toEqual({
-      targetKind: "parquetFile",
-      required: { functionId: "parquet.open", decision: "available" },
+    const rejectedRoot = createFormatCapabilitiesFromDirectory(directoryWire({
+      root: { ...(directoryWire().root as Record<string, unknown>), functionCatalogSha256: "f".repeat(64) },
+    }));
+    expect(rejectedRoot.capability("csv.open").callability).toMatchObject({ reason: "rootRejected", code: "functionCatalogMismatch" });
+    const rejectedWorker = createFormatCapabilitiesFromDirectory(directoryWire({}, [
+      workerWire({ expectedFunctionIds: [...ALL_FORMAT_FUNCTION_IDS, "csv.telepathy"] }),
+    ]));
+    expect(rejectedWorker.capability("csv.open").callability).toMatchObject({
+      state: "unavailable", reason: "workerRejected", entryReference: "worker-entry-test", code: "unknownFunction",
     });
-    expect(registry.projectQuery("parquetFile")).toMatchObject({
-      functionId: "parquet.query",
-      decision: "available",
-    });
-    expect(Object.isFrozen(registry.snapshot)).toBe(true);
-    expect(Object.isFrozen(registry.decision("parquet.open"))).toBe(true);
-    expect(Object.isFrozen(projection)).toBe(true);
-    expect(Object.isFrozen(projection.required)).toBe(true);
-    expect("set" in registry.snapshot).toBe(false);
-    expect("add" in registry.snapshot).toBe(false);
-    expect(Object.isFrozen(projectPaimonPreview(
-      bundledFormatFrontends,
-      { page: "overview" },
-    ))).toBe(true);
+    const nobody = createFormatCapabilitiesFromDirectory(directoryWire({}, []));
+    expect(nobody.capability("csv.open").callability).toMatchObject({ reason: "notDeclared" });
   });
 
-  test("validates malicious module projections against target, declaration, and snapshot", () => {
-    const available = ["parquet.recognize", "parquet.open"] as const;
+  test("validates module projections against target, declaration and live callability", () => {
     const moduleWith = (
       projectRoute: FormatFrontendModule["projectRoute"],
-      functionIds = parquetFrontendModule.descriptor.functionIds,
     ): FormatFrontendModule => ({
-      descriptor: {
-        ...parquetFrontendModule.descriptor,
-        functionIds,
-      },
-      dispatchOperation: parquetFrontendModule.dispatchOperation,
+      ...parquetFrontendModule,
       projectRoute,
     });
-
-    const wrongTarget = moduleWith((route, admitted) => ({
-      ...parquetFrontendModule.projectRoute(route, admitted),
-      targetKind: "paimonTable",
-    }));
-    const wrongTargetRegistry = createReducedFormatFrontendsForTest({
-      available,
-      modules: [wrongTarget, paimonFrontendModule],
+    const wrongTarget = createReducedFormatFrontendsForTest({
+      declared: ["parquet.recognize", "parquet.open"],
+      modules: [moduleWith((route, capabilities) => ({
+        ...parquetFrontendModule.projectRoute(route, capabilities),
+        targetKind: "paimonTable",
+      }))],
     });
-    expect(errorCode(() => projectParquet(wrongTargetRegistry, { page: "overview" })))
-      .toBe("projectionTargetMismatch");
+    expect(errorCode(() => projectParquet(wrongTarget, { page: "overview" }))).toBe("projectionTargetMismatch");
 
-    const missingOpen = moduleWith(
-      parquetFrontendModule.projectRoute,
-      parquetFrontendModule.descriptor.functionIds.filter((id) => id !== "parquet.open"),
-    );
-    const undeclaredRegistry = createReducedFormatFrontendsForTest({
-      modules: [missingOpen, paimonFrontendModule],
+    const undeclared = createReducedFormatFrontendsForTest({
+      modules: [moduleWith(() => ({
+        targetKind: "parquetFile",
+        required: { functionId: "paimon.open", callability: READY },
+      }))],
     });
-    expect(errorCode(() => projectParquet(undeclaredRegistry, { page: "overview" })))
-      .toBe("undeclaredProjectedFunction");
+    expect(errorCode(() => projectParquet(undeclared, { page: "overview" }))).toBe("undeclaredProjectedFunction");
 
-    const staleDecision = moduleWith((route, admitted) => ({
-      ...parquetFrontendModule.projectRoute(route, admitted),
-      required: { functionId: "parquet.open", decision: "notSelected" },
-    }));
-    const staleRegistry = createReducedFormatFrontendsForTest({
-      available,
-      modules: [staleDecision, paimonFrontendModule],
+    const stale = createReducedFormatFrontendsForTest({
+      declared: ["parquet.recognize", "parquet.open"],
+      modules: [moduleWith(() => ({
+        targetKind: "parquetFile",
+        required: { functionId: "parquet.open", callability: { ...READY } },
+      }))],
     });
-    expect(errorCode(() => projectParquet(staleRegistry, { page: "overview" })))
-      .toBe("projectionDecisionMismatch");
+    expect(errorCode(() => projectParquet(stale, { page: "overview" }))).toBe("projectionCallabilityMismatch");
+
+    const garbage = createReducedFormatFrontendsForTest({
+      modules: [moduleWith(() => null as never)],
+    });
+    expect(errorCode(() => projectParquet(garbage, { page: "overview" }))).toBe("invalidProjection");
   });
 
-  test("fails closed on conflicting or contradicted Paimon child format evidence", () => {
-    const conflicting = paimonDataFile({
-      within: { page: "overview" },
-      physical: { kind: "orcFile", page: { page: "overview" } },
-    });
-    expect(errorCode(() => bundledFormatFrontends.projectRoute({
-      kind: "paimonTable",
-      page: conflicting,
-    }))).toBe("conflictingChildRoute");
-    expect(errorCode(() => projectPaimonPreview(
-      bundledFormatFrontends,
-      conflicting,
-      "parquet",
-    ))).toBe("conflictingChildRoute");
-
-    expect(errorCode(() => projectPaimonPreview(
-      bundledFormatFrontends,
-      paimonDataFile({ within: { page: "overview" } }),
-      "orc",
-    ))).toBe("resolvedChildFormatMismatch");
+  test("freezes projections and rejects malformed test selections", () => {
+    const projection = projectParquet(complete, { page: "overview" });
+    expect(Object.isFrozen(projection)).toBe(true);
+    expect(Object.isFrozen(projection.required)).toBe(true);
+    expect(Object.isFrozen(complete.capability("parquet.open"))).toBe(true);
+    expect(Object.isFrozen(projectPaimonPreview(complete, { page: "overview" }))).toBe(true);
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ declared: ["parquet.open"] })))
+      .toBe("unknownFunctionDependency");
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ declared: ["parquet.telepathy"] })))
+      .toBe("unknownFunction");
+    expect(errorCode(() => createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.recognize"] })))
+      .toBe("duplicateFunctionOwner");
+    expect(paimonFrontendModule.descriptor.formatId).toBe("paimon");
   });
 });

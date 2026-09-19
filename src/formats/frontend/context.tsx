@@ -1,39 +1,51 @@
 import {
   createContext,
   useContext,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { FormatFrontendError, type AdmittedFormatFunctions } from "./types";
+import type { FormatCapabilityRealmState, FormatCapabilityStore } from "./store";
+import { FormatFrontendError, type FormatCapabilities } from "./types";
 
 /**
- * The application admits one immutable format-function snapshot at startup.
- * The value has no default. Every renderer realm must finish strict startup
- * decoding before it can mount format-owned presentation.
+ * One observable capability store per renderer realm. The value has no
+ * default: format-owned presentation must mount under a realm that owns its
+ * own subscription to the native directory (or the Browser Mock's).
  */
-const FormatFrontendContext = createContext<AdmittedFormatFunctions | null>(null);
+const FormatCapabilityStoreContext = createContext<FormatCapabilityStore | null>(null);
 
 export function FormatFrontendProvider({
-  admitted,
+  store,
   children,
 }: {
-  admitted: AdmittedFormatFunctions;
+  store: FormatCapabilityStore;
   children: ReactNode;
 }) {
   return (
-    <FormatFrontendContext.Provider value={admitted}>
+    <FormatCapabilityStoreContext.Provider value={store}>
       {children}
-    </FormatFrontendContext.Provider>
+    </FormatCapabilityStoreContext.Provider>
   );
 }
 
-/** The exact startup snapshot shared by Editor and Workbench projections. */
-export function useAdmittedFormatFunctions(): AdmittedFormatFunctions {
-  const admitted = useContext(FormatFrontendContext);
-  if (admitted === null) {
+export function useFormatCapabilityStore(): FormatCapabilityStore {
+  const store = useContext(FormatCapabilityStoreContext);
+  if (store === null) {
     throw new FormatFrontendError(
-      "missingStartupProvider",
-      "Format presentation mounted before startup admission",
+      "missingCapabilityProvider",
+      "Format presentation mounted outside a capability realm",
     );
   }
-  return admitted;
+  return store;
+}
+
+/** The realm's whole current directory state, for the Status Bar surface. */
+export function useFormatCapabilityRealm(): FormatCapabilityRealmState {
+  const store = useFormatCapabilityStore();
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
+
+/** The current facade shared by every route, Tool, Outline, Query and I/O consumer. */
+export function useFormatCapabilities(): FormatCapabilities {
+  return useFormatCapabilityRealm().capabilities;
 }

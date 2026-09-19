@@ -1,4 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { inspectorApi } from "../src/api";
 import {
   browserPaimonAccountPage,
@@ -49,7 +52,7 @@ describe("Paimon Current Revision Session I/O", () => {
       workspaceRef.current = next;
       return true;
     };
-    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: completeFormatFrontends });
     const rootSpy = spyOn(inspectorApi, "getPaimonCurrentRevisionAccount")
       .mockResolvedValue(browserPaimonCurrentRevisionRoot(overview));
     const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
@@ -146,7 +149,7 @@ describe("Paimon Current Revision Session I/O", () => {
       workspaceRef.current = next;
       return true;
     };
-    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: completeFormatFrontends });
     const partitionsRequest: PaimonAccountPageRequest = {
       kind: "partitions",
       parent: null,
@@ -198,7 +201,7 @@ describe("Paimon Current Revision Session I/O", () => {
       workspaceRef.current = next;
       return true;
     };
-    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: completeFormatFrontends });
     const template = browserPaimonAccountPage(overview, {
       kind: "dataFileIdentities",
       parent: null,
@@ -268,7 +271,7 @@ describe("Paimon Current Revision Session I/O", () => {
       workspaceRef.current = next;
       return true;
     };
-    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: completeFormatFrontends });
     const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
       .mockRejectedValue(new Error("secret/provider/path"));
 
@@ -299,7 +302,7 @@ describe("Paimon Current Revision Session I/O", () => {
       workspaceRef.current = next;
       return true;
     };
-    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: completeFormatFrontends });
     const template = browserPaimonAccountPage(overview, {
       kind: "dataFileIdentities",
       parent: null,
@@ -389,7 +392,7 @@ describe("Paimon Current Revision Session I/O", () => {
       workspaceRef.current = next;
       return true;
     };
-    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: completeFormatFrontends });
     const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
       .mockResolvedValue(rawPage);
     const resolvers = new Map<string, (value: {
