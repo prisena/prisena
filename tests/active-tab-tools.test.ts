@@ -2,8 +2,8 @@ import { fixtureReference } from "./paimonFixtureReferences";
 import { describe, expect, test } from "bun:test";
 import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
 import {
-  projectActivePreviewContext,
-  projectActiveTabTools,
+  projectActivePreviewContext as projectActivePreviewContextWith,
+  projectActiveTabTools as projectActiveTabToolsWith,
 } from "../src/components/workbench/activeTabTools";
 import {
   mockOrcOverview,
@@ -22,7 +22,24 @@ import type {
   InspectionSessionBinding,
   InspectionTabBinding,
 } from "../src/types";
-import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
+import {
+  createReducedFormatFrontendsForTest,
+  createCompleteFormatFrontendsForTest,
+} from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+/** Test-local default: production call sites read the live realm directory. */
+const projectActivePreviewContext = (
+  a0: Parameters<typeof projectActivePreviewContextWith>[0],
+  capabilities: Parameters<typeof projectActivePreviewContextWith>[1] = completeFormatFrontends,
+) => projectActivePreviewContextWith(a0, capabilities);
+
+/** Test-local default: production call sites read the live realm directory. */
+const projectActiveTabTools = (
+  a0: Parameters<typeof projectActiveTabToolsWith>[0],
+  capabilities: Parameters<typeof projectActiveTabToolsWith>[1] = completeFormatFrontends,
+) => projectActiveTabToolsWith(a0, capabilities);
+
 
 const reference = {
   sessionId: "session-1",
@@ -34,6 +51,8 @@ const reference = {
   modifiedAt: "2026-08-08T00:00:00Z",
   openedAt: "2026-08-08T00:00:00Z",
   duplicateOrdinal: 1,
+  presentation: { state: "live" as const },
+  resourceReport: "notReported" as const,
   hasError: false,
   closing: false,
 };
@@ -185,7 +204,7 @@ describe("active Tab Tool availability", () => {
       },
     }, null);
     const admitted = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open"],
+      declared: ["parquet.recognize", "parquet.open"],
     });
 
     expect(projectActiveTabTools(active, admitted)).toMatchObject({
@@ -276,7 +295,7 @@ describe("active Tab Tool availability", () => {
       runResult: null,
     });
     const withoutIntrospection = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",

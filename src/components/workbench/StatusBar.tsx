@@ -6,6 +6,7 @@ import type { FileOverview, OpeningTabBinding } from "../../types";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { cx } from "../../shared/classNames";
+import { WorkerAvailabilitySummary } from "./WorkerAvailabilitySummary";
 
 /**
  * The bottom Shell strip. Ambient redundancy only: every item restates real
@@ -106,6 +107,9 @@ export function StatusBar({
         )}
       </div>
       <div className="status-bar__group status-bar__group--right">
+        {/* The one persistent Worker Availability Summary (ADR-0145): ambient,
+          * bounded and non-modal, in every Workspace and Editor Window. */}
+        <WorkerAvailabilitySummary />
         {overview && <Tag tone="neutral">{t("app.guarded")}</Tag>}
         {browserPreview && (
           <span title={t("app.browserPreviewHelp")}>

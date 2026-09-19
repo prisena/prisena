@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+/** Test-local default: production call sites read the live realm directory. */
+const projectInspectionOutline = (
+  a0: Parameters<typeof projectInspectionOutlineWith>[0], a1: Parameters<typeof projectInspectionOutlineWith>[1], a2: Parameters<typeof projectInspectionOutlineWith>[2],
+  capabilities: Parameters<typeof projectInspectionOutlineWith>[3] = completeFormatFrontends,
+) => projectInspectionOutlineWith(a0, a1, a2, capabilities);
+
 import { deltaSections, mockDeltaCdfFileReference, mockDeltaFileReference, mockDeltaOverview, mockDeltaPage } from "../src/api/deltaBrowserFixtures";
 import { deltaPageKey } from "../src/workbench/deltaRevisionState";
-import { projectInspectionOutline } from "../src/components/workbench/inspectionOutlineModel";
+import { projectInspectionOutline as projectInspectionOutlineWith } from "../src/components/workbench/inspectionOutlineModel";
 import { loadInspectionOutlineRow } from "../src/components/workbench/InspectionSessionOutline";
 import type { InspectionNavigationLabels } from "../src/components/workbench/inspectionNavigationModel";
 import type { DeltaPageRequest, InspectionSessionBinding } from "../src/types";
@@ -26,7 +35,7 @@ const labels = {
     providerInventory: "Provider Inventory",
   },
 } as InspectionNavigationLabels;
-function session(loads: DeltaPageRequest[]): InspectionSessionBinding { const overview = mockDeltaOverview(); return { tab: { tabId: overview.sessionId, kind: "file", route: { root: "file", file: deltaRoute({ page: "overview" }) }, sessionId: overview.sessionId, targetKind: "deltaTable", sourceName: overview.sourceName, sourcePath: overview.sourcePath, sourceRevision: overview.sourceRevision, fileSize: overview.fileSize, modifiedAt: overview.modifiedAt, openedAt: overview.modifiedAt, duplicateOrdinal: 1, hasError: false, closing: false }, route: { root: "file", file: deltaRoute({ page: "overview" }) }, data: { quickLook: {}, targetKind: "deltaTable", overview, revisionRoot: null, revisionRootPending: false, revisionRootError: null, currentPage: null, currentPageRequest: null, currentPagePending: null, currentPageError: null, outlinePages: {}, nested: null, preview: null, pageDetail: null, query: null }, latestRun: null, ui: { quickLookExpanded: [], quickLookHover: null, quickLookRowFilter: {}, activeSection: "overview", selectedRowGroup: null, selectedColumn: null, busy: null, error: null, errorCategory: null, queryDraft: "SELECT * FROM data" }, actions: { targetKind: "deltaTable", loadRevisionPage: async (request) => { loads.push(request); } } as InspectionSessionBinding["actions"] }; }
+function session(loads: DeltaPageRequest[]): InspectionSessionBinding { const overview = mockDeltaOverview(); return { tab: { tabId: overview.sessionId, kind: "file", route: { root: "file", file: deltaRoute({ page: "overview" }) }, sessionId: overview.sessionId, targetKind: "deltaTable", sourceName: overview.sourceName, sourcePath: overview.sourcePath, sourceRevision: overview.sourceRevision, fileSize: overview.fileSize, modifiedAt: overview.modifiedAt, openedAt: overview.modifiedAt, duplicateOrdinal: 1, presentation: { state: "live" as const }, resourceReport: "notReported" as const, hasError: false, closing: false }, route: { root: "file", file: deltaRoute({ page: "overview" }) }, data: { quickLook: {}, targetKind: "deltaTable", overview, revisionRoot: null, revisionRootPending: false, revisionRootError: null, currentPage: null, currentPageRequest: null, currentPagePending: null, currentPageError: null, outlinePages: {}, nested: null, preview: null, pageDetail: null, query: null }, latestRun: null, ui: { quickLookExpanded: [], quickLookHover: null, quickLookRowFilter: {}, activeSection: "overview", selectedRowGroup: null, selectedColumn: null, busy: null, error: null, errorCategory: null, queryDraft: "SELECT * FROM data" }, actions: { targetKind: "deltaTable", loadRevisionPage: async (request) => { loads.push(request); } } as InspectionSessionBinding["actions"] }; }
 describe("Delta independent Outline", () => {
   test("is complete, default-collapsed, and loads through the Outline lane", async () => {
     const loads: DeltaPageRequest[] = []; const active = session(loads); const collapsed = projectInspectionOutline(active, labels, new Set()); // The Outline root names the table the Session is bound to, not its Route.

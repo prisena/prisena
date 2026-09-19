@@ -70,11 +70,12 @@ import {
   OUTLINE_DIRECT_CHILD_LIMIT as DIRECT_CHILD_LIMIT,
 } from "../../shared/paging";
 import {
-  bundledFormatFrontends,
+  formatFunctionIsRequestable,
+  isRequestableCallability,
   paimonAccountFunctionId,
   paimonChildStructureAdmission,
   resolvePaimonChildFormat,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
   type FormatFunctionId,
   type ManagedFormatTargetKind,
 } from "../../formats/frontend";
@@ -190,7 +191,7 @@ export function projectInspectionOutline(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
   expandedIds: ReadonlySet<string>,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): readonly InspectionOutlineRow[] {
   const rows: InspectionOutlineRow[] = [];
   const currentKey = inspectionRouteKey(session.route);
@@ -217,7 +218,7 @@ export function projectInspectionOutline(
   };
 
   if (session.tab.kind === "run") {
-    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
+    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendNavigationNode(node, 0, expandedIds, append);
     }
     return rows;
@@ -229,7 +230,7 @@ export function projectInspectionOutline(
     // instead, so Stripes listed nothing until a table drill had already put
     // the Route inside a Stripe: the outline could only show where the reader
     // had been, never where they could go.
-    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
+    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       if (node.id !== "file") {
         appendNavigationNode(node, 0, expandedIds, append);
         continue;
@@ -250,7 +251,7 @@ export function projectInspectionOutline(
   if (session.data.targetKind === "avroFile") {
     // See the ORC branch above: the tree belongs to the format, not to the tab
     // the file happened to be opened from.
-    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
+    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       if (node.id !== "file") {
         appendNavigationNode(node, 0, expandedIds, append);
         continue;
@@ -269,14 +270,14 @@ export function projectInspectionOutline(
     return rows;
   }
   if (session.data.targetKind === "csvFile") {
-    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
+    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendNavigationNode(node, 0, expandedIds, append);
     }
     return rows;
   }
 
   if (session.data.targetKind === "icebergTable") {
-    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
+    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendCurrentIcebergNavigationNode(
         node,
         0,
@@ -288,14 +289,14 @@ export function projectInspectionOutline(
     return rows;
   }
   if (session.data.targetKind === "deltaTable") {
-    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
+    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
     return rows;
   }
-  if(session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels,admittedFormatFunctions))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
+  if(session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels,formatCapabilities))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
 
   if (session.data.targetKind === "paimonTable") {
     const projection = session.data.sessionProjection;
-    for (const node of projectInspectionNavigation(session, labels, admittedFormatFunctions)) {
+    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendCurrentPaimonNavigationNode(
         node,
         0,
@@ -310,7 +311,7 @@ export function projectInspectionOutline(
     return admitManagedOutlineRows(
       rows,
       { ...session, data: session.data },
-      admittedFormatFunctions,
+      formatCapabilities,
     );
   }
 
@@ -362,7 +363,7 @@ export function projectInspectionOutline(
   // navigation model, so the two roots beside the file are appended here.
   append("revision", labels.revision, { root: "revision" }, 0, false);
   append("query", labels.query, { root: "query" }, 0, false);
-  return admitManagedOutlineRows(rows, session, admittedFormatFunctions);
+  return admitManagedOutlineRows(rows, session, formatCapabilities);
 }
 
 interface OutlineRowTreeNode {
@@ -378,7 +379,7 @@ interface OutlineRowTreeNode {
 function admitManagedOutlineRows(
   rows: readonly InspectionOutlineRow[],
   session: InspectionSessionBinding,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
 ): readonly InspectionOutlineRow[] {
   const targetKind = session.data.targetKind;
   if (targetKind !== "parquetFile" && targetKind !== "paimonTable") return rows;
@@ -404,7 +405,8 @@ function admitManagedOutlineRows(
     const ownAvailable = outlineRouteIsAvailable(
       node.row.route,
       targetKind,
-      admittedFormatFunctions,
+      formatCapabilities,
+      session.tab.presentation.state === "lost",
     );
     if (!ownAvailable) {
       if (children.length === 0) return null;
@@ -425,7 +427,7 @@ function admitManagedOutlineRows(
       || outlineLoadIsAvailable(
         node.row.loadOnExpand,
         targetKind,
-        admittedFormatFunctions,
+        formatCapabilities,
       );
     const loadOnExpand = loadAvailable ? node.row.loadOnExpand : undefined;
     if (
@@ -437,7 +439,7 @@ function admitManagedOutlineRows(
     const routeAllowsExpansion = managedRouteAllowsExpansion(
       node.row.route,
       session,
-      admittedFormatFunctions,
+      formatCapabilities,
     );
     const expandable = node.row.expanded
       ? children.length > 0 || loadOnExpand !== undefined
@@ -471,34 +473,38 @@ function admitManagedOutlineRows(
 function outlineRouteIsAvailable(
   route: InspectionRoute | null,
   targetKind: ManagedFormatTargetKind,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
+  lost = false,
 ): boolean {
-  if (route === null || route.root === "revision" || route.root === "run") return true;
+  if (route === null || route.root === "run") return true;
+  // A lost Session offers no route action; Reopen replaces the Tab (ADR-0145).
+  if (lost) return false;
+  if (route.root === "revision") return true;
   if (route.root === "query") {
-    const action = admittedFormatFunctions.projectQuery(targetKind);
-    return action.kind === "function" && action.decision === "available";
+    const action = formatCapabilities.projectQuery(targetKind);
+    return action.kind === "function" && isRequestableCallability(action.callability);
   }
-  return admittedFormatFunctions.projectRoute(route.file).required.decision === "available";
+  return isRequestableCallability(formatCapabilities.projectRoute(route.file).required.callability);
 }
 
 function formatFunctionIsAvailable(
   functionId: FormatFunctionId,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
 ): boolean {
-  return admittedFormatFunctions.decision(functionId).decision === "available";
+  return formatFunctionIsRequestable(formatCapabilities, functionId);
 }
 
 function outlineLoadIsAvailable(
   load: InspectionOutlineLoad,
   targetKind: ManagedFormatTargetKind,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
 ): boolean {
   if (targetKind === "parquetFile") {
     if (load.kind === "parquetColumnChunks") {
-      return formatFunctionIsAvailable("parquet.column-chunks", admittedFormatFunctions);
+      return formatFunctionIsAvailable("parquet.column-chunks", formatCapabilities);
     }
     if (load.kind === "parquetPages") {
-      return formatFunctionIsAvailable("parquet.pages", admittedFormatFunctions);
+      return formatFunctionIsAvailable("parquet.pages", formatCapabilities);
     }
     return true;
   }
@@ -506,28 +512,28 @@ function outlineLoadIsAvailable(
   switch (load.kind) {
     case "manifests":
     case "manifestEntries":
-      return formatFunctionIsAvailable("paimon.manifests", admittedFormatFunctions);
+      return formatFunctionIsAvailable("paimon.manifests", formatCapabilities);
     case "parquetColumnChunks":
     case "parquetPages":
       return formatFunctionIsAvailable(
         "paimon.child.parquet.structure",
-        admittedFormatFunctions,
+        formatCapabilities,
       );
     case "orcSchema":
     case "orcStripes":
     case "orcColumns":
     case "orcStreams":
-      return formatFunctionIsAvailable("paimon.child.orc.structure", admittedFormatFunctions);
+      return formatFunctionIsAvailable("paimon.child.orc.structure", formatCapabilities);
     case "paimonAccount": {
       return formatFunctionIsAvailable(
         paimonAccountFunctionId(load.request.kind),
-        admittedFormatFunctions,
+        formatCapabilities,
       );
     }
     case "paimonStructure": {
       return formatFunctionIsAvailable(
         paimonChildStructureAdmission(load.request.kind).functionId,
-        admittedFormatFunctions,
+        formatCapabilities,
       );
     }
     case "icebergAccount":
@@ -540,25 +546,25 @@ function outlineLoadIsAvailable(
 function managedRouteAllowsExpansion(
   route: InspectionRoute | null,
   session: InspectionSessionBinding,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
 ): boolean {
   if (route?.root !== "file") return true;
   if (route.file.kind === "parquetFile") {
     switch (route.file.page.page) {
       case "overview":
-        return formatFunctionIsAvailable("parquet.schema", admittedFormatFunctions)
-          || formatFunctionIsAvailable("parquet.row-groups", admittedFormatFunctions);
+        return formatFunctionIsAvailable("parquet.schema", formatCapabilities)
+          || formatFunctionIsAvailable("parquet.row-groups", formatCapabilities);
       case "schema":
       case "schema-field":
-        return formatFunctionIsAvailable("parquet.schema", admittedFormatFunctions);
+        return formatFunctionIsAvailable("parquet.schema", formatCapabilities);
       case "row-groups":
-        return formatFunctionIsAvailable("parquet.row-groups", admittedFormatFunctions);
+        return formatFunctionIsAvailable("parquet.row-groups", formatCapabilities);
       case "row-group":
-        return formatFunctionIsAvailable("parquet.column-chunks", admittedFormatFunctions);
+        return formatFunctionIsAvailable("parquet.column-chunks", formatCapabilities);
       case "column-chunk":
-        return formatFunctionIsAvailable("parquet.pages", admittedFormatFunctions);
+        return formatFunctionIsAvailable("parquet.pages", formatCapabilities);
       case "page":
-        return formatFunctionIsAvailable("parquet.page-introspect", admittedFormatFunctions);
+        return formatFunctionIsAvailable("parquet.page-introspect", formatCapabilities);
       case "page-stored-payload":
         return false;
     }
@@ -570,20 +576,20 @@ function managedRouteAllowsExpansion(
     if (page.within.page === "page") {
       return formatFunctionIsAvailable(
         "paimon.child.parquet.page-introspect",
-        admittedFormatFunctions,
+        formatCapabilities,
       );
     }
     if (page.within.page === "page-stored-payload") return false;
     return formatFunctionIsAvailable(
       "paimon.child.parquet.structure",
-      admittedFormatFunctions,
+      formatCapabilities,
     );
   }
   if (page.physical?.kind === "orcFile") {
     if (page.physical.page.page === "stream") {
       return formatFunctionIsAvailable(
         "paimon.child.orc.stream-introspect",
-        admittedFormatFunctions,
+        formatCapabilities,
       );
     }
     if (
@@ -592,25 +598,25 @@ function managedRouteAllowsExpansion(
     ) return false;
     return formatFunctionIsAvailable(
       "paimon.child.orc.structure",
-      admittedFormatFunctions,
+      formatCapabilities,
     );
   }
   if (page.physical?.kind === "avroFile") {
     if (page.physical.page.page === "block") {
       return formatFunctionIsAvailable(
         "paimon.child.avro.block-detail",
-        admittedFormatFunctions,
+        formatCapabilities,
       );
     }
     if (page.physical.page.page === "block-stored-payload") return false;
     return formatFunctionIsAvailable(
       "paimon.child.avro.structure",
-      admittedFormatFunctions,
+      formatCapabilities,
     );
   }
   const childStructure = paimonChildStructureFunction(session, page);
   return childStructure !== null
-    && formatFunctionIsAvailable(childStructure, admittedFormatFunctions);
+    && formatFunctionIsAvailable(childStructure, formatCapabilities);
 }
 
 function paimonChildStructureFunction(

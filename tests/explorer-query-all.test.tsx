@@ -14,9 +14,12 @@ import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import type { InspectionRoute, WorkspaceActivation } from "../src/types";
 import {
   FormatFrontendProvider,
-  bundledFormatFrontends,
   createReducedFormatFrontendsForTest,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 
 function opened(state: InspectorWorkspaceState, id: string) {
   return reduce(state, { type: "session/opened", placement: "current", session: {
@@ -35,7 +38,7 @@ function harness(initial = opened(createInspectorWorkspaceState(), "source"), in
   function Probe() { actions = useWorkspaceSources({ workspaceRef, dispatch, initializeSession }); return null; }
   renderToStaticMarkup(
     <I18nProvider>
-      <FormatFrontendProvider admitted={bundledFormatFrontends}>
+      <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
         <Probe />
       </FormatFrontendProvider>
     </I18nProvider>,
@@ -189,7 +192,7 @@ test("quick query keeps each table format's unavailable-provider gate", async ()
         overview, openedAt: overview.modifiedAt,
       } });
       const h = harness(state);
-      expect(await executeSessionQuery(h.workspaceRef, h.dispatch, overview.sessionId, overview.sessionId, SELECT_ALL_SQL)).toBe("unavailable");
+      expect(await executeSessionQuery(h.workspaceRef, h.dispatch, overview.sessionId, overview.sessionId, SELECT_ALL_SQL, completeFormatFrontends)).toBe("unavailable");
       expect(runs(h.state())).toHaveLength(0);
     }
     expect(query).not.toHaveBeenCalled();
@@ -199,7 +202,7 @@ test("quick query keeps each table format's unavailable-provider gate", async ()
 test("an unselected format Query never enters reducer or native execution", async () => {
   const h = harness();
   const formatFunctions = createReducedFormatFrontendsForTest({
-    available: ["parquet.recognize", "parquet.open"],
+    declared: ["parquet.recognize", "parquet.open"],
   });
   const query = spyOn(inspectorApi, "runQuery");
   try {
@@ -230,7 +233,7 @@ test("serial query admission refuses another quick query before doing any Open o
     expect(activate).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
     expect(h.state().error).toContain("another query or source operation");
-    expect(await executeSessionQuery(h.workspaceRef, h.dispatch, "source", "source", SELECT_ALL_SQL)).toBe("busy");
-    expect(await executeSessionQuery(h.workspaceRef, h.dispatch, "source", "missing", SELECT_ALL_SQL)).toBe("closed");
+    expect(await executeSessionQuery(h.workspaceRef, h.dispatch, "source", "source", SELECT_ALL_SQL, completeFormatFrontends)).toBe("busy");
+    expect(await executeSessionQuery(h.workspaceRef, h.dispatch, "source", "missing", SELECT_ALL_SQL, completeFormatFrontends)).toBe("closed");
   } finally { activate.mockRestore(); query.mockRestore(); }
 });

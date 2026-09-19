@@ -2,23 +2,909 @@
 // Run `cargo run -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write`.
 
 export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
-  "2568594c1a1b40c187e61e10767181ec4f5a3a5e736dfe98b51143787a5f246a" as const;
+  "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce" as const;
 
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
-    "functionCatalogSha256": "2568594c1a1b40c187e61e10767181ec4f5a3a5e736dfe98b51143787a5f246a",
-    "startupContractDigestSha256": "2f94ddbac31d7145d6891e4a134eb6dcbe15694f38ccc97aae8c8df95cf206dc",
+    "functionCatalogSha256": "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce",
+    "startupContractDigestSha256": "b6145ed3dc745b1809eb7bc98f432d81eab8ebff3e644202a7f523e665f4ab54",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
-    "functionCatalogSha256": "2568594c1a1b40c187e61e10767181ec4f5a3a5e736dfe98b51143787a5f246a",
-    "startupContractDigestSha256": "bca3ae875a5b5c319e730dff0a507e4159f663b2a4e010ca69ec0118466a7600",
+    "functionCatalogSha256": "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce",
+    "startupContractDigestSha256": "846de1309bd33693bc8ae77ff9d3588f0830f49f4f2c83eb5dfe60a1c19c6ee8",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
 
 export type FormatPluginStartupPlatform =
   keyof typeof FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM;
+
+export const FORMAT_PLUGIN_CAPABILITY_DIRECTORY_SCHEMA_VERSION =
+  "prisena-format-capability-directory-v1" as const;
+
+export const FORMAT_PLUGIN_OPERATION_CONTRACT_VERSION =
+  "prisena-format-operation-contract-v2" as const;
+
+/** The complete managed format catalog: one frontend owner per target kind. */
+export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze([
+  {
+    "formatId": "avro",
+    "frontendContractSha256": "b06944666ac24b33572115a445a8035f915ca3082cfaf17dba2f8af25c605299",
+    "recognitionFunctionId": "avro.recognize",
+    "targetKind": "avroFile"
+  },
+  {
+    "formatId": "csv",
+    "frontendContractSha256": "393af30d89d7416793559dbc7220cff15048fbd60d74b91d7a18ced3fb8551c3",
+    "recognitionFunctionId": "csv.recognize",
+    "targetKind": "csvFile"
+  },
+  {
+    "formatId": "delta",
+    "frontendContractSha256": "a5edf5ffd70dc801228c227dbc193c016211bde8b3b087b491e69d1a4936d231",
+    "recognitionFunctionId": "delta.recognize",
+    "targetKind": "deltaTable"
+  },
+  {
+    "formatId": "hudi",
+    "frontendContractSha256": "727dbcc65be063e3d139ad7be68cffb71820bdb7a1182e5f52660255f473f771",
+    "recognitionFunctionId": "hudi.recognize",
+    "targetKind": "hudiTable"
+  },
+  {
+    "formatId": "iceberg",
+    "frontendContractSha256": "ad4a423a6ebbee0acc50f05e5fe450266bfd3f555a2fc437d1ec17398f07637a",
+    "recognitionFunctionId": "iceberg.recognize",
+    "targetKind": "icebergTable"
+  },
+  {
+    "formatId": "orc",
+    "frontendContractSha256": "6e88fb85239d8b66cbca142634d628d475a3562552ddf194f925bb3fcd76d7ac",
+    "recognitionFunctionId": "orc.recognize",
+    "targetKind": "orcFile"
+  },
+  {
+    "formatId": "paimon",
+    "frontendContractSha256": "46f6d1ca1d87c112428843b3e8a5edc2bdee11a212a8c48feb1641f8c2ed5aa4",
+    "recognitionFunctionId": "paimon.recognize",
+    "targetKind": "paimonTable"
+  },
+  {
+    "formatId": "parquet",
+    "frontendContractSha256": "db2a6c79351539b6d0a94e63f56ece97b526376002a3d2c2d530e914ed2941cd",
+    "recognitionFunctionId": "parquet.recognize",
+    "targetKind": "parquetFile"
+  }
+] as const);
+
+/** Every managed Function with its semantic owner and prerequisite closure. */
+export const FORMAT_PLUGIN_FUNCTION_CATALOG = Object.freeze([
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.block-detail",
+    "ownerFormatId": "avro",
+    "requires": [
+      "avro.blocks"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.blocks",
+    "ownerFormatId": "avro",
+    "requires": [
+      "avro.open"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "avro.generate",
+    "ownerFormatId": "avro",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.header",
+    "ownerFormatId": "avro",
+    "requires": [
+      "avro.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.open",
+    "ownerFormatId": "avro",
+    "requires": [
+      "avro.recognize"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.preview",
+    "ownerFormatId": "avro",
+    "requires": [
+      "avro.open"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "avro.query",
+    "ownerFormatId": "avro",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.quick-look",
+    "ownerFormatId": "avro",
+    "requires": [
+      "avro.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.recognize",
+    "ownerFormatId": "avro",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "avro.schema",
+    "ownerFormatId": "avro",
+    "requires": [
+      "avro.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "csv.contract",
+    "ownerFormatId": "csv",
+    "requires": [
+      "csv.open"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "csv.generate",
+    "ownerFormatId": "csv",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "csv.open",
+    "ownerFormatId": "csv",
+    "requires": [
+      "csv.recognize"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "csv.preview",
+    "ownerFormatId": "csv",
+    "requires": [
+      "csv.open"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "csv.query",
+    "ownerFormatId": "csv",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "csv.quick-look",
+    "ownerFormatId": "csv",
+    "requires": [
+      "csv.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "csv.recognize",
+    "ownerFormatId": "csv",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.change-data",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.child.parquet.page-introspect",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.child.parquet.preview",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.child.parquet.structure",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.files"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.files",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.open"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "delta.generate",
+    "ownerFormatId": "delta",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.log",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.open",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.recognize"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.provider-inventory",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.open"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "delta.query",
+    "ownerFormatId": "delta",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.quick-look",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.recognize",
+    "ownerFormatId": "delta",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.revision",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "delta.tombstones",
+    "ownerFormatId": "delta",
+    "requires": [
+      "delta.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.artifacts",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.child.parquet.page-introspect",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.child.parquet.preview",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.child.parquet.structure",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.artifacts"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "hudi.generate",
+    "ownerFormatId": "hudi",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.instant",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.layout",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.open",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.recognize"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.provider-inventory",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.open"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "hudi.query",
+    "ownerFormatId": "hudi",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.quick-look",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.raw-values",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.recognize",
+    "ownerFormatId": "hudi",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "hudi.timeline",
+    "ownerFormatId": "hudi",
+    "requires": [
+      "hudi.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.avro.block-detail",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.child.avro.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.avro.preview",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.child.avro.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.avro.structure",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.files"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.orc.preview",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.child.orc.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.orc.stream-introspect",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.child.orc.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.orc.structure",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.files"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.parquet.page-introspect",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.parquet.preview",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.child.parquet.structure",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.files"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.files",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "iceberg.generate",
+    "ownerFormatId": "iceberg",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.manifests",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.open",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.recognize"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.partition-specs",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "iceberg.query",
+    "ownerFormatId": "iceberg",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.quick-look",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.recognize",
+    "ownerFormatId": "iceberg",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.retained-values",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.schema",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.snapshot",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "iceberg.sort-orders",
+    "ownerFormatId": "iceberg",
+    "requires": [
+      "iceberg.open"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "orc.generate",
+    "ownerFormatId": "orc",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.open",
+    "ownerFormatId": "orc",
+    "requires": [
+      "orc.recognize"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.preview",
+    "ownerFormatId": "orc",
+    "requires": [
+      "orc.open"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "orc.query",
+    "ownerFormatId": "orc",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.quick-look",
+    "ownerFormatId": "orc",
+    "requires": [
+      "orc.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.recognize",
+    "ownerFormatId": "orc",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.schema",
+    "ownerFormatId": "orc",
+    "requires": [
+      "orc.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.stream-introspect",
+    "ownerFormatId": "orc",
+    "requires": [
+      "orc.streams"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.streams",
+    "ownerFormatId": "orc",
+    "requires": [
+      "orc.stripes"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "orc.stripes",
+    "ownerFormatId": "orc",
+    "requires": [
+      "orc.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.changelog",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.avro.block-detail",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.child.avro.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.avro.preview",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.child.avro.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.avro.structure",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.membership"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.orc.preview",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.child.orc.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.orc.stream-introspect",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.child.orc.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.orc.structure",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.membership"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.parquet.page-introspect",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.parquet.preview",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.child.parquet.structure"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.child.parquet.structure",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.membership"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "paimon.generate",
+    "ownerFormatId": "paimon",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.indexes",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.layout",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.logical-preview",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.manifests",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.membership",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.open",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.recognize"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "paimon.query",
+    "ownerFormatId": "paimon",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.quick-look",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.recognize",
+    "ownerFormatId": "paimon",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.schema",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "paimon.snapshot",
+    "ownerFormatId": "paimon",
+    "requires": [
+      "paimon.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.column-chunks",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.row-groups"
+    ]
+  },
+  {
+    "buildGroup": "generate",
+    "functionId": "parquet.generate",
+    "ownerFormatId": "parquet",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.open",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.recognize"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.page-introspect",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.pages"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.pages",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.column-chunks"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.preview",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.open"
+    ]
+  },
+  {
+    "buildGroup": "query",
+    "functionId": "parquet.query",
+    "ownerFormatId": "parquet",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.quick-look",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.recognize",
+    "ownerFormatId": "parquet",
+    "requires": []
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.row-groups",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.open"
+    ]
+  },
+  {
+    "buildGroup": "inspect",
+    "functionId": "parquet.schema",
+    "ownerFormatId": "parquet",
+    "requires": [
+      "parquet.open"
+    ]
+  }
+] as const);
 
 export const FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES = Object.freeze([
   "invalidInventoryLocation",
@@ -79,4 +965,40 @@ export const FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES = Object.freeze([
   "workerProtocolFailure",
   "workerIdentityMismatch",
   "workerShutdownFailure"
+] as const);
+
+export const FORMAT_PLUGIN_WORKER_AVAILABILITY_STATUSES = Object.freeze([
+  "checking",
+  "notStarted",
+  "starting",
+  "ready",
+  "failed",
+  "stopping"
+] as const);
+
+export const FORMAT_PLUGIN_WORKER_RECOVERY_STATES = Object.freeze([
+  "none",
+  "cleanupPending",
+  "retryable",
+  "repairRequired"
+] as const);
+
+export const FORMAT_PLUGIN_CAPABILITY_ROOT_STATUSES = Object.freeze([
+  "ready",
+  "failed",
+  "stopping"
+] as const);
+
+export const FORMAT_PLUGIN_WORKER_LAUNCH_POLICIES = Object.freeze([
+  "eager",
+  "lazy"
+] as const);
+
+export const FORMAT_PLUGIN_OPERATION_CLASSES = Object.freeze([
+  "open",
+  "retainedProjection",
+  "liveRead",
+  "engineExecution",
+  "generation",
+  "control"
 ] as const);

@@ -60,12 +60,15 @@ import {
 } from "../src/workbench/paimonCurrentRevisionState";
 import {
   FormatFrontendProvider,
-  bundledFormatFrontends,
   createReducedFormatFrontendsForTest,
   projectPaimonPreview,
   resolvePaimonChildFormat,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -118,6 +121,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openMountedRoot() {},
   async cancelOpenAttempt() {},
   async retryFailedOpen() {},
+  async reopenLostSession() {},
   activatePane() {},
   activateTab() {},
   async closeTab() {},
@@ -1381,7 +1385,7 @@ describe("Inspector Workbench shell", () => {
 
   test("keeps unavailable Parquet ancestry as text without offering dead routes", () => {
     const formats = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open"],
+      declared: ["parquet.recognize", "parquet.open"],
     });
     const markup = renderWorkbench(
       [pane("pane-reduced-breadcrumb", session("reduced-breadcrumb", {
@@ -1412,7 +1416,7 @@ describe("Inspector Workbench shell", () => {
 
   test("leaves Workbench-owned Revision and Run breadcrumbs interactive", () => {
     const formats = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open"],
+      declared: ["parquet.recognize", "parquet.open"],
     });
     const routes = [
       session("reduced-revision-breadcrumb", { root: "revision" }),
@@ -1609,7 +1613,7 @@ describe("Inspector Workbench shell", () => {
       file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
     };
     const formats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -1628,7 +1632,8 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain('data-format-function-id="parquet.pages"');
-    expect(markup).toContain("This format view was not selected at application startup.");
+    expect(markup).toContain("No installed Worker declares this format function.");
+    expect(markup).toContain('data-callability="notDeclared"');
     expect(markup).not.toContain('class="account-page');
     expect(markup).not.toContain('data-data-action="preview"');
     expect(markup).not.toContain('data-data-action="introspect"');
@@ -1640,7 +1645,7 @@ describe("Inspector Workbench shell", () => {
       file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
     };
     const formats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -1692,7 +1697,7 @@ describe("Inspector Workbench shell", () => {
 
   test("omits standalone Parquet Quick Look when the startup snapshot does not select it", () => {
     const formats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -1719,7 +1724,7 @@ describe("Inspector Workbench shell", () => {
 
   test("omits a Paimon Parquet child's Quick Look when its parent function is unselected", () => {
     const formats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.membership",
@@ -1756,7 +1761,7 @@ describe("Inspector Workbench shell", () => {
 
   test("renders retained Parquet children without links to unselected routes", () => {
     const openOnly = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open"],
+      declared: ["parquet.recognize", "parquet.open"],
     });
     const overview = renderWorkbench(
       [pane("pane-reduced-parquet-overview-links", session(
@@ -1774,7 +1779,7 @@ describe("Inspector Workbench shell", () => {
     expect(overview).not.toContain('aria-label="Browse ');
 
     const rowGroupFormats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -1806,7 +1811,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     const columnFormats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -1863,7 +1868,7 @@ describe("Inspector Workbench shell", () => {
       "paimon.open",
       "paimon.membership",
     ] as const;
-    const omitted = createReducedFormatFrontendsForTest({ available: base });
+    const omitted = createReducedFormatFrontendsForTest({ declared: base });
     const omittedMarkup = renderWorkbench(
       [pane("pane-reduced-paimon", paimonSession("reduced-paimon", route))],
       { kind: "pane", paneId: "pane-reduced-paimon" },
@@ -1880,7 +1885,7 @@ describe("Inspector Workbench shell", () => {
     expect(omittedMarkup).not.toContain('class="account-page');
 
     const structureOnly = createReducedFormatFrontendsForTest({
-      available: [...base, "paimon.child.parquet.structure"],
+      declared: [...base, "paimon.child.parquet.structure"],
     });
     const current = paimonSession("reduced-paimon-actions", route);
     if (!current.data.nested) throw new Error("Paimon Parquet child");
@@ -1946,7 +1951,7 @@ describe("Inspector Workbench shell", () => {
     };
     expect(resolvePaimonChildFormat(current, route)).toBe("unknown");
     const unknownFormats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.membership",
@@ -1999,7 +2004,7 @@ describe("Inspector Workbench shell", () => {
 
   test("gates managed Query without changing Run or sibling Paimon child formats", () => {
     const queryFormats = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open"],
+      declared: ["parquet.recognize", "parquet.open"],
     });
     const queryMarkup = renderWorkbench(
       [pane("pane-reduced-query", session("reduced-query", { root: "query" }))],
@@ -2042,7 +2047,7 @@ describe("Inspector Workbench shell", () => {
       "paimon.child.avro.preview",
     ] as const;
     const siblingFormats = createReducedFormatFrontendsForTest({
-      available: siblingAvailable,
+      declared: siblingAvailable,
     });
     const children = [
       {
@@ -2095,7 +2100,7 @@ describe("Inspector Workbench shell", () => {
       );
 
       const withDetail = createReducedFormatFrontendsForTest({
-        available: [...siblingAvailable, child.detailFunction],
+        declared: [...siblingAvailable, child.detailFunction],
       });
       const admittedMarkup = renderWorkbench(
         [pane(`pane-admitted-${child.name}`, current)],
@@ -2868,6 +2873,8 @@ describe("Explorer indentation and open-path highlighting", () => {
       modifiedAt: paimonOverview.modifiedAt,
       openedAt: paimonOverview.modifiedAt,
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       tabId,
       kind: "file",
       hasError: false,
@@ -3196,11 +3203,11 @@ function renderWorkbench(
   workspaceRoot: WorkspaceRootBinding | null = null,
   browserPreview = false,
   rootSelectionInFlight = false,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  admittedFormatFunctions: FormatCapabilities = completeFormatFrontends,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
-      <FormatFrontendProvider admitted={admittedFormatFunctions}>
+      <FormatFrontendProvider store={createFixedFormatCapabilityStore(admittedFormatFunctions)}>
         <ThemeProvider>
           <InspectorWorkbench
             generatorController={idleGeneratorController()}
@@ -3327,6 +3334,8 @@ function session(
     modifiedAt: mockOverview.modifiedAt,
     openedAt: mockOverview.modifiedAt,
     duplicateOrdinal,
+    presentation: { state: "live" },
+    resourceReport: "notReported",
   };
   const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
   const ui: InspectorUiState = {
@@ -3772,7 +3781,7 @@ describe("Paimon table breadcrumbs", () => {
 
   test("keeps Paimon child ancestry while disabling only unselected child routes", () => {
     const formats = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.snapshot",
@@ -4182,7 +4191,7 @@ describe("Paimon session outline", () => {
 
   test("offers only the Bound Revision destinations admitted by a reduced startup snapshot", () => {
     const schemaOnly = createReducedFormatFrontendsForTest({
-      available: ["paimon.recognize", "paimon.open", "paimon.schema"],
+      declared: ["paimon.recognize", "paimon.open", "paimon.schema"],
     });
     const overviewSession = paimonSession(
       "paimon-schema-only",
@@ -4210,7 +4219,7 @@ describe("Paimon session outline", () => {
     ]) expect(overview).not.toContain(`aria-label="${unavailable}"`);
 
     const snapshotOnly = createReducedFormatFrontendsForTest({
-      available: ["paimon.recognize", "paimon.open", "paimon.snapshot"],
+      declared: ["paimon.recognize", "paimon.open", "paimon.snapshot"],
     });
     const revisionSession = paimonSession(
       "paimon-snapshot-only",
@@ -4500,6 +4509,8 @@ function paimonSession(
     modifiedAt: paimonOverview.modifiedAt,
     openedAt: paimonOverview.modifiedAt,
     duplicateOrdinal: 1,
+    presentation: { state: "live" as const },
+    resourceReport: "notReported" as const,
   };
   const tab = {
     ...sessionReference,

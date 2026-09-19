@@ -21,11 +21,12 @@ import {
   type ActiveRunContext,
 } from "./activeRunContext";
 import {
-  bundledFormatFrontends,
+  formatFunctionIsRequestable,
+  isRequestableCallability,
   projectPaimonPreview,
   projectParquetPreview,
   resolvePaimonChildFormat,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
   type FormatNativeActionProjection,
 } from "../../formats/frontend";
 
@@ -117,7 +118,7 @@ const RUN_VIEWS = [
  */
 export function projectActiveTabTools(
   session: InspectionSessionBinding | null,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): ActiveTabToolsProjection {
   if (!session) {
     return {
@@ -131,11 +132,11 @@ export function projectActiveTabTools(
   if (session.tab.kind === "file") {
     const previewAvailable = projectFormatPreviewAvailability(
       session,
-      admittedFormatFunctions,
+      formatCapabilities,
     );
     const physicalEntries = projectActivePhysicalEntriesContext(
       session,
-      admittedFormatFunctions,
+      formatCapabilities,
     );
     return {
       activeTabKind: "file",
@@ -147,7 +148,7 @@ export function projectActiveTabTools(
           ? [...SHELL_VIEWS, "evidence", "physicalEntries"]
           : [...SHELL_VIEWS, "evidence"],
       preview: previewAvailable
-        ? projectActivePreviewContext(session, admittedFormatFunctions)
+        ? projectActivePreviewContext(session, formatCapabilities)
         : null,
       physicalEntries,
       runResult: null,
@@ -169,10 +170,10 @@ export function projectActiveTabTools(
  */
 export function projectActivePhysicalEntriesContext(
   session: InspectionSessionBinding | null,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): ActivePhysicalEntriesContext | null {
-  return projectActivePageDetailContext(session, admittedFormatFunctions)
-    ?? projectActiveOrcStreamDetailContext(session, admittedFormatFunctions);
+  return projectActivePageDetailContext(session, formatCapabilities)
+    ?? projectActiveOrcStreamDetailContext(session, formatCapabilities);
 }
 
 /**
@@ -181,7 +182,7 @@ export function projectActivePhysicalEntriesContext(
  */
 export function projectActivePageDetailContext(
   session: InspectionSessionBinding | null,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): ActivePageDetailContext | null {
   if (session?.tab.kind !== "file") return null;
   const routePage = addressedPhysicalPage(session.route);
@@ -194,13 +195,11 @@ export function projectActivePageDetailContext(
   ) return null;
   if (
     session.data.targetKind === "parquetFile"
-    && admittedFormatFunctions.decision("parquet.page-introspect").decision
-      !== "available"
+    && !formatFunctionIsRequestable(formatCapabilities, "parquet.page-introspect")
   ) return null;
   if (
     session.data.targetKind === "paimonTable"
-    && admittedFormatFunctions.decision("paimon.child.parquet.page-introspect").decision
-      !== "available"
+    && !formatFunctionIsRequestable(formatCapabilities, "paimon.child.parquet.page-introspect")
   ) return null;
   const levels = session.data.targetKind === "parquetFile"
     ? session.data
@@ -235,7 +234,7 @@ export function projectActivePageDetailContext(
  */
 export function projectActiveOrcStreamDetailContext(
   session: InspectionSessionBinding | null,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): ActiveOrcStreamDetailContext | null {
   if (session?.tab.kind !== "file") return null;
   const addressed = addressedOrcStream(session.route);
@@ -243,8 +242,7 @@ export function projectActiveOrcStreamDetailContext(
   if (!addressed || !subjectKey) return null;
   if (
     session.data.targetKind === "paimonTable"
-    && admittedFormatFunctions.decision("paimon.child.orc.stream-introspect").decision
-      !== "available"
+    && !formatFunctionIsRequestable(formatCapabilities, "paimon.child.orc.stream-introspect")
   ) return null;
   const data = session.data.targetKind === "orcFile"
     ? session.data
@@ -289,10 +287,10 @@ export function projectActiveOrcStreamDetailContext(
  */
 export function projectActivePreviewContext(
   session: InspectionSessionBinding | null,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): ActivePreviewContext | null {
   if (session?.tab.kind !== "file" || session.data.preview === null) return null;
-  if (!projectFormatPreviewAvailability(session, admittedFormatFunctions)) return null;
+  if (!projectFormatPreviewAvailability(session, formatCapabilities)) return null;
   const preview = session.data.preview;
   return {
     kind: "filePreview",
@@ -317,13 +315,13 @@ export function projectActivePreviewContext(
 function actionKeepsFixedPreviewTool(
   action: FormatNativeActionProjection,
 ): boolean {
-  if (action.kind === "function") return action.decision === "available";
+  if (action.kind === "function") return isRequestableCallability(action.callability);
   return action.kind === "notApplicable" || action.kind === "unresolved";
 }
 
 function projectFormatPreviewAvailability(
   session: InspectionSessionBinding,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
 ): boolean {
   if (session.data.targetKind === "parquetFile") {
     const route = session.route.root === "file"
@@ -331,7 +329,7 @@ function projectFormatPreviewAvailability(
       ? session.route.file.page
       : { page: "overview" as const };
     return actionKeepsFixedPreviewTool(projectParquetPreview(
-      admittedFormatFunctions,
+      formatCapabilities,
       route,
     ));
   }
@@ -341,7 +339,7 @@ function projectFormatPreviewAvailability(
     || session.route.file.kind !== "paimonTable"
   ) return true;
   return actionKeepsFixedPreviewTool(projectPaimonPreview(
-    admittedFormatFunctions,
+    formatCapabilities,
     session.route.file.page,
     session.route.file.page.page === "data-file"
       ? resolvePaimonChildFormat(session, session.route.file.page)

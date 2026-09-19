@@ -31,6 +31,9 @@ import type {
   QuickLookState,
   RowGroup,
   RunTabRoute,
+  SessionPresentationState,
+  SessionResourceReportState,
+  WorkerPresentationBinding,
   WorkspaceEntry,
   WorkspaceEntryLoadStatus,
   WorkspaceRoot,
@@ -215,6 +218,17 @@ export interface InspectionSessionState {
   openedAt: string;
   duplicateOrdinal: number;
   scrollByRoute: Record<string, ScrollPosition>;
+  /** Safe Worker/epoch correlation from publication; null for legacy opens. */
+  worker: WorkerPresentationBinding | null;
+  presentation: SessionPresentationState;
+  resourceReport: SessionResourceReportState;
+}
+
+/** A Session accepts new Worker I/O only while live and not closing. */
+export function sessionIsLive(
+  session: Pick<InspectionSessionState, "closeRequest" | "presentation">,
+): boolean {
+  return session.closeRequest === null && session.presentation.state === "live";
 }
 
 interface InspectionTabIdentity {

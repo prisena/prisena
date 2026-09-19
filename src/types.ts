@@ -196,6 +196,35 @@ export interface RemoteOperationErrorEnvelope {
   safeMessage: string;
 }
 
+/**
+ * Safe correlation from a Session Presentation Record to its Worker entry and
+ * exact epoch (ADR-0145). It is not the Host Session Handle, selects no
+ * dispatch target and only lets the frontend mark the Session lost when that
+ * epoch ends.
+ */
+export interface WorkerPresentationBinding {
+  workerGroupId: string;
+  entryReference: string;
+  epochReference: string;
+}
+
+/**
+ * Whether a Worker resource report is from the live matching epoch, the final
+ * retained observation after loss, or was never delivered. Missing data never
+ * becomes zero.
+ */
+export type SessionResourceReportState = "current" | "lastReported" | "notReported";
+
+export type SessionPresentationState =
+  | { state: "live" }
+  | {
+      state: "lost";
+      entryReference: string;
+      epochReference: string;
+      /** The directory revision that proved the epoch ended. */
+      directoryRevision: string;
+    };
+
 /** What every Inspection Target can say about itself, whatever its kind. */
 export interface InspectionTargetIdentity {
   sessionId: string;
@@ -208,6 +237,8 @@ export interface InspectionTargetIdentity {
   /** Older browser fixtures may omit this; normalized native payloads never do. */
   sourceAccess?: SourceAccess;
   remoteReadSummary?: RemoteReadSummary;
+  /** Present once a Worker-owned Session publishes; absent from legacy in-process opens. */
+  worker?: WorkerPresentationBinding;
 }
 
 export interface ParquetFileOverview extends InspectionTargetIdentity {
@@ -3683,6 +3714,9 @@ export interface InspectionSessionReference {
   modifiedAt: string;
   openedAt: string;
   duplicateOrdinal: number;
+  /** Live, or lost once the directory proved this Session's Worker epoch ended. */
+  presentation: SessionPresentationState;
+  resourceReport: SessionResourceReportState;
 }
 
 export type FileTabRoute = Exclude<InspectionRoute, { root: "run" }>;
@@ -3905,6 +3939,12 @@ export interface InspectorWorkspaceActions {
     tabId: string,
     target: "current" | "other-column",
   ): Promise<void>;
+  /**
+   * Replace a lost File Tab in its exact slot with a fresh Session of the same
+   * source, keeping SQL and validated route intent only. Requestable only once
+   * the Worker can take a request again; Worker retry alone reopens nothing.
+   */
+  reopenLostSession(tabId: string): Promise<void>;
   dismissError(sessionId?: string): void;
   navigate(tabId: string, route: InspectionRoute): void;
   setSplitRatio(splitId: string, ratio: number): void;

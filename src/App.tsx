@@ -80,7 +80,11 @@ import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInfo
 import { connectNativeFileMenu } from "./nativeFileMenu";
 import { structureWindowRows } from "./workbench/inspectionPaging";
 import { evidenceWindowRows } from "./evidenceWindow";
-import { useAdmittedFormatFunctions } from "./formats/frontend";
+import {
+  useFormatCapabilities,
+  useFormatCapabilityStore,
+  type AdmittedCapabilityDirectory,
+} from "./formats/frontend";
 
 const browser = !isTauri();
 const initialMockChunks = makeMockColumnChunks(0);
@@ -132,8 +136,32 @@ const initialData: InspectorData = {
 
 export function App() {
   const { t } = useI18n();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
   const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
+  // The Workspace owner alone applies epoch loss (ADR-0145): each valid
+  // directory snapshot marks every Session whose exact Worker epoch ended.
+  // Editor Windows receive the resulting Tab state through the owner
+  // projection and never run a second reducer.
+  const capabilityStore = useFormatCapabilityStore();
+  useEffect(() => {
+    let applied: AdmittedCapabilityDirectory | null = null;
+    const sync = () => {
+      const { admitted } = capabilityStore.getSnapshot();
+      if (admitted === null || admitted === applied) return;
+      applied = admitted;
+      dispatch({
+        type: "workers/directory-applied",
+        directoryRevision: admitted.directory.revision,
+        workers: admitted.workers.map((worker) => ({
+          entryReference: worker.entry.entryReference,
+          epochReference: worker.entry.epochReference,
+          status: worker.entry.status,
+        })),
+      });
+    };
+    sync();
+    return capabilityStore.subscribe(sync);
+  }, [capabilityStore, dispatch]);
   const reportWindowError = useRef(() => {});
   reportWindowError.current = () => { dispatch({ type: "workspace/set-error", error: t("workspace.editorWindowUnavailable") }); };
   const nativeTabDrag = useMemo(() => createNativeWorkspaceTabDrag((source) => {
@@ -205,7 +233,7 @@ export function App() {
   } = useInspectionSessionIO({
     workspaceRef,
     dispatch,
-    formatFunctions: admittedFormatFunctions,
+    formatFunctions: formatCapabilities,
   });
   const {
     loadWorkspaceEntries,
@@ -226,6 +254,7 @@ export function App() {
     openDataFileAsTarget,
     openLatestRevision,
     retryFailedOpen,
+    reopenLostSession,
     closeTab,
   } = useWorkspaceSources({
     workspaceRef,
@@ -328,9 +357,9 @@ export function App() {
       sessionId,
       tabId,
       sql,
-      admittedFormatFunctions,
+      formatCapabilities,
     );
-  }, [admittedFormatFunctions, dispatch, workspaceRef]);
+  }, [formatCapabilities, dispatch, workspaceRef]);
 
   const makeSessionActions = useCallback((
     sessionId: string,
@@ -1004,6 +1033,7 @@ export function App() {
       dispatch({ type: "pane/split", sourcePaneId, targetPaneId, direction });
     },
     openLatestRevision,
+    reopenLostSession,
     dismissError(sessionId) {
       dispatch(sessionId
         ? { type: "session/dismiss-error", sessionId }
@@ -1034,6 +1064,7 @@ export function App() {
     openMountedRoot,
     pickWorkspaceRoot,
     removeWorkspaceRoot,
+    reopenLostSession,
     showGenerationTab,
   ]);
 

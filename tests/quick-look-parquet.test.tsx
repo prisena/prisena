@@ -26,8 +26,11 @@ import {
 import { createFormatters } from "../src/format";
 import {
   FormatFrontendProvider,
-  bundledFormatFrontends,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { I18nProvider } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import {
@@ -526,6 +529,8 @@ function outlineSession(
       modifiedAt: mockOverview.modifiedAt,
       openedAt: mockOverview.modifiedAt,
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       hasError: false,
       closing: false,
     },
@@ -562,7 +567,7 @@ describe("the Outline's end of the Tab's hover", () => {
     const session = outlineSession(route, hover);
     return renderToStaticMarkup(
       <I18nProvider locale="en">
-        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+        <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
           <InspectionSessionOutline
             session={session}
             labels={inspectionNavigationLabels(session, t)}

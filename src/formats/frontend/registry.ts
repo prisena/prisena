@@ -1,108 +1,64 @@
 import { dispatchFormatOperation } from "../../api/formatOperation";
-import { PAIMON_FUNCTION_IDS, paimonFrontendModule } from "./paimon";
-import { PARQUET_FUNCTION_IDS, parquetFrontendModule } from "./parquet";
+import type { FileRoute } from "../../types";
+import {
+  ALL_FORMAT_FUNCTION_IDS,
+  FORMAT_FUNCTION_CATALOG,
+  FORMAT_FUNCTION_REQUIRES,
+  FormatCatalogError,
+  MANAGED_FORMAT_TARGET_KINDS,
+  catalogFunctionIdsForFormat,
+  formatIdForTargetKind,
+  isKnownFormatFunctionId,
+  isManagedFormatTargetKind,
+  validateFormatCatalog,
+  type FormatFunctionId,
+  type ManagedFormatId,
+  type ManagedFormatTargetKind,
+} from "./catalog";
+import {
+  admitFormatCapabilityDirectory,
+  decodeFormatCapabilityDirectory,
+  FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES,
+  type AdmittedCapabilityDirectory,
+  type AdmittedWorkerEntry,
+  type FormatCapabilityDirectory,
+  type WorkerAvailabilityStatus,
+} from "./directory";
+import { avroFrontendModule } from "./avro";
+import { csvFrontendModule } from "./csv";
+import { deltaFrontendModule } from "./delta";
+import { hudiFrontendModule } from "./hudi";
+import { icebergFrontendModule } from "./iceberg";
+import { orcFrontendModule } from "./orc";
+import { paimonFrontendModule } from "./paimon";
+import { parquetFrontendModule } from "./parquet";
 import {
   FormatFrontendError,
   freezeRouteProjection,
+  isRequestableCallability,
   projectFormatNativeAction,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
+  type FormatCapabilityPhase,
+  type FormatCapabilityProjection,
   type FormatFrontendModule,
   type FormatFrontendRouteProjection,
-  type FormatFunctionDecision,
-  type FormatFunctionId,
-  type FormatFunctionSelection,
-  type FormatFunctionSnapshot,
-  type ManagedFormatTargetKind,
+  type FormatFunctionCallability,
   type ProjectedFormatFunction,
 } from "./types";
 
-export const ALL_FORMAT_FUNCTION_IDS = Object.freeze([
-  ...PARQUET_FUNCTION_IDS,
-  ...PAIMON_FUNCTION_IDS,
-] satisfies readonly FormatFunctionId[]);
-
-export const BUNDLED_FORMAT_FRONTEND_MODULES = Object.freeze([
-  parquetFrontendModule,
+/** The eight statically linked modules, in catalog order of their formats. */
+export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = Object.freeze([
+  avroFrontendModule,
+  csvFrontendModule,
+  deltaFrontendModule,
+  hudiFrontendModule,
+  icebergFrontendModule,
+  orcFrontendModule,
   paimonFrontendModule,
-] satisfies readonly FormatFrontendModule[]);
-
-const EXPECTED_OWNER: ReadonlyMap<FormatFunctionId, ManagedFormatTargetKind> = new Map([
-  ...PARQUET_FUNCTION_IDS.map((id) => [id, "parquetFile"] as const),
-  ...PAIMON_FUNCTION_IDS.map((id) => [id, "paimonTable"] as const),
+  parquetFrontendModule,
 ]);
-const KNOWN_IDS = new Set<string>(ALL_FORMAT_FUNCTION_IDS);
-const KNOWN_DECISIONS = new Set<string>(["available", "notSelected"]);
-const EXPECTED_QUERY_FUNCTION = Object.freeze({
-  parquetFile: "parquet.query",
-  paimonTable: "paimon.query",
-} satisfies Record<ManagedFormatTargetKind, FormatFunctionId>);
 
-function requires(...ids: FormatFunctionId[]): readonly FormatFunctionId[] {
-  return Object.freeze(ids);
-}
-
-const FORMAT_FUNCTION_REQUIRES = Object.freeze({
-  "parquet.recognize": requires(),
-  "parquet.open": requires("parquet.recognize"),
-  "parquet.schema": requires("parquet.open"),
-  "parquet.row-groups": requires("parquet.open"),
-  "parquet.column-chunks": requires("parquet.row-groups"),
-  "parquet.pages": requires("parquet.column-chunks"),
-  "parquet.quick-look": requires("parquet.open"),
-  "parquet.preview": requires("parquet.open"),
-  "parquet.page-introspect": requires("parquet.pages"),
-  "parquet.query": requires(),
-  "parquet.generate": requires(),
-  "paimon.recognize": requires(),
-  "paimon.open": requires("paimon.recognize"),
-  "paimon.snapshot": requires("paimon.open"),
-  "paimon.schema": requires("paimon.open"),
-  "paimon.manifests": requires("paimon.open"),
-  "paimon.membership": requires("paimon.open"),
-  "paimon.layout": requires("paimon.open"),
-  "paimon.changelog": requires("paimon.open"),
-  "paimon.indexes": requires("paimon.open"),
-  "paimon.quick-look": requires("paimon.open"),
-  "paimon.logical-preview": requires("paimon.open"),
-  "paimon.query": requires(),
-  "paimon.generate": requires(),
-  "paimon.child.parquet.structure": requires("paimon.membership"),
-  "paimon.child.parquet.preview": requires("paimon.child.parquet.structure"),
-  "paimon.child.parquet.page-introspect": requires("paimon.child.parquet.structure"),
-  "paimon.child.orc.structure": requires("paimon.membership"),
-  "paimon.child.orc.preview": requires("paimon.child.orc.structure"),
-  "paimon.child.orc.stream-introspect": requires("paimon.child.orc.structure"),
-  "paimon.child.avro.structure": requires("paimon.membership"),
-  "paimon.child.avro.preview": requires("paimon.child.avro.structure"),
-  "paimon.child.avro.block-detail": requires("paimon.child.avro.structure"),
-} satisfies Record<FormatFunctionId, readonly FormatFunctionId[]>);
-
-export type FormatFunctionDependencyGraph = Readonly<
-  Record<FormatFunctionId, readonly FormatFunctionId[]>
->;
-
-class FrozenReadonlyMap<K, V> implements ReadonlyMap<K, V> {
-  readonly #values: Map<K, V>;
-
-  constructor(values: Iterable<readonly [K, V]>) {
-    this.#values = new Map(values);
-    Object.freeze(this);
-  }
-
-  get size(): number { return this.#values.size; }
-  get(key: K): V | undefined { return this.#values.get(key); }
-  has(key: K): boolean { return this.#values.has(key); }
-  entries(): MapIterator<[K, V]> { return this.#values.entries(); }
-  keys(): MapIterator<K> { return this.#values.keys(); }
-  values(): MapIterator<V> { return this.#values.values(); }
-  [Symbol.iterator](): MapIterator<[K, V]> { return this.#values[Symbol.iterator](); }
-  forEach(
-    callbackfn: (value: V, key: K, map: ReadonlyMap<K, V>) => void,
-    thisArg?: unknown,
-  ): void {
-    for (const [key, value] of this.#values) callbackfn.call(thisArg, value, key, this);
-  }
-}
+export type FormatFrontendModuleMap = ReadonlyMap<ManagedFormatTargetKind, FormatFrontendModule>;
 
 function objectRecord(value: unknown): Readonly<Record<string, unknown>> | null {
   return typeof value === "object" && value !== null
@@ -110,104 +66,235 @@ function objectRecord(value: unknown): Readonly<Record<string, unknown>> | null 
     : null;
 }
 
-function isKnownFunction(id: string): id is FormatFunctionId {
-  return KNOWN_IDS.has(id);
-}
-
-function isKnownDecision(value: unknown): value is FormatFunctionDecision {
-  return typeof value === "string" && KNOWN_DECISIONS.has(value);
+function sameSet(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const seen = new Set(left);
+  return seen.size === left.length && right.every((id) => seen.has(id));
 }
 
 /**
- * Validate the catalog graph before applying a startup selection. Kept public so
- * the same guard can admit a generated catalog when #249 supplies one.
+ * Cross-check the compiled modules against the generated catalog. One module
+ * owns each target kind, declares exactly its format's Functions, names its
+ * own Query Function and uses the bounded transport. A failure here is an
+ * application build defect, not a Worker state.
  */
-export function validateFormatFunctionDependencyGraph(
-  graph: FormatFunctionDependencyGraph,
-): void {
-  const raw = objectRecord(graph);
-  if (raw === null) {
-    throw new FormatFrontendError(
-      "unknownFunctionDependency",
-      "Format function dependency graph is not an object",
-    );
+export function validateFormatFrontendRegistry(
+  modules: readonly FormatFrontendModule[] = BUNDLED_FORMAT_FRONTEND_MODULES,
+): FormatFrontendModuleMap {
+  try {
+    validateFormatCatalog();
+  } catch (error) {
+    if (error instanceof FormatCatalogError) {
+      throw new FormatFrontendError("invalidCatalog", error.message);
+    }
+    throw error;
   }
-  for (const key of Object.keys(raw)) {
-    if (!isKnownFunction(key)) {
+  if (!Array.isArray(modules)) {
+    throw new FormatFrontendError("invalidModule", "Frontend modules must be an array");
+  }
+  const byTarget = new Map<ManagedFormatTargetKind, FormatFrontendModule>();
+  const owners = new Set<FormatFunctionId>();
+  for (const rawModule of modules as readonly unknown[]) {
+    const moduleValue = objectRecord(rawModule);
+    const descriptorValue = objectRecord(moduleValue?.descriptor);
+    if (
+      moduleValue === null
+      || descriptorValue === null
+      || !isManagedFormatTargetKind(descriptorValue.targetKind)
+      || !Array.isArray(descriptorValue.functionIds)
+      || typeof moduleValue.projectRoute !== "function"
+    ) {
+      throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
+    }
+    const targetKind = descriptorValue.targetKind;
+    if (byTarget.has(targetKind)) {
       throw new FormatFrontendError(
-        "unknownFunctionDependency",
-        `Dependency graph defines unknown function ${key}`,
+        "duplicateTargetKind",
+        `Duplicate frontend module for ${targetKind}`,
       );
     }
-  }
-  for (const id of ALL_FORMAT_FUNCTION_IDS) {
-    const dependencies = raw[id];
-    if (!Array.isArray(dependencies)) {
+    const formatId = formatIdForTargetKind(targetKind);
+    if (descriptorValue.formatId !== formatId) {
       throw new FormatFrontendError(
-        "unknownFunctionDependency",
-        `Dependency graph has no list for ${id}`,
+        "frontendOwnerMismatch",
+        `${targetKind} module must present format ${formatId}`,
       );
     }
-    for (const dependency of dependencies) {
-      if (typeof dependency !== "string" || !isKnownFunction(dependency)) {
+    const functionIds: FormatFunctionId[] = [];
+    for (const candidate of descriptorValue.functionIds) {
+      if (!isKnownFormatFunctionId(candidate)) {
         throw new FormatFrontendError(
-          "unknownFunctionDependency",
-          `${id} requires unknown function ${String(dependency)}`,
+          "unknownFunction",
+          `Frontend module owns unknown function ${String(candidate)}`,
         );
       }
+      if (owners.has(candidate) || functionIds.includes(candidate)) {
+        throw new FormatFrontendError(
+          "duplicateFunctionOwner",
+          `Function ${candidate} has more than one frontend owner`,
+        );
+      }
+      if (FORMAT_FUNCTION_CATALOG.get(candidate)?.ownerFormatId !== formatId) {
+        throw new FormatFrontendError(
+          "frontendOwnerMismatch",
+          `Function ${candidate} belongs to another format, not ${formatId}`,
+        );
+      }
+      functionIds.push(candidate);
     }
-  }
-
-  const visiting = new Set<FormatFunctionId>();
-  const visited = new Set<FormatFunctionId>();
-  const path: FormatFunctionId[] = [];
-  const visit = (id: FormatFunctionId): void => {
-    if (visited.has(id)) return;
-    if (visiting.has(id)) {
-      const cycleStart = path.indexOf(id);
-      const cycle = [...path.slice(cycleStart), id];
+    if (!sameSet(functionIds, catalogFunctionIdsForFormat(formatId))) {
       throw new FormatFrontendError(
-        "functionDependencyCycle",
-        `Format function dependency cycle: ${cycle.join(" -> ")}`,
+        "incompleteModuleOwnership",
+        `${targetKind} module must declare exactly the catalog functions of ${formatId}`,
       );
     }
-    visiting.add(id);
-    path.push(id);
-    for (const dependency of graph[id]) visit(dependency);
-    path.pop();
-    visiting.delete(id);
-    visited.add(id);
-  };
-  for (const id of ALL_FORMAT_FUNCTION_IDS) visit(id);
+    for (const id of functionIds) owners.add(id);
+    const queryFunctionId = `${formatId}.query` as FormatFunctionId;
+    if (descriptorValue.queryFunctionId !== queryFunctionId) {
+      throw new FormatFrontendError(
+        "invalidModule",
+        `${targetKind} must declare ${queryFunctionId} as its Query function`,
+      );
+    }
+    if (moduleValue.dispatchOperation !== dispatchFormatOperation) {
+      throw new FormatFrontendError(
+        "invalidModule",
+        `${targetKind} must use the bounded format operation transport`,
+      );
+    }
+    const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
+    byTarget.set(targetKind, Object.freeze({
+      descriptor: Object.freeze({
+        targetKind,
+        formatId,
+        functionIds: Object.freeze([...functionIds]),
+        queryFunctionId,
+      }),
+      dispatchOperation: dispatchFormatOperation,
+      projectRoute: (route: FileRoute, capabilities: FormatCapabilities) => (
+        projectRoute(route, capabilities)
+      ),
+    }));
+  }
+  for (const targetKind of MANAGED_FORMAT_TARGET_KINDS) {
+    if (!byTarget.has(targetKind)) {
+      throw new FormatFrontendError(
+        "incompleteModuleOwnership",
+        `No frontend module presents ${targetKind}`,
+      );
+    }
+  }
+  return byTarget;
 }
 
-function validateAvailableClosure(
-  snapshot: ReadonlyMap<FormatFunctionId, FormatFunctionSnapshot>,
-  graph: FormatFunctionDependencyGraph,
-): void {
-  for (const [id, value] of snapshot) {
-    if (value.decision !== "available") continue;
-    for (const required of graph[id]) {
-      const dependency = snapshot.get(required);
-      if (dependency?.decision !== "available") {
-        throw new FormatFrontendError(
-          "incompleteFunctionClosure",
-          `Available function ${id} requires available ${required}, got ${dependency?.decision ?? "missing"}`,
-        );
-      }
-    }
+let bundledModuleMap: FormatFrontendModuleMap | null = null;
+
+function moduleMap(modules?: readonly FormatFrontendModule[] | FormatFrontendModuleMap): FormatFrontendModuleMap {
+  if (modules instanceof Map) return modules;
+  if (modules === undefined) {
+    bundledModuleMap ??= validateFormatFrontendRegistry();
+    return bundledModuleMap;
   }
+  return validateFormatFrontendRegistry(modules as readonly FormatFrontendModule[]);
+}
+
+export interface FormatCapabilityInputs {
+  readonly phase: FormatCapabilityPhase;
+  readonly admitted: AdmittedCapabilityDirectory | null;
+  readonly fault: { readonly code: string } | null;
+}
+
+const REQUESTABLE_STATUSES = new Set<WorkerAvailabilityStatus>([
+  "checking",
+  "notStarted",
+  "starting",
+  "ready",
+]);
+
+function firstDiagnosticCode(worker: AdmittedWorkerEntry): string | null {
+  return worker.entry.diagnostics[0]?.code ?? null;
+}
+
+function unavailable(
+  reason: Extract<FormatFunctionCallability, { state: "unavailable" }>["reason"],
+  entryReference: string | null,
+  code: string | null,
+): FormatFunctionCallability {
+  return Object.freeze({ state: "unavailable", reason, entryReference, code });
+}
+
+function deriveCallability(
+  inputs: FormatCapabilityInputs,
+  functionId: FormatFunctionId,
+): { callability: FormatFunctionCallability; worker: AdmittedWorkerEntry | null } {
+  if (inputs.fault !== null) {
+    return { callability: unavailable("syncFault", null, inputs.fault.code), worker: null };
+  }
+  const admitted = inputs.admitted;
+  if (inputs.phase === "syncing" || admitted === null) {
+    return { callability: Object.freeze({ state: "syncing" }), worker: null };
+  }
+  if (admitted.rootRejection !== null) {
+    return {
+      callability: unavailable("rootRejected", null, admitted.rootRejection.code),
+      worker: null,
+    };
+  }
+  const root = admitted.directory.root;
+  if (root.status === "failed") {
+    return {
+      callability: unavailable("rootFailed", null, root.diagnostics[0]?.code ?? null),
+      worker: null,
+    };
+  }
+  if (root.status === "stopping") {
+    return { callability: unavailable("rootStopping", null, null), worker: null };
+  }
+  const ownerReference = admitted.ownerByFunction.get(functionId);
+  const worker = admitted.workers.find((candidate) => (
+    ownerReference !== undefined
+      ? candidate.entry.entryReference === ownerReference
+      : candidate.entry.expectedFunctionIds.includes(functionId)
+        || candidate.entry.verifiedFunctionIds.includes(functionId)
+  )) ?? null;
+  if (worker === null) {
+    return { callability: unavailable("notDeclared", null, null), worker: null };
+  }
+  const reference = worker.entry.entryReference;
+  if (worker.rejection !== null) {
+    return { callability: unavailable("workerRejected", reference, worker.rejection.code), worker };
+  }
+  const status = worker.entry.status;
+  if (status === "failed") {
+    return {
+      callability: unavailable("workerFailed", reference, firstDiagnosticCode(worker)),
+      worker,
+    };
+  }
+  if (status === "stopping") {
+    return { callability: unavailable("workerStopping", reference, null), worker };
+  }
+  if (!REQUESTABLE_STATUSES.has(status)) {
+    return { callability: unavailable("workerFailed", reference, null), worker };
+  }
+  return {
+    callability: Object.freeze({
+      state: "requestable",
+      workerStatus: status,
+      entryReference: reference,
+      epochReference: worker.entry.epochReference,
+    }),
+    worker,
+  };
 }
 
 function canonicalProjectedFunction(
   value: unknown,
   module: FormatFrontendModule,
-  snapshot: ReadonlyMap<FormatFunctionId, FormatFunctionSnapshot>,
+  capabilities: FormatCapabilities,
 ): ProjectedFormatFunction {
   const projected = objectRecord(value);
-  if (projected === null
-    || typeof projected.functionId !== "string"
-    || !isKnownFunction(projected.functionId)) {
+  if (projected === null || !isKnownFormatFunctionId(projected.functionId)) {
     throw new FormatFrontendError(
       "invalidProjection",
       `${module.descriptor.targetKind} returned an invalid required function`,
@@ -219,288 +306,220 @@ function canonicalProjectedFunction(
       `${module.descriptor.targetKind} projected undeclared function ${projected.functionId}`,
     );
   }
-  const frozen = snapshot.get(projected.functionId);
-  if (!isKnownDecision(projected.decision) || frozen?.decision !== projected.decision) {
+  const live = capabilities.capability(projected.functionId).callability;
+  if (projected.callability !== live) {
     throw new FormatFrontendError(
-      "projectionDecisionMismatch",
-      `${module.descriptor.targetKind} projected a stale decision for ${projected.functionId}`,
+      "projectionCallabilityMismatch",
+      `${module.descriptor.targetKind} projected a stale callability for ${projected.functionId}`,
     );
   }
-  return Object.freeze({
-    functionId: projected.functionId,
-    decision: projected.decision,
-  });
+  return Object.freeze({ functionId: projected.functionId, callability: live });
 }
 
-function canonicalProjection(
-  value: unknown,
-  module: FormatFrontendModule,
-  snapshot: ReadonlyMap<FormatFunctionId, FormatFunctionSnapshot>,
-): FormatFrontendRouteProjection {
-  const projection = objectRecord(value);
-  if (projection === null) {
-    throw new FormatFrontendError(
-      "invalidProjection",
-      `${module.descriptor.targetKind} returned a non-object projection`,
-    );
-  }
-  if (projection.targetKind !== module.descriptor.targetKind) {
-    throw new FormatFrontendError(
-      "projectionTargetMismatch",
-      `${module.descriptor.targetKind} projected target ${String(projection.targetKind)}`,
-    );
-  }
-  return freezeRouteProjection(
-    module.descriptor.targetKind,
-    canonicalProjectedFunction(projection.required, module, snapshot),
-  );
-}
+class LiveFormatCapabilities implements FormatCapabilities {
+  readonly phase: FormatCapabilityPhase;
+  readonly directory: FormatCapabilityDirectory | null;
+  readonly #inputs: FormatCapabilityInputs;
+  readonly #modules: FormatFrontendModuleMap;
+  readonly #cache = new Map<FormatFunctionId, FormatCapabilityProjection>();
 
-function validateModules(
-  modules: readonly FormatFrontendModule[],
-): Map<ManagedFormatTargetKind, FormatFrontendModule> {
-  if (!Array.isArray(modules)) {
-    throw new FormatFrontendError("invalidModule", "Frontend modules must be an array");
-  }
-  const byTarget = new Map<ManagedFormatTargetKind, FormatFrontendModule>();
-  const functionOwners = new Map<FormatFunctionId, ManagedFormatTargetKind>();
-  for (const rawModule of modules as readonly unknown[]) {
-    const moduleValue = objectRecord(rawModule);
-    const descriptorValue = objectRecord(moduleValue?.descriptor);
-    if (moduleValue === null
-      || descriptorValue === null
-      || (descriptorValue.targetKind !== "parquetFile"
-        && descriptorValue.targetKind !== "paimonTable")
-      || !Array.isArray(descriptorValue.functionIds)
-      || typeof moduleValue.projectRoute !== "function") {
-      throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
-    }
-    const targetKind = descriptorValue.targetKind;
-    if (byTarget.has(targetKind)) {
-      throw new FormatFrontendError(
-        "duplicateTargetKind",
-        `Duplicate frontend module for ${targetKind}`,
-      );
-    }
-    const functionIds: FormatFunctionId[] = [];
-    const ownedHere = new Set<FormatFunctionId>();
-    for (const candidate of descriptorValue.functionIds) {
-      if (typeof candidate !== "string" || !isKnownFunction(candidate)) {
-        throw new FormatFrontendError(
-          "unknownFunction",
-          `Frontend module owns unknown function ${String(candidate)}`,
-        );
-      }
-      if (ownedHere.has(candidate) || functionOwners.has(candidate)) {
-        throw new FormatFrontendError(
-          "duplicateFunctionOwner",
-          `Function ${candidate} has more than one frontend owner`,
-        );
-      }
-      const expected = EXPECTED_OWNER.get(candidate);
-      if (expected !== targetKind) {
-        throw new FormatFrontendError(
-          "frontendOwnerMismatch",
-          `Function ${candidate} belongs to ${expected ?? "no known target"}, not ${targetKind}`,
-        );
-      }
-      ownedHere.add(candidate);
-      functionOwners.set(candidate, targetKind);
-      functionIds.push(candidate);
-    }
-    const rawQuery = descriptorValue.queryFunctionId;
-    if (rawQuery !== null
-      && (typeof rawQuery !== "string" || !isKnownFunction(rawQuery))) {
-      throw new FormatFrontendError(
-        "unknownFunction",
-        `Frontend module declares unknown Query function ${String(rawQuery)}`,
-      );
-    }
-    const queryFunctionId = rawQuery as FormatFunctionId | null;
-    if (queryFunctionId !== EXPECTED_QUERY_FUNCTION[targetKind]) {
-      throw new FormatFrontendError(
-        "invalidModule",
-        `${targetKind} must declare ${EXPECTED_QUERY_FUNCTION[targetKind]} as its Query function`,
-      );
-    }
-    if (!ownedHere.has(queryFunctionId)) {
-      throw new FormatFrontendError(
-        "undeclaredProjectedFunction",
-        `${targetKind} Query function ${queryFunctionId} is not declared by its descriptor`,
-      );
-    }
-    if (moduleValue.dispatchOperation !== dispatchFormatOperation) {
-      throw new FormatFrontendError(
-        "invalidModule",
-        `${targetKind} must use the bounded format operation transport`,
-      );
-    }
-    const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
-    const descriptor = Object.freeze({
-      targetKind,
-      functionIds: Object.freeze([...functionIds]),
-      queryFunctionId,
-    });
-    byTarget.set(targetKind, Object.freeze({
-      descriptor,
-      dispatchOperation: dispatchFormatOperation,
-      projectRoute: (
-        route: Parameters<FormatFrontendModule["projectRoute"]>[0],
-        admitted: AdmittedFormatFunctions,
-      ) => projectRoute(route, admitted),
-    }));
-  }
-  return byTarget;
-}
-
-class AdmittedFormatFunctionRegistry implements AdmittedFormatFunctions {
-  readonly snapshot: ReadonlyMap<FormatFunctionId, FormatFunctionSnapshot>;
-  readonly #modules: ReadonlyMap<ManagedFormatTargetKind, FormatFrontendModule>;
-
-  constructor(
-    decisions: Map<FormatFunctionId, FormatFunctionDecision>,
-    modules: Map<ManagedFormatTargetKind, FormatFrontendModule>,
-  ) {
-    const ownerByFunction = new Map<FormatFunctionId, ManagedFormatTargetKind>();
-    for (const [targetKind, module] of modules) {
-      for (const id of module.descriptor.functionIds) ownerByFunction.set(id, targetKind);
-    }
-    const snapshotEntries = ALL_FORMAT_FUNCTION_IDS.map((id) => {
-      const owner = EXPECTED_OWNER.get(id);
-      if (owner === undefined) {
-        throw new FormatFrontendError("unknownFunction", `Missing catalog owner for ${id}`);
-      }
-      const decision = decisions.get(id) ?? "notSelected";
-      if (decision === "available" && ownerByFunction.get(id) !== owner) {
-        throw new FormatFrontendError(
-          "availableWithoutFrontendOwner",
-          `Available function ${id} has no matching frontend owner`,
-        );
-      }
-      return [id, Object.freeze({ id, owner, decision })] as const;
-    });
-    const snapshot = new FrozenReadonlyMap(snapshotEntries);
-    validateAvailableClosure(snapshot, FORMAT_FUNCTION_REQUIRES);
-    this.snapshot = snapshot;
-    this.#modules = new FrozenReadonlyMap(modules);
+  constructor(inputs: FormatCapabilityInputs, modules: FormatFrontendModuleMap) {
+    this.phase = inputs.phase;
+    this.directory = inputs.admitted?.directory ?? null;
+    this.#inputs = inputs;
+    this.#modules = modules;
     Object.freeze(this);
   }
 
-  decision(functionId: FormatFunctionId): FormatFunctionSnapshot {
-    const value = this.snapshot.get(functionId);
-    if (value === undefined) {
+  capability(functionId: FormatFunctionId): FormatCapabilityProjection {
+    const cached = this.#cache.get(functionId);
+    if (cached !== undefined) return cached;
+    const entry = FORMAT_FUNCTION_CATALOG.get(functionId);
+    if (entry === undefined) {
       throw new FormatFrontendError(
         "unknownFunction",
         `Unknown format function ${String(functionId)}`,
       );
     }
-    return value;
+    const { callability, worker } = deriveCallability(this.#inputs, functionId);
+    const projection: FormatCapabilityProjection = Object.freeze({
+      functionId,
+      owner: entry.owner,
+      callability,
+      implementation: worker?.implementations.get(functionId)?.[0] ?? null,
+    });
+    this.#cache.set(functionId, projection);
+    return projection;
   }
 
-  requireAvailable(functionId: FormatFunctionId): FormatFunctionSnapshot {
-    const value = this.decision(functionId);
-    if (value.decision !== "available") {
+  requireRequestable(functionId: FormatFunctionId): FormatCapabilityProjection {
+    const projection = this.capability(functionId);
+    if (!isRequestableCallability(projection.callability)) {
       throw new FormatFrontendError(
         "functionUnavailable",
-        `Format function ${functionId} is ${value.decision}`,
+        `Format function ${functionId} is ${projection.callability.state}`,
       );
     }
-    return value;
+    return projection;
   }
 
-  projectRoute(route: Parameters<AdmittedFormatFunctions["projectRoute"]>[0]): FormatFrontendRouteProjection {
+  projectRoute(route: FileRoute): FormatFrontendRouteProjection {
     const routeValue = objectRecord(route);
     const targetKind = routeValue?.kind;
-    if (targetKind !== "parquetFile" && targetKind !== "paimonTable") {
+    if (!isManagedFormatTargetKind(targetKind)) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
-        `No admitted frontend module for ${String(targetKind)}`,
+        `No frontend module for ${String(targetKind)}`,
       );
     }
     const module = this.#modules.get(targetKind);
     if (module === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
-        `No admitted frontend module for ${targetKind}`,
+        `No frontend module for ${targetKind}`,
       );
     }
     const projection: unknown = module.projectRoute(route, this);
-    return canonicalProjection(projection, module, this.snapshot);
+    const value = objectRecord(projection);
+    if (value === null) {
+      throw new FormatFrontendError(
+        "invalidProjection",
+        `${targetKind} returned a non-object projection`,
+      );
+    }
+    if (value.targetKind !== targetKind) {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        `${targetKind} projected target ${String(value.targetKind)}`,
+      );
+    }
+    return freezeRouteProjection(
+      targetKind,
+      canonicalProjectedFunction(value.required, module, this),
+    );
   }
 
-  projectQuery(
-    targetKind: ManagedFormatTargetKind,
-  ): ReturnType<AdmittedFormatFunctions["projectQuery"]> {
+  projectQuery(targetKind: ManagedFormatTargetKind) {
     const module = this.#modules.get(targetKind);
     if (module === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
-        `No admitted frontend module for ${String(targetKind)}`,
+        `No frontend module for ${String(targetKind)}`,
       );
     }
-    return projectFormatNativeAction(
-      this,
-      targetKind,
-      "query",
-      module.descriptor.queryFunctionId,
-    );
+    return projectFormatNativeAction(this, targetKind, "query", module.descriptor.queryFunctionId);
   }
 }
 
-export function admitFormatFrontends(
-  selections: readonly FormatFunctionSelection[],
-  modules: readonly FormatFrontendModule[] = BUNDLED_FORMAT_FRONTEND_MODULES,
-): AdmittedFormatFunctions {
-  validateFormatFunctionDependencyGraph(FORMAT_FUNCTION_REQUIRES);
-  if (!Array.isArray(selections)) {
-    throw new FormatFrontendError("invalidSelection", "Function selections must be an array");
-  }
-  const decisions = new Map<FormatFunctionId, FormatFunctionDecision>();
-  for (const rawSelection of selections as readonly unknown[]) {
-    const selection = objectRecord(rawSelection);
-    if (selection === null || typeof selection.id !== "string") {
-      throw new FormatFrontendError("invalidSelection", "Invalid format function selection");
-    }
-    if (!isKnownFunction(selection.id)) {
-      throw new FormatFrontendError(
-        "unknownFunction",
-        `Unknown format function ${selection.id}`,
-      );
-    }
-    if (decisions.has(selection.id)) {
-      throw new FormatFrontendError(
-        "duplicateFunction",
-        `Duplicate format function ${selection.id}`,
-      );
-    }
-    if (!isKnownDecision(selection.decision)) {
-      throw new FormatFrontendError(
-        "invalidDecision",
-        `Invalid decision for format function ${selection.id}`,
-      );
-    }
-    decisions.set(selection.id, selection.decision);
-  }
-  return new AdmittedFormatFunctionRegistry(decisions, validateModules(modules));
+/** One immutable facade for one realm state; the store replaces it atomically. */
+export function createFormatCapabilities(
+  inputs: FormatCapabilityInputs,
+  modules?: readonly FormatFrontendModule[] | FormatFrontendModuleMap,
+): FormatCapabilities {
+  return new LiveFormatCapabilities(inputs, moduleMap(modules));
+}
+
+/** Decode, admit and project one directory wire value in one step. */
+export function createFormatCapabilitiesFromDirectory(
+  wire: unknown,
+  modules?: readonly FormatFrontendModule[] | FormatFrontendModuleMap,
+  expected = FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES,
+): FormatCapabilities {
+  const admitted = admitFormatCapabilityDirectory(decodeFormatCapabilityDirectory(wire), expected);
+  return createFormatCapabilities({ phase: "synced", admitted, fault: null }, modules);
 }
 
 export interface ReducedFormatFrontendSelection {
-  readonly available?: readonly string[];
+  /** Functions one ready test Worker declares; omitted known IDs are undeclared. */
+  readonly declared?: readonly string[];
+  /** Replacement modules by target kind; the bundled module fills every other format. */
   readonly modules?: readonly FormatFrontendModule[];
+  readonly workerStatus?: WorkerAvailabilityStatus;
 }
 
-/** Omitted known IDs are notSelected; intended for focused admission matrices. */
+export const TEST_WORKER_ENTRY_REFERENCE = "worker-entry-test";
+export const TEST_WORKER_EPOCH_REFERENCE = "worker-entry-test:1";
+
+/** One ready test Worker declaring exactly `declared`; intended for focused matrices. */
 export function createReducedFormatFrontendsForTest({
-  available = [],
-  modules = BUNDLED_FORMAT_FRONTEND_MODULES,
-}: ReducedFormatFrontendSelection = {}): AdmittedFormatFunctions {
-  return admitFormatFrontends(
-    available.map((id) => ({ id, decision: "available" as const })),
-    modules,
-  );
+  declared = [],
+  modules,
+  workerStatus = "ready",
+}: ReducedFormatFrontendSelection = {}): FormatCapabilities {
+  const ids: FormatFunctionId[] = [];
+  for (const id of declared) {
+    if (!isKnownFormatFunctionId(id)) {
+      throw new FormatFrontendError("unknownFunction", `Unknown format function ${id}`);
+    }
+    if (ids.includes(id)) {
+      throw new FormatFrontendError("duplicateFunctionOwner", `Duplicate declared function ${id}`);
+    }
+    ids.push(id);
+  }
+  for (const id of ids) {
+    for (const required of FORMAT_FUNCTION_REQUIRES[id]) {
+      if (!ids.includes(required)) {
+        throw new FormatFrontendError(
+          "unknownFunctionDependency",
+          `Declared function ${id} requires undeclared ${required}`,
+        );
+      }
+    }
+  }
+  const formatIds = [...new Set(ids.map((id) => FORMAT_FUNCTION_CATALOG.get(id)!.ownerFormatId))];
+  const identity = FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES[0];
+  if (identity === undefined) throw new FormatFrontendError("invalidCatalog", "No generated identity");
+  const verified = workerStatus === "ready" || workerStatus === "starting" || workerStatus === "stopping";
+  const wire = {
+    schemaVersion: "prisena-format-capability-directory-v1",
+    streamId: "availability-test",
+    revision: "1",
+    root: {
+      status: "ready",
+      startupContract: {
+        startupContractVersion: identity.startupContractVersion,
+        startupContractDigestSha256: identity.startupContractDigestSha256,
+      },
+      functionCatalogSha256: identity.functionCatalogSha256,
+      diagnostics: [],
+    },
+    workers: [{
+      entryReference: TEST_WORKER_ENTRY_REFERENCE,
+      entryId: "test-worker",
+      displayName: "Test Worker",
+      stateRevision: "1",
+      launchPolicy: "eager",
+      status: workerStatus,
+      recovery: workerStatus === "failed" ? "retryable" : "none",
+      ...(workerStatus === "ready" ? { epochReference: TEST_WORKER_EPOCH_REFERENCE } : {}),
+      expectedFunctionIds: ids,
+      ...(verified ? { verifiedPackageId: "test-package", verifiedWorkerGroupId: "test-group" } : {}),
+      verifiedFormatIds: verified ? formatIds : [],
+      verifiedFunctionIds: verified ? ids : [],
+      diagnostics: workerStatus === "failed"
+        ? [{ code: "workerLaunchFailed", subject: "test-worker" }]
+        : [],
+    }],
+    implementations: [],
+  };
+  const merged = modules === undefined
+    ? undefined
+    : [
+        ...modules,
+        ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((bundled) => (
+          !modules.some((module) => module.descriptor.targetKind === bundled.descriptor.targetKind)
+        )),
+      ];
+  return createFormatCapabilitiesFromDirectory(wire, merged);
 }
 
-/** The one registry instance production code shares for this application lifetime. */
-export const bundledFormatFrontends: AdmittedFormatFunctions = admitFormatFrontends(
-  ALL_FORMAT_FUNCTION_IDS.map((id) => ({ id, decision: "available" })),
-);
+/** Every catalog Function declared by one ready test Worker. */
+export function createCompleteFormatFrontendsForTest(
+  modules?: readonly FormatFrontendModule[],
+): FormatCapabilities {
+  return createReducedFormatFrontendsForTest({ declared: ALL_FORMAT_FUNCTION_IDS, modules });
+}
+
+export function formatIdOf(functionId: FormatFunctionId): ManagedFormatId {
+  return FORMAT_FUNCTION_CATALOG.get(functionId)!.ownerFormatId;
+}

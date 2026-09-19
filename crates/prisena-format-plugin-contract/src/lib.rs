@@ -1704,16 +1704,24 @@ fn startup_contract_artifacts_with_policy_v1(
     ];
     for (name, bytes) in [
         (
+            "src/formats/frontend/catalog.ts",
+            include_bytes!("../../../src/formats/frontend/catalog.ts").as_slice(),
+        ),
+        (
             "src/formats/frontend/context.tsx",
             include_bytes!("../../../src/formats/frontend/context.tsx").as_slice(),
         ),
         (
-            "src/formats/frontend/formatPluginStartupDecode.ts",
-            include_bytes!("../../../src/formats/frontend/formatPluginStartupDecode.ts").as_slice(),
+            "src/formats/frontend/directory.ts",
+            include_bytes!("../../../src/formats/frontend/directory.ts").as_slice(),
         ),
         (
             "src/formats/frontend/registry.ts",
             include_bytes!("../../../src/formats/frontend/registry.ts").as_slice(),
+        ),
+        (
+            "src/formats/frontend/store.ts",
+            include_bytes!("../../../src/formats/frontend/store.ts").as_slice(),
         ),
         (
             "src/formats/frontend/types.ts",
@@ -1994,9 +2002,11 @@ mod tests {
             .into_iter()
             .map(|input| input.name)
             .collect::<BTreeSet<_>>();
+        assert!(common_inputs.contains("src/formats/frontend/catalog.ts"));
+        assert!(common_inputs.contains("src/formats/frontend/directory.ts"));
         assert!(common_inputs.contains("src/formats/frontend/registry.ts"));
+        assert!(common_inputs.contains("src/formats/frontend/store.ts"));
         assert!(common_inputs.contains("src/formats/frontend/types.ts"));
-        assert!(common_inputs.contains("src/formats/frontend/formatPluginStartupDecode.ts"));
         assert!(frontends.iter().all(|frontend| {
             frontend.semantic_inputs.len() == 3
                 && frontend

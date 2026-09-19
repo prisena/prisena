@@ -188,6 +188,8 @@ function sameTabBinding(
       modifiedAt: leftModifiedAt,
       openedAt: leftOpenedAt,
       duplicateOrdinal: leftDuplicateOrdinal,
+      presentation: leftPresentation,
+      resourceReport: leftResourceReport,
       hasError: leftHasError,
       closing: leftClosing,
       tabId: leftTabId,
@@ -206,6 +208,8 @@ function sameTabBinding(
       modifiedAt: rightModifiedAt,
       openedAt: rightOpenedAt,
       duplicateOrdinal: rightDuplicateOrdinal,
+      presentation: rightPresentation,
+      resourceReport: rightResourceReport,
       hasError: rightHasError,
       closing: rightClosing,
       tabId: rightTabId,
@@ -225,6 +229,8 @@ function sameTabBinding(
       && leftModifiedAt === rightModifiedAt
       && leftOpenedAt === rightOpenedAt
       && leftDuplicateOrdinal === rightDuplicateOrdinal
+      && leftPresentation === rightPresentation
+      && leftResourceReport === rightResourceReport
       && leftHasError === rightHasError
       && leftClosing === rightClosing
       && leftTabId === rightTabId
@@ -243,6 +249,8 @@ function sameTabBinding(
     modifiedAt: leftModifiedAt,
     openedAt: leftOpenedAt,
     duplicateOrdinal: leftDuplicateOrdinal,
+    presentation: leftPresentation,
+    resourceReport: leftResourceReport,
     hasError: leftHasError,
     closing: leftClosing,
     tabId: leftTabId,
@@ -261,6 +269,8 @@ function sameTabBinding(
     modifiedAt: rightModifiedAt,
     openedAt: rightOpenedAt,
     duplicateOrdinal: rightDuplicateOrdinal,
+    presentation: rightPresentation,
+    resourceReport: rightResourceReport,
     hasError: rightHasError,
     closing: rightClosing,
     tabId: rightTabId,
@@ -280,6 +290,8 @@ function sameTabBinding(
     && leftModifiedAt === rightModifiedAt
     && leftOpenedAt === rightOpenedAt
     && leftDuplicateOrdinal === rightDuplicateOrdinal
+    && leftPresentation === rightPresentation
+    && leftResourceReport === rightResourceReport
     && leftHasError === rightHasError
     && leftClosing === rightClosing
     && leftTabId === rightTabId

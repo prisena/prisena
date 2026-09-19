@@ -25,9 +25,11 @@ import {
 import { paimonAccountPageFailureForCollection } from "../../workbench/paimonCurrentRevisionState";
 import { inspectionRouteKey, paimonAccountRequestForRoute } from "../../workbench/inspectionRoute";
 import {
-  formatFileRouteIsAvailable,
+  formatFileRouteIsRequestable,
+  formatFunctionIsRequestable,
+  isRequestableCallability,
   projectPaimonQuickLook,
-  useAdmittedFormatFunctions,
+  useFormatCapabilities,
 } from "../../formats/frontend";
 
 /**
@@ -81,7 +83,7 @@ export function usePaimonQuickLookPicture({
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
   const { formats, t } = useI18n();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
   const [openingMetadata, setOpeningMetadata] = useState<string | null>(null);
   const metadataRequestId = useRef(0);
   const routeKey = inspectionRouteKey(route);
@@ -95,9 +97,9 @@ export function usePaimonQuickLookPicture({
     : null;
   const quickLookProjection = paimonPage === null
     ? null
-    : projectPaimonQuickLook(admittedFormatFunctions, paimonPage);
+    : projectPaimonQuickLook(formatCapabilities, paimonPage);
   const quickLookAvailable = quickLookProjection?.kind === "function"
-    && quickLookProjection.decision === "available";
+    && isRequestableCallability(quickLookProjection.callability);
   const routeSubject = quickLookAvailable && paimonPage !== null
     ? paimonQuickLookSubject(paimonPage)
     : null;
@@ -195,24 +197,21 @@ export function usePaimonQuickLookPicture({
       ...(page === null ? [] : [page]),
       ...Object.values(outlinePages ?? {}),
     ]), [drawnAccount, page, outlinePages]);
-  const membershipAvailable = admittedFormatFunctions
-    .decision("paimon.membership").decision === "available";
+  const membershipAvailable = formatFunctionIsRequestable(formatCapabilities, "paimon.membership");
   const availableMetadataLinks = useMemo(() => new Map(
     [...metadataLinks].filter(([, link]) => {
       if (link.route?.root === "file") {
-        return formatFileRouteIsAvailable(admittedFormatFunctions, link.route.file);
+        return formatFileRouteIsRequestable(formatCapabilities, link.route.file);
       }
       if (link.reveal?.kind === "manifestOccurrence") {
-        return admittedFormatFunctions
-          .decision("paimon.manifests").decision === "available";
+        return formatFunctionIsRequestable(formatCapabilities, "paimon.manifests");
       }
       if (link.reveal?.kind === "indexEntry") {
-        return admittedFormatFunctions
-          .decision("paimon.indexes").decision === "available";
+        return formatFunctionIsRequestable(formatCapabilities, "paimon.indexes");
       }
       return false;
     }),
-  ), [admittedFormatFunctions, metadataLinks]);
+  ), [formatCapabilities, metadataLinks]);
   const metadataDestinations = useMemo(() => new Map(
     [...availableMetadataLinks]
       .filter(([, link]) => link.route !== null || link.reveal !== undefined)
@@ -242,7 +241,7 @@ export function usePaimonQuickLookPicture({
     if (destination === null) return false;
     if (destination.kind === "reveal") return membershipAvailable;
     return destination.route.root !== "file"
-      || formatFileRouteIsAvailable(admittedFormatFunctions, destination.route.file);
+      || formatFileRouteIsRequestable(formatCapabilities, destination.route.file);
   };
   const props = {
     folded,
@@ -260,7 +259,7 @@ export function usePaimonQuickLookPicture({
       if (destination.kind === "route") {
         if (
           destination.route.root !== "file"
-          || formatFileRouteIsAvailable(admittedFormatFunctions, destination.route.file)
+          || formatFileRouteIsRequestable(formatCapabilities, destination.route.file)
         ) onNavigate(destination.route);
       } else if (membershipAvailable) {
         void actions.revealDataFileIdentity(

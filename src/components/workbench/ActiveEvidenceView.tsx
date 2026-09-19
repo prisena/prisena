@@ -25,7 +25,7 @@ import {
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { projectActiveRunContext } from "./activeRunContext";
-import { useAdmittedFormatFunctions } from "../../formats/frontend";
+import { useFormatCapabilities } from "../../formats/frontend";
 
 /**
  * Read-only Tool projection of facts already owned by the active Tab's
@@ -48,7 +48,7 @@ import { useAdmittedFormatFunctions } from "../../formats/frontend";
  */
 export function ActiveEvidenceView() {
   const { t, formats } = useI18n();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
 
@@ -69,7 +69,7 @@ export function ActiveEvidenceView() {
   const route = flattenInspectionNavigation(projectInspectionNavigation(
     session,
     inspectionNavigationLabels(session, t),
-    admittedFormatFunctions,
+    formatCapabilities,
   )).find((item) => inspectionRouteKey(item.route) === routeKey);
   const runContext = projectActiveRunContext(session);
   // Evidence may summarize the File Session's Latest successful Run as an

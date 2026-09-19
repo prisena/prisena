@@ -37,8 +37,11 @@ import {
 import {
   FormatFrontendError,
   createReducedFormatFrontendsForTest,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
+  createCompleteFormatFrontendsForTest,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import type {
   HudiTableRoute,
   InspectionRoute,
@@ -284,12 +287,13 @@ describe("Format function operation admission", () => {
       file: parquetRoute({ page: "overview" }),
     };
     const admitted = createReducedFormatFrontendsForTest({
-      available: ["parquet.recognize", "parquet.open", "parquet.preview"],
+      declared: ["parquet.recognize", "parquet.open", "parquet.preview"],
     });
-    const malformed: AdmittedFormatFunctions = {
-      snapshot: admitted.snapshot,
-      decision: (functionId) => admitted.decision(functionId),
-      requireAvailable: () => {
+    const malformed: FormatCapabilities = {
+      phase: admitted.phase,
+      directory: admitted.directory,
+      capability: (functionId) => admitted.capability(functionId),
+      requireRequestable: () => {
         throw new FormatFrontendError("invalidProjection", "malformed test projection");
       },
       projectRoute: (fileRoute) => admitted.projectRoute(fileRoute),
@@ -318,7 +322,7 @@ describe("Format function operation admission", () => {
     if (!page) throw new Error("Expected a mock Page");
     const route = standaloneRoute("page", page.ordinal);
     const formatFunctions = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "parquet.recognize",
         "parquet.open",
         "parquet.row-groups",
@@ -335,7 +339,7 @@ describe("Format function operation admission", () => {
     const directHarness = createHarness(
       seed,
       createReducedFormatFrontendsForTest({
-        available: ["parquet.recognize", "parquet.open"],
+        declared: ["parquet.recognize", "parquet.open"],
       }),
     );
     const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount");
@@ -378,13 +382,13 @@ describe("Format function operation admission", () => {
     const standalone = createHarness(
       parquetSeed(parquetOverview),
       createReducedFormatFrontendsForTest({
-        available: ["parquet.recognize", "parquet.open"],
+        declared: ["parquet.recognize", "parquet.open"],
       }),
     );
     const table = createHarness(
       paimonSeed(paimonOverview, "unused"),
       createReducedFormatFrontendsForTest({
-        available: ["paimon.recognize", "paimon.open"],
+        declared: ["paimon.recognize", "paimon.open"],
       }),
     );
     const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount")
@@ -420,7 +424,7 @@ describe("Format function operation admission", () => {
     const harness = createHarness(
       paimonSeed(route, "unused"),
       createReducedFormatFrontendsForTest({
-        available: ["paimon.recognize", "paimon.open"],
+        declared: ["paimon.recognize", "paimon.open"],
       }),
     );
     const rootSpy = spyOn(inspectorApi, "getPaimonCurrentRevisionAccount")
@@ -549,7 +553,7 @@ describe("Format function operation admission", () => {
       const unselected = createHarness(
         paimonSeed(route, "unused"),
         createReducedFormatFrontendsForTest({
-          available: ["paimon.recognize", "paimon.open"],
+          declared: ["paimon.recognize", "paimon.open"],
         }),
       );
       retain(unselected);
@@ -562,7 +566,7 @@ describe("Format function operation admission", () => {
       expect(unselected.state).toBe(unselectedBefore);
 
       const selectedFunctions = createReducedFormatFrontendsForTest({
-        available: ["paimon.recognize", "paimon.open", "paimon.manifests"],
+        declared: ["paimon.recognize", "paimon.open", "paimon.manifests"],
       });
       const wrongRoute = createHarness(
         paimonSeed({ root: "file", file: paimonRoute({ page: "overview" }) }, "unused"),
@@ -609,7 +613,7 @@ describe("Format function operation admission", () => {
     const standalone = createHarness(
       parquetSeed(standalonePageRoute),
       createReducedFormatFrontendsForTest({
-        available: [
+        declared: [
           "parquet.recognize",
           "parquet.open",
           "parquet.row-groups",
@@ -621,7 +625,7 @@ describe("Format function operation admission", () => {
     const child = createHarness(
       paimonSeed(childRoute, fileReference),
       createReducedFormatFrontendsForTest({
-        available: [
+        declared: [
           "paimon.recognize",
           "paimon.open",
           "paimon.membership",
@@ -669,13 +673,13 @@ describe("Format function operation admission", () => {
     const standalone = createHarness(
       parquetSeed(standalonePreviewRoute),
       createReducedFormatFrontendsForTest({
-        available: ["parquet.recognize", "parquet.open"],
+        declared: ["parquet.recognize", "parquet.open"],
       }),
     );
     const logical = createHarness(
       paimonSeed(logicalRoute, "unused"),
       createReducedFormatFrontendsForTest({
-        available: ["paimon.recognize", "paimon.open"],
+        declared: ["paimon.recognize", "paimon.open"],
       }),
     );
     const parquetSpy = spyOn(inspectorApi, "previewParquetData");
@@ -722,7 +726,7 @@ describe("Format function operation admission", () => {
     const harness = createHarness(
       paimonSeed(route, fileReference),
       createReducedFormatFrontendsForTest({
-        available: [
+        declared: [
           "paimon.recognize",
           "paimon.open",
           "paimon.membership",
@@ -771,7 +775,7 @@ describe("Format function operation admission", () => {
     const harness = createHarness(
       paimonSeed(route, identity.fileReference),
       createReducedFormatFrontendsForTest({
-        available: [
+        declared: [
           "paimon.recognize",
           "paimon.open",
           "paimon.membership",
@@ -971,7 +975,7 @@ describe("Format function operation admission", () => {
     const avroDataFile = paimonOutlineDataFileRoute(avroRouteValue);
     if (!orcDataFile || !avroDataFile) throw new Error("outline data files");
     const formatFunctions = createReducedFormatFrontendsForTest({
-      available: ["paimon.recognize", "paimon.open", "paimon.membership"],
+      declared: ["paimon.recognize", "paimon.open", "paimon.membership"],
     });
     const orc = createHarness(
       paimonSeed(orcRouteValue, orcReference),
@@ -1058,7 +1062,7 @@ describe("Format function operation admission", () => {
     const harness = createHarness(
       paimonSeed(route, identity.fileReference),
       createReducedFormatFrontendsForTest({
-        available: ["paimon.recognize", "paimon.open", "paimon.membership"],
+        declared: ["paimon.recognize", "paimon.open", "paimon.membership"],
       }),
     );
     const accountSpy = spyOn(inspectorApi, "getPaimonAccountPage")
@@ -2074,7 +2078,7 @@ describe("the Quick Look account each Route asks its Session for", () => {
 
 function createHarness(
   seed: InspectionSessionSeed,
-  formatFunctions?: AdmittedFormatFunctions,
+  formatFunctions: FormatCapabilities = completeFormatFrontends,
 ) {
   let state = reduce(createInspectorWorkspaceState(), {
     type: "session/opened",

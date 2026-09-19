@@ -5,6 +5,7 @@ import { DataActionButton } from "../primitives/DataActionButton";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
 import { projectActivePreviewContext } from "./activeTabTools";
+import { useFormatCapabilities } from "../../formats/frontend";
 import {
   FileDataToolFrame,
   useFileDataToolPresentation,
@@ -23,7 +24,8 @@ export function PreviewToolView() {
   } = useFileDataToolPresentation();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
-  const context = projectActivePreviewContext(session);
+  const formatCapabilities = useFormatCapabilities();
+  const context = projectActivePreviewContext(session, formatCapabilities);
   const previewScope = session?.tab.kind === "file"
     ? inspectionPreviewScopeForRoute(session.route)
     : null;

@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import {
   FormatFrontendProvider,
-  bundledFormatFrontends,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { mockOverview, makeMockPaimonResourceVector } from "../src/mockData";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
 import { averageOpenDownloadSpeed } from "../src/workbench/openAttemptPresentation";
@@ -102,7 +105,7 @@ function driveSources(initial: InspectorWorkspaceState) {
   }
   renderToStaticMarkup(
     <I18nProvider>
-      <FormatFrontendProvider admitted={bundledFormatFrontends}>
+      <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
         <Probe />
       </FormatFrontendProvider>
     </I18nProvider>,

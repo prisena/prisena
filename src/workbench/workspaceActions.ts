@@ -56,6 +56,12 @@ import type {
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
 import type { PaimonOutlineStructureResult } from "./paimonOutlineStructureState";
 
+export interface LiveWorkerEpoch {
+  readonly entryReference: string;
+  readonly epochReference: string | null;
+  readonly status: string;
+}
+
 export type InspectorWorkspaceAction =
   | { type: "editor-window/detach"; tabId: string; windowId: string }
   | { type: "editor-window/return"; windowId: string }
@@ -117,6 +123,16 @@ export type InspectorWorkspaceAction =
       tabId: string;
       requestId: string;
       error: string;
+    }
+  | {
+      /**
+       * One valid directory snapshot reached this Workspace owner. Every live
+       * Session whose exact Worker epoch is no longer current and ready is
+       * marked lost atomically; nothing else about the directory enters state.
+       */
+      type: "workers/directory-applied";
+      directoryRevision: string;
+      workers: readonly LiveWorkerEpoch[];
     }
   | {
       type: "session/opened";

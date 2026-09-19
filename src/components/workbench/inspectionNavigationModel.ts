@@ -64,8 +64,8 @@ import {
 import { deltaOutlineId } from "../delta/deltaInformationArchitecture";
 import { hudiOutlineId } from "../hudi/hudiInformationArchitecture";
 import {
-  bundledFormatFrontends,
-  type AdmittedFormatFunctions,
+  isRequestableCallability,
+  type FormatCapabilities,
   type ManagedFormatTargetKind,
 } from "../../formats/frontend";
 
@@ -214,12 +214,12 @@ export function flattenInspectionNavigation(
 export function projectQuickInspectionNavigation(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): InspectionNavigationItem[] {
   const items = flattenInspectionNavigation(projectInspectionNavigation(
     session,
     labels,
-    admittedFormatFunctions,
+    formatCapabilities,
   ));
   if (session.data.targetKind !== "paimonTable") return items;
   const activeRouteKey = inspectionRouteKey(session.route);
@@ -232,7 +232,7 @@ export function projectQuickInspectionNavigation(
 export function projectInspectionNavigation(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  formatCapabilities: FormatCapabilities,
 ): InspectionNavigationNode[] {
   if (session.tab.kind === "run") {
     return [{
@@ -278,7 +278,8 @@ export function projectInspectionNavigation(
     ? filterManagedFormatNavigation(
         navigation,
         session.data.targetKind,
-        admittedFormatFunctions,
+        formatCapabilities,
+        session.tab.presentation.state === "lost",
       )
     : navigation;
 }
@@ -292,13 +293,15 @@ export function projectInspectionNavigation(
 function filterManagedFormatNavigation(
   nodes: readonly InspectionNavigationNode[],
   targetKind: ManagedFormatTargetKind,
-  admittedFormatFunctions: AdmittedFormatFunctions,
+  formatCapabilities: FormatCapabilities,
+  lost: boolean,
 ): InspectionNavigationNode[] {
   return nodes.flatMap((node): InspectionNavigationNode[] => {
     const children = filterManagedFormatNavigation(
       node.children,
       targetKind,
-      admittedFormatFunctions,
+      formatCapabilities,
+      lost,
     );
     if (node.route === null) {
       // Keep an original display-only leaf: shared Manifest-artifact context
@@ -311,13 +314,17 @@ function filterManagedFormatNavigation(
     if (node.route.root === "revision" || node.route.root === "run") {
       return [{ ...node, children }];
     }
-    const available = node.route.root === "query"
+    // A lost Session keeps only its Run Tabs navigable (ADR-0145).
+    const available = lost
+      ? false
+      : node.route.root === "query"
       ? (() => {
-          const action = admittedFormatFunctions.projectQuery(targetKind);
-          return action.kind === "function" && action.decision === "available";
+          const action = formatCapabilities.projectQuery(targetKind);
+          return action.kind === "function" && isRequestableCallability(action.callability);
         })()
-      : admittedFormatFunctions.projectRoute(node.route.file).required.decision
-        === "available";
+      : isRequestableCallability(
+          formatCapabilities.projectRoute(node.route.file).required.callability,
+        );
     if (available) {
       return [{ ...node, children }];
     }

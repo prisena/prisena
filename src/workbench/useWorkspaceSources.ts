@@ -43,7 +43,8 @@ import {
 } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import { executeSessionQuery, SELECT_ALL_SQL } from "./queryExecution";
-import { useAdmittedFormatFunctions } from "../formats/frontend";
+import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
+import { overviewFileRoute } from "./inspectionRoute";
 
 /**
  * Which command opens one table member as its own Target.
@@ -73,7 +74,7 @@ export function useWorkspaceSources({
   // The one sentence this controller owns: the reducer enforces the pending
   // bound but cannot translate its outcome, and native never sees the request.
   const { t, formats } = useI18n();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
   const workspaceRootRemovalSequenceRef = useRef(0);
   const sessionCloseSequenceRef = useRef(0);
   const workspaceEntryRequestSequenceRef = useRef(0);
@@ -390,13 +391,13 @@ export function useWorkspaceSources({
       sessionId,
       tabId,
       SELECT_ALL_SQL,
-      admittedFormatFunctions,
+      formatCapabilities,
     );
     if (outcome === "busy" || outcome === "unavailable") {
       dispatch({ type: "workspace/set-error", category: "query",
         error: t(outcome === "busy" ? "query.quickRunBusy" : "query.quickRunUnavailable") });
     }
-  }, [admittedFormatFunctions, dispatch, t, workspaceRef]);
+  }, [formatCapabilities, dispatch, t, workspaceRef]);
 
   const activateWorkspaceEntry = useCallback(async (
     rootId: string,
@@ -893,6 +894,41 @@ export function useWorkspaceSources({
     workspaceRef,
   ]);
 
+  /**
+   * Reopen a lost File Tab in its exact slot (ADR-0145). The lost Tab hands
+   * its slot to the new Open through the same handoff a failed Open's Retry
+   * uses; SQL and validated route intent travel with `openLatestRevision`,
+   * nothing else is copied. Requestable only while the format's Open Function
+   * can take a request; a failed Worker sends the reader to Worker status.
+   */
+  const reopenLostSession = useCallback(async (tabId: string) => {
+    const snapshot = workspaceRef.current;
+    const tab = getTabState(snapshot, tabId);
+    if (tab?.kind !== "file") return;
+    const session = getSessionState(snapshot, tab.sessionId);
+    if (!session || session.presentation.state !== "lost" || session.closeRequest) return;
+    const open = formatCapabilities
+      .projectRoute(overviewFileRoute(session.overview.targetKind))
+      .required;
+    if (!isRequestableCallability(open.callability)) return;
+    const releaseNative = sessionTabReferenceCount(snapshot, session.id) === 1;
+    retryTabRef.current = tabId;
+    try {
+      await openLatestRevision(tabId, "current");
+    } finally {
+      retryTabRef.current = undefined;
+    }
+    if (releaseNative && !workspaceRef.current.sessions[session.id]) {
+      // The old epoch already ended; releasing its handle is best-effort and
+      // cannot make the lost Session callable again.
+      try {
+        await inspectorApi.closeInspectionSession(session.id);
+      } catch {
+        // Nothing to recover: the Worker that owned the handle is gone.
+      }
+    }
+  }, [formatCapabilities, openLatestRevision, workspaceRef]);
+
   const closeTab = useCallback(async (tabId: string) => {
     const snapshot = workspaceRef.current;
     const tab = getTabState(snapshot, tabId);
@@ -966,6 +1002,7 @@ export function useWorkspaceSources({
     openDataFileAsTarget,
     openLatestRevision,
     retryFailedOpen,
+    reopenLostSession,
     closeTab,
   };
 }

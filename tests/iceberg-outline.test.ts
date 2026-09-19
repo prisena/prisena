@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+/** Test-local default: production call sites read the live realm directory. */
+const projectInspectionOutline = (
+  a0: Parameters<typeof projectInspectionOutlineWith>[0], a1: Parameters<typeof projectInspectionOutlineWith>[1], a2: Parameters<typeof projectInspectionOutlineWith>[2],
+  capabilities: Parameters<typeof projectInspectionOutlineWith>[3] = completeFormatFrontends,
+) => projectInspectionOutlineWith(a0, a1, a2, capabilities);
+
 import { mockIcebergOverview, mockIcebergPage } from "../src/api/icebergBrowserFixtures";
 import {
   inspectionOutlineAncestorIds,
-  projectInspectionOutline,
+  projectInspectionOutline as projectInspectionOutlineWith,
 } from "../src/components/workbench/inspectionOutlineModel";
 import { loadInspectionOutlineRow } from "../src/components/workbench/InspectionSessionOutline";
 import type { InspectionNavigationLabels } from "../src/components/workbench/inspectionNavigationModel";
@@ -53,6 +62,8 @@ function session(loads: Array<{ request: IcebergPageRequest; owner?: "route" | "
       modifiedAt: overview.modifiedAt,
       openedAt: "2026-08-30T00:00:00Z",
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       hasError: false,
       closing: false,
     },

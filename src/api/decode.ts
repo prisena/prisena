@@ -87,6 +87,7 @@ import type {
   WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
   WorkspaceStructuralKind,
+  WorkerPresentationBinding,
 } from "../types";
 import type {
   AwsBucketRegionResolutionRequest,
@@ -377,6 +378,12 @@ export function normalizeOverview(value: unknown): FileOverview | null {
   if (envelope.canceled === true) return null;
   const raw = record(envelope.file ?? envelope.overview ?? value);
   if (Object.keys(raw).length === 0) return null;
+  const overview = normalizeOverviewByKind(raw);
+  const worker = normalizeWorkerPresentationBinding(raw.worker);
+  return worker === null ? overview : { ...overview, worker };
+}
+
+function normalizeOverviewByKind(raw: Record<string, unknown>): FileOverview {
   // Route on the discriminator the native layer sends. An absent kind is the
   // browser mock, which only ever describes a Parquet file.
   if (raw.targetKind === "paimonTable") return normalizePaimonOverview(raw);
@@ -390,6 +397,34 @@ export function normalizeOverview(value: unknown): FileOverview | null {
     throw new Error("Inspection session returned an unsupported target kind");
   }
   return normalizeParquetOverview(raw);
+}
+
+const SAFE_WORKER_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$/;
+
+/**
+ * The safe Worker/epoch correlation a Worker-owned Session publishes with.
+ * Absent from legacy in-process opens; never a handle or dispatch authority.
+ */
+export function normalizeWorkerPresentationBinding(
+  value: unknown,
+): WorkerPresentationBinding | null {
+  if (value === undefined || value === null) return null;
+  const raw = record(value);
+  const admitted = new Set(["workerGroupId", "entryReference", "epochReference"]);
+  const unknown = Object.keys(raw).find((key) => !admitted.has(key));
+  if (unknown) throw new Error(`Worker presentation binding contains unknown field ${unknown}`);
+  const field = (key: "workerGroupId" | "entryReference" | "epochReference"): string => {
+    const text = requiredText(raw[key], key);
+    if (!SAFE_WORKER_REFERENCE.test(text) || text.includes("..")) {
+      throw new Error(`Worker presentation binding ${key} is not a safe reference`);
+    }
+    return text;
+  };
+  return {
+    workerGroupId: field("workerGroupId"),
+    entryReference: field("entryReference"),
+    epochReference: field("epochReference"),
+  };
 }
 function requireExactRemoteOpenEnvelope(
   raw: Record<string, unknown>,
@@ -578,7 +613,7 @@ function normalizeIcebergOverview(raw: Record<string, unknown>): IcebergTableOve
 }
 
 function rejectUnknownOverviewFields(raw: Record<string, unknown>, formatFields: readonly string[], format: string): void {
-  const admitted = new Set(["targetKind", "sessionId", "sourceName", "sourcePath", "sourceRevision", "fileSize", "modifiedAt", "warnings", "sourceAccess", "remoteReadSummary", ...formatFields]);
+  const admitted = new Set(["targetKind", "sessionId", "sourceName", "sourcePath", "sourceRevision", "fileSize", "modifiedAt", "warnings", "sourceAccess", "remoteReadSummary", "worker", ...formatFields]);
   const unknown = Object.keys(raw).find((key) => !admitted.has(key));
   if (unknown) throw new Error(`${format} Overview contains unknown field ${unknown}`);
 }

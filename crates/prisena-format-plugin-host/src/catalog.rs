@@ -78,7 +78,13 @@ pub fn managed_embedded_migration_provider_v1() -> EmbeddedProviderDefinition {
     let mut compiled_private_roles = BTreeSet::new();
     let mut functions_by_format = BTreeMap::<String, Vec<String>>::new();
 
+    // The managed catalog now declares every default-Worker format; only the
+    // two formats still linked into this host carry embedded recognizers and
+    // therefore belong to the embedded migration provider.
     for function in &catalog.functions {
+        if managed_embedded_recognizers_v1(&function.owner_format_id).is_empty() {
+            continue;
+        }
         build_groups.insert(CoarseBuildGroup {
             format_id: function.owner_format_id.clone(),
             kind: function.build_group,
@@ -93,17 +99,20 @@ pub fn managed_embedded_migration_provider_v1() -> EmbeddedProviderDefinition {
     let formats = catalog
         .formats
         .into_iter()
-        .map(|format| {
+        .filter_map(|format| {
             let recognizers = managed_embedded_recognizers_v1(&format.format_id);
-            EmbeddedFormatDefinition {
+            if recognizers.is_empty() {
+                return None;
+            }
+            Some(EmbeddedFormatDefinition {
                 provided_functions: functions_by_format
                     .remove(&format.format_id)
-                    .expect("every managed format owns at least its recognizer"),
+                    .expect("every embedded format owns at least its recognizer"),
                 format_id: format.format_id,
                 frontend_contract_sha256: format.frontend_contract_sha256,
                 source_modes: vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
                 recognizers,
-            }
+            })
         })
         .collect();
 
@@ -146,7 +155,9 @@ pub fn managed_embedded_recognizers_v1(format_id: &str) -> Vec<RecognizerDeclara
                 body: DirectoryEntryBody::Decimal,
             }],
         }],
-        unknown => panic!("managed format {unknown} has no embedded recognizer"),
+        // Every other managed format is served by the default Format Worker
+        // and has no in-process recognizer.
+        _ => Vec::new(),
     }
 }
 
@@ -472,7 +483,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn managed_embedded_migration_provider_covers_the_complete_catalog() {
+    fn managed_embedded_migration_provider_covers_the_embedded_formats() {
         let declaration = managed_function_catalog_v1();
         let provider = managed_embedded_migration_provider_v1();
         let provided = provider
@@ -480,26 +491,35 @@ mod tests {
             .iter()
             .flat_map(|format| format.provided_functions.iter())
             .collect::<BTreeSet<_>>();
+        let embedded = |function: &&FunctionCatalogEntryV1| {
+            function.owner_format_id == "parquet" || function.owner_format_id == "paimon"
+        };
         let expected = declaration
             .functions
             .iter()
+            .filter(embedded)
             .map(|function| &function.function_id)
             .collect::<BTreeSet<_>>();
         let expected_roles = declaration
             .functions
             .iter()
+            .filter(embedded)
             .flat_map(|function| function.uses.iter())
             .collect::<BTreeSet<_>>();
         let expected_groups = declaration
             .functions
             .iter()
+            .filter(embedded)
             .map(|function| CoarseBuildGroup {
                 format_id: function.owner_format_id.clone(),
                 kind: function.build_group,
             })
             .collect::<BTreeSet<_>>();
 
-        assert_eq!(declaration.functions.len(), 33);
+        assert_eq!(declaration.formats.len(), 8);
+        assert!(declaration.functions.len() > 33);
+        assert_eq!(expected.len(), 33);
+        assert!(managed_embedded_recognizers_v1("avro").is_empty());
         assert_eq!(provided, expected);
         assert_eq!(provider.build_groups.len(), 6);
         assert_eq!(
@@ -524,7 +544,7 @@ mod tests {
     }
 
     #[test]
-    fn managed_catalog_is_valid_and_contains_both_formats() {
+    fn managed_catalog_is_valid_and_contains_all_formats() {
         let declaration = managed_function_catalog_v1();
         let parquet = declaration
             .formats
@@ -552,8 +572,13 @@ mod tests {
             }],
         };
         let catalog = HostCatalog::managed([embedded]).unwrap();
-        assert_eq!(catalog.formats().count(), 2);
+        assert_eq!(catalog.formats().count(), 8);
         assert!(catalog.function("parquet.query").is_some());
+        assert!(
+            catalog
+                .function("hudi.child.parquet.page-introspect")
+                .is_some()
+        );
         assert!(catalog.function("paimon.child.orc.structure").is_some());
         assert!(catalog.embedded_provider("embedded.main.v1").is_some());
     }

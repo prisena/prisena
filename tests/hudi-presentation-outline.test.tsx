@@ -1,9 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+/** Test-local default: production call sites read the live realm directory. */
+const projectInspectionOutline = (
+  a0: Parameters<typeof projectInspectionOutlineWith>[0], a1: Parameters<typeof projectInspectionOutlineWith>[1], a2: Parameters<typeof projectInspectionOutlineWith>[2],
+  capabilities: Parameters<typeof projectInspectionOutlineWith>[3] = completeFormatFrontends,
+) => projectInspectionOutlineWith(a0, a1, a2, capabilities);
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { mockHudiFileRef, mockHudiOverview, mockHudiPage } from "../src/api/hudiBrowserFixtures";
 import { HudiOverviewPage, HudiRoutePage } from "../src/components/hudi/HudiStructureViews";
 import { I18nProvider } from "../src/i18n";
-import { inspectionOutlineAncestorIds, projectInspectionOutline } from "../src/components/workbench/inspectionOutlineModel";
+import { inspectionOutlineAncestorIds, projectInspectionOutline as projectInspectionOutlineWith } from "../src/components/workbench/inspectionOutlineModel";
 import { loadInspectionOutlineRow } from "../src/components/workbench/InspectionSessionOutline";
 import type { HudiInspectorActions, HudiInspectorData, HudiPageRequest, InspectionSessionBinding } from "../src/types";
 import type { InspectionNavigationLabels } from "../src/components/workbench/inspectionNavigationModel";
@@ -81,6 +90,8 @@ function session(route: InspectionSessionBinding["route"], data = inspectorData(
       modifiedAt: overview.modifiedAt,
       openedAt: overview.modifiedAt,
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       hasError: false,
       closing: false,
     },

@@ -1,4 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import {
+  FormatFrontendProvider,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
+} from "../src/formats/frontend";
+
+const fixedCapabilityStore = createFixedFormatCapabilityStore(createCompleteFormatFrontendsForTest());
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   mockOrcOverview,
@@ -41,6 +48,8 @@ describe("ORC Physical entries Tool", () => {
       modifiedAt: mockOrcOverview.modifiedAt,
       openedAt: mockOrcOverview.modifiedAt,
       duplicateOrdinal: 1,
+      presentation: { state: "live" as const },
+      resourceReport: "notReported" as const,
       hasError: false,
       closing: false,
       route,
@@ -96,6 +105,7 @@ describe("ORC Physical entries Tool", () => {
     };
 
     const markup = renderToStaticMarkup(
+      <FormatFrontendProvider store={fixedCapabilityStore}>
       <I18nProvider locale="en">
         <WorkbenchProjectionProvider
           panes={[pane]}
@@ -109,7 +119,8 @@ describe("ORC Physical entries Tool", () => {
             <PhysicalEntriesToolView />
           </FileDataToolPresentationProvider>
         </WorkbenchProjectionProvider>
-      </I18nProvider>,
+      </I18nProvider>
+    </FormatFrontendProvider>,
     );
 
     expect(markup).toContain('aria-label="ORC physical Stream entries"');

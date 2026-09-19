@@ -19,7 +19,7 @@ import {
   projectQuickInspectionNavigation,
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
-import { useAdmittedFormatFunctions } from "../../formats/frontend";
+import { useFormatCapabilities } from "../../formats/frontend";
 
 export function nextStructuralNavigationIndex(
   key: string,
@@ -49,7 +49,7 @@ export function StructuralQuickNavigation({
   renderTrigger?(open: boolean): ReactElement;
 }) {
   const { t } = useI18n();
-  const admittedFormatFunctions = useAdmittedFormatFunctions();
+  const formatCapabilities = useFormatCapabilities();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(0);
@@ -59,8 +59,8 @@ export function StructuralQuickNavigation({
   const items = useMemo(() => projectQuickInspectionNavigation(
     session,
     inspectionNavigationLabels(session, t),
-    admittedFormatFunctions,
-  ), [admittedFormatFunctions, session, t]);
+    formatCapabilities,
+  ), [formatCapabilities, session, t]);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filtered = useMemo(() => items.filter((item) => (
     !normalizedQuery

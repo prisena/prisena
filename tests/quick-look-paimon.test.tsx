@@ -59,10 +59,13 @@ import {
 } from "../src/workbench/inspectionRoute";
 import {
   FormatFrontendProvider,
-  bundledFormatFrontends,
   createReducedFormatFrontendsForTest,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
+  createCompleteFormatFrontendsForTest,
+  createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+
+const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 
 /**
  * Paimon's half of the Quick Look wiring (ADR-0087).
@@ -651,14 +654,14 @@ function useQuickLookPicture(page: PaimonTableRoute, hover: string | null = null
 function renderPicture(
   page: PaimonTableRoute,
   hover: string | null = null,
-  admittedFormatFunctions: AdmittedFormatFunctions = bundledFormatFrontends,
+  admittedFormatFunctions: FormatCapabilities = completeFormatFrontends,
 ): string {
   function Picture() {
     return <>{useQuickLookPicture(page, hover)}</>;
   }
   return renderToStaticMarkup(
     <I18nProvider locale="en">
-      <FormatFrontendProvider admitted={admittedFormatFunctions}>
+      <FormatFrontendProvider store={createFixedFormatCapabilityStore(admittedFormatFunctions)}>
         <Picture />
       </FormatFrontendProvider>
     </I18nProvider>,
@@ -686,12 +689,12 @@ describe("Paimon pages under the Quick Look picture", () => {
 
   test("projects Quick Look and each identity destination from the reduced build", () => {
     const openOnly = createReducedFormatFrontendsForTest({
-      available: ["paimon.recognize", "paimon.open"],
+      declared: ["paimon.recognize", "paimon.open"],
     });
     expect(renderPicture({ page: "overview" }, null, openOnly)).toBe("");
 
     const quickLookOnly = createReducedFormatFrontendsForTest({
-      available: ["paimon.recognize", "paimon.open", "paimon.quick-look"],
+      declared: ["paimon.recognize", "paimon.open", "paimon.quick-look"],
     });
     const unavailable = renderPicture({ page: "overview" }, null, quickLookOnly);
     expect(unavailable).toContain('aria-label="Revision structure"');
@@ -709,7 +712,7 @@ describe("Paimon pages under the Quick Look picture", () => {
     expect(unavailableHead).not.toContain('aria-label="Open ');
 
     const withLayout = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.quick-look",
@@ -724,7 +727,7 @@ describe("Paimon pages under the Quick Look picture", () => {
     expect(availableHead).toContain('aria-label="Open ');
 
     const withManifests = createReducedFormatFrontendsForTest({
-      available: [
+      declared: [
         "paimon.recognize",
         "paimon.open",
         "paimon.quick-look",
@@ -749,7 +752,7 @@ describe("Paimon pages under the Quick Look picture", () => {
     if (files.kind !== "dataFileIdentities" || files.items.length === 0) {
       throw new Error("bucket file page");
     }
-    const renderBucket = (admitted: AdmittedFormatFunctions) => {
+    const renderBucket = (admitted: FormatCapabilities) => {
       function Picture() {
         return <>{usePaimonQuickLookPicture({
           route: bucketRoute,
@@ -769,7 +772,7 @@ describe("Paimon pages under the Quick Look picture", () => {
       }
       return renderToStaticMarkup(
         <I18nProvider locale="en">
-          <FormatFrontendProvider admitted={admitted}>
+          <FormatFrontendProvider store={createFixedFormatCapabilityStore(admitted)}>
             <Picture />
           </FormatFrontendProvider>
         </I18nProvider>,
@@ -783,13 +786,13 @@ describe("Paimon pages under the Quick Look picture", () => {
     ] as const;
     const fileName = files.items[0]!.fileName;
     const withoutMembership = renderBucket(
-      createReducedFormatFrontendsForTest({ available: base }),
+      createReducedFormatFrontendsForTest({ declared: base }),
     );
     expect(withoutMembership).toContain(fileName.split("/").at(-1)!);
     expect(withoutMembership).not.toContain(`aria-label="Inspect ${fileName}"`);
 
     const withMembership = renderBucket(createReducedFormatFrontendsForTest({
-      available: [...base, "paimon.membership"],
+      declared: [...base, "paimon.membership"],
     }));
     expect(withMembership).toContain(`aria-label="Inspect ${fileName}"`);
   });
@@ -836,7 +839,7 @@ describe("Paimon pages under the Quick Look picture", () => {
       }
       return renderToStaticMarkup(
         <I18nProvider locale="en">
-          <FormatFrontendProvider admitted={bundledFormatFrontends}>
+          <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
             <Picture />
           </FormatFrontendProvider>
         </I18nProvider>,
@@ -915,7 +918,7 @@ describe("Paimon pages under the Quick Look picture", () => {
     }
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+        <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
           <OverviewPage />
         </FormatFrontendProvider>
       </I18nProvider>,
@@ -977,7 +980,7 @@ describe("Paimon pages under the Quick Look picture", () => {
       }
       const markup = renderToStaticMarkup(
         <I18nProvider locale="en">
-          <FormatFrontendProvider admitted={bundledFormatFrontends}>
+          <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
             <LayoutPage />
           </FormatFrontendProvider>
         </I18nProvider>,
@@ -1065,7 +1068,7 @@ describe("the picture a page still owes on mount", () => {
     }
     renderToStaticMarkup(
       <I18nProvider locale="en">
-        <FormatFrontendProvider admitted={bundledFormatFrontends}>
+        <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
           <Picture />
         </FormatFrontendProvider>
       </I18nProvider>,

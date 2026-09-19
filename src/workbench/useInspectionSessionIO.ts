@@ -18,7 +18,6 @@ import { errorMessage } from "../shared/errors";
 import { windowOffsetFor } from "../shared/paging";
 import {
   FormatFrontendError,
-  bundledFormatFrontends,
   projectPaimonAvroBlockDetail,
   projectPaimonOrcStreamIntrospect,
   projectPaimonParquetPageIntrospect,
@@ -30,7 +29,7 @@ import {
   projectParquetPreview,
   projectParquetQuickLook,
   resolveRetainedPaimonChildFormat,
-  type AdmittedFormatFunctions,
+  type FormatCapabilities,
   type FormatNativeActionProjection,
   type PaimonChildStructureFunctionId,
   type PaimonTableAccountFunctionId,
@@ -82,7 +81,7 @@ import {
   projectSessionState,
   sessionTabRoute,
 } from "./workspaceSelectors";
-import type { InspectorWorkspaceState } from "./workspaceState";
+import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import {
   INLINE_PREVIEW_PAGE_SIZE,
@@ -132,7 +131,7 @@ interface InspectionSessionIOSequences {
 interface InspectionSessionIODependencies {
   readonly workspaceRef: RefObject<InspectorWorkspaceState>;
   readonly dispatch: WorkspaceDispatch;
-  readonly formatFunctions?: AdmittedFormatFunctions;
+  readonly formatFunctions: FormatCapabilities;
   readonly metadataRequests?: ReturnType<typeof createMetadataRequestCoordinator>;
   readonly sequences?: InspectionSessionIOSequences;
 }
@@ -140,17 +139,17 @@ interface InspectionSessionIODependencies {
 interface InspectionSessionIOCallbackDependencies {
   readonly workspaceRef: RefObject<InspectorWorkspaceState>;
   readonly dispatch: WorkspaceDispatch;
-  readonly formatFunctions: AdmittedFormatFunctions;
+  readonly formatFunctions: FormatCapabilities;
   readonly metadataRequests: ReturnType<typeof createMetadataRequestCoordinator>;
   readonly sequences: InspectionSessionIOSequences;
 }
 
 function requireSelectedFormatFunction(
-  formatFunctions: AdmittedFormatFunctions,
-  functionId: Parameters<AdmittedFormatFunctions["requireAvailable"]>[0],
+  formatFunctions: FormatCapabilities,
+  functionId: Parameters<FormatCapabilities["requireRequestable"]>[0],
 ): boolean {
   try {
-    formatFunctions.requireAvailable(functionId);
+    formatFunctions.requireRequestable(functionId);
     return true;
   } catch (error) {
     // Package selection is an expected negative admission result. Invalid
@@ -165,7 +164,7 @@ function requireSelectedFormatFunction(
 }
 
 function requireProjectedFormatAction(
-  formatFunctions: AdmittedFormatFunctions,
+  formatFunctions: FormatCapabilities,
   projection: FormatNativeActionProjection,
 ): boolean {
   return projection.kind === "function"
@@ -173,13 +172,10 @@ function requireProjectedFormatAction(
 }
 
 function requireProjectedFormatRoute(
-  formatFunctions: AdmittedFormatFunctions,
+  formatFunctions: FormatCapabilities,
   route: InspectionRoute,
 ): boolean {
-  if (
-    route.root !== "file"
-    || (route.file.kind !== "parquetFile" && route.file.kind !== "paimonTable")
-  ) return true;
+  if (route.root !== "file") return true;
   return requireSelectedFormatFunction(
     formatFunctions,
     formatFunctions.projectRoute(route.file).required.functionId,
@@ -187,7 +183,7 @@ function requireProjectedFormatRoute(
 }
 
 function requireParquetStructureForSession(
-  formatFunctions: AdmittedFormatFunctions,
+  formatFunctions: FormatCapabilities,
   state: InspectorWorkspaceState,
   sessionId: string,
   standaloneFunctionId:
@@ -196,7 +192,7 @@ function requireParquetStructureForSession(
     | "parquet.pages",
 ): boolean {
   const session = getSessionState(state, sessionId);
-  if (!session || session.closeRequest) return false;
+  if (!session || !sessionIsLive(session)) return false;
   if (session.overview.targetKind === "parquetFile") {
     return requireSelectedFormatFunction(formatFunctions, standaloneFunctionId);
   }
@@ -210,19 +206,19 @@ function requireParquetStructureForSession(
 }
 
 function requirePaimonChildStructureForSession(
-  formatFunctions: AdmittedFormatFunctions,
+  formatFunctions: FormatCapabilities,
   state: InspectorWorkspaceState,
   sessionId: string,
   functionId: PaimonChildStructureFunctionId,
 ): boolean {
   const session = getSessionState(state, sessionId);
-  if (!session || session.closeRequest) return false;
+  if (!session || !sessionIsLive(session)) return false;
   return session.overview.targetKind !== "paimonTable"
     || requireSelectedFormatFunction(formatFunctions, functionId);
 }
 
 function requirePaimonTableFunctionForSession(
-  formatFunctions: AdmittedFormatFunctions,
+  formatFunctions: FormatCapabilities,
   state: InspectorWorkspaceState,
   sessionId: string,
   functionId: PaimonTableRuntimeFunctionId,
@@ -230,7 +226,7 @@ function requirePaimonTableFunctionForSession(
   const session = getSessionState(state, sessionId);
   return Boolean(
     session
-    && !session.closeRequest
+    && sessionIsLive(session)
     && session.overview.targetKind === "paimonTable"
     && requireSelectedFormatFunction(formatFunctions, functionId),
   );
@@ -244,7 +240,7 @@ function requirePaimonTableFunctionForSession(
 export function createInspectionSessionIO({
   workspaceRef,
   dispatch,
-  formatFunctions = bundledFormatFrontends,
+  formatFunctions,
   metadataRequests = createMetadataRequestCoordinator(),
   sequences = { metadata: 0, preview: 0, pageDetail: 0 },
 }: InspectionSessionIODependencies) {
@@ -260,11 +256,11 @@ export function createInspectionSessionIO({
 export function useInspectionSessionIO({
   workspaceRef,
   dispatch,
-  formatFunctions = bundledFormatFrontends,
+  formatFunctions,
 }: {
   workspaceRef: RefObject<InspectorWorkspaceState>;
   dispatch: WorkspaceDispatch;
-  formatFunctions?: AdmittedFormatFunctions;
+  formatFunctions: FormatCapabilities;
 }) {
   const sequencesRef = useRef<InspectionSessionIOSequences>({
     metadata: 0,
@@ -307,7 +303,7 @@ function createInspectionSessionIOCallbacks({
     fileReference?: string,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session || session.closeRequest) return Promise.resolve();
+    if (!session || !sessionIsLive(session)) return Promise.resolve();
     const quickLookFunctionId = session.overview.targetKind === "parquetFile"
       ? "parquet.quick-look"
       : session.overview.targetKind === "paimonTable"
@@ -613,7 +609,7 @@ function createInspectionSessionIOCallbacks({
       catch (error) { dispatch({ type: "delta/page-failed", sessionId, targetRevision, owner, requestId, request, error: errorMessage(error) }); }
     });
   };
-  const loadDeltaRetainedRaw = async (sessionId: string, request: DeltaRetainedRawRequest) => { const session = getSessionState(workspaceRef.current, sessionId); if (session?.overview.targetKind !== "deltaTable" || session.closeRequest) return; const targetRevision = session.overview.sourceRevision; sequences.metadata += 1; const requestId = `delta-raw-${sequences.metadata}`; if (!dispatch({ type: "delta/raw-started", sessionId, targetRevision, requestId, request })) return; try { dispatch({ type: "delta/raw-loaded", sessionId, targetRevision, requestId, request, window: await inspectorApi.getDeltaRetainedRaw(sessionId, request) }); } catch (error) { dispatch({ type: "delta/raw-failed", sessionId, targetRevision, requestId, request, error: errorMessage(error) }); } };
+  const loadDeltaRetainedRaw = async (sessionId: string, request: DeltaRetainedRawRequest) => { const session = getSessionState(workspaceRef.current, sessionId); if (session?.overview.targetKind !== "deltaTable" || !sessionIsLive(session)) return; const targetRevision = session.overview.sourceRevision; sequences.metadata += 1; const requestId = `delta-raw-${sequences.metadata}`; if (!dispatch({ type: "delta/raw-started", sessionId, targetRevision, requestId, request })) return; try { dispatch({ type: "delta/raw-loaded", sessionId, targetRevision, requestId, request, window: await inspectorApi.getDeltaRetainedRaw(sessionId, request) }); } catch (error) { dispatch({ type: "delta/raw-failed", sessionId, targetRevision, requestId, request, error: errorMessage(error) }); } };
   const loadHudiRevisionRoot = async (sessionId: string) => {
     const session = getSessionState(workspaceRef.current, sessionId);
     if (session?.overview.targetKind !== "hudiTable") return;
@@ -663,7 +659,7 @@ function createInspectionSessionIOCallbacks({
     request: IcebergRetainedValueRequest,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "icebergTable" || session.closeRequest) return;
+    if (session?.overview.targetKind !== "icebergTable" || !sessionIsLive(session)) return;
     const targetRevision = session.overview.sourceRevision;
     sequences.metadata += 1;
     const requestId = `iceberg-raw-${sequences.metadata}`;
@@ -901,7 +897,7 @@ function createInspectionSessionIOCallbacks({
     canContinue: () => boolean,
   ) => {
     const initial = getSessionState(workspaceRef.current, sessionId);
-    if (initial?.overview.targetKind !== "paimonTable" || initial.closeRequest) return null;
+    if (initial?.overview.targetKind !== "paimonTable" || !sessionIsLive(initial)) return null;
     if (!requirePaimonTableFunctionForSession(
       formatFunctions,
       workspaceRef.current,
@@ -912,7 +908,7 @@ function createInspectionSessionIOCallbacks({
     const isCurrent = () => {
       const session = getSessionState(workspaceRef.current, sessionId);
       return canContinue() && session?.overview.targetKind === "paimonTable"
-        && session.overview.sourceRevision === targetRevision && !session.closeRequest;
+        && session.overview.sourceRevision === targetRevision && sessionIsLive(session);
     };
     const section = initial.paimonCurrentRevision.root?.sections[
       target.kind === "manifestOccurrence" ? "manifestLedger" : "indexes"
@@ -948,7 +944,7 @@ function createInspectionSessionIOCallbacks({
     matches: (item: import("../types").PaimonDataFileIdentityItem) => boolean,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) return null;
+    if (session?.overview.targetKind !== "paimonTable" || !sessionIsLive(session)) return null;
     const cachedPages = [
       session.paimonCurrentRevision.routePage.committed,
       ...Object.values(session.paimonCurrentRevision.outlinePages),
@@ -978,7 +974,7 @@ function createInspectionSessionIOCallbacks({
     publication: "publish" | "validateOnly" = "publish",
   ) => {
     const initial = getSessionState(workspaceRef.current, sessionId);
-    if (initial?.overview.targetKind !== "paimonTable" || initial.closeRequest) return null;
+    if (initial?.overview.targetKind !== "paimonTable" || !sessionIsLive(initial)) return null;
     if (!requirePaimonTableFunctionForSession(
       formatFunctions,
       workspaceRef.current,
@@ -993,7 +989,7 @@ function createInspectionSessionIOCallbacks({
     let total = Number.POSITIVE_INFINITY;
     while (offset < total && canContinue()) {
       const session = getSessionState(workspaceRef.current, sessionId);
-      if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) return null;
+      if (session?.overview.targetKind !== "paimonTable" || !sessionIsLive(session)) return null;
       const request: PaimonAccountPageRequest = {
         kind: "dataFileIdentities",
         parent: null,
@@ -1011,7 +1007,7 @@ function createInspectionSessionIOCallbacks({
       if (
         current?.overview.targetKind !== "paimonTable"
         || current.overview.sourceRevision !== targetRevision
-        || current.closeRequest
+        || !sessionIsLive(current)
         || page.kind !== "dataFileIdentities"
       ) return null;
       const item = page.items.find(matches);
@@ -1209,7 +1205,7 @@ function createInspectionSessionIOCallbacks({
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
-      if (!current || current.closeRequest) return;
+      if (!current || !sessionIsLive(current)) return;
       if (fileReference) {
         const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
           tab.kind === "file"
@@ -1249,7 +1245,7 @@ function createInspectionSessionIOCallbacks({
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
-      if (!current || current.closeRequest) return;
+      if (!current || !sessionIsLive(current)) return;
       if (fileReference) {
         const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
           tab.kind === "file"
@@ -1297,7 +1293,7 @@ function createInspectionSessionIOCallbacks({
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
-      if (!current || current.closeRequest) return;
+      if (!current || !sessionIsLive(current)) return;
       dispatch({
         type: "orc/columns-loaded",
         sessionId,
@@ -1333,7 +1329,7 @@ function createInspectionSessionIOCallbacks({
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
-      if (!current || current.closeRequest) return;
+      if (!current || !sessionIsLive(current)) return;
       dispatch({
         type: "orc/streams-loaded",
         sessionId,
@@ -1366,7 +1362,7 @@ function createInspectionSessionIOCallbacks({
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
-      if (!current || current.closeRequest) return;
+      if (!current || !sessionIsLive(current)) return;
       if (fileReference) {
         const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
           tab.kind === "file"
@@ -1406,7 +1402,7 @@ function createInspectionSessionIOCallbacks({
         fileReference,
       );
       const current = getSessionState(workspaceRef.current, sessionId);
-      if (!current || current.closeRequest) return;
+      if (!current || !sessionIsLive(current)) return;
       if (fileReference) {
         const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
           tab.kind === "file"
@@ -1446,7 +1442,7 @@ function createInspectionSessionIOCallbacks({
   ): PaimonTableRuntimeFunctionId | null => {
     const state = workspaceRef.current;
     const session = getSessionState(state, sessionId);
-    if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) {
+    if (session?.overview.targetKind !== "paimonTable" || !sessionIsLive(session)) {
       return null;
     }
     const currentRouteFunctions = new Set(
@@ -1477,7 +1473,7 @@ function createInspectionSessionIOCallbacks({
     retainedValueReference: string,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) return;
+    if (session?.overview.targetKind !== "paimonTable" || !sessionIsLive(session)) return;
     const ownerFunctionId = paimonRawValueOwner(sessionId, retainedValueReference);
     if (
       ownerFunctionId === null
@@ -1615,7 +1611,7 @@ function createInspectionSessionIOCallbacks({
     request: PaimonOutlineStructureRequest,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) {
+    if (session?.overview.targetKind !== "paimonTable" || !sessionIsLive(session)) {
       return Promise.resolve();
     }
     const admission = paimonChildStructureAdmission(request.kind);
@@ -1628,7 +1624,7 @@ function createInspectionSessionIOCallbacks({
       const current = getSessionState(workspaceRef.current, sessionId);
       return current?.overview.targetKind === "paimonTable"
         && current.overview.sourceRevision === targetRevision
-        && !current.closeRequest;
+        && sessionIsLive(current);
     };
     if (!await admitPaimonChildSource(
       sessionId,
@@ -2209,7 +2205,7 @@ function createInspectionSessionIOCallbacks({
     const session = getSessionState(workspace, sessionId);
     if (
       !session
-      || session.closeRequest
+      || !sessionIsLive(session)
       || workspace.runningSessionId !== null
       || session.pendingMetadata !== null
     ) return;
@@ -2598,7 +2594,7 @@ function createInspectionSessionIOCallbacks({
     // ignored — it would wipe the newer subject's evidence and windows, and
     // nothing refetches them until the next navigation.
     const current = getSessionState(workspaceRef.current, sessionId);
-    if (!current || current.closeRequest) return false;
+    if (!current || !sessionIsLive(current)) return false;
     const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
       tab.kind === "file"
       && tab.sessionId === sessionId
@@ -3273,7 +3269,7 @@ function createInspectionSessionIOCallbacks({
     offset = 0,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session || session.closeRequest) return;
+    if (!session || !sessionIsLive(session)) return;
     if (session.overview.targetKind === "paimonTable") {
       const tab = getTabState(workspaceRef.current, tabId);
       if (
@@ -3369,7 +3365,7 @@ function createInspectionSessionIOCallbacks({
     fileReference?: string,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session || session.closeRequest) return;
+    if (!session || !sessionIsLive(session)) return;
     if (session.overview.targetKind === "paimonTable") {
       const tab = getTabState(workspaceRef.current, tabId);
       if (
