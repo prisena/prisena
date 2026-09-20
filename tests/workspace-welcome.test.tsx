@@ -35,6 +35,8 @@ describe("Workspace Welcome", () => {
       '<p class="workspace-welcome__subtitle">Explore table structure</p>',
     );
     expect(markup).toContain('class="workspace-welcome__description"');
+    expect(markup).toContain("Open a format listed below, or add a local or mounted S3 path for bounded discovery.");
+    expect(markup).not.toContain("Open Parquet, ORC, Avro, CSV, Paimon");
     // The icon tile, the eyebrow kicker and the two split-button cards left
     // with the composition they belonged to.
     expect(markup).not.toContain("workspace-welcome__mark");

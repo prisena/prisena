@@ -127,10 +127,12 @@ describe("Hudi Account Grid and Outline", () => {
     expect(markup).toContain("Bound Instant");
     expect(markup).toContain("20260830010101");
     expect(markup).toContain("Table / Key Contract");
-    // Query availability and the independent remeasurement close the page as
+    // Provider eligibility and the independent remeasurement close the page as
     // its boundary rather than sitting in the identity band.
-    expect(markup).toContain("Query");
-    expect(markup).toContain("Available");
+    expect(markup).toContain("Hudi table provider eligibility");
+    expect(markup).toContain("Table Query provider");
+    expect(markup).toContain("Eligible");
+    expect(markup).not.toContain("Public Query omitted from this build");
     // The retained resource vector's camelCase field names are an internal
     // identifier, not a landing-page reading; they moved to their own page.
     expect(markup).not.toContain("retainedStringBytes");

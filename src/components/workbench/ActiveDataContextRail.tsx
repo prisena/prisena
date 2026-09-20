@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import { pageWindow } from "../../shared/paging";
 import type {
   InspectionPreviewState,
@@ -196,7 +197,7 @@ export function ActivePreviewContextRail({
               previousOffset={inspectionPreviewPreviousOffset(context.preview)}
               nextOffset={inspectionPreviewNextOffset(context.preview)}
               nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(context.preview) === null
-                ? t("preview.limitReached") : undefined}
+                ? t(BUILD_QUERY ? "preview.limitReached" : "preview.limitReachedWithoutQuery") : undefined}
               subject={t("preview.title")}
               compact
               onPageChange={onPageChange}

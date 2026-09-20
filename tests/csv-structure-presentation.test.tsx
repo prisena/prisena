@@ -83,6 +83,7 @@ describe("CSV structure presentation", () => {
     expect(markup).toContain("File size");
 
     expect(markup).toContain("CSV read contract");
+    expect(markup).toContain("One fixed interpretation shared by Preview and Query");
     expect(markup).toContain("Logical rows");
     expect(markup).toContain("Text envelope");
     expect(markup).toContain("csv-standard-v1");

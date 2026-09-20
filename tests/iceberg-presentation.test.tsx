@@ -71,10 +71,12 @@ describe("Iceberg Account Grid presentation", () => {
     expect(markup).toContain("Bound Snapshot");
     expect(markup).toContain("Metadata JSON");
     expect(markup).toContain(overview.metadataLocation);
-    // Query availability is not a metadata-readiness claim, so it closes the
+    // Table provider eligibility is not a metadata-readiness claim, so it closes the
     // page as its boundary rather than crowding the identity band — where its
     // reason never fit inside a tag's bound anyway.
-    expect(markup).toContain("Iceberg Query availability");
+    expect(markup).toContain("Iceberg table provider eligibility");
+    expect(markup).toContain("Table Query provider");
+    expect(markup).not.toContain("Public Query omitted from this build");
     expect(markup).toContain("active ORC and Avro members");
     expect(markup).not.toContain("Query unavailable for non-Parquet members");
     expect(markup).not.toContain("latest metadata");

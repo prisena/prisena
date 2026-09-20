@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import { AccountAction } from "../primitives/AccountAction";
 import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
 import {
@@ -539,8 +540,8 @@ function boundRevisionRows(
       value: { kind: "bytes", value: overview.fileSize },
     },
     {
-      // Query availability is decided for the whole table when it was opened,
-      // so it is a fact about this binding rather than about any one query.
+      // Native table-provider eligibility is decided at Open. The public
+      // Query feature is a separate application build choice.
       term: t("paimon.queryState"),
       rank: "trace",
       value: {
@@ -551,6 +552,15 @@ function boundRevisionRows(
         tone: overview.query.status === "enabled" ? "positive" : "warning",
       },
     },
+    ...(!BUILD_QUERY ? [{
+      term: t("query.publicBuildState"),
+      rank: "trace" as const,
+      value: {
+        kind: "status" as const,
+        label: t("query.publicBuildOmitted"),
+        tone: "warning" as const,
+      },
+    }] : []),
   ];
 }
 

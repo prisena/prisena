@@ -1,4 +1,5 @@
 import type { MessageKey } from "../../i18n";
+import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
 import {
   SETTING_RANGES,
   WORKER_JOB_SETTINGS_CATALOG,
@@ -67,12 +68,18 @@ export interface DomainDescriptor {
   guarded: boolean;
 }
 
-export const SETTINGS_DOMAINS: ReadonlyArray<DomainDescriptor> = [
+const ALL_SETTINGS_DOMAINS: ReadonlyArray<DomainDescriptor> = [
   { id: "appearance", label: "settings.domain.appearance", guarded: false },
   { id: "queryEngine", label: "settings.domain.queryEngine", guarded: false },
   { id: "openBudget", label: "settings.domain.openBudget", guarded: true },
   { id: "evidence", label: "settings.domain.evidence", guarded: false },
 ];
+
+export function settingsDomainsForBuild(querySelected: boolean): ReadonlyArray<DomainDescriptor> {
+  return ALL_SETTINGS_DOMAINS.filter((domain) => querySelected || domain.id !== "queryEngine");
+}
+
+export const SETTINGS_DOMAINS = settingsDomainsForBuild(BUILD_QUERY);
 
 // `read` is projected through a permissive cast because each descriptor reads a
 // differently-typed projection out of one view; the control spec is what keeps
@@ -362,10 +369,23 @@ function workerSettingDescriptor(
   };
 }
 
-export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
-  ...BASE_SETTINGS_CATALOG,
-  ...WORKER_JOB_SETTINGS_CATALOG.settings.map(workerSettingDescriptor),
-];
+export function settingsCatalogForBuild(
+  querySelected: boolean,
+  generatorSelected: boolean,
+): ReadonlyArray<SettingDescriptor> {
+  return [
+    ...BASE_SETTINGS_CATALOG.filter((descriptor) => querySelected || descriptor.domain !== "queryEngine"),
+    ...WORKER_JOB_SETTINGS_CATALOG.settings
+      // Scope comes from the shared native catalog. Retain settings that govern
+      // any selected Job class, all Jobs, admissions, or control/bulk calls.
+      .filter((declaration) => declaration.scopes.some((scope) =>
+        (scope !== "queryJobs" || querySelected)
+        && (scope !== "generateJobs" || generatorSelected)))
+      .map(workerSettingDescriptor),
+  ];
+}
+
+export const SETTINGS_CATALOG = settingsCatalogForBuild(BUILD_QUERY, BUILD_GENERATOR);
 
 /**
  * Renders one setting value the way its control presents it, so a stated

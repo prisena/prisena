@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
@@ -356,7 +357,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                 })
               )}
 
-              {(category === "all" || category === "queryEngine")
+              {BUILD_QUERY && (category === "all" || category === "queryEngine")
                 && !result.searching
                 ? <EngineOptionInventory />
                 : null}

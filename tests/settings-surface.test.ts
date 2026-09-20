@@ -15,6 +15,8 @@ import {
   formatSettingValue,
   SETTINGS_CATALOG,
   SETTINGS_DOMAINS,
+  settingsCatalogForBuild,
+  settingsDomainsForBuild,
   TIMING_BADGE,
 } from "../src/components/settings/settingsCatalog";
 import { en } from "../src/i18n/en";
@@ -31,6 +33,55 @@ const guarded: ReadonlySet<SettingsDomain> = new Set(
 const searchText = (descriptor: { id: string }) => descriptor.id;
 
 describe("Settings catalog", () => {
+  test("a Query-off build hides public Query controls without changing the persisted catalog", () => {
+    const reducedDomains = settingsDomainsForBuild(false).map((domain) => domain.id);
+    const reducedIds = settingsCatalogForBuild(false, true).map((descriptor) => descriptor.id);
+    const queryOnlyWorkerIds = WORKER_JOB_SETTINGS_CATALOG.settings
+      .filter((setting) => setting.scopes.every((scope) => scope === "queryJobs"))
+      .map((setting) => `workerJobs.${setting.key}`);
+
+    expect(queryOnlyWorkerIds).toEqual([
+      "workerJobs.queryConcurrency",
+      "workerJobs.queryExecutionSeconds",
+      "workerJobs.resultBatchSummaries",
+      "workerJobs.resultCellCharacters",
+      "workerJobs.resultRows",
+    ]);
+    expect(reducedDomains).not.toContain("queryEngine");
+    expect(reducedIds.some((id) => id.startsWith("queryEngine."))).toBe(false);
+    for (const id of queryOnlyWorkerIds) expect(reducedIds).not.toContain(id);
+    expect(reducedIds).toContain("workerJobs.resultPayloadMib");
+    expect(reducedIds).toContain("workerJobs.openConcurrency");
+    expect(reducedIds).toContain("workerJobs.generateConcurrency");
+    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(20);
+    expect(settingsCatalogForBuild(true, true).map((descriptor) => descriptor.id)).toEqual(
+      SETTINGS_CATALOG.map((descriptor) => descriptor.id),
+    );
+  });
+
+  test("a Paimon-only build omits Query and Generate controls but retains shared Job settings", () => {
+    const reducedIds = settingsCatalogForBuild(false, false).map((descriptor) => descriptor.id);
+    expect(reducedIds.some((id) => id.startsWith("queryEngine."))).toBe(false);
+    for (const setting of WORKER_JOB_SETTINGS_CATALOG.settings) {
+      const selected = setting.scopes.some((scope) =>
+        scope !== "queryJobs" && scope !== "generateJobs");
+      expect(reducedIds.includes(`workerJobs.${setting.key}`)).toBe(selected);
+    }
+    expect(reducedIds).not.toContain("workerJobs.generateConcurrency");
+    expect(reducedIds).not.toContain("workerJobs.generateExecutionSeconds");
+    expect(reducedIds).toContain("workerJobs.resultPayloadMib");
+    expect(reducedIds).toContain("workerJobs.unclaimedResultSeconds");
+    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(20);
+  });
+
+  test("Generate-off alone retains public Query controls", () => {
+    const reducedIds = settingsCatalogForBuild(true, false).map((descriptor) => descriptor.id);
+    expect(reducedIds).toContain("queryEngine.batchSize");
+    expect(reducedIds).toContain("workerJobs.queryConcurrency");
+    expect(reducedIds).not.toContain("workerJobs.generateConcurrency");
+    expect(reducedIds).not.toContain("workerJobs.generateExecutionSeconds");
+  });
+
   test("every admitted setting is registered exactly once", () => {
     const ids = SETTINGS_CATALOG.map((descriptor) => descriptor.id);
     expect(new Set(ids).size).toBe(ids.length);

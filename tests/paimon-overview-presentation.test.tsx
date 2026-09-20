@@ -157,10 +157,11 @@ describe("Paimon overview presentation", () => {
     expect(binding).toContain(">Branch</th>");
     expect(binding).toContain(">Snapshot ID</th>");
     expect(binding).toContain(">Declared size</th>");
-    // Query availability is decided for the whole table at open, so it is a
-    // fact about the binding rather than about any one query.
+    // Native provider eligibility is a bound-table fact, not proof that this
+    // application build includes the public Query feature.
+    expect(binding).toContain(">Table Query provider</th>");
     expect(binding).toContain(
-      '<span class="tag tag--positive"><span class="tag__label">Enabled</span>',
+      '<span class="tag tag--positive"><span class="tag__label">Eligible</span>',
     );
     expect(binding).toContain("account-chip--provenance");
     expect(markup).not.toContain(">Sections</strong>");
@@ -498,7 +499,7 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain('class="account-boundary__scope">this Session&#x27;s Open Attempt<');
     expect(markup).toContain("<dt>Validated entries</dt><dd>3</dd>");
     expect(markup).toContain("<dt>Validated bytes</dt><dd>4.00 KiB</dd>");
-    expect(markup).toContain("Query is disabled for the whole table");
+    expect(markup).toContain("The table Query provider is ineligible");
     // The path stays exactly as the table wrote it; paraphrasing it would hide
     // the evidence the reader came for.
     expect(markup).toContain(

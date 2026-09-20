@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import type {
   BoundedPage,
   IcebergFileIdentityItem,
@@ -808,7 +809,7 @@ function IcebergRetainedValueView({
   );
 }
 
-/** What the Query gate settled for the whole table, as the page's boundary. */
+/** Table-provider eligibility and public Query selection are separate facts. */
 function IcebergQueryBoundary({
   query,
   error = null,
@@ -830,7 +831,14 @@ function IcebergQueryBoundary({
             : t("iceberg.queryEnabled"),
           tone: query.status === "disabled" ? "warning" : "positive",
         },
-      }, ...(query.status === "disabled"
+      }, ...(!BUILD_QUERY ? [{
+        term: t("query.publicBuildState"),
+        value: {
+          kind: "status" as const,
+          label: t("query.publicBuildOmitted"),
+          tone: "warning" as const,
+        },
+      }] : []), ...(query.status === "disabled"
         ? [{
             term: t("iceberg.dependencyGate"),
             value: { kind: "text" as const, value: query.reason },

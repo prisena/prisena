@@ -1,5 +1,6 @@
 import { useRef, type MouseEvent } from "react";
 import { useI18n } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import { pageWindow } from "../../shared/paging";
 import {
   inspectionPreviewNextOffset,
@@ -463,7 +464,9 @@ export function DataInlinePreview({
         <div className="data-inline-preview__bands">
           <RowsNotice
             title={t("paimon.physicalFileRows")}
-            description={t("paimon.physicalFileRowsDetail")}
+            description={t(BUILD_QUERY
+              ? "paimon.physicalFileRowsDetailWithQuery"
+              : "paimon.physicalFileRowsDetail")}
             dismissed={physicalRowsNoticeDismissed}
             dismissLabel={t("paimon.dismissPhysicalFileRowsNotice")}
             onDismiss={onDismissPhysicalRowsNotice
@@ -489,7 +492,7 @@ export function DataInlinePreview({
               previousOffset={inspectionPreviewPreviousOffset(state)}
               nextOffset={inspectionPreviewNextOffset(state)}
               nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(state) === null
-                ? t("preview.limitReached") : undefined}
+                ? t(BUILD_QUERY ? "preview.limitReached" : "preview.limitReachedWithoutQuery") : undefined}
               subject={t("preview.title")}
               compact
               onPageChange={onPageChange}

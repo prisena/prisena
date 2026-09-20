@@ -544,7 +544,8 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("Provider inventory cross-check");
     expect(markup).toContain("Bound at open");
     expect(markup).toContain("Provider agrees");
-    expect(markup).toContain("Query enabled");
+    expect(markup).toContain("Table Query eligible");
+    expect(markup).not.toContain("Public Query omitted from this build");
     expect(markup).toContain("Physical records are not logical table rows");
     expect(markup).not.toContain("Query Scan Account");
 
