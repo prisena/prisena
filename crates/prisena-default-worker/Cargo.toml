@@ -235,5 +235,6 @@ tokio-stream = { version = "0.1", optional = true }
 url = { version = "2.5.8", optional = true }
 
 [dev-dependencies]
+prisena-core = { path = "../prisena-core" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
 zip = { version = "8", default-features = false, features = ["deflate"] }

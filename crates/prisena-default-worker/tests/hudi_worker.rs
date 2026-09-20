@@ -240,6 +240,7 @@ fn public_worker_publishes_the_exact_hudi_catalog_and_local_bound_instant() {
         ),
     );
     assert_eq!(preview["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(preview["semantics"], "physicalFileRows");
 
     let query = claim_query(
         &worker.connection,

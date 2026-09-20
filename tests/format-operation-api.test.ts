@@ -31,6 +31,14 @@ const running = { state: "running", resultDisposition: "unavailable", generation
 const succeeded = { jobId: "job-1", state: "succeeded", resultDisposition: "available", generationOutputDisposition: "unavailable", resultAvailable: true };
 
 describe("Worker Job protocol primitives", () => {
+  test("Iceberg Open failures explain unsupported versions and unavailable local references", () => {
+    const reference = new FormatJobFailure("job-1", "failed", "icebergLocalReferenceUnavailable");
+    expect(reference.message).toContain("complete local Iceberg table");
+    expect(reference.code).toBe("icebergLocalReferenceUnavailable");
+    expect(new FormatJobFailure("job-2", "failed", "unsupportedIcebergVersion").message).toContain("version 3");
+    expect(new FormatJobFailure("job-3", "failed", "unrecognizedFailure").message).toBe("The Worker Job failed: unrecognizedFailure");
+  });
+
   test("each bundled format module owns the same bounded dispatch seam", () => {
     expect(parquetFrontendModule.dispatchOperation).toBe(dispatchFormatOperation);
     expect(paimonFrontendModule.dispatchOperation).toBe(dispatchFormatOperation);

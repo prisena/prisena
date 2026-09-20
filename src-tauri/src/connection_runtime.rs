@@ -543,7 +543,9 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     let registry = authority.snapshot();
     *state.runtime.lock().await = ApplicationRegistryRuntime::Ready(authority);
     let (revision, worker_settings) = state.worker_job_policy().await?;
-    let _ = host.apply_worker_job_settings(revision, worker_settings);
+    let _ = host
+        .apply_worker_job_settings(revision, worker_settings)
+        .await;
     let view = projected_application_settings(&state, &host).await?;
     owner_window
         .app_handle()
@@ -561,7 +563,7 @@ pub(crate) async fn read_application_settings(
     host: State<'_, crate::SelectedHostState>,
 ) -> Result<ApplicationSettingsView, String> {
     if let Ok((revision, settings)) = state.worker_job_policy().await {
-        let _ = host.apply_worker_job_settings(revision, settings);
+        let _ = host.apply_worker_job_settings(revision, settings).await;
     }
     projected_application_settings(&state, &host).await
 }
@@ -593,7 +595,9 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
             authority.worker_job_settings(),
         )
     };
-    let _ = host.apply_worker_job_settings(committed_revision, worker_settings);
+    let _ = host
+        .apply_worker_job_settings(committed_revision, worker_settings)
+        .await;
     let view = projected_application_settings(&state, &host).await?;
     owner_window
         .app_handle()
@@ -642,7 +646,9 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
         let _ = state.reconcile_credential_cleanup().await;
         let (policy_revision, worker_settings) = state.worker_job_policy().await?;
         emit_connection_registry_changed(&owner_window, policy_revision);
-        let _ = host.apply_worker_job_settings(policy_revision, worker_settings);
+        let _ = host
+            .apply_worker_job_settings(policy_revision, worker_settings)
+            .await;
         let view = projected_application_settings(&state, &host).await?;
         let _ = owner_window
             .app_handle()
@@ -801,7 +807,9 @@ async fn finalize_registry_replacement<R: Runtime>(
         }
         let (policy_revision, settings) = state.worker_job_policy().await?;
         emit_connection_registry_changed(owner_window, policy_revision);
-        let _ = host.apply_worker_job_settings(policy_revision, settings);
+        let _ = host
+            .apply_worker_job_settings(policy_revision, settings)
+            .await;
         let view = projected_application_settings(state, host).await?;
         owner_window
             .app_handle()

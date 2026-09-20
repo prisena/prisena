@@ -254,9 +254,17 @@ fn recognizer_matches(
                             if remaining == 0 {
                                 return Err(RecognitionRejectionCode::RecognitionBudgetExceeded);
                             }
-                            let examined = directory
-                                .directory_entry_names(directory_path, remaining)
-                                .map_err(|error| rejection_code(error.kind))?;
+                            let examined =
+                                match directory.directory_entry_names(directory_path, remaining) {
+                                    Ok(examined) => examined,
+                                    // The candidate itself is already open. An absent
+                                    // marker directory means this recognizer does not
+                                    // match, not that the candidate is unreadable.
+                                    Err(error) if error.kind == FsErrorKind::Unavailable => {
+                                        return Ok(false);
+                                    }
+                                    Err(error) => return Err(rejection_code(error.kind)),
+                                };
                             *enumerated_entries += examined.examined;
                             directory_cache.insert(directory_path.clone(), examined.entries);
                         }
@@ -329,6 +337,89 @@ fn rejection_code(kind: FsErrorKind) -> RecognitionRejectionCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_formats_do_not_require_other_formats_marker_directories() {
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tree.path().join("paimon/schema")).unwrap();
+        std::fs::write(tree.path().join("paimon/schema/schema-0"), b"{}").unwrap();
+        std::fs::create_dir_all(tree.path().join("delta/_delta_log")).unwrap();
+        std::fs::write(
+            tree.path()
+                .join("delta/_delta_log/00000000000000000000.json"),
+            b"{}",
+        )
+        .unwrap();
+        std::fs::create_dir(tree.path().join("ordinary")).unwrap();
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        std::fs::create_dir_all(tree.path().join("hudi/.hoodie")).unwrap();
+        std::fs::write(tree.path().join("hudi/.hoodie/hoodie.properties"), b"table").unwrap();
+        let mut recognitions = [
+            ("delta", "_delta_log", "", ".json"),
+            ("paimon", "schema", "schema-", ""),
+        ]
+        .into_iter()
+        .map(
+            |(format, directory, prefix, suffix)| CompiledFormatRecognition {
+                format_id: format.into(),
+                source_modes: vec![SourceMode::LocalFd],
+                recognizers: vec![CompiledRecognizer {
+                    candidate_kind: RecognitionCandidateKind::Directory,
+                    rules: vec![CompiledRule::DirectoryEntryName {
+                        directory_path: directory.into(),
+                        entry_kind: DirectoryMarkerKind::File,
+                        prefix: prefix.into(),
+                        suffix: suffix.into(),
+                        body: DirectoryEntryBody::Decimal,
+                    }],
+                }],
+            },
+        )
+        .collect::<Vec<_>>();
+        recognitions.push(CompiledFormatRecognition {
+            format_id: "hudi".into(),
+            source_modes: vec![SourceMode::LocalFd],
+            recognizers: vec![CompiledRecognizer {
+                candidate_kind: RecognitionCandidateKind::Directory,
+                rules: vec![CompiledRule::DirectoryMarker {
+                    path: ".hoodie/hoodie.properties".into(),
+                    marker_kind: DirectoryMarkerKind::File,
+                }],
+            }],
+        });
+        let catalog = RecognitionCatalog::new(recognitions);
+        for format in ["delta", "paimon", "hudi"] {
+            assert!(
+                matches!(catalog.recognize_relative(&root, Path::new(format)), RecognitionOutcome::Recognized { format_id, .. } if format_id == format)
+            );
+        }
+        assert_eq!(
+            catalog.recognize_relative(&root, Path::new("ordinary")),
+            RecognitionOutcome::NotRecognized
+        );
+        std::fs::create_dir(tree.path().join("linked")).unwrap();
+        std::os::unix::fs::symlink(
+            tree.path().join("paimon/schema"),
+            tree.path().join("linked/schema"),
+        )
+        .unwrap();
+        assert_eq!(
+            catalog.recognize_relative(&root, Path::new("linked")),
+            RecognitionOutcome::Rejected(RecognitionRejection {
+                code: RecognitionRejectionCode::CandidateSymlink
+            })
+        );
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/paimon")
+            .canonicalize()
+            .unwrap();
+        let fixture_root = RecognitionRoot::open_authorized(&fixtures).unwrap();
+        for name in ["append_only", "pk_dv", "showcase_pk_dv"] {
+            assert!(
+                matches!(catalog.recognize_relative(&fixture_root, Path::new(name)), RecognitionOutcome::Recognized { format_id, .. } if format_id == "paimon")
+            );
+        }
+    }
 
     #[test]
     fn entry_name_body_is_bounded_between_prefix_and_suffix() {

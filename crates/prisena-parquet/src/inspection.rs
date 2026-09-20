@@ -1599,12 +1599,12 @@ fn bounded_bytes(value: &[u8]) -> (String, bool) {
     (display, retained < value.len())
 }
 
-/// Relabel a preview taken through a Paimon File Reference.
+/// Relabel a preview taken through a table format's File Reference.
 ///
 /// Every row read through such a reference is a row of one data file, whatever
 /// sub-scope produced it. Leaving the whole-file and Row Group scopes labelled
 /// "logical rows" would invite the exact misreading the Physical File Rows label
-/// exists to prevent: that these are the table's merged rows. Column-value and
+/// exists to prevent: that these are the table's logical rows. Column-value and
 /// Page scopes already name something unambiguously file-internal.
 fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
     if let ParquetDataPreview::Rows { semantics, .. } = preview
@@ -1614,7 +1614,7 @@ fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
     }
 }
 
-/// Preview a Parquet sub-scope addressed through a Paimon File Reference.
+/// Preview a Parquet sub-scope addressed through a table format's File Reference.
 ///
 /// This performs the same bounded read as a standalone file, but labels every
 /// logical-row window as physical file rows so it cannot be mistaken for the

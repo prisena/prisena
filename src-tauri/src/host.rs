@@ -104,7 +104,7 @@ impl SelectedHostState {
         }
     }
 
-    fn register_worker_connections(
+    async fn register_worker_connections(
         &self,
         connections: Vec<(
             String,
@@ -113,20 +113,26 @@ impl SelectedHostState {
             Arc<prisena_format_plugin_host::WorkerConnection>,
         )>,
     ) -> Result<(), String> {
-        for (worker_group_id, entry_reference, epoch_reference, connection) in connections {
-            self.inner
-                .process
-                .worker_registry()
-                .register_connection(
-                    worker_group_id,
-                    entry_reference,
-                    epoch_reference,
-                    connection,
-                )
-                .map_err(command_error)?;
-            self.inner.catalog_verified.store(true, Ordering::Release);
-        }
-        Ok(())
+        let state = self.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            for (worker_group_id, entry_reference, epoch_reference, connection) in connections {
+                state
+                    .inner
+                    .process
+                    .worker_registry()
+                    .register_connection(
+                        worker_group_id,
+                        entry_reference,
+                        epoch_reference,
+                        connection,
+                    )
+                    .map_err(command_error)?;
+                state.inner.catalog_verified.store(true, Ordering::Release);
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| "formatPluginRegistrationFailed".to_owned())?
     }
 
     fn workbench(&self, window_id: &str) -> Result<Arc<Workbench>, String> {
@@ -155,16 +161,20 @@ impl SelectedHostState {
         Ok(workbench)
     }
 
-    pub(crate) fn apply_worker_job_settings(
+    pub(crate) async fn apply_worker_job_settings(
         &self,
         document_revision: u64,
         settings: prisena_format_plugin_host::contract::WorkerJobSettingsV1,
     ) -> Result<(), String> {
-        self.inner
-            .process
-            .worker_registry()
-            .apply_worker_job_settings(document_revision, settings)
-            .map_err(command_error)
+        let process = Arc::clone(&self.inner.process);
+        tauri::async_runtime::spawn_blocking(move || {
+            process
+                .worker_registry()
+                .apply_worker_job_settings(document_revision, settings)
+                .map_err(command_error)
+        })
+        .await
+        .map_err(|_| "formatPluginPolicyApplicationFailed".to_owned())?
     }
 
     pub(crate) fn install_worker_revision_fences(
@@ -653,12 +663,14 @@ async fn dispatch_format_operation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
     let worker_group_id = ready.worker_group_id.clone();
-    state.register_worker_connections(vec![(
-        ready.worker_group_id,
-        ready.entry_reference,
-        ready.epoch_reference,
-        ready.connection,
-    )])?;
+    state
+        .register_worker_connections(vec![(
+            ready.worker_group_id,
+            ready.entry_reference,
+            ready.epoch_reference,
+            ready.connection,
+        )])
+        .await?;
     let operation_available = workbench
         .process_worker_registry()
         .operation_descriptor(&operation_key)
@@ -716,12 +728,14 @@ async fn dispatch_format_generation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
     let worker_group_id = ready.worker_group_id.clone();
-    state.register_worker_connections(vec![(
-        ready.worker_group_id,
-        ready.entry_reference,
-        ready.epoch_reference,
-        ready.connection,
-    )])?;
+    state
+        .register_worker_connections(vec![(
+            ready.worker_group_id,
+            ready.entry_reference,
+            ready.epoch_reference,
+            ready.connection,
+        )])
+        .await?;
     if workbench
         .process_worker_registry()
         .operation_descriptor(&operation_key)
@@ -2016,9 +2030,10 @@ pub fn run() {
             if let Ok((revision, settings)) =
                 tauri::async_runtime::block_on(registry.worker_job_policy())
             {
-                setup_host
-                    .apply_worker_job_settings(revision, settings)
-                    .map_err(std::io::Error::other)?;
+                tauri::async_runtime::block_on(
+                    setup_host.apply_worker_job_settings(revision, settings),
+                )
+                .map_err(std::io::Error::other)?;
             }
             let format_plugins = app.state::<format_plugin_runtime::FormatPluginRuntime>();
             format_plugins.install_directory_events(app.handle().clone());
@@ -2218,8 +2233,8 @@ mod tests {
         assert_eq!(second.window_id(), "window-b");
     }
 
-    #[test]
-    fn settings_distinguish_unresolved_catalog_from_saved_policy_waiting_for_worker() {
+    #[tokio::test]
+    async fn settings_distinguish_unresolved_catalog_from_saved_policy_waiting_for_worker() {
         let unresolved = SelectedHostState::default();
         assert_eq!(
             unresolved.worker_job_application_projection().policy_state,
@@ -2229,6 +2244,7 @@ mod tests {
         let verified = SelectedHostState::with_catalog_verified(true);
         verified
             .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+            .await
             .unwrap();
         assert_eq!(
             verified.worker_job_application_projection(),
@@ -2239,6 +2255,97 @@ mod tests {
                 constraint: Some(WorkerJobPolicyConstraint::WorkerUnavailable),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn async_command_registers_worker_and_applies_policy_without_nested_runtime() {
+        let (worker, runtime) = tokio::task::spawn_blocking(|| {
+            use prisena_format_plugin_host::contract::{
+                ArtifactIdentity, PlatformIdentity, Sha256Digest,
+                lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+            };
+            use prisena_format_plugin_host::{WorkerConnection, WorkerConnectionConfig};
+            use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
+            use std::os::unix::net::UnixStream;
+            let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            });
+            let artifact = ArtifactIdentity {
+                manifest_sha256: Sha256Digest("a".repeat(64)),
+                content_sha256: Sha256Digest("b".repeat(64)),
+            };
+            let (host_control, worker_control) = UnixStream::pair().unwrap();
+            let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
+            let runtime = GrpcWorkerRuntime::new(
+                worker_control,
+                worker_bulk,
+                GrpcWorkerRuntimeConfig {
+                    operation_contract: catalog.operation_contract.clone(),
+                    operation_catalog: catalog.clone(),
+                    artifact: artifact.clone(),
+                    worker_group_id: "test.parquet.worker".into(),
+                    launch_nonce: "c".repeat(64),
+                    process_epoch: "epoch-1".into(),
+                    connection_epoch: 1,
+                    submit_reply_delay: None,
+                    cancel_reply_delay: None,
+                    revoke_reply_delay: None,
+                    revoke_reply_nonce_override: None,
+                },
+            )
+            .unwrap();
+            let thread = std::thread::spawn(move || runtime.run());
+            let worker = WorkerConnection::connect(
+                host_control,
+                host_bulk,
+                WorkerConnectionConfig {
+                    operation_contract: catalog.operation_contract.clone(),
+                    selected_function_ids: catalog
+                        .operations
+                        .iter()
+                        .map(|operation| operation.function_id.clone())
+                        .collect(),
+                    operation_catalog: catalog,
+                    artifact,
+                    launch_nonce: "c".repeat(64),
+                    process_epoch: "epoch-1".into(),
+                    connection_epoch: 1,
+                    policy: managed_operation_protocol_policy_v1(),
+                },
+            )
+            .unwrap();
+            (Arc::new(worker), thread)
+        })
+        .await
+        .unwrap();
+        let state = SelectedHostState::default();
+        state
+            .register_worker_connections(vec![(
+                "test.parquet.worker".into(),
+                "worker-entry-test".into(),
+                "worker-entry-test:epoch-1".into(),
+                Arc::clone(&worker),
+            )])
+            .await
+            .unwrap();
+        state
+            .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            state
+                .worker_job_application_projection()
+                .applied_document_revision,
+            Some(7)
+        );
+        tokio::task::spawn_blocking(move || {
+            worker.shutdown().unwrap();
+            runtime.join().unwrap().unwrap();
+            drop(state);
+        })
+        .await
+        .unwrap();
     }
 
     #[test]

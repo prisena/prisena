@@ -57,7 +57,7 @@ use prisena_parquet::{
     RemoteParquetOverviewProvenance, ensure_unchanged, get_column_chunks, get_parquet_pages,
     get_row_groups, inspect_parquet_file_from_random_access, inspect_parquet_file_with_policy,
     inspect_parquet_page_detail_from_random_access, parquet_arrow_schema,
-    preview_parquet_data_from_random_access,
+    preview_referenced_parquet_data_from_random_access,
 };
 use prisena_query::ExecutionRetentionLimits;
 use serde::{Deserialize, Serialize};
@@ -982,10 +982,10 @@ async fn open_local(
     let mut request = IcebergCurrentLocalOpen::new(root.clone(), authorized_metadata.clone());
     request.limits = iceberg_open_limits(policy)?;
     let selection = IcebergTable::select_current_local(request)
-        .map_err(|_| AdapterFailure::new("icebergCaptureFailed", "metadata"))?;
+        .map_err(|error| local_iceberg_failure(&error, "metadata"))?;
     context.check_cancelled()?;
     let format = IcebergTable::open_selected_local(selection)
-        .map_err(|_| AdapterFailure::new("icebergCaptureFailed", "open"))?;
+        .map_err(|error| local_iceberg_failure(&error, "open"))?;
     let mut parquet_children = BTreeMap::new();
     let mut orc_children = BTreeMap::new();
     let mut avro_children = BTreeMap::new();
@@ -1270,7 +1270,7 @@ impl IcebergAdapter {
         let runtime = current_thread_runtime("child-parquet-preview")?;
         runtime.block_on(validate_before(&session, &source))?;
         let preview = runtime
-            .block_on(preview_parquet_data_from_random_access(
+            .block_on(preview_referenced_parquet_data_from_random_access(
                 &subject,
                 reader,
                 request.scope,
@@ -2833,6 +2833,18 @@ fn iceberg_resource_vector(vector: IcebergNumericResourceVector) -> IcebergResou
 
 fn child_session_number(session_id: &str, ordinal: usize) -> Result<u64, AdapterFailure> {
     Ok(session_number(&format!("{session_id}:child:{ordinal}")))
+}
+
+fn local_iceberg_failure(error: &IcebergOpenError, subject: &str) -> AdapterFailure {
+    let code = match error {
+        IcebergOpenError::UnsupportedV3 => "unsupportedIcebergVersion",
+        IcebergOpenError::ReferencedLocation { .. } => "icebergLocalReferenceUnavailable",
+        IcebergOpenError::BoundExceeded { .. } => "captureLimitExceeded",
+        IcebergOpenError::MetadataRevisionMismatch { .. } => "sourceChanged",
+        IcebergOpenError::EncryptionUnsupported { .. } => "unsupportedEncryption",
+        _ => "icebergCaptureFailed",
+    };
+    AdapterFailure::new(code, subject)
 }
 
 fn remote_iceberg_failure(

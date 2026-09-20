@@ -167,6 +167,10 @@ export class FormatJobFailure extends Error {
     super(
       state === "canceled"
         ? "The Worker Job was canceled"
+        : code === "unsupportedIcebergVersion"
+          ? "Iceberg format version 3 is not supported. Select metadata from a version 1 or 2 table."
+        : code === "icebergLocalReferenceUnavailable"
+          ? "The metadata references files that are missing, outside the selected local table, or remote. Select a complete local Iceberg table, or open the table through its matching remote connection."
         : code === null
           ? "The Worker Job failed"
           : `The Worker Job failed: ${code}`,

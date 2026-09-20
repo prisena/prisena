@@ -134,6 +134,21 @@ before dispatch prevents later Job creation. A startup failure completes each
 live waiter with its typed unavailable outcome. Subsequent actions do not retry
 automatically.
 
+Open source acceptance does not require a running Worker or an acknowledged
+Job policy. The Workbench retains the authorized source and requested operation
+while the Worker is unregistered. Dispatch still requires the current policy
+acknowledgement and a live Open declaration, then binds that Opening to the
+resolved epoch before preparing the Job. Sources accepted against an already
+registered epoch retain that binding and cannot cross a Worker replacement.
+Refreshing or removing an Explorer Root after source acceptance does not revoke
+that request's retained source authority.
+Worker Presentation Bindings use bounded availability references, including
+the supervisor's `<entry-reference>:epoch-N` spelling; these are distinct from
+the stricter gRPC wire-ID grammar.
+The Tauri boundary awaits registration and settings application on blocking
+threads, because these operations perform synchronous Worker control RPCs.
+They must not start the connection's runtime on an async command thread.
+
 After ready, the host submits the exact request once and reconciles an uncertain
 Submit by its stable identity. Startup completion never replays an old request,
 opens a Session for a closed owner or creates a second Tab.
@@ -162,6 +177,12 @@ The host compiles admitted extension, fixed start/end magic and directory-marker
 rules during package verification. It executes them within Workspace discovery
 bounds with no per-entry Worker RPC. A verified rule remains usable while its
 Worker is checking, not started, starting or failed.
+
+A missing format-specific marker directory is a non-match for that recognizer,
+not a failure of the candidate directory. Every other admitted format is still
+checked, so a Paimon table does not need a Delta log and a Hudi table does not
+need a Paimon schema directory. Symlinks, I/O failures, changed candidates and
+enumeration limits still reject recognition.
 
 Recognition names a candidate format and separate operation Callability. It is
 not Open, source validation or a Session promise. Rules from an unverified
