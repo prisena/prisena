@@ -39,6 +39,12 @@ describe("Worker Job protocol primitives", () => {
     expect(new FormatJobFailure("job-3", "failed", "unrecognizedFailure").message).toBe("The Worker Job failed: unrecognizedFailure");
   });
 
+  test("Paimon manifest limit failures explain why the remote table cannot open", () => {
+    const failure = new FormatJobFailure("job-paimon", "failed", "paimonManifestEntryLimitExceeded");
+    expect(failure.message).toContain("manifest records");
+    expect(failure.code).toBe("paimonManifestEntryLimitExceeded");
+  });
+
   test("each bundled format module owns the same bounded dispatch seam", () => {
     expect(parquetFrontendModule.dispatchOperation).toBe(dispatchFormatOperation);
     expect(paimonFrontendModule.dispatchOperation).toBe(dispatchFormatOperation);

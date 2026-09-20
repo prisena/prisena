@@ -974,7 +974,18 @@ async fn open_remote(
         capture,
     )
     .await
-    .map_err(|_| remote.failure_or("paimonCaptureFailed", "open"))?;
+    .map_err(|error| {
+        // SnapshotManager probes the absent next Snapshot when binding LATEST.
+        // That expected 404 can be the last low-level read outcome, but it
+        // cannot replace a later, authoritative Open budget failure.
+        if error.starts_with("Open budget exceeded for Paimon manifest entries:") {
+            AdapterFailure::new("paimonManifestEntryLimitExceeded", "open")
+        } else if error.starts_with("Open budget exceeded") {
+            AdapterFailure::new("captureLimitExceeded", "open")
+        } else {
+            remote.failure_or("paimonCaptureFailed", "open")
+        }
+    })?;
     let mut physical = PhysicalFamilyAdmission::default();
     let mut orc_children = BTreeMap::new();
     let mut avro_children = BTreeMap::new();

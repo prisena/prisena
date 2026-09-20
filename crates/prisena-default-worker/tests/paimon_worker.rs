@@ -565,6 +565,47 @@ fn public_worker_generates_paimon_with_all_options_and_reopens_the_exact_output(
 }
 
 #[test]
+fn remote_open_reports_manifest_budget_after_an_expected_missing_next_snapshot() {
+    let worker = ConnectedWorker::start();
+    let remote = RemoteTableFixture::new(&fixture("append_only"));
+    let mut budget = prisena_model::OpenBudgetPolicy::default();
+    budget.paimon.manifest_entries = 1;
+    budget.validate().unwrap();
+    let terminal = submit_with_anonymous_credentials(
+        &worker.connection,
+        HostJobRequest {
+            operation_key: "paimon.open.v1".into(),
+            owner: owner(OwnerKind::Open, "window-budget", "open-budget"),
+            session_id: None,
+            private_request: serde_json::to_vec(&serde_json::json!({ "openBudget": budget }))
+                .unwrap(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(remote_table_source(
+                "source-budget",
+                "connection-revision-budget",
+                &remote,
+            )),
+            output_authority: None,
+        },
+        default_policy(),
+        "credential-generation-budget",
+    );
+    assert_eq!(
+        JobState::try_from(terminal.state).unwrap(),
+        JobState::Failed
+    );
+    assert_eq!(
+        terminal
+            .failure
+            .as_ref()
+            .and_then(|failure| failure.code.as_deref()),
+        Some("paimonManifestEntryLimitExceeded"),
+    );
+    worker.stop();
+}
+
+#[test]
 fn public_worker_freezes_remote_paimon_closure_and_revalidates_fresh_credentials() {
     let worker = ConnectedWorker::start();
     let remote = RemoteTableFixture::new(&fixture("append_only"));
