@@ -10,11 +10,44 @@ import {
   makeMockParquetPageDetail,
   makeMockParquetPreview,
 } from "../src/mockData";
-import type { InspectorActions } from "../src/types";
+import type { InspectionPreviewState, InspectorActions } from "../src/types";
 
 const actions = {} as InspectorActions;
 
 describe("File data Tool metadata columns", () => {
+  test("physical file rows explain the containing table format without offering unsupported navigation", () => {
+    const data = makeMockParquetPreview({ kind: "file" }, 0, 1);
+    if (data.kind !== "rows") throw new Error("fixture must contain rows");
+    const state: InspectionPreviewState = {
+      requestId: "physical-file-rows",
+      navigationOffsets: [0],
+      scope: { kind: "file" },
+      scopeKey: "file",
+      offset: 0,
+      limit: 1,
+      data: { ...data, semantics: "physicalFileRows" },
+      loading: false,
+      error: null,
+    };
+    for (const targetKind of ["paimonTable", "icebergTable", "deltaTable", "hudiTable"] as const) {
+      const markup = renderToStaticMarkup(
+        <I18nProvider locale="en">
+          <DataInlinePreview state={state} actions={actions} targetKind={targetKind} />
+        </I18nProvider>,
+      );
+      expect(markup).toContain("Physical File Rows");
+      if (targetKind === "paimonTable") {
+        expect(markup).toContain("Paimon system columns");
+        expect(markup).toContain("Use table-level Preview for logical rows");
+      } else {
+        expect(markup).toContain("Rows read directly from this data file");
+        expect(markup).not.toContain("Paimon system columns");
+        expect(markup).not.toContain("table-level Preview");
+        expect(markup).not.toContain("Query for a full scan");
+      }
+    }
+  });
+
   test("file Preview exposes exact row ownership in its table and distinct rail links", () => {
     const data = makeMockParquetPreview({ kind: "file" }, 0, 3);
     if (data.kind !== "rows" || data.positions.kind !== "parquet") throw new Error("fixture must contain Parquet rows");
@@ -27,7 +60,7 @@ describe("File data Tool metadata columns", () => {
     };
     const markup = renderToStaticMarkup(<I18nProvider locale="en"><>
       <ActivePreviewContextRail context={context} onPageChange={() => {}} onDismiss={() => {}} onOpenRowGroup={() => {}} />
-      <DataInlinePreview state={context.preview} actions={actions} showRowGroupColumn />
+      <DataInlinePreview state={context.preview} actions={actions} targetKind="parquetFile" showRowGroupColumn />
     </></I18nProvider>);
     expect(markup).toContain("Row Groups in this window");
     expect(markup.match(/aria-label="Open Row Group #6 metadata"/g)).toHaveLength(2);
@@ -69,6 +102,7 @@ describe("File data Tool metadata columns", () => {
             error: null,
           }}
           actions={actions}
+          targetKind="parquetFile"
           showMetadataColumns={false}
         />
       </I18nProvider>,

@@ -1759,6 +1759,7 @@ export const en = {
   "preview.semanticsColumnValues": "column values",
   "preview.semanticsPageRows": "rows represented by this Data Page",
   "preview.semanticsPhysicalFileRows": "physical file rows",
+  "preview.physicalFileRowsDetail": "Rows read directly from this data file. Table-level changes and schema interpretation are not applied to this preview.",
   "preview.columnCapture": "{captured} of {total} leaf columns retained",
   "preview.byteLimited": "Byte limit reached",
   "preview.ariaLabel": "Paginated data preview",

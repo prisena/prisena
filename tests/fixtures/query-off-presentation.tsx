@@ -80,8 +80,8 @@ assert.doesNotMatch(en["settings.appearance.codeThemeDescription"], /SQL editor/
 
 const preview: InspectionPreviewState = {
   requestId: "query-off-preview",
-  scope: { kind: "paimon", scope: { kind: "table" } },
-  scopeKey: "table", offset: 500, limit: 50,
+  scope: { kind: "file" },
+  scopeKey: "file", offset: 500, limit: 50,
   navigationOffsets: [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500],
   loading: false, error: null,
   data: {
@@ -94,16 +94,29 @@ const preview: InspectionPreviewState = {
   },
 };
 const inlinePreview = render(<DataInlinePreview state={preview} actions={{} as never}
+  targetKind="paimonTable"
   onPageChange={noop} />);
 assert.match(inlinePreview, /Physical File Rows/);
 assert.match(inlinePreview, /Use table-level Preview for logical rows/);
-assert.match(inlinePreview, /Preview limit reached/);
 assert.doesNotMatch(inlinePreview, /Query for a full scan|Use Query to continue/);
+
+const physicalData = preview.data;
+assert(physicalData?.kind === "rows");
+const tablePreview: InspectionPreviewState = {
+  ...preview,
+  scope: { kind: "paimon", scope: { kind: "table" } },
+  scopeKey: "table",
+  data: { ...physicalData, semantics: "paimonLogicalRows", positions: { kind: "none" } },
+};
+const inlineTablePreview = render(<DataInlinePreview state={tablePreview}
+  actions={{} as never} targetKind="paimonTable" onPageChange={noop} />);
+assert.match(inlineTablePreview, /Preview limit reached/);
+assert.doesNotMatch(inlineTablePreview, /Use Query to continue/);
 
 const contextRail = render(<ActivePreviewContextRail
   context={{ kind: "filePreview", sessionId: "session", tabId: "tab",
     sourceName: "child.parquet", sourceRevision: "snapshot-1",
-    fileName: "child.parquet", preview, showRowGroupColumn: false }}
+    fileName: null, preview: tablePreview, showRowGroupColumn: false }}
   onPageChange={noop} onDismiss={noop}
 />);
 assert.match(contextRail, /Preview limit reached/);

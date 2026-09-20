@@ -1195,7 +1195,14 @@ function hudiAccountRows(
     const shared = {
       key: itemReference(item),
       evidence: itemEvidence(item, t),
-      onActivate: () => onNavigate(itemRoute(item, request)),
+      // Only these three item kinds have distinct detail Routes. The other
+      // listings are already their deepest account; a drill would reopen the
+      // same list and advertise an action that does nothing.
+      onActivate: item.kind === "activeBaseFile"
+        || item.kind === "artifact"
+        || item.kind === "rawValue"
+        ? () => onNavigate(itemRoute(item, request))
+        : undefined,
     };
     switch (item.kind) {
       case "timelineOccurrence":
