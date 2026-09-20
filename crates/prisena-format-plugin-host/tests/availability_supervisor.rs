@@ -5,15 +5,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use prisena_format_plugin_host::contract::{
+    ArtifactFileDeclarationV1, ArtifactFileRole, ArtifactIdentity, CoarseBuildGroup,
+    CoarseBuildGroupKind, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
+    INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILES_PER_PACKAGE, OPERATION_CATALOG_ARTIFACT_ID_V1,
+    PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1, RecognitionCandidateKind,
+    RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1, SelectedWorkerDeclarationV1,
+    SelectedWorkerOperationV1, Sha256Digest, SourceMode, StartupAdmissionDiagnosticCode,
+    WorkerAvailabilityStatusV1, WorkerLaunchPolicyV1, WorkerRecoveryStateV1,
     lifecycle_test_operation_catalog_v1, lifecycle_test_peer_operation_catalog_v1,
-    managed_startup_contract_identity_v1, ArtifactFileDeclarationV1, ArtifactFileRole,
-    ArtifactIdentity, CoarseBuildGroup, CoarseBuildGroupKind, FormatContributionV1,
-    FormatPackageManifestV1, FormatProviderV1, PlatformIdentity, PluginInventoryV1,
-    RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1,
-    SelectedWorkerDeclarationV1, SelectedWorkerOperationV1, Sha256Digest, SourceMode,
-    StartupAdmissionDiagnosticCode, WorkerAvailabilityStatusV1, WorkerLaunchPolicyV1,
-    WorkerRecoveryStateV1, INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILES_PER_PACKAGE,
-    OPERATION_CATALOG_ARTIFACT_ID_V1, PACKAGE_SCHEMA_V1,
+    managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
     AvailabilityErrorCode, AvailabilitySupervisorConfig, ExplicitInventoryProvider,
@@ -477,10 +477,12 @@ fn lane_loss_is_isolated_retry_mints_a_fresh_epoch_and_shutdown_reaps_peer_group
             && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
     });
     let stopped = supervisor.read_directory().unwrap();
-    assert!(stopped
-        .workers
-        .iter()
-        .all(|entry| entry.status == WorkerAvailabilityStatusV1::Stopping));
+    assert!(
+        stopped
+            .workers
+            .iter()
+            .all(|entry| entry.status == WorkerAvailabilityStatusV1::Stopping)
+    );
 }
 
 #[test]
@@ -618,10 +620,12 @@ fn trusted_ownership_collision_implicates_a_missing_package_before_any_launch() 
         worker(&directory, "missing-worker").status,
         WorkerAvailabilityStatusV1::Failed
     );
-    assert!(directory
-        .workers
-        .iter()
-        .all(|entry| entry.epoch_reference.is_none()));
+    assert!(
+        directory
+            .workers
+            .iter()
+            .all(|entry| entry.epoch_reference.is_none())
+    );
     supervisor.start();
     assert_eq!(supervisor.read_directory().unwrap(), directory);
 }
