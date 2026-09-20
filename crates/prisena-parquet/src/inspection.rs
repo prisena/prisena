@@ -1774,10 +1774,10 @@ pub async fn preview_parquet_data_from_random_access(
     if let Some(row_groups) = plan.row_groups.clone() {
         builder = builder.with_row_groups(row_groups);
     }
-    let arrow_schema = Arc::clone(builder.schema());
     let stream = builder
         .build()
         .map_err(|error| format!("Could not build remote Parquet data preview reader: {error}"))?;
+    let arrow_schema = Arc::clone(stream.schema());
     let batches = stream
         .try_collect::<Vec<_>>()
         .await
