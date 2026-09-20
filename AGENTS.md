@@ -48,7 +48,9 @@ source repository.
   Settings document persists all 20 `workerJobs` values with frozen per-Job
   and per-call snapshots and acknowledged admission revisions. Rollback of the
   cutover is an exact source revert plus a rebuilt prior artifact/receipt,
-  never an in-process fallback. Product routing evidence remains with #323.
+  never an in-process fallback. Dated cutover/variant gate evidence is in
+  `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md` and #323; native WKWebView and
+  distribution acceptance remain separate.
 - For changes to Worker source/output authority, Sessions, Jobs, Query,
   generation, helpers, failure or teardown, read
   `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`. For inventory, package verification,
@@ -77,7 +79,7 @@ source repository.
   decompression and sync-validation bounds, and terminate core's reader after
   its first error. This source is distinct from the unrelated crates.io
   `arrow-avro` dependency. Source changes require the vendored verifier and the
-  focused checked-reader plus core Query gates.
+  focused checked-reader plus Worker Query gates.
 - ADR-0022 originally accepted published `paimon` and `paimon-datafusion`
   `0.3`; remote Paimon now pins both to immutable community revision
   `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8` (versioned `0.4.0`) for its
@@ -90,8 +92,8 @@ source repository.
   containment gate, which is implemented and exercised by the adversarial
   fixtures under `test-data/paimon/`. Prisena additionally constructs no REST
   catalog, no REST environment, and no Paimon-owned cloud FileIO; the remote
-  FileIO wraps only `prisena-core::remote_access`'s contained read-only Operator. It calls no
-  vector-search, hybrid-search, full-text, or index-build builder.
+  FileIO wraps only the Default Format Worker's contained, read-only Operator.
+  It calls no vector-search, hybrid-search, full-text, or index-build builder.
 - ADR-0082 adds Iceberg, Delta Lake, and Hudi as three static sibling table-
   format modules at the existing Session seam. ADR-0083 and ADR-0084 pin exact
   unreleased upstream Delta and Iceberg revisions; ADR-0085/ADR-0086 govern the
@@ -211,10 +213,11 @@ Iceberg/Delta/Hudi local debug-bundle native functional pass recorded below:
 7. Open Latest Revision as a new Session and File Tab for the stored canonical
    path. Copy a SQL draft and newly validated File route, but never copy the
    Latest Run or revision-scoped Node References.
-8. Register each Session's unchanged path or exact bound table provider in
-   DataFusion as the fixed read-only table `data`. Fully execute only
-   one query at a time across the process; keep each Session's Latest successful
-   Run independent.
+8. When public Query is compiled, register each Session's unchanged path or
+   exact bound table provider in DataFusion as the fixed read-only table
+   `data`. Execute Query as a Worker Job under the frozen accepted policy,
+   allowing at most one unfinished Query per Session and keeping each Session's
+   Latest successful Run independent.
 9. Display engine-native Plan Artifacts through typed Map/Profile projections
    and authoritative Raw evidence, plus one active Run Tab's bounded Results in
    the Run Result Tool View and bounded Arrow batch summaries.
@@ -303,8 +306,8 @@ same-pass Query Scan Account, and table/index payload-level Physical Artifact
 Detail are out of scope for this slice. Active ORC- and Avro-backed Paimon data
 files now retain format-native structure and support drill-in, Preview,
 Introspect where applicable, and independent Target Open. Directory datasets built from loose files, a third
-visible Pane, saved Session or Run history, semantic Comparison, query
-cancellation, packaging, signing, and Workspace/layout/Session persistence remain out of scope
+visible Pane, saved Session or Run history, semantic Comparison,
+distribution signing/notarization, and Workspace/layout/Session persistence remain out of scope
 until a recorded product decision adds them.
 
 ADR-0053 through ADR-0056 and `docs/S3_REMOTE_READING.md` record and govern the
@@ -342,8 +345,9 @@ Window AppKit sheet, exact device-local Keychain operations, staged static-
 credential commit/compensation, deferred final-lease cleanup, and the safe
 Connection command set. A native Window directory now owns one isolated
 Workbench per trusted WebviewWindow label, enforces zero/one path ownership,
-focuses an existing path owner or creates a new Window, and shares the
-process-wide query Run gate plus aggregate published-Session admission.
+focuses an existing path owner or creates a new Window, and shares one
+process-wide Worker registry. The Worker schedules Jobs and admits retained
+Sessions across those Windows under its frozen policies.
 Connections is a peer Activity with inline
 management, optional bounded Bucket Discovery, manual Mount, exact-Revision
 AWS HeadBucket region resolution that persists only a fixed result, and
@@ -357,9 +361,11 @@ retains Manifest plus Parquet/ORC/Avro child structure, rebuilds one pinned prov
 each fresh-budget Query, and rejects unknown objects and every mutation method.
 Iceberg starts only from an explicit metadata JSON; Delta starts from a bounded
 `_delta_log` recognition; Hudi starts from a bounded `.hoodie` recognition.
-Core freezes each adapter's exact positive Object Revisions and required
-negative absence observations, then later Query/Open Latest reacquires a fresh
-Generation through the same retained Connection Revision and Mount binding.
+The Worker adapters freeze their exact positive Object Revisions and required
+negative absence observations. The Host retains the delegated source binding;
+ConnectionAuthority reacquires a fresh credential Generation from that exact
+Connection Revision and Mount binding for later Query or Open Latest, which
+the Worker validates before reading.
 The deterministic injected-transport matrices exercise these paths. The exact
 pinned arm64 Silo lane passed all three adapters on 2026-08-30, including
 SigV4/request-signed discovery, format Query/Open Latest, endpoint stop,
@@ -437,13 +443,13 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs`, the single host composition since the Application Worker Cutover | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state and background release. Worker adapters own native Session identities, arenas, providers, Retained Accounts and Open Budget enforcement; the host performs no structure or cross-Worker resource admission |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make accepted cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |
 | Native Parquet inspection | The `prisena-parquet` module interface, reached from the Default Format Worker's Parquet adapter after it resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure without source I/O, qualify Page-row evidence, and keep Preview and bounded Page Detail as explicitly validated live reads |
-| Native Paimon table inspection | The `prisena-paimon` module interface, reached through the Default Format Worker's matching Session adapter | Select one Snapshot and its exact referenced Schema; build one immutable Current Revision arena with occurrence/artifact/entry/data-identity layers, exact membership, typed layout/changelog/index/DV/provider evidence, and bounded retained values; let core compose admitted active Parquet, ORC, and Avro child arenas; mint namespace-specific identity, artifact, and File References; and keep format-native Preview/Introspect/query as live reads. Existing Manifest operations are thin projections over this arena |
+| Native Paimon table inspection | The `prisena-paimon` module interface, reached through the Default Format Worker's matching Session adapter | Select one Snapshot and its exact referenced Schema; build one immutable Current Revision arena with occurrence/artifact/entry/data-identity layers, exact membership, typed layout/changelog/index/DV/provider evidence, and bounded retained values; let the Worker adapter compose admitted active Parquet, ORC, and Avro child arenas; mint namespace-specific identity, artifact, and File References; and keep format-native Preview/Introspect/query as live reads. Existing Manifest operations are thin projections over this arena |
 | Native Iceberg table inspection | The `prisena-iceberg` module interface, reached through the Default Format Worker's matching Session adapter | Bind an explicit metadata authority to one exact v1/v2 Snapshot, retain and audit the metadata/Manifest/data/delete inventory, mint admitted Parquet/ORC/Avro member references, and construct the exact static DataFusion provider from caller-owned local or contained storage. Catalog lookup, refresh, v3, encryption, and Puffin DV stay typed terminal outcomes |
 | Native Delta table inspection | The `prisena-delta` module interface, reached through the Default Format Worker's matching Session adapter | Reconcile one exact Bound Version from log/checkpoint/sidecar actions, retain protocol/metadata/action/data/CDF/DV evidence and member references, and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
 | Native Hudi table inspection | The `prisena-hudi` module interface, reached through the Default Format Worker's matching Session adapter | Select one completed Timeline Instant, retain Timeline/File Group/File Slice/log/capability evidence, mint admitted active-base references, and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unsupported table versions and unproved MDT/LSM/native-index paths remain explicit |
-| Offline generation | `prisena-generator`, composed by the Default Format Worker's format adapters and reached through the generic `dispatch_format_generation` Job (ADR-0146) | Own TPC-H rows, fixed format writers, one process generation, Window-scoped output authority, cancellation/drain, and exclusive complete-batch publication; published targets enter normal Open through opaque results |
+| Offline generation | `prisena-generator`, composed by the selected Default Format Worker adapters and reached through the generic `dispatch_format_generation` Job (ADR-0146) | Own TPC-H rows and six build-selectable Rust writers; the Worker owns Window-scoped output authority, bounded Job scheduling, cancellation/drain and exclusive complete-batch publication; published targets enter normal Open through opaque results |
 | Native command façade | The 58 generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
-| Native Query orchestration | `dispatch_format_query` on the host plus the Default Format Worker's DataFusion seam in `crates/prisena-default-worker/src/query_engine.rs` | Route one Session-bound Query to its Inspection owner as a Job on the host; own read-only SQL policy, frozen engine settings, source preparation and the bounded Run envelope inside the Worker |
+| Native Query orchestration | `dispatch_format_query` on the host plus the Default Format Worker's DataFusion seam in `crates/prisena-default-worker/src/query_engine.rs` | The host dispatches a Session-bound Query Job to its Inspection owner; the Worker owns read-only SQL policy, frozen engine settings, source preparation and the bounded Run envelope when public Query is selected |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs`, reached only from the Default Format Worker | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/`, with the shared grammar in `src/components/primitives/AccountGridPage.tsx` | Render every ordinary File and Run middle page as an Account Grid with typed identity, coverage, provenance, bounded collections, and source boundary; keep Query and Plan as the two intentional full-bleed exceptions and never invent evidence |
 | Physical Introspect presentation | Parquet/ORC leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position or ORC storage-framing variant in Physical entries; keep Page/Stream Stored payload as a direct typed Editor child with no additional I/O. Avro Detail stays inline and CSV has no Introspect subject |
@@ -453,11 +459,11 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
 Keep interfaces small and put complexity behind them. The accepted remote
-slice follows ADR-0053 through ADR-0056: local and S3 are
-the two real format adapters, concrete settings/Keychain ownership stays in
-`prisena-core`/`src-tauri`, and no universal storage or persistence interface is
-added. The browser mock remains a visual-development adapter and is not proof
-that the native remote seam or its acceptance gates work.
+slice follows ADR-0053 through ADR-0056: local and S3 are source forms for
+the Worker-owned format adapters, concrete settings/Keychain ownership stays
+in `prisena-core`/`src-tauri`, and no universal storage or persistence
+interface is added. The browser mock remains a visual-development adapter and
+is not proof that the native remote seam or its acceptance gates work.
 
 The ADR-0034/ADR-0035/ADR-0040 Tool Dock Layout, with ADR-0045's implemented
 restoration of Physical entries as a sixth fixed View, is a separate presentation module, orthogonal to
@@ -481,11 +487,12 @@ native command, PTY/Terminal, extension registry, or detached window.
 - `src/api/index.ts` is the frontend/native seam. Native command payloads enter the
   frontend as `unknown` and are normalized there.
 - Browser execution is explicitly `browserMock` visual/interaction preview
-  over illustrative Parquet/ORC/Avro/CSV/Paimon/Iceberg/Delta/Hudi fixtures
-  only. Never present it
+  over illustrative fixtures for the formats selected in that build. Never present it
   as native parser, filesystem, containment, or DataFusion evidence.
-- The Tauri backend owns native file access, format metadata, DataFusion
-  execution, Arrow arrays, and in-memory native state.
+- The Tauri Host owns native source acceptance, Windows, Connections,
+  Keychain and bounded presentation state. The selected Rust Worker owns
+  format capture, metadata arenas, DataFusion execution, Arrow arrays and
+  native Inspection Sessions.
 - A local or remote Workspace Root is discovery only. It owns no Tab, Inspection
   Session, Revision, Run, route, or evidence, and it is not a directory-backed
   dataset.
@@ -500,16 +507,20 @@ native command, PTY/Terminal, extension registry, or detached window.
 - Root-level listing without a Cursor is refresh: it starts a new generation and
   invalidates that Root's prior entries and cursors. Removing a Root releases
   discovery only and never closes a Tab or Session.
-- All S3 requests remain inside `prisena-core::remote_access` and consume one
-  native `AccessLease`; never register or expose raw `AmazonS3`, credentials,
-  endpoints, buckets, object keys, signed requests, Version IDs, ETags, ranges,
-  or service continuation tokens through IPC or DataFusion.
+- The Host's `prisena-core::remote_discovery` makes bounded S3 discovery and
+  recognition requests only; it reads no object body. Selected Worker source
+  adapters make contained, revision-guarded object-body requests under the
+  delegated Session source and fresh Job credential generation. Keep raw
+  `AmazonS3`, credentials, endpoints, buckets, object keys, signed requests,
+  Version IDs, ETags, ranges and service continuation tokens out of WebView
+  IPC and public Query registration; the private Host/Worker credential RPC
+  follows ADR-0140.
 - Every remote operation freezes schema/policy 2 Remote Read Budget values
   owned by `prisena-model`; request/attempt/time/range/transport/concurrency/
   cache limits in runtime must come from that value. Remote Paimon optional
   closure work is transactional, required final-freeze work owns a real ledger
   and scheduler reserve, and retained accounting includes sorted positive and
-  negative records plus closure/object-set owner and one retained lease/
+  negative records plus closure/object-set owner and the retained source/
   Connection binding. Credentials and process cache are not Session retention.
 - Every remote object read first binds a non-null Version ID or the explicitly
   weaker ETag-conditioned observation. Version reads carry `versionId`; the
@@ -517,13 +528,15 @@ native command, PTY/Terminal, extension registry, or detached window.
   identity drift, redirects, full-object fallback, out-of-prefix keys, and
   writes fail closed under the frozen operation budget.
 - Remote Paimon may run only through the caller-injected, table-rooted,
-  revision-guarded, read-only Operator in `remote_access`. Open freezes every
+  revision-guarded, read-only Operator supplied by its Worker source adapter.
+  Open freezes every
   admitted positive Object Revision and negative absence observation; later
   Preview/Query operators may read only that closure with a fresh purpose
   budget. Do not enable Paimon `storage-s3`, add a second signer, stage complete
   objects, or treat the still-open provider/native/artifact gates as passed.
 - Remote Iceberg, Delta, and Hudi likewise receive only their caller-owned,
-  revision-aware read seam from `remote_access`; the leaf modules receive no
+  revision-aware read seam from their Worker source adapters; the leaf modules
+  receive no
   `AccessLease`, credential, bucket, endpoint, catalog, signer, or arbitrary
   object-key authority. Each Open freezes its complete admitted positive and
   negative closure, and every mutation or unknown read fails closed.
@@ -544,47 +557,50 @@ native command, PTY/Terminal, extension registry, or detached window.
   descriptor-bound or TOCTOU-safe containment; concurrent path replacement is
   a documented prototype limitation and release blocker until the native layer
   uses descriptor-relative no-follow traversal/opening.
-- Every native metadata or query call identifies one opaque Window-owned,
-  process-local Inspection Session. Tauri derives the Workbench from the
-  invoking WebviewWindow, and the WebView never chooses a Window or Session by
-  path.
-- `pick_parquet` creates a new Session. `open_latest_revision` can reuse only an
-  existing Session's stored canonical path and also creates a new Session.
-  `close_inspection_session` releases only the named Session.
-- Every Open path freezes schema 2 / `open-budget-v2`; replacing the Workbench
+- Every native inspection or Query call uses one opaque Window-owned Host
+  Session Handle, which resolves the Worker and its epoch-scoped native
+  Session. Tauri derives the Workbench from the invoking WebviewWindow; the
+  WebView never chooses a Window, Worker or Session by path.
+- `pick_local_open_source` or `accept_workspace_entry_source` accepts only a
+  recognized format selected in the build and returns a delegated source
+  reference. `dispatch_format_operation` opens a new Worker Session as a Job;
+  explicit Reopen or Latest Revision uses the retained authorized source and
+  creates a fresh Session. `close_format_session` releases the File reference
+  to the named opaque handle; its final File/Run reference triggers background
+  Worker Session release.
+- Every Open Job freezes schema 2 / `open-budget-v2`; replacing the Settings
   policy affects only later attempts and published Sessions never
   grow, evict, spill, or refetch structure to follow a new value. Keep adjustable
-  Open limits centralized in `prisena-model`, so a future settings panel can
-  replace the policy without duplicating constants in format routes or the
+  Open limits centralized in `prisena-model`, so Settings can apply the policy
+  without duplicating constants in format routes or the
   frontend adapter.
 - Current Revision uses namespaced counts and a 16 MiB incremental retained
   pool. Whole optional sections commit independently or become typed
   `notRetained`, and optional work cannot consume the required final-capture
-  reserve. Run Evidence V1 and Physical Detail V1 are model contracts only
-  until their lifecycle consumers are implemented.
-- ADR-0117 admits at most two active-or-draining source Opens across the process.
-  Each Window owns up to 32 pending requests; the process admits at most 64.
-  Additional accepted requests keep independent Opening Tabs and wait in FIFO
-  order without starting capture or consuming the capture deadline. Its
-  `openRequestId` is correlation only,
-  not authorization or identity. Accepted cancellation remains `canceling`
-  until all capture work and temporary subjects drain; publication that wins
-  the same atomic claim inserts the Session and its Retained Account together.
-  No failed or canceled attempt may publish either one.
+  reserve. Run Evidence V1 and Physical Detail V1 have Worker-owned lifecycle
+  consumers; retain their format-native availability and budget boundaries.
+- The Host accepts an Open source before Worker readiness or queueing and
+  retains its grant independently of later Workspace Root changes. The Worker
+  schedules Open Jobs under the frozen configurable policy, rather than
+  ADR-0117's former process-wide two-Open gate. Each accepted request keeps
+  its Opening Tab; `openRequestId` is correlation only, not authorization or
+  Session identity. Cancellation remains `canceling` until capture and
+  temporary subjects drain. Only a complete Worker-local publication binds
+  the Session and its Retained Account; failed or canceled attempts publish
+  neither.
 - A successful Session contains a complete admitted Open-time Structure
   Snapshot: every supported reachable subject is retained as `available` or a
   terminal typed availability, never lazy/unloaded. Final Revision Witness
   drift at a binding root rejects Open; a damaged Paimon artifact or active
   child may instead retain an explicit unavailable/conflict outcome and disable
   Query only according to ADR-0050.
-- `pick_paimon_table`, `pick_delta_table`, and `pick_hudi_table` create new
-  Sessions through native directory pickers. `pick_iceberg_metadata_json`
-  first authorizes the table root and then selects one explicit metadata JSON.
-  Explorer activation can introduce only entries already recognized under its
-  opaque Root: Paimon/Delta/Hudi table directories or an Iceberg metadata JSON.
-  Opening dispatches on target kind
-  through the same `open_latest_revision`, `close_inspection_session`, and
-  `run_query` commands rather than adding parallel Paimon-only versions.
+- The generic `pick_local_open_source` picker accepts recognized selected
+  standalone files, Paimon/Delta/Hudi table directories, and an explicit
+  Iceberg metadata JSON under its authorized table root. Explorer activation
+  can introduce only recognized entries under its opaque Root. Opening,
+  Reopen, close and optional Query use the generic source, Session and Worker
+  Job commands, never per-format Tauri commands. A private table child reader
+  does not grant a standalone Open target in an unselected build.
 - The table-format seam sits at the Session, not at a runtime registry or one
   universal per-command
   structure interface: the Session registry and its protocol — open, close,
@@ -596,8 +612,8 @@ native command, PTY/Terminal, extension registry, or detached window.
 - One Paimon Session owns exactly one immutable Current Revision arena.
   Occurrence, shared Artifact, entry occurrence, native data identity, pure
   identity reference, Paimon Artifact Reference, and File Reference are
-  separate namespaces. `get_paimon_current_revision_account` and
-  `get_paimon_account_page` are bounded zero-I/O projections; the older
+  separate namespaces. Paimon Current Revision and Account Page requests use
+  `project_retained_format_evidence` as bounded zero-I/O projections; the older
   Manifest operations remain thin projections and must not rebuild or retain a
   second semantic copy.
 - Paimon Active-file membership uses the exact pinned DELETE-set semantics and
@@ -624,10 +640,9 @@ native command, PTY/Terminal, extension registry, or detached window.
   inside a Session. For a standalone Parquet Session, an absent reference
   means the Session's own file. For a table Session, a File Reference can be
   minted only by that exact retained arena for an admitted physical member;
-  `get_row_groups`,
-  `get_column_chunks`, `get_parquet_pages`, `preview_parquet_data`, and
-  `get_parquet_page_detail` accept it as one optional parameter and reuse their Parquet implementation
-  unchanged for Parquet members, so containment on drill-in is structural rather than a rule to
+  retained Row Group/Column Chunk/Page projections and live Preview/Page Detail
+  Job requests accept it as one optional parameter and reuse their Parquet
+  implementation for Parquet members, so containment on drill-in is structural rather than a rule to
   remember. A reference that did not come from the validated walk must be
   rejected, and that rejection must stay tested.
 - Level navigation nests rather than replaces: stepping from a Paimon table's
@@ -635,9 +650,10 @@ native command, PTY/Terminal, extension registry, or detached window.
   pointing at that table's data file (the Paimon route's `within` field
   carries the nested Parquet route) instead of quietly becoming a claim about
   a standalone file. A data file may also be opened as its own standalone
-  Parquet Target through `open_paimon_data_file_as_target`, which accepts only
-  a walk-minted File Reference; the standalone Target and the file reached
-  inside the table are distinct Inspection Targets with independent Sessions
+  Parquet Target through a generic Worker Open Job only when standalone
+  Parquet is selected; it accepts only a walk-minted File Reference. The
+  standalone Target and the file reached inside the table are distinct
+  Inspection Targets with independent Sessions
   and no asserted relationship.
 - A File Tab references one Session and owns one mutable File-or-Query Route
   plus one replaceable route-local Preview slot projected only through the
@@ -710,8 +726,8 @@ native command, PTY/Terminal, extension registry, or detached window.
   100. Open captures the complete admitted Page inventory and caps it at the
   Open Budget's aggregate Parquet-subject or Paimon-child allowance (500,000 by
   default); one decoded header remains capped at 64 KiB. Those defaults live in
-  the versioned policy, not in route handlers, so a future settings panel can
-  replace them for later Open Attempts.
+  the versioned policy, not in route handlers; a committed policy change
+  affects later Open Attempts, not an accepted attempt or published Session.
 - `ordinal` identifies physical order among every Page in one Column Chunk;
   optional `dataPageOrdinal` counts only Data Page V1/V2. Neither is stable
   across Target Revisions. The WebView may submit validated structural ordinals
@@ -776,7 +792,9 @@ native command, PTY/Terminal, extension registry, or detached window.
   They do not assert identity across Plan Phases, Execution Runs, or engines.
 - The WebView retains at most 500 result rows and 64 batch summaries. A cell is
   truncated to 4,096 characters. Limit changes require tests and documentation.
-- Only one query executes at a time.
+- When public Query is selected, the Worker admits at most one unfinished
+  Query per Session and schedules eligible Jobs under its configurable
+  Worker capacity. There is no process-wide one-Query gate.
 - A successful query replaces only its owning Session's Latest Run pointer,
   leaves the File Tab in Query, and appends a new Run Tab at Summary. A failed
   query stays in Query and preserves the Session's prior successful Run and all
@@ -791,9 +809,9 @@ native command, PTY/Terminal, extension registry, or detached window.
   containment rejection, incomplete Manifest closure, active-child failure,
   identity conflict, or missing provider input disables the run control with
   an explicit reason. The registered Paimon table
-  provider implements `insert_into`; the read-only `SQLOptions` statement
-  policy above is the only thing between a query and that write path, so treat
-  any future relaxation of `SQLOptions` as touching this guarantee.
+  provider implements `insert_into`; the Worker read-only SQL policy and
+  mutation-denying source authority must both remain enforced. Treat any
+  future relaxation of `SQLOptions` as touching this guarantee.
 - Parquet Row Group, Column Chunk, and Page structure projection performs no
   stat, open, or read after publication. Preview, Page Detail, Query, refresh,
   and a separate-target Open remain Live Source Reads and reject a changed path
@@ -840,22 +858,18 @@ native command, PTY/Terminal, extension registry, or detached window.
   `notRetained` disposition naming the limiting axis and never fails an Open,
   never displaces required structure, and never crowds required evidence out of
   the subject's retention. Retained Offset Index bytes are charged to that
-  Session's Retained Account, so they count toward process admission.
+  Session's Retained Account, so they count toward Worker admission.
 - External Parquet Column Chunk files are not followed by this prototype.
-- Query result rows use row- and cell-limited JSON over the Tauri interface. Do
-  not label the current transport as Arrow IPC or as having a total byte cap.
-- Current collection limits bound item counts and individual result cells, not
-  total response bytes. Plan evidence has its own documented per-field and
-  per-collection limits, but schema text, SQL, metadata strings, result width,
-  and the complete `QueryResult` still need an overall payload budget; do not
-  claim a hard IPC byte bound.
-- Published Session count and Retained Account bytes are admitted across all
-  native Windows against each Open Attempt's frozen process policy. A Session
-  close or Workbench drop releases its process permit; Window registries remain
-  independent. Every format shares the early Session-count gate; final atomic
-  publication still checks both count and bytes. This account excludes allocator
-  overhead and Query memory, and
-  visible Pane count does not bound open Tabs or process RSS.
+- Query result rows use bounded private JSON over the Host/Worker gRPC Job
+  lanes and a bounded WebView projection; do not label the transport Arrow IPC.
+  The frozen Job policy bounds rows, cells, batch summaries and aggregate
+  result payload, while fixed parser/wire bounds remain independent of Settings.
+- The Worker admits published Session count and Retained Account bytes across
+  its format adapters under each Open Job's frozen policy. A Session close or
+  Worker epoch teardown releases that admission; Window registries remain
+  independent and the Host keeps no cross-Worker structure ledger. This
+  account excludes allocator overhead and Query memory, and visible Pane count
+  does not bound open Tabs or process RSS.
 - Keep the Tauri command and capability surface minimal. New commands must be
   registered explicitly and receive only the permissions they need.
 - Do not add network access, shell/process execution, broad filesystem access,
@@ -878,13 +892,13 @@ native command, PTY/Terminal, extension registry, or detached window.
   on malformed files or SQL.
 - Use blocking workers for synchronous filesystem or footer work that could
   stall the async runtime.
-- For local Parquet Open, keep `parquet_open.rs` as core's adapter to the
-  leaf-owned `ParquetCaptureControl`. Hot loops use cheap `check_live`; publish
-  progress in completed Row Group units. Cancellation drain clears live resource
-  guards while preserving completed work and delivered-byte counters. Only an
-  independent local Parquet Session uses `LocalParquetOpenAttempt` and its
-  attempt-start process-headroom hint; generic attempts carry no optional hint,
-  and whole-table children keep their owning table's budget. Count every actual
+- For local Parquet Open, keep the Default Format Worker's
+  `parquet_adapter.rs` as the adapter to the leaf-owned
+  `ParquetCaptureControl`. Hot loops use cheap `check_live`; publish progress
+  in completed Row Group units. Cancellation drain clears live resource guards
+  while preserving completed work and delivered-byte counters. A standalone
+  Parquet Session uses its frozen Worker read policy and retained headroom;
+  whole-table children keep their owning table's budget. Count every actual
   Page-header read-ahead byte, including payload or following-header bytes,
   toward metadata-source reads; the parser's `headerBytes` is a different count.
   When changing capture or accounting, read the 2026-09-06 follow-ups
@@ -998,7 +1012,7 @@ changes the canonical fixture.
 | Fixture generator or tracked Parquet | Generate and smoke-query a disposable fixture; run Rust checks |
 | Offline Generator | Run the six Rust writer tests, Worker Job/cancellation/publication gates, frontend/native Generator checks, and offline `.app` smoke; verify ORC/Hudi Generate Functions and helper resources are absent while their Open/Query tests still pass |
 | Paimon table inspection, containment, or query code | Rust format, unit tests including the containment and adversarial-fixture cases, and Clippy; native smoke test (below) before any release claims Paimon support |
-| Iceberg, Delta, or Hudi table inspection/query code | Format-leaf and core deterministic matrices, Rust format/locked workspace tests/Clippy, strict frontend decoder and Account Grid tests, and Browser Mock; additionally require that format's real Silo, native WKWebView, signing/notarization, and shipping-exclusion gates to pass before a remote or release claim |
+| Iceberg, Delta, or Hudi table inspection/query code | Format-leaf and Worker deterministic matrices, Rust format/locked workspace tests/Clippy, strict frontend decoder and Account Grid tests, and Browser Mock; additionally require that format's real Silo, native WKWebView, signing/notarization, and shipping-exclusion gates to pass before a remote or release claim |
 | Tracked fixtures under `test-data/paimon/` | Regenerate only through the reference Java Paimon/Spark pipeline in `docs/research/paimon-snapshot-correctness-verification.md`; do not hand-edit tracked Avro/ORC bytes |
 | Dependency or lockfile | Locked build/tests; review manifest and lockfile together |
 | Cross-stack behavior | All automated checks and the native workflow below |

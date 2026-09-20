@@ -101,12 +101,13 @@ phase-complete `prepared`/`development`/`application` receipts. A receipt
 proves only its named phase; the application receipt covers the host, the
 frontend and the assembled unsigned `.app`.
 
-Every redirect PR runs the checks assigned by its implementation issue plus the
-relevant existing behavior matrix. The product routing evidence that remains
-with #323 covers all eight local/contained-remote Open/Query routes,
-Generator resources, multi-Window lifecycle, Worker loss/retry,
-Settings, native UI and exact bundle assembly. Browser Mock and the old
-lifecycle Worker are supporting evidence, not native acceptance.
+The [cutover evidence record](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
+links the exact #344, #353, #355, #356 and #357 gates, artifact identities and
+rollback record. [#323](https://github.com/prisena/prisena/issues/323)
+reconciles those dates and limits across the living documents. Browser Mock,
+isolated gRPC tests and CI Silo are distinct from a current real WKWebView
+picker/Open/Query/Generate/teardown pass; signing and notarization remain
+separate.
 
 The development profile uses limited debug information (`debug = 1`) to reduce
 local compilation work. Source locations remain available, but full local

@@ -2,10 +2,11 @@
 
 > [!IMPORTANT]
 > [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
-> removes the non-Rust ORC and Hudi Generate Functions. The Generator offers
-> Parquet, Avro OCF, CSV, Paimon, Iceberg and Delta Rust writers. ORC and Hudi
-> remain inspection and Query targets. The code cleanup is tracked by
-> [Remove non-Rust ORC and Hudi generation and helper toolchains](https://github.com/prisena/prisena/issues/352);
+> removed the non-Rust ORC and Hudi Generate Functions in
+> [#353](https://github.com/prisena/prisena/pull/353). The default build offers
+> Parquet, Avro OCF, CSV, Paimon, Iceberg and Delta Rust writers; ADR-0148 can
+> select any subset of those six at build time. ORC and Hudi remain eligible
+> inspection and Query targets when compiled, but never Generate targets.
 > On 2026-09-20 the six Rust writers passed real-output and typed-validation
 > tests, the native Generator panel showed exactly six format choices, and
 > both dev and release unsigned `.app` receipts excluded the old helpers.
@@ -15,7 +16,7 @@
 > for the earlier product. It does not establish current generation support.
 
 The Default Format Worker owns Generate Jobs, one create-only output grant,
-the six writers, staging, validation, cancellation/drain and no-replace
+the selected Rust writers, staging, validation, cancellation/drain and no-replace
 publication. The host owns the picker, Window presentation, Finder Reveal
 and ordinary fresh Open. Existing Sessions and SQL remain read-only.
 [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
@@ -24,19 +25,20 @@ records the retained Worker lifecycle and
 records the retained format-native controls.
 
 ## Use
-## Use
 
 Select **Data generator** in the far-left Activity Bar. The Primary Sidebar
 shows the generation flow: four steps — Dataset, Tables, Format & settings,
 Destination — one open at a time. Each step's header states what the step
-currently says (for example `TPC-H · SF 0.01`, `8 of 8 tables`,
-`Parquet · default settings`) and marks a step that needs attention; every
+currently says (for example `TPC-H · SF 0.01`, `8 of 8 tables`, and, in the
+default build, `Parquet · default settings`) and marks a step that needs attention; every
 step stays reachable out of order because the defaults are all valid.
 Choose one or more TPC-H tables and one output format, choose one of SF 0.001,
 0.01, 0.1 or 1, then choose the current local Workspace directory or a separate
 output folder. The launch row beneath the steps restates
 `tables → format → outputs` and holds the one Generate.
-The default scale is 0.01; all tables and Parquet are initially selected.
+The default scale is 0.01 and all tables are initially selected. The initial
+format is the first Rust writer compiled into this application: Parquet in
+the default build, but potentially another format in a reduced build.
 
 The output name creates one new child folder. Names are 1–80 ASCII letters,
 digits, dots, underscores or hyphens, beginning with a letter or digit. A

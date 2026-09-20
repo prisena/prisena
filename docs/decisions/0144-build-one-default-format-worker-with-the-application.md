@@ -12,9 +12,9 @@
 > [!WARNING]
 > **Generate/helper composition partially superseded by
 > [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md).**
-> The Worker still owns all eight inspection adapters. ORC and Hudi Generate
-> Functions and their bundled C++/JVM helpers leave the supported application;
-> the remaining six Rust writers stay. The fixed build, engine-free Host,
+> The default Worker still owns all eight inspection adapters. ORC and Hudi
+> Generate Functions and their bundled C++/JVM helpers left the application;
+> the remaining six Rust writers stay. The engine-free Host,
 > source manifest, atomic staging and receipt principles remain in force.
 
 > **Application Worker Cutover implemented on 2026-09-20 by
@@ -23,34 +23,52 @@
 > `selected-worker`, every `embeddedMigration` provider/schema/path and every
 > per-format Tauri command are deleted, and the single host composition lives
 > in `crates/prisena-core/src/host.rs` behind the generic Job/Session command
-> surface. The fixed inventory names exactly one provider for each of the eight
-> formats, the `prisena-default-worker` package staged with both helper
-> closures. Rollback is an exact source revert plus a rebuilt prior
+> surface. The cutover shipped a complete eight-format
+> `prisena-default-worker` with both helper closures; [#353](https://github.com/prisena/prisena/pull/353)
+> then removed ORC/Hudi generation helpers, and
+> [#355](https://github.com/prisena/prisena/pull/355) made the Worker capability
+> set build-selectable. Rollback is an exact source revert plus a rebuilt prior
 > artifact/receipt through the build plan, never an in-process fallback.
 
 > **Helper runtime ownership follow-up accepted in
 > [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
-> Both packaged helper closures remain, and only the Default Format Worker may
-> verify/launch/reap them for matching Generate Jobs. Host build/resource graph
-> and phase-complete receipt rules below remain unchanged.
+> At cutover, only the Worker could verify/launch/reap the packaged ORC/Hudi
+> helpers for matching Generate Jobs. [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md)
+> retired both helpers; Worker ownership of the six Rust writers, Host build
+> graph and phase-complete receipt rules remain.
 
 > **Application Build Plan implemented on 2026-09-19 by
-> [#321](https://github.com/prisena/prisena/issues/321).** `prisena:*` resolve
-> the fixed V2 plan, stage the all-format Default Format Worker package with
-> both helper closures, write prepared/development/application receipts,
-> assemble the exact per-target `.app` and gate normal/build host edges on both
-> macOS targets ([contract](../APPLICATION_BUILD_PLAN.md)). The host cutover
-> landed with #322; the product routing evidence remains with #323.
+> [#321](https://github.com/prisena/prisena/issues/321).** Its fixed V2 plan
+> staged the complete Worker and wrote prepared/development/application
+> receipts. After [#355](https://github.com/prisena/prisena/pull/355),
+> `prisena:*` resolve one configuration-bound V3 plan, stage the selected Rust
+> Worker and assemble the exact per-target `.app`; normal/build host edges are
+> still checked on both macOS targets ([contract](../APPLICATION_BUILD_PLAN.md)).
+> The host cutover itself landed with [#344](https://github.com/prisena/prisena/pull/344).
 
 > **Frontend availability follow-up accepted in
 > [ADR-0145](0145-derive-frontend-capability-availability-from-live-worker-state.md).**
-> The fixed bundle generates the complete Frontend Format Registry; the native
-> Worker catalog and Availability drive callability without build selection.
-> Format features, package composition and cutover rules below remain unchanged.
+> The frontend compiles registrations from the selected build, while the
+> verified Worker catalog and live Availability drive callability. The default
+> build retains the complete format set;
+> [#356](https://github.com/prisena/prisena/pull/356) checks reduced bundles.
 
 - **Status:** Accepted on 2026-09-16. The owner directed the map to adopt the
-  recommended design without another per-question approval round. Production
-  implementation and native/release acceptance remain pending.
+  recommended design without another per-question approval round. The fixed
+  Application Build Plan landed in #321 and the product cutover merged on
+  2026-09-20 as [#344](https://github.com/prisena/prisena/pull/344)
+  (`cfc058d86664e585b28075a3fcdc2aef885c9e4c`). The cutover passed the
+  two-target host dependency gate, 760 Rust and 1,849 frontend tests, a
+  prepared receipt (`d4ab74e6…`), an application receipt (`9dc91173…`),
+  shipping-exclusion audit and required-size light/dark/four-Alignment Browser
+  Mock matrix. Its [rollback record](../research/application-worker-cutover-rollback-20260920.md)
+  restored 1,389/1,390 artifacts byte-identically; `Assets.car` remained
+  nondeterministic under unchanged `actool` input. The pinned Silo CI gate
+  passed, but real native WKWebView checks and an x86_64 application receipt
+  were unverified. Signing and notarization remain unaccepted. ADR-0147 and
+  ADR-0148 subsequently changed the default Generate set and selected
+  composition; their newer receipts replace the cutover receipt for current
+  builds.
 - **Decision ticket:** [Decide worker packaging and the build model after the
   redirect](https://github.com/prisena/prisena/issues/296)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

@@ -3,7 +3,7 @@
 ## Implemented Worker delegation seam and Application Worker Cutover
 
 [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
-changes the intended source interface to trusted first-party Workers receiving
+defines the implemented source interface for trusted first-party Workers receiving
 explicit local paths or resolved remote scope and job-bound credentials. The
 host keeps Connection/Keychain authority and resolves each job through the
 Session's original binding; the Worker enforces read-only scope, expiry,
@@ -66,7 +66,9 @@ provider cannot inherit another Worker's Session or receive source authority
 through fallback. Reserved future compute-channel credentials are distinct from
 storage credentials; source names and local picker grants do not authorize
 uploads or prove cluster access. Killing a wrapper does not prove remote work
-stopped. These are accepted design requirements, not implemented remote support.
+stopped. The external compute-channel design remains reserved; the implemented
+S3-compatible storage reading is a separate read-only path and is not
+release-accepted.
 
 [ADR-0144](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
 requires the packaged application to contain one exact platform-matched Worker
@@ -77,7 +79,9 @@ replace runtime artifact/Hello checks, code signing, notarization or Gatekeeper.
 dependencies through normal and build edges for both supported macOS target
 graphs. The cutover removed static fallback and mixed-provider paths, and
 `bun run prisena:build` is the only application build; signing, notarization
-and release acceptance remain unclaimed.
+and release acceptance remain unclaimed. ADR-0148 selects public formats,
+Query and Rust Generate capabilities at build time; the Host accepts no
+runtime plugin directory or fallback implementation.
 
 [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 exposes only bounded trusted Worker entry/function/profile identities, safe
@@ -88,7 +92,9 @@ presentation: native code rechecks Entry State Revision, Worker epoch, catalog,
 owner and source on every action. Invalid/stale directory state disables calls
 without erasing last-delivered evidence or falling back to compiled Functions.
 The cut-over frontend routes every native read through this directory; native
-and visual acceptance evidence remains with #323.
+and visual acceptance evidence is distinguished in
+[#323](https://github.com/prisena/prisena/issues/323) from the still-unpassed
+current native WKWebView matrix.
 
 [ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 delegates one canonical local parent identity and create-only child name to the
@@ -96,7 +102,8 @@ trusted Worker. It is cooperative path scope, not descriptor confinement; no
 Session, remote credential or existing-table write authority accompanies it.
 Host result receipt never authorizes publication/deletion, and
 ambiguous Worker loss never triggers automatic cleanup or overwrite. The
-cut-over Worker owns the six retained Rust writers under ADR-0147;
+cut-over Worker owns the six retained Rust writer implementations under
+ADR-0147, of which a build may select a subset under ADR-0148;
 release acceptance of these controls is not claimed.
 
 ## Workspace-owned Editor Windows
@@ -189,34 +196,38 @@ a security guarantee.
 
 ## Trust model
 
-The current application is designed for one trusted local macOS user inspecting
-local Parquet files. Each native Window may retain zero or one user-authorized
-local-directory discovery Root and several revision-bound local Inspection
-Sessions. A native directory derives the caller from the trusted
-WebviewWindow label and isolates Root, Session, opaque-ID, and Open-attempt
-state between Windows; only query execution is serialized process-wide. The
-application still adds no directory-backed dataset, remote data plane,
-multi-user isolation, server, telemetry, or update channel.
+The application is a prototype for one trusted local macOS user. A native
+Window owns zero or one user-authorized local-directory or S3 Mount discovery
+Root and several revision-bound Inspection Sessions. The native Window
+directory derives ownership from the trusted WebviewWindow label and isolates
+Root, opaque handle and Open-attempt state between Windows. The Host owns
+Window/Connection/Keychain authority, engine-free discovery and bounded
+presentation records; one first-party Rust Worker owns selected format
+Sessions, source-body reads and Jobs. The default build selects eight
+Inspection formats, public Query and six Rust Generate writers; a strict
+build configuration may omit public formats or capabilities. The implemented
+S3-compatible data plane is not release-accepted. The application has no
+multi-user isolation, inbound server, telemetry or update channel.
 
-The native process is trusted to:
+These trusted native modules can:
 
-- open files selected through the macOS/Tauri picker and retain their canonical
-  paths in opaque process-local Sessions;
-- open directories selected through the native folder picker, retain their
-  canonical paths behind opaque process-local Root references, and enumerate
-  bounded lazy pages of directories and regular `.parquet` or `.pq` candidates;
-- focus the existing owner of a canonical Root, bind a truly blank caller, or
-  create a new owned Window, never appending a second path to one Window;
-- activate a discovered candidate through opaque Root and Entry references,
-  revalidating its canonical location and file stamp before focusing an exact
-  open Revision or creating a fresh Inspection Session;
-- reread only a path already owned by a Session when Open Latest Revision is
-  requested;
-- read Parquet metadata, bounded physical Page headers, and bounded inline data
-  for a named Session and validated structural scope;
-- execute read-only DataFusion SQL;
-- return JSON metadata and summaries to the local WebView, with explicit item
-  and cell limits on selected collections.
+- accept local file/table or directory selections only through native picker
+  or Root authority, recognize selected public formats from verified inventory,
+  and enumerate bounded lazy pages through opaque references;
+- focus the existing owner of a canonical Root, bind a blank Window or create
+  a new owned Window without appending a second Root to one Window;
+- accept a discovered candidate under its current Root authority and carry an
+  exact source grant into Worker Open, even if Root discovery state later
+  refreshes or closes; an already accepted request is not re-admitted through
+  the Root's later generation;
+- delegate exact local paths or contained remote scope and fresh job-bound
+  credentials to the selected Worker, which validates format-native Revision,
+  object closure and read budgets before publishing a Session;
+- run read-only DataFusion SQL as a Worker Query Job only when public Query is
+  compiled; the default policy admits one active Query per Worker and at most
+  one unfinished Query per Session, with configurable bounded scheduling;
+- return bounded private evidence through gRPC to the Host and only decoded,
+  bounded presentation projections to the local WebView.
 
 The WebView receives display paths as local inspection context, but it cannot
 submit an arbitrary filesystem path to a native read command or select another
@@ -239,11 +250,12 @@ ADR-0053 through ADR-0056 and
 [`docs/S3_REMOTE_READING.md`](docs/S3_REMOTE_READING.md) define the security
 contract for the Connection-based S3-compatible slice. Settings, credential,
 Window ownership, guarded transport, remote Root, complete remote Parquet
-Session, and the guarded remote Paimon append-only vertical slice are
+Session, and contained remote Paimon/Iceberg/Delta/Hudi adapters are
 implemented. Remote Paimon freezes a positive/negative object closure and uses
-fresh purpose budgets for Preview and Query. Broader provider/adversarial, native, and
-release gates are not complete. The supported application claim remains
-local-only until those gates pass.
+fresh purpose budgets for Preview and Query. The deterministic and pinned Silo
+lanes cover their stated compatible subsets; broader provider/adversarial,
+native and release gates are not complete. The supported application claim
+remains local-only until those gates pass.
 
 A Tauri-composed `prisena-core::application_settings` owner opens an owner-only
 application-config directory descriptor, accesses fixed children relative to
@@ -263,12 +275,14 @@ Connection/Mount/cleanup mutations are validated as whole candidate documents
 before the same commit boundary. `ConnectionAuthority` owns native identities,
 revision gates, safe projections, and non-serializable leases. The macOS shell
 composes an owner-Window secure AppKit Sheet and exact device-local Keychain
-stage/read/update/delete operations. Separately, the native
-`remote_access` path performs revision-guarded HEAD/range requests, retains
-complete Parquet and Paimon structure arenas, serves guarded live reads and
-private DataFusion readers, and shares only validated revision-keyed cache
-blocks. Paimon's injected Operator admits no write/delete/rename/create-dir or
-unknown post-Open object operation.
+stage/read/update/delete operations. The Host's `remote_discovery` performs
+engine-free, read-only S3 candidate discovery; the Worker alone reads object
+bodies through delegated source authority, freezes format-native positive and
+negative observations, retains structure arenas and serves guarded live reads
+and private provider readers. Its remote adapters use revision-guarded
+HEAD/range requests and validated revision-keyed cache blocks. Paimon's
+injected Operator admits no write/delete/rename/create-dir or unknown
+post-Open object operation.
 The deterministic unit and loopback suites cover its current adversary
 contract. Remote Open Latest
 reacquires a fresh Generation only through the retained Session's exact
@@ -278,8 +292,9 @@ remote Session failures are composed through Tauri. The broader remote Paimon
 fixture/adversarial matrix, signed native, and signed/notarized delivery gates
 are not complete.
 
-The currently implemented, host-mediated access path keeps network and
-credential authority in the native host process:
+The Host mediates Connection and Keychain authority, resolves fresh credentials
+for each reading Job and delegates only its accepted scope. The Worker holds
+those job-bound credentials and performs the object-body network reads:
 
 - The WebView receives only sanitized Connection/Mount/status/evidence
   projections. It cannot receive or submit a Credential Secret, provider,
@@ -292,18 +307,21 @@ credential authority in the native host process:
   Profile, and anonymous are explicit non-fallback Sources; no default AWS
   provider chain, SSO, credential process, ECS, or IMDS path is admitted.
 - During development bring-up, environment-only and the named standard shared
-  static profile are the actionable default Sources because the unsigned build
-  cannot write the Data Protection Keychain. Environment values and standard
+  static profile are the actionable default Sources because the ad-hoc-signed,
+  unentitled build cannot write the Data Protection Keychain. Environment
+  values and standard
   `~/.aws/credentials` / `~/.aws/config` files remain plaintext user-managed
   inputs; Prisena never copies them into settings, never follows ambient profile
   or path overrides, and never silently falls back between Sources. This is an
   explicit interim tradeoff, not a claim that those Sources provide secure
   storage.
-- Every native remote operation requires an opaque Access Lease bound to one
-  exact Connection Revision, independently resolved Credential Generation,
-  target scope, transport policy, and revocation gate. Connection edit never
-  rebinds an existing Session. Prior-Revision revocation and deletion reject
-  new work and late results without erasing retained evidence.
+- Host discovery and Root operations require an opaque Access Lease bound to
+  one exact Connection Revision, independently resolved Credential Generation,
+  target scope, transport policy and revocation gate. Worker reading Jobs
+  receive a delegated source authority and fresh job-bound credentials through
+  that retained binding. Connection edit never rebinds an existing Session;
+  Prior-Revision revocation and deletion reject new work and late results
+  without erasing retained evidence.
 - HTTPS with system trust is the default. Cleartext HTTP is permitted only when
   explicitly selected by that Connection Revision and remains continuously
   warned. The choice does not permit invalid certificates, HTTPS-to-HTTP
@@ -323,8 +341,9 @@ credential authority in the native host process:
 - Parquet data and query paths use guarded ranges. Ignored Range or a returned
   full object is an error, not permission to stage it. Small Paimon metadata may
   be completely read only for a declared purpose under the exact #137 budgets.
-  One retry/cache/request ledger applies to inspection, Paimon, DataFusion,
-  Root Check, and Bucket Discovery.
+  Host discovery and Worker reading each apply their own purpose-bound
+  retry/cache/request budgets; there is no cross-process aggregate byte ledger
+  that proves a total RSS or network-use limit.
 - Successful remote Open must consume ADR-0050 through ADR-0052's complete
   Structure Snapshot and atomic Session Publication Point. Later structure
   navigation performs no network I/O. Preview, Page Detail, query, and
@@ -344,45 +363,51 @@ Mock evidence never proves this trust boundary.
 
 ## Existing controls
 
-The file/folder pickers, canonicalization, bounded Workspace discovery,
-read-only SQL, evidence limits, revision stamp guard, opaque reference routing,
-Open Latest, Root removal, and explicit Session close are implemented. Their
-automated native and MockRuntime checks cover the non-picker contracts. The
-current native pickers and complete GUI workflow received manual acceptance on
-2026-08-04. Browser Mock evidence alone does not prove those native
-interactions, so future cross-stack changes must rerun the manual smoke gate.
+Native pickers, canonicalization, bounded Workspace discovery, read-only SQL
+when Query is compiled, evidence limits, revision/object guards, opaque
+reference routing, Open Latest, Root removal and Session release are
+implemented across Host and Worker. Their automated and Browser Mock checks
+cover distinct scopes. The 2026-08-04 picker/GUI manual acceptance predates
+the Worker Cutover and does not accept the current native
+picker/Open/Query/Generate/cancel/close/retry/quit workflow.
 
-- Native file and folder pickers are the only interfaces that introduce new
-  filesystem paths. Open Latest Revision accepts a Session ID and can reuse only
-  the canonical path already retained by that native Session. Workspace listing
-  and activation accept only opaque native references; the WebView cannot submit
+- Native file, folder and output pickers plus an authorized Workspace Root are
+  the interfaces that introduce local filesystem authority. Open Latest uses
+  the Session's exact retained source binding; Workspace listing and
+  activation accept only opaque native references. The WebView cannot submit
   an arbitrary replacement path.
 - A path selected by the direct file picker is canonicalized and must identify
   a regular file.
-- A selected Workspace Root must be a canonical regular directory and not a
-  symlink. Scans revalidate the Root and requested directory, skip symlinks and
-  special entries, filter regular candidates by `.parquet` or `.pq`, and reject
-  entries that resolve outside the selected Root. Activation revalidates the
-  Root, candidate type, canonical containment, and current file stamp before
-  opening or returning exact path-and-stamp Session matches.
+- A selected local Workspace Root must be a canonical regular directory and
+  not a symlink. Scans revalidate the Root and requested directory, skip
+  symlinks and special entries, and recognize only compiled public format
+  candidates (files, table directories or explicit Iceberg metadata JSON)
+  within the selected Root. Activation validates the candidate and its grant
+  at acceptance; a queued request carries that grant into capture rather than
+  rechecking the Root's later discovery generation.
 - Workspace enumeration is count-bounded per Window-owned Root: 100 entries by
   default and 500 per page; 10,000 raw entries inspected and 5,000 retained per
   directory; 256 cached directories, 20,000 cached entries, and 1,024 active
   Cursors per Root. Root refresh invalidates old Entry and Cursor references.
 - Removing a Workspace Root releases discovery state only. Existing Sessions
   and their revision-bound evidence remain open and independently closable.
-- DataFusion `SQLOptions` rejects DDL, DML, and non-query statements.
-- Session-scoped metadata, physical Page, inline-preview, and query commands
-  reject a path when its observed size or modification time differs from the
-  Session's opening stamp. Already cached evidence may remain visible with its
-  old Revision label; it is not silently refreshed or treated as a byte
-  snapshot.
-- Closing a File Tab explicitly releases only its corresponding native Session.
-  Session IDs are routing identifiers, not authorization secrets.
+- When public Query is selected, the Worker uses DataFusion `SQLOptions` to
+  reject DDL, DML and non-query statements. Query-off builds publish no SQL
+  or Run Function even when DataFusion remains a private Open dependency.
+- Local Worker live reads and Query validate the Session's bound source
+  Revision; remote reads use conditional Object Revisions and the frozen
+  validated closure. Already retained evidence may remain visible with its
+  old Revision label, but it cannot authorize a fresh read or be treated as a
+  byte snapshot.
+- Closing the final File/Run Tab reference releases its Host Session handle
+  immediately and asks the Worker to release its native Session in the
+  background. Session IDs are routing identifiers, not authorization secrets.
 - Result rows, batch descriptors, metadata pages, inline-preview rows and leaf
-  columns, and cell strings have count or length limits before crossing the
-  Tauri interface. Physical Page scans additionally cap Pages per Column Chunk
-  and bytes per header; inline preview applies an approximate response-accounting
+  columns, and cell strings have count or length limits before reaching the
+  WebView. Worker gRPC control/bulk messages and result transfers have their
+  own fixed encoded bounds. Physical Page scans additionally cap Pages per
+  Column Chunk and bytes per header; inline preview applies an approximate
+  response-accounting
   budget and retains at most 16 warnings. Projected column metadata that cannot
   fit that preview budget produces unavailable evidence rather than an
   unbounded row payload.
@@ -392,9 +417,10 @@ interactions, so future cross-stack changes must rerun the manual smoke gate.
 - Offset Index locations may be retained only when their declared aggregate
   size is no more than 16 MiB for one Session. They support Page-row mapping;
   the WebView does not receive arbitrary file offsets to drive native reads.
-- Inline current-data preview is revision-scoped inspection, not SQL execution.
-  It creates no Run or Plan and cannot replace Latest Run. Dictionary and Index
-  Pages, and Data Pages without a trustworthy logical row range, return an
+- Inline current-data Preview is a cancellable, bounded Worker live-read Job,
+  not SQL execution. It creates no Run or Plan and cannot replace Latest Run.
+  Dictionary and Index Pages, and Data Pages without a trustworthy logical row
+  range, return an
   explicit unavailable result rather than exposing encoded values as rows.
 - Plan Artifacts and Plan Projections have explicit per-Artifact text, node,
   edge, attribute, metric, label, and warning limits. Any truncation or partial
@@ -402,7 +428,9 @@ interactions, so future cross-stack changes must rerun the manual smoke gate.
 - Plan Phase Pair consumes only one Inspection Session's Latest Run evidence.
   It adds no native command, persistence, filesystem access, network access, or
   cross-Run retention.
-- The application has no deliberate network or shell/process interface.
+- The application has no arbitrary WebView shell command or inbound server.
+  Its supervised Worker process and explicit S3-compatible discovery/reading
+  are deliberate native process and network interfaces.
 - Workspace Roots, listings, and Explorer state are Window-owned and
   process-local. There is no filesystem watcher or Workspace persistence
   interface.
@@ -439,9 +467,9 @@ interactions, so future cross-stack changes must rerun the manual smoke gate.
   function through the dependency's SQL context. `reqwest` and `libloading`
   are linked by the dependency and unreachable on this path; neither can be
   removed by feature selection.
-- The registered Paimon table provider implements `insert_into`. DataFusion
-  `SQLOptions` rejects DDL, DML, and non-query statements for every Session;
-  remote Paimon additionally rejects mutation at the injected Operator. Local
+- The registered Paimon table provider implements `insert_into`. For every
+  Query-enabled Session, DataFusion `SQLOptions` rejects DDL, DML and non-query
+  statements; remote Paimon also rejects mutation at the injected Operator. Local
   Paimon still relies on the statement policy, so relaxing it touches the
   product's read-only guarantee.
 
@@ -450,52 +478,62 @@ a sandbox for hostile files or hostile SQL.
 
 ## Known limitations
 
-- Connection-based S3 remote Parquet access, the remote Paimon append-only
-  vertical slice, Object Revision guards, native
-  multi-Window one-path ownership, and Keychain credential handoff are
-  implemented with deterministic coverage; the pinned Silo compatible subset
-  also passes, including real remote Paimon Open and Query before and after
-  restart; deterministic PK/DV/schema-evolution/ORC Query also passes. Signed
-  native interaction, broader provider/adversarial coverage,
-  signing/notarization, and final artifact acceptance still block a supported
-  remote data-plane claim.
-- Even after implementation, the ETag-conditioned Object Revision tier will be
-  observational rather than cryptographic or provider-versioned. A hostile or
+- Connection-based S3 remote file and contained Paimon/Iceberg/Delta/Hudi
+  adapters, Object Revision guards, native multi-Window one-path ownership and
+  Keychain credential handoff are implemented with deterministic coverage.
+  The pinned Silo compatible subset passes, including remote Open/Query and
+  restart paths; deterministic PK/DV/schema-evolution/ORC Query also passes.
+  Signed native interaction, broader provider/adversarial coverage,
+  signing/notarization and exact delivered-artifact acceptance still block a
+  supported remote data-plane claim.
+- The ETag-conditioned Object Revision tier is observational rather than
+  cryptographic or provider-versioned. A hostile or
   nonconforming compatible service may defeat it by ignoring conditions or
   reusing all observed identity fields.
-- Remote containment will confine only the capabilities Prisena issues. It will
+- Remote containment confines only the capabilities Prisena issues. It does
   not sandbox the server, network, TLS trust store, dependency code, DataFusion,
   or the native process.
 - Explicit cleartext HTTP will expose object names, credentials/signatures, and
   data to network observers and modifiers. Continuous UI warnings reduce
   accidental use but do not make cleartext safe.
 - Tauri Content Security Policy is currently disabled with `csp: null`.
-- The app is not packaged, code-signed, notarized, sandbox-entitled, or updated
-  through a trusted channel.
-- Query execution has no cancellation, timeout, memory limit, disk limit, or
-  scan-byte budget. Count-limited WebView collections do not imply bounded
-  native work.
-- Inline preview is row/column/cell/response-accounting bounded but does not use
-  the global query mutex, cancellation, or a general native memory budget. A
-  physical Page request may scan as many as 100,000 bounded headers before
-  returning one metadata page.
-- IPC responses have no overall total-byte ceiling. Complete schema text,
-  metadata strings, SQL, and result column count can still produce a large
-  payload despite the collection and cell limits above. Plan-specific limits
-  do not make the complete `QueryResult` byte-bounded, and the inline preview's
-  approximately 2 MiB accounting budget is not a hard serialized IPC ceiling.
+- The build plan assembles a non-distribution `Prisena.app` with a verified
+  Worker package and phase-complete receipts. The delivered artifact is not yet
+  Developer ID signed, entitled, notarized, Gatekeeper accepted or updated
+  through a trusted channel. The arm64 application receipt does not prove an
+  x86_64 application artifact.
+- Query is an explicitly cancellable Worker Job with bounded queue, result
+  rows/cells/encoded payload and source-specific read budgets. Its optional
+  whole-Query execution timeout defaults to `null`; a long local scan can
+  therefore continue until cancellation or another applicable budget stops
+  it. There is no complete Worker RSS, disk-use or universal local scan-byte
+  limit. A bounded WebView result does not bound DataFusion execution memory.
+- Inline Preview and physical Introspect are cancellable Worker live-read Jobs
+  with separate class capacity, source budgets and bounded results. They do
+  not create a Query Run, but share neither a single global Query mutex nor a
+  general native RSS limit. A physical Page request may still inspect many
+  bounded headers under its accepted operation policy.
+- The gRPC protocol fixes 64 KiB control messages, 256 KiB bulk messages,
+  bounded concurrent buffers, and at most 64 MiB/4,096 chunks per transferred
+  object. Query Run results also have a configurable finite encoded-payload
+  limit (8 MiB by default). These scoped limits do not form one aggregate
+  Host-plus-Worker-plus-WebView memory ceiling; multiple retained Sessions,
+  Run snapshots, source caches and rendered views can add memory.
 - Twin Canvas can render two bounded Raw Artifacts or Projections at once. It
   does not increase IPC data, but WebView memory and rendering work remain
   dependent on both captured Artifacts.
-- The query mutex serializes execution; additional calls may wait rather than
-  being rejected.
-- The in-memory Session registry has no explicit open-Session or aggregate
-  retained-footer memory limit. Each Session may additionally retain Offset
-  Index locations when their declared size is within the 16 MiB cap. Several
-  File Tabs can therefore retain more native and WebView memory independently
-  of how many recursive Split Tree Panes are visible.
-- Workspace discovery count limits do not create an aggregate byte ceiling for
-  retained names, display paths, or complete IPC payloads. A directory listing
+- Worker policy defaults to one active Query slot and at most one unfinished
+  Query per Session; other Sessions can queue within the configured finite
+  queue rather than being rejected immediately. Settings may alter the active
+  slot count within the admitted catalog range. Queued time and full execution
+  time remain distinct from one RPC's timeout.
+- The Worker enforces per-Session and per-process retained-byte limits and a
+  process Session-count limit. Those are accounted retention, not measured
+  RSS; reader/provider allocations, source caches, in-flight Jobs, delivered
+  Runs and WebView copies may raise actual memory beyond the reported account.
+- Workspace discovery count limits do not create an application-wide memory
+  ceiling for retained names, display paths or rendered Explorer state. A
+  directory listing
   is point-in-time discovery rather than a watched filesystem snapshot;
   activation must still revalidate the selected candidate.
 - Workspace containment and revision checks are path-based and are not bound to
@@ -538,8 +576,10 @@ a sandbox for hostile files or hostile SQL.
 - Browser development mode uses mock data and provides no native security
   evidence.
 - Dependency installation and the first Rust build may access package
-  registries even though the running application has no intended network path.
-- The selected application identifier is `app.prisena.desktop`, and the future
+  registries. At runtime, explicit S3-compatible Connections perform native
+  network requests for discovery and Worker reads; no arbitrary network
+  destination is granted through a WebView command.
+- The selected application identifier is `app.prisena.desktop`, and the
   Connection credential service is
   `app.prisena.connection-credential.v1`. Control of `prisena.app` and a signing
   identity are not yet verified, so distribution and real persistent Keychain
@@ -563,8 +603,9 @@ a sandbox for hostile files or hostile SQL.
 
 ## Reporting a vulnerability
 
-There is no public vulnerability-reporting address or remote issue tracker
-configured for this local repository. Report suspected vulnerabilities
+The repository uses GitHub Issues for public development work but has no
+published private vulnerability-reporting address or security process. Report
+suspected vulnerabilities
 privately to the repository owner through the existing internal communication
 channel. Do not place credentials, private data, exploit code, or an unpatched
 vulnerability in a public issue.
@@ -580,22 +621,25 @@ for:
 
 - application identity, ownership, and license;
 - a restrictive CSP and audited Tauri capabilities;
-- query cancellation and enforceable resource budgets;
+- native acceptance of Query cancellation and the configured Job/transfer
+  bounds, plus a decision on default whole-Query timeout and aggregate
+  RSS/disk/local-scan limits that current scoped budgets do not provide;
 - dependency and supply-chain scanning;
 - hostile/corrupt Parquet tests and fuzzing strategy;
 - Paimon support: no release may claim it unless the open-time containment
   gate exists; that gate is implemented and covered by adversarial fixtures,
   and the first slice it gates is now implemented end to end, but the symlink
   and denial-of-service limitations recorded above still apply to it;
-- `.app` bundling, entitlements, signing, notarization, and update integrity;
+- exact delivered `.app` inventory, required entitlements, Developer ID
+  signing, notarization, Gatekeeper behavior and update integrity;
 - if Connection/remote access is present: the complete deterministic protocol,
   credential, Object Revision, range, retry/cache/budget, Paimon closure,
   Session/query, and secret-sentinel matrix from #139;
 - signed native macOS acceptance for owner-Window AppKit Sheet, Keychain lock/
   replacement/cleanup, several native Windows, revocation, remote unavailability,
   and WKWebView secret/network absence;
-- the exact digest-pinned Silo integration lane for only its assigned compatible
-  subset, with hermetic cleanup and no silent skip/fallback;
+- rerun the digest-pinned Silo integration lane for the release candidate's
+  assigned compatible subset, with hermetic cleanup and no silent skip/fallback;
 - a separate clean macOS build and exact `.app`/archive inventory, signature,
   sentinel, dependency, resource, sidecar, and delivered-hash audit proving no
   Silo/client/image, test harness/binary, credential, fixture, data, or log is

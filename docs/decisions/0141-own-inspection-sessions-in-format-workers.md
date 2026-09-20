@@ -5,14 +5,17 @@
 > Session Presentation Records gain a safe Worker/epoch correlation; the
 > Workspace atomically marks matching Sessions lost, labels last-delivered
 > evidence/reports and preserves immutable Run Tabs. Retry Worker and Reopen
-> remain separate explicit actions. The selected native host now implements
-> the correlation, lost state and explicit Reopen seed; ADR-0145 still owns the
-> frontend projection and interaction.
+> remain separate explicit actions. The single native host and frontend now
+> implement that projection through the
+> [Application Worker Cutover](https://github.com/prisena/prisena/pull/344).
 
 - **Status:** Accepted on 2026-09-15 after the owner confirmed all five choices;
-  the `selected-worker` native Session seam and production-shaped lifecycle
-  adapter were implemented on 2026-09-17. Production format adapters and the
-  frontend cutover remain pending.
+  the native Session seam and production-shaped lifecycle adapter were
+  implemented on 2026-09-17. Production adapters and frontend routing entered
+  the application with [#344](https://github.com/prisena/prisena/pull/344) on
+  2026-09-20. Its Rust, frontend and Browser Mock gates passed; the real native
+  picker/Open/close/Reopen matrix remained unverified in that PR. Signing,
+  notarization and remote-release acceptance remain separate.
 - **Decision ticket:** [Decide worker-owned Sessions and the host handle
   model](https://github.com/prisena/prisena/issues/292)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing
@@ -34,8 +37,9 @@
 > delivery, with configurable Job policies and Worker-local scheduling. Receipt
 > settles ownership of an already-published Session; it never authorizes
 > publication. The body below preserves this decision's original context and
-> handoff questions. The common runtime and Open attachment path are now
-> implemented; Query/Generate publication remains in the ordered follow-ups.
+> handoff questions. The common runtime, Open attachment and production
+> Query/Generate Jobs reached the application in #344; the dated foundation
+> evidence below remains historical.
 
 ## Context and implementation baseline
 

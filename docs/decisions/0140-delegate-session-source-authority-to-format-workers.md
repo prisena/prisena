@@ -5,14 +5,19 @@
 > [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md).**
 > The accepted transport is tonic/prost gRPC over private inherited Unix
 > streams with bounded private JSON payloads. Source and credential authority
-> decisions remain current. The common delegated-authority seam is implemented;
-> production format adapters and the application cutover remain pending.
+> decisions remain current. The production adapters use the delegated-authority
+> seam after the [Application Worker Cutover](https://github.com/prisena/prisena/pull/344).
 
 - **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above.
   The remaining decisions were accepted after the owner confirmed all five
-  proposed choices. The common selected-Worker authority, credential and
-  revocation seam was implemented on 2026-09-17; no product cutover or release
-  acceptance is claimed.
+  proposed choices. The common authority, credential and revocation seam was
+  implemented on 2026-09-17 and integrated into the application by
+  [#344](https://github.com/prisena/prisena/pull/344) on 2026-09-20. The
+  cutover's Rust workspace test gate passed, and its pinned Silo black-box
+  CI gate passed; the PR's local machine had no Docker daemon. Neither that
+  gate nor the build-selected variant checks in
+  [#355](https://github.com/prisena/prisena/pull/355) establish signed
+  credentials, native WKWebView or remote-release acceptance.
 - **Decision ticket:** [Decide the Delegated Source Authority
   contract](https://github.com/prisena/prisena/issues/291)
 - **Implementation ticket:** [Delegate exact Session source and credential

@@ -18,7 +18,7 @@
 > call the synchronous `project_retained_format_evidence` command and
 > `liveRead`/`engineExecution` Functions run as Jobs. No `embeddedMigration`
 > path or per-format native bridge remains; the Browser Mock branches in
-> `src/api/index.ts` exercise every state through the same decoder and store.
+> `src/api/index.ts` exercise selected states through the same decoder and store.
 
 Read this document when changing Function/profile registration, route/action
 projection, live Worker availability, multi-realm updates, lost Session/Run
@@ -62,6 +62,14 @@ views must remain, while their standalone frontend modules stay absent.
 The Browser Mock's initial Parquet Tab and Run exist only when those public
 capabilities are selected. The full managed catalog remains vocabulary, not
 proof that an unselected implementation entered the bundle.
+
+The 2026-09-20 [cutover PR #344](https://github.com/prisena/prisena/pull/344)
+passed 1,849 frontend tests and the required-size light/dark four-alignment
+Browser Mock matrix. [PR #356](https://github.com/prisena/prisena/pull/356)
+passed 1,853 frontend tests and the two reduced Rollup profiles. Those checks
+are not a fresh real WKWebView picker/Open/Query/Generate/loss/retry pass;
+the [dated native gate record](FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
+keeps them separate.
 
 ## Native Format Capability Directory
 

@@ -35,6 +35,15 @@ path. It never falls back from a packaged app to repository resources. macOS
 aarch64/x86_64 builds contain only their matching Worker artifacts; a
 universal app is outside the accepted contract.
 
+The 2026-09-20 [cutover PR #344](https://github.com/prisena/prisena/pull/344)
+passed prepared startup admission and wrote dev-profile prepared receipt
+`d4ab74e6…` and release-profile prepared receipt `b7be43c7…`; its arm64
+application receipt was `9dc91173…`. The
+subsequent [build-selection PR #355](https://github.com/prisena/prisena/pull/355)
+passed default and Paimon-only startup admission and application builds under
+the v3 plan/receipt schema. These are artifact and process checks, not proof
+of a current native WKWebView interaction matrix or x86_64 application receipt.
+
 The trusted inventory gives every Worker an entry identity independent from its
 manifest. Diagnostics can therefore name a rejected/missing package without
 trusting its bytes. Inventory root parse/global identity/bounds failure admits
@@ -258,6 +267,9 @@ lifecycle test Worker is a separate non-shipping verification lane. The old
 `--select`, `--function`, `--all`, `--host-only`, `--compatibility-all`, cohort
 and migration modes no longer exist; the build plan rejects the retired flags
 by name.
+
+The complete dated gate matrix, CI Silo result and rollback limit are in
+[Implementation and acceptance](FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance).
 
 ## Required implementation gates
 
