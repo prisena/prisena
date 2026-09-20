@@ -3751,20 +3751,55 @@ mod tests {
         ))
         .expect("random-access fixture should open");
 
-        let local_preview =
-            preview_parquet_data(&local, ParquetPreviewScope::File, 3, 7).expect("local preview");
-        let remote_preview = futures::executor::block_on(preview_parquet_data_from_random_access(
-            &remote,
-            Arc::new(reader),
+        let pages = get_parquet_pages(&local, 0, 0, 0, 100).expect("retained Page inventory");
+        let page = serde_json::to_value(pages).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|page| page["previewAvailable"] == true)
+            .and_then(|page| page["ordinal"].as_u64())
+            .expect("a previewable Page") as usize;
+        for scope in [
             ParquetPreviewScope::File,
-            3,
-            7,
-        ))
-        .expect("random-access preview");
-        assert_eq!(
-            serde_json::to_value(remote_preview).unwrap(),
-            serde_json::to_value(local_preview).unwrap()
-        );
+            ParquetPreviewScope::Page {
+                row_group: 0,
+                column: 0,
+                page,
+            },
+            ParquetPreviewScope::ColumnChunk {
+                row_group: 0,
+                column: 0,
+            },
+            ParquetPreviewScope::SchemaField {
+                field_path: "vendor_id".into(),
+            },
+        ] {
+            let local_preview =
+                preview_parquet_data(&local, scope.clone(), 3, 7).expect("local preview");
+            let remote_preview =
+                futures::executor::block_on(preview_parquet_data_from_random_access(
+                    &remote,
+                    Arc::new(reader.clone()),
+                    scope.clone(),
+                    3,
+                    7,
+                ))
+                .expect("random-access preview");
+            let remote_json = serde_json::to_value(remote_preview).unwrap();
+            let columns = remote_json["columns"].as_array().expect("preview columns");
+            for row in remote_json["rows"].as_array().expect("preview rows") {
+                assert_eq!(
+                    row.as_array().expect("preview row").len(),
+                    columns.len(),
+                    "random-access {scope:?} row width must match its columns"
+                );
+            }
+            assert_eq!(
+                remote_json,
+                serde_json::to_value(local_preview).unwrap(),
+                "random-access {scope:?} must match local Preview"
+            );
+        }
     }
 
     #[test]
