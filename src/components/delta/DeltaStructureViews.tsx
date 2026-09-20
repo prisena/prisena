@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import type {
   BoundedPage,
   DeltaArenaRoot,
@@ -1223,7 +1224,14 @@ function DeltaCoverageBoundary({
           label: t(`delta.capabilityStatus.${root.capabilities.query}` as const),
           tone: root.capabilities.query === "available" ? "positive" : "warning",
         },
-      }]}
+      }, ...(!BUILD_QUERY ? [{
+        term: t("query.publicBuildState"),
+        value: {
+          kind: "status" as const,
+          label: t("query.publicBuildOmitted"),
+          tone: "warning" as const,
+        },
+      }] : [])]}
       warnings={[
         ...(root.actionCoverage.reason ? [root.actionCoverage.reason] : []),
         ...(error ? [error] : []),

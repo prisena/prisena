@@ -37,7 +37,7 @@ use prisena_format_plugin_host::contract::{
     QuerySettingsSnapshotV1, validate_query_settings_v1,
 };
 use serde::{Deserialize, Serialize};
-use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -1935,7 +1935,38 @@ fn build_workbench_window<R: Runtime>(
     Ok(window)
 }
 
+fn file_menu_items(parquet_open_selected: bool) -> Vec<(&'static str, &'static str, &'static str)> {
+    let mut items = vec![(
+        NEW_WINDOW_MENU_ID,
+        native_shell_copy::NEW_WINDOW,
+        "CmdOrCtrl+Shift+N",
+    )];
+    if parquet_open_selected {
+        items.push((
+            OPEN_FILE_MENU_ID,
+            native_shell_copy::OPEN_FILE,
+            "CmdOrCtrl+O",
+        ));
+    }
+    items.extend([
+        (
+            OPEN_FOLDER_MENU_ID,
+            native_shell_copy::OPEN_FOLDER,
+            "CmdOrCtrl+Shift+O",
+        ),
+        (
+            OPEN_SETTINGS_MENU_ID,
+            native_shell_copy::SETTINGS,
+            "CmdOrCtrl+,",
+        ),
+    ]);
+    items
+}
+
 fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let parquet_open_selected = app
+        .state::<format_plugin_runtime::FormatPluginRuntime>()
+        .is_function_selected("parquet.open");
     let menu = Menu::default(app)?;
     let file = menu.items()?.into_iter().find_map(|item| match item {
         MenuItemKind::Submenu(menu)
@@ -1953,36 +1984,17 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             file
         }
     };
-    let open_file = MenuItem::with_id(
-        app,
-        OPEN_FILE_MENU_ID,
-        native_shell_copy::OPEN_FILE,
-        true,
-        Some("CmdOrCtrl+O"),
-    )?;
-    let open_folder = MenuItem::with_id(
-        app,
-        OPEN_FOLDER_MENU_ID,
-        native_shell_copy::OPEN_FOLDER,
-        true,
-        Some("CmdOrCtrl+Shift+O"),
-    )?;
-    let new_window = MenuItem::with_id(
-        app,
-        NEW_WINDOW_MENU_ID,
-        native_shell_copy::NEW_WINDOW,
-        true,
-        Some("CmdOrCtrl+Shift+N"),
-    )?;
-    let settings = MenuItem::with_id(
-        app,
-        OPEN_SETTINGS_MENU_ID,
-        native_shell_copy::SETTINGS,
-        true,
-        Some("CmdOrCtrl+,"),
-    )?;
+    let items = file_menu_items(parquet_open_selected)
+        .into_iter()
+        .map(|(id, text, accelerator)| MenuItem::with_id(app, id, text, true, Some(accelerator)))
+        .collect::<tauri::Result<Vec<_>>>()?;
     let separator = PredefinedMenuItem::separator(app)?;
-    file.prepend_items(&[&new_window, &open_file, &open_folder, &settings, &separator])?;
+    let mut children = items
+        .iter()
+        .map(|item| item as &dyn IsMenuItem<R>)
+        .collect::<Vec<_>>();
+    children.push(&separator);
+    file.prepend_items(&children)?;
     Ok(menu)
 }
 
@@ -2181,6 +2193,35 @@ mod tests {
     impl BoundWorkspaceFormatRecognizer for NoFormatsBound {
         fn recognize(&self, _candidate_relative_path: &Path) -> WorkspaceFormatRecognition {
             WorkspaceFormatRecognition::NotTarget
+        }
+    }
+
+    #[test]
+    fn native_file_menu_tracks_the_selected_parquet_open_function() {
+        for (selected_functions, expect_open_file) in [
+            (vec!["parquet.open", "paimon.open"], true),
+            (vec!["paimon.open"], false),
+            (vec![], false),
+        ] {
+            let runtime = format_plugin_runtime::FormatPluginRuntime::with_test_selected_functions(
+                &selected_functions,
+            );
+            let ids = file_menu_items(runtime.is_function_selected("parquet.open"))
+                .into_iter()
+                .map(|(id, _, _)| id)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                ids.contains(&OPEN_FILE_MENU_ID),
+                expect_open_file,
+                "selected functions: {selected_functions:?}"
+            );
+            for id in [
+                NEW_WINDOW_MENU_ID,
+                OPEN_FOLDER_MENU_ID,
+                OPEN_SETTINGS_MENU_ID,
+            ] {
+                assert!(ids.contains(&id));
+            }
         }
     }
 

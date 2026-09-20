@@ -27,10 +27,11 @@ describe("Delta Account Grid presentation", () => {
     expect(markup).toContain("Bound Version");
     expect(markup).toContain("9007199254740993");
     expect(markup).toContain("Checkpoint occurrence terminal");
-    // Query availability is a property of the reconciliation, so it closes the
+    // Table provider eligibility is a property of reconciliation, so it closes the
     // page as its boundary rather than sitting in the identity band.
-    expect(markup).toContain("Query");
+    expect(markup).toContain("Table Query provider");
     expect(markup).toContain("Available");
+    expect(markup).not.toContain("Public Query omitted from this build");
   });
 
   test("gives the Overview a drillable claims band and two landing cards", () => {

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { CsvFileRoute, CsvInspectorData } from "../../types";
 import { useI18n } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import { AccountCard } from "../primitives/AccountCard";
 import {
   AccountBoundary,
@@ -96,7 +97,9 @@ export function CsvStructureView({ data, route, picture }: {
           tone="file"
           title={t("csv.readContract")}
           bodyKind="facts"
-          question={t("csv.readContractSubtitle")}
+          question={t(BUILD_QUERY
+            ? "csv.readContractSubtitle"
+            : "csv.readContractSubtitleWithoutQuery")}
           coverage={{ kind: "complete", retained: 4 }}
           provenance="applicationContract"
         >

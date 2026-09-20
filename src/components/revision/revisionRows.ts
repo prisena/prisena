@@ -1,4 +1,5 @@
 import type { Formatters } from "../../format";
+import { BUILD_QUERY } from "../../buildSelection";
 import type { useI18n } from "../../i18n";
 import type { AccountProvenance } from "../primitives/accountEvidence";
 import type { EvidenceRow, EvidenceValue } from "../primitives/structureEvidence";
@@ -312,15 +313,19 @@ export function revisionSessionRows(
 /**
  * What the Revision is for.
  *
- * Four statements of behaviour that already exists — `ensure_unchanged` on the
- * read path, `RunTargetBinding` on the record — rather than four new promises.
- * They are the same for every target kind because the guard is.
+ * The live-read guard applies to every target kind. A Run target binding is
+ * stated only when this application includes public Query and can create Runs.
  */
 export function revisionGuardRows(t: Translate): EvidenceRow[] {
   return [
-    { term: t("revision.checkedBy"), value: { kind: "text", value: t("revision.checkedByValue") } },
+    { term: t("revision.checkedBy"), value: { kind: "text", value: t(BUILD_QUERY
+      ? "revision.checkedByValue"
+      : "revision.checkedByWithoutQuery") } },
     { term: t("revision.onMismatch"), value: { kind: "text", value: t("revision.onMismatchValue") } },
     { term: t("revision.renewedBy"), value: { kind: "text", value: t("revision.renewedByValue") } },
-    { term: t("revision.recordedBy"), value: { kind: "text", value: t("revision.recordedByValue") } },
+    ...(BUILD_QUERY ? [{
+      term: t("revision.recordedBy"),
+      value: { kind: "text" as const, value: t("revision.recordedByValue") },
+    }] : []),
   ];
 }

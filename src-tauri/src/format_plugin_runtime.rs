@@ -162,6 +162,48 @@ impl FormatPluginRuntime {
         self.inner.presentation.clone()
     }
 
+    pub(crate) fn is_function_selected(&self, function_id: &str) -> bool {
+        match &self.inner.presentation {
+            StartupAdmissionState::Ready { snapshot } => {
+                snapshot.functions.iter().any(|function| {
+                    function.function_id == function_id
+                        && function.decision == FormatFunctionDecisionKind::Available
+                })
+            }
+            StartupAdmissionState::Blocked { .. } => false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_selected_functions(function_ids: &[&str]) -> Self {
+        let platform = host_platform();
+        let catalog = configured_host_catalog().expect("managed host catalog");
+        let presentation = StartupAdmissionState::Ready {
+            snapshot: StartupAdmissionEnvelope {
+                startup_contract: managed_startup_contract_identity_v1(&platform),
+                function_catalog_sha256: catalog.sha256().clone(),
+                functions: catalog
+                    .functions()
+                    .map(|function| FormatFunctionDecision {
+                        function_id: function.function_id.clone(),
+                        owner_format_id: function.owner_format_id.clone(),
+                        decision: if function_ids.contains(&function.function_id.as_str()) {
+                            FormatFunctionDecisionKind::Available
+                        } else {
+                            FormatFunctionDecisionKind::NotSelected
+                        },
+                    })
+                    .collect(),
+            },
+        };
+        Self {
+            inner: Arc::new(RuntimeInner {
+                presentation,
+                supervisor: None,
+            }),
+        }
+    }
+
     fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
         self.inner.supervisor.as_ref()
     }
@@ -456,6 +498,21 @@ mod selected_tests {
         assert!(directory.workers.is_empty());
         assert!(directory.implementations.is_empty());
         runtime.shutdown().unwrap();
+    }
+
+    #[test]
+    fn native_menu_selection_requires_an_available_startup_decision() {
+        let selected = FormatPluginRuntime::with_test_selected_functions(&["parquet.open"]);
+        assert!(selected.is_function_selected("parquet.open"));
+        assert!(!selected.is_function_selected("paimon.open"));
+        assert!(!empty_runtime().is_function_selected("parquet.open"));
+        assert!(
+            !FormatPluginRuntime::blocked(
+                StartupAdmissionDiagnosticCode::InventoryUnavailable,
+                "inventory"
+            )
+            .is_function_selected("parquet.open")
+        );
     }
 
     #[test]

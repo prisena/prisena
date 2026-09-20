@@ -2,16 +2,16 @@
 // Run `cargo run -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write`.
 
 export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
-  "199833c01dc0e9b739f3a05c50a9f2f91a6f7d7fdf42c0dc256cc2b03c1fcb83" as const;
+  "bb5dee8b6be84e7bc104ceb4f55a3953e345102fbfca93a0a82a5007e91a1201" as const;
 
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
-    "functionCatalogSha256": "199833c01dc0e9b739f3a05c50a9f2f91a6f7d7fdf42c0dc256cc2b03c1fcb83",
+    "functionCatalogSha256": "bb5dee8b6be84e7bc104ceb4f55a3953e345102fbfca93a0a82a5007e91a1201",
     "startupContractDigestSha256": "d0f21061ab8d8e253a5c9f3af07177949d72b7d2e31bf7848d11df96f3557e30",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
-    "functionCatalogSha256": "199833c01dc0e9b739f3a05c50a9f2f91a6f7d7fdf42c0dc256cc2b03c1fcb83",
+    "functionCatalogSha256": "bb5dee8b6be84e7bc104ceb4f55a3953e345102fbfca93a0a82a5007e91a1201",
     "startupContractDigestSha256": "9225ce452404c5a1393cc42d55b2e4112ac3468d2736a551d8b0b8898f076c68",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
@@ -36,25 +36,25 @@ export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze([
   },
   {
     "formatId": "csv",
-    "frontendContractSha256": "393af30d89d7416793559dbc7220cff15048fbd60d74b91d7a18ced3fb8551c3",
+    "frontendContractSha256": "22d5030e81676b6612e6724f1258ede91360f60578f4d10a5714a8e342124d2c",
     "recognitionFunctionId": "csv.recognize",
     "targetKind": "csvFile"
   },
   {
     "formatId": "delta",
-    "frontendContractSha256": "a5edf5ffd70dc801228c227dbc193c016211bde8b3b087b491e69d1a4936d231",
+    "frontendContractSha256": "1d448ed6c52a637c53ff9b8a3ee42ae7226e58fd3e61488aa4fbc4797d2109e8",
     "recognitionFunctionId": "delta.recognize",
     "targetKind": "deltaTable"
   },
   {
     "formatId": "hudi",
-    "frontendContractSha256": "727dbcc65be063e3d139ad7be68cffb71820bdb7a1182e5f52660255f473f771",
+    "frontendContractSha256": "fc1013be97eb63319b6fa33a51b21e6f80d24dc14d9bcb55a9cba95a6a4a5bde",
     "recognitionFunctionId": "hudi.recognize",
     "targetKind": "hudiTable"
   },
   {
     "formatId": "iceberg",
-    "frontendContractSha256": "ad4a423a6ebbee0acc50f05e5fe450266bfd3f555a2fc437d1ec17398f07637a",
+    "frontendContractSha256": "1b89ed82a32b3c9b9083b627199bbd2208532dac9379e969b942d36adee8e1ea",
     "recognitionFunctionId": "iceberg.recognize",
     "targetKind": "icebergTable"
   },

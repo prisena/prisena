@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import type {
   BoundedPage,
   HudiArenaRoot,
@@ -849,7 +850,7 @@ function HudiRetainedRawView({
   );
 }
 
-/** What the Query gate and the independent remeasurement settled. */
+/** Table-provider eligibility, public Query selection and remeasurement. */
 function HudiBoundary({
   root,
   t,
@@ -880,7 +881,14 @@ function HudiBoundary({
           label: agrees ? t("hudi.resourceAgrees") : t("hudi.resourceDisagrees"),
           tone: agrees ? "positive" : "warning",
         },
-      }, ...(root.query.status === "disabled"
+      }, ...(!BUILD_QUERY ? [{
+        term: t("query.publicBuildState"),
+        value: {
+          kind: "status" as const,
+          label: t("query.publicBuildOmitted"),
+          tone: "warning" as const,
+        },
+      }] : []), ...(root.query.status === "disabled"
         ? [{
             term: t("hudi.dependencyGate"),
             value: { kind: "text" as const, value: root.query.reason },

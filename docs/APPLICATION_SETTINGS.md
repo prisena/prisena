@@ -157,6 +157,14 @@ Class**:
 | Opening & Resources | `openBudget` | `nextOpen` |
 | Evidence | `evidence` | `nextOpen` |
 
+When an ADR-0148 build excludes public Query, the Settings surface omits the
+Query Engine domain, its engine-option inventory, and Query-only Worker Job
+controls. A build with no Generate writer likewise omits Generate-only Worker
+Job controls. Schema-v3 values and their defaults remain in the persisted
+document for compatibility; no omitted Job class consults them in that build.
+An internal DataFusion dependency used by Open does not turn Query Engine
+values into Open settings.
+
 Principles settled by #189:
 
 - **Fixed safety is never a setting.** Parser/wire ceilings, the read-only

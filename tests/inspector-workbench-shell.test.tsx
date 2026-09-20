@@ -165,7 +165,7 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain("Explore table structure");
     expect(markup).toContain(
-      "Open Parquet, ORC, Avro, CSV, Paimon, Iceberg, Delta Lake, or Hudi directly, or add a local or mounted S3 path for bounded discovery.",
+      "Open a format listed below, or add a local or mounted S3 path for bounded discovery.",
     );
     expect(markup).toContain('class="workspace-welcome__container"');
     expect(markup).toContain(">Open File…<");
@@ -911,7 +911,7 @@ describe("Inspector Workbench shell", () => {
     const welcome = markup.slice(welcomeStart, markup.indexOf("</section>", welcomeStart));
     expect(welcome).toContain("<p>You have not yet opened a folder.</p>");
     expect(welcome).toContain(
-      "<p>Open a local folder to discover Parquet, ORC, Avro, CSV, Paimon, Iceberg, Delta Lake, and Hudi candidates without reading them yet.</p>",
+      "<p>Open a local folder to discover supported candidates without reading them yet.</p>",
     );
     expect(welcome).toContain(
       "<p>You can also open a mounted S3 path from a Connection.</p>",

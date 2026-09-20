@@ -19,6 +19,7 @@ import type {
 } from "../../types";
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { BUILD_QUERY } from "../../buildSelection";
 import {
   formatPaimonPartitionValues,
   paimonAccountPageFailureForCollection,
@@ -207,6 +208,9 @@ export function PaimonCurrentRevisionView({
                   ? t("paimon.queryEnabledBadge")
                   : t("paimon.queryDisabledBadge")}
               </Tag>
+              {!BUILD_QUERY && (
+                <Tag tone="warning">{t("query.publicBuildOmittedBadge")}</Tag>
+              )}
             </>
           )}
         />
