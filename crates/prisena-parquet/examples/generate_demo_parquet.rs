@@ -1,4 +1,9 @@
 //! Reproducible local fixture for the Prisena prototype.
+//!
+//! This writes `test-data/prisena-demo.parquet`, the tracked fixture the
+//! Workbench checks open against. It lives beside the Parquet leaf because the
+//! host is engine-free after the Application Worker Cutover; nothing in the
+//! host or the Worker links this example.
 
 use std::collections::HashMap;
 use std::error::Error;

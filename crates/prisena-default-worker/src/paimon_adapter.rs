@@ -49,15 +49,15 @@ use prisena_orc::{
     introspect_orc_stream, stage_orc_open,
 };
 use prisena_paimon::{
-    PaimonAccountPageKind, PaimonAccountPageRequest, PaimonExternalDataFormat, PaimonPreviewRead,
-    PaimonPreviewScope, PaimonSession, open_paimon_table_with_capture,
-    open_remote_paimon_table_with_capture,
+    PaimonAccountItemLocationRequest, PaimonAccountPageKind, PaimonAccountPageRequest,
+    PaimonExternalDataFormat, PaimonPreviewRead, PaimonPreviewScope, PaimonSession,
+    open_paimon_table_with_capture, open_remote_paimon_table_with_capture,
 };
 use prisena_parquet::{
     ParquetPreviewScope, ParquetRandomAccess, ParquetRangeFuture, ParquetSubject, ensure_unchanged,
     get_column_chunks, get_parquet_pages, get_row_groups,
     inspect_parquet_page_detail_from_random_access, parquet_arrow_schema,
-    preview_parquet_data_from_random_access,
+    preview_referenced_parquet_data_from_random_access,
 };
 use prisena_query::ExecutionRetentionLimits;
 use serde::{Deserialize, Serialize};
@@ -254,6 +254,56 @@ impl DefaultFormatAdapter for PaimonAdapter {
                         &manifest_reference,
                         offset,
                         limit.min(session.projection_limit),
+                    ))?,
+                    ManifestProjectionRequest::Summaries { offset, limit } => encode(
+                        &session
+                            .format
+                            .manifests_page(offset, limit.min(session.projection_limit)),
+                    )?,
+                    ManifestProjectionRequest::Page {
+                        kind,
+                        parent,
+                        offset,
+                        limit,
+                    } => {
+                        if !MANIFEST_PAGE_KINDS.contains(&kind) {
+                            return Err(AdapterFailure::new("invalidProjection", "manifests"));
+                        }
+                        encode_leaf(session.format.current_account_page(
+                            PaimonAccountPageRequest {
+                                kind,
+                                parent,
+                                offset,
+                                limit: limit.min(session.projection_limit),
+                            },
+                        ))?
+                    }
+                    ManifestProjectionRequest::Locate {
+                        kind,
+                        parent,
+                        reference,
+                        limit,
+                    } => {
+                        if !MANIFEST_PAGE_KINDS.contains(&kind) {
+                            return Err(AdapterFailure::new("invalidProjection", "manifests"));
+                        }
+                        encode_leaf(session.format.locate_current_account_item(
+                            PaimonAccountItemLocationRequest {
+                                kind,
+                                parent,
+                                reference,
+                                limit: limit.min(session.projection_limit),
+                            },
+                        ))?
+                    }
+                    ManifestProjectionRequest::RetainedValue {
+                        retained_value_reference,
+                        offset,
+                        limit,
+                    } => encode_leaf(session.format.retained_value_window(
+                        &retained_value_reference,
+                        offset,
+                        limit,
                     ))?,
                 }
             }
@@ -1027,7 +1077,7 @@ impl PaimonAdapter {
         let runtime = current_thread_runtime("child-parquet-preview")?;
         runtime.block_on(validate_before(&session, &source))?;
         let preview = runtime
-            .block_on(preview_parquet_data_from_random_access(
+            .block_on(preview_referenced_parquet_data_from_random_access(
                 &subject,
                 reader,
                 request.scope,
@@ -1696,6 +1746,67 @@ enum ManifestProjectionRequest {
         #[serde(default = "default_projection_limit")]
         limit: usize,
     },
+    /// The manifest summary listing (`PaimonManifestPage`).
+    Summaries {
+        #[serde(default)]
+        offset: usize,
+        #[serde(default = "default_projection_limit")]
+        limit: usize,
+    },
+    /// One manifest-scoped Current Revision account page by kind and parent.
+    Page {
+        kind: PaimonAccountPageKind,
+        #[serde(default)]
+        parent: Option<prisena_paimon::PaimonAccountPageParent>,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default = "default_projection_limit")]
+        limit: usize,
+    },
+    /// The aligned manifest-scoped account window holding one reference.
+    Locate {
+        kind: PaimonAccountPageKind,
+        #[serde(default)]
+        parent: Option<prisena_paimon::PaimonAccountPageParent>,
+        reference: String,
+        #[serde(default = "default_projection_limit")]
+        limit: usize,
+    },
+    /// One bounded window of a retained value the walk kept (manifest entry
+    /// bytes, snapshot or schema text). A zero limit applies the Session's
+    /// frozen retained-value window.
+    RetainedValue {
+        retained_value_reference: String,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default)]
+        limit: usize,
+    },
+}
+
+/// The account page kinds `paimon.manifests.v1` may project by kind.
+const MANIFEST_PAGE_KINDS: [PaimonAccountPageKind; 3] = [
+    PaimonAccountPageKind::ManifestOccurrences,
+    PaimonAccountPageKind::ManifestArtifacts,
+    PaimonAccountPageKind::ManifestEntries,
+];
+
+/// What one account-page operation may be asked for: a page window, the
+/// aligned window holding one reference, or (membership only) the standalone
+/// Open address of one walked data file. Variants are tried in order; a page
+/// request carries no `reference` and a member request no `kind`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AccountPageProjectionRequest {
+    Member(MemberRequest),
+    Locate(PaimonAccountItemLocationRequest),
+    Page(PaimonAccountPageRequest),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MemberRequest {
+    file_reference: String,
 }
 
 #[derive(Deserialize)]
@@ -1879,12 +1990,35 @@ fn project_account_page(
     allowed: &[PaimonAccountPageKind],
     subject: &str,
 ) -> Result<Vec<u8>, AdapterFailure> {
-    let mut request = decode::<PaimonAccountPageRequest>(bytes, subject)?;
-    if !allowed.contains(&request.kind) {
-        return Err(AdapterFailure::new("invalidProjection", subject));
+    match decode::<AccountPageProjectionRequest>(bytes, subject)? {
+        AccountPageProjectionRequest::Member(request) => {
+            if !allowed.contains(&PaimonAccountPageKind::DataFileIdentities) {
+                return Err(AdapterFailure::new("invalidProjection", subject));
+            }
+            let PaimonSessionSource::Local { root } = &session.source else {
+                return Err(AdapterFailure::new("unsupported", "remoteMember"));
+            };
+            encode_leaf(
+                session
+                    .format
+                    .data_file_member(&request.file_reference, root),
+            )
+        }
+        AccountPageProjectionRequest::Locate(mut request) => {
+            if !allowed.contains(&request.kind) {
+                return Err(AdapterFailure::new("invalidProjection", subject));
+            }
+            request.limit = request.limit.min(session.projection_limit);
+            encode_leaf(session.format.locate_current_account_item(request))
+        }
+        AccountPageProjectionRequest::Page(mut request) => {
+            if !allowed.contains(&request.kind) {
+                return Err(AdapterFailure::new("invalidProjection", subject));
+            }
+            request.limit = request.limit.min(session.projection_limit);
+            encode_leaf(session.format.current_account_page(request))
+        }
     }
-    request.limit = request.limit.min(session.projection_limit);
-    encode_leaf(session.format.current_account_page(request))
 }
 
 fn project_parquet_child(

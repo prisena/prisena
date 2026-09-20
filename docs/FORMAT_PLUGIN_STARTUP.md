@@ -1,15 +1,18 @@
 # Format Worker startup and availability
 
 > [!IMPORTANT]
-> **Native availability implemented; frontend and product cutover pending.**
-> The `selected-worker` composition now validates the fixed inventory before a
+> **Native availability and frontend implemented; product cutover landed on
+> 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).**
+> The single featureless host validates the fixed inventory before a
 > renderer exists, verifies entries independently, starts eager and first-use
 > lazy Workers, publishes the bounded revisioned capability directory, keeps
 > offline recognition, isolates epoch loss and supports exact-revision retry.
-> The application still defaults to the static `compatibility-all` composition.
-> The observable frontend store, Status Bar recovery surface and lost-Session
-> presentation now exist in the frontend; the final provider cutover remains a
-> later ticket.
+> The fixed inventory names exactly one provider for each of the eight
+> formats, the `prisena-default-worker` package staged with both helper
+> closures; no `compatibility-all` or `selected-worker` composition and no
+> `embeddedMigration` entry exists in the source tree. The observable frontend
+> store, Status Bar recovery surface and lost-Session presentation exist in
+> the frontend.
 
 Read this document for inventory admission, package verification, Worker
 Availability, lazy start/retry, recognition, frontend status publication and
@@ -131,6 +134,21 @@ before dispatch prevents later Job creation. A startup failure completes each
 live waiter with its typed unavailable outcome. Subsequent actions do not retry
 automatically.
 
+Open source acceptance does not require a running Worker or an acknowledged
+Job policy. The Workbench retains the authorized source and requested operation
+while the Worker is unregistered. Dispatch still requires the current policy
+acknowledgement and a live Open declaration, then binds that Opening to the
+resolved epoch before preparing the Job. Sources accepted against an already
+registered epoch retain that binding and cannot cross a Worker replacement.
+Refreshing or removing an Explorer Root after source acceptance does not revoke
+that request's retained source authority.
+Worker Presentation Bindings use bounded availability references, including
+the supervisor's `<entry-reference>:epoch-N` spelling; these are distinct from
+the stricter gRPC wire-ID grammar.
+The Tauri boundary awaits registration and settings application on blocking
+threads, because these operations perform synchronous Worker control RPCs.
+They must not start the connection's runtime on an async command thread.
+
 After ready, the host submits the exact request once and reconciles an uncertain
 Submit by its stable identity. Startup completion never replays an old request,
 opens a Session for a closed owner or creates a second Tab.
@@ -159,6 +177,12 @@ The host compiles admitted extension, fixed start/end magic and directory-marker
 rules during package verification. It executes them within Workspace discovery
 bounds with no per-entry Worker RPC. A verified rule remains usable while its
 Worker is checking, not started, starting or failed.
+
+A missing format-specific marker directory is a non-match for that recognizer,
+not a failure of the candidate directory. Every other admitted format is still
+checked, so a Paimon table does not need a Delta log and a Hudi table does not
+need a Paimon schema directory. Symlinks, I/O failures, changed candidates and
+enumeration limits still reject recognition.
 
 Recognition names a candidate format and separate operation Callability. It is
 not Open, source validation or a Session promise. Rules from an unverified
@@ -228,11 +252,13 @@ subtree into the `.app` and writes a phase-complete receipt. A package's
 `format-plugins/`; the host verifies them as plain descriptors and never
 executes them, because only the owning Worker launches helpers (ADR-0146).
 
-`format-host:check` proves that final core/Tauri normal/build dependency graphs
-contain no Worker runtime, engine, format, Query, Generator or helper. The
-lifecycle test Worker is a separate non-shipping verification lane. Old
+`format-host:check` (`scripts/check-host-graph.sh`) proves that the
+featureless core/Tauri normal/build dependency graphs contain no Worker
+runtime, engine, format, Query, Generator or helper on both macOS targets. The
+lifecycle test Worker is a separate non-shipping verification lane. The old
 `--select`, `--function`, `--all`, `--host-only`, `--compatibility-all`, cohort
-and migration modes are not target commands.
+and migration modes no longer exist; the build plan rejects the retired flags
+by name.
 
 ## Required implementation gates
 

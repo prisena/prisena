@@ -16,6 +16,8 @@ import type {
   RunTargetBinding,
 } from "../src/types";
 import { mockQueryResult } from "../src/mockData";
+import { normalizeOverview } from "../src/api/decode";
+import { openNativeSession, tableOpenResult } from "./nativeHostFake";
 
 const identitiesRequest: IcebergPageRequest = {
   kind: "fileIdentities",
@@ -162,11 +164,48 @@ describe("Iceberg inspector API", () => {
     }
   });
 
-  test("invokes the ordinary native immutable Run path for an available Snapshot", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const calls: Array<{ command: string; args: unknown }> = [];
-    const overview = mockQueryableIcebergOverview("native-queryable-iceberg");
-    const targetBinding = {
+  test("runs the ordinary native immutable Run path for an available Snapshot", async () => {
+    const wire = mockIcebergOverviewWire("native-queryable-iceberg") as Record<string, unknown>;
+    const queryable = mockQueryableIcebergOverview("native-queryable-iceberg");
+    const dispatched: Array<{ functionId?: string; sessionHandle?: string; payload: unknown }> = [];
+    const opened = await openNativeSession({
+      format: "iceberg",
+      openResult: tableOpenResult("iceberg", { ...wire, query: queryable.query }),
+      job: ({ functionId, sessionHandle, payload }) => {
+        dispatched.push({ functionId, sessionHandle, payload });
+        return {
+          privatePayload: {
+            schemaVersion: "prisena-datafusion-query-result-v1",
+            runId: "job-2",
+            sql: "SELECT * FROM data",
+            targetRevision: queryable.sourceRevision,
+            engineVersion: "test",
+            output: {
+              execution: {
+                planEvidence: mockQueryResult.planEvidence,
+                columns: mockQueryResult.columns,
+                rows: mockQueryResult.rows,
+                totalRows: mockQueryResult.totalRows,
+                totalBatches: mockQueryResult.totalBatches,
+                batches: mockQueryResult.batches,
+              },
+              observedEngineOptions: [],
+            },
+          },
+          queryRun: { runId: "job-2" },
+        };
+      },
+    });
+    const overview = opened.overview;
+    if (overview.targetKind !== "icebergTable") throw new Error("expected an Iceberg Session");
+    const result = await opened.native.runQuery(opened.sessionId, "SELECT * FROM data", overview.query);
+    expect(dispatched).toEqual([{
+      functionId: "iceberg.query",
+      sessionHandle: opened.sessionId,
+      payload: { sql: "SELECT * FROM data" },
+    }]);
+    expect(result.runId).toBe("job-2");
+    expect(result.targetBinding).toEqual({
       targetKind: "icebergTable",
       sourceName: overview.sourceName,
       sourceRevision: overview.sourceRevision,
@@ -176,42 +215,10 @@ describe("Iceberg inspector API", () => {
       sequenceNumber: overview.boundSnapshot.sequenceNumber,
       schemaId: overview.boundSnapshot.schemaId,
       sourceAccess: overview.sourceAccess,
-    } satisfies RunTargetBinding;
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: unknown) => {
-            calls.push({ command, args });
-            return { ...mockQueryResult, targetBinding };
-          },
-        },
-      },
-    });
-    try {
-      const result = await inspectorApi.runQuery(
-        overview.sessionId,
-        "SELECT * FROM data",
-        overview.query,
-      );
-      expect(calls).toEqual([{
-        command: "run_query",
-        args: {
-          sessionId: overview.sessionId,
-          sql: "SELECT * FROM data",
-          previewRows: 500,
-        },
-      }]);
-      expect(result.targetBinding).toEqual(targetBinding);
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    } satisfies RunTargetBinding);
   });
-
-  test("invokes native commands with closed requests and no path authority", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const calls: Array<{ command: string; args: unknown }> = [];
+  test("reads Iceberg evidence through closed Worker projections with no path authority", async () => {
+    const projections: Array<{ operationKey: string; payload: unknown }> = [];
     const entriesRequest: IcebergPageRequest = {
       kind: "manifestEntries",
       parentRef: mockIcebergManifestRef,
@@ -223,88 +230,45 @@ describe("Iceberg inspector API", () => {
       offset: 0,
       length: 64,
     };
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: unknown) => {
-            calls.push({ command, args });
-            if (command === "pick_iceberg_metadata_json") {
-              return { canceled: false, overview: mockIcebergOverviewWire("native-iceberg") };
-            }
-            if (command === "get_iceberg_revision_account") return mockIcebergRootWire();
-            if (command === "get_iceberg_account_page") return mockIcebergPageWire(entriesRequest);
-            if (command === "get_iceberg_retained_value") {
-              return mockIcebergRetainedValueWire(retainedRequest);
-            }
-            throw new Error(`unexpected ${command}`);
-          },
-        },
+    const opened = await openNativeSession({
+      format: "iceberg",
+      openResult: tableOpenResult("iceberg", mockIcebergOverviewWire("native-iceberg") as Record<string, unknown>),
+      projection: (operationKey, _sessionHandle, payload) => {
+        projections.push({ operationKey, payload });
+        if (operationKey === "iceberg.snapshot.v1") return { overview: {}, currentRevision: mockIcebergRootWire() };
+        if (operationKey === "iceberg.manifests.v1") return mockIcebergPageWire(entriesRequest);
+        if (operationKey === "iceberg.retained-values.v1") return mockIcebergRetainedValueWire(retainedRequest);
+        throw new Error(`unexpected ${operationKey}`);
       },
     });
-    try {
-      const picked = await inspectorApi.pickIcebergTable("open-native-iceberg");
-      expect(picked.file?.targetKind).toBe("icebergTable");
-      await inspectorApi.getIcebergRevisionAccount("native-iceberg");
-      await inspectorApi.getIcebergAccountPage("native-iceberg", entriesRequest);
-      await inspectorApi.getIcebergRetainedValue("native-iceberg", retainedRequest);
-      expect(calls).toEqual([{
-        command: "pick_iceberg_metadata_json",
-        args: { openRequestId: "open-native-iceberg" },
-      }, {
-        command: "get_iceberg_revision_account",
-        args: { sessionId: "native-iceberg" },
-      }, {
-        command: "get_iceberg_account_page",
-        args: { sessionId: "native-iceberg", request: entriesRequest },
-      }, {
-        command: "get_iceberg_retained_value",
-        args: { sessionId: "native-iceberg", ...retainedRequest },
-      }]);
-      expect(JSON.stringify(calls)).not.toContain("authorizedRoot");
-      expect(JSON.stringify(calls)).not.toContain("metadataJson");
-      expect(JSON.stringify(calls)).not.toContain("snapshotId");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    expect(opened.overview.targetKind).toBe("icebergTable");
+    await opened.native.getIcebergRevisionAccount(opened.sessionId);
+    await opened.native.getIcebergAccountPage(opened.sessionId, entriesRequest);
+    await opened.native.getIcebergRetainedValue(opened.sessionId, retainedRequest);
+    expect(projections).toEqual([
+      { operationKey: "iceberg.snapshot.v1", payload: {} },
+      { operationKey: "iceberg.manifests.v1", payload: { view: "entries", manifestReference: mockIcebergManifestRef, offset: 0, limit: 50 } },
+      { operationKey: "iceberg.retained-values.v1", payload: { view: "value", valueReference: retainedRequest.valueRef, offset: 0, length: 64 } },
+    ]);
+    const wire = JSON.stringify(opened.since());
+    expect(wire).not.toContain("authorizedRoot");
+    expect(wire).not.toContain("metadataJson");
+    expect(wire).not.toContain("snapshotId");
   });
-
-  test("normalizes only an exact remote icebergOpen picker result", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (_command: string, args: { openRequestId?: string }) => ({
-            canceled: false,
-            overview: remoteIcebergOverviewWire(
-              args.openRequestId === "wrong-operation" ? "hudiOpen" : "icebergOpen",
-            ),
-          }),
-        },
-      },
+  test("normalizes only an exact remote icebergOpen Overview", () => {
+    const opened = normalizeOverview({ canceled: false, overview: remoteIcebergOverviewWire("icebergOpen") });
+    expect(opened?.remoteReadSummary).toMatchObject({
+      operation: "icebergOpen",
+      admittedSourceBytes: 4096,
     });
-    try {
-      const opened = await inspectorApi.pickIcebergTable("remote-iceberg");
-      expect(opened.file?.remoteReadSummary).toMatchObject({
-        operation: "icebergOpen",
-        admittedSourceBytes: 4096,
-      });
-      expect(opened.file?.sourceAccess).toMatchObject({
-        kind: "remote",
-        guardStrength: "etagConditioned",
-        revisionFingerprint: `etag·${"c".repeat(12)}`,
-      });
-      await expect(
-        inspectorApi.pickIcebergTable("wrong-operation"),
-      ).rejects.toThrow("requires an icebergOpen read summary");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    expect(opened?.sourceAccess).toMatchObject({
+      kind: "remote",
+      guardStrength: "etagConditioned",
+      revisionFingerprint: `etag·${"c".repeat(12)}`,
+    });
+    expect(() => normalizeOverview({ canceled: false, overview: remoteIcebergOverviewWire("hudiOpen") }))
+      .toThrow("requires an icebergOpen read summary");
   });
-
   test("rejects malformed requests before native dispatch", async () => {
     await expect(inspectorApi.getIcebergAccountPage("session", {
       ...identitiesRequest,

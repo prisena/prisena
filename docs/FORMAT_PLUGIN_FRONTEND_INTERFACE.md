@@ -1,18 +1,24 @@
 # Format-native frontend registration and live availability
 
 > [!IMPORTANT]
-> **Native directory and frontend implemented; product cutover pending.** The
-> `selected-worker` host publishes the bounded full-read directory,
+> **Native directory and frontend implemented; product cutover landed on
+> 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).** The
+> single featureless host publishes the bounded full-read directory,
 > application-wide revision event and exact-revision retry command described
-> below. The frontend now generates its eight-format catalog from the Rust
+> below. The frontend generates its eight-format catalog from the Rust
 > contract (`src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`),
 > cross-checks the eight compiled modules under `src/formats/frontend/`, decodes
 > the directory strictly, keeps one observable store per realm, derives Function
 > Callability, publishes the Status Bar Worker Availability Summary/panel with
-> Retry, and marks Sessions lost on epoch loss with same-slot Reopen. Until the
-> application cutover, the default `compatibility-all` build registers no
-> directory command, so native realms show a synchronization fault there while
-> the Browser Mock exercises every state through the same decoder and store.
+> Retry, and marks Sessions lost on epoch loss with same-slot Reopen.
+> `src/api/nativeInspectorApi.ts` is the Worker Job protocol client behind
+> `src/api/index.ts`, with the Job primitives in `src/api/formatOperation.ts`
+> and generation delegated through `src/api/generatorApi.ts`: reads are routed
+> by capability class from the live directory, `retainedProjection` Functions
+> call the synchronous `project_retained_format_evidence` command and
+> `liveRead`/`engineExecution` Functions run as Jobs. No `embeddedMigration`
+> path or per-format native bridge remains; the Browser Mock branches in
+> `src/api/index.ts` exercise every state through the same decoder and store.
 
 Read this document when changing Function/profile registration, route/action
 projection, live Worker availability, multi-realm updates, lost Session/Run

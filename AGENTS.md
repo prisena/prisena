@@ -19,38 +19,31 @@ source repository.
   and `prisena-generator` owns TPC-H rows/writers. Format crates do not call one
   another except the accepted Paimon reuse of the Parquet footer loader.
   `spikes/` stays outside the workspace so an experiment can pin its own graph.
-- **Current baseline versus accepted target:** `prisena-core` and Tauri still
-  default to the static `compatibility-all` composition. The non-shipping
-  Worker foundation now uses the exact tonic/prost contract, two inherited
-  gRPC lanes and the bounded asynchronous Job runtime exercised by the
-  lifecycle sidecar. `prisena-default-worker` now provides the one native
-  executable, unconditional private DataFusion ownership, eight exact internal
-  format-feature closures and a validated private adapter/catalog seam. Only
-  its non-shipping lifecycle adapter can start: the incomplete `all-formats`
-  production catalog and every isolated-feature binary fail before Hello. The
-  schema-v3 Settings document now persists all 20 `workerJobs` values; the
-  selected host freezes connection-independent per-Job and explicit per-call
-  snapshots, reports saved/pending versus applied policy revisions, waits for
-  versioned admission acknowledgement, and drains reductions without rewriting
-  accepted work or retained results. The common delegated-source seam now binds
-  exact local or remote authority to one Window/Open request and Worker epoch,
-  requests fresh job credentials only after capacity, gates expiry and late
-  completion, and fans Connection Revision revocation to every selected
-  Workbench with finite acknowledgement. The static product still does not
-  dispatch those Jobs. The non-shipping lifecycle adapter now owns a retained
-  Session arena and DataFusion Query path behind opaque host bindings. The
-  common Generate route also owns native create-only output grants,
-  mode-0700 staging, exact output validation, the no-replace publication claim,
-  explicit publication disposition and one current Window output binding; its
-  lifecycle proof writes all eight fake target shapes and launches supervised
-  fake ORC/Hudi helpers. Production format Session/writer adapters, real helper
-  resources and frontend integration remain pending. Preserve the static
-  product for regression until the one Application Worker Cutover, but do not
-  extend it as the destination. ADR-0139 through
-  ADR-0146 accept a featureless format/engine-free host, one complete
-  DataFusion/all-format Default Worker, private tonic/prost gRPC Jobs, live
-  per-Worker availability and Worker-owned generation. These foundations alone
-  do not make the later target behaviors current product behavior.
+- **Cut-over baseline:** the Application Worker Cutover (ADR-0144, #322,
+  2026-09-20) landed. `prisena-core` and the Tauri package `prisena` have no
+  Cargo features; `crates/prisena-core/src/host.rs` is the single Workbench
+  host composition, and the static `compatibility-all` kernel, the
+  `selected-worker` feature, every `embeddedMigration` provider and every
+  per-format Tauri command are gone from the source tree. The host graph is
+  `prisena-model`, the Format Plugin contract/host crates and generic
+  HTTP/signing/serialization dependencies only; `bun run format-host:check`
+  (`scripts/check-host-graph.sh`) rejects every engine, format, Worker-runtime
+  and helper package on both macOS targets. The shipped application is that
+  host plus the one `prisena-default-worker` package with all eight production
+  format adapters, unconditional DataFusion and both helper closures, staged
+  by the fixed Application Build Plan (`bun run prisena:dev|build`; the
+  `tauri` package script no longer exists). Open, live reads, Query and
+  Generate run as Worker Jobs over the private tonic/prost gRPC lanes;
+  retained projections are synchronous `project_retained_format_evidence`
+  calls; the frontend routes reads by capability class from the live Format
+  Capability Directory (ADR-0145) and keeps its Browser Mock branches. The
+  host's only remote surface is engine-free S3 discovery
+  (`crates/prisena-core/src/remote_discovery.rs`, ADR-0140); object bodies are
+  read only by the Worker under delegated source authority. The schema-v3
+  Settings document persists all 20 `workerJobs` values with frozen per-Job
+  and per-call snapshots and acknowledged admission revisions. Rollback of the
+  cutover is an exact source revert plus a rebuilt prior artifact/receipt,
+  never an in-process fallback. Product routing evidence remains with #323.
 - For changes to Worker source/output authority, Sessions, Jobs, Query,
   generation, helpers, failure or teardown, read
   `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`. For inventory, package verification,
@@ -63,8 +56,9 @@ source repository.
   `docs/FORMAT_PLUGIN_BUILDS.md`, `docs/FORMAT_PLUGIN_MIGRATION.md` and
   `docs/FORMAT_PLUGIN_CAPABILITIES.md` are archived historical inputs: their
   selection flags, two cohorts, per-format cutovers, `embeddedMigration`,
-  `available/notSelected` and selected-vs-all timing gates are not target
-  instructions. Reuse only their explicitly retained source-manifest, cache,
+  `available/notSelected` and selected-vs-all timing gates no longer exist in
+  the source tree and are not target instructions. Reuse only their
+  explicitly retained source-manifest, cache,
   receipt/report, staging, Function-identity and format-native evidence facts.
 - The root workspace dependency policy selects the published crates.io
   DataFusion `54.1.0` release, and engine-facing crates inherit it. The
@@ -435,18 +429,17 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api/index.ts`, with strict format decoders under `src/api/` | Normalize either Tauri command payloads or browser mock payloads |
 | Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or prepared S3 Mount Root per native Window, bounded lazy enumeration, opaque references, generation invalidation of subsequent discovery, candidate activation guarded **at acceptance**, and discovery-only removal. ADR-0117 makes the wait between acceptance and capture unbounded, so an accepted request carries its own native source grant and is no longer re-checked against the Root's generation; refreshing or removing a Root affects later discovery, not a request already accepted |
-| Compatibility Session registry | The default `compatibility-all` `Workbench` kernel plus `ProcessWorkbenchRuntime` in `crates/prisena-core/src/lib.rs`, with the private `session_admission` module | Preserve the static behavior oracle's Window-local Session creation/lookup/close, target-kind dispatch, Open queues, atomic Session publication, refresh, evidence composition, query serialization and aggregate admission until cutover |
-| Selected Worker Session host | The `selected-worker` `Workbench` and `FormatWorkerRegistry` in `crates/prisena-core/src/selected_worker.rs` | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state and background release. Worker adapters own native Session identities, arenas, providers, Retained Accounts and Open Budget enforcement; the host performs no structure or cross-Worker resource admission |
+| Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs`, the single host composition since the Application Worker Cutover | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state and background release. Worker adapters own native Session identities, arenas, providers, Retained Accounts and Open Budget enforcement; the host performs no structure or cross-Worker resource admission |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make accepted cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |
-| Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure without source I/O, qualify Page-row evidence, and keep Preview and bounded Page Detail as explicitly validated live reads |
-| Native Paimon table inspection | The `prisena-paimon` module interface, reached through the matching `prisena-core` Session façade operations | Select one Snapshot and its exact referenced Schema; build one immutable Current Revision arena with occurrence/artifact/entry/data-identity layers, exact membership, typed layout/changelog/index/DV/provider evidence, and bounded retained values; let core compose admitted active Parquet, ORC, and Avro child arenas; mint namespace-specific identity, artifact, and File References; and keep format-native Preview/Introspect/query as live reads. Existing Manifest operations are thin projections over this arena |
-| Native Iceberg table inspection | The `prisena-iceberg` module interface, reached through the matching `prisena-core` Session façade operations | Bind an explicit metadata authority to one exact v1/v2 Snapshot, retain and audit the metadata/Manifest/data/delete inventory, mint admitted Parquet/ORC/Avro member references, and construct the exact static DataFusion provider from caller-owned local or contained storage. Catalog lookup, refresh, v3, encryption, and Puffin DV stay typed terminal outcomes |
-| Native Delta table inspection | The `prisena-delta` module interface, reached through the matching `prisena-core` Session façade operations | Reconcile one exact Bound Version from log/checkpoint/sidecar actions, retain protocol/metadata/action/data/CDF/DV evidence and member references, and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
-| Native Hudi table inspection | The `prisena-hudi` module interface, reached through the matching `prisena-core` Session façade operations | Select one completed Timeline Instant, retain Timeline/File Group/File Slice/log/capability evidence, mint admitted active-base references, and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unsupported table versions and unproved MDT/LSM/native-index paths remain explicit |
-| Offline generation | `prisena-generator`, composed through `prisena-core::generator` | Own TPC-H rows, fixed format writers, one process generation, Window-scoped output authority, cancellation/drain, and exclusive complete-batch publication; published targets enter normal Open through opaque results |
-| Native command façade | The 85 entries in the main `tauri::generate_handler!` list in `src-tauri/src/lib.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose kernel, generator and safe Connection lifecycle, and own native pickers/credential presentation; hold no format writer, inspection, evidence, execution, or S3 transport implementation |
-| Native Query orchestration | `crates/prisena-core/src/query_run.rs`, with the Parquet operation in `query_run/parquet.rs` | Own Session/Run admission, frozen target binding, read-only SQL policy, source preparation and final validation before returning successful evidence; keep other format branches in `query_run/other_targets.rs` |
-| Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
+| Native Parquet inspection | The `prisena-parquet` module interface, reached from the Default Format Worker's Parquet adapter after it resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure without source I/O, qualify Page-row evidence, and keep Preview and bounded Page Detail as explicitly validated live reads |
+| Native Paimon table inspection | The `prisena-paimon` module interface, reached through the Default Format Worker's matching Session adapter | Select one Snapshot and its exact referenced Schema; build one immutable Current Revision arena with occurrence/artifact/entry/data-identity layers, exact membership, typed layout/changelog/index/DV/provider evidence, and bounded retained values; let core compose admitted active Parquet, ORC, and Avro child arenas; mint namespace-specific identity, artifact, and File References; and keep format-native Preview/Introspect/query as live reads. Existing Manifest operations are thin projections over this arena |
+| Native Iceberg table inspection | The `prisena-iceberg` module interface, reached through the Default Format Worker's matching Session adapter | Bind an explicit metadata authority to one exact v1/v2 Snapshot, retain and audit the metadata/Manifest/data/delete inventory, mint admitted Parquet/ORC/Avro member references, and construct the exact static DataFusion provider from caller-owned local or contained storage. Catalog lookup, refresh, v3, encryption, and Puffin DV stay typed terminal outcomes |
+| Native Delta table inspection | The `prisena-delta` module interface, reached through the Default Format Worker's matching Session adapter | Reconcile one exact Bound Version from log/checkpoint/sidecar actions, retain protocol/metadata/action/data/CDF/DV evidence and member references, and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
+| Native Hudi table inspection | The `prisena-hudi` module interface, reached through the Default Format Worker's matching Session adapter | Select one completed Timeline Instant, retain Timeline/File Group/File Slice/log/capability evidence, mint admitted active-base references, and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unsupported table versions and unproved MDT/LSM/native-index paths remain explicit |
+| Offline generation | `prisena-generator`, composed by the Default Format Worker's format adapters and reached through the generic `dispatch_format_generation` Job (ADR-0146) | Own TPC-H rows, fixed format writers, one process generation, Window-scoped output authority, cancellation/drain, and exclusive complete-batch publication; published targets enter normal Open through opaque results |
+| Native command façade | The 58 generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
+| Native Query orchestration | `dispatch_format_query` on the host plus the Default Format Worker's DataFusion seam in `crates/prisena-default-worker/src/query_engine.rs` | Route one Session-bound Query to its Inspection owner as a Job on the host; own read-only SQL policy, frozen engine settings, source preparation and the bounded Run envelope inside the Worker |
+| Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs`, reached only from the Default Format Worker | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/`, with the shared grammar in `src/components/primitives/AccountGridPage.tsx` | Render every ordinary File and Run middle page as an Account Grid with typed identity, coverage, provenance, bounded collections, and source boundary; keep Query and Plan as the two intentional full-bleed exceptions and never invent evidence |
 | Physical Introspect presentation | Parquet/ORC leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position or ORC storage-framing variant in Physical entries; keep Page/Stream Stored payload as a direct typed Editor child with no additional I/O. Avro Detail stays inline and CSV has no Introspect subject |
 | Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Render supported Map/Profile/Raw views while retaining native Plan semantics; publish only transient selected-node IDs and resolve the single Plan Inspector against immutable Run evidence in Outline |
@@ -975,7 +968,6 @@ workspace-member list, including every format leaf and the `src-tauri` adapter:
 
 ```bash
 cargo fmt --all -- --check
-rustfmt --check --edition 2024 crates/prisena-core/src/{compatibility_all,selected_worker}.rs src-tauri/src/{compatibility_all,selected_worker}.rs
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
@@ -983,7 +975,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 Generate a disposable fixture without overwriting the tracked file:
 
 ```bash
-cargo run -p prisena-core --locked --example generate_demo_parquet -- \
+cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 

@@ -50,6 +50,77 @@ const WORKER_GROUP: &str = "prisena.default-worker.v1";
 const PROCESS_EPOCH: &str = "epoch-orc-test-1";
 
 #[test]
+fn cold_workbench_opens_orc_through_the_production_worker() {
+    use prisena_core::{
+        FormatJobTarget, LocalSourceSelection, PrivateFormatPayload, ProcessWorkbenchRuntime,
+    };
+    let process = Arc::new(ProcessWorkbenchRuntime::default());
+    let workbench = process.create_workbench("window-cold-orc").unwrap();
+    workbench
+        .accept_local_source(
+            "orc.open.v1",
+            "cold-orc",
+            LocalSourceSelection::StandaloneFile(&region_fixture()),
+        )
+        .unwrap();
+    assert_eq!(
+        process
+            .worker_registry()
+            .worker_policy_status()
+            .unwrap()
+            .applied_revision,
+        None
+    );
+
+    let worker = ConnectedWorker::start();
+    let connection = Arc::new(worker.connection);
+    process
+        .worker_registry()
+        .register_connection(
+            WORKER_GROUP.into(),
+            "entry-cold-orc".into(),
+            format!("entry-cold-orc:{PROCESS_EPOCH}"),
+            Arc::clone(&connection),
+        )
+        .unwrap();
+    let submitted = workbench
+        .submit_job(
+            "orc.open.v1",
+            &FormatJobTarget::Opening {
+                open_request_id: "cold-orc".into(),
+            },
+            PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+            default_policy(),
+        )
+        .unwrap();
+    let job_id = submitted.job_id.unwrap();
+    let terminal = connection
+        .wait_for_terminal(&prisena_format_plugin_contract::grpc_wire::JobReference {
+            job_id: Some(job_id.clone()),
+        })
+        .unwrap();
+    assert_succeeded(&terminal);
+    let result = workbench.fetch_result(&job_id).unwrap().unwrap();
+    let opened: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
+    assert_eq!(opened["schemaVersion"], "prisena-orc-open-result-v1");
+    assert_eq!(opened["overview"]["rows"], 5);
+    assert_eq!(opened["overview"]["compression"], "ZLIB");
+    assert!(
+        opened["structureCoverage"]["bloomStreams"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    let receipt = workbench
+        .accept_decoded_result(&job_id, terminal.result.unwrap())
+        .unwrap();
+    assert!(receipt.attachment.is_some());
+    workbench.shutdown().unwrap();
+    connection.shutdown().unwrap();
+    worker.thread.unwrap().join().unwrap().unwrap();
+}
+
+#[test]
 fn public_worker_runs_the_complete_local_orc_session() {
     let worker = ConnectedWorker::start();
     let source = local_source("source-local-complete", &region_fixture());

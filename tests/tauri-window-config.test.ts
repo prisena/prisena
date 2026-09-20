@@ -13,13 +13,21 @@ interface WindowConfig {
 
 interface TauriConfig {
   identifier?: string;
-  build?: { beforeDevCommand?: string; beforeBuildCommand?: string; beforeBundleCommand?: string };
+  build?: {
+    beforeDevCommand?: string;
+    beforeBuildCommand?: string;
+    beforeBundleCommand?: string;
+    devUrl?: string;
+    frontendDist?: string;
+  };
   app?: { windows?: WindowConfig[] };
   bundle?: {
+    active?: boolean;
     targets?: string[];
     resources?: Record<string, string>;
     icon?: string[];
     externalBin?: string[];
+    macOS?: { minimumSystemVersion?: string; infoPlist?: string };
   };
 }
 
@@ -85,39 +93,22 @@ describe("macOS window chrome", () => {
     expect(editorCapability.permissions).not.toContain("dialog:allow-open");
   });
 
-  test("keeps the macOS delivery on an exact application resource allowlist", () => {
+  test("leaves bundling to the Application Build Plan rather than the Tauri bundler", () => {
+    // The fixed Application Build Plan assembles Prisena.app from the host
+    // binary and the staged Worker package; the Tauri bundler is inactive so
+    // no second delivery can diverge from the receipts it writes.
     expect(config.identifier).toBe("app.prisena.desktop");
-    expect(config.bundle?.targets).toEqual(["app"]);
-    expect(config.bundle?.resources).toEqual({
-      "icons/Assets.car": "Assets.car",
-      "resources/format-plugins/": "format-plugins/",
-      "resources/generator-runtime/": "generator-runtime/",
-      "resources/orc-generator/": "orc-generator/",
-    });
-    expect(config.bundle?.icon).toEqual(["icons/AppIcon.icns"]);
-    expect(config.bundle?.externalBin ?? []).toEqual([]);
-
-    const serializedInputs = JSON.stringify({
-      resources: config.bundle?.resources,
-      icon: config.bundle?.icon,
-      externalBin: config.bundle?.externalBin ?? [],
-    });
-    for (const forbidden of [
-      "tests/",
-      "test-data/",
-      "scripts/",
-      "silo",
-      "mcli",
-      "docker",
-    ]) {
-      expect(serializedInputs.toLowerCase()).not.toContain(forbidden);
-    }
+    expect(config.bundle?.active).toBe(false);
+    expect(config.bundle?.resources).toBeUndefined();
+    expect(config.bundle?.externalBin).toBeUndefined();
+    expect(config.bundle?.macOS?.minimumSystemVersion).toBe("26.0");
+    expect(config.bundle?.macOS?.infoPlist).toBe("Info.plist");
   });
-
-  test("verifies format plugins and prepares offline helpers before every native launch/build", () => {
-    const pluginCheck = "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- check";
-    expect(config.build?.beforeDevCommand).toBe(`${pluginCheck} && python3 scripts/prepare-orc-generator.py && python3 scripts/prepare-generator-runtime.py && bun run icon && bun run dev`);
-    expect(config.build?.beforeBuildCommand).toBe(`${pluginCheck} && python3 scripts/prepare-orc-generator.py && python3 scripts/prepare-generator-runtime.py && bun run icon && bun run build:native`);
-    expect(config.build?.beforeBundleCommand).toBe(`${pluginCheck} && python3 scripts/prepare-orc-generator.py --verify && python3 scripts/prepare-generator-runtime.py --verify`);
+  test("runs no build hooks of its own: prepare, dev and build are the Application Build Plan's", () => {
+    expect(config.build?.beforeDevCommand).toBeUndefined();
+    expect(config.build?.beforeBuildCommand).toBeUndefined();
+    expect(config.build?.beforeBundleCommand).toBeUndefined();
+    expect(config.build?.devUrl).toBe("http://localhost:1420");
+    expect(config.build?.frontendDist).toBe("../dist");
   });
 });

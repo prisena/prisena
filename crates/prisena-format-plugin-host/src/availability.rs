@@ -1399,9 +1399,7 @@ fn package_facts(
     artifact_bytes: u64,
     artifact_paths: Vec<String>,
 ) -> Result<PackageFacts, StartupAdmissionDiagnosticCode> {
-    let AdmittedProvider::WorkerGroup { worker_group_id } = &package.provider else {
-        return Err(StartupAdmissionDiagnosticCode::InvalidManifest);
-    };
+    let AdmittedProvider::WorkerGroup { worker_group_id } = &package.provider;
     let mut format_ids = package
         .formats
         .iter()

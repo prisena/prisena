@@ -8,6 +8,7 @@ import {
 } from "../src/api/paimonBrowserFixtures";
 import { mockPaimonOverview } from "../src/mockData";
 import type { PaimonAccountPageRequest } from "../src/types";
+import { openNativeSession, tableOpenResult } from "./nativeHostFake";
 
 const request: PaimonAccountPageRequest = {
   kind: "dataFileIdentities",
@@ -69,48 +70,38 @@ describe("Paimon Current Revision inspector API", () => {
     )).rejects.toThrow("validated walk");
   });
 
-  test("invokes native commands with closed requests and forces native origin", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const calls: Array<{ command: string; args: unknown }> = [];
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: unknown) => {
-            calls.push({ command, args });
-            if (command === "get_paimon_current_revision_account") {
-              return {
-                ...(browserPaimonCurrentRevisionWire(mockPaimonOverview) as object),
-                origin: { kind: "native" },
-              };
-            }
-            if (command === "get_paimon_account_page") {
-              return browserPaimonAccountPageWire(mockPaimonOverview, request);
-            }
-            throw new Error(`unexpected ${command}`);
-          },
-        },
+  test("projects the Current Revision through Worker retained projections and forces native origin", async () => {
+    const projections: Array<{ operationKey: string; sessionHandle: string; payload: unknown }> = [];
+    const opened = await openNativeSession({
+      format: "paimon",
+      openResult: tableOpenResult("paimon", mockPaimonOverview as unknown as Record<string, unknown>),
+      projection: (operationKey, sessionHandle, payload) => {
+        projections.push({ operationKey, sessionHandle, payload });
+        if (operationKey === "paimon.snapshot.v1") {
+          return {
+            overview: {},
+            currentRevision: {
+              ...(browserPaimonCurrentRevisionWire(mockPaimonOverview) as object),
+              origin: { kind: "native" },
+            },
+          };
+        }
+        return browserPaimonAccountPageWire(mockPaimonOverview, request);
       },
     });
-
-    try {
-      const root = await inspectorApi.getPaimonCurrentRevisionAccount("session-native");
-      const page = await inspectorApi.getPaimonAccountPage("session-native", request);
-      expect(root.origin).toBe("native");
-      expect(page.origin).toBe("native");
-      expect(calls).toEqual([{
-        command: "get_paimon_current_revision_account",
-        args: { sessionId: "session-native" },
-      }, {
-        command: "get_paimon_account_page",
-        args: { sessionId: "session-native", request },
-      }]);
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    const root = await opened.native.getPaimonCurrentRevisionAccount(opened.sessionId);
+    const page = await opened.native.getPaimonAccountPage(opened.sessionId, request);
+    expect(root.origin).toBe("native");
+    expect(page.origin).toBe("native");
+    expect(projections).toEqual([
+      { operationKey: "paimon.snapshot.v1", sessionHandle: opened.sessionId, payload: {} },
+      { operationKey: "paimon.membership.v1", sessionHandle: opened.sessionId, payload: request },
+    ]);
+    expect(opened.since().map((call) => call.command)).toEqual([
+      "project_retained_format_evidence",
+      "project_retained_format_evidence",
+    ]);
   });
-
   test("rejects an invalid request before native dispatch", async () => {
     await expect(inspectorApi.getPaimonAccountPage("session", {
       ...request,
@@ -123,35 +114,25 @@ describe("Paimon Current Revision inspector API", () => {
   });
 
   test("rejects an impossible native retained-value window", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async () => ({
-            reference: "paimon-retained-value-arena7-0",
-            kind: "manifestEntryJson",
-            offset: -1,
-            limit: 64,
-            total: 1,
-            bytesBase64: "eA==",
-          }),
-        },
-      },
+    const opened = await openNativeSession({
+      format: "paimon",
+      openResult: tableOpenResult("paimon", mockPaimonOverview as unknown as Record<string, unknown>),
+      projection: () => ({
+        reference: "paimon-retained-value-arena7-0",
+        kind: "manifestEntryJson",
+        offset: -1,
+        limit: 64,
+        total: 1,
+        bytesBase64: "eA==",
+      }),
     });
-    try {
-      await expect(inspectorApi.getPaimonRetainedValue(
-        "session",
-        "paimon-retained-value-arena7-0",
-        0,
-        64,
-      )).rejects.toThrow("retained-value offset");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    await expect(opened.native.getPaimonRetainedValue(
+      opened.sessionId,
+      "paimon-retained-value-arena7-0",
+      0,
+      64,
+    )).rejects.toThrow("retained-value offset");
   });
-
   test("walks every Phase 1 Browser Mock collection through opaque parents", async () => {
     const picked = await inspectorApi.pickPaimonTable("open-current-matrix");
     if (picked.file?.targetKind !== "paimonTable") throw new Error("expected Paimon");
@@ -337,9 +318,8 @@ describe("Paimon Current Revision inspector API", () => {
     })).rejects.toThrow("parent is invalid for its collection kind");
   });
 
-  test("invokes the native location command with a closed request", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const calls: Array<{ command: string; args: unknown }> = [];
+  test("locates through the owning projection with a closed request", async () => {
+    const projections: Array<{ operationKey: string; payload: unknown }> = [];
     const wire = browserPaimonAccountPageWire(mockPaimonOverview, request) as {
       items: Array<{ dataFileIdentityReference: string }>;
     };
@@ -349,56 +329,32 @@ describe("Paimon Current Revision inspector API", () => {
       reference: wire.items[0]!.dataFileIdentityReference,
       limit: 100,
     };
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: unknown) => {
-            calls.push({ command, args });
-            return browserPaimonAccountPageWire(mockPaimonOverview, request);
-          },
-        },
+    const opened = await openNativeSession({
+      format: "paimon",
+      openResult: tableOpenResult("paimon", mockPaimonOverview as unknown as Record<string, unknown>),
+      projection: (operationKey, _sessionHandle, payload) => {
+        projections.push({ operationKey, payload });
+        return browserPaimonAccountPageWire(mockPaimonOverview, request);
       },
     });
-    try {
-      const located = await inspectorApi.locatePaimonAccountItem(
-        "session-native",
-        locationRequest,
-      );
-      expect(located.origin).toBe("native");
-      expect(calls).toEqual([{
-        command: "locate_paimon_account_item",
-        args: { sessionId: "session-native", request: locationRequest },
-      }]);
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    const located = await opened.native.locatePaimonAccountItem(opened.sessionId, locationRequest);
+    expect(located.origin).toBe("native");
+    expect(projections).toEqual([{ operationKey: "paimon.membership.v1", payload: locationRequest }]);
   });
-
   test("refuses a native located window that is not aligned to its own length", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
     const wire = browserPaimonAccountPageWire(mockPaimonOverview, {
       ...request, limit: 2,
     }) as Record<string, unknown> & { items: Array<{ dataFileIdentityReference: string }> };
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          // An offset that is not a multiple of the window length is not a
-          // window this collection could have been paged in.
-          invoke: async () => ({ ...wire, offset: 1, total: 3 }),
-        },
-      },
+    const opened = await openNativeSession({
+      format: "paimon",
+      openResult: tableOpenResult("paimon", mockPaimonOverview as unknown as Record<string, unknown>),
+      // An offset that is not a multiple of the window length is not a
+      // window this collection could have been paged in.
+      projection: () => ({ ...wire, offset: 1, total: 3 }),
     });
-    try {
-      await expect(inspectorApi.locatePaimonAccountItem("session-native", {
-        kind: "dataFileIdentities", parent: null,
-        reference: wire.items[0]!.dataFileIdentityReference, limit: 2,
-      })).rejects.toThrow("not an aligned window");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    await expect(opened.native.locatePaimonAccountItem(opened.sessionId, {
+      kind: "dataFileIdentities", parent: null,
+      reference: wire.items[0]!.dataFileIdentityReference, limit: 2,
+    })).rejects.toThrow("not an aligned window");
   });
 });

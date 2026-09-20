@@ -5,7 +5,7 @@ use prisena_format_plugin_contract::{
     managed_function_catalog_sha256, managed_function_catalog_v1,
     managed_operation_contract_identity_v1, managed_startup_contract_identity_v1,
 };
-use prisena_format_plugin_host::{EmbeddedProviderDefinition, HostCatalog};
+use prisena_format_plugin_host::HostCatalog;
 use serde::Serialize;
 
 use crate::identity::sha256;
@@ -19,14 +19,13 @@ use crate::model::{
 /// an argument, environment variable, tracked configuration or renderer.
 pub(crate) const HOST_CARGO_PACKAGE: &str = "prisena";
 pub(crate) const HOST_EXECUTABLE: &str = "prisena";
-/// The host still carries its cohort feature until the cutover deletes it;
-/// the plan records the exact topology so the receipt cannot lie about it.
-pub(crate) const HOST_CARGO_FEATURES: [&str; 1] = ["selected-worker"];
+/// The host has one composition and no cohort feature; the plan records the
+/// exact (empty) development feature set so the receipt cannot lie about it.
+pub(crate) const HOST_CARGO_FEATURES: [&str; 0] = [];
 /// Tauri embeds `frontendDist` only behind its `custom-protocol` feature; a
 /// host built without it serves the development URL. The application phase
 /// therefore names the feature exactly instead of relying on the Tauri CLI.
-pub(crate) const HOST_APPLICATION_CARGO_FEATURES: [&str; 2] =
-    ["selected-worker", "tauri/custom-protocol"];
+pub(crate) const HOST_APPLICATION_CARGO_FEATURES: [&str; 1] = ["tauri/custom-protocol"];
 pub(crate) const HOST_TAURI_CONFIG: &str = "src-tauri/tauri.conf.json";
 pub(crate) const HOST_INFO_PLIST_TEMPLATE: &str = "src-tauri/Info.plist";
 pub(crate) const APPLICATION_BUNDLE_NAME: &str = "Prisena.app";
@@ -134,7 +133,7 @@ pub(crate) fn resolve_build_plan(
 ) -> Result<ApplicationBuildPlanV2, BuildFailure> {
     validate_platform(&request.platform)?;
     let catalog = managed_function_catalog_v1();
-    HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new())
+    HostCatalog::managed()
         .map_err(|_| BuildFailure::new(BuildFailureCode::InvalidCatalog, "managed-catalog"))?;
 
     let mut format_ids = catalog
@@ -471,10 +470,10 @@ mod tests {
         assert_eq!(plan.helpers.len(), 2);
         assert!(plan.helpers[0].materialize_file_symlinks);
         assert!(!plan.helpers[1].materialize_file_symlinks);
-        assert_eq!(plan.host.cargo_features, ["selected-worker"]);
+        assert!(plan.host.cargo_features.is_empty());
         assert_eq!(
             plan.host.application_cargo_features,
-            ["selected-worker", "tauri/custom-protocol"]
+            ["tauri/custom-protocol"]
         );
         assert_eq!(plan.application.bundle_name, "Prisena.app");
         for root in &plan.frontend.input_roots {

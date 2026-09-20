@@ -909,7 +909,7 @@ Implementation should place tests and controllers at these owned boundaries:
 crates/prisena-core/tests/remote_access_contract.rs
 crates/prisena-core/tests/connection_registry_contract.rs
 crates/prisena-core/tests/remote_workbench_contract.rs
-crates/prisena-core/tests/silo_remote_workbench.rs       # ignored/explicit lane
+crates/prisena-core/tests/silo_remote_discovery.rs       # ignored/explicit lane
 crates/prisena-core/tests/support/paimon_query_cases.rs  # shared test-only row oracles
 crates/prisena-parquet/tests/random_read_contract.rs
 crates/prisena-paimon/tests/readonly_storage_contract.rs
@@ -937,7 +937,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 bun run test:frontend
 bun run build
 scripts/ci/run-silo-integration.sh
-bun run tauri build
+bun run prisena:build
 scripts/ci/audit-release-artifact.sh <exact delivered artifact(s)>
 ```
 

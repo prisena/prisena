@@ -1287,9 +1287,7 @@ mod tests {
         lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
         managed_function_catalog_v1, managed_startup_contract_identity_v1,
     };
-    use prisena_format_plugin_host::{
-        EmbeddedProviderDefinition, ExplicitInventoryProvider, HostCatalog, verify_inventory,
-    };
+    use prisena_format_plugin_host::{ExplicitInventoryProvider, HostCatalog, verify_inventory};
     use std::collections::BTreeSet;
     use std::os::unix::fs::symlink;
     use std::sync::Mutex;
@@ -1553,7 +1551,7 @@ mod tests {
             _trace: &mut BuildTrace,
         ) -> Result<(), BuildFailure> {
             self.record("admit");
-            let catalog = HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new()).unwrap();
+            let catalog = HostCatalog::managed().unwrap();
             let provider = ExplicitInventoryProvider::new(
                 request.platform_root.clone(),
                 "inventory.json".into(),
@@ -1951,7 +1949,7 @@ mod tests {
         let calls = executor.calls();
         assert!(calls.contains(&"dev-server:dev".to_owned()));
         assert!(calls.contains(&"cargo:host".to_owned()));
-        assert!(calls.contains(&"features:host=selected-worker".to_owned()));
+        assert!(calls.contains(&"features:host=".to_owned()));
         assert!(calls.last().unwrap() == "run:host:run");
         assert!(!calls.iter().any(|call| call.starts_with("bun:")));
         // The active tree still verifies as prepared: a development receipt
@@ -2047,7 +2045,7 @@ mod tests {
         let calls = executor.calls();
         assert!(calls.contains(&"bun:icon".to_owned()));
         assert!(calls.contains(&"bun:build:native".to_owned()));
-        assert!(calls.contains(&"features:host=selected-worker,tauri/custom-protocol".to_owned()));
+        assert!(calls.contains(&"features:host=tauri/custom-protocol".to_owned()));
         assert!(calls.contains(&"helper:generator.orc-native:application-verify".to_owned()));
         let bundle_paths = receipt
             .artifacts

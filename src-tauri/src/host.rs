@@ -1,15 +1,11 @@
-// Format-neutral Selected Worker Cohort facade. Concrete format commands are
-// intentionally absent: generic calls cross `dispatch_format_operation`, while
-// Session Query uses the semantic `dispatch_format_query` route.
+//! The Tauri shell: Window creation, native pickers, the application menu and
+//! the command facade over the format-neutral host in `prisena-core`.
 
-mod format_plugin_runtime;
-#[cfg(target_os = "macos")]
-mod macos_credential_sheet;
-#[cfg(target_os = "macos")]
-mod macos_keychain;
-mod native_shell_copy;
-mod selected_connection_runtime;
-mod workspace_webview;
+use crate::{
+    connection_runtime, editor_windows, format_plugin_runtime, native_shell_copy, remote_roots,
+};
+use prisena_core::remote_discovery::S3DiscoveryClient;
+use prisena_core::workspace_root::RemoteRootFacts;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -22,15 +18,17 @@ use prisena_core::application_preferences::{
 };
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
-    WorkspaceFormatRecognizer, WorkspaceRootSummary,
+    WorkspaceFormatRecognition, WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment, PrivateFormatPayload,
-    ProcessWorkbenchRuntime, PublishedGenerationBinding, SelectedGenerationDestination,
-    SelectedHostError, SessionReferenceKind, Workbench,
+    FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment, LocalSourceSelection,
+    PrivateFormatPayload, ProcessWorkbenchRuntime, PublishedGenerationBinding,
+    SelectedGenerationDestination, SelectedHostError, SessionPresentationState,
+    SessionReferenceKind, Workbench, WorkerPresentationBinding, WorkspaceSourceSelection,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
+use prisena_format_plugin_host::contract::grpc::valid_wire_id;
 use prisena_format_plugin_host::contract::grpc_wire::{
     AckDisposition, GenerationOutputDisposition, JobState, ResultDisposition, SubmissionDisposition,
 };
@@ -40,7 +38,7 @@ use prisena_format_plugin_host::contract::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 const OPEN_FILE_MENU_ID: &str = "prisena.file.open";
@@ -52,7 +50,7 @@ const OPEN_FOLDER_EVENT: &str = "prisena://native-menu/open-folder";
 const OPEN_SETTINGS_EVENT: &str = "prisena://native-menu/open-settings";
 
 #[derive(Clone)]
-struct SelectedHostState {
+pub(crate) struct SelectedHostState {
     inner: Arc<SelectedHostStateInner>,
 }
 
@@ -67,6 +65,8 @@ struct SelectedHostStateInner {
 struct SelectedWindowRegistry {
     workbenches: BTreeMap<String, Arc<Workbench>>,
     workspace_paths: BTreeMap<PathBuf, String>,
+    /// Mounted Root owners by Mount id, the object-store twin of the paths.
+    mounted_owners: BTreeMap<String, String>,
 }
 
 impl Default for SelectedHostState {
@@ -82,6 +82,15 @@ impl Default for SelectedHostState {
     }
 }
 
+/// Everything one object-store mount needs to become a Workspace Root: the
+/// non-secret facts, the display identities, and the engine-free client.
+pub(crate) struct RemoteWorkspaceBinding {
+    pub(crate) facts: RemoteRootFacts,
+    pub(crate) display_name: String,
+    pub(crate) display_path: String,
+    pub(crate) client: Arc<S3DiscoveryClient>,
+}
+
 impl SelectedHostState {
     #[cfg(test)]
     fn with_catalog_verified(catalog_verified: bool) -> Self {
@@ -95,7 +104,7 @@ impl SelectedHostState {
         }
     }
 
-    fn register_worker_connections(
+    async fn register_worker_connections(
         &self,
         connections: Vec<(
             String,
@@ -104,23 +113,34 @@ impl SelectedHostState {
             Arc<prisena_format_plugin_host::WorkerConnection>,
         )>,
     ) -> Result<(), String> {
-        for (worker_group_id, entry_reference, epoch_reference, connection) in connections {
-            self.inner
-                .process
-                .worker_registry()
-                .register_connection(
-                    worker_group_id,
-                    entry_reference,
-                    epoch_reference,
-                    connection,
-                )
-                .map_err(command_error)?;
-            self.inner.catalog_verified.store(true, Ordering::Release);
-        }
-        Ok(())
+        let state = self.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            for (worker_group_id, entry_reference, epoch_reference, connection) in connections {
+                state
+                    .inner
+                    .process
+                    .worker_registry()
+                    .register_connection(
+                        worker_group_id,
+                        entry_reference,
+                        epoch_reference,
+                        connection,
+                    )
+                    .map_err(command_error)?;
+                state.inner.catalog_verified.store(true, Ordering::Release);
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| "formatPluginRegistrationFailed".to_owned())?
     }
 
     fn workbench(&self, window_id: &str) -> Result<Arc<Workbench>, String> {
+        // An Editor Window's own invoke arrives as its opener (ADR-0120); a
+        // label from the minted popup namespace must never grow a Workbench.
+        if editor_windows::is_editor_window_label(window_id) {
+            return Err(r#"{"code":"invalidAuthority","subject":"editor-window"}"#.to_owned());
+        }
         let mut windows = self
             .inner
             .windows
@@ -141,19 +161,26 @@ impl SelectedHostState {
         Ok(workbench)
     }
 
-    fn apply_worker_job_settings(
+    pub(crate) async fn apply_worker_job_settings(
         &self,
         document_revision: u64,
         settings: prisena_format_plugin_host::contract::WorkerJobSettingsV1,
     ) -> Result<(), String> {
-        self.inner
-            .process
-            .worker_registry()
-            .apply_worker_job_settings(document_revision, settings)
-            .map_err(command_error)
+        let process = Arc::clone(&self.inner.process);
+        tauri::async_runtime::spawn_blocking(move || {
+            process
+                .worker_registry()
+                .apply_worker_job_settings(document_revision, settings)
+                .map_err(command_error)
+        })
+        .await
+        .map_err(|_| "formatPluginPolicyApplicationFailed".to_owned())?
     }
 
-    fn install_worker_revision_fences(&self, revisions: &[String]) -> Result<(), String> {
+    pub(crate) fn install_worker_revision_fences(
+        &self,
+        revisions: &[String],
+    ) -> Result<(), String> {
         let workbenches = self
             .inner
             .windows
@@ -176,7 +203,7 @@ impl SelectedHostState {
         first_error.map_or(Ok(()), Err)
     }
 
-    fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
+    pub(crate) fn worker_job_application_projection(&self) -> WorkerJobApplicationProjection {
         if !self.inner.catalog_verified.load(Ordering::Acquire) {
             return WorkerJobApplicationProjection::default();
         }
@@ -242,7 +269,87 @@ impl SelectedHostState {
             windows
                 .workspace_paths
                 .retain(|_, owner| owner != window_id);
+            windows.mounted_owners.retain(|_, owner| owner != window_id);
         }
+    }
+
+    /// Mount one object-store Root with the local picker's ownership policy.
+    pub(crate) fn bind_remote_workspace<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        caller_window_id: &str,
+        disposition: remote_roots::OpenRootDisposition,
+        binding: RemoteWorkspaceBinding,
+    ) -> Result<PickWorkspaceRootResponse, String> {
+        let RemoteWorkspaceBinding {
+            facts,
+            display_name,
+            display_path,
+            client,
+        } = binding;
+        let mut windows = self
+            .inner
+            .windows
+            .lock()
+            .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
+        if let Some(owner) = windows.mounted_owners.get(&facts.mount_id).cloned() {
+            let owner_window = app
+                .get_webview_window(&owner)
+                .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
+            owner_window
+                .set_focus()
+                .map_err(|_| "selectedWorkspaceFocusFailed".to_owned())?;
+            return Ok(PickWorkspaceRootResponse::FocusedExisting { window_id: owner });
+        }
+        let caller = windows
+            .workbenches
+            .get(caller_window_id)
+            .cloned()
+            .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
+        let bind_here = matches!(disposition, remote_roots::OpenRootDisposition::FocusOrOpen)
+            && caller
+                .workspace()
+                .current()
+                .map_err(command_error)?
+                .is_none();
+        if bind_here {
+            let root = caller
+                .workspace()
+                .bind_remote(facts.clone(), display_name, display_path, client)
+                .map_err(command_error)?;
+            windows
+                .mounted_owners
+                .insert(facts.mount_id, caller_window_id.into());
+            return Ok(PickWorkspaceRootResponse::BoundCaller { root });
+        }
+        let window_id = self.next_window_label()?;
+        let window = build_workbench_window(app, &window_id)
+            .map_err(|_| "selectedWindowCreateFailed".to_owned())?;
+        let workbench = match self.inner.process.create_workbench(&window_id) {
+            Ok(workbench) => Arc::new(workbench),
+            Err(error) => {
+                drop(windows);
+                let _ = window.close();
+                return Err(command_error(error));
+            }
+        };
+        let root = match workbench
+            .workspace()
+            .bind_remote(facts.clone(), display_name, display_path, client)
+            .map_err(command_error)
+        {
+            Ok(root) => root,
+            Err(error) => {
+                drop(windows);
+                let _ = window.close();
+                return Err(error);
+            }
+        };
+        windows.workbenches.insert(window_id.clone(), workbench);
+        windows
+            .mounted_owners
+            .insert(facts.mount_id, window_id.clone());
+        Ok(PickWorkspaceRootResponse::OpenedWindow { window_id, root })
     }
 
     fn bind_local_workspace<R: Runtime>(
@@ -536,7 +643,7 @@ async fn dispatch_format_operation<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatOperationCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     let workbench = state.workbench(window.label())?;
@@ -556,12 +663,14 @@ async fn dispatch_format_operation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
     let worker_group_id = ready.worker_group_id.clone();
-    state.register_worker_connections(vec![(
-        ready.worker_group_id,
-        ready.entry_reference,
-        ready.epoch_reference,
-        ready.connection,
-    )])?;
+    state
+        .register_worker_connections(vec![(
+            ready.worker_group_id,
+            ready.entry_reference,
+            ready.epoch_reference,
+            ready.connection,
+        )])
+        .await?;
     let operation_available = workbench
         .process_worker_registry()
         .operation_descriptor(&operation_key)
@@ -600,7 +709,7 @@ async fn dispatch_format_generation<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatGenerationCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
@@ -619,12 +728,14 @@ async fn dispatch_format_generation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
     let worker_group_id = ready.worker_group_id.clone();
-    state.register_worker_connections(vec![(
-        ready.worker_group_id,
-        ready.entry_reference,
-        ready.epoch_reference,
-        ready.connection,
-    )])?;
+    state
+        .register_worker_connections(vec![(
+            ready.worker_group_id,
+            ready.entry_reference,
+            ready.epoch_reference,
+            ready.connection,
+        )])
+        .await?;
     if workbench
         .process_worker_registry()
         .operation_descriptor(&operation_key)
@@ -667,7 +778,7 @@ async fn dispatch_format_generation<R: Runtime>(
 async fn dispatch_format_query<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatQueryCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
     let workbench = state.workbench(window.label())?;
@@ -768,7 +879,7 @@ fn freeze_query_settings(
 async fn poll_format_job<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    settings: State<'_, selected_connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatJobIdRequest,
 ) -> Result<Option<FormatJobPollResponse>, String> {
     let workbench = state.workbench(window.label())?;
@@ -972,7 +1083,7 @@ async fn close_inspection_session<R: Runtime>(
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-enum PickWorkspaceRootResponse {
+pub(crate) enum PickWorkspaceRootResponse {
     Canceled,
     BoundCaller {
         root: WorkspaceRootSummary,
@@ -1127,8 +1238,10 @@ fn get_window_workspace_root<R: Runtime>(
         .map_err(command_error)
 }
 
+/// Listing and recognition may perform bounded remote requests for an
+/// object-store Root, so both run off the async runtime's worker threads.
 #[tauri::command]
-fn list_workspace_entries<R: Runtime>(
+async fn list_workspace_entries<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     root_id: String,
@@ -1136,31 +1249,39 @@ fn list_workspace_entries<R: Runtime>(
     cursor: Option<String>,
     limit: Option<usize>,
 ) -> Result<WorkspaceEntryPage, String> {
-    state
-        .workbench(window.label())?
-        .workspace()
-        .list(
-            &root_id,
-            parent_entry_id.as_deref(),
-            cursor.as_deref(),
-            limit,
-        )
-        .map_err(command_error)
+    let workbench = state.workbench(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        workbench
+            .workspace()
+            .list(
+                &root_id,
+                parent_entry_id.as_deref(),
+                cursor.as_deref(),
+                limit,
+            )
+            .map_err(command_error)
+    })
+    .await
+    .map_err(|_| "workspaceListingFailed".to_owned())?
 }
 
 #[tauri::command]
-fn recognize_workspace_entries<R: Runtime>(
+async fn recognize_workspace_entries<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     root_id: String,
     generation: u64,
     limit: Option<usize>,
 ) -> Result<WorkspaceEntryRecognitionBatch, String> {
-    state
-        .workbench(window.label())?
-        .workspace()
-        .recognize(&root_id, generation, limit)
-        .map_err(command_error)
+    let workbench = state.workbench(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        workbench
+            .workspace()
+            .recognize(&root_id, generation, limit)
+            .map_err(command_error)
+    })
+    .await
+    .map_err(|_| "workspaceRecognitionFailed".to_owned())?
 }
 
 #[tauri::command]
@@ -1199,32 +1320,465 @@ fn close_workspace_path<R: Runtime>(
     Ok(removed)
 }
 
-macro_rules! unavailable_command {
-    ($($name:ident),+ $(,)?) => {
-        $(
-            #[tauri::command]
-            async fn $name() -> Result<(), String> {
-                Err("selectedWorkerHostOperationUnavailable".into())
-            }
-        )+
-    };
+/// One Explorer entry (or entry pair) accepted as an Open source. The
+/// frontend chooses the Open operation from the live capability directory;
+/// the host resolves the entry to its canonical path and installs the source.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WorkspaceSourceCommandRequest {
+    operation_key: String,
+    open_request_id: String,
+    selection: WorkspaceSourceSelection,
 }
 
-unavailable_command!(
-    discover_buckets,
-    resolve_aws_bucket_region,
-    check_mounted_root,
-    open_mounted_root,
-    activate_workspace_entry,
-    get_open_attempt,
-    get_open_requests,
-    get_quick_look_account,
-    get_workspace_window_geometry,
-    present_editor_window,
-    focus_workspace_window,
-    close_editor_window,
-    open_latest_revision,
-);
+#[tauri::command]
+async fn accept_workspace_entry_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
+    request: WorkspaceSourceCommandRequest,
+) -> Result<String, String> {
+    let workbench = state.workbench(window.label())?;
+    let root_id = match &request.selection {
+        WorkspaceSourceSelection::StandaloneFile { root_id, .. }
+        | WorkspaceSourceSelection::TableRoot { root_id, .. }
+        | WorkspaceSourceSelection::TableRootWithMetadata { root_id, .. } => root_id.clone(),
+    };
+    // An object-store Root's entries are opened under the Session Source
+    // Authority of its Mount; the Worker resolves the credential itself when
+    // the Job runs (ADR-0140).
+    let remote_authority = match workbench
+        .workspace()
+        .remote_root(&root_id)
+        .map_err(command_error)?
+    {
+        Some(facts) => Some(
+            registry
+                .bind_worker_session_source(prisena_core::connection_registry::AccessIntent {
+                    connection_id: facts.connection_id,
+                    connection_revision: facts.connection_revision,
+                    target: prisena_core::connection_registry::RegistryDerivedTarget::MountedRoot {
+                        mount_id: facts.mount_id,
+                    },
+                })
+                .await?,
+        ),
+        None => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        workbench.accept_workspace_source(
+            &request.operation_key,
+            &request.open_request_id,
+            request.selection,
+            remote_authority,
+        )
+    })
+    .await
+    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
+    .map_err(command_error)
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum LocalPickKind {
+    File,
+    Directory,
+}
+
+/// A native picker followed by host recognition and source installation. The
+/// map names the Open operation the frontend selected for each format it can
+/// currently request; an unrequestable format is refused before the picker
+/// result becomes authority.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LocalOpenSourceCommandRequest {
+    open_request_id: String,
+    kind: LocalPickKind,
+    operation_keys: BTreeMap<String, String>,
+    /// The Editor Window the reader asked from, when one did (ADR-0121); the
+    /// picker sheet is presented on it only if it is this owner's own child.
+    #[serde(default)]
+    presenting_window: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum LocalSourceSelectionKind {
+    StandaloneFile,
+    TableRoot,
+    TableRootWithMetadata,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum LocalOpenSourceResponse {
+    Canceled,
+    NotRecognized {
+        display_path: String,
+    },
+    Unavailable {
+        display_path: String,
+        code: String,
+        retryable: bool,
+    },
+    Accepted {
+        source_reference: String,
+        format_id: String,
+        selection: LocalSourceSelectionKind,
+        display_name: String,
+        display_path: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        metadata_relative_path: Option<String>,
+    },
+}
+
+#[tauri::command]
+async fn pick_local_open_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    request: LocalOpenSourceCommandRequest,
+) -> Result<LocalOpenSourceResponse, String> {
+    if !valid_wire_id(&request.open_request_id, 96) {
+        return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
+    }
+    let app = window.app_handle().clone();
+    let presenting = {
+        let directory = app.state::<editor_windows::EditorWindowDirectory>();
+        editor_windows::presenting_window_label(
+            window.label(),
+            request.presenting_window.as_deref(),
+            |label| directory.editor_window_owner(label),
+        )
+    };
+    let parent = presenting
+        .and_then(|label| app.get_webview_window(&label))
+        .unwrap_or_else(|| window.clone());
+    let kind = request.kind;
+    let selected = tokio::task::spawn_blocking(move || {
+        let dialog = app.dialog().file().set_parent(&parent);
+        match kind {
+            LocalPickKind::File => dialog
+                .set_title(native_shell_copy::OPEN_FILE)
+                .blocking_pick_file(),
+            LocalPickKind::Directory => dialog
+                .set_title(native_shell_copy::OPEN_FOLDER)
+                .blocking_pick_folder(),
+        }
+    })
+    .await
+    .map_err(|_| "openPickerFailed".to_owned())?;
+    let Some(path) = selected else {
+        return Ok(LocalOpenSourceResponse::Canceled);
+    };
+    let path = path
+        .into_path()
+        .map_err(|_| "openPickerNonLocal".to_owned())?;
+    let workbench = state.workbench(window.label())?;
+    let recognizer = format_plugins.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        accept_picked_path(&workbench, &recognizer, &request, &path)
+    })
+    .await
+    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
+}
+
+fn accept_picked_path(
+    workbench: &Workbench,
+    recognizer: &dyn WorkspaceFormatRecognizer,
+    request: &LocalOpenSourceCommandRequest,
+    path: &std::path::Path,
+) -> Result<LocalOpenSourceResponse, String> {
+    let metadata =
+        std::fs::symlink_metadata(path).map_err(|_| "openPickerUnavailable".to_owned())?;
+    if metadata.file_type().is_symlink() || !(metadata.is_file() || metadata.is_dir()) {
+        return Err("openPickerUnavailable".to_owned());
+    }
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| "openPickerUnavailable".to_owned())?;
+    let display_path = canonical.to_string_lossy().into_owned();
+    let (Some(parent), Some(name)) = (canonical.parent(), canonical.file_name()) else {
+        return Ok(LocalOpenSourceResponse::NotRecognized { display_path });
+    };
+    let display_name = name.to_string_lossy().into_owned();
+    let bound = recognizer
+        .bind_local_root(parent)
+        .map_err(|_| "formatPluginRecognizerUnavailable".to_owned())?;
+    let format_id = match bound.recognize(std::path::Path::new(name)) {
+        WorkspaceFormatRecognition::NotTarget => {
+            return Ok(LocalOpenSourceResponse::NotRecognized { display_path });
+        }
+        WorkspaceFormatRecognition::Unavailable { code, retryable } => {
+            return Ok(LocalOpenSourceResponse::Unavailable {
+                display_path,
+                code,
+                retryable,
+            });
+        }
+        WorkspaceFormatRecognition::Candidate { format_id } => format_id,
+    };
+    let Some(operation_key) = request.operation_keys.get(&format_id) else {
+        return Err("formatPluginOperationUnavailable".to_owned());
+    };
+    let (selection, selection_kind, metadata_relative_path) = if metadata.is_dir() {
+        (
+            LocalSourceSelection::TableRoot(&canonical),
+            LocalSourceSelectionKind::TableRoot,
+            None,
+        )
+    } else if format_id == "iceberg" {
+        // A metadata file names its table root two levels up
+        // (`<table>/metadata/<version>.metadata.json`); the Worker validates
+        // the layout when it opens the table.
+        let root = parent
+            .parent()
+            .filter(|_| parent.file_name().is_some_and(|name| name == "metadata"))
+            .unwrap_or(parent);
+        let relative = canonical
+            .strip_prefix(root)
+            .map_err(|_| "openPickerUnavailable".to_owned())?
+            .to_string_lossy()
+            .into_owned();
+        (
+            LocalSourceSelection::TableRootWithMetadata {
+                root,
+                metadata: &canonical,
+            },
+            LocalSourceSelectionKind::TableRootWithMetadata,
+            Some(relative),
+        )
+    } else {
+        (
+            LocalSourceSelection::StandaloneFile(&canonical),
+            LocalSourceSelectionKind::StandaloneFile,
+            None,
+        )
+    };
+    let source_reference = workbench
+        .accept_local_source(operation_key, &request.open_request_id, selection)
+        .map_err(command_error)?;
+    Ok(LocalOpenSourceResponse::Accepted {
+        source_reference,
+        format_id,
+        selection: selection_kind,
+        display_name,
+        display_path,
+        metadata_relative_path,
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionPresentationResponse {
+    state: SessionPresentationState,
+    worker: WorkerPresentationBinding,
+    source_reference: String,
+    file_references: u32,
+    run_references: u32,
+    sql_draft: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    latest_run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    validated_route_intent_json: Option<String>,
+}
+
+fn private_payload_json(payload: PrivateFormatPayload) -> Result<String, String> {
+    String::from_utf8(payload.into_bytes())
+        .map_err(|_| "formatPluginPrivateResponseInvalid".to_owned())
+}
+
+fn private_payload_from_json(json: Option<String>) -> Result<Option<PrivateFormatPayload>, String> {
+    json.map(|json| {
+        serde_json::from_str::<serde_json::Value>(&json)
+            .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
+        PrivateFormatPayload::new(json.into_bytes()).map_err(command_error)
+    })
+    .transpose()
+}
+
+#[tauri::command]
+fn read_session_presentation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    session_handle: String,
+) -> Result<SessionPresentationResponse, String> {
+    let workbench = state.workbench(window.label())?;
+    let record = workbench
+        .session_presentation(&session_handle)
+        .map_err(command_error)?;
+    Ok(SessionPresentationResponse {
+        state: record.state,
+        worker: record.attachment.worker,
+        source_reference: record.attachment.source_reference,
+        file_references: record.file_references,
+        run_references: record.run_references,
+        sql_draft: record.sql_draft,
+        latest_run_id: record.latest_run_id,
+        validated_route_intent_json: record
+            .validated_route_intent
+            .map(private_payload_json)
+            .transpose()?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionPresentationUpdateRequest {
+    session_handle: String,
+    sql_draft: String,
+    #[serde(default)]
+    validated_route_intent_json: Option<String>,
+    #[serde(default)]
+    latest_run_id: Option<String>,
+}
+
+#[tauri::command]
+fn update_session_presentation<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionPresentationUpdateRequest,
+) -> Result<(), String> {
+    let workbench = state.workbench(window.label())?;
+    let route_intent = private_payload_from_json(request.validated_route_intent_json)?;
+    workbench
+        .update_session_presentation(
+            &request.session_handle,
+            request.sql_draft,
+            route_intent,
+            request.latest_run_id,
+        )
+        .map_err(command_error)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionReferenceRequest {
+    session_handle: String,
+    kind: SessionReferenceKind,
+}
+
+#[tauri::command]
+fn retain_session_reference<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionReferenceRequest,
+) -> Result<(), String> {
+    let workbench = state.workbench(window.label())?;
+    workbench
+        .retain_session_reference(&request.session_handle, request.kind)
+        .map_err(command_error)
+}
+
+#[tauri::command]
+async fn release_session_reference<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionReferenceRequest,
+) -> Result<bool, String> {
+    let workbench = state.workbench(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        workbench.release_session_reference(&request.session_handle, request.kind)
+    })
+    .await
+    .map_err(|_| "formatPluginSessionCloseFailed".to_owned())?
+    .map_err(command_error)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionReopenRequest {
+    failed_session_handle: String,
+    open_request_id: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionReopenResponse {
+    open_request_id: String,
+    source_reference: String,
+    sql_draft: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    requested_route_intent_json: Option<String>,
+}
+
+#[tauri::command]
+fn begin_session_reopen<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionReopenRequest,
+) -> Result<SessionReopenResponse, String> {
+    let workbench = state.workbench(window.label())?;
+    let seed = workbench
+        .begin_reopen(&request.failed_session_handle, &request.open_request_id)
+        .map_err(command_error)?;
+    Ok(SessionReopenResponse {
+        open_request_id: seed.open_request_id,
+        source_reference: seed.source_reference,
+        sql_draft: seed.sql_draft,
+        requested_route_intent_json: seed
+            .requested_route_intent
+            .map(private_payload_json)
+            .transpose()?,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionSourceReopenRequest {
+    session_handle: String,
+    open_request_id: String,
+    #[serde(default)]
+    operation_key: Option<String>,
+}
+
+/// Install one attached Session's source under a new Opening: the Session's
+/// own Open operation for Open Latest Revision, or a file-format Open
+/// operation that reads one member of the table source. Returns the new
+/// source reference.
+#[tauri::command]
+fn reopen_session_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: SessionSourceReopenRequest,
+) -> Result<String, String> {
+    if !valid_wire_id(&request.open_request_id, 96) {
+        return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
+    }
+    let workbench = state.workbench(window.label())?;
+    workbench
+        .reopen_session_source(
+            &request.session_handle,
+            &request.open_request_id,
+            request.operation_key.as_deref(),
+        )
+        .map_err(command_error)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReopenedRouteRequest {
+    session_handle: String,
+    #[serde(default)]
+    route_intent_json: Option<String>,
+}
+
+#[tauri::command]
+fn validate_reopened_route<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: ReopenedRouteRequest,
+) -> Result<(), String> {
+    let workbench = state.workbench(window.label())?;
+    let route_intent = private_payload_from_json(request.route_intent_json)?;
+    workbench
+        .validate_reopened_route(&request.session_handle, route_intent)
+        .map_err(command_error)
+}
 
 #[tauri::command]
 fn new_workbench_window<R: Runtime>(
@@ -1361,18 +1915,10 @@ fn build_workbench_window<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
 ) -> tauri::Result<WebviewWindow<R>> {
-    let builder = workspace_webview::workspace_webview_builder(app, label, WebviewUrl::default())
-        .title(native_shell_copy::SELECTED_HOST_TITLE)
-        .inner_size(1440.0, 920.0)
-        .min_inner_size(1080.0, 700.0)
-        .resizable(true)
-        .decorations(true);
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(14.0, 17.0));
-    builder.build()
+    let window =
+        editor_windows::owner_window_builder(app, label, native_shell_copy::HOST_TITLE).build()?;
+    editor_windows::prepare_owner_window(&window)?;
+    Ok(window)
 }
 
 fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
@@ -1443,6 +1989,17 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         OPEN_SETTINGS_MENU_ID => OPEN_SETTINGS_EVENT,
         _ => return,
     };
+    // The focused presentation may be an Editor Window; its Workspace owner
+    // holds the action and presents the picker on the window that asked.
+    let directory = app.state::<editor_windows::EditorWindowDirectory>();
+    if let Some((native_label, owner)) = directory.focused_window_menu_target(app) {
+        if let Some(window) = app.get_webview_window(&owner) {
+            let payload = (native_label != owner)
+                .then(|| serde_json::json!({ "presentingWindow": native_label }));
+            let _ = window.emit(event, payload);
+        }
+        return;
+    }
     if let Some(window) = app
         .webview_windows()
         .values()
@@ -1464,16 +2021,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(format_plugins)
         .manage(host)
+        .manage(editor_windows::EditorWindowDirectory::default())
+        .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
-            selected_connection_runtime::install_application_registry(app);
-            let registry = app.state::<selected_connection_runtime::ApplicationRegistryState>();
+            connection_runtime::install_application_registry(app);
+            let registry = app.state::<connection_runtime::ApplicationRegistryState>();
             let _ = tauri::async_runtime::block_on(registry.reconcile_credential_cleanup());
             if let Ok((revision, settings)) =
                 tauri::async_runtime::block_on(registry.worker_job_policy())
             {
-                setup_host
-                    .apply_worker_job_settings(revision, settings)
-                    .map_err(std::io::Error::other)?;
+                tauri::async_runtime::block_on(
+                    setup_host.apply_worker_job_settings(revision, settings),
+                )
+                .map_err(std::io::Error::other)?;
             }
             let format_plugins = app.state::<format_plugin_runtime::FormatPluginRuntime>();
             format_plugins.install_directory_events(app.handle().clone());
@@ -1486,7 +2046,12 @@ pub fn run() {
         .menu(application_menu)
         .on_menu_event(|app, event| dispatch_menu(app, event.id().as_ref()))
         .on_window_event(move |window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
+            let app = window.app_handle();
+            let directory = app.state::<editor_windows::EditorWindowDirectory>();
+            editor_windows::observe_window_event(app, &directory, window.label(), event);
+            if matches!(event, tauri::WindowEvent::Destroyed)
+                && !editor_windows::is_editor_window_label(window.label())
+            {
                 window_plugins.cancel_owner(window.label());
                 window_host.retire_window(window.label());
             }
@@ -1512,6 +2077,15 @@ pub fn run() {
                     project_retained_format_evidence,
                     close_format_session,
                     close_inspection_session,
+                    accept_workspace_entry_source,
+                    pick_local_open_source,
+                    read_session_presentation,
+                    update_session_presentation,
+                    retain_session_reference,
+                    release_session_reference,
+                    begin_session_reopen,
+                    reopen_session_source,
+                    validate_reopened_route,
                     pick_local_workspace_root,
                     pick_generation_directory,
                     get_current_published_generation,
@@ -1522,31 +2096,26 @@ pub fn run() {
                     recognize_workspace_entries,
                     remove_workspace_root,
                     close_workspace_path,
-                    get_open_attempt,
-                    get_open_requests,
-                    get_quick_look_account,
-                    open_mounted_root,
-                    activate_workspace_entry,
-                    selected_connection_runtime::read_application_settings,
-                    selected_connection_runtime::read_engine_options,
-                    selected_connection_runtime::apply_application_settings_mutation,
-                    selected_connection_runtime::get_connection_registry,
-                    selected_connection_runtime::recover_connection_registry,
-                    selected_connection_runtime::apply_connection_mutation,
-                    selected_connection_runtime::check_connection,
-                    discover_buckets,
-                    resolve_aws_bucket_region,
-                    check_mounted_root,
-                    selected_connection_runtime::revoke_previous_connection_revisions,
-                    selected_connection_runtime::export_connection_settings,
-                    selected_connection_runtime::import_connection_settings,
-                    selected_connection_runtime::reset_application_settings,
+                    remote_roots::open_mounted_root,
+                    connection_runtime::read_application_settings,
+                    connection_runtime::read_engine_options,
+                    connection_runtime::apply_application_settings_mutation,
+                    connection_runtime::get_connection_registry,
+                    connection_runtime::recover_connection_registry,
+                    connection_runtime::apply_connection_mutation,
+                    connection_runtime::check_connection,
+                    remote_roots::discover_buckets,
+                    remote_roots::resolve_aws_bucket_region,
+                    remote_roots::check_mounted_root,
+                    connection_runtime::revoke_previous_connection_revisions,
+                    connection_runtime::export_connection_settings,
+                    connection_runtime::import_connection_settings,
+                    connection_runtime::reset_application_settings,
                     new_workbench_window,
-                    get_workspace_window_geometry,
-                    present_editor_window,
-                    focus_workspace_window,
-                    close_editor_window,
-                    open_latest_revision,
+                    editor_windows::get_workspace_window_geometry,
+                    editor_windows::present_editor_window,
+                    editor_windows::focus_workspace_window,
+                    editor_windows::close_editor_window,
                     close_workbench_window,
                 ]);
             format_plugin_runtime::guard_invoke_handler(commands)
@@ -1664,8 +2233,8 @@ mod tests {
         assert_eq!(second.window_id(), "window-b");
     }
 
-    #[test]
-    fn settings_distinguish_unresolved_catalog_from_saved_policy_waiting_for_worker() {
+    #[tokio::test]
+    async fn settings_distinguish_unresolved_catalog_from_saved_policy_waiting_for_worker() {
         let unresolved = SelectedHostState::default();
         assert_eq!(
             unresolved.worker_job_application_projection().policy_state,
@@ -1675,6 +2244,7 @@ mod tests {
         let verified = SelectedHostState::with_catalog_verified(true);
         verified
             .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+            .await
             .unwrap();
         assert_eq!(
             verified.worker_job_application_projection(),
@@ -1685,6 +2255,97 @@ mod tests {
                 constraint: Some(WorkerJobPolicyConstraint::WorkerUnavailable),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn async_command_registers_worker_and_applies_policy_without_nested_runtime() {
+        let (worker, runtime) = tokio::task::spawn_blocking(|| {
+            use prisena_format_plugin_host::contract::{
+                ArtifactIdentity, PlatformIdentity, Sha256Digest,
+                lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+            };
+            use prisena_format_plugin_host::{WorkerConnection, WorkerConnectionConfig};
+            use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
+            use std::os::unix::net::UnixStream;
+            let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            });
+            let artifact = ArtifactIdentity {
+                manifest_sha256: Sha256Digest("a".repeat(64)),
+                content_sha256: Sha256Digest("b".repeat(64)),
+            };
+            let (host_control, worker_control) = UnixStream::pair().unwrap();
+            let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
+            let runtime = GrpcWorkerRuntime::new(
+                worker_control,
+                worker_bulk,
+                GrpcWorkerRuntimeConfig {
+                    operation_contract: catalog.operation_contract.clone(),
+                    operation_catalog: catalog.clone(),
+                    artifact: artifact.clone(),
+                    worker_group_id: "test.parquet.worker".into(),
+                    launch_nonce: "c".repeat(64),
+                    process_epoch: "epoch-1".into(),
+                    connection_epoch: 1,
+                    submit_reply_delay: None,
+                    cancel_reply_delay: None,
+                    revoke_reply_delay: None,
+                    revoke_reply_nonce_override: None,
+                },
+            )
+            .unwrap();
+            let thread = std::thread::spawn(move || runtime.run());
+            let worker = WorkerConnection::connect(
+                host_control,
+                host_bulk,
+                WorkerConnectionConfig {
+                    operation_contract: catalog.operation_contract.clone(),
+                    selected_function_ids: catalog
+                        .operations
+                        .iter()
+                        .map(|operation| operation.function_id.clone())
+                        .collect(),
+                    operation_catalog: catalog,
+                    artifact,
+                    launch_nonce: "c".repeat(64),
+                    process_epoch: "epoch-1".into(),
+                    connection_epoch: 1,
+                    policy: managed_operation_protocol_policy_v1(),
+                },
+            )
+            .unwrap();
+            (Arc::new(worker), thread)
+        })
+        .await
+        .unwrap();
+        let state = SelectedHostState::default();
+        state
+            .register_worker_connections(vec![(
+                "test.parquet.worker".into(),
+                "worker-entry-test".into(),
+                "worker-entry-test:epoch-1".into(),
+                Arc::clone(&worker),
+            )])
+            .await
+            .unwrap();
+        state
+            .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            state
+                .worker_job_application_projection()
+                .applied_document_revision,
+            Some(7)
+        );
+        tokio::task::spawn_blocking(move || {
+            worker.shutdown().unwrap();
+            runtime.join().unwrap().unwrap();
+            drop(state);
+        })
+        .await
+        .unwrap();
     }
 
     #[test]

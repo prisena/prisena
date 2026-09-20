@@ -10,8 +10,7 @@ use std::time::Instant;
 
 use prisena_format_plugin_contract::MAX_WORKER_PACKAGE_DECLARATION_BYTES;
 use prisena_format_plugin_host::{
-    EmbeddedProviderDefinition, ExplicitInventoryProvider, HostCatalog, StartupOutcome,
-    start_inventory_with_operations,
+    ExplicitInventoryProvider, HostCatalog, StartupOutcome, start_inventory_with_operations,
 };
 
 use crate::model::{
@@ -319,7 +318,7 @@ impl BuildExecutor for NativeExecutor {
         trace: &mut BuildTrace,
     ) -> Result<(), BuildFailure> {
         let started = Instant::now();
-        let catalog = HostCatalog::managed(Vec::<EmbeddedProviderDefinition>::new())
+        let catalog = HostCatalog::managed()
             .map_err(|_| BuildFailure::new(BuildFailureCode::InvalidCatalog, "host-catalog"))?;
         let provider = ExplicitInventoryProvider::new(
             request.platform_root.clone(),

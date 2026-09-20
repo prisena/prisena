@@ -313,6 +313,7 @@ fn public_worker_routes_parquet_orc_and_avro_children_inside_the_parent_session(
         ),
     );
     assert!(!parquet_preview["rows"].as_array().unwrap().is_empty());
+    assert_eq!(parquet_preview["semantics"], "physicalFileRows");
 
     let orc_source = local_table_source("source-child-orc", &fixture("orc_append"));
     let (orc_session, _) = open_session(

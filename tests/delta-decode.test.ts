@@ -86,10 +86,12 @@ describe("Delta native evidence normalization", () => {
       ...local,
       remoteReadSummary: remoteReadSummary(),
     })).toThrow("Local Delta Overview must omit");
-    expect(() => normalizeOverview({
+    // A Worker-owned remote Session keeps its read ledger in the Worker, so
+    // remote source access without a summary is admitted as is.
+    expect(normalizeOverview({
       ...local,
       sourceAccess: remoteSourceAccess(),
-    })).toThrow("remoteReadSummary has unknown or missing field");
+    })?.remoteReadSummary).toBeUndefined();
     expect(() => normalizeOverview({
       ...local,
       sourceAccess: { ...remoteSourceAccess(), extra: true },

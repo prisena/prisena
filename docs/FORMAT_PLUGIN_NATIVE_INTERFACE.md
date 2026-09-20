@@ -1,43 +1,49 @@
 # Format Worker native interface
 
 > [!IMPORTANT]
-> **Accepted target; transport, common Jobs, native availability, delegated source/output authority, Worker-owned Sessions, Query and generation publication foundations, and the default package seam implemented.** ADR-0139 through
-> ADR-0146 define this interface. The `selected-worker` host now owns the
-> independent per-entry supervisor, bounded capability-directory read/retry
-> commands and application-wide revision event. The non-shipping Worker uses the exact
-> Protobuf descriptor identity and two bounded tonic/prost gRPC connections over
-> inherited Unix streams, and the non-shipping lifecycle adapter exercises the
+> **Accepted target, implemented and cut over on 2026-09-20 by
+> [#322](https://github.com/prisena/prisena/issues/322).** ADR-0139 through
+> ADR-0146 define this interface. The single featureless host
+> (`crates/prisena-core/src/host.rs`) owns the independent per-entry
+> supervisor, bounded capability-directory read/retry commands, the
+> application-wide revision event and the generic Job/Session/generation
+> command surface; every per-format Tauri command, `embeddedMigration`
+> provider and static dispatch path is gone. The Worker uses the exact
+> Protobuf descriptor identity and two bounded tonic/prost gRPC connections
+> over inherited Unix streams; the non-shipping lifecycle adapter exercises the
 > bounded asynchronous Job scheduler, cancellation, result store and owner
-> release. The lifecycle adapter now owns a complete retained Session arena,
-> enforces its frozen Open Budget, reports scoped retention, and projects
-> bounded Overview/Structure/Outline pages without source reads. The selected
-> host exposes only Window-owned opaque Session handles, combines strict private
-> decode acceptance with idempotent receipt/attachment, retains File/Run
-> references, and releases the Worker Session in the background after the last
-> reference.
-> Session Query now resolves through that Session's Inspection owner, freezes
+> release, and the eight production adapters of `prisena-default-worker` ship
+> on that runtime. The lifecycle adapter owns a complete retained Session
+> arena, enforces its frozen Open Budget, reports scoped retention, and
+> projects bounded Overview/Structure/Outline pages without source reads. The
+> host exposes only Window-owned opaque Session handles, combines strict
+> private decode acceptance with idempotent receipt/attachment, retains
+> File/Run references, and releases the Worker Session in the background after
+> the last reference.
+> Session Query resolves through that Session's Inspection owner, freezes
 > a declaration-validated engine settings snapshot in the gRPC Job, and
-> validates a bounded immutable Run envelope before attachment. The
-> non-shipping default-worker lifecycle adapter executes DataFusion against its
-> Session provider, fully drains results and reports independent native plan
-> and metric outcomes.
-> Generate now carries one native-path create-only grant into a Worker-owned
+> validates a bounded immutable Run envelope before attachment. The Default
+> Format Worker executes DataFusion against its Session provider, fully drains
+> results and reports independent native plan and metric outcomes.
+> Generate carries one native-path create-only grant into a Worker-owned
 > mode-0700 staging transaction, reports an honest publication disposition and
-> returns a bounded relative-path envelope. The selected host installs one
-> current Window binding before receipt and resolves its opaque Open/Reveal
-> actions after Worker loss. The non-shipping lifecycle adapter proves all
-> eight fake output shapes and sequential direct fake ORC/Hudi helpers.
-> The selected host and runtime also implement exact local/remote source grants,
+> returns a bounded relative-path envelope. The host installs one current
+> Window binding before receipt and resolves its opaque Open/Reveal actions
+> after Worker loss. The non-shipping lifecycle adapter proves all eight fake
+> output shapes and sequential direct fake ORC/Hudi helpers; the production
+> adapters own the real writers and the two packaged helper closures.
+> The host and runtime implement exact local/remote source grants,
 > post-capacity credential request/supply, expiry/read gates and correlated
-> Connection Revision revocation with epoch failure on a missing acknowledgement.
+> Connection Revision revocation with epoch failure on a missing
+> acknowledgement; the host's own remote surface is engine-free S3 discovery
+> (ADR-0140), and object bodies are read only by the Worker.
 > `prisena-default-worker` owns one executable, unconditional DataFusion,
-> eight exact internal format-feature closures and catalog validation before
-> Hello. No production adapter is registered yet, so the `all-formats` binary
-> and every isolated-feature binary fail closed before startup publication.
-> The frontend capability store and availability presentation are still pending.
-> The application still defaults to the static `compatibility-all`
-> composition; production format Session/writer adapters, real helper resource
-> closures, frontend integration and the final cutover remain pending.
+> eight exact internal format-feature closures with all eight production
+> adapters, and catalog validation before Hello; its `all-formats` binary is
+> the one provider of every format, and isolated-feature builds cannot be
+> staged as an application. The frontend capability store and availability
+> presentation are implemented. Signing, notarization and remote release
+> acceptance are not claimed; product routing evidence remains with #323.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
 Jobs, Query, generation, source/output authority, Worker loss or native
@@ -432,11 +438,14 @@ generation/helper/publication; per-Worker frontend availability; manual retry;
 owner/process teardown; and every local/contained-remote/native resource matrix.
 
 The [Application Worker Cutover](decisions/0144-build-one-default-format-worker-with-the-application.md)
-occurs once after all eight adapters pass. It removes `compatibility-all`,
-`selected-worker`, static direct dispatch, `embeddedMigration` and host
-format/engine/writer/helper dependencies
-in the same product switch. Foundations may land earlier, but no shipping format
-mixes providers or falls back to static execution.
+happened once, on 2026-09-20 by
+[#322](https://github.com/prisena/prisena/issues/322), after all eight
+adapters landed. It removed `compatibility-all`, `selected-worker`, static
+direct dispatch, `embeddedMigration` and host format/engine/writer/helper
+dependencies in the same product switch. No shipping format mixes providers
+or falls back to static execution; rollback is an exact source revert plus a
+rebuilt prior artifact/receipt through the build plan, never an in-process
+fallback.
 
 Browser Mock and isolated gRPC/helper tests are supporting evidence only.
 Prisena remains a local macOS inspection prototype; signing, notarization and

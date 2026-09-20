@@ -1,5 +1,16 @@
 # ADR-0144: Build one default Format Worker with the application
 
+> **Application Worker Cutover implemented on 2026-09-20 by
+> [#322](https://github.com/prisena/prisena/issues/322).** `prisena-core` and
+> the Tauri package carry no Cargo feature; `compatibility-all`,
+> `selected-worker`, every `embeddedMigration` provider/schema/path and every
+> per-format Tauri command are deleted, and the single host composition lives
+> in `crates/prisena-core/src/host.rs` behind the generic Job/Session command
+> surface. The fixed inventory names exactly one provider for each of the eight
+> formats, the `prisena-default-worker` package staged with both helper
+> closures. Rollback is an exact source revert plus a rebuilt prior
+> artifact/receipt through the build plan, never an in-process fallback.
+
 > **Helper runtime ownership follow-up accepted in
 > [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > Both packaged helper closures remain, and only the Default Format Worker may
@@ -12,7 +23,7 @@
 > both helper closures, write prepared/development/application receipts,
 > assemble the exact per-target `.app` and gate normal/build host edges on both
 > macOS targets ([contract](../APPLICATION_BUILD_PLAN.md)). The host cutover
-> and product routing switch remain with #322 and #323.
+> landed with #322; the product routing evidence remains with #323.
 
 > **Frontend availability follow-up accepted in
 > [ADR-0145](0145-derive-frontend-capability-availability-from-live-worker-state.md).**

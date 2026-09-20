@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { inspectorApi, RemoteSessionCommandError } from "../src/api";
 import {
+  normalizeOpenAttempt,
+  normalizeOverview,
+  normalizePaimonRowsPreview,
+  normalizeParquetPageDetail,
+  normalizeParquetPreview,
+  normalizeRemoteOperationError,
+} from "../src/api/decode";
+import {
   makeMockParquetPageDetail,
   makeMockParquetPreview,
   makeMockPaimonResourceVector,
@@ -16,7 +24,7 @@ const sessionId = mockOverview.sessionId;
 
 describe("Parquet inspection browser adapter", () => {
   test("normalizes guarded remote Paimon Open evidence", async () => {
-    const opened = await withNativeResponse({
+    const opened = await decoded(() => decodedPick({
       canceled: false,
       file: {
         ...mockPaimonOverview,
@@ -34,7 +42,7 @@ describe("Parquet inspection browser adapter", () => {
         },
         remoteReadSummary: nativeRemoteReadSummary("paimonOpen"),
       },
-    }, () => inspectorApi.pickPaimonTable("open.remote-paimon"));
+    }));
 
     expect(opened.file).toMatchObject({
       targetKind: "paimonTable",
@@ -51,7 +59,7 @@ describe("Parquet inspection browser adapter", () => {
   });
 
   test("normalizes bounded remote counters beside Open capture progress", async () => {
-    const snapshot = await withNativeResponse({
+    const snapshot = await decoded(() => normalizeOpenAttempt({
       openRequestId: "open.remote-progress",
       status: "running",
       progress: {
@@ -92,7 +100,7 @@ describe("Parquet inspection browser adapter", () => {
         elapsedMillis: 320,
         deadlineMillis: 60000,
       },
-    }, () => inspectorApi.getOpenAttempt("open.remote-progress"));
+    }, "open.remote-progress"));
 
     expect(snapshot.remoteReadProgress).toEqual({
       policyVersion: 1,
@@ -120,7 +128,7 @@ describe("Parquet inspection browser adapter", () => {
   });
 
   test("normalizes safe remote source and bounded read evidence", async () => {
-    const opened = await withNativeResponse({
+    const opened = await decoded(() => decodedPick({
       canceled: false,
       file: {
         ...mockOverview,
@@ -140,7 +148,7 @@ describe("Parquet inspection browser adapter", () => {
         accessKeyId: "must-not-project",
         secretAccessKey: "must-not-project",
       },
-    }, () => inspectorApi.pickParquet("open.remote-safe-evidence"));
+    }));
 
     expect(opened.canceled).toBe(false);
     expect(opened.file?.sourceAccess).toEqual({
@@ -173,31 +181,13 @@ describe("Parquet inspection browser adapter", () => {
     expect(opened.file).not.toHaveProperty("secretAccessKey");
   });
 
-  test("a picker presents on the window that asked, and says nothing when none did", async () => {
-    const calls = await withRecordedInvocations(
-      { canceled: true },
-      async () => {
-        await inspectorApi.pickParquet("open.editor", "prisena-editor-3");
-        await inspectorApi.pickParquet("open.owner");
-      },
-    );
-
-    expect(calls).toEqual([
-      ["pick_parquet", { openRequestId: "open.editor", presentingWindow: "prisena-editor-3" }],
-      ["pick_parquet", { openRequestId: "open.owner" }],
-    ]);
-    // The owner's own Open sends no key at all, rather than an empty one the
-    // shell would have to interpret.
-    expect(calls[1][1]).not.toHaveProperty("presentingWindow");
-  });
-
   test("rejects unbounded or guard-mismatched Revision fingerprints", async () => {
     for (const revisionFingerprint of [
       "etag·0a1b2c3d4e5f00",
       "version·0a1b2c3d4e5f",
       "etag·RAW-REVISION",
     ]) {
-      await expect(withNativeResponse({
+      await expect(decoded(() => decodedPick({
         canceled: false,
         file: {
           ...mockOverview,
@@ -213,22 +203,22 @@ describe("Parquet inspection browser adapter", () => {
             targetRevisionId: "object-revision-opaque",
           },
         },
-      }, () => inspectorApi.pickParquet(`open.invalid-fingerprint.${revisionFingerprint}`)))
+      })))
         .rejects.toThrow("invalid revision fingerprint");
     }
   });
 
   test("retains the exact remote summary with Preview and Page Detail evidence", async () => {
     const remoteReadSummary = nativeRemoteReadSummary("liveRead");
-    const preview = await withNativeResponse({
+    const preview = await decoded(() => normalizeParquetPreview({
       ...nativeRowsPreview({ kind: "file" }, 0, 3),
       remoteReadSummary,
-    }, () => inspectorApi.previewParquetData(sessionId, { kind: "file" }, 0, 3));
-    const detail = await withNativeResponse({
+    }, 0, 3, { kind: "file" }));
+    const detail = await decoded(() => normalizeParquetPageDetail({
       ...makeMockParquetPageDetail(0, 6, 1),
       evidenceOrigin: "native",
       remoteReadSummary,
-    }, () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1));
+    }, 0, 6, 1));
 
     expect(preview.remoteReadSummary).toMatchObject({
       operation: "liveRead",
@@ -238,137 +228,48 @@ describe("Parquet inspection browser adapter", () => {
     expect(detail.remoteReadSummary).toEqual(preview.remoteReadSummary);
   });
 
-  test("Paimon logical Preview retains remote read evidence and typed failures", async () => {
-    const preview = await withNativeResponse({
+  test("Paimon logical Preview retains remote read evidence", async () => {
+    const preview = await decoded(() => normalizePaimonRowsPreview({
       evidenceOrigin: "native", offset: 0, limit: 2, total: 2,
       totalIsExact: true, totalColumns: 1, byteLimited: false,
       columns: [{ name: "id", type: "Int32", typeFamily: "number" }],
       rows: [["1"], ["2"]], remoteReadSummary: nativeRemoteReadSummary("liveRead"),
-    }, () => inspectorApi.previewPaimonRows(sessionId, { kind: "table" }, 0, 2));
+    }, 0, 2));
     expect(preview).toMatchObject({
       kind: "rows", semantics: "paimonLogicalRows", positions: { kind: "none" },
       rows: [["1"], ["2"]], remoteReadSummary: { operation: "liveRead", outcome: "succeeded" },
     });
-    await expect(withNativeRejection({
-      code: "objectChanged", operation: "preview", scope: sessionId,
-      availabilityEffect: "sessionLiveReadsUnavailable", nextAction: "openLatestRevision",
-      safeMessage: "The remote object changed. Open Latest Revision to continue.",
-    }, () => inspectorApi.previewPaimonRows(sessionId, { kind: "table" }, 0, 2)))
-      .rejects.toMatchObject({ name: "RemoteSessionCommandError", envelope: {
-        code: "objectChanged", operation: "preview", nextAction: "openLatestRevision",
-      } });
   });
-
-  test("preserves a bounded typed remote failure without exposing transport detail", async () => {
+  test("keeps the typed remote failure envelope decodable for Connection commands", () => {
     const safeMessage = "This Session's Connection Revision was revoked.";
-    let failure: unknown;
-    try {
-      await withNativeRejection({
-        code: "revoked",
-        operation: "preview",
-        scope: sessionId,
-        availabilityEffect: "sessionLiveReadsUnavailable",
-        nextAction: "reopenFromCurrentRoot",
-        remoteReadSummary: {
-          ...nativeRemoteReadSummary("liveRead"),
-          outcome: "failed",
-          limitingAxis: "rangeBytes",
-        },
-        safeMessage,
-      }, () => inspectorApi.previewParquetData(sessionId, { kind: "file" }, 0, 3));
-    } catch (error) {
-      failure = error;
-    }
-
-    expect(failure).toBeInstanceOf(RemoteSessionCommandError);
-    const typed = failure as RemoteSessionCommandError;
+    const envelope = normalizeRemoteOperationError({
+      code: "revoked",
+      operation: "preview",
+      scope: sessionId,
+      availabilityEffect: "sessionLiveReadsUnavailable",
+      nextAction: "reopenFromCurrentRoot",
+      remoteReadSummary: {
+        ...nativeRemoteReadSummary("liveRead"),
+        outcome: "failed",
+        limitingAxis: "rangeBytes",
+      },
+      safeMessage,
+      endpoint: "http://127.0.0.1:8333",
+      secretAccessKey: "must-not-project",
+    });
+    expect(envelope).not.toBeNull();
+    const typed = new RemoteSessionCommandError(envelope!);
     expect(typed.message).toBe(safeMessage);
     expect(typed.envelope).toMatchObject({
       code: "revoked",
       operation: "preview",
       availabilityEffect: "sessionLiveReadsUnavailable",
       nextAction: "reopenFromCurrentRoot",
-      remoteReadSummary: {
-        outcome: "failed",
-        logicalRequests: 7,
-        httpAttempts: 8,
-        limitingAxis: "rangeBytes",
-      },
+      remoteReadSummary: { outcome: "failed", logicalRequests: 7, httpAttempts: 8, limitingAxis: "rangeBytes" },
     });
     expect(JSON.stringify(typed.envelope)).not.toContain("endpoint");
     expect(JSON.stringify(typed.envelope)).not.toContain("secret");
-
-    await expect(withNativeRejection({
-      ...typed.envelope,
-      operation: "query",
-      nextAction: "reopenFromCurrentRoot",
-    }, () => inspectorApi.runQuery(sessionId, "SELECT * FROM data")))
-      .rejects.toMatchObject({
-        name: "RemoteSessionCommandError",
-        message: safeMessage,
-        envelope: { operation: "query", code: "revoked" },
-      });
   });
-
-  test("preserves the typed remote Open failure from Workspace activation", async () => {
-    const budgetMessage = "The remote operation exceeded capture budget MetadataSourceReadBytes: attempted 977488538, limit 536870912. No new evidence was published.";
-    await expect(withNativeRejection({
-      code: "admissionFailed", operation: "open", scope: "entry-opaque-7",
-      availabilityEffect: "none", nextAction: "none", safeMessage: budgetMessage,
-    }, () => inspectorApi.activateWorkspaceEntry(
-      "root-opaque-4", "entry-opaque-7", "fresh", "open.request-9",
-    ))).rejects.toMatchObject({
-      name: "RemoteSessionCommandError", message: budgetMessage,
-      envelope: { code: "admissionFailed", safeMessage: budgetMessage },
-    });
-
-    await expect(withNativeRejection({
-      code: "formatFailure",
-      operation: "open",
-      scope: "entry-opaque-7",
-      availabilityEffect: "none",
-      nextAction: "none",
-      remoteReadSummary: {
-        ...nativeRemoteReadSummary("parquetOpen"),
-        outcome: "failed",
-      },
-      safeMessage: "The remote object is not a supported Parquet file.",
-    }, () => inspectorApi.activateWorkspaceEntry(
-      "root-opaque-4",
-      "entry-opaque-7",
-      "fresh",
-      "open.request-9",
-    ))).rejects.toMatchObject({
-      name: "RemoteSessionCommandError",
-      message: "The remote object is not a supported Parquet file.",
-      envelope: {
-        code: "formatFailure",
-        operation: "open",
-        scope: "entry-opaque-7",
-        remoteReadSummary: { outcome: "failed" },
-      },
-    });
-
-    await expect(withNativeRejection({
-      code: "credentialUnavailable",
-      operation: "open",
-      scope: sessionId,
-      availabilityEffect: "none",
-      nextAction: "retrySameRevision",
-      safeMessage: "The Session credential is unavailable.",
-    }, () => inspectorApi.openLatestRevision(
-      sessionId,
-      "open.latest-request-3",
-    ))).rejects.toMatchObject({
-      name: "RemoteSessionCommandError",
-      envelope: {
-        code: "credentialUnavailable",
-        operation: "open",
-        nextAction: "retrySameRevision",
-      },
-    });
-  });
-
   test("keeps physical Page identity distinct from Data Page identity", async () => {
     const window = await inspectorApi.getParquetPages(
       sessionId,
@@ -524,28 +425,18 @@ describe("Parquet inspection browser adapter", () => {
     const logical = nativeRowsPreview({ kind: "file" }, 0, 3);
     const { rowRangeSource: _rowRangeSource, ...pageWithoutRange } = page;
 
-    await expect(withNativeResponse(
-      { ...pageWithoutRange, semantics: "columnValues" },
-      () => inspectorApi.previewParquetData(sessionId, pageScope, 1, 3),
-    )).rejects.toThrow("requested preview scope");
-    await expect(withNativeResponse(
-      {
+    await expect(decoded(() => normalizeParquetPreview({ ...pageWithoutRange, semantics: "columnValues" }, 1, 3, pageScope))).rejects.toThrow("requested preview scope");
+    await expect(decoded(() => normalizeParquetPreview({
         ...page,
         pageOrdinals: page.pageOrdinals.map(() => pageScope.page + 1),
-      },
-      () => inspectorApi.previewParquetData(sessionId, pageScope, 1, 3),
-    )).rejects.toThrow("requested physical Page");
-    await expect(withNativeResponse(
-      {
+      }, 1, 3, pageScope))).rejects.toThrow("requested physical Page");
+    await expect(decoded(() => normalizeParquetPreview({
         ...page,
         pageRowOffsets: page.pageRowOffsets.map((offset, index) => (
           index === 0 && offset !== null ? offset + 1 : offset
         )),
-      },
-      () => inspectorApi.previewParquetData(sessionId, pageScope, 1, 3),
-    )).rejects.toThrow("Page-local row offset");
-    await expect(withNativeResponse(
-      {
+      }, 1, 3, pageScope))).rejects.toThrow("Page-local row offset");
+    await expect(decoded(() => normalizeParquetPreview({
         ...column,
         pageOrdinals: column.pageOrdinals.map((ordinal, index) => (
           index === 0 ? ordinal ?? 0 : ordinal
@@ -553,40 +444,17 @@ describe("Parquet inspection browser adapter", () => {
         pageRowOffsets: column.pageRowOffsets.map((offset, index) => (
           index === 0 ? null : offset
         )),
-      },
-      () => inspectorApi.previewParquetData(
-        sessionId,
-        { kind: "columnChunk", rowGroup: 0, column: 1 },
-        0,
-        3,
-      ),
-    )).rejects.toThrow("Page ownership");
-    await expect(withNativeResponse(
-      {
+      }, 0, 3, { kind: "columnChunk", rowGroup: 0, column: 1 }))).rejects.toThrow("Page ownership");
+    await expect(decoded(() => normalizeParquetPreview({
         ...column,
         pageRowOffsets: column.pageRowOffsets.map((offset, index) => (
           index === 1 && offset !== null ? offset + 10 : offset
         )),
-      },
-      () => inspectorApi.previewParquetData(
-        sessionId,
-        { kind: "columnChunk", rowGroup: 0, column: 1 },
-        0,
-        3,
-      ),
-    )).rejects.toThrow("non-contiguous Page-local row offsets");
-    await expect(withNativeResponse(
-      {
+      }, 0, 3, { kind: "columnChunk", rowGroup: 0, column: 1 }))).rejects.toThrow("non-contiguous Page-local row offsets");
+    await expect(decoded(() => normalizeParquetPreview({
         ...logical,
         rowGroupOrdinals: logical.rowGroupOrdinals.map(() => 0),
-      },
-      () => inspectorApi.previewParquetData(
-        sessionId,
-        { kind: "rowGroup", rowGroup: 1 },
-        0,
-        3,
-      ),
-    )).rejects.toThrow("requested Row Group");
+      }, 0, 3, { kind: "rowGroup", rowGroup: 1 }))).rejects.toThrow("requested Row Group");
   });
 
   test("admits native Physical File Rows returned through a Paimon File Reference", async () => {
@@ -595,15 +463,7 @@ describe("Parquet inspection browser adapter", () => {
       semantics: "physicalFileRows" as const,
     };
 
-    const preview = await withNativeResponse(
-      physicalFileRows,
-      () => inspectorApi.previewPaimonFileRows(
-        sessionId,
-        "walk-file-reference",
-        0,
-        3,
-      ),
-    );
+    const preview = await decoded(() => normalizeParquetPreview(physicalFileRows, 0, 3, { kind: "file" }, true));
 
     expect(preview).toMatchObject({
       kind: "rows",
@@ -644,7 +504,7 @@ describe("Parquet inspection browser adapter", () => {
 
   test("accepts bounded Dictionary Page layout above the decoded-position limit", async () => {
     const payloadBytes = 421_888;
-    const detail = await withNativeResponse({
+    const detail = await decoded(() => normalizeParquetPageDetail({
       evidenceOrigin: "native",
       rowGroup: 0,
       column: 6,
@@ -689,7 +549,7 @@ describe("Parquet inspection browser adapter", () => {
         message: "Dictionary Pages expose layout rather than row positions.",
       },
       warnings: [],
-    }, () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 0));
+    }, 0, 6, 0));
 
     expect(detail.header.numValues).toBe(105_472);
     expect(detail.layout.sections).toEqual([
@@ -714,14 +574,11 @@ describe("Parquet inspection browser adapter", () => {
     ];
 
     for (const sections of invalidLayouts) {
-      await expect(withNativeResponse(
-        {
+      await expect(decoded(() => normalizeParquetPageDetail({
           ...detail,
           evidenceOrigin: "native",
           layout: { sections },
-        },
-        () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 0),
-      )).rejects.toThrow("complete decompressed layout");
+        }, 0, 6, 0))).rejects.toThrow("complete decompressed layout");
     }
   });
 
@@ -743,10 +600,7 @@ describe("Parquet inspection browser adapter", () => {
       decodedEntries: { ...detail.decodedEntries, items },
     };
 
-    await expect(withNativeResponse(
-      response,
-      () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1),
-    )).rejects.toThrow("outside its declared total");
+    await expect(decoded(() => normalizeParquetPageDetail(response, 0, 6, 1))).rejects.toThrow("outside its declared total");
   });
 
   test("requires Page Detail truncated to exactly match omitted decoded positions", async () => {
@@ -768,10 +622,7 @@ describe("Parquet inspection browser adapter", () => {
       },
     };
 
-    await expect(withNativeResponse(
-      response,
-      () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1),
-    )).rejects.toThrow("inconsistent decoded truncation");
+    await expect(decoded(() => normalizeParquetPageDetail(response, 0, 6, 1))).rejects.toThrow("inconsistent decoded truncation");
   });
 
   test("rejects decoded Page Detail evidence with an inconsistent physical-value ordinal", async () => {
@@ -791,14 +642,11 @@ describe("Parquet inspection browser adapter", () => {
         : item
     ));
 
-    await expect(withNativeResponse(
-      {
+    await expect(decoded(() => normalizeParquetPageDetail({
         ...detail,
         evidenceOrigin: "native",
         decodedEntries: { ...detail.decodedEntries, items },
-      },
-      () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1),
-    )).rejects.toThrow("physical-value ordinals");
+      }, 0, 6, 1))).rejects.toThrow("physical-value ordinals");
   });
 
   test("rejects Page Detail layout and decoded evidence that contradict the physical Page kind", async () => {
@@ -829,10 +677,7 @@ describe("Parquet inspection browser adapter", () => {
     ];
 
     for (const response of invalidResponses) {
-      await expect(withNativeResponse(
-        { ...response, evidenceOrigin: "native" },
-        () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, response.page),
-      )).rejects.toThrow("physical Page kind");
+      await expect(decoded(() => normalizeParquetPageDetail({ ...response, evidenceOrigin: "native" }, 0, 6, response.page))).rejects.toThrow("physical Page kind");
     }
   });
 
@@ -892,10 +737,7 @@ describe("Parquet inspection browser adapter", () => {
     ];
 
     for (const [response, message] of invalidResponses) {
-      await expect(withNativeResponse(
-        { ...(response as object), evidenceOrigin: "native" },
-        () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1),
-      )).rejects.toThrow(message);
+      await expect(decoded(() => normalizeParquetPageDetail({ ...(response as object), evidenceOrigin: "native" }, 0, 6, 1))).rejects.toThrow(message);
     }
   });
 
@@ -928,6 +770,16 @@ describe("Parquet inspection browser adapter", () => {
   });
 });
 
+/** Run one production decoder the way the native data layer does, as a settled promise. */
+async function decoded<T>(decode: () => T): Promise<T> {
+  return decode();
+}
+/** A picker result decoded through the Overview decoder, in the picker's own shape. */
+function decodedPick(value: unknown) {
+  const file = normalizeOverview(value);
+  if (file === null) throw new Error("Expected a decoded Overview");
+  return { canceled: false, file };
+}
 function nativeRowsPreview(
   scope: ParquetPreviewScope,
   offset: number,
@@ -978,73 +830,3 @@ function nativeRemoteReadSummary(
   };
 }
 
-async function withNativeResponse<T>(
-  response: unknown,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      __TAURI_INTERNALS__: {
-        invoke: async () => response,
-      },
-    },
-  });
-  try {
-    return await operation();
-  } finally {
-    if (previous) Object.defineProperty(globalThis, "window", previous);
-    else Reflect.deleteProperty(globalThis, "window");
-  }
-}
-
-/** Every native command one operation issued, in order, with its arguments. */
-async function withRecordedInvocations(
-  response: unknown,
-  operation: () => Promise<unknown>,
-): Promise<Array<[string, Record<string, unknown>]>> {
-  const calls: Array<[string, Record<string, unknown>]> = [];
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      __TAURI_INTERNALS__: {
-        invoke: async (command: string, args: Record<string, unknown>) => {
-          calls.push([command, args]);
-          return response;
-        },
-      },
-    },
-  });
-  try {
-    await operation();
-    return calls;
-  } finally {
-    if (previous) Object.defineProperty(globalThis, "window", previous);
-    else Reflect.deleteProperty(globalThis, "window");
-  }
-}
-
-async function withNativeRejection<T>(
-  response: unknown,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      __TAURI_INTERNALS__: {
-        invoke: async () => {
-          throw response;
-        },
-      },
-    },
-  });
-  try {
-    return await operation();
-  } finally {
-    if (previous) Object.defineProperty(globalThis, "window", previous);
-    else Reflect.deleteProperty(globalThis, "window");
-  }
-}

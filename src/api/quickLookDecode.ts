@@ -728,3 +728,31 @@ function subjectKey(subject: QuickLookSubject): string {
       return `paimonBucket:${sized(subject.bucketCoordinateReference)}`;
   }
 }
+
+/**
+ * The account for a subject this realm can draw no picture of: every axis
+ * empty, and the caption told why. Shared by the native data layer (member
+ * files have no Worker-side Quick Look yet) and the Browser Mock's fixtures.
+ */
+export function notApplicableQuickLookAccount(
+  request: QuickLookRequest,
+  reason: string,
+): QuickLookAccount {
+  return {
+    subject: request.subject,
+    detail: request.detail,
+    rowKind: "rowGroup",
+    columnKind: "column",
+    rowsNative: true,
+    columnsNative: true,
+    leafKind: "file",
+    recordWord: "rows",
+    rows: [],
+    columns: [],
+    cells: [],
+    ribbon: null,
+    coverage: { kind: "notApplicable", reason },
+    provenance: "accountDerived",
+    notes: [],
+  };
+}

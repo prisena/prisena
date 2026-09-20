@@ -183,6 +183,19 @@ impl DelegatedSource {
             .expect("validated source reference")
     }
 
+    /// The same authority under a freshly minted reference, for a later Open
+    /// that reuses an attached Session's source: Open Latest Revision and
+    /// member opens never share an Opening identity with the Session they
+    /// came from.
+    pub(crate) fn with_reference(
+        mut self,
+        source_reference: String,
+    ) -> Result<Self, SelectedHostError> {
+        require_reference(&source_reference)?;
+        self.wire.source_reference = Some(source_reference);
+        Ok(self)
+    }
+
     pub(crate) fn connection_revision(&self) -> Option<&str> {
         match self.wire.scope.as_ref() {
             Some(source_authority::Scope::Remote(remote)) => remote.connection_revision.as_deref(),

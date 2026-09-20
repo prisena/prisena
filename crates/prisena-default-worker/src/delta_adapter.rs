@@ -56,7 +56,7 @@ use prisena_parquet::{
     RemoteParquetOverviewProvenance, ensure_unchanged, get_column_chunks, get_parquet_pages,
     get_row_groups, inspect_parquet_file_from_random_access, inspect_parquet_file_with_policy,
     inspect_parquet_page_detail_from_random_access, parquet_arrow_schema,
-    preview_parquet_data_from_random_access,
+    preview_referenced_parquet_data_from_random_access,
 };
 use prisena_query::ExecutionRetentionLimits;
 use serde::{Deserialize, Serialize};
@@ -814,7 +814,7 @@ impl DeltaAdapter {
         let runtime = current_thread_runtime("child-parquet-preview")?;
         runtime.block_on(validate_before(&session, &source))?;
         let preview = runtime
-            .block_on(preview_parquet_data_from_random_access(
+            .block_on(preview_referenced_parquet_data_from_random_access(
                 &subject,
                 reader,
                 request.scope,

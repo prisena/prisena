@@ -17,12 +17,12 @@ use crate::model::{
     HOST_GRAPH_REPORT_SCHEMA_V2,
 };
 
-/// The host roots with their exact (pre-cutover) feature topologies: the host
-/// module, the development host and the application host with embedded assets.
+/// The host roots with their exact feature topologies: the host module, the
+/// development host and the application host with embedded assets.
 pub const HOST_GRAPH_ROOTS: [(&str, &[&str]); 3] = [
-    ("prisena-core", &["selected-worker"]),
-    ("prisena", &["selected-worker"]),
-    ("prisena", &["selected-worker", "tauri/custom-protocol"]),
+    ("prisena-core", &[]),
+    ("prisena", &[]),
+    ("prisena", &["tauri/custom-protocol"]),
 ];
 pub const HOST_GRAPH_TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
 
@@ -342,7 +342,7 @@ mod tests {
     const CLEAN: &str = "0prisena v0.1.0 (/repo/src-tauri)\n1prisena-core v0.1.0 (/repo/crates/prisena-core)\n2prisena-format-plugin-host v0.1.0 (/repo/crates/prisena-format-plugin-host)\n3prisena-format-plugin-contract v0.1.0 (/repo/crates/prisena-format-plugin-contract)\n4prost v0.14.1\n1tauri v2.9.0\n2tauri-build v2.4.0\n3serde_json v1.0.145\n2serde_json v1.0.145 (*)\n";
 
     fn features() -> Vec<String> {
-        vec!["selected-worker".into()]
+        Vec::new()
     }
 
     #[test]

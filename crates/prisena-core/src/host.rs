@@ -1,22 +1,7 @@
-// Format-neutral selected Worker host. Concrete format behavior remains in
-// Worker adapters; this module owns only Window-scoped request/display state.
-
-pub mod application_preferences;
-pub mod application_settings;
-#[allow(dead_code)]
-pub mod connection_registry;
-pub mod open_budget_config;
-#[path = "selected_source_authority.rs"]
-mod source_authority;
-#[path = "selected_workspace.rs"]
-pub mod workspace_root;
-pub use source_authority::{LocalSourceSelection, RemoteSourceSelection};
-
-pub mod model {
-    pub use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy};
-}
-
-pub use prisena_model::CommandResult;
+//! The Window-scoped host: Host Session Handles, Worker Presentation
+//! Bindings, bounded Session Presentation Records, Job routing, generation
+//! publication and epoch-loss state. Concrete format behavior remains in
+//! Worker adapters.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -49,7 +34,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
 use crate::connection_registry::{AccessLease, SessionAccessIntent, SessionSourceAuthority};
-use crate::source_authority::{DelegatedSource, ResolvedCredential};
+use crate::source_authority::{
+    DelegatedSource, LocalSourceSelection, RemoteSourceSelection, ResolvedCredential,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -214,7 +201,13 @@ pub enum FormatJobTarget {
     Generation { generation_id: String },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum WorkspaceSourceSelection {
     StandaloneFile {
         root_id: String,
@@ -409,8 +402,8 @@ impl FormatWorkerRegistry {
         connection: Arc<WorkerConnection>,
     ) -> Result<(), SelectedHostError> {
         if !valid_id(&worker_group_id)
-            || !valid_id(&entry_reference)
-            || !valid_id(&epoch_reference)
+            || !valid_worker_reference(&entry_reference)
+            || !valid_worker_reference(&epoch_reference)
             || !connection.is_live()
         {
             return Err(SelectedHostError::new(
@@ -627,6 +620,41 @@ impl FormatWorkerRegistry {
         }
     }
 
+    /// Source acceptance precedes lazy startup. Retain the requested operation
+    /// without delegating any authority until dispatch resolves its live route.
+    /// If an epoch is already registered, retain that binding so accepted
+    /// sources can never silently migrate to a replacement Worker.
+    fn opening_route(&self, operation_key: &str) -> Result<OpeningRoute, SelectedHostError> {
+        if !valid_id(operation_key) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "source-operation",
+            ));
+        }
+        let state = lock(&self.state)?;
+        let mut routes = state
+            .operations
+            .values()
+            .filter(|route| route.declaration.operation_key == operation_key);
+        let Some(route) = routes.next() else {
+            return Ok(OpeningRoute::AwaitingWorker(operation_key.into()));
+        };
+        if routes.next().is_some() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::DuplicateOperation,
+                "qualified-operation",
+            ));
+        }
+        ensure_open_route(route)?;
+        if !route.connection.is_live() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "worker",
+            ));
+        }
+        Ok(OpeningRoute::Bound(Box::new(route.clone())))
+    }
+
     fn route_session_query(
         &self,
         worker_group_id: &str,
@@ -731,7 +759,7 @@ impl ProcessWorkbenchRuntime {
         Ok(Workbench {
             window_id: window_id.into(),
             process: Arc::clone(self),
-            workspace: workspace_root::SelectedWorkspaceRegistry::default(),
+            workspace: crate::workspace_root::SelectedWorkspaceRegistry::default(),
             state: Mutex::new(WorkbenchState::default()),
             closed: AtomicBool::new(false),
             shutdown_started: AtomicBool::new(false),
@@ -808,12 +836,44 @@ struct SessionRecord {
 
 #[derive(Clone)]
 struct OpeningRecord {
-    route: RoutedOperation,
+    route: OpeningRoute,
     open_request_id: String,
     source: DelegatedSource,
     prepared_sequence: Option<u64>,
     job_id: Option<String>,
     reopen: Option<ReopenRecord>,
+}
+
+#[derive(Clone)]
+enum OpeningRoute {
+    AwaitingWorker(String),
+    Bound(Box<RoutedOperation>),
+}
+
+impl OpeningRoute {
+    fn bound(&self) -> Option<&RoutedOperation> {
+        match self {
+            Self::AwaitingWorker(_) => None,
+            Self::Bound(route) => Some(route),
+        }
+    }
+
+    fn is_bound_to(&self, route: &RoutedOperation) -> bool {
+        self.bound()
+            .is_some_and(|bound| same_worker_epoch(bound, route))
+    }
+
+    fn can_bind(&self, route: &RoutedOperation) -> bool {
+        match self {
+            Self::AwaitingWorker(operation_key) => {
+                operation_key == &route.declaration.operation_key
+            }
+            Self::Bound(bound) => {
+                bound.declaration.operation_key == route.declaration.operation_key
+                    && same_worker_epoch(bound, route)
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -875,7 +935,7 @@ struct WorkbenchState {
 pub struct Workbench {
     window_id: String,
     process: Arc<ProcessWorkbenchRuntime>,
-    workspace: workspace_root::SelectedWorkspaceRegistry,
+    workspace: crate::workspace_root::SelectedWorkspaceRegistry,
     state: Mutex<WorkbenchState>,
     closed: AtomicBool,
     shutdown_started: AtomicBool,
@@ -886,7 +946,7 @@ impl Workbench {
         &self.window_id
     }
 
-    pub fn workspace(&self) -> &workspace_root::SelectedWorkspaceRegistry {
+    pub fn workspace(&self) -> &crate::workspace_root::SelectedWorkspaceRegistry {
         &self.workspace
     }
 
@@ -1135,6 +1195,44 @@ impl Workbench {
         }
     }
 
+    /// Reuse one attached Session's source authority for a later Open. With
+    /// no operation key the Session's own Open operation reads the source's
+    /// latest revision; a file-format Open operation reads one member of a
+    /// table source through its `tableMember` request field. The source is
+    /// installed under a fresh reference so the new Opening never shares
+    /// identity with the Session it came from, live or lost.
+    pub fn reopen_session_source(
+        &self,
+        session_handle: &str,
+        open_request_id: &str,
+        operation_key: Option<&str>,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let (session_operation_key, source) = {
+            let state = lock(&self.state)?;
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
+            })?;
+            (
+                session.route.declaration.operation_key.clone(),
+                session.source.clone(),
+            )
+        };
+        let route = self
+            .process
+            .workers
+            .route(operation_key.unwrap_or(session_operation_key.as_str()))?;
+        ensure_open_route(&route)?;
+        let reference = mint_private_identity("source")?;
+        let source = source.with_reference(reference.clone())?;
+        self.install_source(
+            open_request_id,
+            OpeningRoute::Bound(Box::new(route)),
+            source,
+        )?;
+        Ok(reference)
+    }
+
     pub fn accept_local_source(
         &self,
         operation_key: &str,
@@ -1142,24 +1240,72 @@ impl Workbench {
         selection: LocalSourceSelection<'_>,
     ) -> Result<String, SelectedHostError> {
         self.ensure_open()?;
-        let route = self.process.workers.route(operation_key)?;
-        ensure_open_route(&route)?;
+        let route = self.process.workers.opening_route(operation_key)?;
         let reference = mint_private_identity("source")?;
         let source = DelegatedSource::local(reference.clone(), selection)?;
         self.install_source(open_request_id, route, source)?;
         Ok(reference)
     }
 
+    /// Accept one Explorer entry as an Open source. A local Root resolves the
+    /// entry to its canonical path; an object-store Root needs the Session
+    /// Source Authority the caller bound for the Root's Mount, and resolves
+    /// the entry to a key or prefix relative to the mounted prefix.
     pub fn accept_workspace_source(
         &self,
         operation_key: &str,
         open_request_id: &str,
         selection: WorkspaceSourceSelection,
+        remote_authority: Option<Arc<SessionSourceAuthority>>,
     ) -> Result<String, SelectedHostError> {
+        let root_id = match &selection {
+            WorkspaceSourceSelection::StandaloneFile { root_id, .. }
+            | WorkspaceSourceSelection::TableRoot { root_id, .. }
+            | WorkspaceSourceSelection::TableRootWithMetadata { root_id, .. } => root_id.clone(),
+        };
+        if self.workspace.remote_root(&root_id)?.is_some() {
+            let authority = remote_authority.ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "remote-authority")
+            })?;
+            let (entry_id, expected_kind) = match &selection {
+                WorkspaceSourceSelection::StandaloneFile { entry_id, .. } => (
+                    entry_id.clone(),
+                    crate::workspace_root::WorkspaceStructuralKind::File,
+                ),
+                WorkspaceSourceSelection::TableRoot { entry_id, .. }
+                | WorkspaceSourceSelection::TableRootWithMetadata {
+                    root_entry_id: entry_id,
+                    ..
+                } => (
+                    entry_id.clone(),
+                    crate::workspace_root::WorkspaceStructuralKind::Directory,
+                ),
+            };
+            let entry = self.workspace.resolve_remote_entry(&root_id, &entry_id)?;
+            if entry.structural_kind != expected_kind {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "workspace-remote-entry",
+                ));
+            }
+            let remote = match expected_kind {
+                crate::workspace_root::WorkspaceStructuralKind::File => {
+                    RemoteSourceSelection::Object {
+                        relative_key: entry.relative_path,
+                    }
+                }
+                crate::workspace_root::WorkspaceStructuralKind::Directory => {
+                    RemoteSourceSelection::Table {
+                        relative_root: entry.relative_path,
+                    }
+                }
+            };
+            return self.accept_remote_source(operation_key, open_request_id, authority, remote);
+        }
         match selection {
             WorkspaceSourceSelection::StandaloneFile { root_id, entry_id } => {
                 let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
-                if entry.structural_kind != workspace_root::WorkspaceStructuralKind::File {
+                if entry.structural_kind != crate::workspace_root::WorkspaceStructuralKind::File {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
                         "workspace-file",
@@ -1173,7 +1319,9 @@ impl Workbench {
             }
             WorkspaceSourceSelection::TableRoot { root_id, entry_id } => {
                 let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
-                if entry.structural_kind != workspace_root::WorkspaceStructuralKind::Directory {
+                if entry.structural_kind
+                    != crate::workspace_root::WorkspaceStructuralKind::Directory
+                {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
                         "workspace-table",
@@ -1192,8 +1340,9 @@ impl Workbench {
             } => {
                 let root = self.workspace.resolve_entry(&root_id, &root_entry_id)?;
                 let metadata = self.workspace.resolve_entry(&root_id, &metadata_entry_id)?;
-                if root.structural_kind != workspace_root::WorkspaceStructuralKind::Directory
-                    || metadata.structural_kind != workspace_root::WorkspaceStructuralKind::File
+                if root.structural_kind != crate::workspace_root::WorkspaceStructuralKind::Directory
+                    || metadata.structural_kind
+                        != crate::workspace_root::WorkspaceStructuralKind::File
                 {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
@@ -1220,8 +1369,7 @@ impl Workbench {
         selection: RemoteSourceSelection,
     ) -> Result<String, SelectedHostError> {
         self.ensure_open()?;
-        let route = self.process.workers.route(operation_key)?;
-        ensure_open_route(&route)?;
+        let route = self.process.workers.opening_route(operation_key)?;
         let reference = mint_private_identity("source")?;
         let source = DelegatedSource::remote(reference.clone(), authority, selection)?;
         if source.connection_revision().is_some_and(|revision| {
@@ -1241,7 +1389,7 @@ impl Workbench {
     fn install_source(
         &self,
         open_request_id: &str,
-        route: RoutedOperation,
+        route: OpeningRoute,
         source: DelegatedSource,
     ) -> Result<(), SelectedHostError> {
         if !valid_id(open_request_id) {
@@ -1425,19 +1573,16 @@ impl Workbench {
         let (source, owner, worker_session_id, session_handle, open_request_id, opening) =
             match target {
                 FormatJobTarget::Opening { open_request_id } => {
-                    let record = lock(&self.state)?
-                        .openings
-                        .get(open_request_id)
-                        .cloned()
-                        .ok_or_else(|| {
-                            SelectedHostError::new(
-                                SelectedHostErrorCode::InvalidAuthority,
-                                "open-source",
-                            )
-                        })?;
+                    ensure_open_route(&route)?;
+                    let mut state = lock(&self.state)?;
+                    let record = state.openings.get_mut(open_request_id).ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidAuthority,
+                            "open-source",
+                        )
+                    })?;
                     if record.open_request_id != *open_request_id
-                        || record.route.declaration.operation_key != route.declaration.operation_key
-                        || !same_worker_epoch(&record.route, &route)
+                        || !record.route.can_bind(&route)
                         || record.prepared_sequence.is_some()
                     {
                         return Err(SelectedHostError::new(
@@ -1445,8 +1590,9 @@ impl Workbench {
                             "source-worker",
                         ));
                     }
+                    record.route = OpeningRoute::Bound(Box::new(route.clone()));
                     (
-                        Some(record.source),
+                        Some(record.source.clone()),
                         owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?,
                         None,
                         None,
@@ -1583,7 +1729,7 @@ impl Workbench {
         if let Some(open_request_id) = open_request_id.as_deref()
             && state.openings.get(open_request_id).is_none_or(|record| {
                 record.prepared_sequence.is_some()
-                    || !same_worker_epoch(&record.route, &route)
+                    || !record.route.is_bound_to(&route)
                     || record.source.source_reference()
                         != source
                             .as_ref()
@@ -2676,7 +2822,7 @@ impl Workbench {
             let valid_destination = !self.closed.load(Ordering::Acquire)
                 && opening.as_ref().is_some_and(|opening| {
                     opening.job_id.as_deref() == Some(job_id)
-                        && same_worker_epoch(&opening.route, &record.route)
+                        && opening.route.is_bound_to(&record.route)
                         && record.source.as_ref().is_some_and(|source| {
                             source.source_reference() == opening.source.source_reference()
                         })
@@ -3200,7 +3346,7 @@ impl Workbench {
         state.openings.insert(
             open_request_id.into(),
             OpeningRecord {
-                route,
+                route: OpeningRoute::Bound(Box::new(route)),
                 open_request_id: open_request_id.into(),
                 source: source.clone(),
                 prepared_sequence: None,
@@ -3275,9 +3421,11 @@ impl Workbench {
             }
             (opening, jobs)
         };
-        let worker = Arc::clone(&opening.route.connection);
-        let owner = owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?;
-        std::thread::spawn(move || release_owner_until_resolved(worker, owner));
+        if let Some(route) = opening.route.bound() {
+            let worker = Arc::clone(&route.connection);
+            let owner = owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?;
+            std::thread::spawn(move || release_owner_until_resolved(worker, owner));
+        }
         for (_, job) in jobs {
             if let Some(result) = job.fetched_result {
                 let worker = Arc::clone(&job.route.connection);
@@ -3305,11 +3453,12 @@ impl Workbench {
             let mut workers = Vec::<Arc<WorkerConnection>>::new();
             for record in state.openings.values() {
                 if record.source.connection_revision() == Some(connection_revision)
+                    && let Some(route) = record.route.bound()
                     && !workers
                         .iter()
-                        .any(|worker| Arc::ptr_eq(worker, &record.route.connection))
+                        .any(|worker| Arc::ptr_eq(worker, &route.connection))
                 {
-                    workers.push(Arc::clone(&record.route.connection));
+                    workers.push(Arc::clone(&route.connection));
                 }
             }
             for record in state.prepared.values() {
@@ -3396,7 +3545,12 @@ impl Workbench {
                 .jobs
                 .values()
                 .map(|record| record.route.clone())
-                .chain(state.openings.values().map(|record| record.route.clone()))
+                .chain(
+                    state
+                        .openings
+                        .values()
+                        .filter_map(|record| record.route.bound().cloned()),
+                )
                 .chain(state.prepared.values().map(|record| record.route.clone()))
                 .chain(state.sessions.values().map(|record| record.route.clone()))
                 .chain(
@@ -3677,7 +3831,7 @@ fn ensure_live_opening(
     })?;
     if opening.open_request_id != open_request_id
         || opening.job_id.as_deref() != Some(job_id)
-        || !same_worker_epoch(&opening.route, &job.route)
+        || !opening.route.is_bound_to(&job.route)
         || job
             .source
             .as_ref()
@@ -4134,6 +4288,19 @@ fn valid_id(value: &str) -> bool {
     valid_wire_id(value, 96)
 }
 
+// Availability references are presentation identities, not gRPC wire IDs.
+// The supervisor qualifies its epoch as `<entry-reference>:epoch-N`; match
+// the bounded reference grammar used by the frontend's Worker bindings.
+fn valid_worker_reference(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 96
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'+' | b'-')
+        })
+        && !value.contains("..")
+}
+
 fn ensure_open_route(route: &RoutedOperation) -> Result<(), SelectedHostError> {
     if route.declaration.class == OperationClassV1::Open {
         Ok(())
@@ -4526,29 +4693,30 @@ mod tests {
         }
     }
 
-    impl workspace_root::WorkspaceFormatRecognizer for WorkspaceRecognizer {
+    impl crate::workspace_root::WorkspaceFormatRecognizer for WorkspaceRecognizer {
         fn bind_local_root(
             &self,
             _root: &Path,
-        ) -> Result<Arc<dyn workspace_root::BoundWorkspaceFormatRecognizer>, String> {
+        ) -> Result<Arc<dyn crate::workspace_root::BoundWorkspaceFormatRecognizer>, String>
+        {
             Ok(Arc::new(BoundWorkspaceRecognizer))
         }
     }
 
-    impl workspace_root::BoundWorkspaceFormatRecognizer for BoundWorkspaceRecognizer {
+    impl crate::workspace_root::BoundWorkspaceFormatRecognizer for BoundWorkspaceRecognizer {
         fn recognize(
             &self,
             candidate_relative_path: &Path,
-        ) -> workspace_root::WorkspaceFormatRecognition {
+        ) -> crate::workspace_root::WorkspaceFormatRecognition {
             if candidate_relative_path
                 .extension()
                 .is_some_and(|extension| extension == "test")
             {
-                workspace_root::WorkspaceFormatRecognition::Candidate {
+                crate::workspace_root::WorkspaceFormatRecognition::Candidate {
                     format_id: "parquet".into(),
                 }
             } else {
-                workspace_root::WorkspaceFormatRecognition::NotTarget
+                crate::workspace_root::WorkspaceFormatRecognition::NotTarget
             }
         }
     }
@@ -5024,18 +5192,190 @@ mod tests {
     }
 
     #[test]
-    fn accepted_workspace_source_survives_refresh_and_remove_but_not_another_window() {
+    fn worker_presentation_references_are_distinct_from_wire_ids() {
+        let epoch = "worker-entry-0123456789abcdef0123456789abcdef:epoch-1";
+        assert!(valid_worker_reference(epoch));
+        assert!(!valid_id(epoch));
+        for invalid in [
+            "",
+            ":epoch-1",
+            "entry/epoch-1",
+            "entry..epoch",
+            "entry\nepoch",
+        ] {
+            assert!(!valid_worker_reference(invalid));
+        }
+        assert!(!valid_worker_reference(&"a".repeat(97)));
+    }
+
+    #[test]
+    fn cold_start_open_accepts_source_before_worker_registration() {
         let registry = Arc::new(FormatWorkerRegistry::default());
-        let (worker, runtime) = connected_worker("worker-source", 1);
+        registry
+            .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-cold-open").unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/default-worker/region-zlib-index-bloom.orc")
+            .canonicalize()
+            .unwrap();
+        workbench
+            .accept_local_source(
+                "lifecycle.open",
+                "cold-open",
+                LocalSourceSelection::StandaloneFile(&fixture),
+            )
+            .expect("source acceptance must not depend on a running Worker");
+        assert_eq!(
+            registry.worker_policy_status().unwrap().applied_revision,
+            None
+        );
+        let target = FormatJobTarget::Opening {
+            open_request_id: "cold-open".into(),
+        };
+        assert_eq!(
+            workbench
+                .prepare_job(
+                    "lifecycle.open",
+                    &target,
+                    PrivateFormatPayload::new(Vec::new()).unwrap(),
+                    frozen_policy()
+                )
+                .unwrap_err()
+                .subject,
+            "worker-job-policy-pending"
+        );
+
+        let (worker, runtime) = connected_worker("worker-cold-open", 1);
         registry
             .register_connection(
                 "test.parquet.worker".into(),
-                "entry-source".into(),
-                "epoch-source".into(),
+                "worker-entry-0123456789abcdef0123456789abcdef".into(),
+                "worker-entry-0123456789abcdef0123456789abcdef:epoch-1".into(),
                 Arc::clone(&worker),
             )
             .unwrap();
-        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        assert_eq!(
+            registry.worker_policy_status().unwrap().applied_revision,
+            Some(7)
+        );
+        let (job_id, reference, _) = completed_preaccepted_open(&workbench, &worker, "cold-open");
+        let delivery = workbench.accept_decoded_result(&job_id, reference).unwrap();
+        assert!(delivery.attachment.is_some());
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
+    fn cold_start_sources_respect_cancel_window_close_and_operation_binding() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-cold-cancel").unwrap();
+        let closed = process.create_workbench("window-cold-closed").unwrap();
+        let path = std::env::current_exe().unwrap().canonicalize().unwrap();
+        for (owner, id, operation) in [
+            (&workbench, "cancel", "lifecycle.open"),
+            (&closed, "closed", "lifecycle.open"),
+            (&workbench, "wrong-operation", "different.open"),
+            (&workbench, "not-open", "lifecycle.project"),
+        ] {
+            owner
+                .accept_local_source(operation, id, LocalSourceSelection::StandaloneFile(&path))
+                .unwrap();
+        }
+        assert!(workbench.close_opening("cancel").unwrap());
+        closed.shutdown().unwrap();
+        let (worker, runtime) = connected_worker("worker-cold-cancel", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-cancel".into(),
+                "epoch-cancel".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        for (owner, id, operation, expected) in [
+            (&workbench, "cancel", "lifecycle.open", "open-source"),
+            (&closed, "closed", "lifecycle.open", "window"),
+            (
+                &workbench,
+                "wrong-operation",
+                "lifecycle.open",
+                "source-worker",
+            ),
+            (
+                &workbench,
+                "not-open",
+                "lifecycle.project",
+                "source-operation",
+            ),
+        ] {
+            let error = owner
+                .prepare_job(
+                    operation,
+                    &FormatJobTarget::Opening {
+                        open_request_id: id.into(),
+                    },
+                    PrivateFormatPayload::new(Vec::new()).unwrap(),
+                    frozen_policy(),
+                )
+                .unwrap_err();
+            assert_eq!(error.subject, expected);
+        }
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
+    fn cold_start_remote_source_revocation_prevents_later_dispatch() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-cold-remote").unwrap();
+        let (authority, revision) = bound_remote_source();
+        workbench
+            .accept_remote_source(
+                "lifecycle.open",
+                "cold-remote",
+                authority,
+                RemoteSourceSelection::Object {
+                    relative_key: "data.parquet".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(workbench.revoke_connection_revision(&revision).unwrap(), 0);
+        let (worker, runtime) = connected_worker("worker-cold-remote", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-remote".into(),
+                "epoch-remote".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let error = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "cold-remote".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(error.code, SelectedHostErrorCode::PermissionDenied);
+        assert_eq!(error.subject, "connection-revoked");
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
+    fn accepted_workspace_source_survives_refresh_and_remove_but_not_another_window() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
         let workbench = process.create_workbench("window-source").unwrap();
         let peer = process.create_workbench("window-peer").unwrap();
         let directory = tempfile::tempdir().unwrap();
@@ -5063,6 +5403,7 @@ mod tests {
                     root_id: root.root_id.clone(),
                     entry_id,
                 },
+                None,
             )
             .unwrap();
 
@@ -5071,6 +5412,15 @@ mod tests {
             .list(&root.root_id, None, None, None)
             .unwrap();
         assert!(workbench.workspace().remove(&root.root_id).unwrap());
+        let (worker, runtime) = connected_worker("worker-source", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-source".into(),
+                "epoch-source".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
         let peer_error = peer
             .prepare_job(
                 "lifecycle.open",

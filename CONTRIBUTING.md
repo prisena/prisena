@@ -44,34 +44,38 @@ in project scratch and generated bundle resources stay untracked.
 
 ## Format Worker redirect
 
-ADR-0139 through ADR-0146 are the accepted target. The exact gRPC transport and
-bounded asynchronous Job runtime are implemented. The default Worker package
-now has one executable, unconditional DataFusion, eight exact internal format
-features and a catalog-validated adapter seam; its only runnable implementation
-is the non-shipping lifecycle adapter. The incomplete production catalog and
-isolated-format binaries fail before Hello. Delegated authority, production
-Session arenas/adapters and cutover are still pending. The lifecycle adapter
-covers the common published-Session handle and orphan cleanup.
+ADR-0139 through ADR-0146 are the accepted target, and the Application Worker
+Cutover ([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20)
+made it the shipped composition. `prisena-core` and the Tauri package
+`prisena` carry no Cargo features and link no format, engine, writer or helper
+crate; `crates/prisena-core/src/host.rs` is the single Workbench host. The
+default Worker package has one executable, unconditional DataFusion, eight
+exact internal format features with all eight production adapters and a
+catalog-validated adapter seam; its `all-formats` binary is the one provider
+of every format, and the isolated-format features remain library isolation
+checks that cannot be staged as an application. The non-shipping lifecycle
+adapter still covers the common published-Session handle and orphan cleanup.
 The schema-v3 `workerJobs` section and all 20 Opening & Resources controls are
 implemented: run `bun run default-worker:check`, the focused settings tests and
-the selected-host graph gate when changing their catalog or effect timing.
+the host graph gate when changing their catalog or effect timing.
 Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing
-Worker code. New work builds toward one fixed Default Format Worker and one
-Application Worker Cutover. The archived
+Worker code. New work extends the one fixed Default Format Worker and the
+cut-over host. The archived
 [build](docs/FORMAT_PLUGIN_BUILDS.md),
 [capability](docs/FORMAT_PLUGIN_CAPABILITIES.md) and
 [migration](docs/FORMAT_PLUGIN_MIGRATION.md) documents preserve old evidence;
 do not add new selection flags, cohorts, per-format cutovers, framed fallbacks,
 candidate commit or `available/notSelected` behavior.
 
-Ordinary `bun run tauri dev/build` still runs the static all-format
-application until the host cutover. `bun run prisena:*` implement the fixed
-[Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) for the isolated
-`selected-worker` host composition. The Worker uses tonic/prost over two inherited
-Unix streams and the non-shipping lifecycle adapter exercises its common Job
-state, scheduling, cancellation and result receipt. Its focused Rust gates are:
+`bun run prisena:*` implement the fixed
+[Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) and are the only way
+to build or run the application: the `tauri` package script and
+`@tauri-apps/cli` are removed, so `bun run tauri dev/build` no longer exists.
+The Worker uses tonic/prost over two inherited Unix streams and the
+non-shipping lifecycle adapter exercises its common Job state, scheduling,
+cancellation and result receipt. Its focused Rust gates are:
 
 ```bash
 cargo test --locked -p prisena-format-plugin-contract
@@ -82,14 +86,13 @@ bun run default-worker:check
 bun run format-host:check
 ```
 
-These tests do not make a production format Worker available and do not satisfy
-the target Session/generation/frontend gates. Keep the current host
-dependency regression green with:
+These lanes exercise the common runtime, not the production adapters. Keep the
+featureless host dependency and behavior regression green with:
 
 ```bash
 bun run format-host:check
-cargo test --locked -p prisena-core --no-default-features --features selected-worker --lib
-cargo test --locked -p prisena --no-default-features --features selected-worker --lib
+cargo test --locked -p prisena-core --lib
+cargo test --locked -p prisena --lib
 ```
 
 `bun run prisena:plan|prepare|verify|dev|build` take no selection or migration
@@ -101,17 +104,19 @@ proves only its named phase; the application receipt covers the host, the
 frontend and the assembled unsigned `.app`.
 
 Every redirect PR runs the checks assigned by its implementation issue plus the
-relevant existing behavior matrix. The final cutover additionally requires all
-eight local/contained-remote Open/Query routes, Generator/helper resources,
-multi-Window lifecycle, Worker loss/retry, Settings, native UI and exact bundle
-assembly. Browser Mock and the old lifecycle Worker are supporting evidence,
-not native acceptance.
+relevant existing behavior matrix. The product routing evidence that remains
+with #323 covers all eight local/contained-remote Open/Query routes,
+Generator/helper resources, multi-Window lifecycle, Worker loss/retry,
+Settings, native UI and exact bundle assembly. Browser Mock and the old
+lifecycle Worker are supporting evidence, not native acceptance.
 
 The development profile uses limited debug information (`debug = 1`) to reduce
 local compilation work. Source locations remain available, but full local
-variable/type inspection requires `CARGO_PROFILE_DEV_DEBUG=2`. For example,
-`CARGO_PROFILE_DEV_DEBUG=2 bun run tauri dev` restores the full-info development
-build. Assertions, overflow checks, and release profiles retain Cargo's
+variable/type inspection requires `CARGO_PROFILE_DEV_DEBUG=2` on a direct
+Cargo command, for example `CARGO_PROFILE_DEV_DEBUG=2 cargo test --locked -p
+prisena-core --lib`; the Application Build Plan rejects `CARGO_PROFILE_*`
+overrides by name, so `bun run prisena:dev` always uses the tracked profile.
+Assertions, overflow checks, and release profiles retain Cargo's
 defaults; changing debug information once invalidates the build cache. The
 `sha2` package alone is optimized in the development profile because active
 tree admission rehashes worker and helper artifacts, including the bounded Hudi
@@ -137,31 +142,30 @@ DataFusion checkout.
 
 | Command | Mode | Evidence |
 | --- | --- | --- |
-| `./run-prototype.sh` | Native Tauri development app | Real local Parquet and DataFusion execution |
-| `bun run tauri dev` | Native Tauri development app | Real local Parquet and DataFusion execution |
+| `./run-prototype.sh` | Native development app; runs `bun run prisena:dev` | Real local inspection and DataFusion execution in the Default Format Worker |
 | `bun run prisena:plan` | Fixed Application Build Plan | Prints the deterministic plan for the current macOS target and profile without compiling; no selection or migration input exists |
 | `bun run prisena:prepare` | Prepared phase | Builds the all-format Default Format Worker, validates its printed package declaration, renders and admits its package, prepares and verifies both helper closures and atomically replaces the active tree with a `prepared` receipt |
 | `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission and helper verification against the `prepared` receipt |
-| `bun run prisena:dev` | Development phase | Prepared phase plus the frontend dev server and the isolated host executable with a `development` receipt; arguments after a second `--` reach the host |
+| `bun run prisena:dev` | Development phase | Prepared phase plus the frontend dev server and the featureless host executable with a `development` receipt; arguments after a second `--` reach the host |
 | `bun run prisena:build` | Application phase | Prepared phase plus icon, frontend and release host builds and the exact per-target unsigned `Prisena.app` with an `application` receipt |
-| `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the fmt/check/cohort steps |
+| `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the `cargo fmt` and `cargo check` steps |
 | `bun run default-worker:check` | Default Worker package gate | Checks the eight exact feature/child closures, isolated libraries, `all-formats` binary, catalog failures, Clippy and the shell-free dependency graph |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |
-| `bun run tauri build --debug --no-bundle` | Native debug executable | Bundles the frontend without repeating TypeScript checking; still prepares verified helpers and icons |
-| `bun run icon` | Compile the tracked Icon Composer document | Regenerates ignored macOS `Assets.car` and `AppIcon.icns` output under `src-tauri/icons/`; `tauri build` runs it for you and requires Xcode 26.4+ |
+| `bun run icon` | Compile the tracked Icon Composer document | Regenerates ignored macOS `Assets.car` and `AppIcon.icns` output under `src-tauri/icons/`; `bun run prisena:build` runs it for you and requires Xcode 26.4+ |
 | `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
 | `bun run test:silo` | Explicit external integration lane | Verifies and runs the exact digest-pinned Silo service; never part of ordinary tests or application resources |
 
 Never use the browser-only preview as proof that file selection, native IPC,
 Parquet parsing, or DataFusion execution works.
 
-Tauri's debug build hook uses its explicit `TAURI_ENV_DEBUG=true` signal to
-skip the TypeScript check. Release builds and calls without that exact signal
-still check types before bundling; a failed check stops the build. `bun run build`
-remains the checked frontend gate. Run `bun run typecheck` while developing and
-the ordinary verification matrix before a PR. The Vite dev-server path already
+`scripts/build-native-frontend.ts` (`bun run build:native`, which
+`bun run prisena:build` runs) skips the TypeScript check only under an explicit
+`TAURI_ENV_DEBUG=true`. Every other invocation checks types before bundling; a
+failed check stops the build. `bun run build` remains the checked frontend
+gate. Run `bun run typecheck` while developing and the ordinary verification
+matrix before a PR. The Vite dev-server path used by `bun run prisena:dev`
 omits typechecking and is unchanged.
 
 For build attribution, `scripts/measure-dev-build.mjs` captures one explicit
@@ -173,7 +177,7 @@ checkout, clears a cache, or retries a failed command. For example:
 node scripts/measure-dev-build.mjs --label native-debug \
   --cwd . --output-dir .scratch/build-runs/native-debug \
   --cargo-target-dir .scratch/build-target \
-  -- bun run tauri build --debug --no-bundle -- --timings
+  -- cargo build --locked -p prisena --timings
 ```
 
 Use a new output directory per run and serialize benchmark commands. Distinguish
@@ -210,7 +214,7 @@ for the profile/hook comparison and its limitations.
 | Tauri command or payload | Frontend build, all Rust checks, and native smoke workflow |
 | Tauri capability/security config | All automated checks, native smoke workflow, and Security review |
 | S3 transport, Connection, or remote Session | All Rust/frontend checks plus `bun run test:silo` |
-| Delivered macOS artifact | Clean `bun run tauri build`, signing/notarization, then `scripts/ci/audit-release-artifact.sh <exact .app>` |
+| Delivered macOS artifact | Clean `bun run prisena:build`, signing/notarization, then `scripts/ci/audit-release-artifact.sh <exact .app>` |
 | Fixture or generator | Generate a disposable file, run its smoke query, and run Rust checks |
 | Dependency or lockfile | Locked install/build/tests; review manifest and lockfile together |
 
@@ -225,15 +229,13 @@ Rust checks, run from the repository root:
 
 ```bash
 cargo fmt --all -- --check
-rustfmt --check --edition 2024 crates/prisena-core/src/{compatibility_all,selected_worker}.rs src-tauri/src/{compatibility_all,selected_worker}.rs
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
-The four explicit rustfmt roots are required while the two cohort facades use
-`include!`; `cargo fmt` does not discover included implementation files. The
-cohort features are intentionally mutually exclusive, so `--all-features` is
-an invalid core or Tauri invocation rather than a broader verification mode.
+`prisena-core` and `prisena` declare no Cargo features, so `cargo fmt --all`
+discovers every host source file and there is no host feature matrix to
+verify.
 
 Native smoke workflow:
 
@@ -285,7 +287,7 @@ The tracked Parquet fixture is part of the test interface. Generate a disposable
 copy from the repository root with:
 
 ```bash
-cargo run -p prisena-core --locked --example generate_demo_parquet -- \
+cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 

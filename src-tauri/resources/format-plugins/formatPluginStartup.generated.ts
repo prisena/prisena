@@ -7,12 +7,12 @@ export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
     "functionCatalogSha256": "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce",
-    "startupContractDigestSha256": "b6145ed3dc745b1809eb7bc98f432d81eab8ebff3e644202a7f523e665f4ab54",
+    "startupContractDigestSha256": "4f1c68655bce76e8862d502287984393363568e478596728579bfeb220becd12",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
     "functionCatalogSha256": "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce",
-    "startupContractDigestSha256": "846de1309bd33693bc8ae77ff9d3588f0830f49f4f2c83eb5dfe60a1c19c6ee8",
+    "startupContractDigestSha256": "a970794dbf07ab18e8f3c7454362ed21c7a8a089bf48c89c97926562236c2edd",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -940,7 +940,6 @@ export const FORMAT_PLUGIN_STARTUP_DIAGNOSTIC_CODES = Object.freeze([
   "startupContractMismatch",
   "functionCatalogMismatch",
   "platformMismatch",
-  "embeddedRevisionMismatch",
   "duplicatePackage",
   "duplicateWorkerGroup",
   "duplicateFormatOwner",

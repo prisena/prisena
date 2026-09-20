@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { inspectorApi } from "../src/api";
+import { mockPaimonOverview } from "../src/mockData";
 import type {
   InspectionRoute,
   PaimonManifestEntry,
@@ -24,6 +25,7 @@ import {
 import { inspectionPreviewScopeKey } from "../src/workbench/previewScope";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import { fixtureReference } from "./paimonFixtureReferences";
+import { openNativeSession, tableOpenResult } from "./nativeHostFake";
 
 function paimonOverview(
   overrides: Partial<PaimonTableOverview> = {},
@@ -584,45 +586,35 @@ describe("Open Latest Revision", () => {
 
 describe("Retained Value policy delegation", () => {
   test("sends zero by default so native applies the Session's frozen Open Budget", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const invocations: { command: string; args: Record<string, unknown> }[] = [];
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: Record<string, unknown>) => {
-            invocations.push({ command, args });
-            return {
-              reference: "paimon-retained-value-arena7-0",
-              kind: "manifestEntryJson",
-              offset: 0,
-              limit: 7,
-              total: 13,
-              bytesBase64: "eyJtb2NrIg==",
-            };
-          },
-        },
+    const projections: Array<{ operationKey: string; payload: unknown }> = [];
+    const opened = await openNativeSession({
+      format: "paimon",
+      openResult: tableOpenResult("paimon", mockPaimonOverview as unknown as Record<string, unknown>),
+      projection: (operationKey, _sessionHandle, payload) => {
+        projections.push({ operationKey, payload });
+        return {
+          reference: "paimon-retained-value-arena7-0",
+          kind: "manifestEntryJson",
+          offset: 0,
+          limit: 7,
+          total: 13,
+          bytesBase64: "eyJtb2NrIg==",
+        };
       },
     });
-
-    try {
-      const window = await inspectorApi.getPaimonRetainedValue(
-        "session-paimon-1",
-        "paimon-retained-value-arena7-0",
-      );
-      expect(window.limit).toBe(7);
-      expect(invocations.at(-1)).toEqual({
-        command: "get_paimon_retained_value",
-        args: {
-          sessionId: "session-paimon-1",
-          retainedValueReference: "paimon-retained-value-arena7-0",
-          offset: 0,
-          limit: 0,
-        },
-      });
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    const window = await opened.native.getPaimonRetainedValue(
+      opened.sessionId,
+      "paimon-retained-value-arena7-0",
+    );
+    expect(window.limit).toBe(7);
+    expect(projections).toEqual([{
+      operationKey: "paimon.manifests.v1",
+      payload: {
+        view: "retainedValue",
+        retainedValueReference: "paimon-retained-value-arena7-0",
+        offset: 0,
+        limit: 0,
+      },
+    }]);
   });
 });

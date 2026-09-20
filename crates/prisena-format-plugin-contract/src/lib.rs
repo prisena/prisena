@@ -282,7 +282,6 @@ pub enum StartupAdmissionDiagnosticCode {
     StartupContractMismatch,
     FunctionCatalogMismatch,
     PlatformMismatch,
-    EmbeddedRevisionMismatch,
     DuplicatePackage,
     DuplicateWorkerGroup,
     DuplicateFormatOwner,
@@ -501,11 +500,6 @@ pub struct FormatPackageManifestV1 {
     deny_unknown_fields
 )]
 pub enum FormatProviderV1 {
-    EmbeddedMigration {
-        embedded_revision: String,
-        build_groups: Vec<CoarseBuildGroup>,
-        compiled_private_roles: Vec<String>,
-    },
     WorkerGroup {
         worker_group_id: String,
         build_groups: Vec<CoarseBuildGroup>,
@@ -1878,20 +1872,23 @@ mod tests {
 
     #[test]
     fn enum_struct_variant_fields_are_exactly_camel_case() {
-        let provider = FormatProviderV1::EmbeddedMigration {
-            embedded_revision: "embedded.v1".into(),
+        let provider = FormatProviderV1::WorkerGroup {
+            worker_group_id: "core.formats".into(),
             build_groups: vec![CoarseBuildGroup {
                 format_id: "parquet".into(),
                 kind: CoarseBuildGroupKind::Inspect,
             }],
             compiled_private_roles: vec!["parquet.reader".into()],
+            executable_path: "packages/core.formats/worker".into(),
         };
         let provider = serde_json::to_value(provider).unwrap();
-        assert_eq!(provider["kind"], "embeddedMigration");
-        assert_eq!(provider["embeddedRevision"], "embedded.v1");
+        assert_eq!(provider["kind"], "workerGroup");
+        assert_eq!(provider["workerGroupId"], "core.formats");
+        assert_eq!(provider["executablePath"], "packages/core.formats/worker");
         assert!(provider["buildGroups"].is_array());
         assert!(provider["compiledPrivateRoles"].is_array());
-        assert!(provider.get("embedded_revision").is_none());
+        assert!(provider.get("worker_group_id").is_none());
+        assert!(provider.get("executable_path").is_none());
         assert!(provider.get("build_groups").is_none());
         assert!(provider.get("compiled_private_roles").is_none());
 
@@ -1920,10 +1917,11 @@ mod tests {
         assert!(magic.get("bytes_hex").is_none());
 
         let snake_provider = r#"{
-          "kind":"embeddedMigration",
-          "embedded_revision":"embedded.v1",
+          "kind":"workerGroup",
+          "worker_group_id":"core.formats",
           "build_groups":[],
-          "compiled_private_roles":[]
+          "compiled_private_roles":[],
+          "executable_path":"packages/core.formats/worker"
         }"#;
         assert!(serde_json::from_str::<FormatProviderV1>(snake_provider).is_err());
         let snake_rule = r#"{

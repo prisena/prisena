@@ -42,6 +42,54 @@ const PROCESS_EPOCH: &str = "epoch-iceberg-test-1";
 const METADATA_RELATIVE: &str = "metadata/00001.metadata.json";
 
 #[test]
+fn metadata_only_fixtures_report_why_they_are_not_openable_local_tables() {
+    let worker = ConnectedWorker::start();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-data/iceberg/metadata-only")
+        .canonicalize()
+        .unwrap();
+    for (version, expected) in [
+        ("v2", "icebergLocalReferenceUnavailable"),
+        ("v3", "unsupportedIcebergVersion"),
+    ] {
+        let terminal = submit(
+            &worker.connection,
+            HostJobRequest {
+                operation_key: "iceberg.open.v1".into(),
+                owner: owner(
+                    OwnerKind::Open,
+                    "window-invalid-local",
+                    &format!("open-{version}"),
+                ),
+                session_id: None,
+                private_request: br#"{}"#.to_vec(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: Some(local_table_source(
+                    &format!("source-{version}"),
+                    &root,
+                    &root.join(format!("{version}.metadata.json")),
+                )),
+                output_authority: None,
+            },
+            default_policy(),
+        );
+        assert_eq!(
+            JobState::try_from(terminal.state).unwrap(),
+            JobState::Failed
+        );
+        assert_eq!(
+            terminal
+                .failure
+                .as_ref()
+                .and_then(|failure| failure.code.as_deref()),
+            Some(expected)
+        );
+    }
+    worker.stop();
+}
+
+#[test]
 fn public_worker_publishes_the_exact_iceberg_catalog_and_local_snapshot() {
     let worker = ConnectedWorker::start();
     let operations = worker
@@ -132,6 +180,7 @@ fn public_worker_publishes_the_exact_iceberg_catalog_and_local_snapshot() {
         ),
     );
     assert_eq!(preview["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(preview["semantics"], "physicalFileRows");
 
     let query = claim_query(
         &worker.connection,

@@ -462,14 +462,17 @@ describe("Iceberg native evidence normalization", () => {
       admittedSourceBytes: 4096,
     });
 
+    // A Worker-owned remote Session keeps its read ledger in the Worker, so
+    // remote source access without a summary is admitted as is.
+    expect(normalizeOverview({
+      ...local,
+      sourceAccess: remoteSourceAccess(),
+    })?.remoteReadSummary).toBeUndefined();
+
     const malformed = [
       {
         ...local,
         remoteReadSummary: remoteReadSummary(),
-      },
-      {
-        ...local,
-        sourceAccess: remoteSourceAccess(),
       },
       {
         ...local,
