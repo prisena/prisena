@@ -6,6 +6,11 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
+import {
+  BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
+  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET,
+  BUILD_QUERY, isBuiltInspectionFormat,
+} from "../../buildSelection";
 import { AccountCard } from "../primitives/AccountCard";
 import type {
   IcebergFileIdentityItem,
@@ -225,6 +230,7 @@ export const SessionRoute = memo(function SessionRoute({
       && !formatFileRouteIsRequestable(formatCapabilities, route.file)
     ) return;
     if (route.root === "query") {
+      if (!BUILD_QUERY) return;
       const query = formatCapabilities.projectQuery(session.data.targetKind);
       if (!formatActionIsRequestable(query)) return;
     }
@@ -279,7 +285,7 @@ export const SessionRoute = memo(function SessionRoute({
       </RevisionLinkScope>
       </div>
     </ScrollablePage>
-    {session.tab.kind === "file" && pendingQuery && (
+    {BUILD_QUERY && session.tab.kind === "file" && pendingQuery && (
       <QueryLoadingPage tab={session.tab} progress={pendingQuery} />
     )}
     </>
@@ -388,6 +394,7 @@ function SessionRouteView({
   // Function's page for the Callability explanation (ADR-0145).
   const lost = session.tab.presentation.state === "lost";
   if (route.root === "query") {
+    if (!BUILD_QUERY) return null;
     const query = formatCapabilities.projectQuery(data.targetKind);
     if (!lost && query.kind === "function" && !isRequestableCallability(query.callability)) {
       return <FormatFunctionUnavailable projection={query} />;
@@ -441,7 +448,7 @@ function SessionRouteView({
     }
   }
 
-  if (data.targetKind === "paimonTable" && actions.targetKind === "paimonTable") {
+  if (BUILD_FORMAT_PAIMON && data.targetKind === "paimonTable" && actions.targetKind === "paimonTable") {
     return (
       <PaimonRouteView
         session={session}
@@ -455,7 +462,8 @@ function SessionRouteView({
     );
   }
   if (
-    data.targetKind === "icebergTable"
+    BUILD_FORMAT_ICEBERG
+    && data.targetKind === "icebergTable"
     && actions.targetKind === "icebergTable"
     && route.file.kind === "icebergTable"
   ) {
@@ -471,12 +479,13 @@ function SessionRouteView({
       />
     );
   }
-  if (data.targetKind === "deltaTable" && actions.targetKind === "deltaTable" && route.file.kind === "deltaTable") {
+  if (BUILD_FORMAT_DELTA && data.targetKind === "deltaTable" && actions.targetKind === "deltaTable" && route.file.kind === "deltaTable") {
     return <DeltaRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate} />;
   }
-  if(data.targetKind==="hudiTable"&&actions.targetKind==="hudiTable"&&route.file.kind==="hudiTable")return <HudiRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate}/>;
+  if(BUILD_FORMAT_HUDI&&data.targetKind==="hudiTable"&&actions.targetKind==="hudiTable"&&route.file.kind==="hudiTable")return <HudiRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate}/>;
   if (
-    data.targetKind === "orcFile"
+    BUILD_FORMAT_ORC
+    && data.targetKind === "orcFile"
     && actions.targetKind === "orcFile"
     && route.file.kind === "orcFile"
   ) {
@@ -493,7 +502,8 @@ function SessionRouteView({
     );
   }
   if (
-    data.targetKind === "avroFile"
+    BUILD_FORMAT_AVRO
+    && data.targetKind === "avroFile"
     && actions.targetKind === "avroFile"
     && route.file.kind === "avroFile"
   ) {
@@ -510,7 +520,8 @@ function SessionRouteView({
     );
   }
   if (
-    data.targetKind === "csvFile"
+    BUILD_FORMAT_CSV
+    && data.targetKind === "csvFile"
     && actions.targetKind === "csvFile"
     && route.file.kind === "csvFile"
   ) {
@@ -518,7 +529,7 @@ function SessionRouteView({
       <CsvRouteView ui={ui} data={data} actions={actions} route={route.file.page} />
     );
   }
-  if (data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") return null;
+  if (!BUILD_FORMAT_PARQUET || data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") return null;
   const page = parquetRoutePage(route.file);
   if (!page) return null;
   const subjectKey = addressedParquetSubjectKey(route);
@@ -941,7 +952,7 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
         data={data}
         route={route}
         onNavigate={onNavigate}
-        onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}
+        onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileRef) : undefined}
       >
         {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
       </HudiActiveBaseFilePage>
@@ -964,7 +975,7 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
   const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileRef} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(member(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(member({ page: "schema" }))} onOpenRowGroups={() => onNavigate(member({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(member({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(member({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
   const scope = page.page === "page-stored-payload" ? null : parquetFilePreviewScope(page);
   const wrapped = scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content;
-  return <HudiActiveBaseFilePage data={data} route={route} onNavigate={onNavigate} onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}>{wrapped}</HudiActiveBaseFilePage>;
+  return <HudiActiveBaseFilePage data={data} route={route} onNavigate={onNavigate} onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileRef) : undefined}>{wrapped}</HudiActiveBaseFilePage>;
 }
 function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: { session: InspectionSessionBinding; data: DeltaInspectorData; actions: DeltaInspectorActions; route: DeltaTableRoute; tableScroll: number; rememberTableScroll(value: number): void; onNavigate(route: InspectionRoute): void }) {
     const { formats, t } = useI18n();
@@ -986,7 +997,7 @@ function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTa
       <DeltaActiveFilePage
         data={data}
         route={route}
-        onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)}
+        onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileReference) : undefined}
         onNavigate={onNavigate}
       >
         {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
@@ -1008,7 +1019,7 @@ function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTa
   });
   const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileReference} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(memberRoute(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
   const scope = page.page === "page-stored-payload" ? null : parquetFilePreviewScope(page);
-  return <DeltaActiveFilePage data={data} route={route} onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
+  return <DeltaActiveFilePage data={data} route={route} onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileReference) : undefined} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
 }
 
 function IcebergRouteView({
@@ -1092,7 +1103,7 @@ function IcebergRouteView({
         data={data}
         route={route}
         onInspectMember={inspectMember}
-        onOpenMember={route.fileRef
+        onOpenMember={route.fileRef && isBuiltInspectionFormat(route.fileFormat ?? "unknown")
           ? () => void actions.openMemberAsTarget(route.fileRef!)
           : undefined}
       />
@@ -1977,11 +1988,11 @@ function dataFileRouteContent({
   // The way out of a nested file, on the level whose subject it acts on. The
   // Manifest's identity record is a different subject: it says what the
   // Revision claims about this file, not what the file is.
-  const standaloneTargetAvailable = identity.fileFormat !== "parquet"
-    || formatFileRouteIsRequestable(
+  const standaloneTargetAvailable = isBuiltInspectionFormat(identity.fileFormat)
+    && (identity.fileFormat !== "parquet" || formatFileRouteIsRequestable(
       formatCapabilities,
       parquetRoute({ page: "overview" }),
-    );
+    ));
   const openStandalone = standaloneReference !== null
     && identity.membership === "active"
     && standaloneTargetAvailable

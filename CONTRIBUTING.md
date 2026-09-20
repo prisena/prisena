@@ -32,8 +32,10 @@ Remote-access changes additionally require Docker and the GitHub CLI for the
 explicit digest-pinned Silo lane. Ordinary local development and tests never
 start that service.
 
-The Default Format Worker contains six Rust Generator writers. ORC and Hudi
-remain inspection and Query targets, but their former C++/JVM generation
+The default build of the Format Worker contains six Rust Generator writers.
+`build-configs/*.json` may select any subset of them alongside a nonempty
+inspection-format selection and optional public Query. ORC and Hudi remain
+eligible inspection and Query targets when selected, but their former C++/JVM generation
 helpers are no longer prepared or bundled. See the
 [Generator contract and verification](docs/DATA_GENERATOR.md). Build caches
 stay in project scratch and generated bundle resources stay untracked.
@@ -45,11 +47,10 @@ Cutover ([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20)
 made it the shipped composition. `prisena-core` and the Tauri package
 `prisena` carry no Cargo features and link no format, engine, writer or helper
 crate; `crates/prisena-core/src/host.rs` is the single Workbench host. The
-default Worker package has one executable, unconditional DataFusion, eight
-exact internal format features with all eight production adapters and a
-catalog-validated adapter seam; its `all-formats` binary is the one provider
-of every format, and the isolated-format features remain library isolation
-checks that cannot be staged as an application. The non-shipping lifecycle
+default Worker package has one executable and catalog-validated adapter seam.
+[ADR-0148](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+selects its public inspection formats, Query and six Rust writers at build
+time. Internal DataFusion remains when an Open path needs it. The non-shipping lifecycle
 adapter still covers the common published-Session handle and orphan cleanup.
 The schema-v3 `workerJobs` section and all 20 Opening & Resources controls are
 implemented: run `bun run default-worker:check`, the focused settings tests and
@@ -57,15 +58,15 @@ the host graph gate when changing their catalog or effect timing.
 Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing
-Worker code. New work extends the one fixed Default Format Worker and the
+Worker code. New work extends the one Default Format Worker and the
 cut-over host. The archived
 [build](docs/FORMAT_PLUGIN_BUILDS.md),
 [capability](docs/FORMAT_PLUGIN_CAPABILITIES.md) and
 [migration](docs/FORMAT_PLUGIN_MIGRATION.md) documents preserve old evidence;
-do not add new selection flags, cohorts, per-format cutovers, framed fallbacks,
+do not reintroduce the old selection flags, migration cohorts, per-format cutovers, framed fallbacks,
 candidate commit or `available/notSelected` behavior.
 
-`bun run prisena:*` implement the fixed
+`bun run prisena:*` implement the configuration-bound
 [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) and are the only way
 to build or run the application: the `tauri` package script and
 `@tauri-apps/cli` are removed, so `bun run tauri dev/build` no longer exists.
@@ -91,10 +92,11 @@ cargo test --locked -p prisena-core --lib
 cargo test --locked -p prisena --lib
 ```
 
-`bun run prisena:plan|prepare|verify|dev|build` take no selection or migration
-input. They resolve one fixed Application Build Plan, use worktree-local
+`bun run prisena:plan|prepare|verify|dev|build` accept an optional
+`--config build-configs/<name>.json` after Bun's `--`; the default is
+`build-configs/default.json`. They resolve one Application Build Plan, use worktree-local
 host/Worker/frontend caches, hash closed current source, atomically
-stage the exact all-format Worker Package with six Rust Generate Functions and write
+stage the selected Worker Package and write
 phase-complete `prepared`/`development`/`application` receipts. A receipt
 proves only its named phase; the application receipt covers the host, the
 frontend and the assembled unsigned `.app`.
@@ -138,13 +140,13 @@ DataFusion checkout.
 | Command | Mode | Evidence |
 | --- | --- | --- |
 | `./run-prototype.sh` | Native development app; runs `bun run prisena:dev` | Real local inspection and DataFusion execution in the Default Format Worker |
-| `bun run prisena:plan` | Fixed Application Build Plan | Prints the deterministic plan for the current macOS target and profile without compiling; no selection or migration input exists |
-| `bun run prisena:prepare` | Prepared phase | Builds the all-format Default Format Worker with six Rust Generate Functions, validates its printed package declaration, renders and admits its package, then atomically replaces the active tree with a `prepared` receipt |
+| `bun run prisena:plan` | Application Build Plan | Prints the deterministic configuration-bound plan for the current macOS target and profile without compiling |
+| `bun run prisena:prepare` | Prepared phase | Builds the selected Default Format Worker, validates its printed package declaration, renders and admits its package, then atomically replaces the active tree with a `prepared` receipt |
 | `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission against the `prepared` receipt |
 | `bun run prisena:dev` | Development phase | Prepared phase plus the frontend dev server and the featureless host executable with a `development` receipt; arguments after a second `--` reach the host |
 | `bun run prisena:build` | Application phase | Prepared phase plus icon, frontend and release host builds and the exact per-target unsigned `Prisena.app` with an `application` receipt |
 | `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the `cargo fmt` and `cargo check` steps |
-| `bun run default-worker:check` | Default Worker package gate | Checks the eight exact feature/child closures, isolated libraries, `all-formats` binary, catalog failures, Clippy and the shell-free dependency graph |
+| `bun run default-worker:check` | Default Worker package gate | Checks each inspection feature and child closure, inspection-only and full binaries, optional Query/writer combinations, catalog failures, Clippy and the shell-free dependency graph |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |

@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
+#[cfg(feature = "generate-csv")]
 use std::fs::OpenOptions;
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{Cursor, Read};
+#[cfg(feature = "generate-csv")]
+use std::io::{Seek, SeekFrom};
+#[cfg(feature = "generate-csv")]
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -22,10 +26,15 @@ use prisena_format_plugin_contract::{
     managed_frontend_contracts_v1, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, GenerationExecution,
-    GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, JobExecutionContext,
-    RetainedProjectionRequest, execute_generation_job,
+    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest,
 };
+#[cfg(feature = "generate-csv")]
+use prisena_format_worker_runtime::{
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
+    execute_generation_job,
+};
+#[cfg(feature = "generate-csv")]
 use prisena_generator::{
     CsvLineEnding, CsvQuoteStyle, GenerationError, GenerationObserver, GenerationSpec,
     WriterProgress, generate_csv,
@@ -114,6 +123,7 @@ impl DefaultFormatAdapter for CsvAdapter {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
             }
+            #[cfg(feature = "generate-csv")]
             "csv.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
                 self.generate(job, spec, context)
@@ -468,6 +478,7 @@ impl CsvAdapter {
         })
     }
 
+    #[cfg(feature = "generate-csv")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -644,10 +655,12 @@ fn truncate_chars(value: &str, maximum: usize) -> String {
     }
 }
 
+#[cfg(feature = "generate-csv")]
 struct CsvGenerationExecutor {
     spec: GenerationSpec,
 }
 
+#[cfg(feature = "generate-csv")]
 impl prisena_format_worker_runtime::GenerationExecutor for CsvGenerationExecutor {
     fn execute(
         &self,
@@ -757,6 +770,7 @@ impl prisena_format_worker_runtime::GenerationExecutor for CsvGenerationExecutor
     }
 }
 
+#[cfg(feature = "generate-csv")]
 fn validate_generated_csv_readback(
     overview: &CsvOverview,
     first_byte: Option<u8>,
@@ -842,11 +856,13 @@ fn open_scan_failure(
     }
 }
 
+#[cfg(feature = "generate-csv")]
 struct WorkerGenerationObserver<'a> {
     context: &'a JobExecutionContext,
     total_outputs: u32,
 }
 
+#[cfg(feature = "generate-csv")]
 impl GenerationObserver for WorkerGenerationObserver<'_> {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         self.context
@@ -866,6 +882,7 @@ impl GenerationObserver for WorkerGenerationObserver<'_> {
     }
 }
 
+#[cfg(feature = "generate-csv")]
 fn generation_failure(error: GenerationError) -> AdapterFailure {
     if error.code == "canceled" {
         AdapterFailure::canceled()
@@ -1250,6 +1267,7 @@ fn csv_contribution() -> AdapterContribution {
             &["csv.open.v1"],
             source_authorities(),
         ),
+        #[cfg(feature = "query")]
         operation(
             "csv.query.v1",
             "csv.query",
@@ -1257,6 +1275,7 @@ fn csv_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
+        #[cfg(feature = "generate-csv")]
         operation(
             "csv.generate.v1",
             "csv.generate",
@@ -1275,7 +1294,9 @@ fn csv_contribution() -> AdapterContribution {
             function("csv.contract", &["csv.open"], &frontend.profile_id),
             function("csv.quick-look", &["csv.open"], &frontend.profile_id),
             function("csv.preview", &["csv.open"], &frontend.profile_id),
+            #[cfg(feature = "query")]
             function("csv.query", &[], &frontend.profile_id),
+            #[cfg(feature = "generate-csv")]
             function("csv.generate", &[], &frontend.profile_id),
         ],
         profiles,

@@ -8,6 +8,7 @@
 //! marker-probe recognition. No object body is read here; the default Worker's
 //! own Silo lanes cover every read.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use prisena_core::application_settings::{
@@ -327,6 +328,12 @@ fn silo_remote_discovery_round_trip() {
             Arc::new(
                 S3DiscoveryClient::from_access_lease(Arc::clone(&lease))
                     .expect("construct the Explorer's Silo client"),
+            ),
+            BTreeSet::from(
+                [
+                    "parquet", "orc", "avro", "csv", "paimon", "iceberg", "delta", "hudi",
+                ]
+                .map(str::to_owned),
             ),
         )
         .expect("bind the Silo Mounted Root as an object-store Workspace Root");

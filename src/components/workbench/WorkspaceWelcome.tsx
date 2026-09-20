@@ -1,4 +1,5 @@
 import { useI18n, type MessageKey } from "../../i18n";
+import { BUILD_FORMAT_PARQUET, isBuiltInspectionFormat } from "../../buildSelection";
 import { Spinner } from "../primitives/Spinner";
 import {
   WorkbenchIcon,
@@ -46,7 +47,7 @@ export function WorkspaceWelcome({
    * A row is one link plus the extension or directory hint that says what will
    * be bound, so the page never claims a format the kernel cannot open.
    */
-  const targets: readonly TargetRow[] = [
+  const targets: readonly TargetRow[] = ([
     {
       icon: "parquet",
       label: "app.parquetFile",
@@ -95,7 +96,7 @@ export function WorkspaceWelcome({
       hint: "app.hudiDirectory",
       onOpen: onOpenHudiTable,
     },
-  ];
+  ] as TargetRow[]).filter((target) => isBuiltInspectionFormat(target.icon));
 
   return (
     <div className="workspace-empty-column workspace-welcome">
@@ -118,7 +119,7 @@ export function WorkspaceWelcome({
             {t("workspace.welcomeStart")}
           </h2>
           <ul className="workspace-welcome__list" aria-busy={busy}>
-            <li>
+            {BUILD_FORMAT_PARQUET && <li>
               <WelcomeLink
                 busy={busy}
                 icon="parquet"
@@ -127,7 +128,7 @@ export function WorkspaceWelcome({
                 help={t("workspace.openFileHelp")}
                 onOpen={onOpenFile}
               />
-            </li>
+            </li>}
             <li>
               <WelcomeLink
                 busy={busy}

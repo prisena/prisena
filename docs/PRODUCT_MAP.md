@@ -6,10 +6,12 @@ The Application Worker Cutover
 ([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20) made this
 redirect the shipped application: one featureless `prisena-core`/Tauri host
 with `crates/prisena-core/src/host.rs` as its single Workbench composition, one
-`prisena-default-worker` package with all eight production format adapters,
-unconditional DataFusion and six Rust Generator writers, and one frontend that
+`prisena-default-worker` package and one frontend that
 routes every native read by capability class from the live Format Capability
-Directory. The static `compatibility-all` kernel, the `selected-worker`
+Directory. The default build includes eight inspection adapters, public Query
+and six Rust writers; [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+selects those capabilities at build time while keeping internal read dependencies
+private. The static `compatibility-all` kernel, the `selected-worker`
 feature, every `embeddedMigration` provider, every per-format Tauri command
 and the `bun run tauri` scripts are gone; `bun run prisena:dev` and
 `bun run prisena:build` are the only ways to run or bundle the application.
@@ -79,13 +81,13 @@ lifecycle proof; the production format adapters, live frontend profiles and
 the Application Worker Cutover landed with #322.
 
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
-accepts one fixed application build with a format/engine-free host and one
-complete default Worker containing DataFusion and all eight formats. Existing
+accepted one fixed application build with a format/engine-free host and one
+complete default Worker. ADR-0148 partially supersedes its full-composition
+rule with a strict build configuration. Existing
 build planning keeps exact source/receipt/staging and per-worktree cache
 separation, but format selection, two cohorts, embedded providers, per-format
-cutovers and their old speed gates retire. Adapter features serve tests and a
-future split only; the fixed production Worker now contains eight inspection
-adapters and six Rust Generate Functions under ADR-0147. The foundations landed first, #321
+cutovers and their old speed gates retire. The default production Worker
+contains eight inspection adapters and six Rust Generate Functions under ADR-0147. The foundations landed first, #321
 implemented the fixed Application Build Plan with target-specific `.app`
 assembly, and #322 performed the one direct application cutover that removed
 the static graph.

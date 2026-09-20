@@ -19,7 +19,7 @@ source repository.
   and `prisena-generator` owns TPC-H rows/writers. Format crates do not call one
   another except the accepted Paimon reuse of the Parquet footer loader.
   `spikes/` stays outside the workspace so an experiment can pin its own graph.
-- **Cut-over baseline:** the Application Worker Cutover (ADR-0144, #322,
+- **Cut-over baseline and build selection:** the Application Worker Cutover (ADR-0144, #322,
   2026-09-20) landed. `prisena-core` and the Tauri package `prisena` have no
   Cargo features; `crates/prisena-core/src/host.rs` is the single Workbench
   host composition, and the static `compatibility-all` kernel, the
@@ -29,10 +29,14 @@ source repository.
   HTTP/signing/serialization dependencies only; `bun run format-host:check`
   (`scripts/check-host-graph.sh`) rejects every engine, format, Worker-runtime
   and helper package on both macOS targets. The shipped application is that
-  host plus the one `prisena-default-worker` package with all eight production
-  format adapters, unconditional DataFusion and six Rust Generator writers,
-  with ORC/Hudi Generate and their C++/JVM helpers retired by ADR-0147, staged
-  by the fixed Application Build Plan (`bun run prisena:dev|build`; the
+  host plus one `prisena-default-worker` package. ADR-0148 selects a nonempty
+  subset of the eight inspection formats, public Query, and an independent
+  subset of six Rust Generator writers through a strict repository-local
+  build configuration. The default configuration selects all eight formats,
+  Query and all six writers. DataFusion can remain an internal Open dependency
+  when public Query is disabled. ORC/Hudi Generate and their C++/JVM helpers
+  were retired by ADR-0147. The composition is staged by the Application Build
+  Plan (`bun run prisena:dev|build`; the
   `tauri` package script no longer exists). Open, live reads, Query and
   Generate run as Worker Jobs over the private tonic/prost gRPC lanes;
   retained projections are synchronous `project_retained_format_evidence`
@@ -52,7 +56,7 @@ source repository.
   `docs/FORMAT_PLUGIN_STARTUP.md`. For Function/profile registration, live
   Callability, Status Bar recovery, lost File/Run presentation or multi-realm
   state, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`.
-- For Application Build Plan/cache/receipt/staging work, read ADR-0144 and
+- For Application Build Plan/cache/receipt/staging work, read ADR-0144, ADR-0148 and
   `docs/APPLICATION_BUILD_PLAN.md`.
   `docs/FORMAT_PLUGIN_BUILDS.md`, `docs/FORMAT_PLUGIN_MIGRATION.md` and
   `docs/FORMAT_PLUGIN_CAPABILITIES.md` are archived historical inputs: their

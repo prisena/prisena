@@ -1,6 +1,15 @@
 # ADR-0144: Build one default Format Worker with the application
 
 > [!WARNING]
+> **Fixed product composition partially superseded by
+> [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md).**
+> The application retains one engine-free Host, one first-party Rust Worker,
+> exact package admission, source/receipt proof and atomic staging. An explicit
+> build configuration may now select public inspection formats, Query and the
+> six Rust Generate capabilities. The historical all-format/no-selection
+> clauses below remain as the cutover rationale.
+
+> [!WARNING]
 > **Generate/helper composition partially superseded by
 > [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md).**
 > The Worker still owns all eight inspection adapters. ORC and Hudi Generate

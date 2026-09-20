@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -5,7 +6,7 @@ use prisena_core::workspace_root::{
     BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition, WorkspaceFormatRecognizer,
 };
 use prisena_format_plugin_host::contract::{
-    FormatCapabilityDirectoryV1, FormatFunctionDecision, FormatFunctionDecisionKind,
+    FormatCapabilityDirectoryV1, FormatFunctionDecision, FormatFunctionDecisionKind, SourceMode,
     StartupAdmissionEnvelope,
 };
 use prisena_format_plugin_host::contract::{
@@ -163,6 +164,16 @@ impl FormatPluginRuntime {
 
     fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
         self.inner.supervisor.as_ref()
+    }
+
+    pub(crate) fn remote_recognition_format_ids(&self) -> BTreeSet<String> {
+        self.supervisor()
+            .map(|supervisor| {
+                supervisor
+                    .recognition_catalog()
+                    .format_ids_for_source_mode(SourceMode::RemoteProxy)
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn install_directory_events<R: Runtime>(&self, app: AppHandle<R>) {

@@ -31,10 +31,14 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, AdapterSourceAccessError,
-    AdapterSourceAuthority, GenerationExecution, GenerationOutputIdentity, GenerationPlan,
-    GenerationWrittenOutput, JobExecutionContext, RetainedProjectionRequest,
+    AdapterSourceAuthority, JobExecutionContext, RetainedProjectionRequest,
+};
+#[cfg(feature = "generate-iceberg")]
+use prisena_format_worker_runtime::{
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
     execute_generation_job,
 };
+#[cfg(feature = "generate-iceberg")]
 use prisena_generator::{
     GenerationError, GenerationObserver, GenerationSpec, WriterProgress, generate_iceberg,
 };
@@ -261,6 +265,7 @@ impl DefaultFormatAdapter for IcebergAdapter {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
             }
+            #[cfg(feature = "generate-iceberg")]
             "iceberg.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
                 self.generate(job, spec, context)
@@ -884,6 +889,7 @@ impl IcebergAdapter {
         })
     }
 
+    #[cfg(feature = "generate-iceberg")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -3000,11 +3006,13 @@ fn digest(bytes: &[u8]) -> Sha256Digest {
     Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
 }
 
+#[cfg(feature = "generate-iceberg")]
 struct IcebergGenerationExecutor {
     spec: GenerationSpec,
     published_root: PathBuf,
 }
 
+#[cfg(feature = "generate-iceberg")]
 impl prisena_format_worker_runtime::GenerationExecutor for IcebergGenerationExecutor {
     fn execute(
         &self,
@@ -3100,6 +3108,7 @@ impl prisena_format_worker_runtime::GenerationExecutor for IcebergGenerationExec
     }
 }
 
+#[cfg(feature = "generate-iceberg")]
 fn directory_tree_bytes(path: &Path) -> Result<u64, AdapterFailure> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
@@ -3129,11 +3138,13 @@ fn directory_tree_bytes(path: &Path) -> Result<u64, AdapterFailure> {
         })
 }
 
+#[cfg(feature = "generate-iceberg")]
 struct WorkerGenerationObserver<'a> {
     context: &'a JobExecutionContext,
     total_outputs: u32,
 }
 
+#[cfg(feature = "generate-iceberg")]
 impl GenerationObserver for WorkerGenerationObserver<'_> {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         self.context
@@ -3153,6 +3164,7 @@ impl GenerationObserver for WorkerGenerationObserver<'_> {
     }
 }
 
+#[cfg(feature = "generate-iceberg")]
 fn generation_failure(error: GenerationError) -> AdapterFailure {
     if error.code == "canceled" {
         AdapterFailure::canceled()
@@ -3272,6 +3284,7 @@ fn iceberg_contribution() -> AdapterContribution {
             &["iceberg.open.v1"],
             vec![],
         ),
+        #[cfg(feature = "query")]
         operation(
             "iceberg.query.v1",
             "iceberg.query",
@@ -3279,6 +3292,7 @@ fn iceberg_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
+        #[cfg(feature = "generate-iceberg")]
         operation(
             "iceberg.generate.v1",
             "iceberg.generate",
@@ -3361,7 +3375,9 @@ fn iceberg_contribution() -> AdapterContribution {
         ("iceberg.files", &["iceberg.open"][..]),
         ("iceberg.retained-values", &["iceberg.open"][..]),
         ("iceberg.quick-look", &["iceberg.open"][..]),
+        #[cfg(feature = "query")]
         ("iceberg.query", &[][..]),
+        #[cfg(feature = "generate-iceberg")]
         ("iceberg.generate", &[][..]),
         ("iceberg.child.parquet.structure", &["iceberg.files"][..]),
         (

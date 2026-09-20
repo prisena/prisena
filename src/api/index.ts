@@ -1,4 +1,9 @@
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
+import {
+  BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
+  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET,
+  BUILD_GENERATOR, isBuiltInspectionFormat,
+} from "../buildSelection";
 import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAIMON_PREVIEW_OFFSET } from "../shared/previewPolicy";
 /**
  * The command surface the frontend calls, and the module every consumer
@@ -9,7 +14,7 @@ import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAI
  * that this file reads as the list of things the app can ask for.
  */
 import { evidenceWindowRows } from "../evidenceWindow";
-import { createGeneratorApi } from "./generatorApi";
+import { createGeneratorApi, type GeneratorApi } from "./generatorApi";
 import { boundNativeFormatCapabilities, createNativeInspectorApi } from "./nativeInspectorApi";
 import {
   normalizeIcebergPage,
@@ -405,8 +410,17 @@ function browserQuickLookAccount(
  */
 const native = createNativeInspectorApi({ capabilities: boundNativeFormatCapabilities });
 
+const disabledGeneratorApi: GeneratorApi = {
+  getGenerationState: async () => null,
+  pickGenerationDirectory: async () => null,
+  startGeneration: async () => { throw new Error("Generate is not in this application build"); },
+  cancelGeneration: async () => { throw new Error("Generate is not in this application build"); },
+  openGeneratedTarget: async () => { throw new Error("Generate is not in this application build"); },
+  revealGenerationDirectory: async () => { throw new Error("Generate is not in this application build"); },
+};
+
 export const inspectorApi = {
-  ...createGeneratorApi(isTauri, native.generator),
+  ...(BUILD_GENERATOR ? createGeneratorApi(isTauri, native.generator) : disabledGeneratorApi),
   async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
     if (!isTauri()) {
       browserWorkspaceRoots.add(mockWorkspaceRoot.rootId);
@@ -960,7 +974,11 @@ export const inspectorApi = {
         ...Object.values(mockWorkspaceEntriesByParent).flat(),
       ];
       const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
-      const items = templates.filter((entry) => published.has(entry.entryId));
+      const items = templates.filter((entry) => published.has(entry.entryId)).map((entry) => (
+        entry.recognition.status === "candidate" && !isBuiltInspectionFormat(entry.recognition.targetKind)
+          ? { ...entry, recognition: { status: "notTarget" as const } }
+          : entry
+      ));
       return mockDelay({ rootId, generation, items, remaining: 0 }, 90);
     }
     return native.recognizeWorkspaceEntries(rootId, generation);
@@ -979,6 +997,14 @@ export const inspectorApi = {
       }
       const template = mockWorkspaceOverviewByEntry[entryId];
       if (!template) throw new Error("Mock Workspace entry is not openable");
+      const entry = [
+        ...mockWorkspaceRootEntries,
+        ...mockRemoteWorkspaceEntries,
+        ...Object.values(mockWorkspaceEntriesByParent).flat(),
+      ].find((candidate) => candidate.entryId === entryId);
+      if (entry?.recognition.status !== "candidate" || !isBuiltInspectionFormat(entry.recognition.targetKind)) {
+        throw new Error("That format has no standalone Open in this application build");
+      }
       if (mode === "focusOrOpen") {
         const sessionIds = [...browserSessions.entries()]
           .filter(([, session]) => (
@@ -1015,6 +1041,7 @@ export const inspectorApi = {
   },
 
   async pickParquet(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_FORMAT_PARQUET) throw new Error("Parquet is not in this application build");
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1026,6 +1053,7 @@ export const inspectorApi = {
   },
 
   async pickOrc(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_FORMAT_ORC) throw new Error("ORC is not in this application build");
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1037,6 +1065,7 @@ export const inspectorApi = {
   },
 
   async pickAvro(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_FORMAT_AVRO) throw new Error("Avro is not in this application build");
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1048,6 +1077,7 @@ export const inspectorApi = {
   },
 
   async pickCsv(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_FORMAT_CSV) throw new Error("CSV is not in this application build");
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1242,6 +1272,7 @@ export const inspectorApi = {
    * browser-mock payload is.
    */
   async pickPaimonTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     if (!isTauri()) {
       return mockPick(
         openRequestId,
@@ -1253,6 +1284,7 @@ export const inspectorApi = {
   },
 
   async pickIcebergTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
     if (!isTauri()) {
       const alreadyHasIceberg = [...browserSessions.values()].some(({ overview }) => (
         overview.targetKind === "icebergTable"
@@ -1269,11 +1301,13 @@ export const inspectorApi = {
   },
 
   async pickDeltaTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
     if (!isTauri()) return mockPick(openRequestId, () => ({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }), 340);
     return native.pickSource(openRequestId, "directory", ["delta"], presentingWindow);
   },
 
   async getDeltaRevisionAccount(sessionId: string): Promise<DeltaArenaRoot> {
+    if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
     if (!isTauri()) {
       const overview = browserSession(sessionId).overview;
       if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta");
@@ -1283,6 +1317,7 @@ export const inspectorApi = {
   },
 
   async getDeltaAccountPage(sessionId: string, request: DeltaPageRequest): Promise<DeltaPage> {
+    if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
     validateDeltaPageRequest(request);
     const kind = deltaPageKindFromParentReference(request.parentRef);
     if (!kind) throw new Error("Delta page parent is not a known section reference");
@@ -1293,12 +1328,13 @@ export const inspectorApi = {
     }
     return native.getDeltaAccountPage(sessionId, request);
   },
-  async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return native.getDeltaRetainedRaw(sessionId, request); },
-  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)} return native.pickSource(openRequestId, "directory", ["hudi"], presentingWindow); },
-  async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)} return native.getHudiRevisionAccount(sessionId); },
-  async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)} return native.getHudiAccountPage(sessionId, request); },
-  async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)} return native.getHudiRetainedRaw(sessionId, request); },
+  async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build"); validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return native.getDeltaRetainedRaw(sessionId, request); },
+  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)} return native.pickSource(openRequestId, "directory", ["hudi"], presentingWindow); },
+  async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)} return native.getHudiRevisionAccount(sessionId); },
+  async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)} return native.getHudiAccountPage(sessionId, request); },
+  async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)} return native.getHudiRetainedRaw(sessionId, request); },
   async getIcebergRevisionAccount(sessionId: string): Promise<IcebergRevisionRoot> {
+    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
     if (!isTauri()) {
       const overview = browserIcebergSession(sessionId);
       return mockDelay(mockIcebergRoot(
@@ -1313,6 +1349,7 @@ export const inspectorApi = {
     sessionId: string,
     request: IcebergPageRequest,
   ): Promise<IcebergPage> {
+    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
     validateIcebergPageRequest(request);
     if (!isTauri()) {
       const overview = browserIcebergSession(sessionId);
@@ -1328,6 +1365,7 @@ export const inspectorApi = {
     sessionId: string,
     request: IcebergRetainedValueRequest,
   ): Promise<IcebergRetainedValueWindow> {
+    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
     validateIcebergRetainedValueRequest(request);
     if (!isTauri()) {
       browserIcebergSession(sessionId);
@@ -1590,6 +1628,10 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<FileOverview> {
     if (!isTauri()) {
+      const memberFormat = fileReference === mockPaimonOrcFileReference ? "orc" : "parquet";
+      if (!isBuiltInspectionFormat(memberFormat)) {
+        throw new Error("That member format has no standalone Open in this application build");
+      }
       return browserOpen(openRequestId, async () => {
       const overview = browserPaimonSession(sessionId);
       if (
@@ -1630,6 +1672,9 @@ export const inspectorApi = {
         : source.targetKind === "deltaTable"
           ? browserDeltaMemberIdentity(fileReference)
           : browserHudiMemberIdentity(fileReference);
+      if (member && !isBuiltInspectionFormat(member.format)) {
+        throw new Error("That member format has no standalone Open in this application build");
+      }
       const template = member?.format === "orc"
         ? mockOrcOverview
         : member?.format === "avro"

@@ -835,7 +835,7 @@ fn public_worker_cancels_csv_generation_and_expires_unclaimed_sessions() {
     worker.stop();
 }
 
-#[cfg(feature = "format-parquet")]
+#[cfg(all(feature = "format-parquet", feature = "generate-parquet"))]
 #[test]
 fn grouped_parquet_csv_catalog_routes_independent_sessions_and_shares_epoch_loss() {
     use prisena_generator::{

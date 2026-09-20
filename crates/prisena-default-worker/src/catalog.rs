@@ -12,6 +12,14 @@ use sha2::{Digest, Sha256};
 
 pub const DEFAULT_WORKER_ID: &str = "prisena.default-worker.v1";
 pub const MAX_ADAPTERS: usize = 8;
+const GENERATABLE_FORMATS: [FormatId; 6] = [
+    FormatId::Parquet,
+    FormatId::Avro,
+    FormatId::Csv,
+    FormatId::Paimon,
+    FormatId::Iceberg,
+    FormatId::Delta,
+];
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -70,6 +78,8 @@ pub type InspectionTargetKind = InspectionTargetKindV1;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompiledFormatSet {
     formats: BTreeSet<FormatId>,
+    query: bool,
+    generators: BTreeSet<FormatId>,
     all_formats_feature: bool,
     lifecycle_test_adapter: bool,
 }
@@ -93,6 +103,18 @@ impl CompiledFormatSet {
         }
         Self {
             formats,
+            query: cfg!(feature = "query"),
+            generators: [
+                (cfg!(feature = "generate-parquet"), FormatId::Parquet),
+                (cfg!(feature = "generate-avro"), FormatId::Avro),
+                (cfg!(feature = "generate-csv"), FormatId::Csv),
+                (cfg!(feature = "generate-paimon"), FormatId::Paimon),
+                (cfg!(feature = "generate-iceberg"), FormatId::Iceberg),
+                (cfg!(feature = "generate-delta"), FormatId::Delta),
+            ]
+            .into_iter()
+            .filter_map(|(enabled, format)| enabled.then_some(format))
+            .collect(),
             all_formats_feature: cfg!(feature = "all-formats"),
             lifecycle_test_adapter: cfg!(feature = "lifecycle-test-adapter"),
         }
@@ -106,14 +128,36 @@ impl CompiledFormatSet {
         self.formats.contains(&format)
     }
 
-    pub fn is_exact_production_set(&self) -> bool {
-        self.all_formats_feature
-            && !self.lifecycle_test_adapter
-            && self.formats == FormatId::ALL.into_iter().collect()
+    pub fn is_valid_production_set(&self) -> bool {
+        !self.lifecycle_test_adapter
+            && !self.formats.is_empty()
+            && self.generators.is_subset(&self.formats)
+            && self
+                .generators
+                .is_subset(&GENERATABLE_FORMATS.into_iter().collect())
+            && (!self.all_formats_feature || self.formats == FormatId::ALL.into_iter().collect())
     }
 
     pub fn has_lifecycle_test_adapter(&self) -> bool {
         self.lifecycle_test_adapter
+    }
+
+    pub fn retain_compiled_capabilities(&self, contribution: &mut AdapterContribution) {
+        contribution
+            .functions
+            .retain(|function| self.expected_function(&function.function_id));
+        contribution
+            .operations
+            .retain(|operation| self.expected_function(&operation.operation.function_id));
+    }
+
+    fn expected_function(&self, function_id: &str) -> bool {
+        (!function_id.ends_with(".query") || self.query)
+            && (!function_id.ends_with(".generate")
+                || self
+                    .generators
+                    .iter()
+                    .any(|format| function_id == format!("{}.generate", format.as_str())))
     }
 }
 
@@ -525,7 +569,10 @@ fn validate_feature_topology(
     match mode {
         #[cfg(feature = "lifecycle-test-adapter")]
         CatalogMode::LifecycleTest
-            if compiled.has_lifecycle_test_adapter() && compiled.formats.is_empty() =>
+            if compiled.has_lifecycle_test_adapter()
+                && compiled.formats.is_empty()
+                && !compiled.query
+                && compiled.generators.is_empty() =>
         {
             Ok(())
         }
@@ -542,11 +589,12 @@ fn validate_feature_topology(
         CatalogMode::AdapterTest
             if !compiled.has_lifecycle_test_adapter()
                 && !compiled.all_formats_feature
-                && !compiled.formats.is_empty() =>
+                && !compiled.formats.is_empty()
+                && compiled.generators.is_subset(&compiled.formats) =>
         {
             Ok(())
         }
-        CatalogMode::Production if compiled.is_exact_production_set() => Ok(()),
+        CatalogMode::Production if compiled.is_valid_production_set() => Ok(()),
         _ => Err(CatalogError::new(
             CatalogErrorCode::InvalidFeatureTopology,
             "compiled-features",
@@ -868,10 +916,10 @@ fn validate_production_closure(
     functions: &BTreeMap<String, (&AdapterContribution, &AdapterFunctionDeclaration)>,
     operations: &BTreeMap<String, (&AdapterContribution, &AdapterOperationDeclaration)>,
 ) -> Result<(), CatalogError> {
-    if !compiled.is_exact_production_set() || formats.len() != FormatId::ALL.len() {
+    if !compiled.is_valid_production_set() || formats.len() != compiled.formats.len() {
         return Err(CatalogError::new(
             CatalogErrorCode::IncompleteProductionClosure,
-            "all-formats",
+            "selected-formats",
         ));
     }
     let public_catalog = managed_function_catalog_v1();
@@ -886,7 +934,7 @@ fn validate_production_closure(
             "public-function-catalog",
         ));
     }
-    for format in FormatId::ALL {
+    for format in compiled.formats() {
         let Some(contribution) = formats.get(format.as_str()) else {
             return Err(CatalogError::new(
                 CatalogErrorCode::IncompleteProductionClosure,
@@ -905,7 +953,10 @@ fn validate_production_closure(
         let expected_functions = public_catalog
             .functions
             .iter()
-            .filter(|function| function.owner_format_id == format.as_str())
+            .filter(|function| {
+                function.owner_format_id == format.as_str()
+                    && compiled.expected_function(&function.function_id)
+            })
             .map(|function| function.function_id.as_str())
             .collect::<BTreeSet<_>>();
         let declared_functions = contribution
@@ -924,11 +975,10 @@ fn validate_production_closure(
             .iter()
             .find(|entry| entry.format_id == format.as_str())
             .expect("the complete public format set was checked above");
-        for public_function in public_catalog
-            .functions
-            .iter()
-            .filter(|function| function.owner_format_id == format.as_str())
-        {
+        for public_function in public_catalog.functions.iter().filter(|function| {
+            function.owner_format_id == format.as_str()
+                && compiled.expected_function(&function.function_id)
+        }) {
             let Some((owner, declared)) = functions.get(&public_function.function_id) else {
                 return Err(CatalogError::new(
                     CatalogErrorCode::IncompleteProductionClosure,
@@ -956,9 +1006,16 @@ fn validate_production_closure(
                 ));
             }
         }
-        // Every format owns inspection and Query. Generate is supplied only by
-        // formats that declare it in the managed public catalog above.
-        for suffix in ["recognize", "open", "query"] {
+        // Every selected format owns Inspection; Query is an independent
+        // public capability. Internal providers needed by Open remain private.
+        let mut required = vec!["recognize", "open"];
+        if compiled.query {
+            required.push("query");
+        }
+        if compiled.generators.contains(&format) {
+            required.push("generate");
+        }
+        for suffix in required {
             let function_id = format!("{}.{suffix}", format.as_str());
             if !functions.contains_key(&function_id)
                 || !operations
@@ -1017,7 +1074,10 @@ fn validate_adapter_test_closure(
         let expected_functions = public_catalog
             .functions
             .iter()
-            .filter(|function| function.owner_format_id == format.as_str())
+            .filter(|function| {
+                function.owner_format_id == format.as_str()
+                    && compiled.expected_function(&function.function_id)
+            })
             .collect::<Vec<_>>();
         let expected_ids = expected_functions
             .iter()
@@ -1168,6 +1228,52 @@ fn target_id(target: InspectionTargetKind) -> &'static str {
     }
 }
 
+#[cfg(test)]
+mod selected_feature_tests {
+    use super::*;
+
+    fn selection(formats: &[FormatId], generators: &[FormatId]) -> CompiledFormatSet {
+        CompiledFormatSet {
+            formats: formats.iter().copied().collect(),
+            query: false,
+            generators: generators.iter().copied().collect(),
+            all_formats_feature: false,
+            lifecycle_test_adapter: false,
+        }
+    }
+
+    #[test]
+    fn production_requires_inspection_and_rejects_unowned_or_unsupported_writers() {
+        let valid = selection(&[FormatId::Paimon], &[]);
+        assert!(validate_feature_topology(CatalogMode::Production, &valid).is_ok());
+
+        for invalid in [
+            selection(&[], &[]),
+            selection(&[FormatId::Parquet], &[FormatId::Delta]),
+            selection(&[FormatId::Hudi], &[FormatId::Hudi]),
+        ] {
+            assert_eq!(
+                validate_feature_topology(CatalogMode::Production, &invalid)
+                    .unwrap_err()
+                    .code,
+                CatalogErrorCode::InvalidFeatureTopology
+            );
+        }
+    }
+
+    #[test]
+    fn query_and_writer_are_independent_public_capabilities() {
+        let mut selected = selection(&[FormatId::Parquet, FormatId::Delta], &[FormatId::Delta]);
+        assert!(selected.expected_function("parquet.open"));
+        assert!(!selected.expected_function("parquet.generate"));
+        assert!(selected.expected_function("delta.generate"));
+        assert!(!selected.expected_function("delta.query"));
+        selected.query = true;
+        assert!(selected.expected_function("delta.query"));
+        assert!(validate_feature_topology(CatalogMode::Production, &selected).is_ok());
+    }
+}
+
 #[cfg(all(test, feature = "lifecycle-test-adapter"))]
 mod tests {
     use super::*;
@@ -1184,6 +1290,8 @@ mod tests {
     fn lifecycle_features() -> CompiledFormatSet {
         CompiledFormatSet {
             formats: BTreeSet::new(),
+            query: false,
+            generators: BTreeSet::new(),
             all_formats_feature: false,
             lifecycle_test_adapter: true,
         }
@@ -1192,6 +1300,17 @@ mod tests {
     fn production_features() -> CompiledFormatSet {
         CompiledFormatSet {
             formats: FormatId::ALL.into_iter().collect(),
+            query: true,
+            generators: [
+                FormatId::Parquet,
+                FormatId::Avro,
+                FormatId::Csv,
+                FormatId::Paimon,
+                FormatId::Iceberg,
+                FormatId::Delta,
+            ]
+            .into_iter()
+            .collect(),
             all_formats_feature: true,
             lifecycle_test_adapter: false,
         }
@@ -1450,6 +1569,8 @@ mod tests {
 
         let invalid = CompiledFormatSet {
             formats: [FormatId::Parquet].into_iter().collect(),
+            query: false,
+            generators: BTreeSet::new(),
             all_formats_feature: false,
             lifecycle_test_adapter: false,
         };

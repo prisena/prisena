@@ -1,12 +1,58 @@
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const repositoryRoot = realpathSync(".");
 const dependencyRoot = realpathSync("node_modules");
 
+const formatIds = ["avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"] as const;
+const generateIds = ["avro", "csv", "delta", "iceberg", "paimon", "parquet"] as const;
+
+function selectedIds(value: unknown, allowed: readonly string[], field: string): string[] {
+  if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || !allowed.includes(id))) {
+    throw new Error(`Invalid ${field} in PRISENA_BUILD_CONFIG`);
+  }
+  const ids = value as string[];
+  if (new Set(ids).size !== ids.length) throw new Error(`Duplicate ${field} in PRISENA_BUILD_CONFIG`);
+  return ids;
+}
+
+function buildSelection() {
+  const path = process.env.PRISENA_BUILD_CONFIG;
+  if (!path) return { formats: [...formatIds], query: true, generate: [...generateIds] };
+  const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Invalid PRISENA_BUILD_CONFIG document");
+  }
+  const raw = value as Record<string, unknown>;
+  if (Object.keys(raw).sort().join() !== "formats,generate,query,schemaVersion"
+    || raw.schemaVersion !== "prisena-build-selection-v1" || typeof raw.query !== "boolean") {
+    throw new Error("Invalid PRISENA_BUILD_CONFIG schema");
+  }
+  const formats = selectedIds(raw.formats, formatIds, "formats");
+  const generate = selectedIds(raw.generate, generateIds, "generate");
+  if (formats.length === 0 || generate.some((id) => !formats.includes(id))) {
+    throw new Error("Generate formats must be a subset of nonempty inspection formats");
+  }
+  return { formats, query: raw.query, generate };
+}
+
+const selection = buildSelection();
+const selectedFormats = new Set(selection.formats);
+const selectedGenerate = new Set(selection.generate);
+const buildConstants: Record<string, string> = {
+  __PRISENA_QUERY__: JSON.stringify(selection.query),
+};
+for (const format of formatIds) {
+  buildConstants[`__PRISENA_FORMAT_${format.toUpperCase()}__`] = JSON.stringify(selectedFormats.has(format));
+}
+for (const format of generateIds) {
+  buildConstants[`__PRISENA_GENERATE_${format.toUpperCase()}__`] = JSON.stringify(selectedGenerate.has(format));
+}
+
 export default defineConfig({
   plugins: [react()],
+  define: buildConstants,
   resolve: {
     dedupe: [
       "@codemirror/language",

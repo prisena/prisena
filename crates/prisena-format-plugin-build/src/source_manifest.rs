@@ -8,6 +8,8 @@ use std::process::Command;
 use prisena_format_plugin_contract::Sha256Digest;
 use sha2::{Digest, Sha256};
 
+use crate::identity::sha256;
+use crate::model::BuildSelectionV1;
 use crate::model::{
     APPLICATION_BUILD_SOURCE_SCHEMA_V2, BuildFailure, BuildFailureCode, SourceEntryV2,
     SourceManifestV2,
@@ -15,20 +17,59 @@ use crate::model::{
 use crate::plan::{
     ApplicationIdentityInputs, FRONTEND_PACKAGE_MANAGER_KEY, HOST_TAURI_CONFIG, PlanInputs,
 };
+use crate::tree::read_small_regular_file;
 
 const MAX_SOURCE_FILES: usize = 100_000;
 const MAX_SOURCE_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
-pub(crate) fn plan_inputs(repository_root: &Path) -> Result<PlanInputs, BuildFailure> {
+pub(crate) fn plan_inputs(
+    repository_root: &Path,
+    config_path: &str,
+) -> Result<PlanInputs, BuildFailure> {
+    validate_build_config_path(config_path)?;
+    reject_symlink_ancestors(repository_root, Path::new(config_path))?;
+    let config_bytes =
+        read_small_regular_file(&repository_root.join(config_path), MAX_TRACKED_JSON_BYTES)
+            .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "build-config"))?;
     Ok(PlanInputs {
         cargo_lock_sha256: read_required_digest(repository_root, "Cargo.lock")?,
         rust_toolchain_sha256: read_required_digest(repository_root, "rust-toolchain.toml")?,
         bun_lock_sha256: read_required_digest(repository_root, "bun.lock")?,
         package_json_sha256: read_required_digest(repository_root, "package.json")?,
+        build_config_sha256: sha256(&config_bytes),
+        selection: serde_json::from_slice::<BuildSelectionV1>(&config_bytes)
+            .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "build-config"))?,
         package_manager: declared_package_manager(repository_root)?,
         application: application_identity(repository_root)?,
     })
+}
+
+/// Keep the only build selector in the repository's closed source tree. A
+/// single simple filename also makes the exact selected file a manifest root.
+pub(crate) fn validate_build_config_path(path: &str) -> Result<(), BuildFailure> {
+    let Some(name) = path
+        .strip_prefix("build-configs/")
+        .and_then(|name| name.strip_suffix(".json"))
+    else {
+        return Err(BuildFailure::new(
+            BuildFailureCode::InvalidArguments,
+            "config-path",
+        ));
+    };
+    if name.is_empty()
+        || name.len() > 64
+        || name.starts_with('-')
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err(BuildFailure::new(
+            BuildFailureCode::InvalidArguments,
+            "config-path",
+        ));
+    }
+    Ok(())
 }
 
 const MAX_TRACKED_JSON_BYTES: u64 = 1024 * 1024;

@@ -2178,6 +2178,7 @@ fn hudi_contribution() -> AdapterContribution {
             &["hudi.open.v1"],
             vec![],
         ),
+        #[cfg(feature = "query")]
         operation(
             "hudi.query.v1",
             "hudi.query",
@@ -2217,6 +2218,7 @@ fn hudi_contribution() -> AdapterContribution {
         ("hudi.raw-values", &["hudi.open"][..]),
         ("hudi.provider-inventory", &["hudi.open"][..]),
         ("hudi.quick-look", &["hudi.open"][..]),
+        #[cfg(feature = "query")]
         ("hudi.query", &[][..]),
         ("hudi.child.parquet.structure", &["hudi.artifacts"][..]),
         (

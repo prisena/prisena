@@ -28,8 +28,10 @@ Tauri package `prisena` carry no Cargo features,
 `crates/prisena-core/src/host.rs` is the single Workbench host, the static
 `compatibility-all` kernel, the `selected-worker` feature, every
 `embeddedMigration` provider and every per-format Tauri command are gone, and
-the one `prisena-default-worker` package with all eight inspection adapters
-and six Rust Generate Functions is the only provider (ADR-0147). The broader direction is
+the one `prisena-default-worker` package is the only provider. Its default
+build includes eight inspection adapters, public Query and six Rust Generate
+Functions; ADR-0148 selects subsets at build time while retaining one Worker
+and the featureless Host. The broader direction is
 consolidated in the
 [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
@@ -88,19 +90,17 @@ remains unchanged.
 
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
 fixes the destination package graph: the featureless `prisena-core`/Tauri host,
-one `prisena-default-worker` executable with DataFusion and all eight format
-adapters, six Rust writers and one frontend. ADR-0147 retires the ORC/Hudi
-C++/JVM helper resources.
-Eight format Cargo features are non-shipping library isolation checks; a future
-engine uses another Worker binary. The fixed Application Build Plan retains
+one `prisena-default-worker` executable and one frontend. ADR-0147 retires the
+ORC/Hudi C++/JVM helper resources. ADR-0148 makes the eight inspection features,
+public Query and six Rust writers a strict build-time selection; private
+DataFusion and child-reader dependencies can remain when their public entry
+is absent. A future engine needs a separate decision. The Application Build Plan retains
 worktree-local cache separation, closed source manifests, exact phase-labelled
 receipts/reports and atomic staging. It removed build selection, both cohort
 features, `embeddedMigration` and per-format product cutovers in one final
-switch (#322); these constraints are the current dependency graph and bundle.
-The package has one executable, unconditional DataFusion, all eight exact
-private feature closures with production adapters and a validated internal
-adapter catalog; `all-formats` is the shipped binary, and isolated feature
-builds cannot be staged as an application Worker.
+switch (#322); ADR-0148 partially supersedes its fixed full-composition rule.
+The package retains a validated internal adapter catalog; `all-formats` is an
+inspection feature alias, and validated reduced compositions can be staged.
 
 [ADR-0145](decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 replaces the immutable startup selection with a generated Frontend Format

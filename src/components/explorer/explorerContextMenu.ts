@@ -1,6 +1,7 @@
 import type { MessageKey } from "../../i18n";
 import type { WorkspaceEntryBinding, WorkspaceRootBinding } from "../../types";
 import { joinContextMenuGroups, type ContextMenuEntry } from "../overlays/contextMenuModel";
+import { BUILD_QUERY, isBuiltInspectionFormat } from "../../buildSelection";
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -12,7 +13,7 @@ export function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBind
 
 /** The same admission rule for a row's primary action and its context menu. */
 export function explorerEntryIsTarget(entry: WorkspaceEntryBinding): boolean {
-  if (entry.recognition.status !== "candidate") return false;
+  if (entry.recognition.status !== "candidate" || !isBuiltInspectionFormat(entry.recognition.targetKind)) return false;
   if (entry.structuralKind === "directory") {
     return entry.recognition.targetKind === "paimon"
       || entry.recognition.targetKind === "delta"
@@ -43,7 +44,7 @@ export function explorerEntryContextMenuEntries({
     { kind: "action", id: "explorer.openToSide", label: t("contextMenu.openToSide"), enabled: !unavailable,
       run: () => onActivate(entry.entryId, "fresh", true) },
   ] : [];
-  const query: ContextMenuEntry[] = explorerEntryIsTarget(entry) ? [
+  const query: ContextMenuEntry[] = BUILD_QUERY && explorerEntryIsTarget(entry) ? [
     { kind: "action", id: "explorer.queryAll", enabled: !unavailable && !queryBusy,
       label: t(entry.recognition.status === "candidate" && (
         entry.recognition.targetKind === "paimon" || entry.recognition.targetKind === "iceberg"

@@ -10,6 +10,7 @@ import {
 } from "../overlays/contextMenuModel";
 import { activityBarContextMenuEntries } from "./workbenchContextMenus";
 import { cx } from "../../shared/classNames";
+import { BUILD_GENERATOR } from "../../buildSelection";
 
 export type WorkbenchActivity = "explorer" | "connections" | "generator";
 
@@ -76,7 +77,9 @@ export function ActivityBar({
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    const activities = ["explorer", "connections", "generator"] as const;
+    const activities = BUILD_GENERATOR
+      ? (["explorer", "connections", "generator"] as const)
+      : (["explorer", "connections"] as const);
     const next = event.key === "Home"
       ? 0
       : event.key === "End"
@@ -139,7 +142,7 @@ export function ActivityBar({
         >
           <WorkbenchIcon name="connections" />
         </button>
-        <button
+        {BUILD_GENERATOR && <button
           id="activity-generator"
           type="button"
           role="tab"
@@ -152,7 +155,7 @@ export function ActivityBar({
           onKeyDown={(event) => handleKeyDown(event, 2)}
         >
           <WorkbenchIcon name="generator" />
-        </button>
+        </button>}
       </div>
       {/* Settings is an application-wide surface rather than an Activity, so it
           sits below the view rail and stays outside the tablist. */}

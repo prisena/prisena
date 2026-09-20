@@ -5,9 +5,9 @@
 > 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).** The
 > single featureless host publishes the bounded full-read directory,
 > application-wide revision event and exact-revision retry command described
-> below. The frontend generates its eight-format catalog from the Rust
+> below. The frontend generates its managed catalog from the Rust
 > contract (`src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`),
-> cross-checks the eight compiled modules under `src/formats/frontend/`, decodes
+> cross-checks only build-selected modules under `src/formats/frontend/`, decodes
 > the directory strictly, keeps one observable store per realm, derives Function
 > Callability, publishes the Status Bar Worker Availability Summary/panel with
 > Retry, and marks Sessions lost on epoch loss with same-slot Reopen.
@@ -29,8 +29,9 @@ for authority and Job behavior.
 ## One compiled Frontend Format Registry
 
 The Vite/React application statically imports one `FormatFrontendModule` for
-each of the eight target kinds and all registered engine/evidence/editor
-profiles. Workers send data and exact profile identities, never executable
+each selected public target kind and its required private child evidence
+modules. Query and Generate presentation follow the same build selection.
+Workers send data and exact profile identities, never executable
 frontend code. The registry owns:
 
 - semantic Function IDs and one frontend owner per Function;

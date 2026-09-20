@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { inspectorApi } from "../api";
+import { BUILD_QUERY } from "../buildSelection";
 import { errorMessage } from "../shared/errors";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
@@ -21,6 +22,7 @@ export async function executeSessionQuery(
   sql: string,
   formatFunctions: FormatCapabilities,
 ): Promise<QueryExecutionOutcome> {
+  if (!BUILD_QUERY) return "unavailable";
   const session = getSessionState(workspaceRef.current, sessionId);
   const tab = getTabState(workspaceRef.current, tabId);
   if (!session || !sessionIsLive(session) || tab?.kind !== "file" || tab.sessionId !== sessionId) return "closed";

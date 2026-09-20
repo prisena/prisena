@@ -33,7 +33,9 @@ use prisena_format_worker_runtime::{
 #[cfg(all(
     feature = "format-parquet",
     feature = "format-csv",
-    feature = "format-avro"
+    feature = "format-avro",
+    feature = "generate-parquet",
+    feature = "generate-avro"
 ))]
 use prisena_generator::{
     AvroCodec, FormatOptions, GenerationError, GenerationObserver, GenerationSpec, OutputFormat,
@@ -754,7 +756,9 @@ fn unclaimed_orc_session_expires_and_worker_loss_fences_projections() {
 #[cfg(all(
     feature = "format-parquet",
     feature = "format-csv",
-    feature = "format-avro"
+    feature = "format-avro",
+    feature = "generate-parquet",
+    feature = "generate-avro"
 ))]
 #[test]
 fn grouped_parquet_csv_avro_orc_catalog_shares_admission_and_epoch_loss() {
@@ -903,7 +907,9 @@ struct ConnectedWorker {
 #[cfg(all(
     feature = "format-parquet",
     feature = "format-csv",
-    feature = "format-avro"
+    feature = "format-avro",
+    feature = "generate-parquet",
+    feature = "generate-avro"
 ))]
 struct Observer;
 

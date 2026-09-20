@@ -1,5 +1,11 @@
 # ADR-0145: Derive frontend capability availability from live Worker state
 
+> [!NOTE]
+> [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md)
+> introduces build-selected frontend composition. The managed catalog remains
+> a full contract vocabulary; current Worker Availability still determines
+> callability only for Functions compiled into the selected application.
+
 > **Generation presentation follow-up accepted in
 > [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > Generate Function Callability follows this directory, while Job progress and

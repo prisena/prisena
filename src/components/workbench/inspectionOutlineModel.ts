@@ -1,3 +1,4 @@
+import { BUILD_QUERY } from "../../buildSelection";
 import type {
   IcebergInspectorData,
   IcebergPageRequest,
@@ -362,7 +363,7 @@ export function projectInspectionOutline(
   // The standalone Parquet branch composes its own rows rather than walking the
   // navigation model, so the two roots beside the file are appended here.
   append("revision", labels.revision, { root: "revision" }, 0, false);
-  append("query", labels.query, { root: "query" }, 0, false);
+  if (BUILD_QUERY) append("query", labels.query, { root: "query" }, 0, false);
   return admitManagedOutlineRows(rows, session, formatCapabilities);
 }
 

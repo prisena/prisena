@@ -40,10 +40,14 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, AdapterSourceAccessError,
-    AdapterSourceAuthority, GenerationExecution, GenerationOutputIdentity, GenerationPlan,
-    GenerationWrittenOutput, JobExecutionContext, RetainedProjectionRequest,
+    AdapterSourceAuthority, JobExecutionContext, RetainedProjectionRequest,
+};
+#[cfg(feature = "generate-delta")]
+use prisena_format_worker_runtime::{
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
     execute_generation_job,
 };
+#[cfg(feature = "generate-delta")]
 use prisena_generator::{
     GenerationError, GenerationObserver, GenerationSpec, WriterProgress, generate_delta,
 };
@@ -256,6 +260,7 @@ impl DefaultFormatAdapter for DeltaAdapter {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
             }
+            #[cfg(feature = "generate-delta")]
             "delta.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
                 self.generate(job, spec, context)
@@ -763,6 +768,7 @@ impl DeltaAdapter {
         })
     }
 
+    #[cfg(feature = "generate-delta")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -2121,10 +2127,12 @@ fn digest(bytes: &[u8]) -> Sha256Digest {
     Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
 }
 
+#[cfg(feature = "generate-delta")]
 struct DeltaGenerationExecutor {
     spec: GenerationSpec,
 }
 
+#[cfg(feature = "generate-delta")]
 impl prisena_format_worker_runtime::GenerationExecutor for DeltaGenerationExecutor {
     fn execute(
         &self,
@@ -2202,6 +2210,7 @@ impl prisena_format_worker_runtime::GenerationExecutor for DeltaGenerationExecut
     }
 }
 
+#[cfg(feature = "generate-delta")]
 struct GeneratedTableReadback {
     bound_version: u64,
     commit: String,
@@ -2211,6 +2220,7 @@ struct GeneratedTableReadback {
 /// Reads one generated table back before publication: the create and append
 /// commits must both exist, and every `add` path of the append commit must be
 /// table-relative and present, so the published table stays relocatable.
+#[cfg(feature = "generate-delta")]
 fn read_back_generated_table(table_path: &Path) -> Result<GeneratedTableReadback, AdapterFailure> {
     let log_directory = table_path.join(LOG_DIRECTORY);
     let create_commit = log_directory.join(format!("{:020}.json", 0));
@@ -2263,6 +2273,7 @@ fn read_back_generated_table(table_path: &Path) -> Result<GeneratedTableReadback
     })
 }
 
+#[cfg(feature = "generate-delta")]
 fn directory_tree_bytes(path: &Path) -> Result<u64, AdapterFailure> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
@@ -2292,11 +2303,13 @@ fn directory_tree_bytes(path: &Path) -> Result<u64, AdapterFailure> {
         })
 }
 
+#[cfg(feature = "generate-delta")]
 struct WorkerGenerationObserver<'a> {
     context: &'a JobExecutionContext,
     total_outputs: u32,
 }
 
+#[cfg(feature = "generate-delta")]
 impl GenerationObserver for WorkerGenerationObserver<'_> {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         self.context
@@ -2316,6 +2329,7 @@ impl GenerationObserver for WorkerGenerationObserver<'_> {
     }
 }
 
+#[cfg(feature = "generate-delta")]
 fn generation_failure(error: GenerationError) -> AdapterFailure {
     if error.code == "canceled" {
         AdapterFailure::canceled()
@@ -2428,6 +2442,7 @@ fn delta_contribution() -> AdapterContribution {
             &["delta.open.v1"],
             vec![],
         ),
+        #[cfg(feature = "query")]
         operation(
             "delta.query.v1",
             "delta.query",
@@ -2435,6 +2450,7 @@ fn delta_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
+        #[cfg(feature = "generate-delta")]
         operation(
             "delta.generate.v1",
             "delta.generate",
@@ -2474,7 +2490,9 @@ fn delta_contribution() -> AdapterContribution {
         ("delta.tombstones", &["delta.open"][..]),
         ("delta.provider-inventory", &["delta.open"][..]),
         ("delta.quick-look", &["delta.open"][..]),
+        #[cfg(feature = "query")]
         ("delta.query", &[][..]),
+        #[cfg(feature = "generate-delta")]
         ("delta.generate", &[][..]),
         ("delta.child.parquet.structure", &["delta.files"][..]),
         (

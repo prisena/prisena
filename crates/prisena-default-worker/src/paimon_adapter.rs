@@ -3,7 +3,9 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufReader, Read};
 use std::ops::Range;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+#[cfg(feature = "generate-paimon")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,10 +34,14 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, AdapterSourceAccessError,
-    AdapterSourceAuthority, GenerationExecution, GenerationOutputIdentity, GenerationPlan,
-    GenerationWrittenOutput, JobExecutionContext, RetainedProjectionRequest,
+    AdapterSourceAuthority, JobExecutionContext, RetainedProjectionRequest,
+};
+#[cfg(feature = "generate-paimon")]
+use prisena_format_worker_runtime::{
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
     execute_generation_job,
 };
+#[cfg(feature = "generate-paimon")]
 use prisena_generator::{
     GenerationError, GenerationObserver, GenerationSpec, WriterProgress, generate_paimon,
 };
@@ -159,6 +165,7 @@ impl DefaultFormatAdapter for PaimonAdapter {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
             }
+            #[cfg(feature = "generate-paimon")]
             "paimon.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
                 self.generate(job, spec, context)
@@ -799,6 +806,7 @@ impl PaimonAdapter {
         })
     }
 
+    #[cfg(feature = "generate-paimon")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -2934,10 +2942,12 @@ fn digest(bytes: &[u8]) -> Sha256Digest {
     Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
 }
 
+#[cfg(feature = "generate-paimon")]
 struct PaimonGenerationExecutor {
     spec: GenerationSpec,
 }
 
+#[cfg(feature = "generate-paimon")]
 impl prisena_format_worker_runtime::GenerationExecutor for PaimonGenerationExecutor {
     fn execute(
         &self,
@@ -3073,6 +3083,7 @@ impl prisena_format_worker_runtime::GenerationExecutor for PaimonGenerationExecu
     }
 }
 
+#[cfg(feature = "generate-paimon")]
 fn directory_tree_bytes(path: &Path) -> Result<u64, AdapterFailure> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
@@ -3102,6 +3113,7 @@ fn directory_tree_bytes(path: &Path) -> Result<u64, AdapterFailure> {
         })
 }
 
+#[cfg(feature = "generate-paimon")]
 fn json_u64(value: &Value) -> Option<u64> {
     match value {
         Value::Number(number) => number.as_u64(),
@@ -3110,11 +3122,13 @@ fn json_u64(value: &Value) -> Option<u64> {
     }
 }
 
+#[cfg(feature = "generate-paimon")]
 struct WorkerGenerationObserver<'a> {
     context: &'a JobExecutionContext,
     total_outputs: u32,
 }
 
+#[cfg(feature = "generate-paimon")]
 impl GenerationObserver for WorkerGenerationObserver<'_> {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         self.context
@@ -3134,6 +3148,7 @@ impl GenerationObserver for WorkerGenerationObserver<'_> {
     }
 }
 
+#[cfg(feature = "generate-paimon")]
 fn generation_failure(error: GenerationError) -> AdapterFailure {
     if error.code == "canceled" {
         AdapterFailure::canceled()
@@ -3260,6 +3275,7 @@ fn paimon_contribution() -> AdapterContribution {
             &["paimon.open.v1"],
             source_authorities(),
         ),
+        #[cfg(feature = "query")]
         operation(
             "paimon.query.v1",
             "paimon.query",
@@ -3267,6 +3283,7 @@ fn paimon_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
+        #[cfg(feature = "generate-paimon")]
         operation(
             "paimon.generate.v1",
             "paimon.generate",
@@ -3350,7 +3367,9 @@ fn paimon_contribution() -> AdapterContribution {
         ("paimon.indexes", &["paimon.open"][..]),
         ("paimon.quick-look", &["paimon.open"][..]),
         ("paimon.logical-preview", &["paimon.open"][..]),
+        #[cfg(feature = "query")]
         ("paimon.query", &[][..]),
+        #[cfg(feature = "generate-paimon")]
         ("paimon.generate", &[][..]),
         ("paimon.child.parquet.structure", &["paimon.membership"][..]),
         (

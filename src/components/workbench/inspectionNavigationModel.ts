@@ -1,3 +1,4 @@
+import { BUILD_QUERY } from "../../buildSelection";
 import type {
   IcebergPage,
   IcebergPageRequest,
@@ -271,7 +272,7 @@ export function projectInspectionNavigation(
     // Beside the file rather than under it: the Revision is a fact about the
     // Session's binding, not a level of the target's structure (ADR-0109).
     leaf("revision", labels.revision, { root: "revision" }),
-    leaf("query", labels.query, { root: "query" }),
+    ...(BUILD_QUERY ? [leaf("query", labels.query, { root: "query" })] : []),
   ];
   return session.data.targetKind === "parquetFile"
     || session.data.targetKind === "paimonTable"

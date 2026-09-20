@@ -1133,6 +1133,7 @@ fn orc_contribution() -> AdapterContribution {
             &["orc.streams.v1"],
             source_authorities(),
         ),
+        #[cfg(feature = "query")]
         operation(
             "orc.query.v1",
             "orc.query",
@@ -1158,6 +1159,7 @@ fn orc_contribution() -> AdapterContribution {
                 &["orc.streams"],
                 &frontend.profile_id,
             ),
+            #[cfg(feature = "query")]
             function("orc.query", &[], &frontend.profile_id),
         ],
         profiles,
