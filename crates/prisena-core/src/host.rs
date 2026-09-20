@@ -647,10 +647,10 @@ impl FormatWorkerRegistry {
         }
         ensure_open_route(route)?;
         if !route.connection.is_live() {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::WorkerEpochFailed,
-                "worker",
-            ));
+            // A failed epoch can remain registered until the first dispatch
+            // acquires and installs its replacement. Keep the source accepted
+            // but unbound so that dispatch can bind only the fresh epoch.
+            return Ok(OpeningRoute::AwaitingWorker(operation_key.into()));
         }
         Ok(OpeningRoute::Bound(Box::new(route.clone())))
     }
@@ -1221,15 +1221,10 @@ impl Workbench {
         let route = self
             .process
             .workers
-            .route(operation_key.unwrap_or(session_operation_key.as_str()))?;
-        ensure_open_route(&route)?;
+            .opening_route(operation_key.unwrap_or(session_operation_key.as_str()))?;
         let reference = mint_private_identity("source")?;
         let source = source.with_reference(reference.clone())?;
-        self.install_source(
-            open_request_id,
-            OpeningRoute::Bound(Box::new(route)),
-            source,
-        )?;
+        self.install_source(open_request_id, route, source)?;
         Ok(reference)
     }
 
@@ -3327,9 +3322,11 @@ impl Workbench {
         let route = self
             .process
             .workers
-            .route(&old_route.declaration.operation_key)?;
-        ensure_open_route(&route)?;
-        if same_worker_epoch(&old_route, &route) {
+            .opening_route(&old_route.declaration.operation_key)?;
+        if route
+            .bound()
+            .is_some_and(|current| same_worker_epoch(&old_route, current))
+        {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidState,
                 "reopen-worker",
@@ -3346,7 +3343,7 @@ impl Workbench {
         state.openings.insert(
             open_request_id.into(),
             OpeningRecord {
-                route: OpeningRoute::Bound(Box::new(route)),
+                route,
                 open_request_id: open_request_id.into(),
                 source: source.clone(),
                 prepared_sequence: None,
@@ -5923,6 +5920,182 @@ mod tests {
 
         workbench.fence();
         let _ = workbench.shutdown();
+        let _ = new_worker.shutdown();
+        let _ = old_runtime.join();
+        let _ = new_runtime.join();
+    }
+
+    #[test]
+    fn lost_session_can_reopen_after_retry_before_new_epoch_registration() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (old_worker, old_runtime) = connected_worker("worker-retry-old", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-retry".into(),
+                "epoch-retry-old".into(),
+                Arc::clone(&old_worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-retry").unwrap();
+        let (old_job, old_reference, _) = completed_open(&workbench, &old_worker, "open-retry-old");
+        let old_attachment = workbench
+            .accept_decoded_result(&old_job, old_reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+
+        old_worker.abort();
+        assert_eq!(
+            workbench
+                .mark_worker_epoch_lost("entry-retry", "epoch-retry-old")
+                .unwrap(),
+            1
+        );
+        // Retry can make the Supervisor requestable before the first dispatch
+        // registers its fresh connection in the process-wide Host registry.
+        let source_reference = workbench
+            .reopen_session_source(&old_attachment.session_handle, "open-retry-new", None)
+            .unwrap();
+        assert_ne!(source_reference, old_attachment.source_reference);
+
+        let (new_worker, new_runtime) = connected_worker("worker-retry-new", 2);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-retry".into(),
+                "epoch-retry-new".into(),
+                Arc::clone(&new_worker),
+            )
+            .unwrap();
+        let (new_job, new_reference, _) =
+            completed_preaccepted_open(&workbench, &new_worker, "open-retry-new");
+        let new_attachment = workbench
+            .accept_decoded_result(&new_job, new_reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+        assert_ne!(new_attachment.session_handle, old_attachment.session_handle);
+        assert_eq!(new_attachment.worker.epoch_reference, "epoch-retry-new");
+
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = new_worker.shutdown();
+        let _ = old_runtime.join();
+        let _ = new_runtime.join();
+    }
+
+    #[test]
+    fn begin_reopen_waits_for_replacement_worker_registration() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (old_worker, old_runtime) = connected_worker("worker-begin-reopen-old", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-begin-reopen".into(),
+                "epoch-begin-reopen-old".into(),
+                Arc::clone(&old_worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-begin-reopen").unwrap();
+        let (old_job, old_reference, _) =
+            completed_open(&workbench, &old_worker, "open-begin-reopen-old");
+        let old_attachment = workbench
+            .accept_decoded_result(&old_job, old_reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+
+        old_worker.abort();
+        workbench
+            .mark_worker_epoch_lost("entry-begin-reopen", "epoch-begin-reopen-old")
+            .unwrap();
+        let seed = workbench
+            .begin_reopen(&old_attachment.session_handle, "open-begin-reopen-new")
+            .unwrap();
+        assert_eq!(seed.source_reference, old_attachment.source_reference);
+
+        let (new_worker, new_runtime) = connected_worker("worker-begin-reopen-new", 2);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-begin-reopen".into(),
+                "epoch-begin-reopen-new".into(),
+                Arc::clone(&new_worker),
+            )
+            .unwrap();
+        let (new_job, new_reference, _) =
+            completed_preaccepted_open(&workbench, &new_worker, "open-begin-reopen-new");
+        let new_attachment = workbench
+            .accept_decoded_result(&new_job, new_reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+        assert_ne!(new_attachment.session_handle, old_attachment.session_handle);
+        assert_eq!(
+            new_attachment.worker.epoch_reference,
+            "epoch-begin-reopen-new"
+        );
+
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = new_worker.shutdown();
+        let _ = old_runtime.join();
+        let _ = new_runtime.join();
+    }
+
+    #[test]
+    fn another_window_can_open_after_retry_before_new_epoch_registration() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (old_worker, old_runtime) = connected_worker("worker-peer-retry-old", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-peer-retry".into(),
+                "epoch-peer-retry-old".into(),
+                Arc::clone(&old_worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let first_window = process.create_workbench("window-peer-retry-first").unwrap();
+        let peer_window = process
+            .create_workbench("window-peer-retry-second")
+            .unwrap();
+
+        old_worker.abort();
+        let executable = std::env::current_exe().unwrap().canonicalize().unwrap();
+        peer_window
+            .accept_local_source(
+                "lifecycle.open",
+                "open-peer-retry",
+                LocalSourceSelection::StandaloneFile(&executable),
+            )
+            .unwrap();
+
+        let (new_worker, new_runtime) = connected_worker("worker-peer-retry-new", 2);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-peer-retry".into(),
+                "epoch-peer-retry-new".into(),
+                Arc::clone(&new_worker),
+            )
+            .unwrap();
+        let (job, reference, _) =
+            completed_preaccepted_open(&peer_window, &new_worker, "open-peer-retry");
+        let attachment = peer_window
+            .accept_decoded_result(&job, reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+        assert_eq!(attachment.worker.epoch_reference, "epoch-peer-retry-new");
+
+        first_window.fence();
+        peer_window.fence();
+        let _ = first_window.shutdown();
+        let _ = peer_window.shutdown();
         let _ = new_worker.shutdown();
         let _ = old_runtime.join();
         let _ = new_runtime.join();
