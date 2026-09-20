@@ -471,7 +471,10 @@ mod tests {
         assert!(plan.helpers[0].materialize_file_symlinks);
         assert!(!plan.helpers[1].materialize_file_symlinks);
         assert!(plan.host.cargo_features.is_empty());
-        assert_eq!(plan.host.application_cargo_features, ["tauri/custom-protocol"]);
+        assert_eq!(
+            plan.host.application_cargo_features,
+            ["tauri/custom-protocol"]
+        );
         assert_eq!(plan.application.bundle_name, "Prisena.app");
         for root in &plan.frontend.input_roots {
             let covered = plan

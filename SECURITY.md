@@ -1,6 +1,6 @@
 # Security Policy
 
-## Implemented Worker delegation seam; product cutover pending
+## Implemented Worker delegation seam and Application Worker Cutover
 
 [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
 changes the intended source interface to trusted first-party Workers receiving
@@ -23,14 +23,18 @@ settings, logs and diagnostics. Zeroization is best effort, not proof that
 library copies are erased. Worker verification and process supervision do not
 provide an OS sandbox or cloud-side credential revocation.
 
-The common contract, selected host and Worker runtime now enforce this
-delegation seam, including post-capacity credential delivery and correlated
-Revision-revocation acknowledgement. Production format adapters and
-Worker-owned Session publication are not wired into the application yet. The
-default `compatibility-all` product therefore remains host-mediated and no
-remote or release acceptance follows from the common seam. The [target native
-interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the implementation
-reference; later sections preserve current controls and risks.
+The common contract, host and Worker runtime enforce this delegation seam,
+including post-capacity credential delivery and correlated Revision-revocation
+acknowledgement. The Application Worker Cutover
+([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20) wired the
+production format adapters and Worker-owned Session publication into the
+application: the host keeps only engine-free S3 discovery
+(`crates/prisena-core/src/remote_discovery.rs`) with its own SigV4 signer,
+object bodies are read only by the Default Format Worker under a delegated
+`SessionSourceAuthority`, and remote Worker Sessions publish no in-process host
+read ledger. No remote or release acceptance follows from the cutover itself.
+The [native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the
+implementation reference; later sections preserve current controls and risks.
 
 [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
 also moves native Session identity/publication and supported resource-limit
@@ -38,9 +42,9 @@ enforcement into the Worker. The host still validates Window ownership,
 Worker epochs and bounded payloads, but does not independently audit Worker
 retention or enforce a cross-Worker structure-account ledger. Reported use is
 not RSS or verified total memory. Delivered bounded Run evidence may remain
-after epoch loss; it cannot authorize new reads or recover Worker state. These
-rules are accepted but not implemented, so the resource-admission descriptions
-below remain historical/current-baseline evidence only.
+after epoch loss; it cannot authorize new reads or recover Worker state. The
+cut-over host follows these rules; resource-admission descriptions below that
+name the retired static kernel are historical evidence only.
 
 [ADR-0142](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
 accepts separate private gRPC control/bulk connections with explicit Protobuf
@@ -50,8 +54,9 @@ fences the Worker epoch. Settings may adjust the declared Job/result limits,
 while fixed wire/parser bounds and read-only SQL remain mandatory. Secrets are
 absent from policy snapshots and result reports. Duplicate submission,
 receipt/expiry and owner-loss rules must prevent repeated execution and orphan
-Session retention. Only an isolated transport experiment has passed; these
-production enforcement rules remain pending.
+Session retention. The cut-over application dispatches every format
+operation through this Job protocol; release acceptance of these enforcement
+rules is not claimed.
 
 [ADR-0143](docs/decisions/0143-route-query-by-target-kind-and-capability.md)
 keeps read-only SQL admission and exact source/Revision enforcement in the
@@ -70,8 +75,9 @@ closed source to the assembled host/frontend/Worker/resource tree but does not
 replace runtime artifact/Hello checks, code signing, notarization or Gatekeeper.
 `format-host:check` must reject engine, format, Worker-runtime and helper
 dependencies through normal and build edges for both supported macOS target
-graphs. The future cutover removes static fallback and mixed-provider paths;
-these requirements are accepted but not implemented or release-accepted.
+graphs. The cutover removed static fallback and mixed-provider paths, and
+`bun run prisena:build` is the only application build; signing, notarization
+and release acceptance remain unclaimed.
 
 [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 exposes only bounded trusted Worker entry/function/profile identities, safe
@@ -81,7 +87,8 @@ process IDs or build state. Renderer Callability and Retry controls are
 presentation: native code rechecks Entry State Revision, Worker epoch, catalog,
 owner and source on every action. Invalid/stale directory state disables calls
 without erasing last-delivered evidence or falling back to compiled Functions.
-This contract is accepted but not implemented.
+The cut-over frontend routes every native read through this directory; native
+and visual acceptance evidence remains with #323.
 
 [ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 delegates one canonical local parent identity and create-only child name to the
@@ -90,8 +97,9 @@ Session, remote credential or existing-table write authority accompanies it.
 Helpers run only as direct Worker children with cleared environment, bounded
 pipes and no shell/PATH, inherit supervised process-group cleanup and receive
 no secrets. Host result receipt never authorizes publication/deletion, and
-ambiguous Worker loss never triggers automatic cleanup or overwrite. These
-requirements and the helper resource identity checks remain unimplemented.
+ambiguous Worker loss never triggers automatic cleanup or overwrite. The
+cut-over Worker owns the production writers and both packaged helper closures;
+release acceptance of these controls is not claimed.
 
 ## Workspace-owned Editor Windows
 

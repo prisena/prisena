@@ -378,7 +378,7 @@ docker exec "$CONTAINER_NAME" mcli admin user add \
 docker exec "$CONTAINER_NAME" mcli admin policy attach \
   local "$POLICY_NAME" --user "$APP_ACCESS_KEY" >/dev/null
 
-run_silo_test() {
+run_silo_discovery_test() {
   local test_name=$1
   env -u AWS_SESSION_TOKEN \
     AWS_ACCESS_KEY_ID="$APP_ACCESS_KEY" \
@@ -391,7 +391,7 @@ run_silo_test() {
     PRISENA_SILO_ICEBERG_METADATA="$ICEBERG_METADATA_RELATIVE" \
     PRISENA_SILO_DELTA_TABLE="$DELTA_TABLE_RELATIVE" \
     PRISENA_SILO_HUDI_TABLE="$HUDI_TABLE_RELATIVE" \
-    cargo test -p prisena-core --test silo_remote_workbench --locked \
+    cargo test -p prisena-core --test silo_remote_discovery --locked \
       "$test_name" -- --ignored --exact --nocapture
 }
 
@@ -412,8 +412,12 @@ run_default_worker_silo_test() {
       "$test_name" -- --ignored --exact --nocapture
 }
 
-echo "Running signed discovery plus Parquet, Paimon, Iceberg, Delta, and Hudi black-box checks"
-(CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_test silo_remote_workbench_round_trip)
+# The host's own remote surface is engine-free discovery (ADR-0140): signed
+# Bucket Discovery, the Mounted Root check, contained listing and marker-probe
+# recognition. Every object read runs in the default Worker, so the Worker
+# lanes below are the black-box read checks of the cut-over application.
+echo "Running signed host discovery and recognition against the pinned Silo service"
+(CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_discovery_test silo_remote_discovery_round_trip)
 echo "Running the Paimon default Worker against the pinned Silo service"
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test paimon_worker::silo_default_worker_paimon_round_trip)
@@ -429,7 +433,8 @@ echo "Running the Hudi default Worker against the pinned Silo service"
 
 docker stop --time 10 "$CONTAINER_NAME" >/dev/null
 echo "Running endpoint-unavailable check"
-(CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_test silo_endpoint_unavailable_is_typed)
+(CDPATH= cd -- "$REPOSITORY_ROOT" && \
+  run_silo_discovery_test silo_discovery_endpoint_unavailable_is_typed)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test paimon_worker::silo_default_worker_paimon_endpoint_unavailable_is_typed)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
@@ -443,7 +448,7 @@ docker start "$CONTAINER_NAME" >/dev/null
 refresh_endpoint
 wait_until_ready
 echo "Running post-restart recovery check"
-(CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_test silo_remote_workbench_round_trip)
+(CDPATH= cd -- "$REPOSITORY_ROOT" && run_silo_discovery_test silo_remote_discovery_round_trip)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \
   run_default_worker_silo_test paimon_worker::silo_default_worker_paimon_round_trip)
 (CDPATH= cd -- "$REPOSITORY_ROOT" && \

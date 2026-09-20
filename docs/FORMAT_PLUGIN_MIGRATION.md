@@ -6,8 +6,11 @@
 > Do not follow this cohort/cutover sequence for new work. The target uses one
 > complete Default Format Worker and one Application Worker Cutover, with no
 > Compatibility/Selected Worker cohorts, per-format product cutovers or static
-> fallback. The body remains only as historical planning and evidence for the
-> foundations implemented by the previous chain.
+> fallback. That single Application Worker Cutover landed on 2026-09-20 by
+> [#322](https://github.com/prisena/prisena/issues/322): `compatibility-all`,
+> `selected-worker`, both cohorts and `embeddedMigration` no longer exist in
+> the source tree. The body remains only as historical planning and evidence
+> for the foundations implemented by the previous chain.
 
 Historical status: accepted implementation handoff for [Decide the migration sequence and
 supersede static format composition for implementation
@@ -338,6 +341,12 @@ Unsupported source semantics remain typed source evidence. Migration may not
 turn them into package failure or silently narrow the existing product claim.
 
 ## Final acceptance and Static Composition Retirement
+
+> [!NOTE]
+> The retirement described here was performed by
+> [#322](https://github.com/prisena/prisena/issues/322) on 2026-09-20 as the
+> single Application Worker Cutover of ADR-0144, not through the cohort
+> sequence below.
 
 After all eight Format Cutovers, build one `--all` Selected Worker Cohort and
 run the complete ADR-0137 matrix plus:

@@ -1287,9 +1287,7 @@ mod tests {
         lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
         managed_function_catalog_v1, managed_startup_contract_identity_v1,
     };
-    use prisena_format_plugin_host::{
-        ExplicitInventoryProvider, HostCatalog, verify_inventory,
-    };
+    use prisena_format_plugin_host::{ExplicitInventoryProvider, HostCatalog, verify_inventory};
     use std::collections::BTreeSet;
     use std::os::unix::fs::symlink;
     use std::sync::Mutex;

@@ -1,15 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prisena_format_plugin_contract::{
-    FUNCTION_CATALOG_SCHEMA_V1,
-    FormatCatalogEntryV1, FunctionCatalogEntryV1, FunctionCatalogV1, Sha256Digest, function_catalog_sha256,
-    managed_function_catalog_v1,
+    FUNCTION_CATALOG_SCHEMA_V1, FormatCatalogEntryV1, FunctionCatalogEntryV1, FunctionCatalogV1,
+    Sha256Digest, function_catalog_sha256, managed_function_catalog_v1,
 };
 
-use crate::{
-    MAX_FORMATS, MAX_FUNCTIONS, validation::valid_digest,
-    validation::valid_id,
-};
+use crate::{MAX_FORMATS, MAX_FUNCTIONS, validation::valid_digest, validation::valid_id};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CatalogErrorCode {
@@ -196,7 +192,6 @@ impl HostCatalog {
     pub fn function(&self, id: &str) -> Option<&HostFunctionDefinition> {
         self.functions.get(id)
     }
-
 }
 
 fn validate_acyclic(

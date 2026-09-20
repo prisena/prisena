@@ -11,7 +11,9 @@ use crate::workspace_webview::workspace_webview_builder;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 #[cfg(target_os = "macos")]
 use tauri::{LogicalPosition, TitleBarStyle};
 
@@ -324,7 +326,9 @@ struct WorkspaceWindowEvent {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl EditorWindowDirectory {
@@ -537,7 +541,9 @@ impl EditorWindowDirectory {
 fn owner_label<R: Runtime>(window: &WebviewWindow<R>) -> Result<String, String> {
     let label = window.label().to_owned();
     if is_editor_window_label(&label) {
-        return Err("An Editor Window owns no Workbench; call this through its Workspace owner".into());
+        return Err(
+            "An Editor Window owns no Workbench; call this through its Workspace owner".into(),
+        );
     }
     Ok(label)
 }
@@ -919,6 +925,30 @@ pub(crate) fn observe_window_event<R: Runtime>(
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_release_beyond_every_window_frame_is_outside_the_application() {
+        use crate::editor_window_presentation::point_within_any_frame as inside;
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        let frame = |x: f64, y: f64, width: f64, height: f64| {
+            NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+        };
+        // A second display left of and above the primary one keeps negative
+        // AppKit coordinates, exactly as the geometry projection reports them.
+        let windows = [
+            frame(0.0, 0.0, 1440.0, 900.0),
+            frame(-1600.0, 200.0, 800.0, 600.0),
+        ];
+        assert!(inside(windows, NSPoint::new(720.0, 450.0)));
+        assert!(inside(windows, NSPoint::new(-1200.0, 300.0)));
+        // An edge belongs to its window, matching the frontend's own test.
+        assert!(inside(windows, NSPoint::new(1440.0, 900.0)));
+        assert!(!inside(windows, NSPoint::new(1441.0, 450.0)));
+        assert!(!inside(windows, NSPoint::new(-1601.0, 300.0)));
+        assert!(!inside(windows, NSPoint::new(720.0, -1.0)));
+        assert!(!inside([] as [NSRect; 0], NSPoint::new(0.0, 0.0)));
+    }
+
     #[test]
     fn warm_popup_requests_have_one_exact_fragment_without_a_stale_placement() {
         let owner: tauri::Url = "tauri://localhost/".parse().unwrap();
@@ -1165,14 +1195,34 @@ mod tests {
 
     #[test]
     fn the_tab_grab_offset_admits_only_a_bounded_point_inside_a_measured_tab() {
-        let admissible = EditorWindowTabOffset { x: 12.0, y: 8.0, width: 160.0, height: 28.0 };
+        let admissible = EditorWindowTabOffset {
+            x: 12.0,
+            y: 8.0,
+            width: 160.0,
+            height: 28.0,
+        };
         assert!(admissible.is_admissible());
         for rejected in [
-            EditorWindowTabOffset { x: -1.0, ..admissible },
-            EditorWindowTabOffset { y: f64::NAN, ..admissible },
-            EditorWindowTabOffset { width: 0.0, ..admissible },
-            EditorWindowTabOffset { height: f64::INFINITY, ..admissible },
-            EditorWindowTabOffset { x: MAX_TAB_GRAB_OFFSET + 1.0, ..admissible },
+            EditorWindowTabOffset {
+                x: -1.0,
+                ..admissible
+            },
+            EditorWindowTabOffset {
+                y: f64::NAN,
+                ..admissible
+            },
+            EditorWindowTabOffset {
+                width: 0.0,
+                ..admissible
+            },
+            EditorWindowTabOffset {
+                height: f64::INFINITY,
+                ..admissible
+            },
+            EditorWindowTabOffset {
+                x: MAX_TAB_GRAB_OFFSET + 1.0,
+                ..admissible
+            },
         ] {
             assert!(!rejected.is_admissible());
         }

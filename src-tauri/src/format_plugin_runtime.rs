@@ -37,8 +37,6 @@ struct RuntimeInner {
     supervisor: Option<FormatCapabilitySupervisor>,
 }
 
-
-
 struct BoundFormatRecognizer {
     runtime: FormatPluginRuntime,
     root: RecognitionRoot,
@@ -197,23 +195,14 @@ impl FormatPluginRuntime {
             .map_or(0, |supervisor| supervisor.cancel_owner(owner))
     }
 
-
-
     fn invoke_rejection_code(&self, _command: &str) -> Option<&'static str> {
         None
     }
-
-
-
-
-
-
 
     pub(crate) fn shutdown_pending(&self) -> bool {
         self.supervisor()
             .is_some_and(FormatCapabilitySupervisor::shutdown_pending)
     }
-
 
     pub(crate) fn shutdown(&self) -> Result<(), StartupAdmissionDiagnostic> {
         if let Some(supervisor) = self.supervisor() {
@@ -222,16 +211,12 @@ impl FormatPluginRuntime {
         Ok(())
     }
 
-
     /// Selected supervision reaches its terminal state inside `shutdown`.
     pub(crate) fn ensure_shutdown_terminal(&self) {}
-
 }
 
 fn configured_host_catalog() -> Result<HostCatalog, prisena_format_plugin_host::CatalogError> {
-    {
-        HostCatalog::managed()
-    }
+    HostCatalog::managed()
 }
 
 fn selected_startup_presentation(
@@ -351,8 +336,6 @@ pub(crate) fn guard_invoke_handler<R: Runtime>(
     }
 }
 
-
-
 fn host_platform() -> PlatformIdentity {
     PlatformIdentity {
         operating_system: std::env::consts::OS.into(),
@@ -400,7 +383,6 @@ fn platform_directory(platform: &PlatformIdentity) -> Option<String> {
         platform.operating_system, platform.architecture
     ))
 }
-
 
 #[cfg(test)]
 mod selected_tests {

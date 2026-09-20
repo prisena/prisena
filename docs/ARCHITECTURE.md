@@ -21,12 +21,20 @@ Keychain and Workspace discovery stay in the host. Copied paths/credentials
 are not retractable capabilities or an OS sandbox.
 
 The exact Protobuf contract, inherited dual-lane gRPC transport, bounded Job
-runtime and default Worker package seam are implemented. The broader direction
-is consolidated in the
+runtime and default Worker package seam are implemented, and the Application
+Worker Cutover ([#322](https://github.com/prisena/prisena/issues/322),
+2026-09-20) made this redirect the shipped composition: `prisena-core` and the
+Tauri package `prisena` carry no Cargo features,
+`crates/prisena-core/src/host.rs` is the single Workbench host, the static
+`compatibility-all` kernel, the `selected-worker` feature, every
+`embeddedMigration` provider and every per-format Tauri command are gone, and
+the one `prisena-default-worker` package with all eight production adapters
+and both helper closures is the only provider. The broader direction is
+consolidated in the
 [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
 [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The following
-section records current regression evidence only.
+section records historical regression evidence only.
 
 [ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) places
 Session identity, arena and publication inside the Worker. The host retains
@@ -35,8 +43,8 @@ state and immutable delivered Run evidence. Failed File Tabs reopen explicitly
 in their existing slots with fresh Session references; old Run provenance stays
 unchanged. Default Workers enforce supported local Open/Session limits and
 report their scope and use. The host owns no structure-resource audit or
-cross-Worker admission ledger. The production format Session model remains
-unimplemented.
+cross-Worker admission ledger. The production format Session model is
+implemented by the Default Format Worker's eight adapters since the cutover.
 
 [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md) selects
 private tonic/prost gRPC with Protobuf common messages and bounded private JSON.
@@ -48,7 +56,7 @@ and result bounds are editable Settings defaults: Job snapshots stay frozen,
 shared limits drain down after reductions and calls keep their starting
 budgets. The production contract crate, host connector, Worker server, common
 Job runtime and non-shipping lifecycle adapter pass focused gates; durable
-Settings and product integration remain pending.
+Settings (#306) and product integration (#322) are implemented.
 
 The in-memory Job defaults include four retained projections, 4,096 unretired
 submission/fence identities and a 30-second staged-input expiry. Common poll
@@ -74,9 +82,9 @@ evidence outcomes and registered engine settings/editor profiles keep results
 interpretable without a Plan. Compute authority and named-source bindings are
 reserved for a later external-engine effort. The common route, settings and
 Run-envelope foundation plus a non-shipping DataFusion lifecycle adapter are
-implemented by #310; production format adapters, live frontend profiles and
-the cutover remain pending. DataFusion's workspace dependency policy remains
-unchanged.
+implemented by #310; the production format adapters, live frontend profiles
+and the cutover landed with #322. DataFusion's workspace dependency policy
+remains unchanged.
 
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
 fixes the destination package graph: the featureless `prisena-core`/Tauri host,
@@ -85,14 +93,13 @@ adapters, one frontend, and the ORC/Hudi helper resources owned by that Worker.
 Eight format Cargo features are non-shipping library isolation checks; a future
 engine uses another Worker binary. The fixed Application Build Plan retains
 worktree-local cache separation, closed source manifests, exact phase-labelled
-receipts/reports and atomic staging. It removes build selection, both cohort
+receipts/reports and atomic staging. It removed build selection, both cohort
 features, `embeddedMigration` and per-format product cutovers in one final
-switch. These are accepted constraints, not the current dependency or bundle.
-The package now exists with one executable, unconditional DataFusion, all eight
-exact private feature closures and a validated internal adapter catalog. Only
-the non-shipping lifecycle adapter is runnable; missing production adapters
-make `all-formats` fail before Hello, and isolated feature builds cannot start
-or be staged as an application Worker.
+switch (#322); these constraints are the current dependency graph and bundle.
+The package has one executable, unconditional DataFusion, all eight exact
+private feature closures with production adapters and a validated internal
+adapter catalog; `all-formats` is the shipped binary, and isolated feature
+builds cannot be staged as an application Worker.
 
 [ADR-0145](decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 replaces the immutable startup selection with a generated Frontend Format
@@ -118,18 +125,21 @@ and never deleted by result expiry/restart. Unknown publication after Worker
 loss remains explicit. Issue #311 implements the common output authority,
 Worker Job/staging/publication transaction, bounded result and current host
 binding, plus a non-shipping eight-format fake-writer and one-shot-helper
-proof. Production writers/resources, Generation Tab integration and the final
-application cutover remain pending.
+proof. The production writers, both packaged helper closures and the frontend
+Generation route landed with the cutover (#322).
 
 ## Implemented baseline retained for regression
 
 > [!WARNING]
-> This section describes the static product and remaining pre-Job foundation
-> behavior that ADR-0139 through ADR-0146
-> supersede as the implementation target. Use it to preserve current product
-> behavior and understand existing tests, not to extend host ports,
-> candidate/accounting, static availability, selected builds or per-format
-> cutovers. The three interface documents above are authoritative for new work.
+> This section describes the static product and the pre-Job foundation
+> behavior that ADR-0139 through ADR-0146 superseded and that the Application
+> Worker Cutover (#322, 2026-09-20) removed from the source tree: the
+> `compatibility-all` kernel, the `selected-worker` feature, `embeddedMigration`
+> providers and per-format Tauri commands no longer exist. Use it to understand
+> the behavior the Default Format Worker preserves and the history of existing
+> tests, not to reintroduce host ports, candidate/accounting, static
+> availability, selected builds or per-format cutovers. The three interface
+> documents above are authoritative for new work.
 
 [ADR-0133](decisions/0133-run-each-format-behind-a-supervised-worker-interface.md)
 selects supervised worker processes and a host-controlled source, accounting
@@ -137,8 +147,8 @@ and publication interface. One worker may own one or more complete top-level
 format cohorts; process grouping is a packaging choice. Its historical native
 contract keeps complete
 Query execution and static table-child implementations inside each worker.
-Format implementations remain in the static kernel until their native
-prototype and migration gates pass.
+Format implementations remained in the static kernel until the cutover moved
+them into the Default Format Worker.
 
 [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 adds the [format-native capability selection contract](FORMAT_PLUGIN_CAPABILITIES.md):
@@ -161,9 +171,9 @@ registry to routes, navigation, Tools and operation adapters. ADR-0136's
 implemented baseline admits one fixed native
 inventory before the main WebView, expose the same process-owned terminal to
 main and detached Editor realms, and remove the implicit all-bundled fallback.
-The current Parquet/Paimon inventory explicitly records their still-static
-implementation as `embeddedMigration`; this startup seam alone does not reduce
-the kernel build graph. Paimon member identity preflight remains single-flight
+That inventory recorded the then-static Parquet/Paimon implementation as
+`embeddedMigration`; the cutover removed every `embeddedMigration` provider,
+schema and path. Paimon member identity preflight remains single-flight
 and latest-intent guarded.
 
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) fixes the
@@ -175,7 +185,8 @@ defines numeric cold/edit gates and the complete eight-format verification
 matrix. #270 implements strict planning, cache roles, closed source manifests,
 worktree-bound receipts, execution reports, selected ORC/Hudi helper staging,
 atomic active-tree replacement, and a real admitted/reaped test worker. No
-production format or format-neutral application graph has crossed this seam.
+production format crossed this seam before the fixed Application Build Plan
+replaced it.
 
 #271 implemented the superseded PFO1 operation foundation. #303 and #304 remove
 its frames, host ports/accounting, candidate commitment and permanent terminal
@@ -191,7 +202,8 @@ identities into Request/Hello, and Session-bound calls must match the adapter
 that published the Session. Eight isolated format features have
 the accepted child closures, `all-formats` expands to exactly those features,
 and the package graph reaches neither core, Tauri nor the host. The lifecycle
-adapter remains non-shipping; no production format adapter is claimed.
+adapter remains non-shipping; the eight production adapters landed afterwards
+and ship since the cutover.
 
 #306 implements ADR-0142's Settings boundary. The strict document is schema v3
 with lossless v1→v2→v3 and portable import migration, one optional `workerJobs`
@@ -205,21 +217,21 @@ drain reductions without canceling queued/running work or shrinking old result
 reservations. Settings distinguish unresolved catalog, saved/pending policy and
 the last applied revision without treating a durable commit as failed. The
 non-shipping lifecycle matrix covers stale revisions, policy races and retained
-results; the static product route is unchanged.
+results; the static product route was unchanged at that point.
 
-#272 added the mutually exclusive `selected-worker` composition for
-`prisena-core` and the Tauri shell. Its current Workbench stores Window-scoped
+#272 added the then mutually exclusive `selected-worker` composition for
+`prisena-core` and the Tauri shell. Its Workbench stores Window-scoped
 prepared submissions and Job/result handles behind generic submit, lookup,
 retry, poll, cancel, fetch, receipt, retirement, projection and release
 commands. Host-owned Workspace pagination/recognition and durable
 settings/Connection/Keychain authority remain available. The common host records
 Worker-minted Session references before result receipt and releases them on
-discard; source delegation and production Session attachment follow later.
-`format-host:check` proves the
-normal selected host graph contains no format leaf/provider, DataFusion, Query,
-Generator, capture, or worker runtime and explicitly formats both `include!`
-trees. The default `compatibility-all` composition remains the current product
-oracle.
+discard; source delegation and production Session attachment followed later in
+the chain. The cutover (#322) made that composition the only one:
+`crates/prisena-core/src/host.rs` holds it without a feature, and
+`format-host:check` (`scripts/check-host-graph.sh`) proves the featureless
+host graph contains no format leaf/provider, DataFusion, Query, Generator,
+capture, or worker runtime on both macOS targets.
 
 #273 connects one verified operation catalog and inherited control/data socket
 pair for each supervised worker before Ready. Commit binds a preallocated host
@@ -227,15 +239,16 @@ Session identity to the opaque worker subject. The selected process scheduler
 then owns two Open slots, one Query/logical-Preview execution and one Generation
 across Windows; cancel, delayed/lost acknowledgement, closed-owner completion,
 worker loss, no-replace output and normal/forced teardown have a non-shipping
-lifecycle-worker proof. Production format adapters still begin with Parquet.
+lifecycle-worker proof. The production format adapters followed in the Default
+Format Worker.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically ordered:
 four shared foundations, then Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
 and Hudi, followed by complete acceptance and Static Composition Retirement.
-The static all-format application remains a separately built Compatibility
-Cohort until that final retirement; a Selected Worker Cohort never falls back
-to it inside one process.
+ADR-0144 replaced that sequence with one Application Worker Cutover, which
+#322 performed on 2026-09-20; no Compatibility Cohort, Selected Worker Cohort
+or in-process fallback exists in the source tree.
 
 ## Concurrent source Open requests
 
@@ -1347,11 +1360,14 @@ there is no mixed-provider target state.
 ### Implemented baseline module map
 
 > [!WARNING]
-> The prose/table below describes the current static application and remaining
-> non-shipping pre-Job Worker foundations. Use it to locate code and
-> preserve behavior during migration; do not copy its core composition,
-> immutable startup registry, host ports/candidates/accounting or selected
-> build model into the target modules above.
+> The prose/table below was written for the static application and the
+> pre-Job Worker foundations. Since the Application Worker Cutover (#322) the
+> format leaf crates, `prisena-query`, `prisena-generator` and
+> `prisena-capture` are reached only from the Default Format Worker, never
+> from `prisena-core`. Use it to locate code and the behavior the Worker
+> preserves; do not copy its core composition, immutable startup registry,
+> host ports/candidates/accounting or selected build model into the target
+> modules above.
 
 The frontend-independent kernel is split by concern so a second frontend, or a
 CLI, can take only what it needs. `prisena-model` holds the types and pure
@@ -1386,17 +1402,18 @@ Default Format Worker build and package declaration, helper preparation,
 startup admission, atomic active staging, host and frontend builds, `.app`
 assembly, phase-complete receipts, execution reports and the engine-free host
 graph gate (see [the build plan](APPLICATION_BUILD_PLAN.md)). It depends on the
-startup contract and host admission modules but no Tauri shell. Until the
-cutover the host it builds still carries the `selected-worker` feature and the
-static all-format application remains the shipped default.
+startup contract and host admission modules but no Tauri shell. Since the
+cutover it is the only way to build the application; the host it builds
+carries no Cargo feature of its own, and the application host adds only
+`tauri/custom-protocol`.
 
 `prisena-format-plugin-contract` also owns the complete operation envelope and
 identity. `prisena-format-worker-runtime` is the first-party worker-side module;
 it invokes one format-private adapter without learning any Structure DTO.
 `prisena-format-plugin-host::WorkerConnection` is the host-side authority and
-transport seam. These modules have no Tauri dependency. The Selected Worker
-composition now consumes that host connection behind a generic registry; the
-Compatibility composition continues to use the static kernel.
+transport seam. These modules have no Tauri dependency. The single Workbench
+host in `crates/prisena-core/src/host.rs` consumes that host connection behind
+a generic registry; the static kernel is gone.
 
 [ADR-0039](decisions/0039-split-the-rust-kernel-by-concern.md) records this
 ownership split and the root Cargo workspace. It is a locality and
@@ -1418,13 +1435,12 @@ to the implementation.
 | Format build orchestration | `FormatBuildWorkspace`, `prisena-format-build` and `check_host_graph` in `crates/prisena-format-plugin-build` | Resolve the fixed Application Build Plan (one all-format Default Format Worker, one frontend, one host and both helper closures) for the current macOS target and profile; hash the closed current source closure; build the Worker into its own cache cohort, validate its printed package declaration and render manifest, operation catalog, helper manifests and inventory; prepare and verify helper closures; admit the staged tree through real startup; atomically replace one worktree-local active tree; build the host and frontend and assemble the exact per-platform `.app`; bind every phase to a prepared/development/application receipt; archive commands, cache state, Cargo units and timings, work, sizes and resource counters; and reject engine, format, Worker-runtime or helper packages in the host graph. Own no runtime format operation or Tauri lifecycle |
 | Format operation contract | Generated Protobuf descriptor, exact contract/catalog identities and fixed gRPC bounds in `crates/prisena-format-plugin-contract` | Define the two common gRPC services and typed identity/lifecycle/authority/policy/transfer messages; derive one platform/SDK-specific identity from the descriptor set, RPC modes, fixed bounds and semantic revisions; keep format-private JSON behind exact schema digests without defining a common evidence shape |
 | Format worker runtime | `run_native_worker_process`, `GrpcWorkerRuntime` and its private `JobRuntime` in `crates/prisena-format-worker-runtime` | Validate the cleared process envelope, exact three inherited Unix streams, startup Request/Hello/Stopped correlation and compiled catalog before serving two one-shot tonic connections; bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity; own bounded submission retirement, oldest-eligible queues, class/Session/Window capacity, credential readiness, coalesced progress, cancel drain, repeatable result fetch/receipt/expiry, orphan Open Session release, retained projection admission, owner release and shutdown around one private adapter seam |
-| Default Format Worker package | Private adapter catalog and one `prisena-default-worker` executable in `crates/prisena-default-worker` | Own unconditional DataFusion and the eight exact internal format-feature closures; validate unique owners, prerequisite graphs, complete callable Functions and private profiles; bind the canonical private-catalog digest into Request/Hello; route every Session-bound Job/projection and Session/process cleanup through the publishing adapter. Only the non-shipping lifecycle adapter is assembled today, while incomplete production and isolated-feature binaries fail before Hello |
-| Selected Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatJobTarget` and `PrivateFormatPayload` in the `selected-worker` composition of `prisena-core` | Own Window-scoped prepared submissions and Job/result bindings; derive Worker/function/private schema from the admitted catalog; expose generic submit/reconcile/poll/cancel/fetch/receipt/retire/project/release operations; retain no source byte port, candidate, host scheduler or format evidence |
+| Default Format Worker package | Private adapter catalog and one `prisena-default-worker` executable in `crates/prisena-default-worker` | Own unconditional DataFusion and the eight exact internal format-feature closures; validate unique owners, prerequisite graphs, complete callable Functions and private profiles; bind the canonical private-catalog digest into Request/Hello; route every Session-bound Job/projection and Session/process cleanup through the publishing adapter. The `all-formats` binary with all eight production adapters is the shipped Worker; the non-shipping lifecycle adapter remains a test lane, and isolated-feature binaries cannot be staged as an application |
+| Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatJobTarget` and `PrivateFormatPayload` in `crates/prisena-core/src/host.rs`, the single host composition | Own Window-scoped prepared submissions and Job/result bindings; derive Worker/function/private schema from the admitted catalog; expose generic submit/reconcile/poll/cancel/fetch/receipt/retire/project/release operations; retain no source byte port, candidate, host scheduler or format evidence |
 | Format worker host connection | `WorkerConnection` in `crates/prisena-format-plugin-host` | Consume each inherited Unix stream once through a custom tonic connector; validate matching control/bulk Hellos and exact identities; stage bounded inputs; submit/reconcile/poll/cancel Jobs; fetch and receipt immutable results; issue retained projections and owner release; refuse reconnect. The startup supervisor attaches both lanes before Ready |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |
-| Native Session registry | The Window-owned `Workbench` plus concrete `ProcessWorkbenchRuntime` in `crates/prisena-core/src/lib.rs` | Own one non-queued foreground Open Attempt per Window, Window-local atomic cancellation/publication, Session/account insertion, lookup, target-kind dispatch, and final close; share only the process-wide query Run gate |
 | Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project every structure page without source I/O, and keep Preview/Page Detail/query as separately validated live source reads |
 | Native Paimon table inspection | The `prisena-paimon` module interface, reached after `prisena-core` resolves a Paimon Session or opens an authorized table directory | Select one exact Snapshot then its exact referenced Schema and build one immutable Current Revision arena: preserve Manifest occurrences, shared artifacts, entry occurrences and data identities; derive exact active/inactive/conflict membership, typed layout/changelog/index/DV/provider evidence; retain bounded raw-value owners; let core compose each admitted active Parquet, ORC, and Avro child arena; and mint namespace-specific evidence, artifact, and File References. Existing Manifest operations are thin projections over this arena. Structure projection performs no later source read; format-native live reads and Query remain validated. `activate_workspace_entry` runs this same open on a discovered table directory |
 | Native Iceberg table inspection | The `prisena-iceberg` module interface, reached after core resolves an Iceberg Session or an authorized metadata JSON | Bind the explicit metadata value to one exact v1/v2 Snapshot; retain and audit metadata, Manifest, data, and delete inventories; mint admitted Parquet/ORC/Avro member references; and construct the exact uncached static provider over caller-owned local or contained storage. Catalog refresh, v3, encryption, and Puffin DV remain typed terminal outcomes |

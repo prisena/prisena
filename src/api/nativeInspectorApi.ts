@@ -76,6 +76,7 @@ import type {
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
+  WorkspaceRootRemoteFacts,
 } from "../types";
 import type { Page, PickResult, WorkspaceRootPickResult } from "./types";
 import {
@@ -241,6 +242,11 @@ interface MemberIdentity {
   format: ChildFormat | "unknown";
 }
 
+/** Where a Session's source authority came from: the local file system or one Mounted Root. */
+type SourceOrigin =
+  | { kind: "local" }
+  | { kind: "remote"; facts: WorkspaceRootRemoteFacts };
+
 interface SessionRecord {
   handle: string;
   formatId: ManagedFormatId;
@@ -249,6 +255,9 @@ interface SessionRecord {
   rawOverview: Record<string, unknown>;
   worker: WorkerPresentationBinding;
   sourceReference: string;
+  origin: SourceOrigin;
+  /** The Explorer entry this Session was opened from, when it was. */
+  openedFrom: { rootId: string; entryId: string } | null;
   /** Members this Window has seen listed, addressed the way a standalone Open takes them. */
   members: Map<string, MemberIdentity>;
 }
@@ -475,6 +484,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     opening: OpeningRecord,
     formatId: ManagedFormatId,
     openRequest: unknown,
+    origin: SourceOrigin = { kind: "local" },
+    openedFrom: { rootId: string; entryId: string } | null = null,
   ): Promise<FileOverview> {
     try {
       const impl = implementation(`${formatId}.open`);
@@ -512,7 +523,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       );
       const claimed = await claimFormatJobResult(
         outcome.jobId,
-        (payload) => decodeOpenResult(formatId, payload),
+        (payload) => decodeOpenResult(formatId, payload, origin),
         transport,
       );
       const attachment = claimed.receipt.attachment;
@@ -533,6 +544,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         rawOverview: claimed.value.rawOverview,
         worker,
         sourceReference: attachment.sourceReference,
+        origin,
+        openedFrom,
         members: new Map(),
       });
       opening.status = "succeeded";
@@ -672,7 +685,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     } catch (error) {
       settleOpening(opening, error);
     }
-    return openTracked(opening, member.format, { tableMember: member.relativePath });
+    return openTracked(opening, member.format, { tableMember: member.relativePath }, owner.origin);
   }
 
   async function paimonMember(owner: SessionRecord, fileReference: string): Promise<MemberIdentity> {
@@ -972,9 +985,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         throw new Error("That Workspace entry is not a recognized source");
       }
       const formatId = managedFormat(entry.recognition.targetKind, "Workspace entry");
-      const sourcePath = `${cache.root.displayPath}/${entry.relativeDisplayPath}`;
+      const origin: SourceOrigin = cache.root.remote === undefined
+        ? { kind: "local" }
+        : { kind: "remote", facts: cache.root.remote };
       if (mode === "focusOrOpen") {
-        const matching = [...sessions.values()].filter((candidate) => candidate.overview.sourcePath === sourcePath);
+        const matching = [...sessions.values()].filter((candidate) => (
+          candidate.openedFrom?.rootId === rootId && candidate.openedFrom.entryId === entryId
+        ));
         const live: SessionRecord[] = [];
         for (const candidate of matching) if (await sessionIsLive(candidate.handle)) live.push(candidate);
         if (live.length > 0) {
@@ -982,8 +999,17 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         }
       }
       const opening = trackOpening(openRequestId, entry.name);
+      let openRequest: Record<string, unknown> = {};
       try {
         const selection = workspaceSelection(rootId, cache, entry, formatId);
+        // A remote Iceberg Open names its metadata file relative to the table
+        // root the selection carries; a local one takes the metadata path
+        // from the source authority itself.
+        if (origin.kind === "remote" && formatId === "iceberg" && typeof selection.rootEntryId === "string") {
+          const tableRoot = cache.entries.get(selection.rootEntryId);
+          const tablePrefix = tableRoot === undefined ? "" : `${tableRoot.relativeDisplayPath}/`;
+          openRequest = { metadataRelativePath: relativeTo(entry.relativeDisplayPath, tablePrefix.replace(/\/$/, "")) ?? entry.relativeDisplayPath };
+        }
         const impl = implementation(`${formatId}.open`);
         await host("accept_workspace_entry_source", {
           request: { operationKey: impl.operationKey, openRequestId, selection },
@@ -991,7 +1017,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       } catch (error) {
         settleOpening(opening, error);
       }
-      return { kind: "opened", overview: await openTracked(opening, formatId, {}) };
+      return { kind: "opened", overview: await openTracked(opening, formatId, openRequest, origin, { rootId, entryId }) };
     },
 
     /** One native picker, recognition and Open for the formats named. */
@@ -1051,7 +1077,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       } catch (error) {
         settleOpening(opening, error);
       }
-      return openTracked(opening, owner.formatId, {});
+      return openTracked(opening, owner.formatId, {}, owner.origin, owner.openedFrom);
     },
 
     async getOpenRequests(openRequestIds: string[]): Promise<OpenAttemptSnapshot[]> {
@@ -1592,6 +1618,7 @@ function hudiPageRoute(request: HudiPageRequest): { functionId: string; payload:
 function decodeOpenResult(
   formatId: ManagedFormatId,
   payload: unknown,
+  origin: SourceOrigin,
 ): { overview: FileOverview; rawOverview: Record<string, unknown> } {
   const result = record(payload);
   if (result.schemaVersion !== `prisena-${formatId}-open-result-v1`) {
@@ -1605,11 +1632,49 @@ function decodeOpenResult(
     ...rawOverview,
     targetKind: TARGET_KIND_BY_FORMAT[formatId],
     sessionId: "session-handle-pending",
-    sourceAccess: { kind: "local" },
+    sourceAccess: origin.kind === "local"
+      ? { kind: "local" }
+      : remoteSourceAccess(origin.facts, typeof rawOverview.sourceRevision === "string" ? rawOverview.sourceRevision : ""),
     worker: undefined,
   });
   if (overview === null) throw new Error(`${formatId} Open returned no Overview`);
   return { overview, rawOverview };
+}
+
+/**
+ * The remote source access a Worker-owned Session presents: the Connection
+ * facts the Mount was opened under, and the revision guard the Worker bound
+ * the Session to. A standalone object's revision arrives as
+ * `etag-<digest>` or `version-<digest>`; a table's revision is the format's
+ * own bound revision, whose fingerprint digest is the twelve hex characters
+ * it carries. The fingerprint is a correlation label, not evidence.
+ */
+function remoteSourceAccess(facts: WorkspaceRootRemoteFacts, sourceRevision: string) {
+  const object = /^(etag|version)-([0-9a-f]{12})[0-9a-f]*$/.exec(sourceRevision);
+  const embedded = /[0-9a-f]{12}/.exec(sourceRevision);
+  const guardStrength = object?.[1] === "version" ? "versionQualified" : "etagConditioned";
+  const digest = object?.[2] ?? embedded?.[0] ?? fnvFingerprint(sourceRevision);
+  return {
+    kind: "remote",
+    connectionId: facts.connectionId,
+    connectionName: facts.connectionName,
+    connectionRevision: facts.connectionRevision,
+    transport: facts.transport,
+    guardStrength,
+    revisionFingerprint: `${guardStrength === "versionQualified" ? "version" : "etag"}·${digest}`,
+    httpWarning: facts.transport === "httpCleartext",
+    targetRevisionId: sourceRevision.length > 0 ? sourceRevision : "unknown",
+  };
+}
+
+/** Twelve hex characters of a 64-bit FNV-1a over a revision string with no digest of its own. */
+function fnvFingerprint(value: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(value)) {
+    hash ^= BigInt(byte);
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, "0").slice(0, 12);
 }
 
 function withoutKey(value: Record<string, unknown>, key: string): Record<string, unknown> {

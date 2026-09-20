@@ -326,3 +326,83 @@ describe("native inspector data layer", () => {
     });
   });
 });
+
+describe("native inspector data layer on an object-store Root", () => {
+  const remote = {
+    mountId: "mount-1",
+    connectionId: "connection-1",
+    connectionName: "Warehouse",
+    connectionRevision: "revision-7",
+    transport: "httpsSystemTrust" as const,
+  };
+  const mountedRoot = { kind: "objectStore", rootId: "root-2", displayName: "tables", displayPath: "s3://warehouse/tables/", remote };
+  const remoteEntries: WorkspaceEntry[] = [
+    { entryId: "entry-10", structuralKind: "file", recognition: { status: "candidate", targetKind: "parquet" }, name: "orders.parquet", relativeDisplayPath: "orders.parquet" },
+    { entryId: "entry-11", structuralKind: "directory", recognition: { status: "notTarget" }, name: "orders_iceberg", relativeDisplayPath: "orders_iceberg" },
+    { entryId: "entry-12", parentEntryId: "entry-11", structuralKind: "directory", recognition: { status: "notTarget" }, name: "metadata", relativeDisplayPath: "orders_iceberg/metadata" },
+    { entryId: "entry-13", parentEntryId: "entry-12", structuralKind: "file", recognition: { status: "candidate", targetKind: "iceberg" }, name: "v2.metadata.json", relativeDisplayPath: "orders_iceberg/metadata/v2.metadata.json" },
+  ];
+
+  function remoteApi(job: FakeHostScript["job"]) {
+    const host = createFakeHost({
+      job,
+      command: (command, args) => {
+        if (command === "get_window_workspace_root") return mountedRoot;
+        if (command === "list_workspace_entries") {
+          const parent = typeof args?.parentEntryId === "string" ? args.parentEntryId : undefined;
+          return {
+            rootId: "root-2",
+            generation: 1,
+            items: remoteEntries.filter((entry) => entry.parentEntryId === parent),
+            truncated: false,
+            ...(parent === undefined ? {} : { parentEntryId: parent }),
+          };
+        }
+        throw new Error(`unexpected command ${command}`);
+      },
+    });
+    const native = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, wait: async () => {}, now: () => 0 });
+    return { host, native };
+  }
+
+  test("presents a Worker-opened object as remote source access under the Mount's Connection", async () => {
+    const { host, native } = remoteApi(() => ({
+      privatePayload: parquetOpenResult({ sourcePath: "warehouse/tables/orders.parquet", sourceRevision: "etag-0123456789abcdef01234567" }),
+    }));
+    const root = await native.getWindowWorkspaceRoot();
+    expect(root?.remote).toEqual(remote);
+    await native.listWorkspaceEntries("root-2", undefined, undefined, 100);
+    const activation = await native.activateWorkspaceEntry("root-2", "entry-10", "fresh", "open-remote");
+    if (activation.kind !== "opened") throw new Error("expected an opened activation");
+    expect(activation.overview.sourceAccess).toEqual({
+      kind: "remote",
+      connectionId: "connection-1",
+      connectionName: "Warehouse",
+      connectionRevision: "revision-7",
+      transport: "httpsSystemTrust",
+      guardStrength: "etagConditioned",
+      revisionFingerprint: "etag·0123456789ab",
+      httpWarning: false,
+      targetRevisionId: "etag-0123456789abcdef01234567",
+    });
+    expect(host.calls.find((call) => call.command === "accept_workspace_entry_source")?.args).toEqual({
+      request: { operationKey: "parquet.open.v1", openRequestId: "open-remote", selection: { kind: "standaloneFile", rootId: "root-2", entryId: "entry-10" } },
+    });
+    const again = await native.activateWorkspaceEntry("root-2", "entry-10", "focusOrOpen", "open-remote-2");
+    expect(again.kind).toBe("existing");
+  });
+
+  test("names a remote Iceberg metadata file relative to its table root in the Open request", async () => {
+    const requests: unknown[] = [];
+    const { native } = remoteApi(({ operationKey, payload }) => {
+      requests.push({ operationKey, payload });
+      return { failureCode: "unreached" };
+    });
+    await native.getWindowWorkspaceRoot();
+    await native.listWorkspaceEntries("root-2", undefined, undefined, 100);
+    await native.listWorkspaceEntries("root-2", "entry-11", undefined, 100);
+    await native.listWorkspaceEntries("root-2", "entry-12", undefined, 100);
+    await expect(native.activateWorkspaceEntry("root-2", "entry-13", "fresh", "open-remote-iceberg")).rejects.toThrow();
+    expect(requests).toEqual([{ operationKey: "iceberg.open.v1", payload: { metadataRelativePath: "metadata/v2.metadata.json" } }]);
+  });
+});

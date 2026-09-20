@@ -9,8 +9,13 @@
 > always packages one complete Default Format Worker and both helper closures.
 > Closed source manifests, worktree-local cache separation, reports and atomic
 > staging survive through the phase-complete receipt design, implemented in
-> [APPLICATION_BUILD_PLAN.md](APPLICATION_BUILD_PLAN.md). The body is
-> historical implementation evidence for those reusable foundations.
+> [APPLICATION_BUILD_PLAN.md](APPLICATION_BUILD_PLAN.md). The Application
+> Worker Cutover landed on 2026-09-20 by
+> [#322](https://github.com/prisena/prisena/issues/322): `compatibility-all`,
+> `selected-worker`, the two cohorts and `embeddedMigration` no longer exist in
+> the source tree, and the `bun run tauri` commands named below are gone with
+> them. The body is historical implementation evidence for those reusable
+> foundations.
 
 Historical status: ADR-0137's build-planning, receipt, report, and staging foundation is
 implemented by [#270](https://github.com/prisena/prisena/issues/270). The common

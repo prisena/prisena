@@ -521,14 +521,15 @@ For a repository-local Python environment, create it with a Python 3.12+
 interpreter (for example, `python3.13 -m venv .venv`). The startup script
 automatically uses `.venv` when present.
 
-The script verifies Bun and Cargo, installs frontend dependencies when the
-local Tauri CLI is absent, and starts `bun run tauri dev`.
+The script verifies Bun and Cargo, installs frontend dependencies when
+`node_modules` is absent, and starts `bun run prisena:dev`, the fixed
+Application Build Plan's development phase.
 
 To install exactly the locked frontend dependencies before starting:
 
 ```bash
 bun install --frozen-lockfile
-bun run tauri dev
+bun run prisena:dev
 ```
 
 ## Use the workbench
@@ -710,7 +711,7 @@ The tracked fixture is
 Regenerate a disposable copy without changing the tracked fixture:
 
 ```bash
-cargo run -p prisena-core --locked --example generate_demo_parquet -- \
+cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 

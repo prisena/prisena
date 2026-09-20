@@ -3289,6 +3289,15 @@ export type PaneId = string;
 
 export type WorkspaceRootKind = "localDirectory" | "objectStore";
 
+/** The Connection an object-store Root was mounted under; never a credential. */
+export interface WorkspaceRootRemoteFacts {
+  mountId: string;
+  connectionId: string;
+  connectionName: string;
+  connectionRevision: string;
+  transport: "httpsSystemTrust" | "httpCleartext";
+}
+
 /** Window-owned test-data generation. IDs authorize native operations; paths are display-only. */
 export type GenerationScaleFactor = "0.001" | "0.01" | "0.1" | "1";
 export type GenerationTable = "region" | "nation" | "supplier" | "customer" | "part" | "partsupp" | "orders" | "lineitem";
@@ -3389,6 +3398,8 @@ export interface WorkspaceRoot {
   rootId: string;
   displayName: string;
   displayPath: string;
+  /** Present only for an object-store Root. */
+  remote?: WorkspaceRootRemoteFacts;
 }
 
 export type WorkspaceStructuralKind = "directory" | "file";

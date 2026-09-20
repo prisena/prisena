@@ -2315,14 +2315,17 @@ mod tests {
             }
         }
 
+        // Two packages whose manifest paths differ only by case: each keeps its
+        // own artifacts under its own directory, so only the case-folded
+        // manifest path collides.
         let tree = TempTree::new("cohort-preflight");
         let first = loaded(
-            "packages/Case/manifest.json",
-            tree.worker_manifest("first.formats", "worker"),
+            "packages/Case.formats/manifest.json",
+            tree.worker_manifest("Case.formats", "worker"),
         );
         let second = loaded(
-            "packages/case/manifest.json",
-            tree.worker_manifest("second.formats", "worker"),
+            "packages/case.formats/manifest.json",
+            tree.worker_manifest("case.formats", "worker"),
         );
         let mut diagnostics = Vec::new();
         preflight_cohort_artifacts(
@@ -2565,9 +2568,9 @@ mod tests {
             .push("parquet.open".into());
         {
             let FormatProviderV1::WorkerGroup {
-            compiled_private_roles,
-            ..
-        } = &mut manifest.provider;
+                compiled_private_roles,
+                ..
+            } = &mut manifest.provider;
             compiled_private_roles.push("parquet.reader".into());
         }
         let provider = closure_tree.install(vec![(
@@ -2587,9 +2590,9 @@ mod tests {
             .extend(["parquet.open".into(), "parquet.query".into()]);
         {
             let FormatProviderV1::WorkerGroup {
-            compiled_private_roles,
-            ..
-        } = &mut manifest.provider;
+                compiled_private_roles,
+                ..
+            } = &mut manifest.provider;
             compiled_private_roles.extend(["parquet.reader".into(), "shared.query-engine".into()]);
         }
         let provider = build_tree.install(vec![(
@@ -2613,9 +2616,9 @@ mod tests {
             .push("parquet.query".into());
         {
             let FormatProviderV1::WorkerGroup {
-            compiled_private_roles,
-            ..
-        } = &mut manifest.provider;
+                compiled_private_roles,
+                ..
+            } = &mut manifest.provider;
             compiled_private_roles.extend(["parquet.reader".into(), "shared.query-engine".into()]);
         }
         let provider = provided_tree.install(vec![(
@@ -2658,8 +2661,7 @@ mod tests {
             artifact_id: "resource.required".into(),
             role: ArtifactFileRole::Resource,
         });
-        let private_catalog =
-            HostCatalog::new(declaration).unwrap();
+        let private_catalog = HostCatalog::new(declaration).unwrap();
 
         let tree = TempTree::new("private-closure");
         let missing_private = tree.worker_manifest("core.formats", "worker");

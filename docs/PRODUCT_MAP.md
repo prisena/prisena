@@ -2,6 +2,21 @@
 
 ## Format Worker redirect
 
+The Application Worker Cutover
+([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20) made this
+redirect the shipped application: one featureless `prisena-core`/Tauri host
+with `crates/prisena-core/src/host.rs` as its single Workbench composition, one
+`prisena-default-worker` package with all eight production format adapters,
+unconditional DataFusion and both helper closures, and one frontend that
+routes every native read by capability class from the live Format Capability
+Directory. The static `compatibility-all` kernel, the `selected-worker`
+feature, every `embeddedMigration` provider, every per-format Tauri command
+and the `bun run tauri` scripts are gone; `bun run prisena:dev` and
+`bun run prisena:build` are the only ways to run or bundle the application.
+Rollback is an exact source revert plus a rebuilt prior artifact/receipt,
+never an in-process fallback. Product routing evidence remains with #323;
+signing, notarization and release acceptance are not claimed.
+
 The [request-and-display host decision map](https://github.com/prisena/prisena/issues/288)
 replaces the earlier staged Format Plugin direction. Its first accepted
 availability decision,
@@ -9,8 +24,8 @@ availability decision,
 keeps the ordinary host usable through Worker failures, starts lazy Workers on
 first use, retains verified Explorer recognition while they are offline, and
 allows failure-only manual restart with a fresh epoch of the same artifact.
-Old Sessions never recover automatically. These are accepted decisions with
-implementation and native/frontend acceptance still pending.
+Old Sessions never recover automatically. The cut-over host implements these
+decisions; native/frontend acceptance evidence remains with #323.
 
 [ADR-0140](decisions/0140-delegate-session-source-authority-to-format-workers.md)
 also accepts explicit local/table source scope, fresh credentials per remote
@@ -18,20 +33,22 @@ reading job through the Session's original Connection binding, immediate host
 closure and confirmed revocation. Missing revoke confirmation fails the whole
 affected Worker epoch. Existing format-native scope, closure and Revision
 checks move into the Worker; the host retains Connections, Keychain and
-discovery. Source delegation is not implemented or release-accepted.
+engine-free discovery. Source delegation is implemented since the cutover;
+release acceptance is not claimed.
 
 All Worker destination decisions are accepted, the superseded documents and
 glossary are consolidated, and the replacement implementation chain is active.
 Its first two runtime slices implement the exact Protobuf contract, bounded dual
-gRPC lanes and common asynchronous Jobs; later product behavior remains pending.
+gRPC lanes and common asynchronous Jobs; the cutover (#322) completed the
+chain's product behavior.
 
 [ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) accepts
 Worker-owned Sessions, bounded host presentation and separate Tab attachment.
 Worker loss disables File inspection while preserving delivered Run evidence;
 explicit Reopen replaces the failed File Tab in place. The default Worker
 enforces local Open limits, and the host displays scope-labelled resource
-reports without a cross-Worker ledger. Implementation and native/frontend
-acceptance remain pending.
+reports without a cross-Worker ledger. Implemented since the cutover;
+native/frontend acceptance evidence remains with #323.
 
 [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md) accepts
 asynchronous Worker Jobs over private tonic/prost gRPC. Sessions can submit
@@ -44,8 +61,8 @@ v1→v2→v3, broadcasts across Windows, freezes `nextJob`/`nextCall`, and appli
 `nextAdmission` only after Worker acknowledgement. Existing Jobs keep their
 accepted policy; lowering shared capacity affects later admission without
 canceling or resizing them. The exact transport, configurable Job foundation
-and non-shipping lifecycle adapter pass focused native/frontend tests; that
-evidence does not establish format, production Session or product integration.
+and non-shipping lifecycle adapter pass focused native/frontend tests; the
+cutover integrated the production adapters and Sessions on that foundation.
 
 [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md) accepts
 Query capability declarations separate from Inspection ownership. Current
@@ -58,8 +75,8 @@ Compute Connections and named-source bindings are reserved; real external
 engines, their selection UI and credential provisioning remain a later effort.
 #310 implements the common target/owner route, typed settings handoff, bounded
 Run envelope, result/evidence coverage and the non-shipping DataFusion
-lifecycle proof. Production format adapters, live frontend profiles and the
-Application Worker Cutover remain pending.
+lifecycle proof; the production format adapters, live frontend profiles and
+the Application Worker Cutover landed with #322.
 
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
 accepts one fixed application build with a format/engine-free host and one
@@ -68,9 +85,10 @@ build planning keeps exact source/receipt/staging and per-worktree cache
 separation, but format selection, two cohorts, embedded providers, per-format
 cutovers and their old speed gates retire. Adapter features serve tests and a
 future split only; production always packages the complete Worker plus both
-owned Generator helper closures. Foundations may land first, then one direct
-application cutover removes the static graph. Implementation, native parity
-and target-specific `.app` assembly remain pending.
+owned Generator helper closures. The foundations landed first, #321
+implemented the fixed Application Build Plan with target-specific `.app`
+assembly, and #322 performed the one direct application cutover that removed
+the static graph.
 
 [ADR-0145](decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
 accepts live per-Worker availability in the single frontend. Routes and actions
@@ -80,8 +98,9 @@ Connections, Settings and verified offline recognition survive package/root or
 Worker failure. Every main/Editor realm follows a revisioned native directory.
 Epoch loss keeps File Tabs with labelled last-delivered evidence and explicit
 Reopen, and keeps delivered Run Tabs immutable; it never restores old Sessions
-or invents current resource use. Native, frontend, Browser Mock and visual
-acceptance remain pending.
+or invents current resource use. The cut-over frontend routes every native
+read through this directory; native, Browser Mock and visual acceptance
+evidence remains with #323.
 
 [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 accepts Generate as a Worker Job with one local create-only output grant. The
@@ -93,18 +112,19 @@ output is never deleted by Tab/Window close, result expiry or Worker retry.
 Worker loss reports whether output is not published, published or unknown and
 never auto-retries/adopts it. #311 implements the common native grant,
 Worker-local staging/publication claim, bounded result/current binding and a
-non-shipping eight-format fake-writer/helper proof. Existing static Generator
-UX remains active; production writers/resources, frontend transitions and the
-native cancellation/presentation matrix still need implementation and
-acceptance.
+non-shipping eight-format fake-writer/helper proof. The cutover delegates
+generation to the same Worker Job API with the production writers and both
+packaged helper closures; the native cancellation/presentation matrix remains
+acceptance evidence for #323.
 
 ## Archived Format Plugin plan and implemented foundations
 
 > [!WARNING]
 > The selection/cohort/cutover direction in this section is superseded by
-> ADR-0139 through ADR-0146. Preserve its completed foundation evidence and the
-> current static application's behavior, but follow the target native/startup/
-> frontend interfaces and one Application Worker Cutover for new work.
+> ADR-0139 through ADR-0146, and the Application Worker Cutover (#322,
+> 2026-09-20) removed the static application, both cohorts and the embedded
+> providers from the source tree. Preserve its completed foundation evidence,
+> but follow the target native/startup/frontend interfaces for new work.
 
 The [Format Plugin decision map](https://github.com/prisena/prisena/issues/242)
 started from independently built format code and frontend assets loaded at
@@ -130,9 +150,10 @@ and its implementation added the executable #249 slice:
 fixed inventory and artifact admission, grouped-worker supervision, host-owned
 recognition, a process-lifetime Ready/Blocked terminal, pre-render frontend
 decoding, blocked native commands and generated Parquet/Paimon
-`embeddedMigration` resources. The embedded providers preserve current behavior
-and provide no build-time reduction. Its per-format migration/performance work
-never became the accepted target.
+`embeddedMigration` resources. The embedded providers preserved the
+then-current behavior and provided no build-time reduction; the cutover removed
+them. Its per-format migration/performance work never became the accepted
+target.
 
 [ADR-0137](decisions/0137-build-selected-format-worker-cohorts.md) and the
 [archived selective build contract](FORMAT_PLUGIN_BUILDS.md) defined the build boundary:
@@ -142,8 +163,9 @@ artifacts, and paired numeric cold/edit gates. #270 now implements the strict
 commands and plan closure, closed source manifests, cache roles,
 worktree-bound receipts, complete preparation reports, streamed helper/resource
 staging, atomic activation, and one real admitted/reaped test worker. No
-production format has migrated. #271 now adds the exact operation contract,
-dual-lane host/worker connection, bounded first-party worker runtime,
+production format migrated through that path. #271 now adds the exact
+operation contract, dual-lane host/worker connection, bounded first-party
+worker runtime,
 purpose-scoped source/output/helper ports, accounting, cancel/drain and
 candidate lifecycle behind a private test adapter. #272 adds the mutually
 exclusive format-neutral Workbench/Tauri composition, generic bounded private
@@ -151,8 +173,8 @@ dispatch and host-owned publication lifecycle, plus an executable dependency
 gate and host-only selected application build. #273 attaches verified operation
 catalogs and sockets, then proves multi-Window publication, cancellation,
 arbitration, worker loss, output and teardown with the non-shipping lifecycle
-worker. Production adapters, the eight-format matrix, and numeric gates remain
-pending.
+worker. The production adapters arrived with the Default Format Worker, and
+ADR-0144 retired the numeric gates.
 
 #303 and #304 supersede that operation path: PFO1, host ports/accounting,
 candidate commitment, pushed-result calls and permanent terminal handles are
@@ -166,17 +188,17 @@ adapter seam. DataFusion is unconditional inside that Worker; the eight exact
 format features retain their table-child closures and `all-formats` is their
 fixed production union. Catalog validation rejects duplicate Inspection
 ownership, broken prerequisites, private-profile mismatches and an incomplete
-production closure before Hello. Only the non-shipping lifecycle adapter can
-run today, so this package work does not make a production format callable or
-change the static application.
+production closure before Hello. The eight production adapters were added
+afterwards, and the cutover made that package the application's only
+provider.
 
 [ADR-0138](decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
 and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically fixed the production
-sequence and rollback boundary. The current static all-format application stays
-as a Compatibility Cohort while a separately built Selected Worker Cohort gains
-Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta and Hudi in that order. Only
-complete all-format native/remote/build acceptance permits removal of static
-composition and temporary embedded providers.
+sequence and rollback boundary. That sequence would have kept the static
+all-format application as a Compatibility Cohort while a separately built
+Selected Worker Cohort gained Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
+and Hudi in that order; ADR-0144 replaced it with the single cutover that
+#322 performed.
 
 ## Source loading in its own Tab
 

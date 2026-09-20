@@ -8,6 +8,7 @@ pub mod application_settings;
 pub mod connection_registry;
 mod host;
 pub mod open_budget_config;
+pub mod remote_discovery;
 mod source_authority;
 pub mod workspace_root;
 

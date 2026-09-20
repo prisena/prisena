@@ -118,10 +118,12 @@ Decision records:
   profiles, and reserves compute authority without cross-Worker execution.
 
 - [ADR-0144: Build one default Format Worker with the application](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
-  — accepted on 2026-09-16; implementation pending. Fixes one engine-free host,
-  one DataFusion/all-format Worker and one frontend; retains exact build
-  receipts/caches/staging while removing selection, cohorts, per-format
-  cutovers, embedded providers and obsolete performance gates.
+  — accepted on 2026-09-16; the Application Build Plan was implemented on
+  2026-09-19 by #321 and the Application Worker Cutover landed on 2026-09-20
+  via #322. Fixes one engine-free host, one DataFusion/all-format Worker and
+  one frontend; retains exact build receipts/caches/staging while removing
+  selection, cohorts, per-format cutovers, embedded providers and obsolete
+  performance gates.
 
 - [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
   — accepted on 2026-09-16; implementation pending. Separates the compiled

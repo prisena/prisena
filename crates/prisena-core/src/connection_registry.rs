@@ -161,49 +161,6 @@ pub struct SessionSourceAuthority {
     target: BoundTarget,
 }
 
-impl AccessLease {
-    /// Representation bytes retained by a concrete data-plane owner for this
-    /// exact Connection Revision and Mount binding. Credential payloads and the
-    /// shared revocation gate are owned and accounted by their native authority,
-    /// so this counts only this lease's fixed record and uniquely owned binding
-    /// strings.
-    pub(crate) fn retained_binding_bytes(&self) -> u64 {
-        let mut bytes = std::mem::size_of::<Self>();
-        bytes = bytes
-            .saturating_add(self._connection._connection_id.capacity())
-            .saturating_add(self._connection._display_name.capacity())
-            .saturating_add(self._connection._connection_revision.capacity())
-            .saturating_add(self._connection._credential_binding_id.capacity())
-            .saturating_add(self._target._mount_id.capacity())
-            .saturating_add(self._target._bucket.capacity())
-            .saturating_add(self._target._prefix.capacity());
-        bytes = match &self._connection._endpoint {
-            ConnectionEndpoint::AwsRegional { region } => bytes.saturating_add(region.capacity()),
-            ConnectionEndpoint::Custom {
-                base_url,
-                signing_region,
-                default_bucket_region,
-            } => bytes
-                .saturating_add(base_url.capacity())
-                .saturating_add(signing_region.capacity())
-                .saturating_add(default_bucket_region.capacity()),
-        };
-        bytes = match &self._connection._credential_source {
-            CredentialSource::SharedStaticProfile { profile_name } => {
-                bytes.saturating_add(profile_name.capacity())
-            }
-            CredentialSource::KeychainStatic {}
-            | CredentialSource::EnvironmentOnly {}
-            | CredentialSource::Anonymous {} => bytes,
-        };
-        bytes = match &self._target._region_binding {
-            RegionBinding::Fixed { region } => bytes.saturating_add(region.capacity()),
-            RegionBinding::ConnectionDefault => bytes,
-        };
-        u64::try_from(bytes).unwrap_or(u64::MAX)
-    }
-}
-
 /// One exact-Revision capability for the optional account-level Bucket
 /// Discovery operation. It intentionally carries no Mounted Root target and
 /// cannot be converted into a data-plane object scope.
@@ -271,18 +228,6 @@ impl RevocationGate {
         self.changed.notify_waiters();
         first
     }
-
-    async fn wait_for_revocation(&self) {
-        loop {
-            let notified = self.changed.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if self.revoked.load(Ordering::Acquire) {
-                return;
-            }
-            notified.await;
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -348,7 +293,6 @@ pub(crate) struct RemoteSessionBindingMaterial {
 /// `RemoteLeaseMaterial`, it has no bucket, prefix, or Mount identity and
 /// therefore cannot construct a data-plane scope.
 pub(crate) struct RemoteDiscoveryMaterial {
-    pub(crate) connection_id: String,
     pub(crate) connection_revision: String,
     pub(crate) endpoint: ConnectionEndpoint,
     pub(crate) addressing: Addressing,
@@ -700,14 +644,6 @@ impl ConnectionAuthority {
             native_credential_store: None,
             pending_worker_revision_fences: BTreeSet::new(),
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn replace_credential_clock_for_test<Now>(&mut self, now: Now)
-    where
-        Now: Fn() -> SystemTime + Send + Sync + 'static,
-    {
-        self.credential_now = Arc::new(now);
     }
 
     /// Projects only committed non-secret configuration. This performs no
@@ -2217,16 +2153,6 @@ impl AccessLease {
         !self.gate.revoked.load(Ordering::Acquire)
     }
 
-    #[cfg(test)]
-    pub(crate) fn revoke_for_test(&self) -> bool {
-        self.gate.revoke()
-    }
-
-    /// Resolves as soon as this exact Connection Revision is revoked.
-    pub(crate) async fn wait_for_revocation(&self) {
-        self.gate.wait_for_revocation().await;
-    }
-
     /// Mints an opaque native-only intent that can reacquire a fresh
     /// credential Generation for this lease's exact Connection Revision and
     /// target. The intent carries no credential bytes and cannot be used by a
@@ -2348,11 +2274,6 @@ impl ConnectionDiscoveryLease {
         !self.gate.revoked.load(Ordering::Acquire)
     }
 
-    /// Resolves as soon as this exact Connection Revision is revoked.
-    pub(crate) async fn wait_for_revocation(&self) {
-        self.gate.wait_for_revocation().await;
-    }
-
     pub(crate) fn remote_material(&self) -> RemoteDiscoveryMaterial {
         let credential = match &self._generation {
             CredentialGeneration::Anonymous => RemoteCredentialMaterial::Anonymous,
@@ -2363,7 +2284,6 @@ impl ConnectionDiscoveryLease {
             },
         };
         RemoteDiscoveryMaterial {
-            connection_id: self._connection._connection_id.clone(),
             connection_revision: self._connection._connection_revision.clone(),
             endpoint: self._connection._endpoint.clone(),
             addressing: self._connection._addressing,

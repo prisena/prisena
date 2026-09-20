@@ -5708,17 +5708,23 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http",
  "paimon",
  "parquet",
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
  "prisena-model",
+ "quick-xml 0.39.4",
  "reqsign-aws-core",
  "reqsign-core",
+ "reqwest 0.12.28",
  "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "url",
@@ -5999,6 +6005,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thrift",
+ "tokio",
 ]
 
 [[package]]

@@ -359,7 +359,68 @@ impl ApplicationRegistryState {
         Ok((authority.query_engine_settings(), policy))
     }
 
-    #[allow(dead_code)] // Consumed by the ordered remote Open cutover in #309.
+    /// The durable Mounted Root Specification and its Connection, for one
+    /// Window that is about to mount it.
+    pub(crate) async fn mounted_root_binding(
+        &self,
+        mount_id: &str,
+    ) -> Result<
+        (
+            prisena_core::connection_registry::MountedRootProjection,
+            prisena_core::connection_registry::ConnectionProjection,
+        ),
+        String,
+    > {
+        let runtime = self.runtime.lock().await;
+        let snapshot = ready_authority_ref(&runtime)?.snapshot();
+        let mounted = snapshot
+            .mounted_roots
+            .into_iter()
+            .find(|root| root.mount_id == mount_id)
+            .ok_or_else(|| "unknownMountedRoot".to_owned())?;
+        let connection = snapshot
+            .connections
+            .into_iter()
+            .find(|connection| connection.connection_id == mounted.connection_id)
+            .ok_or_else(|| "unknownConnection".to_owned())?;
+        Ok((mounted, connection))
+    }
+
+    /// One exact-Revision credential lease for a Mounted Root's discovery
+    /// operations (listing, recognition probes, the Mounted Root check).
+    pub(crate) async fn acquire_access_lease(
+        &self,
+        intent: prisena_core::connection_registry::AccessIntent,
+    ) -> Result<prisena_core::connection_registry::AccessLease, ConnectionAuthorityError> {
+        let mut runtime = self.runtime.lock().await;
+        let authority = ready_authority(&mut runtime).map_err(|_| {
+            ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability:
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+            }
+        })?;
+        authority.acquire(intent).await
+    }
+
+    /// One exact-Revision credential lease for account-level Bucket Discovery.
+    pub(crate) async fn acquire_bucket_discovery(
+        &self,
+        connection_id: &str,
+        connection_revision: &str,
+    ) -> Result<prisena_core::connection_registry::ConnectionDiscoveryLease, ConnectionAuthorityError>
+    {
+        let mut runtime = self.runtime.lock().await;
+        let authority = ready_authority(&mut runtime).map_err(|_| {
+            ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability:
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+            }
+        })?;
+        authority
+            .acquire_bucket_discovery(connection_id, connection_revision)
+            .await
+    }
+
     pub(crate) async fn bind_worker_session_source(
         &self,
         intent: prisena_core::connection_registry::AccessIntent,

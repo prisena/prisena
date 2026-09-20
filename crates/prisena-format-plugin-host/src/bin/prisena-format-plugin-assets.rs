@@ -82,10 +82,7 @@ fn render_generated_files() -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
         let platform = platform(supported);
         let startup_contract = managed_startup_contract_identity_v1(&platform);
         expected_identities.insert(
-            format!(
-                "{}/{}",
-                supported.operating_system, supported.architecture
-            ),
+            format!("{}/{}", supported.operating_system, supported.architecture),
             json!({
                 "startupContractVersion": startup_contract.startup_contract_version,
                 "startupContractDigestSha256": startup_contract.startup_contract_digest_sha256,
@@ -336,7 +333,12 @@ fn check_generated_files(
 ) -> Result<(), Box<dyn Error>> {
     let stale = generated
         .iter()
-        .filter(|file| fs::read(repository_root.join(&file.relative_path)).ok().as_deref() != Some(&file.bytes[..]))
+        .filter(|file| {
+            fs::read(repository_root.join(&file.relative_path))
+                .ok()
+                .as_deref()
+                != Some(&file.bytes[..])
+        })
         .map(|file| file.relative_path.display().to_string())
         .collect::<Vec<_>>();
     if stale.is_empty() {
@@ -371,7 +373,9 @@ fn write_generated_files(
                 .ok_or("generated file has no name")?,
             std::process::id()
         ));
-        if let Err(error) = fs::write(&temporary, &file.bytes).and_then(|_| fs::rename(&temporary, &destination)) {
+        if let Err(error) =
+            fs::write(&temporary, &file.bytes).and_then(|_| fs::rename(&temporary, &destination))
+        {
             let _ = fs::remove_file(&temporary);
             return Err(error.into());
         }
@@ -404,14 +408,25 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "prisena-format-plugin-assets-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         fs::create_dir_all(root.join("src-tauri/resources/format-plugins")).unwrap();
         fs::write(root.join(FRONTEND_CONSTANTS_PATH), b"stale").unwrap();
         assert!(check_generated_files(&root, &generated).is_err());
         write_generated_files(&root, &generated).unwrap();
-        assert_eq!(fs::read(root.join(FRONTEND_CONSTANTS_PATH)).unwrap(), generated[0].bytes);
-        assert_eq!(fs::read_dir(root.join("src-tauri/resources/format-plugins")).unwrap().count(), 1);
+        assert_eq!(
+            fs::read(root.join(FRONTEND_CONSTANTS_PATH)).unwrap(),
+            generated[0].bytes
+        );
+        assert_eq!(
+            fs::read_dir(root.join("src-tauri/resources/format-plugins"))
+                .unwrap()
+                .count(),
+            1
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -419,7 +434,7 @@ mod tests {
     fn generated_frontend_diagnostics_come_from_the_rust_schema() {
         let schema = startup_contract_schema().unwrap();
         let codes = schema_enum(&schema, "StartupAdmissionDiagnosticCode").unwrap();
-        assert_eq!(codes.len(), 58);
+        assert_eq!(codes.len(), 57);
         assert_eq!(codes.first().unwrap(), "invalidInventoryLocation");
         assert_eq!(codes.last().unwrap(), "workerShutdownFailure");
         assert_eq!(codes.iter().collect::<BTreeSet<_>>().len(), codes.len());
@@ -502,5 +517,4 @@ mod tests {
             .push("parquet.telepathy".into());
         assert!(frontend_function_catalog(&dangling).is_err());
     }
-
 }

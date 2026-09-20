@@ -1177,12 +1177,61 @@ impl Workbench {
         Ok(reference)
     }
 
+    /// Accept one Explorer entry as an Open source. A local Root resolves the
+    /// entry to its canonical path; an object-store Root needs the Session
+    /// Source Authority the caller bound for the Root's Mount, and resolves
+    /// the entry to a key or prefix relative to the mounted prefix.
     pub fn accept_workspace_source(
         &self,
         operation_key: &str,
         open_request_id: &str,
         selection: WorkspaceSourceSelection,
+        remote_authority: Option<Arc<SessionSourceAuthority>>,
     ) -> Result<String, SelectedHostError> {
+        let root_id = match &selection {
+            WorkspaceSourceSelection::StandaloneFile { root_id, .. }
+            | WorkspaceSourceSelection::TableRoot { root_id, .. }
+            | WorkspaceSourceSelection::TableRootWithMetadata { root_id, .. } => root_id.clone(),
+        };
+        if self.workspace.remote_root(&root_id)?.is_some() {
+            let authority = remote_authority.ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "remote-authority")
+            })?;
+            let (entry_id, expected_kind) = match &selection {
+                WorkspaceSourceSelection::StandaloneFile { entry_id, .. } => (
+                    entry_id.clone(),
+                    crate::workspace_root::WorkspaceStructuralKind::File,
+                ),
+                WorkspaceSourceSelection::TableRoot { entry_id, .. }
+                | WorkspaceSourceSelection::TableRootWithMetadata {
+                    root_entry_id: entry_id,
+                    ..
+                } => (
+                    entry_id.clone(),
+                    crate::workspace_root::WorkspaceStructuralKind::Directory,
+                ),
+            };
+            let entry = self.workspace.resolve_remote_entry(&root_id, &entry_id)?;
+            if entry.structural_kind != expected_kind {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "workspace-remote-entry",
+                ));
+            }
+            let remote = match expected_kind {
+                crate::workspace_root::WorkspaceStructuralKind::File => {
+                    RemoteSourceSelection::Object {
+                        relative_key: entry.relative_path,
+                    }
+                }
+                crate::workspace_root::WorkspaceStructuralKind::Directory => {
+                    RemoteSourceSelection::Table {
+                        relative_root: entry.relative_path,
+                    }
+                }
+            };
+            return self.accept_remote_source(operation_key, open_request_id, authority, remote);
+        }
         match selection {
             WorkspaceSourceSelection::StandaloneFile { root_id, entry_id } => {
                 let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
@@ -1200,7 +1249,9 @@ impl Workbench {
             }
             WorkspaceSourceSelection::TableRoot { root_id, entry_id } => {
                 let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
-                if entry.structural_kind != crate::workspace_root::WorkspaceStructuralKind::Directory {
+                if entry.structural_kind
+                    != crate::workspace_root::WorkspaceStructuralKind::Directory
+                {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
                         "workspace-table",
@@ -1220,7 +1271,8 @@ impl Workbench {
                 let root = self.workspace.resolve_entry(&root_id, &root_entry_id)?;
                 let metadata = self.workspace.resolve_entry(&root_id, &metadata_entry_id)?;
                 if root.structural_kind != crate::workspace_root::WorkspaceStructuralKind::Directory
-                    || metadata.structural_kind != crate::workspace_root::WorkspaceStructuralKind::File
+                    || metadata.structural_kind
+                        != crate::workspace_root::WorkspaceStructuralKind::File
                 {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
@@ -4557,7 +4609,8 @@ mod tests {
         fn bind_local_root(
             &self,
             _root: &Path,
-        ) -> Result<Arc<dyn crate::workspace_root::BoundWorkspaceFormatRecognizer>, String> {
+        ) -> Result<Arc<dyn crate::workspace_root::BoundWorkspaceFormatRecognizer>, String>
+        {
             Ok(Arc::new(BoundWorkspaceRecognizer))
         }
     }
@@ -5090,6 +5143,7 @@ mod tests {
                     root_id: root.root_id.clone(),
                     entry_id,
                 },
+                None,
             )
             .unwrap();
 

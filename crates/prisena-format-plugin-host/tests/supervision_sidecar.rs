@@ -13,8 +13,7 @@ use prisena_format_plugin_host::contract::{
     Sha256Digest, SourceMode, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
-    ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, StartupOutcome,
-    start_inventory,
+    ExplicitInventoryProvider, FunctionRuntimeStatus, HostCatalog, StartupOutcome, start_inventory,
     start_inventory_with_operations,
 };
 use sha2::{Digest, Sha256};

@@ -27,8 +27,7 @@ pub use availability::{
     FormatCapabilitySupervisor, ReadyWorker, WorkerAvailabilityRequest,
 };
 pub use catalog::{
-    CatalogError, CatalogErrorCode,
-    HostCatalog, HostFormatDefinition, HostFunctionDefinition,
+    CatalogError, CatalogErrorCode, HostCatalog, HostFormatDefinition, HostFunctionDefinition,
 };
 pub use operation::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostResultStream, HostSubmission,

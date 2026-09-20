@@ -6,6 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 
+use crate::application_settings::TransportSecurity;
+use crate::remote_discovery::{
+    RemoteDirectoryEntryKind, RemoteDiscoveryError, RemoteDiscoveryErrorCode, S3DiscoveryClient,
+};
 use crate::{SelectedHostError, SelectedHostErrorCode};
 
 const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
@@ -42,12 +46,28 @@ pub struct WorkspaceRootSummary {
     pub root_id: String,
     pub display_name: String,
     pub display_path: String,
+    /// The Connection facts an object-store Root was mounted under; absent
+    /// for a local directory. Never a credential or an endpoint secret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteRootFacts>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkspaceRootKind {
     LocalDirectory,
+    ObjectStore,
+}
+
+/// The registry identity one Mounted Root Window was opened from (ADR-0140).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteRootFacts {
+    pub mount_id: String,
+    pub connection_id: String,
+    pub connection_name: String,
+    pub connection_revision: String,
+    pub transport: TransportSecurity,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -116,21 +136,58 @@ pub(crate) struct ResolvedWorkspaceEntry {
     pub(crate) structural_kind: WorkspaceStructuralKind,
 }
 
+/// One contained object-store entry, named relative to the mounted prefix.
+pub struct ResolvedRemoteEntry {
+    pub relative_path: String,
+    pub structural_kind: WorkspaceStructuralKind,
+}
+
+enum RootSource {
+    Local {
+        path: PathBuf,
+        recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
+    },
+    Remote {
+        client: Arc<S3DiscoveryClient>,
+        runtime: Arc<tokio::runtime::Runtime>,
+        facts: RemoteRootFacts,
+    },
+}
+
 struct RootRecord {
-    path: PathBuf,
+    source: RootSource,
     summary: WorkspaceRootSummary,
     generation: u64,
     root_listed: bool,
-    recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
     entries: BTreeMap<String, EntryRecord>,
     cursors: BTreeMap<u64, CursorRecord>,
     listed_directories: BTreeSet<Option<String>>,
 }
 
+impl RootRecord {
+    fn local_path(&self) -> Result<&Path, SelectedHostError> {
+        match &self.source {
+            RootSource::Local { path, .. } => Ok(path),
+            RootSource::Remote { .. } => Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "workspace-root",
+            )),
+        }
+    }
+}
+
 struct CursorRecord {
     generation: u64,
     parent_entry_id: Option<String>,
-    continuation: LocalDirectoryContinuation,
+    continuation: Continuation,
+}
+
+enum Continuation {
+    Local(LocalDirectoryContinuation),
+    Remote {
+        relative_prefix: String,
+        token: String,
+    },
 }
 
 struct LocalDirectoryContinuation {
@@ -200,18 +257,76 @@ impl SelectedWorkspaceRegistry {
             root_id,
             display_name,
             display_path: path.to_string_lossy().into_owned(),
+            remote: None,
         };
         *lock(&self.root)? = Some(RootRecord {
-            path,
+            source: RootSource::Local {
+                path,
+                recognizer: bound,
+            },
             summary: summary.clone(),
             generation: 1,
             root_listed: false,
-            recognizer: bound,
             entries: BTreeMap::new(),
             cursors: BTreeMap::new(),
             listed_directories: BTreeSet::new(),
         });
         Ok(summary)
+    }
+
+    /// Bind one Mounted Root: a contained bucket prefix listed through the
+    /// engine-free discovery client. Listing and recognition run remote
+    /// requests, so they must be called off the async runtime's threads.
+    pub fn bind_remote(
+        &self,
+        facts: RemoteRootFacts,
+        display_name: String,
+        display_path: String,
+        client: Arc<S3DiscoveryClient>,
+    ) -> Result<WorkspaceRootSummary, SelectedHostError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "workspace-runtime")
+            })?;
+        let root_id = self.mint("root")?;
+        let summary = WorkspaceRootSummary {
+            kind: WorkspaceRootKind::ObjectStore,
+            root_id,
+            display_name,
+            display_path,
+            remote: Some(facts.clone()),
+        };
+        *lock(&self.root)? = Some(RootRecord {
+            source: RootSource::Remote {
+                client,
+                runtime: Arc::new(runtime),
+                facts,
+            },
+            summary: summary.clone(),
+            generation: 1,
+            root_listed: false,
+            entries: BTreeMap::new(),
+            cursors: BTreeMap::new(),
+            listed_directories: BTreeSet::new(),
+        });
+        Ok(summary)
+    }
+
+    /// The Connection facts of the bound Root when it is an object store.
+    pub fn remote_root(&self, root_id: &str) -> Result<Option<RemoteRootFacts>, SelectedHostError> {
+        let root = lock(&self.root)?;
+        let root = root
+            .as_ref()
+            .filter(|root| root.summary.root_id == root_id)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        Ok(match &root.source {
+            RootSource::Remote { facts, .. } => Some(facts.clone()),
+            RootSource::Local { .. } => None,
+        })
     }
 
     pub fn current(&self) -> Result<Option<WorkspaceRootSummary>, SelectedHostError> {
@@ -229,8 +344,9 @@ impl SelectedWorkspaceRegistry {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
-        if root.path.canonicalize().ok().as_ref() != Some(&root.path)
-            || fs::symlink_metadata(&root.path).map_or(true, |metadata| {
+        let path = root.local_path()?;
+        if path.canonicalize().ok().as_deref() != Some(path)
+            || fs::symlink_metadata(path).map_or(true, |metadata| {
                 !metadata.is_dir() || metadata.file_type().is_symlink()
             })
         {
@@ -239,7 +355,7 @@ impl SelectedWorkspaceRegistry {
                 "workspace-root",
             ));
         }
-        Ok(root.path.clone())
+        Ok(path.to_path_buf())
     }
 
     pub fn list(
@@ -290,29 +406,84 @@ impl SelectedWorkspaceRegistry {
             }
             (record.continuation, Some(cursor_sequence))
         } else {
-            let (directory, parent_relative) = workspace_directory(root, parent_entry_id)?;
-            validate_workspace_directory(&root.path, &directory)?;
-            let entries = fs::read_dir(&directory).map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidAuthority,
-                    "workspace-directory",
-                )
-            })?;
-            (
-                LocalDirectoryContinuation {
-                    root_path: root.path.clone(),
-                    directory_path: directory,
-                    parent_relative,
-                    entries,
-                    pending: None,
-                    inspected: 0,
-                    retained: 0,
-                },
-                None,
-            )
+            let parent_relative = workspace_relative_directory(root, parent_entry_id)?;
+            match &root.source {
+                RootSource::Local { path, .. } => {
+                    let directory = path.join(&parent_relative);
+                    validate_workspace_directory(path, &directory)?;
+                    let entries = fs::read_dir(&directory).map_err(|_| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidAuthority,
+                            "workspace-directory",
+                        )
+                    })?;
+                    (
+                        Continuation::Local(LocalDirectoryContinuation {
+                            root_path: path.clone(),
+                            directory_path: directory,
+                            parent_relative,
+                            entries,
+                            pending: None,
+                            inspected: 0,
+                            retained: 0,
+                        }),
+                        None,
+                    )
+                }
+                RootSource::Remote { .. } => (
+                    Continuation::Remote {
+                        relative_prefix: parent_relative.to_string_lossy().into_owned(),
+                        token: String::new(),
+                    },
+                    None,
+                ),
+            }
         };
-        let (mut entries, mut has_more, mut truncated) =
-            scan_local_directory_page(&mut continuation, limit)?;
+        let (mut entries, mut has_more, mut truncated) = match &mut continuation {
+            Continuation::Local(local) => scan_local_directory_page(local, limit)?,
+            Continuation::Remote {
+                relative_prefix,
+                token,
+            } => {
+                let RootSource::Remote {
+                    client, runtime, ..
+                } = &root.source
+                else {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidAuthority,
+                        "workspace-root",
+                    ));
+                };
+                let page = runtime
+                    .block_on(client.list_directory(
+                        relative_prefix,
+                        limit,
+                        (!token.is_empty()).then_some(token.as_str()),
+                    ))
+                    .map_err(remote_listing_error)?;
+                let scanned = page
+                    .entries
+                    .into_iter()
+                    .map(|entry| ScannedEntry {
+                        name: entry.name,
+                        relative_path: PathBuf::from(entry.relative_path),
+                        structural_kind: match entry.kind {
+                            RemoteDirectoryEntryKind::Directory => {
+                                WorkspaceStructuralKind::Directory
+                            }
+                            RemoteDirectoryEntryKind::File => WorkspaceStructuralKind::File,
+                        },
+                    })
+                    .collect::<Vec<_>>();
+                match page.continuation_token {
+                    Some(next) => {
+                        *token = next;
+                        (scanned, true, false)
+                    }
+                    None => (scanned, false, false),
+                }
+            }
+        };
         if fresh_listing {
             if parent_entry_id.is_none() {
                 if root.root_listed {
@@ -412,7 +583,23 @@ impl SelectedWorkspaceRegistry {
             .collect::<Vec<_>>();
         let mut items = Vec::with_capacity(pending.len());
         for (entry_id, relative_path) in pending {
-            let recognition = match root.recognizer.recognize(&relative_path) {
+            let structural_kind = root
+                .entries
+                .get(&entry_id)
+                .map(|record| record.entry.structural_kind)
+                .expect("pending entry exists");
+            let recognized = match &root.source {
+                RootSource::Local { recognizer, .. } => recognizer.recognize(&relative_path),
+                RootSource::Remote {
+                    client, runtime, ..
+                } => recognize_remote_entry(
+                    client,
+                    runtime,
+                    &relative_path.to_string_lossy(),
+                    structural_kind,
+                ),
+            };
+            let recognition = match recognized {
                 WorkspaceFormatRecognition::NotTarget => WorkspaceEntryRecognition::NotTarget,
                 WorkspaceFormatRecognition::Candidate { format_id } => {
                     WorkspaceEntryRecognition::Candidate {
@@ -474,7 +661,8 @@ impl SelectedWorkspaceRegistry {
         let record = root.entries.get(entry_id).ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-entry")
         })?;
-        let expected = root.path.join(&record.relative_path);
+        let root_path = root.local_path()?;
+        let expected = root_path.join(&record.relative_path);
         let metadata = fs::symlink_metadata(&expected).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-entry")
         })?;
@@ -488,7 +676,7 @@ impl SelectedWorkspaceRegistry {
         if metadata.file_type().is_symlink()
             || !valid_kind
             || canonical != expected
-            || !canonical.starts_with(&root.path)
+            || !canonical.starts_with(root_path)
         {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
@@ -497,6 +685,35 @@ impl SelectedWorkspaceRegistry {
         }
         Ok(ResolvedWorkspaceEntry {
             path: canonical,
+            structural_kind: record.entry.structural_kind,
+        })
+    }
+
+    /// One listed entry of an object-store Root as the Worker addresses it:
+    /// a key or a prefix relative to the mounted prefix.
+    pub fn resolve_remote_entry(
+        &self,
+        root_id: &str,
+        entry_id: &str,
+    ) -> Result<ResolvedRemoteEntry, SelectedHostError> {
+        let root = lock(&self.root)?;
+        let root = root
+            .as_ref()
+            .filter(|root| root.summary.root_id == root_id)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        if !matches!(root.source, RootSource::Remote { .. }) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "workspace-root",
+            ));
+        }
+        let record = root.entries.get(entry_id).ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-entry")
+        })?;
+        Ok(ResolvedRemoteEntry {
+            relative_path: record.relative_path.to_string_lossy().into_owned(),
             structural_kind: record.entry.structural_kind,
         })
     }
@@ -521,10 +738,10 @@ fn parse_cursor_sequence(value: &str) -> Option<u64> {
     (sequence > 0 && value == format!("cursor-{sequence}")).then_some(sequence)
 }
 
-fn workspace_directory(
+fn workspace_relative_directory(
     root: &RootRecord,
     parent_entry_id: Option<&str>,
-) -> Result<(PathBuf, PathBuf), SelectedHostError> {
+) -> Result<PathBuf, SelectedHostError> {
     match parent_entry_id {
         Some(parent) => {
             let record = root.entries.get(parent).ok_or_else(|| {
@@ -536,12 +753,120 @@ fn workspace_directory(
                     "workspace-entry",
                 ));
             }
-            Ok((
-                root.path.join(&record.relative_path),
-                record.relative_path.clone(),
-            ))
+            Ok(record.relative_path.clone())
         }
-        None => Ok((root.path.clone(), PathBuf::new())),
+        None => Ok(PathBuf::new()),
+    }
+}
+
+/// Which host error one failed remote listing or probe becomes. The code
+/// names the scope that failed; the discovery module's sanitized code is the
+/// only detail carried.
+fn remote_listing_error(error: RemoteDiscoveryError) -> SelectedHostError {
+    let code = match error.code() {
+        RemoteDiscoveryErrorCode::InvalidRequest => SelectedHostErrorCode::InvalidIdentity,
+        RemoteDiscoveryErrorCode::CredentialUnavailable
+        | RemoteDiscoveryErrorCode::Unauthorized
+        | RemoteDiscoveryErrorCode::Revoked
+        | RemoteDiscoveryErrorCode::Expired => SelectedHostErrorCode::PermissionDenied,
+        RemoteDiscoveryErrorCode::NotFound => SelectedHostErrorCode::ReferenceNotFound,
+        RemoteDiscoveryErrorCode::EndpointUnavailable
+        | RemoteDiscoveryErrorCode::Throttled
+        | RemoteDiscoveryErrorCode::OperationExpired => SelectedHostErrorCode::WorkerFailure,
+        RemoteDiscoveryErrorCode::ProtocolViolation
+        | RemoteDiscoveryErrorCode::ResponseTooLarge
+        | RemoteDiscoveryErrorCode::Unsupported => SelectedHostErrorCode::InvalidCatalog,
+    };
+    SelectedHostError::new(code, "workspace-remote")
+}
+
+/// Recognition of one object-store entry without reading object bytes: a
+/// file is recognized by the extension its format declares, a directory by
+/// the marker object or log entry its format declares (ADR-0140).
+/// One marker probe of a remote directory: it answers whether the marker exists
+/// without reading any object bodies.
+type RemoteProbe<'a> = Box<dyn Fn() -> Result<bool, RemoteDiscoveryError> + 'a>;
+
+fn recognize_remote_entry(
+    client: &S3DiscoveryClient,
+    runtime: &tokio::runtime::Runtime,
+    relative_path: &str,
+    structural_kind: WorkspaceStructuralKind,
+) -> WorkspaceFormatRecognition {
+    match structural_kind {
+        WorkspaceStructuralKind::File => {
+            let lower = relative_path.to_ascii_lowercase();
+            let format_id = if lower.ends_with(".parquet") {
+                "parquet"
+            } else if lower.ends_with(".orc") {
+                "orc"
+            } else if lower.ends_with(".avro") {
+                "avro"
+            } else if lower.ends_with(".csv") {
+                "csv"
+            } else if lower.ends_with(".json") {
+                "iceberg"
+            } else {
+                return WorkspaceFormatRecognition::NotTarget;
+            };
+            WorkspaceFormatRecognition::Candidate {
+                format_id: format_id.into(),
+            }
+        }
+        WorkspaceStructuralKind::Directory => {
+            let probes: [(&str, RemoteProbe<'_>); 3] =
+                [
+                    (
+                        "delta",
+                        Box::new(|| {
+                            runtime.block_on(client.prefix_has_object(
+                                &format!("{relative_path}/_delta_log"),
+                                |key| {
+                                    key.strip_prefix("_delta_log/")
+                                        .and_then(|name| name.strip_suffix(".json"))
+                                        .is_some_and(|stem| {
+                                            stem.len() == 20
+                                                && stem.bytes().all(|byte| byte.is_ascii_digit())
+                                        })
+                                },
+                            ))
+                        }),
+                    ),
+                    (
+                        "hudi",
+                        Box::new(|| {
+                            runtime.block_on(client.object_exists(&format!(
+                                "{relative_path}/.hoodie/hoodie.properties"
+                            )))
+                        }),
+                    ),
+                    (
+                        "paimon",
+                        Box::new(|| {
+                            runtime.block_on(
+                                client.object_exists(&format!("{relative_path}/schema/schema-0")),
+                            )
+                        }),
+                    ),
+                ];
+            for (format_id, probe) in probes {
+                match probe() {
+                    Ok(true) => {
+                        return WorkspaceFormatRecognition::Candidate {
+                            format_id: format_id.into(),
+                        };
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        return WorkspaceFormatRecognition::Unavailable {
+                            code: "remoteProbeFailed".into(),
+                            retryable: error.retryable(),
+                        };
+                    }
+                }
+            }
+            WorkspaceFormatRecognition::NotTarget
+        }
     }
 }
 

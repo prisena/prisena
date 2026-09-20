@@ -463,6 +463,9 @@ function requireExactRemoteOpenEnvelope(
     throw new Error(`Remote ${format} sourceAccess has inconsistent httpWarning`);
   }
 
+  // A Worker-owned Session keeps its read ledger in the Worker; the Open
+  // publishes a summary only when the capture ran in-process.
+  if (raw.remoteReadSummary === undefined || raw.remoteReadSummary === null) return;
   const summary = record(raw.remoteReadSummary);
   const requiredSummaryFields = [
     "policyVersion",
@@ -1247,12 +1250,29 @@ export function normalizeWorkspaceRoot(value: unknown): WorkspaceRoot {
   if (raw.kind !== "localDirectory" && raw.kind !== "objectStore") {
     throw new Error("Workspace root returned an unsupported kind");
   }
-  return {
+  const root: WorkspaceRoot = {
     kind: raw.kind,
     rootId: requiredText(raw.rootId, "rootId"),
     displayName: requiredText(raw.displayName, "displayName"),
     displayPath: requiredText(raw.displayPath, "displayPath"),
   };
+  if (raw.kind === "objectStore") {
+    const remote = record(raw.remote);
+    const transport = remote.transport;
+    if (transport !== "httpsSystemTrust" && transport !== "httpCleartext") {
+      throw new Error("Workspace root returned an unsupported transport policy");
+    }
+    root.remote = {
+      mountId: requiredText(remote.mountId, "mountId"),
+      connectionId: requiredText(remote.connectionId, "connectionId"),
+      connectionName: requiredText(remote.connectionName, "connectionName"),
+      connectionRevision: requiredText(remote.connectionRevision, "connectionRevision"),
+      transport,
+    };
+  } else if (raw.remote !== undefined) {
+    throw new Error("A local Workspace root carries no Connection facts");
+  }
+  return root;
 }
 
 function normalizeWorkspaceEntry(value: unknown): WorkspaceEntry {

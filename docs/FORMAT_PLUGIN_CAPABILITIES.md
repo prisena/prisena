@@ -9,7 +9,10 @@
 > Do not follow the build/function selection, `available/notSelected`,
 > same-provider Query prerequisite or compiler-pruning instructions below. The
 > fixed Worker packages every current capability; live Callability comes from
-> its Worker and source applicability. The body is historical design/evidence.
+> its Worker and source applicability. The Application Worker Cutover landed on
+> 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322):
+> `compatibility-all`, `selected-worker`, the cohorts and `embeddedMigration`
+> no longer exist in the source tree. The body is historical design/evidence.
 
 Historical status: accepted design under [ADR-0134](decisions/0134-select-format-native-functions-with-complete-open-capture.md).
 Parquet/Paimon frontend selection and ADR-0136 startup closure admission are

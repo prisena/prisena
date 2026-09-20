@@ -3,17 +3,20 @@
 > [!IMPORTANT]
 > **Implemented on 2026-09-19 by
 > [#321](https://github.com/prisena/prisena/issues/321) for
-> [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md).**
+> [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md);
+> the authoritative application build since the Application Worker Cutover
+> landed on 2026-09-20 by
+> [#322](https://github.com/prisena/prisena/issues/322).**
 > `bun run prisena:*` resolve one fixed plan, stage the all-format Default
 > Format Worker package with both helper closures and write phase-complete
-> receipts. Until the host cutover
-> ([#322](https://github.com/prisena/prisena/issues/322)) the built host still
-> carries the `selected-worker` feature and ordinary `bun run tauri dev/build`
-> still ships the static all-format application. Signing, notarization and
-> remote release acceptance are not claimed.
+> receipts. They are the only way to build or run the application: the host
+> carries no Cargo feature of its own, the `tauri` package script and
+> `@tauri-apps/cli` are removed, and `./run-prototype.sh` executes
+> `bun run prisena:dev`. Signing, notarization and remote release acceptance
+> are not claimed.
 
 Read this document before changing `crates/prisena-format-plugin-build`,
-`scripts/check-selected-host-graph.sh` or the `prisena:*` scripts. The
+`scripts/check-host-graph.sh` or the `prisena:*` scripts. The
 [startup document](FORMAT_PLUGIN_STARTUP.md) owns what the host does with the
 staged inventory at runtime; the
 [native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) owns Worker behavior.
@@ -27,7 +30,7 @@ staged inventory at runtime; the
 | `bun run prisena:verify` | `prepared` | Rehashes current source and every active artifact, repeats startup admission and helper verification, prints the active receipt |
 | `bun run prisena:dev` | `development` | `prepared` plus the frontend development server and the host executable; prints the receipt, then runs the host until it exits |
 | `bun run prisena:build` | `application` | `prepared` plus icon, frontend and host builds and the exact per-target `Prisena.app`; prints the receipt |
-| `bun run format-host:check` | gate | Resolves normal and build dependency edges of `prisena-core` and `prisena` for both macOS targets, rejects forbidden packages, then runs the formatting and cohort checks |
+| `bun run format-host:check` | gate | Resolves normal and build dependency edges of `prisena-core` and `prisena` for both macOS targets, rejects forbidden packages, then runs `cargo fmt --all -- --check` and `cargo check --locked` for both host crates |
 
 The only option is `--profile dev|release` (`build` defaults to `release`,
 every other command to `dev`). Arguments after `--` are accepted only by
@@ -45,7 +48,7 @@ host-graph` is the executable behind `format-host:check`.
 
 | Role | Plan entry |
 | --- | --- |
-| Host | Cargo package `prisena`, executable `prisena`, development features `["selected-worker"]` (until the cutover removes the cohort feature) and application features `["selected-worker", "tauri/custom-protocol"]`, because Tauri embeds `frontendDist` only behind `custom-protocol` |
+| Host | Cargo package `prisena`, executable `prisena`, no development features and application features `["tauri/custom-protocol"]`, because Tauri embeds `frontendDist` only behind `custom-protocol`; neither `prisena-core` nor `prisena` declares a Cargo feature of its own |
 | Frontend | `bun run build:native` (build) or `bun run dev` (development), output root `dist`, generated constants `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`, the exact `packageManager` pin |
 | Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features --features all-formats`, worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch, all eight formats, every catalog Function, 24 coarse build groups, the eight frontend contract identities and both helper ids |
 | Helpers | `generator.hudi-jvm` (`scripts/prepare-generator-runtime.py`, `src-tauri/resources/generator-runtime`, contained file links materialized) and `generator.orc-native` (`scripts/prepare-orc-generator.py`, `src-tauri/resources/orc-generator`), each owned by the Worker's Generate Function |
@@ -221,8 +224,8 @@ frontend and the complete unsigned `.app`.
 
 `prisena-format-build host-graph` runs `cargo tree --locked -p <root>
 --no-default-features --features <features> --edges normal,build --target
-<triple> --prefix depth --format {p}` for `prisena-core`, the development
-host and the application host (`selected-worker,tauri/custom-protocol`) on
+<triple> --prefix depth --format {p}` for `prisena-core`, the featureless
+development host and the application host (`tauri/custom-protocol`) on
 `aarch64-apple-darwin` and `x86_64-apple-darwin`, walks the depth-structured
 edges and rejects any node whose package is:
 
@@ -237,8 +240,9 @@ The JSON report lists every resolution (root, features, target, edge count,
 package identities) and every violation with its dependency path. The same
 classifier inspects the compiler units of every real host build in `dev` and
 `build`, so a forbidden package that Cargo actually scheduled fails the phase.
-`scripts/check-selected-host-graph.sh` runs the gate and then the formatting,
-`cargo check` and cohort-exclusivity checks. Unit tests inject engine, format,
+`scripts/check-host-graph.sh` runs the gate, then formatting
+(`cargo fmt --all -- --check`) and `cargo check --locked` for `prisena-core`
+and `prisena`. Unit tests inject engine, format,
 runtime and helper edges below `prisena-core` and require the exact rejection
 path; a private Worker edit must schedule no host or frontend compiler unit
 and leave the host artifact identity unchanged.

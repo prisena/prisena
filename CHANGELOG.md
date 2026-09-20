@@ -9,8 +9,9 @@ interfaces are still experimental.
 ### Added
 
 - A separately compiled, format-neutral Selected Worker host behind one
-  `selected-worker` Cargo feature, while the existing application remains under
-  the mutually exclusive `compatibility-all` feature. Its generic registry
+  `selected-worker` Cargo feature, while the existing application remained
+  under the mutually exclusive `compatibility-all` feature (both features were
+  later removed by the Application Worker Cutover). Its generic registry
   derives operation class, native owner, grants, claims, Session and Run
   identities; decodes private Open data before commit and compensates a failed
   Run decode; exposes Run/Generation release and Window-destruction cleanup;
@@ -18,7 +19,8 @@ interfaces are still experimental.
   Keychain authority; and gives the one frontend a strict private JSON
   transport. `format-host:check` rejects
   format leaves/providers, DataFusion, Query, Generator, capture, and worker
-  runtime from the selected host graph. No production format has cut over.
+  runtime from the selected host graph. No production format had cut over at
+  that point.
 - A complete first-party Format Worker operation foundation: an exact
   platform-specific contract identity and private operation-catalog digest,
   fixed bounded dual-socket frames, host-derived operation classes and grants,
@@ -26,13 +28,13 @@ interfaces are still experimental.
   source ports, staging-output/spill/helper ports, monotonic accounting,
   cancellation/drain, candidate commit/release, epoch fencing and clean
   shutdown. It is exercised through a private test adapter; production formats
-  still use the Compatibility Cohort pending their ordered cutovers.
+  still used the Compatibility Cohort at that point.
 - Format Plugin build orchestration for strict argument-only selection,
   deterministic coarse/private closure, worktree-local cache roles, closed
   source manifests, exact receipts and execution reports, selected helper
   preparation, streamed atomic staging, and a real non-shipping test worker.
-  Production formats remain in the static Compatibility Cohort until their
-  ordered cutovers.
+  Production formats remained in the static Compatibility Cohort at that
+  point.
 - Query execution now has a File-Tab-owned loading page using the source Open
   page's visual grammar, with the submitted statement, source Revision,
   indeterminate activity and Window-observed elapsed time. Existing editor
@@ -152,6 +154,38 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Application Worker Cutover (ADR-0144, #322, 2026-09-20): the
+  application ships one featureless `prisena-core`/Tauri host and one Default
+  Format Worker. `prisena-core` and `prisena` declare no Cargo features; the
+  `compatibility-all` and `selected-worker` features, the static Workbench
+  kernel with its per-format inspection, Query, Generator, DataFusion and
+  helper dependencies, `crates/prisena-core/src/selected_worker.rs`,
+  `src-tauri/src/window_runtime.rs`, every `embeddedMigration` provider,
+  schema and path, and every per-format Tauri command are removed. The single
+  host composition lives in `crates/prisena-core/src/host.rs`; the host graph
+  is `prisena-model`, the Format Plugin contract/host crates and generic
+  HTTP/signing/serialization dependencies, gated by
+  `scripts/check-host-graph.sh` (`bun run format-host:check`) for both macOS
+  targets. The fixed inventory names exactly one provider for each of the
+  eight formats, the `prisena-default-worker` package staged with both helper
+  closures. The
+  registered command surface is the generic Job/Session/generation, Workspace,
+  discovery, Settings/Connection and Window set, with Editor Windows served
+  from `src-tauri/src/editor_windows.rs`; `src/api/nativeInspectorApi.ts` is
+  the Worker Job protocol client behind `src/api/index.ts`, routing reads by
+  capability class from the live Format Capability Directory. The host keeps
+  only engine-free S3 discovery (`crates/prisena-core/src/remote_discovery.rs`)
+  and object bodies are read only by the Worker under delegated source
+  authority. The `tauri` package script and `@tauri-apps/cli` are removed:
+  `bun run prisena:dev` (also `./run-prototype.sh`) runs and
+  `bun run prisena:build` bundles the application; host regression is
+  `cargo test --locked -p prisena-core --lib` and
+  `cargo test --locked -p prisena --lib`, and the Silo lane runs the core
+  discovery tests in `crates/prisena-core/tests/silo_remote_discovery.rs` plus
+  the default Worker lanes in
+  `crates/prisena-default-worker/tests/silo_workers.rs`.
+  Rollback is an exact source revert plus a rebuilt prior artifact/receipt,
+  never an in-process fallback.
 - Every concept a Paimon Outline row names now draws its own mark, where
   fourteen of eighteen rows drew the Target Icon. Five Structure Glyphs are
   new — Bound Revision, Current state, Metadata lineage, Manifest list and

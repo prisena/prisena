@@ -1,15 +1,18 @@
 # Format Worker startup and availability
 
 > [!IMPORTANT]
-> **Native availability implemented; frontend and product cutover pending.**
-> The `selected-worker` composition now validates the fixed inventory before a
+> **Native availability and frontend implemented; product cutover landed on
+> 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).**
+> The single featureless host validates the fixed inventory before a
 > renderer exists, verifies entries independently, starts eager and first-use
 > lazy Workers, publishes the bounded revisioned capability directory, keeps
 > offline recognition, isolates epoch loss and supports exact-revision retry.
-> The application still defaults to the static `compatibility-all` composition.
-> The observable frontend store, Status Bar recovery surface and lost-Session
-> presentation now exist in the frontend; the final provider cutover remains a
-> later ticket.
+> The fixed inventory names exactly one provider for each of the eight
+> formats, the `prisena-default-worker` package staged with both helper
+> closures; no `compatibility-all` or `selected-worker` composition and no
+> `embeddedMigration` entry exists in the source tree. The observable frontend
+> store, Status Bar recovery surface and lost-Session presentation exist in
+> the frontend.
 
 Read this document for inventory admission, package verification, Worker
 Availability, lazy start/retry, recognition, frontend status publication and
@@ -228,11 +231,13 @@ subtree into the `.app` and writes a phase-complete receipt. A package's
 `format-plugins/`; the host verifies them as plain descriptors and never
 executes them, because only the owning Worker launches helpers (ADR-0146).
 
-`format-host:check` proves that final core/Tauri normal/build dependency graphs
-contain no Worker runtime, engine, format, Query, Generator or helper. The
-lifecycle test Worker is a separate non-shipping verification lane. Old
+`format-host:check` (`scripts/check-host-graph.sh`) proves that the
+featureless core/Tauri normal/build dependency graphs contain no Worker
+runtime, engine, format, Query, Generator or helper on both macOS targets. The
+lifecycle test Worker is a separate non-shipping verification lane. The old
 `--select`, `--function`, `--all`, `--host-only`, `--compatibility-all`, cohort
-and migration modes are not target commands.
+and migration modes no longer exist; the build plan rejects the retired flags
+by name.
 
 ## Required implementation gates
 

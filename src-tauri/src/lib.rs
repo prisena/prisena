@@ -18,6 +18,7 @@ mod native_shell_copy;
 mod native_tab_drag_reveal;
 #[cfg(target_os = "macos")]
 mod native_window_management;
+mod remote_roots;
 mod workspace_webview;
 
 pub(crate) use host::SelectedHostState;

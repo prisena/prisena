@@ -140,7 +140,12 @@ struct IcebergSourceIdentity {
 }
 
 impl IcebergSourceIdentity {
-    fn new(overview: &IcebergOverview, source_name: String, file_size: u64, modified_at: String) -> Self {
+    fn new(
+        overview: &IcebergOverview,
+        source_name: String,
+        file_size: u64,
+        modified_at: String,
+    ) -> Self {
         Self {
             source_name,
             source_path: overview.metadata_location.clone(),
@@ -303,7 +308,8 @@ impl DefaultFormatAdapter for IcebergAdapter {
         let session = self.session(&request.session_id, None)?;
         let bytes = match request.operation_key.as_str() {
             "iceberg.snapshot.v1" => {
-                let request = decode::<SnapshotProjectionRequest>(&request.private_request, "snapshot")?;
+                let request =
+                    decode::<SnapshotProjectionRequest>(&request.private_request, "snapshot")?;
                 match request.view {
                     SnapshotView::Root => encode(&serde_json::json!({
                         "overview": overview_with_identity(&session.format, &session.identity)?,
@@ -311,12 +317,14 @@ impl DefaultFormatAdapter for IcebergAdapter {
                         "appliedOpenBudget": session.applied_policy,
                         "retainedAccount": retained_account(session.retained_bytes),
                     }))?,
-                    SnapshotView::SnapshotSummary => encode_leaf(session.format.page(IcebergPageRequest {
-                        kind: IcebergPageKind::SnapshotSummary,
-                        parent_ref: None,
-                        offset: request.offset,
-                        limit: request.limit.min(session.projection_limit),
-                    }))?,
+                    SnapshotView::SnapshotSummary => {
+                        encode_leaf(session.format.page(IcebergPageRequest {
+                            kind: IcebergPageKind::SnapshotSummary,
+                            parent_ref: None,
+                            offset: request.offset,
+                            limit: request.limit.min(session.projection_limit),
+                        }))?
+                    }
                 }
             }
             "iceberg.schema.v1" => project_iceberg_page(

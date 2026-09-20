@@ -1998,7 +1998,11 @@ fn project_account_page(
             let PaimonSessionSource::Local { root } = &session.source else {
                 return Err(AdapterFailure::new("unsupported", "remoteMember"));
             };
-            encode_leaf(session.format.data_file_member(&request.file_reference, root))
+            encode_leaf(
+                session
+                    .format
+                    .data_file_member(&request.file_reference, root),
+            )
         }
         AccountPageProjectionRequest::Locate(mut request) => {
             if !allowed.contains(&request.kind) {
