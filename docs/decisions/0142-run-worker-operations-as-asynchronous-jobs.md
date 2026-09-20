@@ -12,7 +12,8 @@
 > implementations and execution engines; Run evidence records engine binding
 > independently, and engine-owned settings/editor profiles use the existing
 > frozen Job policy seam. Job states, limits and receipt/drain semantics below
-> remain unchanged. Implementation of the redirect remains pending.
+> remain unchanged. The production redirect landed with the
+> [Application Worker Cutover](https://github.com/prisena/prisena/pull/344).
 
 - **Status:** Accepted on 2026-09-15. The owner accepted the transport, Job
   behavior and numeric defaults below, and required those defaults to be
@@ -26,8 +27,14 @@
   schema-v3 persistence, all 20 controls, class/constraint-bound catalog
   identity, connection-independent Job snapshots, explicit call snapshots and
   saved-pending/applied policy projection across the three effect boundaries.
-  Product cutover remains pending; these foundation gates do not claim
-  production format behavior.
+  The production-format cutover merged on 2026-09-20 as
+  [#344](https://github.com/prisena/prisena/pull/344). Its locked Rust workspace
+  test gate reported 760 passed, 0 failed and 4 ignored, and its frontend gate
+  reported 1,849 passed; those automated results and its required-size Browser
+  Mock matrix do not substitute for the unrun native WKWebView Job/cancel/quit
+  matrix. The default and reduced build receipts in
+  [#355](https://github.com/prisena/prisena/pull/355) prove build selection, not
+  signed or notarized delivery.
 - **Decision ticket:** [Decide the asynchronous Worker Job model and operation
   catalog](https://github.com/prisena/prisena/issues/293)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

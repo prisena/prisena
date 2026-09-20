@@ -1,6 +1,6 @@
 # Application Settings execution specification
 
-> **Worker Job settings extension implemented in the non-shipping Worker path.**
+> **Worker Job settings extension implemented in the shipped Worker path.**
 > [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
 > is authoritative for every new Worker concurrency, queue, control/transfer/
 > credential/cancel deadline and retained-result default. All are editable in
@@ -8,8 +8,12 @@
 > This supersedes the fixed-only result limits and closed timing taxonomy below.
 > The strict document, migration/import/export, typed native mutations,
 > application-wide broadcast, Worker acknowledgement, frozen Job/call policy,
-> drain-down admission and Settings rows are implemented. The shipping route
-> remains the static application until the one accepted cutover.
+> drain-down admission and Settings rows are implemented. The 2026-09-20
+> Application Worker Cutover ([#322](https://github.com/prisena/prisena/issues/322))
+> made this the shipping route. The default build retains all 20 Job settings;
+> ADR-0148's format/Query/Generate selection does not change their persisted
+> schema or a running Job's accepted policy snapshot. Automated migration and
+> Worker-acknowledgement evidence is distinct from a new native WKWebView pass.
 
 - **Baseline implementation status:** Implemented on `claude/settings-page-design-02bc6a`. All seven
   steps in §10 have landed with their automated gates passing. Native
@@ -34,7 +38,8 @@
   Connection and Mount intact and an `appearance` section holding only
   `codeTheme` — the restored `mode` key removed rather than written as
   `"system"`, which is write-default-unsets confirmed on a production
-  document. No acceptance item remains outstanding.
+  document. That dated appearance/settings-window pass does not establish a
+  new native WKWebView acceptance for the schema-v3 Worker Job controls.
 - **Provenance:** map
   [Specify application-wide appearance and DataFusion settings](https://github.com/prisena/prisena/issues/25),
   resolved through
@@ -53,7 +58,7 @@
 - **Prototype evidence:** `settings-page-prototype.html` +
   `prototypes/settings-page/` (two variants, browser-verified)
 
-## Worker Job extension (ADR-0142; implemented foundation)
+## Worker Job extension (ADR-0142; implemented production route)
 
 The [complete setting table and lifecycle rules](decisions/0142-run-worker-operations-as-asynchronous-jobs.md#worker-scheduling-and-configurable-defaults)
 are the single source for registered Job defaults. Expose them using typed

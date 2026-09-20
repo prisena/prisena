@@ -9,16 +9,23 @@
 
 > **Packaging follow-up accepted in
 > [ADR-0144](0144-build-one-default-format-worker-with-the-application.md).**
-> The current fixed inventory packages one Default Format Worker with
-> DataFusion and all eight adapters. Adapter features are non-shipping
-> isolation checks; a future engine uses another Worker binary rather than an
-> engine feature in this one. Query ownership and evidence rules below remain.
+> The default build packages one Rust Worker with DataFusion and all eight
+> adapters. [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md)
+> now permits a selected subset and can omit public Query while retaining
+> DataFusion for internal Open paths. A future engine uses another Worker
+> binary rather than an engine feature in this one. Query ownership and
+> evidence rules below remain.
 
 - **Status:** Accepted on 2026-09-16 after the owner confirmed all five
   recommendations. The common Query routing, settings snapshot and immutable
   Run-envelope foundation was implemented on 2026-09-17 by #310. Production
-  format adapters, live frontend profiles and the Application Worker Cutover
-  remain pending.
+  adapters, live frontend profiles and application routing landed on
+  2026-09-20 in [#344](https://github.com/prisena/prisena/pull/344). Its
+  automated and required-size Browser Mock gates passed; real native WKWebView
+  Query routing remained unverified. [#355](https://github.com/prisena/prisena/pull/355)
+  verified default and public-Query-off build variants, and
+  [#356](https://github.com/prisena/prisena/pull/356) audited reduced frontend
+  bundles. Neither claims a DataFusion-free Query-off binary or signed delivery.
 - **Decision ticket:** [Decide engine-neutral query routing by target
   kind](https://github.com/prisena/prisena/issues/294)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

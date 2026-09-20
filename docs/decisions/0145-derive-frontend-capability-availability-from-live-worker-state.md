@@ -15,11 +15,17 @@
 - **Status:** Accepted on 2026-09-16. The owner directed the map to adopt the
   recommended design without another per-question approval round. The native
   bounded directory, full-read command, revision event and retry command were
-  implemented in the `selected-worker` composition on 2026-09-17. The generated
+  implemented in the native Worker path on 2026-09-17. The generated
   frontend registry, observable store, Status Bar surface, lost-Session/Reopen
   behavior and Browser Mock scenarios were implemented on 2026-09-19; the
-  native multi-Window process-loss/retry gate closes with the application
-  cutover.
+  application cutover merged as [#344](https://github.com/prisena/prisena/pull/344)
+  on 2026-09-20. Its automated and required-size light/dark/four-Alignment
+  Browser Mock gates passed. Real native multi-Window loss/retry/Reopen
+  acceptance was not exercised in that PR. Build-selected frontend registration
+  and reduced-bundle evidence landed in
+  [#355](https://github.com/prisena/prisena/pull/355) and
+  [#356](https://github.com/prisena/prisena/pull/356); compiled selection does
+  not replace live Worker Availability.
 - **Decision ticket:** [Decide frontend availability derived from live worker
   catalogs](https://github.com/prisena/prisena/issues/297)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

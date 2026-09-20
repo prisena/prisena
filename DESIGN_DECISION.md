@@ -90,29 +90,30 @@ Decision records:
 ## Format Worker redirect decisions
 
 - [ADR-0139: Track Format Worker availability independently](docs/decisions/0139-track-format-worker-availability-independently.md)
-  — accepted on 2026-09-15; implementation pending. Records independent
+  — accepted on 2026-09-15 and implemented by the 2026-09-20 cutover (#322). Records independent
   availability, lazy first-use startup, offline recognition and manual recovery
   under fixed package identities.
 
 - [ADR-0140: Delegate Session source authority to Format Workers](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
-  — accepted on 2026-09-15; implementation pending. Keeps source bindings fixed
+  — accepted on 2026-09-15 and implemented by #322. Keeps source bindings fixed
   per Session, resolves fresh credentials per reading job, requires confirmed
   revocation and immediate host closure, and moves scope/closure checks into
   trusted Workers.
 
 - [ADR-0141: Own Inspection Sessions in Format Workers](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
-  — accepted on 2026-09-15; implementation pending. Separates Worker Session
+  — accepted on 2026-09-15 and implemented by #322. Separates Worker Session
   publication from host attachment, keeps bounded Run evidence after loss,
   reopens failed File Tabs in place and makes resource accounts Worker reports.
 
 - [ADR-0142: Run Worker operations as asynchronous jobs](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
-  — accepted on 2026-09-15; implementation pending. Replaces PFO1 with private
+  — accepted on 2026-09-15 and implemented by #322. Replaces PFO1 with private
   tonic/prost gRPC, separates Job and RPC lifetime, defines bounded receipt,
   cancellation/drain and per-Worker scheduling, and makes the agreed numeric
   defaults configurable with frozen Job policies and explicit effect timing.
 
 - [ADR-0143: Route Query by target kind and capability](docs/decisions/0143-route-query-by-target-kind-and-capability.md)
-  — accepted on 2026-09-16; implementation pending. Separates unique Inspection
+  — accepted on 2026-09-16 and implemented by #322 for the first-party
+  DataFusion route. Separates unique Inspection
   ownership from Worker-qualified Query implementations, records independent
   Run engine provenance, keeps native evidence and engine-owned settings/editor
   profiles, and reserves compute authority without cross-Worker execution.
@@ -120,37 +121,40 @@ Decision records:
 - [ADR-0144: Build one default Format Worker with the application](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
   — accepted on 2026-09-16; the Application Build Plan was implemented on
   2026-09-19 by #321 and the Application Worker Cutover landed on 2026-09-20
-  via #322. Fixes one engine-free host, one DataFusion/all-format Worker and
-  one frontend; retains exact build receipts/caches/staging while removing
-  selection, cohorts, per-format cutovers, embedded providers and obsolete
-  performance gates. ADR-0147 later removes the two non-Rust Generate closures;
-  ADR-0148 replaces the fixed all-capability product build with explicit selection.
+  via #322. Keeps one engine-free Host, one first-party Rust Worker and one
+  frontend with exact receipts/caches/staging. The former cohort and migration
+  flags, per-format cutovers and embedded providers are retired. ADR-0147
+  removed two non-Rust Generate closures; ADR-0148 now selects public formats,
+  Query and the six Rust writers at build time.
 
 - [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
-  — accepted on 2026-09-16; implementation pending. Separates the compiled
+  — accepted on 2026-09-16 and implemented by #322. Separates the compiled
   frontend registry, native capability directory and source applicability;
   adds revisioned multi-realm updates, Status Bar recovery and retained
   lost-Session/Run presentation.
 
 - [ADR-0146: Own generation, publication and helpers in the Worker](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
-  — accepted on 2026-09-16; implementation pending. Delegates one create-only
+  — accepted on 2026-09-16 and implemented by #322 for six retained Rust
+  writers. Delegates one create-only
   output scope per Job, puts writers/staging/publication in the Worker,
   retains host Reveal/Open bindings, and keeps cancel/result expiry distinct
   from user-owned published files. ADR-0147 retires the ORC/Hudi helpers.
 
 - [ADR-0147: Retire non-Rust ORC and Hudi generation](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
-  — accepted on 2026-09-20; removes the C++/JVM writer Functions and resources
-  while retaining all eight inspection adapters and six Rust generators.
+  — accepted and implemented by #353 on 2026-09-20; removes the C++/JVM
+  writer Functions and resources while retaining all eight default inspection
+  adapters and six Rust generators.
 
 - [ADR-0148: Select first-party format capabilities at application build time](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md)
-  — accepted on 2026-09-20; one explicit build configuration selects public
-  inspection formats, Query and per-format Rust Generate while preserving one
-  Worker, private table child readers and exact package/receipt verification.
+  — accepted and implemented by #355 and #356 on 2026-09-20; one explicit
+  build configuration selects public inspection formats, Query and per-format
+  Rust Generate while preserving one Worker, private table child readers and
+  exact package/receipt verification.
 
 Implementation follows the [native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup contract](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend interface](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md). Those documents
-describe the accepted target and label the current implementation baseline.
+describe the implemented seams and state which native and release gates remain open.
 
 ## Superseded decisions and clauses
 
@@ -221,8 +225,9 @@ describe the accepted target and label the current implementation baseline.
 
 - [ADR-0137: Build selected format worker cohorts before startup](docs/decisions/0137-build-selected-format-worker-cohorts.md)
   — superseded by ADR-0144. Source manifests, cache isolation, exact receipts,
-  reports and atomic staging survive in the fixed Application Build Plan;
-  format selection and its numeric gates do not.
+  reports and atomic staging survive in the Application Build Plan; its old
+  selection flags and numeric gates do not. ADR-0148 provides the new strict
+  build configuration.
 - [ADR-0138: Migrate formats through selected worker cohorts](docs/decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
   — superseded by ADR-0144's single complete Application Worker Cutover. Two
   cohorts, eight product cutovers, `embeddedMigration` and compiled fallback

@@ -11,9 +11,16 @@
 - **Status:** Accepted on 2026-09-16. The owner directed the map to adopt the
   recommended design without another per-question approval round. The common
   generation authority, Worker publication transaction, result and host-binding
-  foundation was implemented on 2026-09-17 by #311. Production writers/helper
-  resources, frontend integration, native product acceptance and the
-  Application Worker Cutover remain pending.
+  foundation was implemented on 2026-09-17 by #311. Production writers and
+  frontend integration reached the application with
+  [#344](https://github.com/prisena/prisena/pull/344) on 2026-09-20. Its Rust,
+  frontend and Browser Mock gates passed, but the real native WKWebView
+  generation/cancel/close/quit matrix remained unverified. The ORC/Hudi helper
+  resources shipped at cutover were removed by
+  [#353](https://github.com/prisena/prisena/pull/353); the six remaining Rust
+  writers became independently build-selectable in
+  [#355](https://github.com/prisena/prisena/pull/355). Neither build checks nor
+  Browser Mock establish signed/notarized delivery.
 - **Decision ticket:** [Decide worker-owned generation and helper
   processes](https://github.com/prisena/prisena/issues/298)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

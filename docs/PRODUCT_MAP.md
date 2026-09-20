@@ -3,21 +3,36 @@
 ## Format Worker redirect
 
 The Application Worker Cutover
-([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20) made this
-redirect the shipped application: one featureless `prisena-core`/Tauri host
+([#322](https://github.com/prisena/prisena/issues/322),
+[PR #344](https://github.com/prisena/prisena/pull/344), 2026-09-20) made this
+redirect the application composition: one featureless `prisena-core`/Tauri host
 with `crates/prisena-core/src/host.rs` as its single Workbench composition, one
 `prisena-default-worker` package and one frontend that
 routes every native read by capability class from the live Format Capability
-Directory. The default build includes eight inspection adapters, public Query
-and six Rust writers; [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
-selects those capabilities at build time while keeping internal read dependencies
-private. The static `compatibility-all` kernel, the `selected-worker`
+Directory. The [default build configuration](../build-configs/default.json)
+selects eight Inspection formats, public Query and six Rust writers;
+[ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+and [PR #355](https://github.com/prisena/prisena/pull/355) allow validated
+subsets while keeping internal read dependencies private.
+[PR #356](https://github.com/prisena/prisena/pull/356) removes unselected
+frontend import roots from reduced bundles. The static `compatibility-all`
+kernel, the `selected-worker`
 feature, every `embeddedMigration` provider, every per-format Tauri command
 and the `bun run tauri` scripts are gone; `bun run prisena:dev` and
 `bun run prisena:build` are the only ways to run or bundle the application.
 Rollback is an exact source revert plus a rebuilt prior artifact/receipt,
-never an in-process fallback. Product routing evidence remains with #323;
-signing, notarization and release acceptance are not claimed.
+never an in-process fallback. Product routing evidence remains with #323.
+
+| Merged change | Verified scope |
+| --- | --- |
+| [#344](https://github.com/prisena/prisena/pull/344), cutover `cfc058d` | 760 Rust tests passed with 4 ignored; 1,849 frontend tests; both-target Host graph gate; dev-profile prepared `d4ab74e6…`, release-profile prepared `b7be43c7…` and application `9dc91173…` receipts; required-size light/dark/four-Alignment Browser Mock matrix; pinned Silo CI. The [rollback record](research/application-worker-cutover-rollback-20260920.md) found 1,389/1,390 artifacts byte-identical, with `Assets.car` nondeterministic under unchanged input |
+| [#355](https://github.com/prisena/prisena/pull/355), build selection | Default and Paimon inspection-only `.app` builds, selected Worker/Host checks, frontend suite and Silo black-box gate passed; the receipts bind each selected configuration |
+| [#356](https://github.com/prisena/prisena/pull/356), reduced frontend | Rendered-module audit excludes unselected Delta/Hudi/Iceberg roots from Paimon-only Inspection and Generate bundles while retaining private child projections |
+
+Browser Mock verifies presentation and Silo verifies the tested remote Worker
+path. Real native WKWebView acceptance, an x86_64 application receipt, signed
+credential UX, notarized artifacts and distribution acceptance remain
+unverified.
 
 The [request-and-display host decision map](https://github.com/prisena/prisena/issues/288)
 replaces the earlier staged Format Plugin direction. Its first accepted
@@ -38,11 +53,10 @@ checks move into the Worker; the host retains Connections, Keychain and
 engine-free discovery. Source delegation is implemented since the cutover;
 release acceptance is not claimed.
 
-All Worker destination decisions are accepted, the superseded documents and
-glossary are consolidated, and the replacement implementation chain is active.
-Its first two runtime slices implement the exact Protobuf contract, bounded dual
-gRPC lanes and common asynchronous Jobs; the cutover (#322) completed the
-chain's product behavior.
+All Worker destination decisions are accepted and the replacement composition
+is implemented. Its contract and runtime use exact Protobuf messages, bounded
+dual gRPC lanes and common asynchronous Jobs; the cutover completed the
+product routing, and ADR-0148 later added build selection.
 
 [ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) accepts
 Worker-owned Sessions, bounded host presentation and separate Tab attachment.
@@ -85,9 +99,10 @@ accepted one fixed application build with a format/engine-free host and one
 complete default Worker. ADR-0148 partially supersedes its full-composition
 rule with a strict build configuration. Existing
 build planning keeps exact source/receipt/staging and per-worktree cache
-separation, but format selection, two cohorts, embedded providers, per-format
-cutovers and their old speed gates retire. The default production Worker
-contains eight inspection adapters and six Rust Generate Functions under ADR-0147. The foundations landed first, #321
+separation; the former selection grammar, two cohorts, embedded providers,
+per-format cutovers and their old speed gates retired. The default Worker
+selects eight Inspection adapters and six Rust Generate Functions under
+ADR-0147/ADR-0148. The foundations landed first, #321
 implemented the fixed Application Build Plan with target-specific `.app`
 assembly, and #322 performed the one direct application cutover that removed
 the static graph.
@@ -106,7 +121,7 @@ evidence remains with #323.
 
 [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 accepts Generate as a Worker Job with one local create-only output grant. The
-Default Format Worker owns the six retained Rust writers,
+Default Format Worker owns the selected subset of six retained Rust writers,
 staging, validation, no-replace publication and cleanup. The host keeps the
 picker, current Window output binding, Finder Reveal and ordinary fresh Open.
 Cancellation reaches terminal state only after staging drain; published
@@ -120,10 +135,11 @@ acceptance evidence for #323.
 
 [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
 removes ORC and Hudi Generate Functions and their C++/JVM helper toolchains.
-Their inspection and Query paths remain, and the Default Worker keeps the six
-Rust writers. This is the first implementation step of the
-[configurable Rust plugin decision map](https://github.com/prisena/prisena/issues/346);
-build-time selection of the remaining capabilities is a later decision.
+Their inspection paths remain selectable, as does public Query for selected
+formats. The six Rust writers can each be selected independently by
+[ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+and [PR #355](https://github.com/prisena/prisena/pull/355), the next step of
+the [configurable Rust plugin decision map](https://github.com/prisena/prisena/issues/346).
 
 ## Archived Format Plugin plan and implemented foundations
 
@@ -191,12 +207,13 @@ Worker-owned Jobs with stable submission reconciliation, polling, cancellation,
 result receipt/expiry, orphan Open Session cleanup, retained projections and
 owner release.
 
-#305 adds the single `prisena-default-worker` library/executable and its private
-adapter seam. DataFusion is unconditional inside that Worker; the eight exact
-format features retain their table-child closures and `all-formats` is their
-fixed production union. Catalog validation rejects duplicate Inspection
-ownership, broken prerequisites, private-profile mismatches and an incomplete
-production closure before Hello. The eight production adapters were added
+#305 added the single `prisena-default-worker` library/executable and its private
+adapter seam. At that pre-ADR-0148 foundation, DataFusion was unconditional
+inside the Worker and `all-formats` was the fixed production union. The eight
+format features retained their table-child closures. Catalog validation
+rejects duplicate Inspection ownership, broken prerequisites,
+private-profile mismatches and an incomplete production closure before Hello.
+The eight production adapters were added
 afterwards, and the cutover made that package the application's only
 provider.
 
@@ -228,19 +245,23 @@ existing format, credential and artifact gates.
 ## Offline test-data Generator Activity
 
 ADR-0091 adds the working-tree Generator Activity in Primary Sidebar: TPC-H,
-SF 0.001/0.01/0.1/1 (default 0.01), eight output formats, current/selected local
-directory, and new-child output publication. ADR-0089's 2026-09-04 refinement
+SF 0.001/0.01/0.1/1 (default 0.01), up to six selectable Rust output
+formats, current/selected local directory, and new-child output publication.
+The default build includes all six; an Inspection-only build omits Generator
+Activity, and a reduced Generate build lists only selected writers.
+ADR-0089's 2026-09-04 refinement
 keeps table multi-selection and selects one output format per generation.
 Its configuration appears immediately below the format selector, and switching
 formats preserves each format's draft settings. The format-specific controls
-cover Row Groups/Pages, blocks/stripes, codecs, supported index/statistics
+cover Row Groups/Pages, blocks, codecs, supported index/statistics
 settings and file sizing. ADR-0092 (proposed 2026-09-04, implemented in the
 working tree) presents the sidebar as a four-step flow and shows each
 accepted generation as its own Session-less Workbench Tab: an Account Grid
 page with a step rail, progress, the frozen configuration and the published
 outputs. A complete batch of selected tables can be opened one target at a
-time from that Tab using the existing File Tab and Session model. Runtime
-components are bundled for first use offline. Remote output, updates to opened
+time from that Tab using the existing File Tab and Session model. Selected Rust
+writer implementations are bundled for first use offline. Remote output,
+updates to opened
 tables, benchmark execution and durable job history remain deferred; a
 generation Tab's snapshot is Tab state that dies with the Tab.
 
@@ -603,7 +624,9 @@ Keychain staging/read/delete, durable cleanup tombstones, and safe registry,
 mutation, Check, and revocation commands. A native Window directory now owns
 isolated Root/Session/Open state per trusted WebviewWindow label, enforces one
 path per Window, focuses an existing path owner or creates a new Window, and
-shares only the process-wide query Run gate. Connections is an Activity peer
+shares the process-wide Worker registry; each Worker schedules Query Jobs
+under its frozen policy, with at most one unfinished Query per Session.
+Connections is an Activity peer
 with inline management, bounded Bucket Discovery, manual Mount, and remote Root
 binding. The guarded transport contains the locked S3 data plane, revision
 conditions, bounded ranges, redirect/proxy isolation, retries, revocation, and
@@ -1009,14 +1032,20 @@ schema reconciliation, and multi-file registration remain deferred.
 
 The recursive Split Tree remains layout only, and ordinary splitting or Tab
 movement does not create comparison semantics. The current File/Run Tab
-runtime, local Workspace Explorer, single-table `run_query(sessionId, ...)`
-flow, implicit `data` binding, and Session-local SQL/Latest Run ownership remain
-the implemented product. Independent Query Contexts, multi-table
+runtime, local Workspace Explorer, selected Worker's single-table Query Job,
+implicit `data` binding, and Session-local SQL/Latest Run ownership remain
+the Query-enabled product. A Query-off build exposes no public SQL or Run
+action, though DataFusion can remain an internal Open dependency. Independent
+Query Contexts, multi-table
 binding validation, Current Run lifecycle, immutable Run Target Bindings, and
 typed `ScanBinding` evidence remain accepted-next. Neither the implemented
 Explorer nor the Tab Outline claims those later ownership changes.
 
 ## Current user journey
+
+The diagram shows the default Query-enabled build. A Query-off build still
+opens selected Inspection targets and their format-native structure/Preview,
+but has no public SQL or Run path.
 
 ```mermaid
 flowchart LR
@@ -1042,6 +1071,10 @@ its execution. Neither Tabs nor Run snapshots persist across process restart.
 ## Capability map
 
 ### Implemented inspection and evidence capabilities in `0.1.0`
+
+The items below describe the default complete configuration; a reduced build
+exposes only its selected standalone Inspection formats and public Functions.
+Table child readers remain private and do not add an Open target.
 
 - Native macOS pickers for Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF
   (`.avro`), and `csv-standard-v1` (`.csv`).
@@ -1251,14 +1284,15 @@ the test runner rather than this product contract:
   containment is temporal, not physical. No release may claim Paimon support
   without it; it is now implemented and covered by the adversarial fixtures
   below;
-- a File Reference minted only by that validated walk, letting the five
-  Parquet structure commands (`get_row_groups`, `get_column_chunks`,
-  `get_parquet_pages`, `preview_parquet_data`, `get_parquet_page_detail`) serve drill-in unchanged instead
-  of duplicating them;
-- new commands `pick_paimon_table`, `get_paimon_manifests`,
-  `get_paimon_manifest_entries`, `get_paimon_current_revision_account`,
-  `get_paimon_account_page`, `locate_paimon_account_item`, `get_paimon_retained_value`,
-  `preview_paimon_file_rows`, `preview_paimon_rows`, and `open_paimon_data_file_as_target`;
+- a File Reference minted only by that validated walk, letting the Worker's
+  Parquet adapter serve child Row Group, Column Chunk, Page, Preview and Page
+  Detail requests through the generic Job/retained-projection surface rather
+  than duplicating the format-native implementation;
+- the generic native source picker or Explorer acceptance followed by a Worker
+  Open Job, synchronous retained-evidence projections and bounded live-read
+  Jobs for Manifest, Current Revision, account pages, retained values and
+  Preview; an independent child Target Open requires its own selected public
+  format and a walk-minted File Reference, not a per-format Tauri command;
 - local Paimon Logical Preview for the bound table and exact retained
   partition/bucket scopes (ADR-0110), with bounded paging, no Query Run and
   explicit lower-bound totals; physical data-file Preview remains separate;
@@ -1331,14 +1365,17 @@ references are minted only by the source arena and may open an independent
 physical Target without asserting identity across Sessions.
 
 Their contained-S3 adapters begin only at opaque Workspace entries under a
-committed Mount. `prisena-core::remote_access` alone owns the `AccessLease`,
-credentials, endpoint, bucket/prefix, signer, retries, ranges, cache, and
-positive/negative Object Revision closure. Each leaf receives a caller-owned
-revision-aware read seam, rejects unknown reads and every mutation, and has no
-catalog or default credential chain. Deterministic injected-transport coverage,
-the exact pinned Silo matrix, and the local debug-bundle native functional matrix pass.
-Signed credential, signing/notarization, delivered-artifact, and shipping-
-exclusion gates remain open.
+committed Mount. The Host's `prisena-core::remote_discovery` signs bounded
+discovery requests but reads no object body. ConnectionAuthority keeps the
+exact Connection Revision and credential ownership; the Default Format Worker
+receives delegated source authority and its source adapters own contained
+body-read transport, retries, ranges, cache and revision checks. Each format
+leaf receives a caller-owned revision-aware read seam, rejects unknown reads
+and every mutation, and has no catalog or default credential chain. Dated
+deterministic injected-transport and pinned Silo coverage passed. The earlier
+local debug-bundle functional matrix predates the cutover and does not close
+its current native WKWebView gate. Signed credential, notarized artifact and
+remote-release acceptance remain open.
 
 ### Implemented Quick Look picture
 
@@ -1537,10 +1574,10 @@ The following decisions should be made only when their milestone begins:
 | --- | --- | --- |
 | Next deep Parquet view | Dedicated Column/Offset-index and Bloom content; deepen Page Detail only after measured use | Physical Page inventory, bounded logical Preview, and bounded Page payload/detail evidence are now implemented; real use should determine which remaining evidence has the most leverage |
 | Complete-Page binary viewer | Session + optional walk-minted File Reference + structural Page identity + opaque bounded cursor | The accepted viewer intentionally transforms only the retained 64-byte prefix. Full bytes need explicit response/aggregate budgets, cursor lifetime, stored/decoded modes, security review, and native acceptance; the WebView must never submit a file offset or byte range |
-| Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
+| Large Plan reading | Add an artifact store and cursor protocol only after measured need | The selected Query Worker Job currently returns bounded Run and Plan evidence |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
 | Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
-| Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |
+| Additional remote protocol | Separate authority, revision, containment and budget design | S3-compatible reading exists as a contained prototype; another protocol or collector still needs its own security and deployment decision |
 | Saved Run | Immutable run snapshot with owning Query Context and Target Bindings | Persistence format should follow proven investigation behavior |
 | Distribution license | Explicit owner-selected license | This is a legal decision, not an implementation default |
 

@@ -5,9 +5,9 @@
 > [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md).**
 > The accepted transport is tonic/prost gRPC over private inherited Unix
 > streams with bounded private JSON payloads. This record's availability and
-> epoch decisions remain current. Their native supervisor and capability
-> directory are implemented in the `selected-worker` composition; frontend
-> presentation and the product cutover remain pending.
+> epoch decisions remain current. The native supervisor, capability directory
+> and frontend recovery presentation reached the application in the
+> [Application Worker Cutover](https://github.com/prisena/prisena/pull/344).
 
 > **Frontend projection follow-up accepted in
 > [ADR-0145](0145-derive-frontend-capability-availability-from-live-worker-state.md).**
@@ -17,9 +17,14 @@
 
 - **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above.
   The remaining decisions were accepted after two owner-confirmed rounds. The
-  native availability slice was implemented on 2026-09-17. The default
-  application still uses `compatibility-all`, so this does not claim the final
-  runtime cutover or frontend recovery behavior.
+  native availability slice was implemented on 2026-09-17; the application
+  cutover merged on 2026-09-20 as [#344](https://github.com/prisena/prisena/pull/344)
+  (`cfc058d86664e585b28075a3fcdc2aef885c9e4c`). Its automated and
+  required-size light/dark/four-Alignment Browser Mock gates passed. The real
+  native WKWebView failure/retry check was not exercised in that PR; Browser
+  Mock and isolated Worker tests do not close it. Build-selected Functions
+  under [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md)
+  still use this live availability model.
 - **Decision ticket:** [Decide per-worker availability, lazy start and manual
   restart](https://github.com/prisena/prisena/issues/295)
 - **Map:** [Chart the redirect to a request-and-display host and fully executing

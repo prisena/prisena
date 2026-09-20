@@ -59,16 +59,16 @@ records.
 | Area | Current state |
 | --- | --- |
 | Platform | macOS development build |
-| Format Worker composition | The Host stays featureless and communicates with one Rust `prisena-default-worker` over private tonic/prost gRPC Jobs. A strict build configuration selects public inspection formats, Query, and each of the six Rust Generate writers; the default includes all eight inspection formats, Query and all six writers. Internal DataFusion can remain when public Query is off. ORC/Hudi generation helpers were retired under [ADR-0147](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md). See [ADR-0148](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md) and the [build guide](docs/APPLICATION_BUILD_PLAN.md). Native, remote and distribution acceptance remain separate. |
+| Format Worker composition | The Host stays featureless and communicates with one Rust `prisena-default-worker` over private tonic/prost gRPC Jobs. A strict build configuration selects public inspection formats, Query, and each of the six Rust Generate writers; the default includes all eight inspection formats, Query and all six writers. Internal DataFusion can remain when public Query is off. ORC/Hudi generation helpers were retired under [ADR-0147](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md). See [ADR-0148](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md), the [build guide](docs/APPLICATION_BUILD_PLAN.md) and [dated gate evidence](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance). Native, remote and distribution acceptance remain separate. |
 | Editor Windows | Drag a Tab outside its window or choose **Move into New Window** in its context menu. Dropping it on another window of the same Workspace moves it there instead; **Move into Main Window** sends one Tab back and the Tab strip's menu sends them all. A newly opened file or table appears in the window you are working in, and its file picker opens on the window you asked from. Each Editor Window is managed independently by macOS through its title bar and Window menu; minimizing the main window leaves it usable. The editor retains the same Session and query state; closing it returns its Tabs to the main window. See [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0120](docs/decisions/0120-use-native-title-bars-for-editor-windows.md) [ADR-0121](docs/decisions/0121-open-new-tabs-in-the-focused-window-and-move-tabs-between-existing-ones.md) and [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md) for the current independent-window design and verification status |
-| Sources | User-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and recognizes the same guarded file targets plus snapshot-backed Paimon directories; every opened target remains an independent revision-bound Inspection Session |
+| Sources | In the default build, user-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates; a reduced build recognizes only selected public targets. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and uses the verified selected recognition set; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
-| Open lifecycle | One non-queued foreground Open Attempt captures, finally validates, admits, and atomically publishes a complete Structure Snapshot plus Retained Account; progress/cancellation are bounded, and Open Budget Policy V2 supplies versioned future-settings defaults. Remote operations additionally freeze Remote Read Budget Policy V2 |
-| Test-data generator | Far-left sidebar for TPC-H table selection and one output format per generation, four scales and new local output directories. Six Rust writers cover Parquet, Avro, CSV, Paimon, Iceberg and Delta. ORC and Hudi remain inspection and Query targets. See [generator behavior and verification](docs/DATA_GENERATOR.md) for the working-tree gate status |
+| Open lifecycle | The Host accepts an authorized source and the Worker schedules an Open Job under frozen schema-v3 policy. Capture, final Revision validation and atomic publication produce one complete Structure Snapshot plus Retained Account; progress/cancellation are bounded. Remote operations additionally freeze Remote Read Budget Policy V2 |
+| Test-data generator | When one or more writers are selected, the Activity offers TPC-H table selection, one output format per generation, four scales and new local output directories. The default includes six Rust writers for Parquet, Avro, CSV, Paimon, Iceberg and Delta; ORC and Hudi are eligible inspection/Query targets but not Generate targets. See [generator behavior and verification](docs/DATA_GENERATOR.md) for the dated gate status |
 | Parquet inspection | Open retains Footer, nested Schema, every Row Group and Column Chunk, and the complete admitted physical Page inventory; those paged structure routes perform no later source I/O. Bounded logical Preview, explicit-click-only Page Detail, and the direct `Page > Stored payload` depth remain live reads |
 | Paimon inspection | A local table directory selects one latest `main` Snapshot then its exact Schema and publishes one immutable Current Revision Account. It preserves Manifest occurrence/shared-artifact/entry/data-identity layers, exact active/inactive/conflict membership, typed partition/bucket/layout, changelog, Index, DV, statistics, and provider cross-check evidence, and captures every admitted active Parquet, ORC, or Avro child. The Current Revision-to-format-native route chain then performs no source reread. The implementation is not yet native/release accepted |
 | Quick Look | Every Overview and layer page leads with one bounded, zero-I/O picture of the subject's own structure crossed by load (ADR-0087): Parquet Row Groups × leaf Columns and Column Chunks × page positions, ORC stripes × columns and columns × stream kinds, Avro block ranges × size bands, Paimon partitions × buckets and buckets × LSM levels, Iceberg/Delta partition tuples × file classes or size bands, Hudi partition paths × file roles, and CSV as a stated `not applicable`. Colour reads each cell's skew against its even share — the layer's load spread over the member crossings that declare it, so yellow is even, green lighter and red heavier, in a range the reader picks (2× / 4× / 8×) — rather than against the heaviest cell. Heads and cells drill through the app's own routes and ring the Outline. Each picture has two states: folded, where a long axis is drawn as at most 24 row ranges or 48 column ranges with nothing capped beneath, and all, where one "Load all" draws every member un-elided for the Tab's life (bounded at 2,048 rows × 256 columns; beyond that the folded picture stands and says so). The native Quick Look smoke step (AGENTS.md step 14) passed on 2026-09-04 |
-| DataFusion | Read-only SQL against the fixed table name `data`, backed by standalone Parquet, ORC, Avro OCF, or `csv-standard-v1`, or by an already-pinned Paimon table snapshot |
+| DataFusion | When public Query is selected, read-only SQL uses the fixed table name `data` and the exact selected Session provider. The engine may remain an internal Open dependency when public Query is disabled |
 | Plans | Native phases with searchable, foldable, virtualized Map views, bounded Captured Projection path navigation, and a bounded overview rail; qualified captured native-metric Profile sequences; Raw views; and a same-Run Evidence Overview → Twin Canvas Phase Pair |
 | Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
@@ -80,11 +80,11 @@ records.
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
 
-The **Data generator** Activity creates TPC-H-derived inspection data in
+In the default build, the **Data generator** Activity creates TPC-H-derived inspection data in
 Parquet, Avro OCF, CSV, Paimon, Iceberg and Delta Lake. Select the
 current local Workspace or choose another output folder; each generation gets
 a new child directory and never overwrites existing data. The application
-includes its Rust writers for first-use offline operation. Native builds need
+includes the selected Rust writers for first-use offline operation. Native builds need
 no ORC C++ or Hudi JVM preparation. See [Offline test-data generator](docs/DATA_GENERATOR.md).
 
 Select one output format to show its configuration directly below the format
@@ -466,18 +466,19 @@ local format target
   -> format-native retained structure
   -> Parquet Page, ORC Stream, Avro Block, or CSV contract evidence
   -> bounded current-scope data preview where row mapping is trustworthy
-  -> DataFusion SQL and plans
+  -> selected public DataFusion SQL and plans
   -> limited result preview and Arrow batch evidence
 ```
 
-The Rust backend owns file access, format parsing, DataFusion execution, and
-Arrow arrays. The WebView receives count-bounded metadata pages, a separately
-bounded inline structure preview, row- and cell-bounded Run result previews,
-and count-bounded batch descriptors. Complete schema and plan text also cross
-this interface and do not yet have a total-byte ceiling. A normal browser build
-uses explicitly labelled Parquet, ORC, Avro, CSV, and Paimon fixtures for
-visual/interaction development; only the Tauri application reads real files
-and runs DataFusion.
+The featureless Rust Host owns native source acceptance and Window authority;
+the selected Rust Worker owns file/object-body reads, format parsing, optional
+public DataFusion execution and Arrow arrays. The WebView receives bounded
+structure pages, Preview, Run result rows and batch summaries through generic
+Job and retained-projection commands. Worker transport and result payloads
+have finite encoded bounds, though the whole application has no aggregate
+memory ceiling. Browser builds use explicitly labelled fixtures for the
+selected formats; only the Tauri application reads real sources or executes
+DataFusion.
 
 ## Requirements
 
@@ -680,7 +681,8 @@ Removing a Root likewise removes only the discovery scope and never closes a
 Tab or Session.
 
 Queries are fully drained so `totalRows`, `totalBatches`, and terminal metrics
-describe the completed output stream. Only one query runs at a time. If a
+describe the completed output stream. At most one Query remains unfinished per
+Session; Worker-wide concurrency follows its acknowledged Settings policy. If a
 Session's path changes, its File and Run Tabs remain visible with their
 complete revision-scoped structural evidence: Row Groups, Column Chunks, Pages,
 and Paimon structure continue to page from the Open-time arena without source
@@ -915,7 +917,8 @@ editor stays mounted and its SQL draft is retained. Switching to an older Run
 keeps that Run visible; returning to the File Tab continues the same elapsed
 reading. Success clears the loading page and activates a new Run; failure
 restores the Query editor and its error. The page does not infer engine stages,
-percentage completion or an ETA, and adds no query-cancellation command.
+percentage completion or an ETA. Worker Job cancellation and drain follow
+the accepted Job policy; this loading page adds no separate cancel control.
 
 The Workbench preloads a deferred CodeMirror 6 chunk after its first paint so
 the first Query Route does not swap through the former editor. The reducer-owned
@@ -931,21 +934,23 @@ interpolation, document language, and locale-aware number, byte, and duration
 formatting. English is the only catalog today. Raw source paths, Parquet values,
 plans, metrics, warnings, and backend errors remain untranslated evidence.
 ADR-0020 records this as an explicit prototype contract rather than incomplete
-multilingual support. ADR-0019 likewise keeps theme, layout, and recent-source
-persistence deferred until one versioned, security-reviewed settings seam
-exists.
+multilingual support. Application appearance now persists through the
+versioned Settings seam (ADR-0102); ADR-0019 still defers Workspace layout,
+Session and recent-source persistence.
 
 ## Current limitations
 
-- Native file selection and the complete Tauri GUI workflow are manually rather
-  than automatically verified. The current prototype is accepted, but future
-  cross-stack changes must rerun that smoke gate.
-- Open capture has Open Budget Policy V2 per-attempt and process
-  Session/retained-byte
-  admission plus cooperative cancellation. Its Retained Account is policy
-  accounting rather than allocator-exact RSS, a blocking dependency call may
-  delay cancellation drain, and the future settings panel/persistence is not
-  implemented. Query still has separate cancellation and resource-control debt.
+- The dated native picker/Tauri GUI acceptance predates the Worker Cutover.
+  The current picker/Open/Query/Generate/cancel/close/retry/quit WKWebView
+  matrix has not been rerun; automated, Browser Mock and Silo results do not
+  substitute for it.
+- Open capture freezes Open Budget Policy V2 and Worker Session/retained-byte
+  admission per accepted Job. Schema-v3 Settings persist Worker Job defaults;
+  later changes do not resize accepted work. Retained Accounts are policy
+  accounting rather than allocator-exact RSS, and blocking dependency work
+  may delay cooperative cancellation. Query is cancellable with a configurable
+  whole-Job timeout that defaults to none; aggregate RSS, disk and local
+  scan-byte limits remain unproved.
 - Workspace Roots are process-local discovery scopes with bounded, on-demand
   directory listings. They have no watcher, persistence, or dataset semantics.
 - Workspace containment checks are path-based and do not eliminate a
@@ -1042,21 +1047,23 @@ exists.
 - Native Plan text can be explicitly truncated at its capture limit; lossless
   paged Plan Artifact reading is not implemented.
 - Arrow inspection is batch-level; Array and Buffer trees are not exposed.
-- Query rows cross the Tauri interface as JSON with row and cell limits, not
-  Arrow IPC. Result width and total response bytes are not capped yet.
-- Complete schema, SQL, metadata strings, result width, and the overall
-  response still have no total-byte ceiling. Plan evidence has separate local
-  capture limits. Inline preview has an approximately 2 MiB local accounting
-  budget, but that is not a hard serialized IPC-message ceiling.
+- Query rows cross the Worker gRPC lanes as bounded private JSON and reach the
+  WebView through a bounded projection, not Arrow IPC. The Job policy has a
+  finite encoded-result limit, with fixed transport parser/buffer bounds;
+  these do not prove an aggregate Host/Worker/WebView memory ceiling.
+- Plan evidence has separate capture limits, and Preview has bounded source
+  and result policies. A displayed page limit is not a guarantee about total
+  DataFusion execution memory or all simultaneously retained Sessions.
 - External Parquet Column Chunk files are reported but not followed.
 - A Parquet Session's Target Revision guard uses canonical path, file size, and
   modification time; it is not a content hash. A Paimon Session's Target
   Revision instead composes table directory, branch, snapshot ID, and schema
   ID — a composite identity, never a hash either.
 - Open admission uses a validated versioned policy frozen per attempt, with
-  default per-Session and process retained-byte/count bounds. The native policy
-  can be replaced for future Opens, but no settings panel or persistence exists
-  yet. Cancellation cannot preempt a blocking dependency call already running.
+  default per-Session and Worker retained-byte/count bounds. Schema-v3
+  Settings persist the Worker Job defaults and later changes affect only later
+  accepted work. Cancellation cannot preempt a blocking dependency call
+  already running.
 - Tauri can build an unsigned local application bundle, but signed/notarized
   distribution is not accepted and the development configuration has no CSP.
 
@@ -1084,7 +1091,7 @@ waiting behind hidden flags.
 |   |-- prisena-parquet/         Parquet evidence, Pages, and inline-data inspection
 |   |-- prisena-paimon/          validated Paimon walk and table evidence
 |   |-- prisena-query/           DataFusion execution and Plan evidence capture
-|   `-- prisena-core/            Session kernel, Workspace discovery, and format composition
+|   `-- prisena-core/            engine-free Workbench Host, Workspace discovery, and delegated authority
 |-- src-tauri/
 |   |-- src/lib.rs               thin Tauri command façade, native pickers, and app lifecycle
 |   |-- resources/format-plugins/ generated first-party startup inventories

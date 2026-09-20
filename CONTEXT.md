@@ -450,7 +450,7 @@ The requirement that distinct Inspection Target kinds support the same Workspace
 _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
 
 **Format Plugin**:
-A repository-maintained package admitted by the fixed inventory to supply declared Inspection, Query or Generator capabilities with matching presentation identities. Its lifetime-fixed declarations distinguish Inspection ownership from Query provision, so a Query-only package need not own a format’s Inspection Sessions.
+A repository-maintained package admitted by the build-selected, verified inventory to supply declared Inspection, Query or Generator capabilities with matching presentation identities. Its lifetime-fixed declarations distinguish Inspection ownership from Query provision, so a future Query-only package need not own a format's Inspection Sessions.
 _Avoid_: Tauri plugin, Inspection Target, universal structure adapter
 
 **Inspection Owner**:
@@ -486,7 +486,7 @@ The first-party native process that owns its Inspection Sessions and execution e
 _Avoid_: Per-format process requirement, Per-Session process, plugin sandbox, host-owned Session arena
 
 **Default Format Worker**:
-The accepted first-party Rust Worker package for the target application. Its build-selected inspection adapters and declared Query/Generate capabilities own their Sessions and execution inside one Worker process; lazy process start does not select or add capabilities.
+The implemented first-party Rust Worker package for the application. Its build-selected inspection adapters and declared Query/Generate capabilities own their Sessions and execution inside one Worker process; lazy process start does not select or add capabilities.
 _Avoid_: fallback host, runtime plugin selection, one Worker per format, future external engine
 
 **Worker Package**:
@@ -590,7 +590,7 @@ The phase-labelled exact record joining an Application Build Plan and closed cur
 _Avoid_: Cargo fingerprint, mutable latest pointer, startup self-report, signing receipt
 
 **Application Worker Cutover**:
-The single product switch from the current static application to the engine-free host and complete Default Format Worker, removing host-resident format providers and alternate composition features in the same accepted build. Foundations may land earlier, but no shipped format mixes providers or switches independently.
+The completed 2026-09-20 product switch from the retired static application to the engine-free Host and one Default Format Worker. It removed host-resident format providers and alternate composition features in one build. Later build selection changes which public capabilities are compiled, but no shipped format mixes providers or switches at runtime.
 _Avoid_: runtime fallback, partial product migration, feature toggle, per-format switch
 
 **Capability Closure**:

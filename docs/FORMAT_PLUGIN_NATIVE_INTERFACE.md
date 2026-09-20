@@ -22,9 +22,11 @@
 > the last reference.
 > Session Query resolves through that Session's Inspection owner, freezes
 > a declaration-validated engine settings snapshot in the gRPC Job, and
-> validates a bounded immutable Run envelope before attachment. The Default
-> Format Worker executes DataFusion against its Session provider, fully drains
-> results and reports independent native plan and metric outcomes.
+> validates a bounded immutable Run envelope before attachment. When public
+> Query is selected, the Default Format Worker executes DataFusion against its
+> Session provider, fully drains results and reports independent native plan
+> and metric outcomes. DataFusion may remain an internal Open dependency when
+> public Query is absent.
 > Generate carries one native-path create-only grant into a Worker-owned
 > mode-0700 staging transaction, reports an honest publication disposition and
 > returns a bounded relative-path envelope. The host installs one current
@@ -33,7 +35,7 @@
 > output shapes and sequential direct fake ORC/Hudi helpers as dated foundation
 > evidence. [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
 > retires the production ORC/Hudi Generate Functions and helper closures;
-> six Rust writers remain.
+> the default build includes six Rust writers, each independently selectable.
 > The host and runtime implement exact local/remote source grants,
 > post-capacity credential request/supply, expiry/read gates and correlated
 > Connection Revision revocation with epoch failure on a missing
@@ -44,9 +46,9 @@
 > with Query and each Rust writer selected independently. Internal DataFusion
 > may remain for Open when public Query is disabled. Catalog validation occurs
 > before Hello; the built package is the one provider of each selected format.
-> The frontend capability store and availability
-> presentation are implemented. Signing, notarization and remote release
-> acceptance are not claimed; product routing evidence remains with #323.
+> The frontend capability store and availability presentation are implemented.
+> Signing, notarization and remote release acceptance are not claimed; the
+> dated routing evidence and limits are below.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
 Jobs, Query, generation, source/output authority, Worker loss or native
@@ -431,12 +433,11 @@ budgets plus the acknowledged control deadline.
 
 ## Implementation and acceptance
 
-The current implementation must cover the retained gates in ADR-0139 through
-ADR-0147: exact dual-lane/epoch admission; package and protocol
-faults; source/credential/revocation; Session publication/receipt/expiry;
-cross-Window scheduling and cancellation; Query engine/evidence/settings;
-six-writer generation/publication; per-Worker frontend availability; manual retry;
-owner/process teardown; and every local/contained-remote/native resource matrix.
+The implemented Worker seams cover exact dual-lane/epoch admission, package
+and protocol faults, source/credential/revocation, Session publication and
+receipt/expiry, cross-Window scheduling and cancellation, selected Query and
+Generate, frontend availability/retry and owner/process teardown. Evidence
+for a build or Browser Mock does not imply a native acceptance pass.
 
 The [Application Worker Cutover](decisions/0144-build-one-default-format-worker-with-the-application.md)
 happened once, on 2026-09-20 by
@@ -447,6 +448,20 @@ dependencies in the same product switch. No shipping format mixes providers
 or falls back to static execution; rollback is an exact source revert plus a
 rebuilt prior artifact/receipt through the build plan, never an in-process
 fallback.
+
+| Dated evidence | What passed | Limit |
+| --- | --- | --- |
+| [Cutover PR #344](https://github.com/prisena/prisena/pull/344), merged as `cfc058d86664e585b28075a3fcdc2aef885c9e4c` on 2026-09-20 | 760 Rust tests (4 ignored), 1,849 frontend tests, fmt/Clippy/typecheck/build, engine-free Host graph on both macOS targets, dev-profile prepared receipt `d4ab74e6…`, release-profile prepared receipt `b7be43c7…`, arm64 application receipt `9dc91173…`, and the required-size light/dark four-alignment Browser Mock matrix. Its pinned Silo CI gate passed. | The author could not run Docker locally; the CI result is separate from that local environment. The then-bundled ORC/Hudi helpers were retired later by #353. |
+| [Cleanup PR #353](https://github.com/prisena/prisena/pull/353), 2026-09-20 | Removed production C++ ORC/JVM Hudi generation while retaining their Rust inspection and Query routes; six Rust writers remained. | Older fake/helper lifecycle tests are historical only. |
+| [Build-selection PR #355](https://github.com/prisena/prisena/pull/355) and [frontend-pruning PR #356](https://github.com/prisena/prisena/pull/356), 2026-09-20 | Default and Paimon-only development-profile `.app` builds and exact receipts, final default `prisena:verify`, 1,853 frontend tests, selected-format Rollup module audit, and #355's pinned Silo CI gate passed. | Paimon-only Inspect and Generate bundles prove selected frontend roots; they are not a full native interaction matrix. |
+| Focused current multi-owner and availability checks, 2026-09-20 ([test-fixture PR #357](https://github.com/prisena/prisena/pull/357), merge `90c5d36b0f055421e1bf7432c196ef8b0505420f`) | The complete `availability_supervisor` target passed 9/9 after aligning its fixture with current selected Functions; `parquet_worker::public_worker_keeps_windows_independent_and_rejects_revision_drift` passed 1/1 with `format-parquet,query,generate-parquet`. | These prove the tested Worker owner/revision isolation and supervisor recovery, not native multi-Window focus, picker or teardown behavior. |
+
+The [source-revert and rebuilt-artifact rollback record](research/application-worker-cutover-rollback-20260920.md)
+compares the pre-cutover artifact with a cold rollback. Its one non-identical
+`Assets.car` is an unchanged `actool` reproducibility limit, not proof of a
+Worker byte drift. Current cutover/variant work has no complete real WKWebView
+picker/Open/Query/Generate/cancel/close/retry/quit acceptance, no x86_64
+application receipt, and no signed/notarized or remote-release acceptance.
 
 Browser Mock and isolated gRPC tests are supporting evidence only. Earlier
 helper tests are historical and do not prove current ORC/Hudi generation.

@@ -23,20 +23,34 @@ are not retractable capabilities or an OS sandbox.
 The exact Protobuf contract, inherited dual-lane gRPC transport, bounded Job
 runtime and default Worker package seam are implemented, and the Application
 Worker Cutover ([#322](https://github.com/prisena/prisena/issues/322),
-2026-09-20) made this redirect the shipped composition: `prisena-core` and the
+[PR #344](https://github.com/prisena/prisena/pull/344), 2026-09-20) made this
+redirect the application composition: `prisena-core` and the
 Tauri package `prisena` carry no Cargo features,
 `crates/prisena-core/src/host.rs` is the single Workbench host, the static
 `compatibility-all` kernel, the `selected-worker` feature, every
 `embeddedMigration` provider and every per-format Tauri command are gone, and
-the one `prisena-default-worker` package is the only provider. Its default
-build includes eight inspection adapters, public Query and six Rust Generate
-Functions; ADR-0148 selects subsets at build time while retaining one Worker
-and the featureless Host. The broader direction is
+the one `prisena-default-worker` package is the only provider. The default
+[build configuration](../build-configs/default.json) selects eight Inspection
+formats, public Query and six Rust Generate Functions. [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+and [PR #355](https://github.com/prisena/prisena/pull/355) allow validated
+subsets at build time while retaining one Worker and the featureless Host;
+[PR #356](https://github.com/prisena/prisena/pull/356) prunes unselected
+frontend format import roots. The broader direction is
 consolidated in the
 [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
-[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The following
-section records historical regression evidence only.
+[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The dated
+regression section below remains historical.
+
+| Merged change | Verified scope | Remaining acceptance |
+| --- | --- | --- |
+| [#344](https://github.com/prisena/prisena/pull/344), cutover `cfc058d` | 760 Rust tests passed with 4 ignored; 1,849 frontend tests; both-target Host graph gate; dev-profile prepared `d4ab74e6…`, release-profile prepared `b7be43c7…` and application `9dc91173…` receipts; required-size light/dark/four-Alignment Browser Mock matrix; pinned Silo CI. The [rollback record](research/application-worker-cutover-rollback-20260920.md) found 1,389 of 1,390 artifacts byte-identical, with `Assets.car` nondeterministic under unchanged input | Real native WKWebView and x86_64 application receipt unverified |
+| [#355](https://github.com/prisena/prisena/pull/355), configurable build | Default and Paimon inspection-only `.app` builds and exact selected package/receipt verification; Worker/Host and frontend gates; its Silo black-box lane passed | A reduced build receipt proves its selected artifact, not an untested format/source combination |
+| [#356](https://github.com/prisena/prisena/pull/356), frontend pruning | Rendered-module audit for Paimon-only Inspection and Generate bundles excludes unselected Delta/Hudi/Iceberg roots while retaining required child projections | Browser/bundle evidence does not replace native presentation acceptance |
+
+Signed credential UX, notarized artifacts and distribution acceptance remain
+separate and unverified. Browser Mock proves presentation only; the pinned Silo
+lane proves the tested remote Worker path, not a native WKWebView workflow.
 
 [ADR-0141](decisions/0141-own-inspection-sessions-in-format-workers.md) places
 Session identity, arena and publication inside the Worker. The host retains
@@ -45,8 +59,8 @@ state and immutable delivered Run evidence. Failed File Tabs reopen explicitly
 in their existing slots with fresh Session references; old Run provenance stays
 unchanged. Default Workers enforce supported local Open/Session limits and
 report their scope and use. The host owns no structure-resource audit or
-cross-Worker admission ledger. The production format Session model is
-implemented by the Default Format Worker's eight adapters since the cutover.
+cross-Worker admission ledger. The production Session model has eight possible
+Default Format Worker adapters; a build compiles its selected public subset.
 
 [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md) selects
 private tonic/prost gRPC with Protobuf common messages and bounded private JSON.
@@ -89,16 +103,18 @@ and the cutover landed with #322. DataFusion's workspace dependency policy
 remains unchanged.
 
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
-fixes the destination package graph: the featureless `prisena-core`/Tauri host,
-one `prisena-default-worker` executable and one frontend. ADR-0147 retires the
-ORC/Hudi C++/JVM helper resources. ADR-0148 makes the eight inspection features,
-public Query and six Rust writers a strict build-time selection; private
-DataFusion and child-reader dependencies can remain when their public entry
-is absent. A future engine needs a separate decision. The Application Build Plan retains
-worktree-local cache separation, closed source manifests, exact phase-labelled
-receipts/reports and atomic staging. It removed build selection, both cohort
-features, `embeddedMigration` and per-format product cutovers in one final
-switch (#322); ADR-0148 partially supersedes its fixed full-composition rule.
+fixes the package topology: the featureless `prisena-core`/Tauri host, one
+`prisena-default-worker` executable and one frontend. ADR-0147 retires the
+ORC/Hudi C++/JVM helper resources. ADR-0148 makes the eight possible
+Inspection formats, public Query and six Rust writers a strict build-time
+selection; private DataFusion and child-reader dependencies can remain when
+their public entry is absent. A future engine needs a separate decision. The
+Application Build Plan retains worktree-local cache separation, closed source
+manifests, exact phase-labelled receipts/reports and atomic staging. The
+cutover removed the former selection model, both cohort features,
+`embeddedMigration` and per-format product
+cutovers in one switch; ADR-0148 partially supersedes its fixed
+full-composition rule with a new closed build configuration.
 The package retains a validated internal adapter catalog; `all-formats` is an
 inspection feature alias, and validated reduced compositions can be staged.
 
@@ -112,7 +128,11 @@ carry invalidation only, consumers share one observable frontend module, and
 native dispatch stays authoritative. A persistent Status Bar summary opens the
 safe per-Worker recovery panel. Worker epoch loss preserves labelled last-
 delivered File evidence and immutable Runs while making old Session references
-uncallable. This design is accepted and unimplemented.
+uncallable. This design reached the application in
+[PR #344](https://github.com/prisena/prisena/pull/344); selected frontend
+registration and reduced bundle pruning followed in
+[PR #355](https://github.com/prisena/prisena/pull/355) and
+[PR #356](https://github.com/prisena/prisena/pull/356).
 
 [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 puts each Generation Attempt, typed writer, hidden
@@ -319,21 +339,21 @@ remote distribution, signing or notarization acceptance.
 
 ## Offline generation module
 
-`prisena-generator` owns the independent Generation Attempt lifecycle, exact
-TPC-H row generation and eight format-native writers. Its small interface
-accepts native directory authority and a validated specification, exposes a
-bounded current snapshot, and resolves only complete published results. One
-process worker limits generator concurrency; Window close and normal app quit
-synchronously revoke late admission and drain active work. Recursive cleanup
-walks retained directory handles and never reopens a substituted staging path.
+`prisena-generator` owns TPC-H rows and six Rust format-native writer
+implementations. A build selects each Generate capability independently from
+the selected Inspection formats; ORC/Hudi writers and their non-Rust helpers
+are retired. The Default Format Worker owns each accepted Generation Attempt,
+its bounded Job, hidden staging tree, complete validation, no-replace
+publication and cleanup. Window close and normal app quit revoke late
+admission and drain active work. Recursive cleanup walks retained directory
+handles and never reopens a substituted staging path.
 
-`prisena-core::generator` resolves the exact local Root only for explicit
-generation and sends published output references through the existing Open
-functions. Tauri's six generator commands derive ownership from the calling
-WebviewWindow and own only the picker, resource location, Finder reveal and
-native lifecycle. The one generation controller a Window mounts uses strict
-decoders and at most four sequential polls per second; it owns no source truth
-or Inspection Session.
+The featureless Host delegates one create-only local output grant and keeps
+the current Window Published Generation Binding after result receipt. Tauri
+owns the picker, Finder Reveal and native lifecycle; the frontend controller
+uses strict decoders and at most four sequential polls per second. It owns no
+source truth or Inspection Session. Ordinary fresh Open of published output
+still passes through the selected format's Worker-owned Open capability.
 
 ADR-0092 adds the generation Tab, a Session-less Workbench Tab
 kind. `generation/tab-opened` appends one Tab per job to the asked-for Pane
@@ -351,7 +371,8 @@ Each writer consumes its own settings; Delta and Iceberg have independent
 nested Parquet options. Native range/combination/structural admission precedes
 creation, and the accepted values remain immutable through progress/results.
 ADR-0147 retires the old C++ ORC and JVM Hudi writers and their writer options.
-The six retained Rust writers use the Worker-owned staging, cancellation/drain
+Only selected Rust writers enter a built Worker and the Generator Activity's
+format choices; each uses the same Worker-owned staging, cancellation/drain
 and publication authority.
 
 See [the complete generator contract](DATA_GENERATOR.md) and ADR-0088, ADR-0089, ADR-0091 and ADR-0093
@@ -466,7 +487,7 @@ not relax any read-only SQL, remote transport or opened-table interface.
   or failure; the leaf shares complete ordered split reading and retained
   table/Partition/Bucket scope selection with local Preview. It creates no
   Run and the full remote response stays within the 2 MiB Preview bound.
-- **Implemented next, not release-accepted:** ADR-0053 through ADR-0056 and
+- **Dated pre-cutover remote slice (2026-08-30), not release-accepted:** ADR-0053 through ADR-0056 and
   [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) define application-wide
   Connection/settings authority, per-native-Window Workbenches, one concrete
   guarded S3 module, local/remote format adapters, and unchanged Session/query
@@ -489,8 +510,10 @@ not relax any read-only SQL, remote transport or opened-table interface.
   Operator, frozen positive/negative object closure, retained Manifest plus
   Parquet/ORC/Avro child structure, and fresh-budget Query. The three sibling
   modules likewise receive only caller-owned revision-aware storage and retain
-  their own positive/negative closures; core alone owns leases, credentials,
-  S3 transport, and lifecycle. The local debug-bundle native functional matrix
+  their own positive/negative closures; core then owned leases, credentials,
+  S3 body transport, and lifecycle. The cutover moved object-body reads and
+  format Sessions to the Worker, as the current architecture below states.
+  The local debug-bundle native functional matrix
   for the three formats passes; properly signed/entitled native credentials, broader
   provider/adversarial coverage, and delivered-artifact acceptance remain open.
 - **Last updated:** 2026-08-30
@@ -512,19 +535,15 @@ The final target ownership is specified in
 ADR-0056. It adds no universal storage or plugin interface:
 
 ```text
-AppRuntime
+Application Host
 ├── application_settings + ConnectionAuthority       application-wide
-├── remote_access                                    one guarded S3 client path
-├── WindowDirectory
-│   └── WindowWorkbench                              zero/one Root per Window
-│       └── existing Inspection Session interface
-│           ├── local | remote Parquet random read
-│           └── local | contained remote table storage
-│               ├── Paimon / Bound Snapshot+Schema
-│               ├── Iceberg / Bound Snapshot
-│               ├── Delta / Bound Version
-│               └── Hudi / Bound Instant
-└── process query gate
+├── remote_discovery                                 S3 metadata only
+└── Window Workbench                                 zero/one Root per Window
+    └── opaque Session handles + delegated source authority
+        └── one Default Format Worker
+            ├── format-source adapters               contained object-body reads
+            ├── format leaves                        exact arenas and providers
+            └── prisena-query                        public only when selected
 ```
 
 Connections and Mounted Root Specifications are application-wide. Runtime
@@ -545,10 +564,13 @@ a registry-derived target; process-local gates reject revoked requests and
 late completions. The caller-derived Window directory now owns an isolated
 Workbench per native Window and enforces zero/one path ownership.
 
-`prisena-core::remote_access` now implements the sole S3 signer, transport,
-revision guard, retry scheduler, request ledger, concurrency admission,
-transfer-buffer boundary, and bounded process-local range cache. Remote Read
-Budget Policy V2 owns those runtime limits. Each table adapter stages optional
+`prisena-core::remote_discovery` owns the Host's bounded bucket/region checks,
+Mounted Root listing and format recognition, using its own signer but reading
+no object body. The Default Format Worker's format-source adapters under
+`crates/prisena-default-worker/src/` own contained object-body transport,
+revision guards, retry/read accounting and bounded range/cache behavior under
+the delegated source authority and Remote Read Budget Policy V2. Each table
+adapter stages optional
 observations transactionally, reserves its required final-freeze work, retains
 an exact sorted positive/negative closure, and remeasures its namespaced keys,
 revision guards, object-set owner, and one retained lease/binding without
@@ -557,17 +579,19 @@ table-rooted Operator; Iceberg, Delta, and Hudi receive only their narrow
 caller-owned revision-aware storage seam. None receives an Access Lease,
 credential, bucket, endpoint, signer, catalog, or arbitrary object-key API.
 `prisena-parquet` owns the asynchronous random-read interface used to capture a
-complete remote structure arena and perform guarded live reads. Core publishes
-that ordinary Session shape through a Mounted Root and registers a private
-guarded reader factory for DataFusion without exposing raw `AmazonS3`.
+complete remote structure arena and perform guarded live reads. The Worker
+publishes its Session and registers the exact private provider for internal
+or selected public DataFusion use; the Host retains only opaque handles and
+bounded safe presentation, never a reader factory or raw `AmazonS3`.
 Successful operations retain safe source/read summaries; remote-capable shell
 failures use one bounded typed envelope. Open Latest reacquires a fresh
 credential Generation through the source Session's exact retained Connection
 Revision and Mount binding. Connections Activity, Bucket Discovery/manual
 Mount, Root listing/activation, Preview/Page Detail/Query, contained remote
 Paimon/Iceberg/Delta/Hudi, deterministic injected-transport integration, and
-the compatible pinned Silo matrix are composed. The three-format local
-debug-bundle WKWebView lifecycle passes functionally; complete
+the compatible pinned Silo matrix are composed. The dated pre-cutover
+three-format local debug-bundle WKWebView lifecycle passed functionally;
+it is not the current cutover's native acceptance. Complete
 provider/adversarial coverage,
 signed/entitled native credentials, notarized artifact, and shipping-exclusion
 acceptance remain pending. `prisena-query` remains
@@ -1338,35 +1362,31 @@ general window mutation commands.
 
 ## Modules and interfaces
 
-### Accepted target modules — implementation pending
+### Current Worker composition — implemented, acceptance scoped
 
 | Module | Interface | Responsibility |
 | --- | --- | --- |
 | Format-neutral host | Window/Workspace registries plus generic Worker/Job/Session/output handles in `prisena-core` and Tauri | Own host presentation, Connections, Settings, discovery, native pickers and bounded records; own no format, engine, writer or helper implementation. |
 | Format Plugin contract/host | Protobuf/catalog identities, fixed inventory, package admission, two inherited gRPC lanes and per-Worker supervisor | Own exact compatibility, Worker Availability/epochs and native routing/fencing without format evidence. |
-| Default Format Worker | Worker runtime plus `prisena-default-worker` `all-formats` binary | Own eight Inspection adapters, Sessions, DataFusion Query, Preview/Introspect, six Rust writers, staging and publication. |
-| Frontend Format Registry | Generated semantic Function/target/prerequisite/profile catalog and compiled format modules | Own format-native route/evidence/editor implementations, not live Worker state. |
+| Default Format Worker | Worker runtime plus one `prisena-default-worker` executable built with selected Cargo features | Own the selected public Inspection adapters, Worker Sessions and Jobs, selected public Query and Rust Generate Functions, and format-native Preview/Introspect. Internal DataFusion and child readers may remain for Open without publishing their public Functions. |
+| Frontend Format Registry | Complete generated semantic Function catalog and build-selected format modules | Own format-native route/evidence/editor implementations for selected targets, not live Worker state; private table child readers do not create standalone targets. |
 | Format Capability Directory | Revisioned native projection plus one observable store per realm | Derive Function Callability, Status Bar recovery and lost-Session presentation without granting authority. |
-| Application build orchestration | Fixed Application Build Plan, closed source manifest, per-role worktree caches, atomic staging and phase-complete receipt | Build/verify one host, frontend and complete Worker Package with no format selection. |
+| Application build orchestration | Strict `build-configs/*.json` input, Application Build Plan, closed source manifest, per-role worktree caches, atomic staging and phase-complete receipt | Resolve and bind the selected Inspection/Query/Generate closure to one Host, one Worker and one frontend; verify the exact package and application receipt. |
 
 The [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
 [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) documents are the detailed
 interfaces. `format-host:check` must prove the host graph has no engine/format/
-Worker-runtime/helper path. The application switches all eight formats once;
-there is no mixed-provider target state.
+Worker-runtime/helper path. One build selects the public format set together;
+there is no mixed-provider target state or in-process fallback.
 
-### Implemented baseline module map
+### Current module map and retained baseline details
 
 > [!WARNING]
-> The prose/table below was written for the static application and the
-> pre-Job Worker foundations. Since the Application Worker Cutover (#322) the
-> format leaf crates, `prisena-query`, `prisena-generator` and
-> `prisena-capture` are reached only from the Default Format Worker, never
-> from `prisena-core`. Use it to locate code and the behavior the Worker
-> preserves; do not copy its core composition, immutable startup registry,
-> host ports/candidates/accounting or selected build model into the target
-> modules above.
+> Dated static-kernel explanations elsewhere in this document are regression
+> history. The current rows below use the cutover and ADR-0148 composition:
+> format leaves, `prisena-query`, `prisena-generator` and `prisena-capture`
+> are reached from the selected Default Format Worker, never `prisena-core`.
 
 The frontend-independent kernel is split by concern so a second frontend, or a
 CLI, can take only what it needs. `prisena-model` holds the types and pure
@@ -1376,28 +1396,26 @@ and weighs its axes with (ADR-0087); `prisena-capture` owns bounded Open
 lifecycle,
 progress, cancellation/drain, reservations, and retained-resource audit.
 `prisena-parquet`, `prisena-orc`, `prisena-avro`, `prisena-csv`,
-`prisena-paimon`, `prisena-iceberg`, `prisena-delta`, `prisena-hudi`, and
-`prisena-query` own their format-native evidence, four table-revision arenas,
-and DataFusion execution. Format leaves never call one
-another — `prisena-core` composes them — with one retained historical
-exception: `prisena-paimon` reuses the Parquet footer loader for a
-Parquet-backed data file. ORC and Avro Paimon children are captured by core
-through their peer leaf interfaces. `prisena-core` is the composition: the `Workbench`
-Session kernel, Workspace discovery, and `FileOverview` as the union across
-formats. It selectively re-exports shell-facing evidence types, so a shell can
-depend on the kernel alone. No crate in this set depends on Tauri. `src-tauri` is one
-consumer of that kernel — its main `tauri::generate_handler!` list registers
-85 commands, and it owns the native
-pickers that obtain the user's authorization for a path, and the application
-lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
-shell's job because only the shell can obtain that authorization; validating it
-is the kernel's, so no frontend can widen discovery by handing over a string.
+`prisena-paimon`, `prisena-iceberg`, `prisena-delta` and `prisena-hudi`
+own format-native evidence and the four table-revision arenas;
+`prisena-query` owns DataFusion execution. Format leaves do not call one
+another except Paimon's accepted reuse of the Parquet footer loader. The
+selected Default Format Worker composes those leaves and privately captures
+admitted Parquet/ORC/Avro children inside table Sessions. `prisena-core` owns
+the format-neutral Workbench, source authority, Workspace discovery and
+bounded host presentation records, with no engine or format leaf dependency.
+No crate in this set depends on Tauri. `src-tauri` owns native pickers, Window
+and OS adapters and application lifecycle; it does not implement format
+inspection. Native picker or Root authority grants a source, and Worker
+admission validates its use, so the frontend cannot widen discovery by
+handing over a string.
 
 `prisena-format-plugin-build` is a separate build-time module. Its
-`FormatBuildWorkspace` interface accepts one fixed request (profile and current
-macOS target) and owns the deterministic Application Build Plan, worktree-local
-cache cohorts, the closed tracked-plus-dirty source manifest, the all-format
-Default Format Worker build and package declaration,
+`FormatBuildWorkspace` interface accepts the build profile, macOS target and
+strict repository-local configuration. It owns the normalized selection,
+deterministic Application Build Plan, worktree-local cache cohorts, the closed
+tracked-plus-dirty source manifest, the selected Default Format Worker build
+and package declaration,
 startup admission, atomic active staging, host and frontend builds, `.app`
 assembly, phase-complete receipts, execution reports and the engine-free host
 graph gate (see [the build plan](APPLICATION_BUILD_PLAN.md)). It depends on the
@@ -1430,22 +1448,22 @@ to the implementation.
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route plus one replaceable route-local Preview slot, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route. A Page remains its ordinary Route through Introspect; Stored payload is its one direct typed child |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
-| Format frontend registration | The generated catalog (`formatPluginStartup.generated.ts`), eight `FormatFrontendModule`s, strict directory decoder/admission, one `FormatCapabilityStore` per realm and the `FormatCapabilities` facade under `src/formats/frontend/` | Keep one frontend bundle; cross-check every compiled module against the generated eight-format catalog (one owner per Function, exact ownership, acyclic same-format prerequisites); strictly decode the native Format Capability Directory and admit it per root/Worker scope; derive Function Callability (`syncing` / `requestable` / `unavailable` with a reason) from live Worker state through one observable store per main/Editor realm; map actions through format-owned helpers, with `notProvided`, `notApplicable` and `unresolved` carrying no fabricated Function ID; keep table child routes parent-owned; perform no discovery, native authority or Workspace lifecycle transition beyond handing each applied directory to the owner reducer's epoch-loss transition |
-| Format build orchestration | `FormatBuildWorkspace`, `prisena-format-build` and `check_host_graph` in `crates/prisena-format-plugin-build` | Resolve the fixed Application Build Plan (one all-format Default Format Worker, one frontend and one host) for the current macOS target and profile; hash the closed current source closure; build the Worker into its own cache cohort, validate its printed package declaration and render manifest, operation catalog and inventory; admit the staged tree through real startup; atomically replace one worktree-local active tree; build the host and frontend and assemble the exact per-platform `.app`; bind every phase to a prepared/development/application receipt; archive commands, cache state, Cargo units and timings, work, sizes and resource counters; and reject engine, format, Worker-runtime or helper packages in the host graph. Own no runtime format operation or Tauri lifecycle |
+| Format frontend registration | The complete generated catalog (`formatPluginStartup.generated.ts`), build-selected `FormatFrontendModule`s, strict directory decoder/admission, one `FormatCapabilityStore` per realm and the `FormatCapabilities` facade under `src/formats/frontend/` | Keep one selected frontend bundle; cross-check its compiled module subset against the complete managed catalog (one owner per declared Function, exact ownership and acyclic same-format prerequisites); strictly admit the native Format Capability Directory and derive live Function Callability per realm; map actions through format-owned helpers without fabricated Function IDs; keep table child routes parent-owned and private even when their standalone formats are unselected; own no native authority or Workspace lifecycle |
+| Format build orchestration | `FormatBuildWorkspace`, `prisena-format-build` and `check_host_graph` in `crates/prisena-format-plugin-build` | Parse and validate one `build-configs/*.json` selection; resolve its Inspection, Query and per-format Generate closure into one Worker, frontend and featureless Host; bind config and source identities to cache, package declaration, inventory, staging and phase-complete receipts; admit the staged Worker through real startup; assemble the exact per-platform `.app`; and reject engine, format, Worker-runtime or helper packages in the Host graph. Own no runtime format operation or Tauri lifecycle |
 | Format operation contract | Generated Protobuf descriptor, exact contract/catalog identities and fixed gRPC bounds in `crates/prisena-format-plugin-contract` | Define the two common gRPC services and typed identity/lifecycle/authority/policy/transfer messages; derive one platform/SDK-specific identity from the descriptor set, RPC modes, fixed bounds and semantic revisions; keep format-private JSON behind exact schema digests without defining a common evidence shape |
 | Format worker runtime | `run_native_worker_process`, `GrpcWorkerRuntime` and its private `JobRuntime` in `crates/prisena-format-worker-runtime` | Validate the cleared process envelope, exact three inherited Unix streams, startup Request/Hello/Stopped correlation and compiled catalog before serving two one-shot tonic connections; bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity; own bounded submission retirement, oldest-eligible queues, class/Session/Window capacity, credential readiness, coalesced progress, cancel drain, repeatable result fetch/receipt/expiry, orphan Open Session release, retained projection admission, owner release and shutdown around one private adapter seam |
-| Default Format Worker package | Private adapter catalog and one `prisena-default-worker` executable in `crates/prisena-default-worker` | Own unconditional DataFusion and the eight exact internal format-feature closures; validate unique owners, prerequisite graphs, complete callable Functions and private profiles; bind the canonical private-catalog digest into Request/Hello; route every Session-bound Job/projection and Session/process cleanup through the publishing adapter. The `all-formats` binary with all eight production adapters is the shipped Worker; the non-shipping lifecycle adapter remains a test lane, and isolated-feature binaries cannot be staged as an application |
+| Default Format Worker package | Private adapter catalog and one `prisena-default-worker` executable in `crates/prisena-default-worker` | Assemble the selected public format adapters and Function/operation closure; validate unique owners, prerequisites, callable Functions and private profiles before Hello; bind the canonical private-catalog digest into Request/Hello; route each Session-bound Job/projection and cleanup through its publishing adapter. `all-formats` is an Inspection feature alias, not a required product topology. Public Query and each of six Rust writers are independently selectable; DataFusion can remain private for Open even when public Query is absent. The lifecycle adapter is non-shipping |
 | Workbench host | `ProcessWorkbenchRuntime`, `FormatWorkerRegistry`, `Workbench`, `FormatJobTarget` and `PrivateFormatPayload` in `crates/prisena-core/src/host.rs`, the single host composition | Own Window-scoped prepared submissions and Job/result bindings; derive Worker/function/private schema from the admitted catalog; expose generic submit/reconcile/poll/cancel/fetch/receipt/retire/project/release operations; retain no source byte port, candidate, host scheduler or format evidence |
 | Format worker host connection | `WorkerConnection` in `crates/prisena-format-plugin-host` | Consume each inherited Unix stream once through a custom tonic connector; validate matching control/bulk Hellos and exact identities; stage bounded inputs; submit/reconcile/poll/cancel Jobs; fetch and receipt immutable results; issue retained projections and owner release; refuse reconnect. The startup supervisor attaches both lanes before Ready |
 | Semantic Mark Registry | `design/icon-system/` compiled by `scripts/semantic-marks/compile.ts` (`check` / atomic `write`) into `src/generated/semanticMarks.{ts,css}`, read only behind `WorkbenchIcon`, `Glyphs.tsx` and `storageMarkAdapter` | Own every in-application mark's stable id, meaning, Color Owner, per-namespace Render Profile renditions and named variants, bindings from typed facts and from the Shell's icon names, colour derivation against both surfaces, the audit and the specimen catalog; own no App Icon, no caller, and no classification of rendered strings |
 | Native Workspace Root registry | Discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or committed S3 Mount Root per native Window, opaque references, generation-scoped lazy listings, bounded recognition, and discovery caches; activation can open recognized file targets, Paimon/Delta/Hudi table directories, or an explicit Iceberg metadata JSON without exposing a path or object key to the WebView |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |
-| Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project every structure page without source I/O, and keep Preview/Page Detail/query as separately validated live source reads |
-| Native Paimon table inspection | The `prisena-paimon` module interface, reached after `prisena-core` resolves a Paimon Session or opens an authorized table directory | Select one exact Snapshot then its exact referenced Schema and build one immutable Current Revision arena: preserve Manifest occurrences, shared artifacts, entry occurrences and data identities; derive exact active/inactive/conflict membership, typed layout/changelog/index/DV/provider evidence; retain bounded raw-value owners; let core compose each admitted active Parquet, ORC, and Avro child arena; and mint namespace-specific evidence, artifact, and File References. Existing Manifest operations are thin projections over this arena. Structure projection performs no later source read; format-native live reads and Query remain validated. `activate_workspace_entry` runs this same open on a discovered table directory |
-| Native Iceberg table inspection | The `prisena-iceberg` module interface, reached after core resolves an Iceberg Session or an authorized metadata JSON | Bind the explicit metadata value to one exact v1/v2 Snapshot; retain and audit metadata, Manifest, data, and delete inventories; mint admitted Parquet/ORC/Avro member references; and construct the exact uncached static provider over caller-owned local or contained storage. Catalog refresh, v3, encryption, and Puffin DV remain typed terminal outcomes |
-| Native Delta table inspection | The `prisena-delta` module interface, reached after core resolves a Delta Session or an authorized table directory | Reconcile one exact Bound Version from JSON/checkpoint/sidecar inputs; retain protocol, metadata, action, data/CDF/DV, member, and resource-account evidence; and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
-| Native Hudi table inspection | The `prisena-hudi` module interface, reached after core resolves a Hudi Session or an authorized table directory | Select one completed Timeline Instant; retain Timeline, File Group, File Slice, artifact/log, capability, provider-inventory, and resource-account evidence; mint admitted active-base references; and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unproved table-version, MDT/LSM, index, and payload paths remain explicit |
-| Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
+| Native Parquet inspection | The `prisena-parquet` module interface, reached by the selected Worker adapter after source admission | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project every structure page without source I/O, and keep Preview/Page Detail as separately validated live source reads; public Query exists only when selected |
+| Native Paimon table inspection | The `prisena-paimon` module interface, reached by the selected Worker adapter after an authorized table-directory Open | Select one exact Snapshot then its exact referenced Schema and build one immutable Current Revision arena: preserve Manifest occurrences, shared artifacts, entry occurrences and data identities; derive exact active/inactive/conflict membership and typed layout/changelog/index/DV/provider evidence; retain bounded raw-value owners; let the Worker compose each admitted active Parquet, ORC and Avro child arena and mint namespace-specific references. Structure projection performs no later source read; format-native live reads remain validated, and public Query exists only when selected |
+| Native Iceberg table inspection | The `prisena-iceberg` module interface, reached by the selected Worker adapter after an authorized metadata JSON Open | Bind the explicit metadata value to one exact v1/v2 Snapshot; retain and audit metadata, Manifest, data, and delete inventories; mint admitted Parquet/ORC/Avro member references; and construct the exact uncached static provider over caller-owned local or contained storage. Catalog refresh, v3, encryption, and Puffin DV remain typed terminal outcomes |
+| Native Delta table inspection | The `prisena-delta` module interface, reached by the selected Worker adapter after an authorized table-directory Open | Reconcile one exact Bound Version from JSON/checkpoint/sidecar inputs; retain protocol, metadata, action, data/CDF/DV, member, and resource-account evidence; and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
+| Native Hudi table inspection | The `prisena-hudi` module interface, reached by the selected Worker adapter after an authorized table-directory Open | Select one completed Timeline Instant; retain Timeline, File Group, File Slice, artifact/log, capability, provider-inventory, and resource-account evidence; mint admitted active-base references; and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unproved table-version, MDT/LSM, index, and payload paths remain explicit |
+| Native Execution Run | `prisena-query` behind the selected Worker's Query operation | When public Query is selected, own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts and derived Plan Projections; internal DataFusion use by Open does not publish a Query Function |
 | Presentation | Scoped Workbench projections plus typed leaf props under `src/components/`, using `AccountGridPage` and its evidence primitives | Render every ordinary File and Run middle page as an Account Grid of identity, claims, coverage/provenance-declared evidence, bounded collections, and a typed boundary. Query and Plan remain the two full-bleed exceptions; presentation never invents or rewrites native evidence |
 | Contextual Tool projection | `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Admit Evidence plus Preview for File, conditionally admit matching Physical entries after explicit Parquet Page or ORC Stream Introspect, admit Run Result only for Run, and admit no contextual View for no active Tab; mere Page/Stream selection changes no Tool availability. Own no layout or evidence |
 | Tool Dock adapter | `WorkbenchDockHost`, `WorkbenchLayoutControls`, plus the fixed Explorer, shared Outline, `ActiveEvidenceView`, `PreviewToolView`, `PhysicalEntriesToolView`, and `RunResultToolView` renderers | Project Tool Dock state into Primary/Secondary/Bottom regions, including a labelled empty-region drop target, four normal Bottom Panel Alignments, finite viewport-derived resize bounds, full-content maximize occlusion, and one-row Panel title; keep Tool drag/menu, Panel maximize/close, and separator interaction independent; project exact typed File Evidence/Preview/Physical entries or Run Results without dispatching Editor Tab ownership transitions |
@@ -2036,7 +2054,13 @@ there is no filesystem watcher. `remove_workspace_root(rootId)` removes only
 that Root registry entry and the corresponding frontend discovery projection.
 Sessions already created from its entries remain independently open.
 
-## Open-file sequence
+## Open-file sequence — historical static-kernel reference
+
+> [!WARNING]
+> This per-format picker sequence predates PR #344. The current shell accepts
+> a selected local source through generic Host commands and submits a Worker
+> Open Job; it does not expose `pick_parquet` or `open_latest_revision` as
+> per-format execution commands. The diagram is retained for regression context.
 
 ```mermaid
 sequenceDiagram
@@ -2074,7 +2098,12 @@ falls back to its nearest valid ancestor; a Page route restarts at its Column
 Chunk. It never reuses a Page ordinal, preview, or Node Reference from the source
 Revision.
 
-## Inline Parquet inspection sequence
+## Inline Parquet inspection sequence — historical static-kernel reference
+
+> [!WARNING]
+> The command names and post-Open Page-header scan below predate PR #344.
+> Current Parquet Open retains its admitted Page inventory; later Preview and
+> Page Detail are bounded Worker live-read Jobs over that Session.
 
 ```mermaid
 sequenceDiagram
@@ -2139,12 +2168,18 @@ and must not be inferred from the ordinal or decoded value. The parquet-rs
 interface spike and possible upstream PR are tracked in
 [issue #93](https://github.com/prisena/prisena/issues/93).
 
-This flow is independent from `run_query`: it creates no DataFusion
-`SessionContext`, Run ID, Plan Artifact, or Latest Run mutation. It also does
-not enter the global query mutex. Metadata paging and inline-data paging use
-separate offsets and completion guards in the owning Inspection Session.
+This flow submits no Query Worker Job and creates no Run ID, Plan Artifact or
+Latest Run mutation. Its Preview/Detail admission is independent of public
+Query capacity. Metadata paging and inline-data paging use separate offsets
+and completion guards in the owning Inspection Session.
 
-## Query sequence
+## Query sequence — historical static-kernel reference
+
+> [!WARNING]
+> The sequence and single process-wide mutex below describe the pre-cutover
+> static host. Current public Query exists only when selected by ADR-0148 and
+> runs as a bounded Worker Job under ADR-0142; internal DataFusion use for
+> Open does not publish SQL or a Run action.
 
 ```mermaid
 sequenceDiagram
@@ -2178,12 +2213,18 @@ A fresh `SessionContext` is created for every query. The fixed table name is
 `data`. `SQLOptions` disables DDL, DML, and statement execution. This is a
 read-only restriction, not a general resource or security sandbox.
 
-Only one query executes at a time across all Sessions. The mutex serializes
-calls; it does not share Runs or provide cancellation, priority, rejection, or
-a visible wait queue. A failed command does not replace the Session's prior
-successful Latest Run.
+The current Worker admits at most one unfinished Query per Session and applies
+the acknowledged, frozen Job policy to its shared queue and capacity. Query
+supports explicit cancellation and drain; a failed Job does not replace the
+Session's prior successful Latest Run. The older process-wide mutex model
+belongs to the historical static-kernel command table below.
 
-## Native command interface
+## Native command interface — historical static-kernel reference
+
+> [!WARNING]
+> The per-format Tauri commands and command count below predate PR #344 and
+> are retained only for regression context. The current shell uses generic
+> Worker Job/Session commands; format-specific operations stay in the Worker.
 
 All successful response structs serialize field names as camelCase. Existing
 local failures remain strings; remote-capable Session, Bucket Discovery, and
@@ -2866,15 +2907,16 @@ identity or metric comparability. Missing observations are unavailable rather
 than zero, and Raw remains authoritative for each side.
 
 This behavior creates no backend state and makes no additional native call.
-`run_query` remains the only query/Plan command; closing the view or replacing
-the latest Run discards the Phase Pair. Cross-Run and cross-engine Plan
+The selected Query Worker Job remains the only source of that Run's Query and
+Plan evidence; closing the view or replacing the Latest Run discards the
+Phase Pair. Cross-Run and cross-engine Plan
 Comparison, persistence, linked navigation, and semantic deltas are deferred.
 
 ## Capacity and performance limits
 
 | Limit | Value | Purpose |
 | --- | ---: | --- |
-| Open Budget schema / default policy | `2` / `open-budget-v2` | One validated policy is cloned per attempt; Workbench replacement affects only later Opens and is the seam for a future settings panel. V1 is not interpreted as V2 |
+| Open Budget schema / default policy | `2` / `open-budget-v2` | One validated policy is frozen per accepted attempt; a native Settings change affects later Opens, not a published Session. V1 is not interpreted as V2 |
 | Remote Read Budget schema / policy | `2` / `2` | Every remote Open, live read, Query, or later Physical Detail operation freezes model-owned request/attempt/byte/object/time/concurrency/cache limits; it grants no object authority |
 | Retained bytes per Session | 256 MiB | Reject a complete snapshot before publication rather than evicting, refetching, spilling, or retaining a prefix |
 | Accounted attempt high-water / metadata source bytes | 512 MiB / 512 MiB | Bound simultaneous retained-plus-temporary reservations and bytes observed while capturing structure |
@@ -2995,33 +3037,35 @@ The current trust model is one trusted local user. Tauri grants the default core
 capability, title-bar start-dragging, and the open dialog only to the exact
 `main` label and native-minted `prisena-window-*` labels, not arbitrary
 Windows. A local Workspace Root path may enter native state only through
-`pick_local_workspace_root`; direct Target paths may enter only through their
-native file/table pickers. The WebView receives
+`pick_local_workspace_root`; direct Target paths may enter only through the
+generic native file/directory picker. The WebView receives
 display strings but can invoke enumeration or activation only with opaque
 Root, Entry, Cursor, and Session references owned by its invoking Window.
 When scanning a directory or activating a
 candidate, native code revalidates that it remains canonical, non-symlinked,
-and beneath the authorized Root. `open_latest_revision` similarly accepts an
-opaque Session ID and may reuse only the canonical path already retained for
-that Session. Page inventory and inline preview also accept only an opaque
+and beneath the authorized Root. The Open Latest action addresses an opaque
+Session handle and reacquires only that Session's retained canonical local
+source or exact remote Connection Revision/Mount binding before a fresh Worker
+Open Job. Page inventory and inline Preview also accept only an opaque
 Session ID plus validated structural ordinals or a typed Parquet scope; the
 WebView cannot supply byte offsets or a replacement path. There is no arbitrary
 WebView path/object-key command, broad filesystem capability, shell command,
 watcher, or data-cache persistence interface. Contained S3 access exists only
-behind a committed native Connection/Mount, one `AccessLease`, and
-`prisena-core::remote_access`; non-secret settings and Keychain credential
-authority remain native-owned.
+behind a committed native Connection/Mount and a revision-bound `AccessLease`;
+non-secret settings and Keychain credential authority remain native-owned.
+The Host's `prisena-core::remote_discovery` reads metadata only, while the
+delegated Worker source adapter performs contained object-body reads under
+its own read budget and revision checks.
 
-A Paimon table directory path enters native state through the folder picker
-behind `pick_paimon_table`, or through Explorer activation of a directory the
-Root's own discovery already classified as a table candidate (ADR-0021's
-amendment) — the WebView passes only the Root's opaque `rootId` and the
-candidate's opaque `entryId`, never a path, and native code revalidates the
-resolved directory (canonical, non-symlinked, beneath the authorized Root)
-before opening it, the same check a plain directory activation gets.
-`open_paimon_data_file_as_target` cannot accept an arbitrary path either — it
-accepts only a `fileReference` already minted by that Session's validated
-walk. An opened Paimon table's own metadata is untrusted
+A Paimon table directory enters native state through the generic local source
+picker or Explorer acceptance of a directory the Root's verified recognition
+catalog classified as a selected table target. The WebView passes only opaque
+Root and Entry references; the Host revalidates the authorized source and
+delegates its exact scope to the Worker. The Paimon adapter validates and
+publishes the bound Snapshot/Schema/Manifest closure inside its Worker Session.
+Opening one data file as an independent target accepts only a File Reference
+minted by that validated walk and requires its standalone format to be in the
+selected build; it never accepts a renderer path. An opened Paimon table's own metadata is untrusted
 input in exactly the same sense as a Parquet footer. Reads are confined by
 open-time validation over the pinned snapshot — temporal, not physical,
 containment, since the dependency itself cannot be confined at the filesystem
@@ -3029,15 +3073,15 @@ layer. The gate's allowlist rules and its known symlink and denial-of-service
 exclusions are recorded once in [Security Policy](../SECURITY.md) rather than
 restated here.
 
-Delta and Hudi local directories enter through their native directory pickers
-or opaque recognized Workspace entries. Iceberg local Open is deliberately
-two-step: a native directory picker authorizes the table root, then a native
-file picker selects one explicit metadata JSON beneath that root. Remote Open
-can start only from an opaque entry already recognized beneath a committed
-Mounted Root. Core maps that authority into caller-owned revision-aware
-storage for `prisena-iceberg`, `prisena-delta`, or `prisena-hudi`; the leaf
-never receives the Access Lease, Connection, bucket, endpoint, credential, or
-raw object key. Every unknown read and all mutation methods are denied.
+Delta and Hudi local directories enter through the generic native source
+picker or opaque recognized Workspace entries. Iceberg local Open selects one
+explicit metadata JSON through the generic file picker; acceptance binds its
+authorized parent and never guesses the newest metadata file. Remote Open starts only from an opaque
+entry recognized beneath a committed Mounted Root. The Host creates a
+delegated source grant, and the matching Worker adapter supplies contained,
+revision-aware storage to `prisena-iceberg`, `prisena-delta` or `prisena-hudi`.
+The format leaf receives no Access Lease, Connection, credential or arbitrary
+object-key interface. Every unknown read and all mutation methods are denied.
 
 Those containment and stamp checks are path-based, not descriptor-relative.
 The filesystem can therefore change between validation and `read_dir` or file
@@ -3070,8 +3114,8 @@ when a second production adapter actually exists:
 - **Additional remote inspection:** preserve the current native-only contained
   S3 authority and format-owned read seams. Any other protocol or collector
   requires its own authority, revision, containment, budget, threat-model, and
-  release decision; it must not enter by widening `remote_access` into a
-  universal storage/plugin interface.
+  release decision; it must not widen Host discovery or the Worker's format
+  source adapters into a universal storage/plugin interface.
 - **Saved Runs:** define an immutable, versioned snapshot bound to a source
   revision and owning Inspection Session before adding storage.
 - **Large Plan Artifacts:** introduce paged native-Artifact reading only when
@@ -3104,37 +3148,39 @@ interface.
   architectural and release debt; the passing exact Silo and local debug-bundle
   native functional matrices do not close it.
 - JavaScript version is `0.0.0` while Rust/Tauri version is `0.1.0`.
-- Frontend model and SSR presentation-module tests exist; browser end-to-end,
-  automated accessibility, and CI test layers do not.
-- Query has no cancellation, timeout, memory budget, spill budget, or scanned-
-  byte budget. Open has a foreground cancellation and versioned resource-
-  admission interface, but cancellation is cooperative at Prisena checkpoints:
-  a blocking dependency decode already in progress cannot be preempted and may
-  delay the required drain.
+- Frontend model and SSR presentation-module tests exist, and the pinned Silo
+  CI gate passes its assigned remote subset. A general browser end-to-end or
+  automated accessibility CI matrix is not established.
+- Query and Open are cancellable Worker Jobs with frozen scheduling, result
+  and source-read budgets; the default whole-Query execution timeout is
+  absent. Cancellation remains cooperative at Prisena checkpoints: a blocking
+  dependency decode may delay drain. No aggregate RSS, disk-use or universal
+  local scan-byte limit is proved.
 - Retained Accounts are deterministic remeasurements of Prisena-owned graphs,
-  not allocator-exact resident-memory measurements. The versioned policy has a
-  native future-settings seam but no settings panel or persistence yet.
+  not allocator-exact resident-memory measurements. Schema-v3 Settings persist
+  the 20 Worker Job defaults, but accepted Jobs keep their frozen policies.
 - Workspace discovery has explicit per-Root limits, but no watcher, persisted
   Root configuration, or aggregate byte budget for retained names and display
   paths.
-- There is no total IPC payload budget for complete schema, SQL, metadata
-  strings, or wide results. Plan evidence has local capture limits but does not
-  make the complete `QueryResult` byte-bounded.
-- Inline preview has an approximate 2 MiB accounting budget, not a hard
-  serialized-message limit. Physical Page paging is now a zero-I/O slice of the
+- The gRPC control/bulk lanes and one transferred object have fixed encoded
+  bounds; Query results have a finite Job payload limit. These do not form an
+  aggregate Host/Worker/WebView memory ceiling across Sessions, source caches
+  and rendered copies.
+- Inline Preview has bounded result and source policies. Physical Page paging
+  is now a zero-I/O slice of the
   Open-time arena, but Page Detail and Preview remain live source reads.
-- There is no CSP, packaging pipeline, signing, notarization, updater, public
-  security contact, or selected license.
-- Paimon manifest Avro decoding has no bound on decompressed size and
-  preallocates from an attacker-supplied entry count in the manifest itself, so
-  a malicious manifest can abort the whole process and every other open Session
-  with it. This is accepted for the first slice, not a release blocker, pending
-  an upstream report against `apache/paimon-rust`.
+- The build plan assembles an unsigned `.app` with exact receipts, but no
+  restrictive CSP, Developer ID signature, notarization, updater, public
+  private-reporting address or selected distribution license is established.
+- ADR-0090's checked standalone Arrow Avro reader does not establish bounds
+  for the pinned Paimon provider's own manifest decoder. Hostile manifest
+  decompression/allocation needs a separate provider audit before a release
+  claim; a failure can affect other Sessions in the same Worker epoch.
 - The Current Revision implementation resolves provider-reported partitioned
-  bucket paths and the seven `partitioned_buckets` Parquet identities now mint
-  their proper File References. Non-Parquet retained children still stop at
-  typed capability/declaration evidence: ORC/Avro and Paimon-native payload
-  structure/detail remain Phase 3 work rather than a generic byte-reader debt.
+  bucket paths and the seven `partitioned_buckets` Parquet identities mint
+  proper File References. Active ORC/Avro children also retain native
+  structure and matching Preview/Introspect; Paimon-native payload-level
+  Physical Artifact Detail remains deferred.
 
 ## Related documents
 
