@@ -7,7 +7,7 @@ use crate::{
 use prisena_core::remote_discovery::S3DiscoveryClient;
 use prisena_core::workspace_root::RemoteRootFacts;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -89,6 +89,7 @@ pub(crate) struct RemoteWorkspaceBinding {
     pub(crate) display_name: String,
     pub(crate) display_path: String,
     pub(crate) client: Arc<S3DiscoveryClient>,
+    pub(crate) allowed_formats: BTreeSet<String>,
 }
 
 impl SelectedHostState {
@@ -286,6 +287,7 @@ impl SelectedHostState {
             display_name,
             display_path,
             client,
+            allowed_formats,
         } = binding;
         let mut windows = self
             .inner
@@ -315,7 +317,13 @@ impl SelectedHostState {
         if bind_here {
             let root = caller
                 .workspace()
-                .bind_remote(facts.clone(), display_name, display_path, client)
+                .bind_remote(
+                    facts.clone(),
+                    display_name,
+                    display_path,
+                    client,
+                    allowed_formats,
+                )
                 .map_err(command_error)?;
             windows
                 .mounted_owners
@@ -335,7 +343,13 @@ impl SelectedHostState {
         };
         let root = match workbench
             .workspace()
-            .bind_remote(facts.clone(), display_name, display_path, client)
+            .bind_remote(
+                facts.clone(),
+                display_name,
+                display_path,
+                client,
+                allowed_formats,
+            )
             .map_err(command_error)
         {
             Ok(root) => root,

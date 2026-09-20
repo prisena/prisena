@@ -19,6 +19,7 @@ import {
   type ContextMenuEntry,
 } from "../overlays/contextMenuModel";
 import type { WorkbenchActivity } from "./ActivityBar";
+import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
 
 /**
  * What the Shell's context menus offer.
@@ -222,7 +223,7 @@ export function routeBarContextMenuEntries({
   copyText,
   t,
 }: RouteBarContextMenuInput): ContextMenuEntry[] {
-  const navigation: ContextMenuEntry[] = tab.kind === "file" && onNavigate !== null
+  const navigation: ContextMenuEntry[] = BUILD_QUERY && tab.kind === "file" && onNavigate !== null
     ? [action(
         "routeBar.openQuery",
         t("contextMenu.openQuery"),
@@ -289,7 +290,7 @@ export interface ActivityBarContextMenuInput {
 const ACTIVITIES: ReadonlyArray<{ readonly id: WorkbenchActivity; readonly label: MessageKey }> = [
   { id: "explorer", label: "shell.explorerActivity" },
   { id: "connections", label: "shell.connectionsActivity" },
-  { id: "generator", label: "shell.generatorActivity" },
+  ...(BUILD_GENERATOR ? [{ id: "generator" as const, label: "shell.generatorActivity" as const }] : []),
 ];
 
 /**

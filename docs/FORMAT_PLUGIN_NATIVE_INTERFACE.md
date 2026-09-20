@@ -12,7 +12,7 @@
 > Protobuf descriptor identity and two bounded tonic/prost gRPC connections
 > over inherited Unix streams; the non-shipping lifecycle adapter exercises the
 > bounded asynchronous Job scheduler, cancellation, result store and owner
-> release, and the eight production adapters of `prisena-default-worker` ship
+> release, and the build-selected production adapters of `prisena-default-worker` ship
 > on that runtime. The lifecycle adapter owns a complete retained Session
 > arena, enforces its frozen Open Budget, reports scoped retention, and
 > projects bounded Overview/Structure/Outline pages without source reads. The
@@ -39,11 +39,12 @@
 > Connection Revision revocation with epoch failure on a missing
 > acknowledgement; the host's own remote surface is engine-free S3 discovery
 > (ADR-0140), and object bodies are read only by the Worker.
-> `prisena-default-worker` owns one executable, unconditional DataFusion,
-> eight exact internal format-feature closures with all eight production
-> adapters, and catalog validation before Hello; its `all-formats` binary is
-> the one provider of every format, and isolated-feature builds cannot be
-> staged as an application. The frontend capability store and availability
+> `prisena-default-worker` owns one executable and exact internal format-feature
+> closures selected by [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md),
+> with Query and each Rust writer selected independently. Internal DataFusion
+> may remain for Open when public Query is disabled. Catalog validation occurs
+> before Hello; the built package is the one provider of each selected format.
+> The frontend capability store and availability
 > presentation are implemented. Signing, notarization and remote release
 > acceptance are not claimed; product routing evidence remains with #323.
 
@@ -63,34 +64,36 @@ configurable Job policy.
 | Format Plugin contract | Protobuf descriptors, catalog schemas and exact identities | Own common native messages, fixed safety bounds and semantic revisions. |
 | Format Plugin host | Package admission, supervision and the two gRPC connections | Own Worker Availability, epochs, process groups, request routing and failure fencing. |
 | Format Worker runtime | Common Worker-side Job/Session/authority machinery | Own bounded scheduling, result retention, cancellation/drain and adapter dispatch without format semantics. |
-| `prisena-default-worker` | Eight feature-gated inspection adapters with `all-formats` production binary | Own Inspection Sessions, DataFusion, Preview/Introspect and six Rust writers. |
+| `prisena-default-worker` | Build-selected inspection adapters, Query and Rust writer features in one production binary | Own Inspection Sessions, private engine dependencies, Preview/Introspect and selected Generate implementations. |
 
 The host never owns a format arena, provider, query engine, writer, helper pipe
 or universal Structure DTO. Private format evidence remains bounded JSON
 decoded by its matching compiled frontend adapter. Common Protobuf messages
 carry only identity, lifecycle, authority, policy and bounded payload envelopes.
 
-## Fixed package and process contract
+## Selected package and fixed process contract
 
 The [Application Build Plan](decisions/0144-build-one-default-format-worker-with-the-application.md)
-stages one platform-matched production Worker Package with all eight current
-inspection formats, six Generate Functions and one frontend. There is no runtime
-directory scan, format selection, `embeddedMigration` provider or host fallback.
+stages one platform-matched production Worker Package with the configured
+inspection formats, Query and Rust Generate Functions, plus the matching
+frontend. There is no runtime directory scan, format selection,
+`embeddedMigration` provider or host fallback.
 A later engine is a separate Worker package under a separate decision.
 
 The implemented default package exposes no format adapter to the host. Its
 private catalog rejects duplicate format or Inspection ownership, unresolved or
 cyclic prerequisites, wrong private-profile kind/digest, common operation-
 catalog mismatch, a Function without a callable operation, divergence from the
-complete public Function closure and an incomplete production closure before
+selected public Function closure and an incomplete selected closure before
 Hello. A canonical digest over every private target, prerequisite, operation
 and request/result/settings/evidence/editor/frontend profile identity is one of
 the exact compiled-private-role values in the startup Request/Hello. The
-`all-formats` feature expands to exactly the eight named format features;
+`all-formats` remains an alias for the eight inspection features;
 Paimon and Iceberg privately include Parquet/ORC/Avro, while Delta and Hudi
 privately include Parquet. `bun run default-worker:check` checks those closures,
 every isolated library, the production binary graph and absence of core, Tauri
-or host dependencies. These checks do not stage a smaller application.
+or host dependencies. The Application Build Plan can stage a validated smaller
+application configuration.
 
 The host verifies the inventory, manifest, exact declared tree, platform,
 executable mode/size/digest, catalogs, schemas and contract identities before a

@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG,
+  BUILD_GENERATOR, isBuiltInspectionFormat,
+} from "../buildSelection";
+import {
   FormatFrontendError,
   type FormatCapabilities,
   type FormatFunctionId,
@@ -323,7 +327,9 @@ function formatOf(targetKind: FileOverview["targetKind"]): ManagedFormatId {
 }
 
 function managedFormat(value: string, subject: string): ManagedFormatId {
-  if (!MANAGED_FORMATS.has(value)) throw new Error(`${subject} names an unmanaged format ${value}`);
+  if (!MANAGED_FORMATS.has(value) || !isBuiltInspectionFormat(value)) {
+    throw new Error(`${subject} names a format outside this application build: ${value}`);
+  }
   return value as ManagedFormatId;
 }
 
@@ -676,6 +682,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     openRequestId: string,
   ): Promise<FileOverview> {
     if (member.format === "unknown") throw new Error("That member file has no format-native Open");
+    if (!isBuiltInspectionFormat(member.format)) throw new Error("That member format has no standalone Open in this application build");
     const opening = trackOpening(openRequestId, member.relativePath.split("/").pop() ?? null);
     try {
       const impl = implementation(`${member.format}.open`);
@@ -815,7 +822,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     }
   }
 
-  const generator: GeneratorApi = {
+  const generator: GeneratorApi = BUILD_GENERATOR ? {
     async getGenerationState() {
       return generation === null ? null : generationSnapshot(generation);
     },
@@ -908,6 +915,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       }
       await host("reveal_published_generation", { request: { generationId: jobId } });
     },
+  } : {
+    getGenerationState: async () => null,
+    pickGenerationDirectory: async () => null,
+    startGeneration: async () => { throw new Error("Generate is not in this application build"); },
+    cancelGeneration: async () => { throw new Error("Generate is not in this application build"); },
+    openGeneratedTarget: async () => { throw new Error("Generate is not in this application build"); },
+    revealGenerationDirectory: async () => { throw new Error("Generate is not in this application build"); },
   };
 
   // -------------------------------------------------------------------------
@@ -1373,11 +1387,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     // ----- Iceberg -----------------------------------------------------------
 
     async getIcebergRevisionAccount(sessionId: string): Promise<IcebergRevisionRoot> {
+      if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
       const owner = formatSession(sessionId, "iceberg");
       return read(owner, "iceberg.snapshot", {}, (value) => normalizeIcebergRevisionRoot(record(value).currentRevision));
     },
 
     async getIcebergAccountPage(sessionId: string, request: IcebergPageRequest): Promise<IcebergPage> {
+      if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
       validateIcebergPageRequest(request);
       const owner = formatSession(sessionId, "iceberg");
       const route = icebergPageRoute(request);
@@ -1398,6 +1414,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async getIcebergRetainedValue(sessionId: string, request: IcebergRetainedValueRequest): Promise<IcebergRetainedValueWindow> {
+      if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
       validateIcebergRetainedValueRequest(request);
       const owner = formatSession(sessionId, "iceberg");
       return read(owner, "iceberg.retained-values",
@@ -1408,11 +1425,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     // ----- Delta -------------------------------------------------------------
 
     async getDeltaRevisionAccount(sessionId: string): Promise<DeltaArenaRoot> {
+      if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
       const owner = formatSession(sessionId, "delta");
       return read(owner, "delta.revision", {}, (value) => normalizeDeltaArenaRoot(record(record(value).overview).format));
     },
 
     async getDeltaAccountPage(sessionId: string, request: DeltaPageRequest): Promise<DeltaPage> {
+      if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
       validateDeltaPageRequest(request);
       const kind = deltaPageKindFromParentReference(request.parentRef);
       if (!kind) throw new Error("Delta page parent is not a known section reference");
@@ -1437,6 +1456,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> {
+      if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
       validateDeltaRetainedRawRequest(request);
       const owner = formatSession(sessionId, "delta");
       return read(owner, "delta.log",
@@ -1447,11 +1467,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     // ----- Hudi --------------------------------------------------------------
 
     async getHudiRevisionAccount(sessionId: string): Promise<HudiArenaRoot> {
+      if (!BUILD_FORMAT_HUDI) throw new Error("Hudi is not in this application build");
       const owner = formatSession(sessionId, "hudi");
       return read(owner, "hudi.instant", {}, (value) => normalizeHudiArenaRoot(record(record(value).overview).format));
     },
 
     async getHudiAccountPage(sessionId: string, request: HudiPageRequest): Promise<HudiAccountPage> {
+      if (!BUILD_FORMAT_HUDI) throw new Error("Hudi is not in this application build");
       validateHudiPageRequest(request);
       const owner = formatSession(sessionId, "hudi");
       const route = hudiPageRoute(request);
@@ -1468,6 +1490,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async getHudiRetainedRaw(sessionId: string, request: HudiRawRequest): Promise<HudiRawWindow> {
+      if (!BUILD_FORMAT_HUDI) throw new Error("Hudi is not in this application build");
       validateHudiRawRequest(request);
       const owner = formatSession(sessionId, "hudi");
       return read(owner, "hudi.raw-values",

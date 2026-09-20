@@ -1043,7 +1043,11 @@ fn public_worker_cancels_avro_generation_and_expires_unclaimed_sessions() {
     worker.stop();
 }
 
-#[cfg(all(feature = "format-parquet", feature = "format-csv"))]
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "generate-parquet"
+))]
 #[test]
 fn grouped_parquet_csv_avro_catalog_shares_admission_and_epoch_loss() {
     use prisena_generator::generate_parquet;

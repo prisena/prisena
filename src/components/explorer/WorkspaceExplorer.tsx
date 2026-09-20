@@ -25,6 +25,7 @@ import {
 } from "../workbench/DocumentTabSplitDrag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { cx } from "../../shared/classNames";
+import { isBuiltInspectionFormat } from "../../buildSelection";
 import { copyTextToClipboard } from "../../shared/clipboard";
 import { useContextMenu } from "../overlays/ContextMenu";
 import {
@@ -851,6 +852,7 @@ function VirtualizedExplorerTree({
           const expanded = expandedPaths.has(row.disclosureKey);
           if (entry.structuralKind === "directory") {
             const tableKind = entry.recognition.status === "candidate"
+              && isBuiltInspectionFormat(entry.recognition.targetKind)
               && (
                 entry.recognition.targetKind === "paimon"
                 || entry.recognition.targetKind === "delta"
@@ -1566,7 +1568,7 @@ function tableBadgeLabel(
   entry: WorkspaceEntryBinding,
   t: ReturnType<typeof useI18n>["t"],
 ): string | null {
-  if (entry.recognition.status !== "candidate") return null;
+  if (entry.recognition.status !== "candidate" || !isBuiltInspectionFormat(entry.recognition.targetKind)) return null;
   switch (entry.recognition.targetKind) {
     case "paimon": return t("explorer.paimonTableBadge");
     case "iceberg": return t("explorer.icebergTableBadge");

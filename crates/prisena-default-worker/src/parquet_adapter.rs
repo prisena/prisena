@@ -14,10 +14,15 @@ use prisena_format_plugin_contract::{
     managed_frontend_contracts_v1, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, GenerationExecution,
-    GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, JobExecutionContext,
-    RetainedProjectionRequest, execute_generation_job,
+    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest,
 };
+#[cfg(feature = "generate-parquet")]
+use prisena_format_worker_runtime::{
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
+    execute_generation_job,
+};
+#[cfg(feature = "generate-parquet")]
 use prisena_generator::{
     GenerationError, GenerationObserver, GenerationSpec, WriterProgress, generate_parquet,
 };
@@ -113,6 +118,7 @@ impl DefaultFormatAdapter for ParquetAdapter {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
             }
+            #[cfg(feature = "generate-parquet")]
             "parquet.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
                 self.generate(job, spec, context)
@@ -536,6 +542,7 @@ impl ParquetAdapter {
         })
     }
 
+    #[cfg(feature = "generate-parquet")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -763,10 +770,12 @@ impl ParquetCaptureControl for WorkerCaptureControl {
     }
 }
 
+#[cfg(feature = "generate-parquet")]
 struct ParquetGenerationExecutor {
     spec: GenerationSpec,
 }
 
+#[cfg(feature = "generate-parquet")]
 impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExecutor {
     fn execute(
         &self,
@@ -839,11 +848,13 @@ impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExec
     }
 }
 
+#[cfg(feature = "generate-parquet")]
 struct WorkerGenerationObserver<'a> {
     context: &'a JobExecutionContext,
     total_outputs: u32,
 }
 
+#[cfg(feature = "generate-parquet")]
 impl GenerationObserver for WorkerGenerationObserver<'_> {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         self.context
@@ -863,6 +874,7 @@ impl GenerationObserver for WorkerGenerationObserver<'_> {
     }
 }
 
+#[cfg(feature = "generate-parquet")]
 fn generation_failure(error: GenerationError) -> AdapterFailure {
     if error.code == "canceled" {
         AdapterFailure::canceled()
@@ -1332,6 +1344,7 @@ fn parquet_contribution() -> AdapterContribution {
             &["parquet.pages.v1"],
             source_authorities(),
         ),
+        #[cfg(feature = "query")]
         operation(
             "parquet.query.v1",
             "parquet.query",
@@ -1339,6 +1352,7 @@ fn parquet_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
+        #[cfg(feature = "generate-parquet")]
         operation(
             "parquet.generate.v1",
             "parquet.generate",
@@ -1381,7 +1395,9 @@ fn parquet_contribution() -> AdapterContribution {
                 &["parquet.pages"],
                 &frontend.profile_id,
             ),
+            #[cfg(feature = "query")]
             function("parquet.query", &[], &frontend.profile_id),
+            #[cfg(feature = "generate-parquet")]
             function("parquet.generate", &[], &frontend.profile_id),
         ],
         profiles,

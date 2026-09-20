@@ -76,6 +76,7 @@ import { ActivityBar } from "./ActivityBar";
 import type { WorkbenchActivity } from "./ActivityBar";
 import { ConnectionsSidebar } from "../connections/ConnectionsSidebar";
 import { GeneratorSidebar } from "../generator/GeneratorSidebar";
+import { BUILD_GENERATOR } from "../../buildSelection";
 import { GenerationTabPage } from "../generator/GenerationTabPage";
 import { GeneratorControllerProvider, useGeneratorController } from "../generator/generatorContext";
 import { generationIsActive } from "../../generator/generationModel";
@@ -503,14 +504,14 @@ function InspectorWorkbenchLayout({
                     onOpenMountedRoot={workspaceActions.openMountedRoot}
                   />
                 </div>
-                <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>
+                {BUILD_GENERATOR && <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>
                   <GeneratorSidebar
                     controller={generator}
                     root={workspaceRoot}
                     visible={activeActivity === "generator" && !dockProjection.panelMaximized}
                     browserPreview={browserPreview}
                   />
-                </div>
+                </div>}
               </>
             ),
           }}
@@ -908,7 +909,7 @@ const WorkspacePane = memo(function WorkspacePane() {
             <SessionRoute session={session} />
           </div>
         </div>
-      ) : generation ? (
+      ) : BUILD_GENERATOR && generation ? (
         <div
           className="inspection-session-surface is-level-generation"
           id={inspectionPanelId(generation.tabId)}

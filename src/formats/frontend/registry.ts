@@ -1,6 +1,11 @@
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import type { FileRoute } from "../../types";
 import {
+  BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
+  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET,
+  isBuiltInspectionFormat,
+} from "../../buildSelection";
+import {
   ALL_FORMAT_FUNCTION_IDS,
   FORMAT_FUNCTION_CATALOG,
   FORMAT_FUNCTION_REQUIRES,
@@ -46,16 +51,16 @@ import {
   type ProjectedFormatFunction,
 } from "./types";
 
-/** The eight statically linked modules, in catalog order of their formats. */
+/** Only the selected standalone adapters enter the compiled application. */
 export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = Object.freeze([
-  avroFrontendModule,
-  csvFrontendModule,
-  deltaFrontendModule,
-  hudiFrontendModule,
-  icebergFrontendModule,
-  orcFrontendModule,
-  paimonFrontendModule,
-  parquetFrontendModule,
+  ...(BUILD_FORMAT_AVRO ? [avroFrontendModule] : []),
+  ...(BUILD_FORMAT_CSV ? [csvFrontendModule] : []),
+  ...(BUILD_FORMAT_DELTA ? [deltaFrontendModule] : []),
+  ...(BUILD_FORMAT_HUDI ? [hudiFrontendModule] : []),
+  ...(BUILD_FORMAT_ICEBERG ? [icebergFrontendModule] : []),
+  ...(BUILD_FORMAT_ORC ? [orcFrontendModule] : []),
+  ...(BUILD_FORMAT_PAIMON ? [paimonFrontendModule] : []),
+  ...(BUILD_FORMAT_PARQUET ? [parquetFrontendModule] : []),
 ]);
 
 export type FormatFrontendModuleMap = ReadonlyMap<ManagedFormatTargetKind, FormatFrontendModule>;
@@ -176,7 +181,9 @@ export function validateFormatFrontendRegistry(
       ),
     }));
   }
-  for (const targetKind of MANAGED_FORMAT_TARGET_KINDS) {
+  for (const targetKind of MANAGED_FORMAT_TARGET_KINDS.filter((kind) => (
+    isBuiltInspectionFormat(formatIdForTargetKind(kind))
+  ))) {
     if (!byTarget.has(targetKind)) {
       throw new FormatFrontendError(
         "incompleteModuleOwnership",

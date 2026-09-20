@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 
+use crate::source_manifest::validate_build_config_path;
 use crate::{BuildFailure, BuildFailureCode, BuildProfileV2, BuildRequest};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,8 +20,8 @@ pub struct CliInvocation {
     pub passthrough: Vec<OsString>,
 }
 
-/// Every retired V1 selection flag fails by name. The fixed plan takes no
-/// selection input from arguments, environment or configuration (ADR-0144).
+/// Legacy per-Function selection flags remain invalid. A single repository
+/// configuration file is the only selection input.
 const RETIRED_SELECTION_FLAGS: [&str; 7] = [
     "--select",
     "--function",
@@ -51,6 +52,8 @@ where
         .ok_or_else(|| BuildFailure::new(BuildFailureCode::InvalidArguments, "command"))?;
 
     let mut profile_seen = false;
+    let mut config_seen = false;
+    let mut config_path = crate::model::DEFAULT_BUILD_CONFIG.to_owned();
     let mut profile = if command == CliCommandKind::Build {
         BuildProfileV2::Release
     } else {
@@ -76,6 +79,22 @@ where
             return Err(BuildFailure::new(BuildFailureCode::InvalidArguments, name));
         }
         match flag {
+            "--config" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .and_then(|value| value.to_str())
+                    .ok_or_else(|| BuildFailure::new(BuildFailureCode::InvalidArguments, flag))?;
+                if config_seen {
+                    return Err(BuildFailure::new(
+                        BuildFailureCode::InvalidArguments,
+                        "config-repeated",
+                    ));
+                }
+                validate_build_config_path(value)?;
+                config_seen = true;
+                config_path = value.to_owned();
+            }
             "--profile" => {
                 index += 1;
                 let value = arguments
@@ -106,7 +125,9 @@ where
         }
         index += 1;
     }
-    if command == CliCommandKind::HostGraph && (profile_seen || !passthrough.is_empty()) {
+    if command == CliCommandKind::HostGraph
+        && (profile_seen || config_seen || !passthrough.is_empty())
+    {
         return Err(BuildFailure::new(
             BuildFailureCode::InvalidArguments,
             "host-graph-arguments",
@@ -118,9 +139,11 @@ where
             "passthrough",
         ));
     }
+    let mut request = BuildRequest::for_current_platform(profile);
+    request.config_path = config_path;
     Ok(CliInvocation {
         command,
-        request: BuildRequest::for_current_platform(profile),
+        request,
         passthrough,
     })
 }
@@ -134,10 +157,14 @@ mod tests {
     }
 
     #[test]
-    fn every_command_resolves_the_same_fixed_composition() {
+    fn every_command_defaults_to_the_tracked_full_composition() {
         for command in ["plan", "prepare", "verify", "dev"] {
             let invocation = parse(&[command]).unwrap();
             assert_eq!(invocation.request.profile, BuildProfileV2::Dev);
+            assert_eq!(
+                invocation.request.config_path,
+                crate::model::DEFAULT_BUILD_CONFIG
+            );
             assert!(invocation.passthrough.is_empty());
         }
         assert_eq!(
@@ -183,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_is_the_only_option_and_only_dev_takes_runner_arguments() {
+    fn profile_and_one_checked_config_are_the_only_build_options() {
         assert_eq!(
             parse(&["prepare", "--profile", "dev", "--profile", "release"])
                 .unwrap_err()
@@ -204,6 +231,40 @@ mod tests {
         );
         assert_eq!(
             parse(&["host-graph", "--profile", "dev"])
+                .unwrap_err()
+                .subject,
+            "host-graph-arguments"
+        );
+        let selected = parse(&["build", "--config", "build-configs/inspect-only.json"]).unwrap();
+        assert_eq!(
+            selected.request.config_path,
+            "build-configs/inspect-only.json"
+        );
+        for path in [
+            "../config.json",
+            "/tmp/config.json",
+            "build-configs/nested/a.json",
+            "build-configs/X.json",
+        ] {
+            assert_eq!(
+                parse(&["prepare", "--config", path]).unwrap_err().subject,
+                "config-path"
+            );
+        }
+        assert_eq!(
+            parse(&[
+                "prepare",
+                "--config",
+                "build-configs/a.json",
+                "--config",
+                "build-configs/b.json"
+            ])
+            .unwrap_err()
+            .subject,
+            "config-repeated"
+        );
+        assert_eq!(
+            parse(&["host-graph", "--config", "build-configs/a.json"])
                 .unwrap_err()
                 .subject,
             "host-graph-arguments"

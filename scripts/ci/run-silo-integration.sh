@@ -12,7 +12,7 @@ PAIMON_FIXTURE_ROOT="$REPOSITORY_ROOT/test-data/paimon"
 PAIMON_FIXTURES=(append_only pk_mor pk_dv showcase_pk_dv schema_evo orc_append partitioned_buckets)
 DELTA_FIXTURE_DIRECTORY="$REPOSITORY_ROOT/test-data/delta/table-with-dv-small"
 HUDI_FIXTURE_ARCHIVE="$REPOSITORY_ROOT/test-data/hudi/v6_nonpartitioned.zip.fixture"
-DEFAULT_WORKER_SILO_FEATURES="format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,format-hudi"
+DEFAULT_WORKER_SILO_FEATURES="format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,format-hudi,query,generate-paimon,generate-iceberg,generate-delta"
 
 # The gate needs test behavior, not debug symbols or incremental compilation.
 # Both settings materially reduce the bounded runner's linked-output footprint.

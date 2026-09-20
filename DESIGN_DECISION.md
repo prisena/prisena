@@ -123,7 +123,8 @@ Decision records:
   via #322. Fixes one engine-free host, one DataFusion/all-format Worker and
   one frontend; retains exact build receipts/caches/staging while removing
   selection, cohorts, per-format cutovers, embedded providers and obsolete
-  performance gates. ADR-0147 later removes the two non-Rust Generate closures.
+  performance gates. ADR-0147 later removes the two non-Rust Generate closures;
+  ADR-0148 replaces the fixed all-capability product build with explicit selection.
 
 - [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
   — accepted on 2026-09-16; implementation pending. Separates the compiled
@@ -140,6 +141,11 @@ Decision records:
 - [ADR-0147: Retire non-Rust ORC and Hudi generation](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
   — accepted on 2026-09-20; removes the C++/JVM writer Functions and resources
   while retaining all eight inspection adapters and six Rust generators.
+
+- [ADR-0148: Select first-party format capabilities at application build time](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+  — accepted on 2026-09-20; one explicit build configuration selects public
+  inspection formats, Query and per-format Rust Generate while preserving one
+  Worker, private table child readers and exact package/receipt verification.
 
 Implementation follows the [native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup contract](docs/FORMAT_PLUGIN_STARTUP.md) and

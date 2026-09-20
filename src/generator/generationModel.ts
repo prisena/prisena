@@ -3,9 +3,20 @@ import type {
   GenerationScaleFactor, GenerationSnapshot, GenerationTable, WorkspaceRoot,
 } from "../types";
 import { createDefaultGenerationFormatOptions, resolveGenerationFormatOptions, sameGenerationFormatOptions } from "./formatOptions";
+import {
+  BUILD_GENERATE_AVRO, BUILD_GENERATE_CSV, BUILD_GENERATE_DELTA,
+  BUILD_GENERATE_ICEBERG, BUILD_GENERATE_PAIMON, BUILD_GENERATE_PARQUET,
+} from "../buildSelection";
 
 export const GENERATION_TABLES = ["region", "nation", "supplier", "customer", "part", "partsupp", "orders", "lineitem"] as const satisfies readonly GenerationTable[];
-export const GENERATION_FORMATS = ["parquet", "avro", "csv", "paimon", "iceberg", "delta"] as const satisfies readonly GenerationFormat[];
+export const GENERATION_FORMATS = [
+  ...(BUILD_GENERATE_PARQUET ? ["parquet" as const] : []),
+  ...(BUILD_GENERATE_AVRO ? ["avro" as const] : []),
+  ...(BUILD_GENERATE_CSV ? ["csv" as const] : []),
+  ...(BUILD_GENERATE_PAIMON ? ["paimon" as const] : []),
+  ...(BUILD_GENERATE_ICEBERG ? ["iceberg" as const] : []),
+  ...(BUILD_GENERATE_DELTA ? ["delta" as const] : []),
+] as const satisfies readonly GenerationFormat[];
 export const GENERATION_SCALES = ["0.001", "0.01", "0.1", "1"] as const satisfies readonly GenerationScaleFactor[];
 export const GENERATION_TARGET_KINDS = {
   parquet: "parquetFile", avro: "avroFile", csv: "csvFile",
@@ -31,7 +42,7 @@ export function generationDirectoryName(scale: GenerationScaleFactor, now = new 
 
 export function createGenerationDraft(now?: Date): GenerationDraft {
   return {
-    scaleFactor: "0.01", tables: [...GENERATION_TABLES], format: "parquet",
+    scaleFactor: "0.01", tables: [...GENERATION_TABLES], format: GENERATION_FORMATS[0] ?? "parquet",
     destinationKind: "workspace", selectedDirectory: null,
     directoryName: generationDirectoryName("0.01", now),
     formatOptions: createDefaultGenerationFormatOptions(), optionNumberInputs: {},
@@ -43,7 +54,7 @@ export function isValidGenerationDirectoryName(name: string): boolean {
 }
 
 export function generationRequest(draft: GenerationDraft, root: WorkspaceRoot | null): GenerationRequest | null {
-  if (!isValidGenerationDirectoryName(draft.directoryName) || draft.tables.length === 0) return null;
+  if (!GENERATION_FORMATS.includes(draft.format) || !isValidGenerationDirectoryName(draft.directoryName) || draft.tables.length === 0) return null;
   const resolved = resolveGenerationFormatOptions(draft.formatOptions, draft.optionNumberInputs, [draft.format]);
   if (resolved.problems.length > 0) return null;
   const destination = draft.destinationKind === "workspace"

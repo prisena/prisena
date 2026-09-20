@@ -59,7 +59,7 @@ records.
 | Area | Current state |
 | --- | --- |
 | Platform | macOS development build |
-| Format Worker redirect | The 2026-09-20 cutover uses one featureless Host and one `prisena-default-worker` package over private tonic/prost gRPC Jobs. The Worker owns eight inspection adapters, DataFusion Query and six Rust Generate implementations; ORC/Hudi generation helpers are retired under [ADR-0147](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md). Settings schema v3 persists the 20 Worker Job policy values. See the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md), [startup](docs/FORMAT_PLUGIN_STARTUP.md), [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) and [build](docs/APPLICATION_BUILD_PLAN.md) contracts. Native, remote and distribution acceptance remain separate. |
+| Format Worker composition | The Host stays featureless and communicates with one Rust `prisena-default-worker` over private tonic/prost gRPC Jobs. A strict build configuration selects public inspection formats, Query, and each of the six Rust Generate writers; the default includes all eight inspection formats, Query and all six writers. Internal DataFusion can remain when public Query is off. ORC/Hudi generation helpers were retired under [ADR-0147](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md). See [ADR-0148](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md) and the [build guide](docs/APPLICATION_BUILD_PLAN.md). Native, remote and distribution acceptance remain separate. |
 | Editor Windows | Drag a Tab outside its window or choose **Move into New Window** in its context menu. Dropping it on another window of the same Workspace moves it there instead; **Move into Main Window** sends one Tab back and the Tab strip's menu sends them all. A newly opened file or table appears in the window you are working in, and its file picker opens on the window you asked from. Each Editor Window is managed independently by macOS through its title bar and Window menu; minimizing the main window leaves it usable. The editor retains the same Session and query state; closing it returns its Tabs to the main window. See [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0120](docs/decisions/0120-use-native-title-bars-for-editor-windows.md) [ADR-0121](docs/decisions/0121-open-new-tabs-in-the-focused-window-and-move-tabs-between-existing-ones.md) and [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md) for the current independent-window design and verification status |
 | Sources | User-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and recognizes the same guarded file targets plus snapshot-backed Paimon directories; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
@@ -500,7 +500,8 @@ Apache Paimon table inspection pins the `paimon` and `paimon-datafusion`
 `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8`. They use DataFusion `54.1.0`
 under the workspace dependency policy and keep their default features.
 
-The native build composes six Rust generators inside the Default Format Worker.
+The default native build composes six Rust generators inside the Default Format Worker;
+an alternative build configuration may select fewer or none.
 It no longer prepares or bundles ORC C++ and Hudi Java writer helpers. Build caches can
 occupy several gigabytes under `target/` and `.scratch/`.
 
@@ -513,7 +514,7 @@ From the repository root:
 ```
 
 The script verifies Bun and Cargo, installs frontend dependencies when
-`node_modules` is absent, and starts `bun run prisena:dev`, the fixed
+`node_modules` is absent, and starts `bun run prisena:dev`, the configuration-bound
 Application Build Plan's development phase.
 
 To install exactly the locked frontend dependencies before starting:

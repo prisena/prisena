@@ -145,8 +145,8 @@ impl From<CatalogError> for NativeWorkerError {
 
 /// Run the exact native Worker process compiled into this executable.
 ///
-/// Isolated format-feature builds and the still-incomplete production closure
-/// fail before the startup channel is opened or a Hello can be emitted.
+/// Invalid feature combinations and incomplete production closures fail before
+/// the startup channel is opened or a Hello can be emitted.
 pub fn run_native_default_worker() -> Result<(), NativeWorkerError> {
     let platform = native_platform();
     let assembly = assemble_compiled_worker(&platform)?;
@@ -214,7 +214,7 @@ fn assemble_compiled_worker(
         #[cfg(not(feature = "lifecycle-test-adapter"))]
         unreachable!("the feature probe and compiled module must agree");
     }
-    if compiled.is_exact_production_set() {
+    if compiled.is_valid_production_set() {
         #[cfg(any(
             feature = "format-parquet",
             feature = "format-csv",
@@ -244,9 +244,8 @@ fn assemble_compiled_worker(
             #[cfg(feature = "format-iceberg")]
             Arc::new(IcebergAdapter::new(Arc::clone(&admission))),
         ];
-        // The exact production feature set composes all eight contributions;
-        // the catalog still reports IncompleteProductionClosure for any other
-        // topology before Hello can be emitted.
+        // Each selected public format contributes one adapter. The catalog
+        // validates the exact Query/Generate closure before Hello.
         return assemble_worker(platform, CatalogMode::Production, &compiled, adapters)
             .map_err(Into::into);
     }
@@ -257,8 +256,7 @@ fn assemble_compiled_worker(
     .into())
 }
 
-/// Builds the isolated production ORC adapter behind the common gRPC routing
-/// set. Native startup remains closed until all eight adapters are present.
+/// Builds the isolated production ORC adapter behind the common gRPC routing set.
 #[cfg(feature = "format-orc")]
 #[doc(hidden)]
 pub fn orc_adapter_runtime_for_tests(
@@ -285,7 +283,7 @@ pub fn orc_adapter_runtime_for_tests(
 }
 
 /// Builds the isolated production Paimon adapter behind the common gRPC
-/// routing set. Native startup remains closed until all eight adapters exist.
+/// routing set.
 #[cfg(feature = "format-paimon")]
 #[doc(hidden)]
 pub fn paimon_adapter_runtime_for_tests(
@@ -312,7 +310,7 @@ pub fn paimon_adapter_runtime_for_tests(
 }
 
 /// Builds the isolated production Iceberg adapter behind the common gRPC
-/// routing set. Native startup remains closed until all eight adapters exist.
+/// routing set.
 #[cfg(feature = "format-iceberg")]
 #[doc(hidden)]
 pub fn iceberg_adapter_runtime_for_tests(
@@ -339,7 +337,7 @@ pub fn iceberg_adapter_runtime_for_tests(
 }
 
 /// Builds the isolated production Delta adapter behind the common gRPC
-/// routing set. Native startup remains closed until all eight adapters exist.
+/// routing set.
 #[cfg(feature = "format-delta")]
 #[doc(hidden)]
 pub fn delta_adapter_runtime_for_tests(
@@ -393,8 +391,7 @@ pub fn hudi_adapter_runtime_for_tests(
 }
 
 /// Builds the isolated production Avro adapter behind the same routing set
-/// consumed by the gRPC runtime. Native startup remains closed until all eight
-/// production contributions are present.
+/// consumed by the gRPC runtime.
 #[cfg(feature = "format-avro")]
 #[doc(hidden)]
 pub fn avro_adapter_runtime_for_tests(
@@ -421,8 +418,7 @@ pub fn avro_adapter_runtime_for_tests(
 }
 
 /// Builds the isolated production CSV adapter behind the same routing set
-/// consumed by the gRPC runtime. Native startup remains closed until the whole
-/// production format set is present.
+/// consumed by the gRPC runtime.
 #[cfg(feature = "format-csv")]
 #[doc(hidden)]
 pub fn csv_adapter_runtime_for_tests(
@@ -774,8 +770,7 @@ pub fn lifecycle_test_operation_catalog_for_tests(
 }
 
 /// Builds the isolated production Parquet adapter behind the same routing set
-/// consumed by the gRPC runtime. This is test support only; native startup
-/// continues to reject every incomplete production feature topology.
+/// consumed by the gRPC runtime. This is test support only.
 #[cfg(feature = "format-parquet")]
 #[doc(hidden)]
 pub fn parquet_adapter_runtime_for_tests(
@@ -840,7 +835,7 @@ mod production_tests {
     use super::*;
 
     #[test]
-    fn exact_production_feature_set_assembles_the_complete_catalog() {
+    fn all_inspection_formats_assemble_a_production_catalog() {
         let assembly = assemble_compiled_worker(&native_platform()).unwrap();
         assert_eq!(
             assembly.catalog().format_ids(),
@@ -848,6 +843,72 @@ mod production_tests {
                 "avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"
             ]
         );
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "format-parquet",
+    not(feature = "lifecycle-test-adapter")
+))]
+mod selected_package_tests {
+    use super::*;
+
+    #[test]
+    fn package_lists_only_compiled_public_capabilities() {
+        let package = package_declaration().unwrap();
+        assert!(
+            package
+                .provided_function_ids
+                .contains(&"parquet.open".into())
+        );
+        assert_eq!(
+            package
+                .provided_function_ids
+                .contains(&"parquet.query".into()),
+            cfg!(feature = "query"),
+        );
+        assert_eq!(
+            package
+                .provided_function_ids
+                .contains(&"parquet.generate".into()),
+            cfg!(feature = "generate-parquet"),
+        );
+        assert_eq!(
+            package
+                .operation_catalog
+                .operations
+                .iter()
+                .any(|operation| operation.operation_key == "parquet.generate.v1"),
+            cfg!(feature = "generate-parquet"),
+        );
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "format-delta",
+    not(feature = "lifecycle-test-adapter")
+))]
+mod delta_selection_tests {
+    use super::*;
+
+    #[test]
+    fn generated_table_can_be_selected_without_public_query() {
+        let package = package_declaration().unwrap();
+        assert_eq!(
+            package
+                .provided_function_ids
+                .contains(&"delta.generate".into()),
+            cfg!(feature = "generate-delta"),
+        );
+        assert_eq!(
+            package
+                .provided_function_ids
+                .contains(&"delta.query".into()),
+            cfg!(feature = "query"),
+        );
+        assert!(package.provided_function_ids.contains(&"delta.open".into()));
     }
 }
 

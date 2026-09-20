@@ -151,6 +151,7 @@ enum RootSource {
         client: Arc<S3DiscoveryClient>,
         runtime: Arc<tokio::runtime::Runtime>,
         facts: RemoteRootFacts,
+        allowed_formats: BTreeSet<String>,
     },
 }
 
@@ -283,6 +284,7 @@ impl SelectedWorkspaceRegistry {
         display_name: String,
         display_path: String,
         client: Arc<S3DiscoveryClient>,
+        allowed_formats: BTreeSet<String>,
     ) -> Result<WorkspaceRootSummary, SelectedHostError> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -303,6 +305,7 @@ impl SelectedWorkspaceRegistry {
                 client,
                 runtime: Arc::new(runtime),
                 facts,
+                allowed_formats,
             },
             summary: summary.clone(),
             generation: 1,
@@ -591,12 +594,16 @@ impl SelectedWorkspaceRegistry {
             let recognized = match &root.source {
                 RootSource::Local { recognizer, .. } => recognizer.recognize(&relative_path),
                 RootSource::Remote {
-                    client, runtime, ..
+                    client,
+                    runtime,
+                    allowed_formats,
+                    ..
                 } => recognize_remote_entry(
                     client,
                     runtime,
                     &relative_path.to_string_lossy(),
                     structural_kind,
+                    allowed_formats,
                 ),
             };
             let recognition = match recognized {
@@ -792,6 +799,7 @@ fn recognize_remote_entry(
     runtime: &tokio::runtime::Runtime,
     relative_path: &str,
     structural_kind: WorkspaceStructuralKind,
+    allowed_formats: &BTreeSet<String>,
 ) -> WorkspaceFormatRecognition {
     match structural_kind {
         WorkspaceStructuralKind::File => {
@@ -809,8 +817,12 @@ fn recognize_remote_entry(
             } else {
                 return WorkspaceFormatRecognition::NotTarget;
             };
-            WorkspaceFormatRecognition::Candidate {
-                format_id: format_id.into(),
+            if allowed_formats.contains(format_id) {
+                WorkspaceFormatRecognition::Candidate {
+                    format_id: format_id.into(),
+                }
+            } else {
+                WorkspaceFormatRecognition::NotTarget
             }
         }
         WorkspaceStructuralKind::Directory => {
@@ -850,6 +862,9 @@ fn recognize_remote_entry(
                     ),
                 ];
             for (format_id, probe) in probes {
+                if !allowed_formats.contains(format_id) {
+                    continue;
+                }
                 match probe() {
                     Ok(true) => {
                         return WorkspaceFormatRecognition::Candidate {
@@ -1025,6 +1040,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remote_recognition_skips_unselected_formats_without_probing() {
+        let client = S3DiscoveryClient::for_test(
+            "http://127.0.0.1:1/".parse().unwrap(),
+            Some("warehouse"),
+            "tables/",
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let selected = BTreeSet::from(["parquet".to_owned()]);
+        assert_eq!(
+            recognize_remote_entry(
+                &client,
+                &runtime,
+                "sample.orc",
+                WorkspaceStructuralKind::File,
+                &selected,
+            ),
+            WorkspaceFormatRecognition::NotTarget
+        );
+        assert_eq!(
+            recognize_remote_entry(
+                &client,
+                &runtime,
+                "delta/table",
+                WorkspaceStructuralKind::Directory,
+                &selected,
+            ),
+            WorkspaceFormatRecognition::NotTarget
+        );
+    }
+
+    #[test]
     fn remote_delta_recognition_reads_version_names_relative_to_the_log_directory() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -1101,6 +1150,7 @@ mod tests {
             &runtime,
             "delta/table-with-dv-small",
             WorkspaceStructuralKind::Directory,
+            &BTreeSet::from(["delta".to_owned()]),
         );
         finished.store(true, Ordering::Release);
         let requests = server.join().unwrap();

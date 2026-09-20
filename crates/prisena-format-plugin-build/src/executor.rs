@@ -1,7 +1,7 @@
 //! The one seam between the orchestrator and the tools it drives. Production
 //! runs real Cargo, Bun and the freshly built Worker; tests substitute
 //! deterministic fakes that write the same artifact shapes. The seam carries no
-//! selection: every request already comes from the fixed plan.
+//! ambient selection: every request already comes from a resolved plan.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ pub struct CargoBuildRequest {
     pub role: String,
     pub package: String,
     pub executable: String,
-    /// `false` passes `--no-default-features`; the fixed plan always names the
+    /// `false` passes `--no-default-features`; the resolved plan names the
     /// exact feature topology of the Worker and host.
     pub default_features: bool,
     pub features: Vec<String>,
@@ -49,6 +49,9 @@ pub struct CargoBuildRequest {
 pub struct BunScriptRequest {
     pub role: String,
     pub script: String,
+    /// The exact selected, repository-local build configuration passed only
+    /// to frontend scripts. Icon generation has no selection input.
+    pub build_config: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -88,6 +91,7 @@ pub trait BuildExecutor: Send + Sync {
         &self,
         repository_root: &Path,
         script: &str,
+        build_config: &Path,
         trace: &mut BuildTrace,
     ) -> Result<Box<dyn DevServer>, BuildFailure>;
     /// Prove the staged inventory through real startup admission: every
@@ -199,6 +203,9 @@ impl BuildExecutor for NativeExecutor {
         command
             .current_dir(repository_root)
             .args(["run", &request.script]);
+        if let Some(config) = &request.build_config {
+            command.env("PRISENA_BUILD_CONFIG", config);
+        }
         run_logged_command(command, &request.role, &request.script, trace)
     }
 
@@ -206,6 +213,7 @@ impl BuildExecutor for NativeExecutor {
         &self,
         repository_root: &Path,
         script: &str,
+        build_config: &Path,
         trace: &mut BuildTrace,
     ) -> Result<Box<dyn DevServer>, BuildFailure> {
         use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
@@ -226,6 +234,7 @@ impl BuildExecutor for NativeExecutor {
         command
             .current_dir(repository_root)
             .args(["run", script, "--strictPort"])
+            .env("PRISENA_BUILD_CONFIG", build_config)
             .stdout(Stdio::from(stderr))
             // The package manager spawns Vite as a grandchild; owning a
             // process group lets `stop` terminate the whole server.

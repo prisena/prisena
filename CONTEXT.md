@@ -2,18 +2,14 @@
 
 Prisena is an environment for examining data-storage structure and query evidence. This glossary names the concepts used to discuss its evolving multi-Window, multi-Session Workspace.
 
-> **Status note:** The selected native foundation now implements Worker
-> availability, common asynchronous Jobs, delegated source authority and
-> Worker-owned Session attachment through opaque host handles. The common
-> Session Query route now freezes Worker-qualified engine/settings identity and
-> attaches only a validated bounded immutable Run; a non-shipping lifecycle
-> adapter proves the DataFusion path. Generate now has the common create-only
-> output grant, Worker-local staging/publication claim, bounded result and
-> Window-current published binding; the lifecycle adapter proves all eight fake
-> outputs and supervised one-shot helpers. Production format writers/resources,
-> live frontend integration and the Application Worker Cutover are still
-> pending, so the current application remains on the static compatibility
-> baseline.
+> **Status note:** The Application Worker Cutover is implemented. A featureless
+> Host delegates Open, Query and Generate Jobs to one Rust Default Format Worker
+> over private gRPC lanes. The default build contains eight inspection formats,
+> public Query and six Rust writers. ADR-0148 defines a strict build configuration
+> that can select a smaller public format set, disable Query and select writers
+> independently; private table child readers and internal engine dependencies
+> do not thereby become public capabilities. Native, remote and distribution
+> acceptance remain separate from a successful build.
 
 ## Language
 
@@ -490,8 +486,8 @@ The first-party native process that owns its Inspection Sessions and execution e
 _Avoid_: Per-format process requirement, Per-Session process, plugin sandbox, host-owned Session arena
 
 **Default Format Worker**:
-The accepted first-party Rust Worker package for the target application, owning all eight inspection adapters, DataFusion execution and six Rust Generate implementations. Its complete composition is fixed at build time; lazy process start does not select formats or capabilities.
-_Avoid_: fallback host, selected-format build, one Worker per format, future external engine
+The accepted first-party Rust Worker package for the target application. Its build-selected inspection adapters and declared Query/Generate capabilities own their Sessions and execution inside one Worker process; lazy process start does not select or add capabilities.
+_Avoid_: fallback host, runtime plugin selection, one Worker per format, future external engine
 
 **Worker Package**:
 The exact platform-specific tree containing one Worker executable and its declared catalogs, schemas, resources and provenance. Inventory and artifact identity admit the whole tree; a cache entry or executable alone is not a package.
@@ -578,8 +574,12 @@ A format-namespaced product function with its own contract, prerequisites and as
 _Avoid_: Universal feature flag, Structure Availability, shared page template
 
 **Application Build Plan**:
-The deterministic fixed composition of the host, frontend, Worker Packages, helper resources, exact identities, cache roles and verification for one platform and profile. It is resolved before compilation and contains no format selection or migration state.
-_Avoid_: Startup inventory, runtime catalog, selected flags, dependency guess
+The deterministic, fully resolved composition of the host, frontend, Worker Package, exact identities, cache roles and verification for one platform, profile and explicit Application Build Configuration. It freezes the selected public capabilities and their private closure before compilation, without migration state or runtime selection.
+_Avoid_: Startup inventory, runtime catalog, mutable Settings, dependency guess
+
+**Application Build Configuration**:
+The explicit, versioned input that selects public inspection formats, whether Query is offered, and which selected formats offer Rust Generate. A private child reader or internal engine dependency does not silently add a public capability. It is separate from runtime Settings and Worker Availability.
+_Avoid_: Cargo feature list, runtime plugin directory, selected Worker cohort, mutable user Settings
 
 **Application Build Cache Cohort**:
 The compatibility class for reusing one host, frontend or Worker Package's build outputs inside a worktree, fixed by platform, toolchain, profile, lock and package/feature topology. It excludes source revision and cannot prove that an artifact matches current source.

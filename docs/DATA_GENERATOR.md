@@ -136,7 +136,10 @@ memory bound.
 
 ## Runtime and build
 
-The application bundles the Default Format Worker with the six Rust writers.
+The default application bundles the Default Format Worker with six Rust
+writers. ADR-0148 lets an application build select any subset of these six
+writers, each only alongside its public inspection format. A build with an
+empty Generate set has no public Generator entry point.
 It does not prepare, stage or ship the former ORC C++ writer or Hudi JVM.
 The [Application Build Plan](APPLICATION_BUILD_PLAN.md) verifies the exact
 Worker package, startup inventory and assembled application. A stale helper

@@ -6,9 +6,10 @@ import { acceptGenerationSnapshot, createGenerationDraft, generationDirectoryNam
 import { monitorGeneration } from "./generationMonitor";
 import { sameGenerationFormatOptions } from "./formatOptions";
 import { useI18n } from "../i18n";
+import { BUILD_GENERATOR } from "../buildSelection";
 
 /** Mounted once, by the Workspace owner; every window it presents follows it. */
-export function useGenerator({ root, openTarget, refreshRoot, showJob, api = inspectorApi }: {
+function useGeneratorEnabled({ root, openTarget, refreshRoot, showJob, api = inspectorApi }: {
   root: WorkspaceRootBinding | null;
   openTarget(jobId: string, outputId: string): Promise<void>;
   refreshRoot(rootId: string): Promise<void>;
@@ -173,5 +174,16 @@ export function useGenerator({ root, openTarget, refreshRoot, showJob, api = ins
   return useMemo(() => ({ draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show }),
     [draft, snapshot, busy, failure, active, edit, pickDirectory, start, cancel, useOutput, retryStatus, newBatch, show]);
 }
+
+const disabledController: ReturnType<typeof useGeneratorEnabled> = {
+  draft: createGenerationDraft(), snapshot: null, busy: null, failure: null, active: false,
+  edit: () => {}, pickDirectory: async () => {}, start: async () => {}, cancel: async () => {},
+  useOutput: async () => {}, retryStatus: async () => {}, newBatch: () => {}, show: () => {},
+};
+
+/** A no-Generate build starts no poller and publishes no generation job. */
+export const useGenerator: typeof useGeneratorEnabled = BUILD_GENERATOR
+  ? useGeneratorEnabled
+  : () => disabledController;
 
 export type GeneratorController = ReturnType<typeof useGenerator>;

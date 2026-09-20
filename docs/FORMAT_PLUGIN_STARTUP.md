@@ -3,13 +3,13 @@
 > [!IMPORTANT]
 > **Native availability and frontend implemented; product cutover landed on
 > 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).**
-> The single featureless host validates the fixed inventory before a
+> The single featureless host validates the build-selected inventory before a
 > renderer exists, verifies entries independently, starts eager and first-use
 > lazy Workers, publishes the bounded revisioned capability directory, keeps
 > offline recognition, isolates epoch loss and supports exact-revision retry.
-> The fixed inventory names exactly one provider for each of the eight
-> formats, the `prisena-default-worker` package with six Rust Generate
-> Functions under [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md);
+> The inventory names exactly one provider for each selected public format:
+> one `prisena-default-worker` package with independently selected Rust Generate
+> Functions under [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md);
 > no `compatibility-all` or `selected-worker` composition and no
 > `embeddedMigration` entry exists in the source tree. The observable frontend
 > store, Status Bar recovery surface and lost-Session presentation exist in
@@ -18,14 +18,14 @@
 Read this document for inventory admission, package verification, Worker
 Availability, lazy start/retry, recognition, frontend status publication and
 shutdown. Read [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) for
-Jobs/Sessions/authority and [the fixed build decision](decisions/0144-build-one-default-format-worker-with-the-application.md)
+Jobs/Sessions/authority and [the build decisions](decisions/0144-build-one-default-format-worker-with-the-application.md)
 for staging/package assembly.
 
-## Fixed application inventory
+## Build-selected application inventory
 
 The Application Build Plan produces one platform-specific inventory with one
-production Default Format Worker in this effort. It declares all eight formats,
-their current Functions, launch policy, expected Worker Package identity and
+production Default Format Worker in this effort. It declares exactly the
+selected formats and Functions, launch policy, expected Worker Package identity and
 exact startup/operation/catalog/frontend profile identities. There is no
 directory scan, PATH lookup, renderer selection, runtime install/update or
 `embeddedMigration` entry.
@@ -243,9 +243,9 @@ it on restart.
 
 ## Development and packaged resources
 
-`bun run prisena:prepare/dev/build/verify` implement the fixed
+`bun run prisena:prepare/dev/build/verify` implement the configuration-bound
 [Application Build Plan](APPLICATION_BUILD_PLAN.md). Preparation builds and
-admits one current-platform Worker Package with six Rust writers
+admits one current-platform Worker Package with the selected Rust writers
 in an atomic worktree-local active tree. Unbundled development reads only that
 fixed tree. Application build copies exactly the matching Worker/resource
 subtree into the `.app` and writes a phase-complete receipt. The former C++

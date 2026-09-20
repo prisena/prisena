@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
+#[cfg(feature = "generate-avro")]
 use std::fs::OpenOptions;
+#[cfg(feature = "generate-avro")]
 use std::io::{BufReader, Read};
+#[cfg(feature = "generate-avro")]
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -8,10 +11,9 @@ use std::time::{Duration, Instant};
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::util::display::array_value_to_string;
 use prisena_avro::quick_look::quick_look_account;
-use prisena_avro::{
-    AvroInput, AvroOverview, AvroSubject, checked_arrow_reader_from_bufread, introspect_avro_block,
-    stage_avro_open,
-};
+#[cfg(feature = "generate-avro")]
+use prisena_avro::{AvroInput, checked_arrow_reader_from_bufread, stage_avro_open};
+use prisena_avro::{AvroOverview, AvroSubject, introspect_avro_block};
 use prisena_capture::{CaptureLimits, CaptureRuntime};
 use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
 use prisena_format_plugin_contract::{
@@ -25,10 +27,15 @@ use prisena_format_plugin_contract::{
     managed_frontend_contracts_v1, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, GenerationExecution,
-    GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, JobExecutionContext,
-    RetainedProjectionRequest, execute_generation_job,
+    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest,
 };
+#[cfg(feature = "generate-avro")]
+use prisena_format_worker_runtime::{
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
+    execute_generation_job,
+};
+#[cfg(feature = "generate-avro")]
 use prisena_generator::{
     GenerationError, GenerationObserver, GenerationSpec, WriterProgress, generate_avro,
 };
@@ -124,6 +131,7 @@ impl DefaultFormatAdapter for AvroAdapter {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
             }
+            #[cfg(feature = "generate-avro")]
             "avro.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
                 self.generate(job, spec, context)
@@ -525,6 +533,7 @@ impl AvroAdapter {
         })
     }
 
+    #[cfg(feature = "generate-avro")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -698,10 +707,12 @@ fn truncate_chars(value: &str, maximum: usize) -> String {
     }
 }
 
+#[cfg(feature = "generate-avro")]
 struct AvroGenerationExecutor {
     spec: GenerationSpec,
 }
 
+#[cfg(feature = "generate-avro")]
 impl prisena_format_worker_runtime::GenerationExecutor for AvroGenerationExecutor {
     fn execute(
         &self,
@@ -823,6 +834,7 @@ impl prisena_format_worker_runtime::GenerationExecutor for AvroGenerationExecuto
     }
 }
 
+#[cfg(feature = "generate-avro")]
 fn validate_generated_avro_readback(
     overview: &AvroOverview,
     spec: &GenerationSpec,
@@ -845,17 +857,20 @@ fn validate_generated_avro_readback(
     Ok(())
 }
 
+#[cfg(feature = "generate-avro")]
 struct GuardedAvroReader<R> {
     inner: R,
     context: JobExecutionContext,
 }
 
+#[cfg(feature = "generate-avro")]
 impl<R> GuardedAvroReader<R> {
     fn new(inner: R, context: JobExecutionContext) -> Self {
         Self { inner, context }
     }
 }
 
+#[cfg(feature = "generate-avro")]
 impl<R: Read> Read for GuardedAvroReader<R> {
     fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
         self.context.check_cancelled().map_err(|_| {
@@ -865,6 +880,7 @@ impl<R: Read> Read for GuardedAvroReader<R> {
     }
 }
 
+#[cfg(feature = "generate-avro")]
 fn generated_readback_failure(context: &JobExecutionContext) -> AdapterFailure {
     if context.is_cancelled() {
         AdapterFailure::canceled()
@@ -873,11 +889,13 @@ fn generated_readback_failure(context: &JobExecutionContext) -> AdapterFailure {
     }
 }
 
+#[cfg(feature = "generate-avro")]
 struct WorkerGenerationObserver<'a> {
     context: &'a JobExecutionContext,
     total_outputs: u32,
 }
 
+#[cfg(feature = "generate-avro")]
 impl GenerationObserver for WorkerGenerationObserver<'_> {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         self.context
@@ -897,6 +915,7 @@ impl GenerationObserver for WorkerGenerationObserver<'_> {
     }
 }
 
+#[cfg(feature = "generate-avro")]
 fn generation_failure(error: GenerationError) -> AdapterFailure {
     if error.code == "canceled" {
         AdapterFailure::canceled()
@@ -1211,6 +1230,7 @@ fn capture_runtime(
     .map_err(|_| AdapterFailure::new("invalidOpenBudget", "capture"))
 }
 
+#[cfg(feature = "generate-avro")]
 fn generation_capture_runtime() -> Result<CaptureRuntime, AdapterFailure> {
     let policy = OpenBudgetPolicy::default();
     CaptureRuntime::new(
@@ -1230,12 +1250,14 @@ fn generation_capture_runtime() -> Result<CaptureRuntime, AdapterFailure> {
     .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))
 }
 
+#[cfg(feature = "generate-avro")]
 struct GeneratedAvroInput {
     file: tokio::fs::File,
     length: u64,
     context: JobExecutionContext,
 }
 
+#[cfg(feature = "generate-avro")]
 #[async_trait::async_trait]
 impl AvroInput for GeneratedAvroInput {
     async fn len(&mut self) -> std::io::Result<u64> {
@@ -1386,6 +1408,7 @@ fn avro_contribution() -> AdapterContribution {
             &["avro.blocks.v1"],
             source_authorities(),
         ),
+        #[cfg(feature = "query")]
         operation(
             "avro.query.v1",
             "avro.query",
@@ -1393,6 +1416,7 @@ fn avro_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
+        #[cfg(feature = "generate-avro")]
         operation(
             "avro.generate.v1",
             "avro.generate",
@@ -1414,7 +1438,9 @@ fn avro_contribution() -> AdapterContribution {
             function("avro.quick-look", &["avro.open"], &frontend.profile_id),
             function("avro.preview", &["avro.open"], &frontend.profile_id),
             function("avro.block-detail", &["avro.blocks"], &frontend.profile_id),
+            #[cfg(feature = "query")]
             function("avro.query", &[], &frontend.profile_id),
+            #[cfg(feature = "generate-avro")]
             function("avro.generate", &[], &frontend.profile_id),
         ],
         profiles,

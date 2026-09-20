@@ -9,21 +9,20 @@ publish = false
 
 [features]
 # Workspace development exercises only the explicitly non-shipping adapter.
-# Production always uses `--no-default-features --features all-formats`.
+# Production chooses inspection formats, Query, and Rust writers independently.
 default = ["lifecycle-test-adapter"]
 lifecycle-test-adapter = ["dep:prisena-generator"]
+query = []
 format-parquet = [
     "dep:async-trait",
     "dep:bytes",
     "dep:chrono",
     "dep:http",
     "dep:object_store",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:prisena-parquet",
     "dep:reqwest",
     "dep:url",
-    "prisena-generator/parquet-writer",
 ]
 format-orc = [
     "dep:async-stream",
@@ -47,12 +46,10 @@ format-avro = [
     "dep:object_store",
     "dep:prisena-avro",
     "dep:prisena-capture",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:reqwest",
     "dep:tokio-stream",
     "dep:url",
-    "prisena-generator/avro-writer",
 ]
 format-csv = [
     "dep:bytes",
@@ -60,12 +57,10 @@ format-csv = [
     "dep:http",
     "dep:object_store",
     "dep:prisena-csv",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:reqwest",
     "dep:tokio-stream",
     "dep:url",
-    "prisena-generator/csv-writer",
 ]
 format-paimon = [
     "dep:async-trait",
@@ -77,7 +72,6 @@ format-paimon = [
     "dep:opendal",
     "dep:paimon-datafusion",
     "dep:prisena-capture",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:prisena-paimon",
     "dep:prisena-parquet",
@@ -85,7 +79,6 @@ format-paimon = [
     "dep:prisena-avro",
     "dep:reqwest",
     "dep:url",
-    "prisena-generator/paimon-writer",
 ]
 format-iceberg = [
     "dep:async-trait",
@@ -95,7 +88,6 @@ format-iceberg = [
     "dep:http",
     "dep:object_store",
     "dep:prisena-capture",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:prisena-iceberg",
     "dep:prisena-parquet",
@@ -103,7 +95,6 @@ format-iceberg = [
     "dep:prisena-avro",
     "dep:reqwest",
     "dep:url",
-    "prisena-generator/iceberg-writer",
 ]
 format-delta = [
     "dep:async-trait",
@@ -113,13 +104,11 @@ format-delta = [
     "dep:http",
     "dep:object_store",
     "dep:prisena-capture",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:prisena-delta",
     "dep:prisena-parquet",
     "dep:reqwest",
     "dep:url",
-    "prisena-generator/delta-writer",
 ]
 format-hudi = [
     "dep:async-stream",
@@ -147,6 +136,12 @@ all-formats = [
     "format-delta",
     "format-hudi",
 ]
+generate-parquet = ["dep:prisena-generator", "prisena-generator/parquet-writer"]
+generate-avro = ["dep:prisena-generator", "prisena-generator/avro-writer"]
+generate-csv = ["dep:prisena-generator", "prisena-generator/csv-writer"]
+generate-paimon = ["dep:prisena-generator", "prisena-generator/paimon-writer"]
+generate-iceberg = ["dep:prisena-generator", "prisena-generator/iceberg-writer"]
+generate-delta = ["dep:prisena-generator", "prisena-generator/delta-writer"]
 
 [[bin]]
 name = "prisena-default-worker"
@@ -156,39 +151,39 @@ bench = false
 
 [[test]]
 name = "parquet_worker"
-required-features = ["format-parquet"]
+required-features = ["format-parquet", "query", "generate-parquet"]
 
 [[test]]
 name = "csv_worker"
-required-features = ["format-csv"]
+required-features = ["format-csv", "query", "generate-csv"]
 
 [[test]]
 name = "avro_worker"
-required-features = ["format-avro"]
+required-features = ["format-avro", "query", "generate-avro"]
 
 [[test]]
 name = "orc_worker"
-required-features = ["format-orc"]
+required-features = ["format-orc", "query"]
 
 [[test]]
 name = "paimon_worker"
-required-features = ["format-paimon"]
+required-features = ["format-paimon", "query", "generate-paimon"]
 
 [[test]]
 name = "iceberg_worker"
-required-features = ["format-iceberg"]
+required-features = ["format-iceberg", "query", "generate-iceberg"]
 
 [[test]]
 name = "delta_worker"
-required-features = ["format-delta"]
+required-features = ["format-delta", "query", "generate-delta"]
 
 [[test]]
 name = "hudi_worker"
-required-features = ["format-hudi"]
+required-features = ["format-hudi", "query"]
 
 [[test]]
 name = "silo_workers"
-required-features = ["format-paimon", "format-iceberg", "format-delta", "format-hudi"]
+required-features = ["format-paimon", "format-iceberg", "format-delta", "format-hudi", "query", "generate-paimon", "generate-iceberg", "generate-delta"]
 
 [[test]]
 name = "native_process"

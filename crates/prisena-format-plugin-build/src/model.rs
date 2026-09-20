@@ -7,11 +7,13 @@ use prisena_format_plugin_contract::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const APPLICATION_BUILD_PLAN_SCHEMA_V2: &str = "prisena-application-build-plan-v2";
+pub const APPLICATION_BUILD_PLAN_SCHEMA_V3: &str = "prisena-application-build-plan-v3";
 pub const APPLICATION_BUILD_SOURCE_SCHEMA_V2: &str = "prisena-application-build-source-v2";
-pub const APPLICATION_BUILD_RECEIPT_SCHEMA_V2: &str = "prisena-application-build-receipt-v2";
-pub const APPLICATION_BUILD_REPORT_SCHEMA_V2: &str = "prisena-application-build-report-v2";
+pub const APPLICATION_BUILD_RECEIPT_SCHEMA_V3: &str = "prisena-application-build-receipt-v3";
+pub const APPLICATION_BUILD_REPORT_SCHEMA_V3: &str = "prisena-application-build-report-v3";
 pub const HOST_GRAPH_REPORT_SCHEMA_V2: &str = "prisena-host-graph-report-v2";
+pub const BUILD_SELECTION_SCHEMA_V1: &str = "prisena-build-selection-v1";
+pub const DEFAULT_BUILD_CONFIG: &str = "build-configs/default.json";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,13 +38,14 @@ impl BuildProfileV2 {
     }
 }
 
-/// The only inputs an application build accepts: the profile and the current
-/// supported macOS target. Nothing here selects formats, functions, packages or
-/// migration state (ADR-0144).
+/// Profile, supported macOS target and the one explicit selection file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BuildRequest {
     pub profile: BuildProfileV2,
     pub platform: PlatformIdentity,
+    /// One repository-relative, non-ignored configuration file. No ambient
+    /// environment variable or runtime inventory can change this choice.
+    pub config_path: String,
 }
 
 impl BuildRequest {
@@ -53,8 +56,18 @@ impl BuildRequest {
                 operating_system: std::env::consts::OS.into(),
                 architecture: std::env::consts::ARCH.into(),
             },
+            config_path: DEFAULT_BUILD_CONFIG.into(),
         }
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BuildSelectionV1 {
+    pub schema_version: String,
+    pub formats: Vec<String>,
+    pub query: bool,
+    pub generate: Vec<String>,
 }
 
 /// The phase a receipt proves. A receipt never proves a later phase.
@@ -78,11 +91,12 @@ impl BuildPhaseV2 {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BuildInputIdentitiesV2 {
+pub struct BuildInputIdentitiesV3 {
     pub cargo_lock_sha256: Sha256Digest,
     pub rust_toolchain_sha256: Sha256Digest,
     pub bun_lock_sha256: Sha256Digest,
     pub package_json_sha256: Sha256Digest,
+    pub build_config_sha256: Sha256Digest,
     pub function_catalog_sha256: Sha256Digest,
     pub startup_contract: StartupContractIdentity,
     pub operation_contract: OperationContractIdentity,
@@ -172,14 +186,16 @@ pub struct BuildCacheLayoutV2 {
     pub frontend_cohort_sha256: Sha256Digest,
 }
 
-/// The versioned, deterministic, selection-free Application Build Plan.
+/// The versioned, deterministic, selection-bound Application Build Plan.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ApplicationBuildPlanV2 {
+pub struct ApplicationBuildPlanV3 {
     pub schema_version: String,
     pub platform: PlatformIdentity,
     pub profile: BuildProfileV2,
-    pub input_identities: BuildInputIdentitiesV2,
+    pub build_config_path: String,
+    pub selection: BuildSelectionV1,
+    pub input_identities: BuildInputIdentitiesV3,
     pub host: PlannedHostV2,
     pub frontend: PlannedFrontendV2,
     pub application: PlannedApplicationV2,
@@ -231,7 +247,9 @@ pub struct BuildArtifactV2 {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ReceiptIdentitiesV2 {
+pub struct ReceiptIdentitiesV3 {
+    pub build_config_path: String,
+    pub build_config_sha256: Sha256Digest,
     pub startup_contract: StartupContractIdentity,
     pub function_catalog_sha256: Sha256Digest,
     pub operation_contract: OperationContractIdentity,
@@ -243,14 +261,14 @@ pub struct ReceiptIdentitiesV2 {
 /// The phase-complete Application Build Receipt (ADR-0144).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ApplicationBuildReceiptV2 {
+pub struct ApplicationBuildReceiptV3 {
     pub schema_version: String,
     pub phase: BuildPhaseV2,
     pub receipt_id: Sha256Digest,
     pub workspace_sha256: Sha256Digest,
     pub plan_sha256: Sha256Digest,
     pub source_manifest_sha256: Sha256Digest,
-    pub identities: ReceiptIdentitiesV2,
+    pub identities: ReceiptIdentitiesV3,
     pub artifacts: Vec<BuildArtifactV2>,
 }
 
@@ -338,15 +356,15 @@ pub struct ArtifactSizeReportV2 {
 /// carries that.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BuildExecutionReportV2 {
+pub struct BuildExecutionReportV3 {
     pub schema_version: String,
     pub report_id: Sha256Digest,
     pub operation: String,
     pub phase: BuildPhaseV2,
     pub environment_allowlist: Vec<String>,
-    pub plan: ApplicationBuildPlanV2,
+    pub plan: ApplicationBuildPlanV3,
     pub source_manifest: SourceManifestV2,
-    pub receipt: ApplicationBuildReceiptV2,
+    pub receipt: ApplicationBuildReceiptV3,
     pub cache_observations: Vec<BuildCacheObservationV2>,
     pub commands: Vec<BuildCommandReportV2>,
     pub cargo_units: Vec<CargoUnitReportV2>,

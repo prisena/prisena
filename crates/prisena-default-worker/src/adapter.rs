@@ -62,7 +62,13 @@ pub fn assemble_worker(
 ) -> Result<WorkerAssembly, CatalogError> {
     let contributions = adapters
         .iter()
-        .map(|adapter| adapter.contribution(platform))
+        .map(|adapter| {
+            let mut contribution = adapter.contribution(platform);
+            if !compiled.has_lifecycle_test_adapter() {
+                compiled.retain_compiled_capabilities(&mut contribution);
+            }
+            contribution
+        })
         .collect::<Vec<_>>();
     let catalog = validate_adapter_catalog(platform, mode, compiled, &contributions)?;
     let mut routes = BTreeMap::new();

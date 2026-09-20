@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::Arc;
@@ -76,6 +76,15 @@ impl RecognitionCatalog {
         candidate_relative_path: &Path,
     ) -> RecognitionOutcome {
         recognize(&self.recognitions, root, candidate_relative_path)
+    }
+
+    /// Formats admitted by the verified package for a particular source mode.
+    pub fn format_ids_for_source_mode(&self, mode: SourceMode) -> BTreeSet<String> {
+        self.recognitions
+            .iter()
+            .filter(|entry| entry.source_modes.contains(&mode))
+            .map(|entry| entry.format_id.clone())
+            .collect()
     }
 }
 

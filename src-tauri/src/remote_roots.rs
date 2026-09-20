@@ -5,6 +5,7 @@
 //! only by the Worker that owns a Session.
 
 use crate::connection_runtime::ApplicationRegistryState;
+use crate::format_plugin_runtime::FormatPluginRuntime;
 use crate::host::{PickWorkspaceRootResponse, RemoteWorkspaceBinding, SelectedHostState};
 use prisena_core::connection_registry::{
     AccessIntent, ConnectionAuthorityError, ConnectionAvailability, RegistryDerivedTarget,
@@ -456,6 +457,7 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     registry: State<'_, ApplicationRegistryState>,
+    format_plugins: State<'_, FormatPluginRuntime>,
     mount_id: String,
     disposition: OpenRootDisposition,
 ) -> Result<PickWorkspaceRootResponse, String> {
@@ -505,6 +507,7 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
             display_name: mounted.display_name,
             display_path,
             client: Arc::new(client),
+            allowed_formats: format_plugins.remote_recognition_format_ids(),
         },
     )
 }

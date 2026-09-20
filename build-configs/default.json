@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "prisena-build-selection-v1",
+  "formats": [
+    "avro",
+    "csv",
+    "delta",
+    "hudi",
+    "iceberg",
+    "orc",
+    "paimon",
+    "parquet"
+  ],
+  "query": true,
+  "generate": [
+    "avro",
+    "csv",
+    "delta",
+    "iceberg",
+    "paimon",
+    "parquet"
+  ]
+}

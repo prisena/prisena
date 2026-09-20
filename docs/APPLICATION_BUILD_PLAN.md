@@ -7,13 +7,19 @@
 > the authoritative application build since the Application Worker Cutover
 > landed on 2026-09-20 by
 > [#322](https://github.com/prisena/prisena/issues/322).**
-> `bun run prisena:*` resolve one fixed plan, stage the Default Format Worker
-> with eight inspection adapters and six Rust Generate Functions, and write phase-complete
+> `bun run prisena:*` resolve one configuration-bound plan, stage the selected
+> Rust Default Format Worker, and write phase-complete
 > receipts. They are the only way to build or run the application: the host
 > carries no Cargo feature of its own, the `tauri` package script and
 > `@tauri-apps/cli` are removed, and `./run-prototype.sh` executes
 > `bun run prisena:dev`. Signing, notarization and remote release acceptance
 > are not claimed.
+
+ADR-0148 adds strict build-time selection. The default
+[`build-configs/default.json`](../build-configs/default.json) keeps eight
+inspection formats, public Query and six Rust Generate writers. A reduced
+configuration changes the shipped Worker, inventory and frontend bundle;
+there is still exactly one Worker process and no runtime plugin installation.
 
 Read this document before changing `crates/prisena-format-plugin-build`,
 `scripts/check-host-graph.sh` or the `prisena:*` scripts. The
@@ -25,35 +31,56 @@ staged inventory at runtime; the
 
 | Command | Phase | Result |
 | --- | --- | --- |
-| `bun run prisena:plan` | none | Prints the deterministic `ApplicationBuildPlanV2` for the current macOS target and the `dev` profile without compiling |
+| `bun run prisena:plan` | none | Prints the deterministic `ApplicationBuildPlanV3` for the current macOS target and the `dev` profile without compiling |
 | `bun run prisena:prepare` | `prepared` | Builds the Worker, renders and admits its package, atomically replaces the active tree and prints the receipt |
 | `bun run prisena:verify` | `prepared` | Rehashes current source and every active artifact, repeats startup admission, prints the active receipt |
 | `bun run prisena:dev` | `development` | `prepared` plus the frontend development server and the host executable; prints the receipt, then runs the host until it exits |
 | `bun run prisena:build` | `application` | `prepared` plus icon, frontend and host builds and the exact per-target `Prisena.app`; prints the receipt |
 | `bun run format-host:check` | gate | Resolves normal and build dependency edges of `prisena-core` and `prisena` for both macOS targets, rejects forbidden packages, then runs `cargo fmt --all -- --check` and `cargo check --locked` for both host crates |
 
-The only option is `--profile dev|release` (`build` defaults to `release`,
-every other command to `dev`). Arguments after `--` are accepted only by
+The build options are `--profile dev|release` and
+`--config build-configs/<name>.json` (`build` defaults to `release`, every
+other command to `dev`; omitting `--config` selects `build-configs/default.json`).
+Alternative files must live directly under the top-level `build-configs/`
+directory. A tracked [Paimon inspection-only example](../build-configs/paimon-inspect-only.json)
+demonstrates private child readers without public standalone child targets.
+The configuration has this closed schema:
+
+```json
+{
+  "schemaVersion": "prisena-build-selection-v1",
+  "formats": ["parquet", "csv"],
+  "query": false,
+  "generate": ["parquet"]
+}
+```
+
+Unknown fields, duplicate or unsupported IDs, empty `formats`, and a writer
+outside the selected inspection formats fail during plan resolution. For
+example, `bun run prisena:build -- --config build-configs/paimon-inspect-only.json`
+compiles the exact selection in that file. Arguments after the second `--` are accepted only by
 `dev` and reach the host executable unchanged, so
 `bun run prisena:dev -- --profile dev -- --some-host-flag` works. The retired
 `--select`, `--function`, `--all`, `--host-only`, `--test-worker`,
-`--compatibility-all` and `--migrated` flags fail by name. Nothing in the
-environment, tracked configuration, renderer or a runtime directory selects
-formats, functions, packages or migration state. `prisena-format-build
+`--compatibility-all` and `--migrated` flags fail by name. Runtime Settings,
+ambient environment, renderer and plugin directories cannot select or change
+the compiled capabilities. `PRISENA_BUILD_CONFIG` is an internal handoff from
+the build planner to Vite, not a user-facing selector. `prisena-format-build
 host-graph` is the executable behind `format-host:check`.
 
-## The fixed plan
+## The configuration-bound plan
 
-`ApplicationBuildPlanV2` records exactly this composition:
+`ApplicationBuildPlanV3` records the selected composition:
 
 | Role | Plan entry |
 | --- | --- |
 | Host | Cargo package `prisena`, executable `prisena`, no development features and application features `["tauri/custom-protocol"]`, because Tauri embeds `frontendDist` only behind `custom-protocol`; neither `prisena-core` nor `prisena` declares a Cargo feature of its own |
 | Frontend | `bun run build:native` (build) or `bun run dev` (development), output root `dist`, generated constants `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`, the exact `packageManager` pin |
-| Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features --features all-formats`, worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch, eight inspection formats, 107 catalog Functions, 22 coarse build groups and eight frontend contract identities. ORC and Hudi have no Generate Function. |
+| Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features` and explicit `format-*`, `query`, and `generate-*` features selected by the configuration; worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch. The default resolves eight inspection formats, 107 catalog Functions, 22 coarse build groups and eight frontend contract identities. ORC and Hudi have no Generate Function. |
 | Application | Bundle `Prisena.app`; product name, identifier, version and minimum system version read from `src-tauri/tauri.conf.json`; `src-tauri/Info.plist` template; `bun run icon` output `src-tauri/icons/AppIcon.icns` and `Assets.car` |
 
-Input identities are the root `Cargo.lock`, `rust-toolchain.toml`,
+Input identities include the exact configuration path, content digest and
+normalized selection, the root `Cargo.lock`, `rust-toolchain.toml`,
 `bun.lock` and `package.json` digests, the managed Function Catalog digest and
 the startup and operation contract identities for the target platform. The
 plan also lists the closed source-input roots and the verification lanes it
@@ -81,12 +108,15 @@ Every cache lives under `.scratch/format-build/` inside the worktree:
 | `development/<platform>/<profile>/receipt.json` | The latest `development` receipt |
 | `application/<platform>/<profile>/Prisena.app` and `receipt.json` | The assembled application and its `application` receipt |
 | `receipts/<receipt-id>.json`, `reports/<run-id>/{plan,source-manifest,receipt,report}.json` | Archived records; an existing record must be byte-identical or the run fails |
+| `.build.lock` | Serializes mutation of shared active and application paths in this worktree |
 
 A cohort identity covers role, platform, profile, root lock digest, toolchain
 digest and the exact package/feature topology. It excludes Git revision and
 source content, so compatible compiler artifacts survive branch changes in one
 worktree while a private Worker edit never touches the host target. The
 frontend cohort adds the Bun lock, `package.json` and package manager pin.
+The frontend input identity includes the selected configuration. A config
+switch cannot reuse a stale Worker target or frontend bundle.
 Cache state and Cargo `Fresh` units are recorded as observations only.
 
 The source manifest enumerates every tracked and untracked non-ignored regular
@@ -108,7 +138,7 @@ during a build fails the phase instead of producing a receipt.
 3. The frontend-catalog lane: `prisena-format-plugin-assets check` built into
    the host target proves the tracked generated constants match the catalog.
 4. The Worker: `cargo build --locked -p prisena-default-worker --bin
-   prisena-default-worker --no-default-features --features all-formats` into
+   prisena-default-worker --no-default-features --features <selected-features>` into
    the Worker target with `--timings` and JSON diagnostics. The executable must
    be a thin Mach-O object for the planned architecture. It is then run with
    `--print-package-declaration` in a cleared environment and must print a
@@ -124,7 +154,7 @@ during a build fails the phase instead of producing a receipt.
    - `packages/prisena-default-worker-v1/operation-catalog.json` (artifact
      `worker.operation-catalog`, role `privateSchema`);
    - `packages/prisena-default-worker-v1/manifest.json`: the
-     `FormatPackageManifestV1` with all eight inspection contributions
+     `FormatPackageManifestV1` with exactly the selected inspection contributions
      (owned Functions, `localFd` and `remoteProxy` source modes and the fixed
      recognizers that mirror today's host discovery rules);
    - `inventory.json`: one `PluginInventoryV1` entry with the manifest and
@@ -147,9 +177,10 @@ change leaves the previous active tree untouched and removes the sibling.
 
 ## Receipts
 
-`ApplicationBuildReceiptV2` binds `phase`, the canonical worktree identity,
+`ApplicationBuildReceiptV3` binds `phase`, the canonical worktree identity,
 the plan digest, the source manifest digest, the startup/operation/catalog
-identities, every Worker operation-catalog digest, the generated frontend
+identities, the exact build configuration path and digest, every Worker
+operation-catalog digest, the generated frontend
 constants digest, the frontend input identity and every artifact as `role`,
 worktree-relative `path`,
 `bytes`, `unixMode` and `sha256`. `receiptId` is a digest over all of those
@@ -237,7 +268,7 @@ and leave the host artifact identity unchanged.
 
 ## Reports and baseline
 
-Every operation archives an `ApplicationBuildReportV2`: the plan, source
+Every operation archives a `BuildExecutionReportV3`: the plan, source
 manifest and receipt; cache observations (`created`/`existing` per role);
 every command with its argv and wall time; Cargo compiler units with their
 `fresh` flag and the `cargo --timings` unit table per role; work states per

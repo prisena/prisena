@@ -32,6 +32,7 @@ import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import type { WorkbenchWindowCapabilities } from "./workbenchWindowRole";
 import { targetKindIcon } from "../primitives/targetKindIcon";
+import { isBuiltInspectionFormat } from "../../buildSelection";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
@@ -309,7 +310,7 @@ export function CommandCenter({
         icon: "root",
         run: () => { void workspaceActions.pickWorkspaceRoot(); },
       });
-      next.push({
+      const openActions: CommandItem[] = [{
         id: "action:open-parquet",
         group: "actions",
         label: t("commandCenter.openParquet"),
@@ -373,7 +374,10 @@ export function CommandCenter({
         keywords: "open hudi table exact instant",
         icon: "hudi",
         run: () => { void workspaceActions.openHudiTable(); },
-      });
+      }];
+      next.push(...openActions.filter((action) => (
+        isBuiltInspectionFormat(action.id.slice("action:open-".length))
+      )));
     }
 
     if (capabilities.explorer) next.push({
