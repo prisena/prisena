@@ -21,6 +21,17 @@ mod query_engine;
     feature = "format-delta",
     feature = "format-hudi"
 ))]
+mod remote_store;
+#[cfg(any(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro",
+    feature = "format-orc",
+    feature = "format-paimon",
+    feature = "format-iceberg",
+    feature = "format-delta",
+    feature = "format-hudi"
+))]
 mod session_admission;
 
 #[cfg(feature = "format-avro")]
