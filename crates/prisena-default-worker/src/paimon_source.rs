@@ -13,15 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
-use http::HeaderMap;
-use http::header::{ACCEPT_ENCODING, HeaderValue};
-use object_store::aws::{AmazonS3Builder, AwsCredential, AwsCredentialProvider};
-use object_store::client::{HttpClient, HttpConnector};
 use object_store::path::Path as ObjectPath;
-use object_store::{
-    ClientOptions, GetOptions, GetRange, ObjectMeta, ObjectStore, ObjectStoreExt, RetryConfig,
-    StaticCredentialProvider,
-};
+use object_store::{GetOptions, GetRange, ObjectMeta, ObjectStore, ObjectStoreExt};
 use opendal::raw::{
     OpCopier, OpCopy, OpCreateDir, OpList, OpPresign, OpRead, OpRename, OpStat, OpWrite,
     RpCreateDir, RpPresign, RpRead, RpRename, RpStat, Service, ServiceInfo, Servicer, Timestamp,
@@ -31,16 +24,14 @@ use opendal::{
     Buffer, BytesRange, Capability, EntryMode, Error as OpendalError,
     ErrorKind as OpendalErrorKind, Metadata, OperationContext, Operator, Result as OpendalResult,
 };
-use prisena_format_plugin_contract::grpc_wire::{
-    RemoteAddressing, RemoteSelectionKind, RemoteTransportSecurity, remote_endpoint,
-    remote_region_binding,
-};
+use prisena_format_plugin_contract::grpc_wire::RemoteSelectionKind;
 use prisena_format_worker_runtime::{
     AdapterCredential, AdapterFailure, AdapterSourceAccessError, AdapterSourceAuthority,
     JobExecutionContext,
 };
 use prisena_model::{PaimonRemoteClosureBudget, RemoteOperationBudget, RemoteReadBudgetPolicy};
-use url::Url;
+
+use crate::remote_store::{build_store, is_strong_etag};
 
 const MAX_REMOTE_PATH_BYTES: usize = 8 * 1024;
 
@@ -1021,14 +1012,6 @@ fn validate_relative_path(value: &str) -> Result<(), AdapterFailure> {
     Ok(())
 }
 
-fn is_strong_etag(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 1_024
-        && !value.starts_with("W/")
-        && value.trim() == value
-        && !value.chars().any(char::is_control)
-}
-
 fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
     match error {
         AdapterSourceAccessError::Revoked => {
@@ -1049,213 +1032,5 @@ fn object_store_failure(error: object_store::Error) -> AdapterFailure {
             AdapterFailure::new("sourceChanged", "revision")
         }
         _ => AdapterFailure::new("sourceReadFailed", "source"),
-    }
-}
-
-#[derive(Clone)]
-struct FixedHttpConnector {
-    client: HttpClient,
-}
-
-impl fmt::Debug for FixedHttpConnector {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("FixedHttpConnector([REDACTED])")
-    }
-}
-
-impl HttpConnector for FixedHttpConnector {
-    fn connect(&self, _options: &ClientOptions) -> object_store::Result<HttpClient> {
-        Ok(self.client.clone())
-    }
-}
-
-fn build_store(
-    wire: &prisena_format_plugin_contract::grpc_wire::RemoteSourceAuthority,
-    credential: AdapterCredential,
-    policy: &RemoteReadBudgetPolicy,
-) -> Result<Arc<dyn ObjectStore>, AdapterFailure> {
-    let transport = RemoteTransportSecurity::try_from(wire.transport)
-        .ok()
-        .filter(|value| *value != RemoteTransportSecurity::Unspecified)
-        .ok_or_else(|| AdapterFailure::new("invalidSource", "transport"))?;
-    let addressing = RemoteAddressing::try_from(wire.addressing)
-        .ok()
-        .filter(|value| *value != RemoteAddressing::Unspecified)
-        .ok_or_else(|| AdapterFailure::new("invalidSource", "addressing"))?;
-    let allow_http = transport == RemoteTransportSecurity::HttpCleartext;
-    let mut headers = HeaderMap::new();
-    headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-    let reqwest_client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .connect_timeout(Duration::from_millis(policy.connect_timeout_millis))
-        .timeout(Duration::from_millis(policy.range_attempt_timeout_millis))
-        .pool_idle_timeout(Duration::from_secs(90))
-        .pool_max_idle_per_host(policy.transport.client_active_attempts as usize)
-        .http1_only()
-        .https_only(!allow_http)
-        .no_gzip()
-        .no_brotli()
-        .no_zstd()
-        .no_deflate()
-        .default_headers(headers.clone())
-        .build()
-        .map_err(|_| AdapterFailure::new("endpointUnavailable", "source"))?;
-    let client_options = ClientOptions::new()
-        .with_allow_http(allow_http)
-        .with_allow_invalid_certificates(false)
-        .with_connect_timeout(Duration::from_millis(policy.connect_timeout_millis))
-        .with_timeout(Duration::from_millis(policy.range_attempt_timeout_millis))
-        .with_pool_idle_timeout(Duration::from_secs(90))
-        .with_pool_max_idle_per_host(policy.transport.client_active_attempts as usize)
-        .with_http1_only()
-        .with_default_headers(headers);
-    let bucket = wire
-        .bucket
-        .as_deref()
-        .ok_or_else(|| AdapterFailure::new("invalidSource", "bucket"))?;
-    let (region, endpoint) = endpoint_configuration(wire, bucket, addressing, transport)?;
-    let (credentials, sign_requests) = credential_provider(credential)?;
-    let mut builder = AmazonS3Builder::new()
-        .with_bucket_name(bucket)
-        .with_region(region)
-        .with_allow_http(allow_http)
-        .with_virtual_hosted_style_request(addressing == RemoteAddressing::VirtualHostedStyle)
-        .with_client_options(client_options)
-        .with_http_connector(FixedHttpConnector {
-            client: HttpClient::new(reqwest_client),
-        })
-        .with_retry(RetryConfig {
-            max_retries: 0,
-            retry_timeout: Duration::from_millis(policy.retry_window_millis),
-            ..RetryConfig::default()
-        })
-        .with_credentials(credentials);
-    if let Some(endpoint) = endpoint {
-        builder = builder.with_endpoint(endpoint);
-    }
-    if !sign_requests {
-        builder = builder.with_skip_signature(true);
-    }
-    builder
-        .build()
-        .map(|store| Arc::new(store) as Arc<dyn ObjectStore>)
-        .map_err(|_| AdapterFailure::new("endpointUnavailable", "source"))
-}
-
-fn credential_provider(
-    credential: AdapterCredential,
-) -> Result<(AwsCredentialProvider, bool), AdapterFailure> {
-    match credential {
-        AdapterCredential::Anonymous { .. } => Ok((
-            Arc::new(StaticCredentialProvider::new(AwsCredential {
-                key_id: "anonymous".to_owned(),
-                secret_key: "anonymous".to_owned(),
-                token: None,
-            })),
-            false,
-        )),
-        AdapterCredential::AwsStatic {
-            access_key_id,
-            secret_access_key,
-            session_token,
-            ..
-        } => {
-            let key_id = String::from_utf8(access_key_id.to_vec())
-                .map_err(|_| AdapterFailure::new("invalidCredential", "credential"))?;
-            let secret_key = String::from_utf8(secret_access_key.to_vec())
-                .map_err(|_| AdapterFailure::new("invalidCredential", "credential"))?;
-            let token = if session_token.is_empty() {
-                None
-            } else {
-                Some(
-                    String::from_utf8(session_token.to_vec())
-                        .map_err(|_| AdapterFailure::new("invalidCredential", "credential"))?,
-                )
-            };
-            Ok((
-                Arc::new(StaticCredentialProvider::new(AwsCredential {
-                    key_id,
-                    secret_key,
-                    token,
-                })),
-                true,
-            ))
-        }
-    }
-}
-
-fn endpoint_configuration(
-    wire: &prisena_format_plugin_contract::grpc_wire::RemoteSourceAuthority,
-    bucket: &str,
-    addressing: RemoteAddressing,
-    transport: RemoteTransportSecurity,
-) -> Result<(String, Option<String>), AdapterFailure> {
-    let endpoint = wire
-        .endpoint
-        .as_ref()
-        .and_then(|endpoint| endpoint.kind.as_ref())
-        .ok_or_else(|| AdapterFailure::new("invalidSource", "endpoint"))?;
-    match endpoint {
-        remote_endpoint::Kind::AwsRegional(endpoint) => {
-            let default_region = endpoint
-                .region
-                .as_deref()
-                .ok_or_else(|| AdapterFailure::new("invalidSource", "region"))?;
-            let region = match wire
-                .region_binding
-                .as_ref()
-                .and_then(|binding| binding.kind.as_ref())
-            {
-                Some(remote_region_binding::Kind::Fixed(fixed)) => fixed
-                    .region
-                    .clone()
-                    .ok_or_else(|| AdapterFailure::new("invalidSource", "region"))?,
-                Some(remote_region_binding::Kind::ConnectionDefault(_)) => {
-                    default_region.to_owned()
-                }
-                None => return Err(AdapterFailure::new("invalidSource", "region")),
-            };
-            Ok((region, None))
-        }
-        remote_endpoint::Kind::Custom(endpoint) => {
-            let base_url = endpoint
-                .base_url
-                .as_deref()
-                .ok_or_else(|| AdapterFailure::new("invalidSource", "endpoint"))?;
-            let signing_region = endpoint
-                .signing_region
-                .clone()
-                .ok_or_else(|| AdapterFailure::new("invalidSource", "region"))?;
-            let mut url = Url::parse(base_url)
-                .map_err(|_| AdapterFailure::new("invalidSource", "endpoint"))?;
-            let expected_scheme = if transport == RemoteTransportSecurity::HttpCleartext {
-                "http"
-            } else {
-                "https"
-            };
-            if url.scheme() != expected_scheme
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.query().is_some()
-                || url.fragment().is_some()
-            {
-                return Err(AdapterFailure::new("invalidSource", "endpoint"));
-            }
-            if addressing == RemoteAddressing::VirtualHostedStyle {
-                let host = url
-                    .host_str()
-                    .ok_or_else(|| AdapterFailure::new("invalidSource", "endpoint"))?;
-                if host.parse::<std::net::IpAddr>().is_ok() {
-                    return Err(AdapterFailure::new("invalidSource", "endpoint"));
-                }
-                url.set_host(Some(&format!("{bucket}.{host}")))
-                    .map_err(|_| AdapterFailure::new("invalidSource", "endpoint"))?;
-            }
-            Ok((
-                signing_region,
-                Some(url.to_string().trim_end_matches('/').to_owned()),
-            ))
-        }
     }
 }
