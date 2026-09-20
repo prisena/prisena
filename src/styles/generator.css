@@ -114,17 +114,24 @@
 .generation-flow.is-complete .generation-flow__step + .generation-flow__step::before { background: var(--status-success-border); }
 .generation-page .account-page__actions .account-action .spinner { width: 11px; height: 11px; }
 
-/* The published batch, one row per exact target. */
+/* The published batch, one row per exact target. The shared structure ledger
+ * sizes three evidence columns; this six-column listing needs its own widths
+ * so the Open control stays inside the card while the path yields first. */
 .generation-outputs { width: 100%; border-collapse: collapse; font-size: 11px; }
 .generation-outputs thead th { padding: 4px 8px 6px; color: var(--text-faint); font-size: 11px; font-weight: 650; letter-spacing: .07em; text-align: left; text-transform: uppercase; border-bottom: 1px solid var(--border-subtle); }
+.generation-outputs thead th:nth-child(1) { width: 16%; }
+.generation-outputs thead th:nth-child(2) { width: 17%; }
+.generation-outputs thead th:nth-child(3) { width: 14%; }
+.generation-outputs thead th:nth-child(4) { width: 14%; }
 .generation-outputs tbody th, .generation-outputs tbody td { padding: 5px 8px; vertical-align: middle; text-align: left; }
 .generation-outputs tbody th { color: var(--text-primary); font-weight: 600; }
+.generation-outputs tbody th code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .generation-outputs tbody tr:nth-child(even) > * { background: color-mix(in srgb, var(--generation-marker) var(--ledger-band, 9%), transparent); }
 .generation-outputs .is-number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.generation-outputs .is-action { width: 1%; text-align: right; white-space: nowrap; }
+.generation-outputs .is-action { width: 84px; text-align: right; white-space: nowrap; }
 .generation-outputs__format { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .generation-outputs__format .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
-.generation-outputs__path { max-width: 0; min-width: 120px; }
+.generation-outputs__path { max-width: 0; min-width: 0; }
 .generation-outputs__path code { display: block; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 /* The phase tag is chrome: the address yields to it, never the other way. */
 .generation-page .account-subject > .tag { flex: 0 0 auto; }
