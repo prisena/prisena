@@ -167,6 +167,8 @@ export class FormatJobFailure extends Error {
     super(
       state === "canceled"
         ? "The Worker Job was canceled"
+        : code === "paimonManifestEntryLimitExceeded"
+          ? "This Paimon table has more manifest records than this version can inspect at Open. Open a smaller table or an individual data file."
         : code === "unsupportedIcebergVersion"
           ? "Iceberg format version 3 is not supported. Select metadata from a version 1 or 2 table."
         : code === "icebergLocalReferenceUnavailable"
