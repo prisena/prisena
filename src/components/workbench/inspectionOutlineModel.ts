@@ -1,4 +1,4 @@
-import { BUILD_QUERY } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_QUERY } from "../../buildSelection";
 import type {
   IcebergInspectorData,
   IcebergPageRequest,
@@ -277,7 +277,7 @@ export function projectInspectionOutline(
     return rows;
   }
 
-  if (session.data.targetKind === "icebergTable") {
+  if (BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable") {
     for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendCurrentIcebergNavigationNode(
         node,
@@ -289,11 +289,11 @@ export function projectInspectionOutline(
     }
     return rows;
   }
-  if (session.data.targetKind === "deltaTable") {
+  if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
     for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
     return rows;
   }
-  if(session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels,formatCapabilities))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
+  if(BUILD_FORMAT_HUDI&&session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels,formatCapabilities))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
 
   if (session.data.targetKind === "paimonTable") {
     const projection = session.data.sessionProjection;
@@ -673,15 +673,15 @@ export function inspectionOutlineAncestorIds(
     if (session.route.root !== "file" || session.route.file.kind !== "csvFile") return [];
     return session.route.file.page.page === "overview" ? [] : ["file"];
   }
-  if (session.data.targetKind === "icebergTable") {
+  if (BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable") {
     if (session.route.root !== "file" || session.route.file.kind !== "icebergTable") return [];
     return icebergStableAncestorIds(session.route.file.page);
   }
-  if (session.data.targetKind === "deltaTable") {
+  if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
     if (session.route.root !== "file" || session.route.file.kind !== "deltaTable") return [];
     return deltaStableAncestorIds(session.route.file.page);
   }
-  if (session.data.targetKind === "hudiTable") {
+  if (BUILD_FORMAT_HUDI && session.data.targetKind === "hudiTable") {
     if (session.route.root !== "file" || session.route.file.kind !== "hudiTable") return [];
     return hudiStableAncestorIds(session.route.file.page);
   }

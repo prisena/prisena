@@ -1,4 +1,12 @@
 import type { FileOverview, GeneratedOutput, GenerationRequest, GenerationSnapshot, GenerationTable } from "../types";
+import {
+  BUILD_GENERATE_AVRO,
+  BUILD_GENERATE_CSV,
+  BUILD_GENERATE_DELTA,
+  BUILD_GENERATE_ICEBERG,
+  BUILD_GENERATE_PAIMON,
+  BUILD_GENERATE_PARQUET,
+} from "../buildSelection";
 import { GENERATION_TARGET_KINDS, generationIsActive } from "../generator/generationModel";
 import { browserSessions, browserWorkspaceRoots, freshMockOverview } from "./browserFixtures";
 import { mockOverview, mockPaimonOverview, mockWorkspaceRoot } from "../mockData";
@@ -85,11 +93,17 @@ export function createBrowserGenerator({
     open(jobId: string, outputId: string): FileOverview {
       const output = current?.jobId === jobId && current.phase === "completed" ? current.outputs.find((item) => item.outputId === outputId) : null;
       if (!output) return fail("notFound", "The generated target is not available.");
-      const templates: Record<GeneratedOutput["format"], FileOverview> = {
-        parquet: mockOverview, avro: mockAvroOverview, csv: mockCsvOverview,
-        paimon: mockPaimonOverview, iceberg: mockQueryableIcebergOverview(), delta: mockDeltaOverview(),
+      const templates: Partial<Record<GeneratedOutput["format"], FileOverview>> = {
+        ...(BUILD_GENERATE_PARQUET ? { parquet: mockOverview } : {}),
+        ...(BUILD_GENERATE_AVRO ? { avro: mockAvroOverview } : {}),
+        ...(BUILD_GENERATE_CSV ? { csv: mockCsvOverview } : {}),
+        ...(BUILD_GENERATE_PAIMON ? { paimon: mockPaimonOverview } : {}),
+        ...(BUILD_GENERATE_ICEBERG ? { iceberg: mockQueryableIcebergOverview() } : {}),
+        ...(BUILD_GENERATE_DELTA ? { delta: mockDeltaOverview() } : {}),
       };
-      const opened = freshMockOverview(templates[output.format]);
+      const template = templates[output.format];
+      if (!template) return fail("unsupportedFormat", "That generated format is not in this application build.");
+      const opened = freshMockOverview(template);
       const overview = { ...opened, sourceName: output.displayPath.split("/").pop() ?? output.table, sourcePath: output.displayPath };
       const session = browserSessions.get(overview.sessionId);
       if (session) browserSessions.set(overview.sessionId, { ...session, overview });

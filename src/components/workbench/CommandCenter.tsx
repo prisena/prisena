@@ -32,7 +32,7 @@ import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import type { WorkbenchWindowCapabilities } from "./workbenchWindowRole";
 import { targetKindIcon } from "../primitives/targetKindIcon";
-import { isBuiltInspectionFormat } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, isBuiltInspectionFormat } from "../../buildSelection";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
@@ -757,7 +757,7 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
   if (route.file.kind === "csvFile") {
     return route.file.page.page === "overview" ? t("nav.overview") : "Read Contract";
   }
-  if (route.file.kind === "icebergTable") {
+  if (BUILD_FORMAT_ICEBERG && route.file.kind === "icebergTable") {
     const page = route.file.page;
     // A member Route inside a file identity is named by the level it addresses;
     // everything else takes the one title its page and breadcrumb already use.
@@ -765,18 +765,19 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
       ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
       : icebergRouteTitle(page, t);
   }
-  if (route.file.kind === "deltaTable") {
+  if (BUILD_FORMAT_DELTA && route.file.kind === "deltaTable") {
     const page = route.file.page;
     return (page.page === "active-file" || page.page === "cdf-file") && page.within
       ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
       : deltaRouteTitle(page, t);
   }
-  if (route.file.kind === "hudiTable") {
+  if (BUILD_FORMAT_HUDI && route.file.kind === "hudiTable") {
     const page = route.file.page;
     return page.page === "active-base-file" && page.within
       ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
       : hudiRouteTitle(page, t);
   }
+  if (route.file.kind !== "paimonTable") return t("nav.overview");
   switch (route.file.page.page) {
     case "overview": return t("nav.overview");
     case "snapshot": return t("paimon.snapshot");

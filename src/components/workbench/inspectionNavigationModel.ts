@@ -1,4 +1,4 @@
-import { BUILD_QUERY } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_QUERY } from "../../buildSelection";
 import type {
   IcebergPage,
   IcebergPageRequest,
@@ -254,11 +254,11 @@ export function projectInspectionNavigation(
 
   const file = session.data.targetKind === "paimonTable"
     ? projectPaimonFile(session, labels)
-    : session.data.targetKind === "icebergTable"
+    : BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable"
       ? projectIcebergFile(session, labels)
-    : session.data.targetKind === "deltaTable"
+    : BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable"
       ? projectDeltaFile(session, labels)
-    : session.data.targetKind === "hudiTable"
+    : BUILD_FORMAT_HUDI && session.data.targetKind === "hudiTable"
       ? projectHudiFileDeep(session, labels)
     : session.data.targetKind === "orcFile"
       ? projectOrcFile(session, labels)

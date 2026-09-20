@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useGenerator } from "./generator/useGenerator";
+import { BUILD_FORMAT_PARQUET, BUILD_QUERY } from "./buildSelection";
 import { useI18n } from "./i18n";
 import { createEditorWindowHost } from "./editorWindows";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
@@ -87,24 +88,25 @@ import {
 } from "./formats/frontend";
 
 const browser = !isTauri();
-const initialMockChunks = makeMockColumnChunks(0);
-const initialMockPages = makeMockParquetPages(0, 0);
+const browserParquet = browser && BUILD_FORMAT_PARQUET;
+const initialMockChunks = browserParquet ? makeMockColumnChunks(0) : [];
+const initialMockPages = browserParquet ? makeMockParquetPages(0, 0) : [];
 
 const initialData: InspectorData = {
   targetKind: "parquetFile",
-  overview: browser ? mockOverview : null,
+  overview: browserParquet ? mockOverview : null,
   quickLook: {},
-  rowGroups: browser ? mockRowGroups.slice(0, structureWindowRows()) : [],
+  rowGroups: browserParquet ? mockRowGroups.slice(0, structureWindowRows()) : [],
   rowGroupOffset: 0,
   rowGroupLimit: structureWindowRows(),
-  rowGroupTotal: browser ? mockRowGroups.length : 0,
-  columnPaths: browser
+  rowGroupTotal: browserParquet ? mockRowGroups.length : 0,
+  columnPaths: browserParquet
     ? Object.fromEntries(initialMockChunks.map((column) => [
         column.ordinal,
         column.path,
       ]))
     : {},
-  columnChunks: browser
+  columnChunks: browserParquet
     ? {
         0: {
           status: "available" as const,
@@ -115,7 +117,7 @@ const initialData: InspectorData = {
         },
       }
     : {},
-  pages: browser
+  pages: browserParquet
     ? {
         [parquetPageCollectionKey(0, 0)]: {
           status: "available" as const,
@@ -131,7 +133,7 @@ const initialData: InspectorData = {
     : {},
   preview: null,
   pageDetail: null,
-  query: browser ? mockQueryResult : null,
+  query: browserParquet && BUILD_QUERY ? mockQueryResult : null,
 };
 
 export function App() {

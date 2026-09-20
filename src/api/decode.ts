@@ -2,6 +2,7 @@ import {
   DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT,
   MAX_INSPECTION_PREVIEW_COLUMNS, MAX_INSPECTION_PREVIEW_CELL_CHARS,
 } from "../shared/previewPolicy";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../buildSelection";
 /**
  * Turns unknown values from the native boundary into typed evidence.
  *
@@ -390,9 +391,9 @@ function normalizeOverviewByKind(raw: Record<string, unknown>): FileOverview {
   if (raw.targetKind === "orcFile") return normalizeOrcOverview(raw);
   if (raw.targetKind === "avroFile") return normalizeAvroOverview(raw);
   if (raw.targetKind === "csvFile") return normalizeCsvOverview(raw);
-  if (raw.targetKind === "icebergTable") return normalizeIcebergOverview(raw);
-  if (raw.targetKind === "deltaTable") return normalizeDeltaOverview(raw);
-  if (raw.targetKind === "hudiTable") return normalizeHudiOverview(raw);
+  if (BUILD_FORMAT_ICEBERG && raw.targetKind === "icebergTable") return normalizeIcebergOverview(raw);
+  if (BUILD_FORMAT_DELTA && raw.targetKind === "deltaTable") return normalizeDeltaOverview(raw);
+  if (BUILD_FORMAT_HUDI && raw.targetKind === "hudiTable") return normalizeHudiOverview(raw);
   if (raw.targetKind !== undefined && raw.targetKind !== "parquetFile") {
     throw new Error("Inspection session returned an unsupported target kind");
   }

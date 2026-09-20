@@ -54,6 +54,15 @@ code does not introduce a universal Structure/evidence/plan DTO. Every native
 payload begins as `unknown` and passes the exact compiled decoder selected by
 the verified profile identity.
 
+The `frontend-selection:check` build gate compiles both Paimon-only inspection
+and Paimon-only generation profiles, then inspects Rollup's rendered module
+graph. Unselected Delta/Hudi/Iceberg decoders, Browser Mock fixtures and view
+modules must contribute zero bytes. Paimon and its private ORC/Avro child
+views must remain, while their standalone frontend modules stay absent.
+The Browser Mock's initial Parquet Tab and Run exist only when those public
+capabilities are selected. The full managed catalog remains vocabulary, not
+proof that an unselected implementation entered the bundle.
+
 ## Native Format Capability Directory
 
 The application registry publishes one bounded full directory containing:

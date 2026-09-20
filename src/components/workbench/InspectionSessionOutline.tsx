@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { quickLookKey } from "../../api/quickLookDecode";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
 import { quickLookFilteredSubject } from "../quicklook/quickLookModel";
 import { useI18n } from "../../i18n";
 import type {
@@ -517,13 +518,13 @@ function quickLookOutlineIdByNode(
   // picture is Parquet's, whose ids these Outlines qualify with the identity
   // that owns them. Reaching the Parquet branch below would ring ids no Iceberg,
   // Delta or Hudi Outline ever mints.
-  if (route.root === "file" && route.file.kind === "icebergTable") {
+  if (BUILD_FORMAT_ICEBERG && route.root === "file" && route.file.kind === "icebergTable") {
     return ICEBERG_QUICK_LOOK_OUTLINE_IDS;
   }
-  if (route.root === "file" && route.file.kind === "deltaTable") {
+  if (BUILD_FORMAT_DELTA && route.root === "file" && route.file.kind === "deltaTable") {
     return DELTA_QUICK_LOOK_OUTLINE_IDS;
   }
-  if (route.root === "file" && route.file.kind === "hudiTable") {
+  if (BUILD_FORMAT_HUDI && route.root === "file" && route.file.kind === "hudiTable") {
     return HUDI_QUICK_LOOK_OUTLINE_IDS;
   }
   const page = addressedParquetPage(route);
