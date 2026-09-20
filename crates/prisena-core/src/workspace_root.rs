@@ -822,12 +822,12 @@ fn recognize_remote_entry(
                             runtime.block_on(client.prefix_has_object(
                                 &format!("{relative_path}/_delta_log"),
                                 |key| {
-                                    key.strip_prefix("_delta_log/")
-                                        .and_then(|name| name.strip_suffix(".json"))
-                                        .is_some_and(|stem| {
-                                            stem.len() == 20
-                                                && stem.bytes().all(|byte| byte.is_ascii_digit())
-                                        })
+                                    // prefix_has_object already strips the
+                                    // contained _delta_log/ listing prefix.
+                                    key.strip_suffix(".json").is_some_and(|stem| {
+                                        stem.len() == 20
+                                            && stem.bytes().all(|byte| byte.is_ascii_digit())
+                                    })
                                 },
                             ))
                         }),
@@ -1023,6 +1023,102 @@ fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>, SelectedHostError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_delta_recognition_reads_version_names_relative_to_the_log_directory() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let finished = Arc::new(AtomicBool::new(false));
+        let server_finished = Arc::clone(&finished);
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut requests = Vec::new();
+            while requests.len() < 3
+                && !server_finished.load(Ordering::Acquire)
+                && Instant::now() < deadline
+            {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(connection) => connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("Silo marker test listener failed: {error}"),
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(1)))
+                    .unwrap();
+                let mut bytes = Vec::new();
+                let mut chunk = [0; 4096];
+                loop {
+                    let read = stream.read(&mut chunk).unwrap();
+                    bytes.extend_from_slice(&chunk[..read]);
+                    if read == 0 || bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                requests.push(
+                    String::from_utf8_lossy(&bytes)
+                        .lines()
+                        .next()
+                        .unwrap()
+                        .to_owned(),
+                );
+                let body = if requests.len() == 1 {
+                    "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>tables/delta/table-with-dv-small/_delta_log/00000000000000000000.json</Key></Contents></ListBucketResult>"
+                } else {
+                    ""
+                };
+                let status = if requests.len() == 1 {
+                    "200 OK"
+                } else {
+                    "404 Not Found"
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            requests
+        });
+        let client = S3DiscoveryClient::for_test(endpoint, Some("warehouse"), "tables/");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let recognized = recognize_remote_entry(
+            &client,
+            &runtime,
+            "delta/table-with-dv-small",
+            WorkspaceStructuralKind::Directory,
+        );
+        finished.store(true, Ordering::Release);
+        let requests = server.join().unwrap();
+        assert_eq!(
+            recognized,
+            WorkspaceFormatRecognition::Candidate {
+                format_id: "delta".into()
+            },
+        );
+        assert_eq!(
+            requests.len(),
+            1,
+            "a valid Delta log needs only one marker probe"
+        );
+        assert!(
+            requests[0].contains("prefix=tables%2Fdelta%2Ftable-with-dv-small%2F_delta_log%2F")
+        );
+    }
 
     struct Recognizer;
     struct Bound;

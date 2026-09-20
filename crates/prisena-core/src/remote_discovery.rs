@@ -396,7 +396,7 @@ impl S3DiscoveryClient {
     }
 
     #[cfg(test)]
-    fn for_test(endpoint: Url, bucket: Option<&str>, prefix: &str) -> Self {
+    pub(crate) fn for_test(endpoint: Url, bucket: Option<&str>, prefix: &str) -> Self {
         Self {
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
