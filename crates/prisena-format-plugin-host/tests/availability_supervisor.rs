@@ -5,15 +5,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use prisena_format_plugin_host::contract::{
-    ArtifactFileDeclarationV1, ArtifactFileRole, ArtifactIdentity, CoarseBuildGroup,
-    CoarseBuildGroupKind, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
-    INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILES_PER_PACKAGE, OPERATION_CATALOG_ARTIFACT_ID_V1,
-    PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1, RecognitionCandidateKind,
-    RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1, SelectedWorkerDeclarationV1,
-    SelectedWorkerOperationV1, Sha256Digest, SourceMode, StartupAdmissionDiagnosticCode,
-    WorkerAvailabilityStatusV1, WorkerLaunchPolicyV1, WorkerRecoveryStateV1,
     lifecycle_test_operation_catalog_v1, lifecycle_test_peer_operation_catalog_v1,
-    managed_startup_contract_identity_v1,
+    managed_startup_contract_identity_v1, ArtifactFileDeclarationV1, ArtifactFileRole,
+    ArtifactIdentity, CoarseBuildGroup, CoarseBuildGroupKind, FormatContributionV1,
+    FormatPackageManifestV1, FormatProviderV1, PlatformIdentity, PluginInventoryV1,
+    RecognitionCandidateKind, RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1,
+    SelectedWorkerDeclarationV1, SelectedWorkerOperationV1, Sha256Digest, SourceMode,
+    StartupAdmissionDiagnosticCode, WorkerAvailabilityStatusV1, WorkerLaunchPolicyV1,
+    WorkerRecoveryStateV1, INVENTORY_SCHEMA_V1, MAX_ARTIFACT_FILES_PER_PACKAGE,
+    OPERATION_CATALOG_ARTIFACT_ID_V1, PACKAGE_SCHEMA_V1,
 };
 use prisena_format_plugin_host::{
     AvailabilityErrorCode, AvailabilitySupervisorConfig, ExplicitInventoryProvider,
@@ -40,6 +40,7 @@ struct WorkerSpec {
     format_id: &'static str,
     function_id: &'static str,
     query_function_id: &'static str,
+    generate_function_id: &'static str,
     launch_policy: WorkerLaunchPolicyV1,
     peer_catalog: bool,
 }
@@ -57,6 +58,7 @@ fn parquet_worker(
         format_id: "parquet",
         function_id: "parquet.recognize",
         query_function_id: "parquet.query",
+        generate_function_id: "parquet.generate",
         launch_policy,
         peer_catalog: false,
     }
@@ -72,6 +74,7 @@ fn paimon_worker(executable_name: &'static str, launch_policy: WorkerLaunchPolic
         format_id: "paimon",
         function_id: "paimon.recognize",
         query_function_id: "paimon.query",
+        generate_function_id: "paimon.generate",
         launch_policy,
         peer_catalog: true,
     }
@@ -82,7 +85,7 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
     let root_path = root.path().to_path_buf();
     let platform = platform();
     let startup_contract = managed_startup_contract_identity_v1(&platform);
-    let catalog = HostCatalog::managed(Vec::new()).unwrap();
+    let catalog = HostCatalog::managed().unwrap();
     let mut packages = Vec::new();
     for worker in workers {
         let package_directory = format!("packages/{}", worker.package_id);
@@ -129,8 +132,10 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
         let format = catalog.format(worker.format_id).unwrap();
         let function = catalog.function(worker.function_id).unwrap();
         let query_function = catalog.function(worker.query_function_id).unwrap();
+        let generate_function = catalog.function(worker.generate_function_id).unwrap();
         let mut compiled_private_roles = function.uses.clone();
         compiled_private_roles.extend(query_function.uses.clone());
+        compiled_private_roles.extend(generate_function.uses.clone());
         compiled_private_roles.sort();
         compiled_private_roles.dedup();
         let manifest = FormatPackageManifestV1 {
@@ -149,6 +154,10 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
                         format_id: worker.format_id.into(),
                         kind: CoarseBuildGroupKind::Query,
                     },
+                    CoarseBuildGroup {
+                        format_id: worker.format_id.into(),
+                        kind: CoarseBuildGroupKind::Generate,
+                    },
                 ],
                 compiled_private_roles,
                 executable_path: executable_path.clone(),
@@ -158,6 +167,7 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
                 format_id: worker.format_id.into(),
                 frontend_contract_sha256: format.frontend_contract_sha256.clone(),
                 provided_functions: vec![
+                    worker.generate_function_id.into(),
                     worker.query_function_id.into(),
                     worker.function_id.into(),
                 ],
@@ -177,7 +187,11 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
                 manifest_sha256: digest(&manifest_bytes),
                 content_sha256: artifact_content_identity(&[executable, operation]),
             },
-            selected_functions: vec![worker.query_function_id.into(), worker.function_id.into()],
+            selected_functions: vec![
+                worker.generate_function_id.into(),
+                worker.query_function_id.into(),
+                worker.function_id.into(),
+            ],
             expected_worker: Some(worker_expectation(
                 worker,
                 &operation_catalog,
@@ -196,7 +210,11 @@ fn install_inventory(workers: &[WorkerSpec], include_missing: bool) -> Installed
                 manifest_sha256: Sha256Digest("0".repeat(64)),
                 content_sha256: Sha256Digest("0".repeat(64)),
             },
-            selected_functions: vec!["paimon.query".into(), "paimon.recognize".into()],
+            selected_functions: vec![
+                "paimon.generate".into(),
+                "paimon.query".into(),
+                "paimon.recognize".into(),
+            ],
             expected_worker: Some(worker_expectation(
                 &paimon_worker("worker-missing", WorkerLaunchPolicyV1::Eager),
                 &lifecycle_test_peer_operation_catalog_v1(&platform),
@@ -246,7 +264,11 @@ fn worker_expectation(
         worker_group_id: worker.worker_group_id.into(),
         format_ids: vec![worker.format_id.into()],
         inspection_target_kinds: operation_catalog.inspection_target_kinds.clone(),
-        provided_function_ids: vec![worker.query_function_id.into(), worker.function_id.into()],
+        provided_function_ids: vec![
+            worker.generate_function_id.into(),
+            worker.query_function_id.into(),
+            worker.function_id.into(),
+        ],
         operations: operation_catalog
             .operations
             .iter()
@@ -455,12 +477,10 @@ fn lane_loss_is_isolated_retry_mints_a_fresh_epoch_and_shutdown_reaps_peer_group
             && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
     });
     let stopped = supervisor.read_directory().unwrap();
-    assert!(
-        stopped
-            .workers
-            .iter()
-            .all(|entry| entry.status == WorkerAvailabilityStatusV1::Stopping)
-    );
+    assert!(stopped
+        .workers
+        .iter()
+        .all(|entry| entry.status == WorkerAvailabilityStatusV1::Stopping));
 }
 
 #[test]
@@ -598,12 +618,10 @@ fn trusted_ownership_collision_implicates_a_missing_package_before_any_launch() 
         worker(&directory, "missing-worker").status,
         WorkerAvailabilityStatusV1::Failed
     );
-    assert!(
-        directory
-            .workers
-            .iter()
-            .all(|entry| entry.epoch_reference.is_none())
-    );
+    assert!(directory
+        .workers
+        .iter()
+        .all(|entry| entry.epoch_reference.is_none()));
     supervisor.start();
     assert_eq!(supervisor.read_directory().unwrap(), directory);
 }
@@ -824,7 +842,6 @@ fn artifact_content_identity(artifacts: &[ArtifactFileDeclarationV1]) -> Sha256D
     for artifact in artifacts {
         let role = match artifact.role {
             ArtifactFileRole::Worker => "worker",
-            ArtifactFileRole::Helper => "helper",
             ArtifactFileRole::PrivateSchema => "privateSchema",
             ArtifactFileRole::Resource => "resource",
             ArtifactFileRole::Notice => "notice",
