@@ -6,7 +6,6 @@ use parquet::{
     bloom_filter::Sbbf,
     file::metadata::{PageIndexPolicy, ParquetMetaData, ParquetMetaDataReader},
 };
-use prisena_generator::runtime::{GeneratorRuntime, OutputDirectoryAuthorization};
 use prisena_generator::*;
 use std::{
     collections::BTreeSet,
@@ -49,7 +48,7 @@ fn generated(
         formats,
         format_options: options,
     };
-    let targets = generate(&spec, &staging, &root, None, None, &Observer).unwrap();
+    let targets = generate(&spec, &staging, &root, &Observer).unwrap();
     fs::rename(staging, &root).unwrap();
     Generated {
         _temporary: temporary,
@@ -738,7 +737,6 @@ fn paimon_actual_buffer_and_file_size_targets_change_physical_layout() {
 #[test]
 fn invalid_native_options_are_rejected_before_any_staging_write() {
     let temporary = tempfile::tempdir().unwrap();
-    let runtime = GeneratorRuntime::new(None);
     let mut invalids = Vec::new();
     let mut options = FormatOptions::default();
     options.parquet.row_group_rows = 0;
@@ -750,16 +748,14 @@ fn invalid_native_options_are_rejected_before_any_staging_write() {
     options.parquet.bloom_fpp = f64::NAN;
     invalids.push(options);
     let mut options = FormatOptions::default();
-    options.orc.row_index_stride = 0;
-    options.orc.bloom_columns = BloomColumns::Keys;
+    options.avro.block_kib = 0;
     invalids.push(options);
     let mut options = FormatOptions::default();
     options.paimon.bucket_count = 64;
     options.paimon.parquet_buffer_mib = 128;
     invalids.push(options);
     let mut options = FormatOptions::default();
-    options.hudi.row_group_mib = 1;
-    options.hudi.page_kib = 1025;
+    options.delta.data_file_rows = 0;
     invalids.push(options);
     let mut options = FormatOptions::default();
     options.parquet.row_group_rows = 1;
@@ -772,14 +768,7 @@ fn invalid_native_options_are_rejected_before_any_staging_write() {
             formats: vec![OutputFormat::Parquet],
             format_options,
         };
-        let error = runtime
-            .start(
-                "invalid-options",
-                spec,
-                "should-not-exist".to_owned(),
-                OutputDirectoryAuthorization::new(temporary.path().to_path_buf()).unwrap(),
-            )
-            .unwrap_err();
+        let error = generate(&spec, temporary.path(), temporary.path(), &Observer).unwrap_err();
         assert_eq!(error.code, "invalidRequest");
         assert_eq!(fs::read_dir(temporary.path()).unwrap().count(), 0);
     }

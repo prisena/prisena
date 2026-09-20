@@ -92,13 +92,6 @@ impl Value {
             ),
         }
     }
-    pub fn json(&self) -> serde_json::Value {
-        match self {
-            Self::Long(v) => (*v).into(),
-            Self::Int(v) => (*v).into(),
-            _ => self.text().into(),
-        }
-    }
 }
 
 pub(crate) fn columns(table: TpchTable) -> Vec<Column> {
@@ -188,11 +181,7 @@ pub(crate) fn columns(table: TpchTable) -> Vec<Column> {
         .collect()
 }
 
-#[cfg(any(
-    feature = "parquet-writer",
-    feature = "orc-writer",
-    feature = "hudi-writer"
-))]
+#[cfg(feature = "parquet-writer")]
 pub(crate) fn primary_key(table: TpchTable) -> &'static [&'static str] {
     match table {
         TpchTable::Region => &["r_regionkey"],

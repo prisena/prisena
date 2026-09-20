@@ -1,5 +1,13 @@
 # ADR-0146: Own generation, publication and helpers in the Worker
 
+> [!WARNING]
+> **ORC/Hudi helper clauses partially superseded by
+> [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md).**
+> The Worker retains Generate Job, output authority, cancellation/drain and
+> publication for six Rust writers. The C++ ORC and JVM Hudi helper processes
+> and their Generate Functions are removed; dated fake-helper evidence below
+> remains historical.
+
 - **Status:** Accepted on 2026-09-16. The owner directed the map to adopt the
   recommended design without another per-question approval round. The common
   generation authority, Worker publication transaction, result and host-binding

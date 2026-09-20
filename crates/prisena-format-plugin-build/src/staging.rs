@@ -21,7 +21,6 @@ use crate::executor::{
     AdmissionRequest, BuildExecutor, BuildTrace, BunScriptRequest, CargoBuildRequest, DevServer,
     NativeExecutor,
 };
-use crate::helpers::{prepare_helpers, render_helper_trees, verify_helper_copies};
 use crate::host_graph::classify_cargo_units;
 use crate::identity::{
     digest_json, frontend_inputs_identity, hex_digest, pretty_json, receipt_identity,
@@ -171,7 +170,7 @@ impl FormatBuildWorkspace {
         resolve_build_plan(request, &inputs)
     }
 
-    /// Build the Worker package and helpers, stage them atomically and return
+    /// Build the Worker package, stage it atomically and return
     /// the `prepared` receipt.
     pub fn prepare(
         &self,
@@ -321,14 +320,8 @@ impl FormatBuildWorkspace {
         )?;
         run.record_work("icon", BuildWorkStateV2::Built);
         let active_root = self.repository_root.join(&plan.cache.active_staging_root);
-        let assembled = assemble_application(
-            &self.repository_root,
-            plan,
-            &active_root,
-            &host.executable,
-            self.executor.as_ref(),
-            &mut run.trace,
-        )?;
+        let assembled =
+            assemble_application(&self.repository_root, plan, &active_root, &host.executable)?;
         run.record_work("application", BuildWorkStateV2::Built);
         self.require_unchanged_source(plan, &prepared.source_manifest)?;
         let mut extra = vec![host.artifact];
@@ -434,13 +427,6 @@ impl FormatBuildWorkspace {
         let source_manifest =
             collect_source_manifest(&self.repository_root, &plan.source_input_roots)?;
         self.check_frontend_catalog(&plan, &mut run.trace)?;
-        // Helpers first: the Worker package binds each helper's manifest.
-        prepare_helpers(
-            &self.repository_root,
-            &plan,
-            self.executor.as_ref(),
-            &mut run.trace,
-        )?;
         let mut packages = Vec::with_capacity(plan.workers.len());
         for (worker, target) in plan.workers.iter().zip(&plan.cache.worker_targets) {
             packages.push(build_worker_package(
@@ -485,12 +471,6 @@ impl FormatBuildWorkspace {
                 BuildFailureCode::ReceiptMismatch,
                 "post-activation",
             ));
-        }
-        for helper in &plan.helpers {
-            run.record_work(
-                format!("helper:{}", helper.helper_id),
-                BuildWorkStateV2::PreparedAndVerified,
-            );
         }
         run.record_work("frontend", BuildWorkStateV2::NotRun);
         run.record_work("host", BuildWorkStateV2::NotRun);
@@ -658,7 +638,6 @@ impl FormatBuildWorkspace {
             content: PreparedFileContent::Copy(self.repository_root.join(constants)),
             unix_mode: 0o644,
         });
-        files.extend(render_helper_trees(&self.repository_root, plan)?);
         Ok(PreparedTree { files })
     }
 
@@ -733,14 +712,6 @@ impl FormatBuildWorkspace {
                         .join(platform_directory(&plan.platform)?),
                     platform: plan.platform.clone(),
                 },
-                trace,
-            )?;
-            verify_helper_copies(
-                &self.repository_root,
-                &staging,
-                plan,
-                "staged-verify",
-                self.executor.as_ref(),
                 trace,
             )?;
             self.require_unchanged_source(plan, source_manifest)?;
@@ -860,14 +831,6 @@ impl FormatBuildWorkspace {
             },
             trace,
         )?;
-        verify_helper_copies(
-            &self.repository_root,
-            &active_root,
-            plan,
-            "active-verify",
-            self.executor.as_ref(),
-            trace,
-        )?;
         Ok(receipt)
     }
 }
@@ -969,8 +932,8 @@ fn execution_report(
     })
 }
 
-/// Logical sizes per artifact group: one Worker package, each helper closure,
-/// the host executable, the frontend output and the whole application.
+/// Logical sizes per artifact group: one Worker package, the host executable,
+/// the frontend output and the whole application.
 fn artifact_sizes(
     plan: &ApplicationBuildPlanV2,
     receipt: &ApplicationBuildReceiptV2,
@@ -999,14 +962,6 @@ fn artifact_sizes(
                     .unwrap_or_else(|| path.to_path_buf()),
             ),
             BuildArtifactRoleV2::FrontendConstants => ("frontendConstants", path.to_path_buf()),
-            BuildArtifactRoleV2::Helper => (
-                "helper",
-                plan.helpers
-                    .iter()
-                    .map(|helper| active.join(&helper.staging_root))
-                    .find(|root| path.starts_with(root))
-                    .unwrap_or_else(|| path.to_path_buf()),
-            ),
             BuildArtifactRoleV2::HostExecutable => ("hostExecutable", path.to_path_buf()),
             BuildArtifactRoleV2::FrontendOutput => {
                 ("frontendOutput", PathBuf::from(&plan.frontend.output_root))
@@ -1278,14 +1233,14 @@ fn create_cache_directories(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::executor::{BunScriptRequest, DevServer, HelperRequest};
+    use crate::executor::{BunScriptRequest, DevServer};
     use crate::model::BuildProfileV2;
-    use crate::tree::{collect_tree_sources, collect_tree_sources_with_options, macho_header};
+    use crate::tree::macho_header;
     use prisena_format_plugin_contract::{
-        CoarseBuildGroup, CoarseBuildGroupKind, PlatformIdentity,
-        WORKER_PACKAGE_DECLARATION_SCHEMA_V1, WorkerPackageDeclarationV1,
-        lifecycle_test_operation_catalog_v1, managed_function_catalog_sha256,
-        managed_function_catalog_v1, managed_startup_contract_identity_v1,
+        CoarseBuildGroup, PlatformIdentity, WORKER_PACKAGE_DECLARATION_SCHEMA_V1,
+        WorkerPackageDeclarationV1, lifecycle_test_operation_catalog_v1,
+        managed_function_catalog_sha256, managed_function_catalog_v1,
+        managed_startup_contract_identity_v1,
     };
     use prisena_format_plugin_host::{ExplicitInventoryProvider, HostCatalog, verify_inventory};
     use std::collections::BTreeSet;
@@ -1298,7 +1253,7 @@ mod tests {
     struct FakeExecutor {
         calls: Mutex<Vec<String>>,
         mutate_declaration: Option<fn(&mut WorkerPackageDeclarationV1)>,
-        fail_helper_phase: Option<&'static str>,
+        fail_admission: bool,
         wrong_architecture: Option<&'static str>,
         generation: Mutex<u64>,
     }
@@ -1405,19 +1360,16 @@ mod tests {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
-            let mut build_groups = Vec::new();
-            for format_id in &format_ids {
-                for kind in [
-                    CoarseBuildGroupKind::Inspect,
-                    CoarseBuildGroupKind::Query,
-                    CoarseBuildGroupKind::Generate,
-                ] {
-                    build_groups.push(CoarseBuildGroup {
-                        format_id: format_id.clone(),
-                        kind,
-                    });
-                }
-            }
+            let build_groups = catalog
+                .functions
+                .iter()
+                .map(|function| CoarseBuildGroup {
+                    format_id: function.owner_format_id.clone(),
+                    kind: function.build_group,
+                })
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
             let mut declaration = WorkerPackageDeclarationV1 {
                 schema_version: WORKER_PACKAGE_DECLARATION_SCHEMA_V1.into(),
                 startup_contract: managed_startup_contract_identity_v1(&platform),
@@ -1434,79 +1386,6 @@ mod tests {
                 mutate(&mut declaration);
             }
             Ok(serde_json::to_vec_pretty(&declaration).unwrap())
-        }
-
-        fn helper(
-            &self,
-            repository_root: &Path,
-            request: &HelperRequest,
-            _trace: &mut BuildTrace,
-        ) -> Result<(), BuildFailure> {
-            self.record(format!("helper:{}:{}", request.helper_id, request.phase));
-            if self.fail_helper_phase == Some(request.phase.as_str()) {
-                return Err(BuildFailure::new(
-                    BuildFailureCode::CommandFailed,
-                    request.helper_id.as_str(),
-                ));
-            }
-            let (source, materialize) = match request.helper_id.as_str() {
-                "generator.orc-native" => ("src-tauri/resources/orc-generator", false),
-                "generator.hudi-jvm" => ("src-tauri/resources/generator-runtime", true),
-                other => panic!("unknown helper {other}"),
-            };
-            let source = repository_root.join(source);
-            match &request.verify_copy {
-                None => {
-                    if !source.exists() {
-                        fs::create_dir_all(source.join("licenses")).unwrap();
-                        fs::write(
-                            source.join("manifest.json"),
-                            format!("{{\"helper\":\"{}\",\"files\":2}}\n", request.helper_id),
-                        )
-                        .unwrap();
-                        if materialize {
-                            fs::create_dir_all(source.join("runtime/bin")).unwrap();
-                            fs::write(source.join("runtime/bin/java"), b"jvm").unwrap();
-                            fs::set_permissions(
-                                source.join("runtime/bin/java"),
-                                fs::Permissions::from_mode(0o755),
-                            )
-                            .unwrap();
-                            fs::write(source.join("NOTICE.txt"), b"notice").unwrap();
-                            symlink("../NOTICE.txt", source.join("licenses/NOTICE")).unwrap();
-                        } else {
-                            fs::write(source.join("prisena-orc-writer"), b"orc").unwrap();
-                            fs::set_permissions(
-                                source.join("prisena-orc-writer"),
-                                fs::Permissions::from_mode(0o755),
-                            )
-                            .unwrap();
-                            fs::write(source.join("licenses/LICENSE"), b"license").unwrap();
-                        }
-                    }
-                    Ok(())
-                }
-                Some(copy) => {
-                    let expected = collect_tree_sources_with_options(&source, materialize)
-                        .unwrap()
-                        .into_iter()
-                        .map(|file| (file.relative_path, file.measurement.sha256))
-                        .collect::<Vec<_>>();
-                    let actual = collect_tree_sources(copy)
-                        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "copy"))?
-                        .into_iter()
-                        .map(|file| (file.relative_path, file.measurement.sha256))
-                        .collect::<Vec<_>>();
-                    if expected == actual {
-                        Ok(())
-                    } else {
-                        Err(BuildFailure::new(
-                            BuildFailureCode::CommandFailed,
-                            request.helper_id.as_str(),
-                        ))
-                    }
-                }
-            }
         }
 
         fn bun_script(
@@ -1551,6 +1430,9 @@ mod tests {
             _trace: &mut BuildTrace,
         ) -> Result<(), BuildFailure> {
             self.record("admit");
+            if self.fail_admission {
+                return Err(BuildFailure::new(BuildFailureCode::StagingFailed, "admit"));
+            }
             let catalog = HostCatalog::managed().unwrap();
             let provider = ExplicitInventoryProvider::new(
                 request.platform_root.clone(),
@@ -1631,7 +1513,6 @@ mod tests {
                 BuildArtifactRoleV2::Inventory,
                 BuildArtifactRoleV2::WorkerPackage,
                 BuildArtifactRoleV2::FrontendConstants,
-                BuildArtifactRoleV2::Helper,
             ])
         );
         let package_files = receipt
@@ -1646,12 +1527,10 @@ mod tests {
                 "prisena-default-worker".to_owned(),
                 "operation-catalog.json".to_owned(),
                 "manifest.json".to_owned(),
-                "generator.orc-native.json".to_owned(),
-                "generator.hudi-jvm.json".to_owned(),
             ])
         );
-        assert!(receipt.artifacts.iter().any(|artifact| {
-            artifact.path.ends_with("generator-runtime/licenses/NOTICE") && artifact.bytes == "6"
+        assert!(receipt.artifacts.iter().all(|artifact| {
+            !artifact.path.contains("orc-generator") && !artifact.path.contains("generator-runtime")
         }));
         assert_eq!(receipt.identities.worker_operation_catalog_sha256.len(), 1);
         assert_eq!(workspace.verify(request()).unwrap(), receipt);
@@ -1659,7 +1538,6 @@ mod tests {
         assert!(calls.contains(&"cargo:frontend-catalog".to_owned()));
         assert!(calls.contains(&"run:frontend-catalog:check".to_owned()));
         assert!(calls.contains(&"cargo:worker:prisena.default-worker.v1".to_owned()));
-        assert!(calls.contains(&"helper:generator.hudi-jvm:staged-verify".to_owned()));
         assert!(!calls.iter().any(|call| call == "cargo:host"));
         let active = active_root(&workspace);
         assert!(active.join("receipt.json").is_file());
@@ -1707,13 +1585,7 @@ mod tests {
             report
                 .artifact_sizes
                 .iter()
-                .any(|size| size.role == "workerPackage" && size.file_count == "5")
-        );
-        assert!(
-            report
-                .artifact_sizes
-                .iter()
-                .any(|size| size.role == "helper" && size.path.ends_with("generator-runtime"))
+                .any(|size| size.role == "workerPackage" && size.file_count == "3")
         );
         assert_eq!(report.cargo_units.len(), 2);
         assert_eq!(
@@ -1842,23 +1714,28 @@ mod tests {
         let first = workspace.prepare(request()).unwrap();
         let active = active_root(&workspace);
         fs::write(active.join("format-plugins/extra"), b"extra").unwrap();
+        // A rebuild also drops helper resources left by the previous plan.
+        fs::create_dir_all(active.join("orc-generator")).unwrap();
+        fs::create_dir_all(active.join("generator-runtime")).unwrap();
         let second = workspace.prepare(request()).unwrap();
         assert_ne!(
             first.receipt_id, second.receipt_id,
             "the rebuilt executable differs"
         );
         assert!(!active.join("format-plugins/extra").exists());
+        assert!(!active.join("orc-generator").exists());
+        assert!(!active.join("generator-runtime").exists());
         assert_eq!(workspace.verify(request()).unwrap(), second);
 
         let (failing, _) = open(
             root.path(),
             FakeExecutor {
-                fail_helper_phase: Some("staged-verify"),
+                fail_admission: true,
                 ..FakeExecutor::default()
             },
         );
         let failure = failing.prepare(request()).unwrap_err();
-        assert_eq!(failure.code, BuildFailureCode::CommandFailed);
+        assert_eq!(failure.code, BuildFailureCode::StagingFailed);
         assert_eq!(workspace.verify(request()).unwrap(), second);
         let leftovers = fs::read_dir(active.parent().unwrap())
             .unwrap()
@@ -1988,8 +1865,6 @@ mod tests {
                 "Contents/Resources/format-plugins/{}/packages/prisena-default-worker-v1/prisena-default-worker",
                 platform_dir()
             ),
-            "Contents/Resources/orc-generator/manifest.json",
-            "Contents/Resources/generator-runtime/licenses/NOTICE",
         ] {
             assert!(bundle.join(expected).is_file(), "{expected}");
         }
@@ -2046,7 +1921,8 @@ mod tests {
         assert!(calls.contains(&"bun:icon".to_owned()));
         assert!(calls.contains(&"bun:build:native".to_owned()));
         assert!(calls.contains(&"features:host=tauri/custom-protocol".to_owned()));
-        assert!(calls.contains(&"helper:generator.orc-native:application-verify".to_owned()));
+        assert!(!bundle.join("Contents/Resources/orc-generator").exists());
+        assert!(!bundle.join("Contents/Resources/generator-runtime").exists());
         let bundle_paths = receipt
             .artifacts
             .iter()
@@ -2110,23 +1986,18 @@ mod tests {
     }
 
     #[test]
-    fn helper_collection_materializes_only_contained_file_symlinks() {
+    fn package_tree_rejects_contained_symlinks_after_helper_removal() {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir(root.path().join("legal")).unwrap();
         fs::write(root.path().join("license"), b"license").unwrap();
         symlink("../license", root.path().join("legal/LICENSE")).unwrap();
-        assert!(collect_tree_sources(root.path()).is_err());
-        let sources = collect_tree_sources_with_options(root.path(), true).unwrap();
-        let link = sources
-            .iter()
-            .find(|source| source.relative_path == Path::new("legal/LICENSE"))
-            .unwrap();
-        assert_eq!(fs::read(&link.source_path).unwrap(), b"license");
-
-        let outside = tempfile::tempdir().unwrap();
-        fs::write(outside.path().join("outside"), b"outside").unwrap();
-        symlink(outside.path().join("outside"), root.path().join("external")).unwrap();
-        assert!(collect_tree_sources_with_options(root.path(), true).is_err());
+        assert_eq!(
+            crate::tree::collect_tree_sources(root.path())
+                .err()
+                .unwrap()
+                .code,
+            BuildFailureCode::ActiveTreeMismatch
+        );
     }
 
     #[test]
@@ -2209,13 +2080,16 @@ mod tests {
         let files = [
             (
                 ".gitignore",
-                b"/.scratch/\n/dist/\n/src-tauri/icons/\n/src-tauri/resources/generator-runtime/\n/src-tauri/resources/orc-generator/\n".as_slice(),
+                b"/.scratch/\n/dist/\n/src-tauri/icons/\n".as_slice(),
             ),
             ("Cargo.toml", b"[workspace]\n".as_slice()),
             ("Cargo.lock", b"lock".as_slice()),
             ("rust-toolchain.toml", toolchain.as_bytes()),
             ("bun.lock", b"bun".as_slice()),
-            ("package.json", br#"{"packageManager":"bun@1.4.0"}"#.as_slice()),
+            (
+                "package.json",
+                br#"{"packageManager":"bun@1.4.0"}"#.as_slice(),
+            ),
             ("src-tauri/tauri.conf.json", tauri_config.as_bytes()),
             ("src-tauri/Info.plist", info_plist.as_bytes()),
             (

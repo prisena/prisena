@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn delta_validation_ignores_options_owned_by_absent_writers() {
         let mut format_options = FormatOptions::default();
-        format_options.orc.stripe_mib = 0;
+        format_options.iceberg.data_file_rows = 0;
         let spec = GenerationSpec {
             scale_factor: ScaleFactor::Tiny,
             tables: vec![TpchTable::Region],

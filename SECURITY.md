@@ -70,7 +70,7 @@ stopped. These are accepted design requirements, not implemented remote support.
 
 [ADR-0144](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
 requires the packaged application to contain one exact platform-matched Worker
-Package and its declared helpers. A phase-complete build receipt binds current
+Package. A phase-complete build receipt binds current
 closed source to the assembled host/frontend/Worker/resource tree but does not
 replace runtime artifact/Hello checks, code signing, notarization or Gatekeeper.
 `format-host:check` must reject engine, format, Worker-runtime and helper
@@ -94,11 +94,9 @@ and visual acceptance evidence remains with #323.
 delegates one canonical local parent identity and create-only child name to the
 trusted Worker. It is cooperative path scope, not descriptor confinement; no
 Session, remote credential or existing-table write authority accompanies it.
-Helpers run only as direct Worker children with cleared environment, bounded
-pipes and no shell/PATH, inherit supervised process-group cleanup and receive
-no secrets. Host result receipt never authorizes publication/deletion, and
+Host result receipt never authorizes publication/deletion, and
 ambiguous Worker loss never triggers automatic cleanup or overwrite. The
-cut-over Worker owns the production writers and both packaged helper closures;
+cut-over Worker owns the six retained Rust writers under ADR-0147;
 release acceptance of these controls is not claimed.
 
 ## Workspace-owned Editor Windows
@@ -166,22 +164,17 @@ handles with no-follow child opens, refuses changed root identity, and reports
 failure instead of walking a substituted pathname. Existing SQL, Session
 providers, opened tables and remote Connections remain read-only.
 
-The bundled Java helper receives a clean environment and owned temporary/home
-directory, no Connection credentials, and no usable command PATH. Its fixed
-ORC/Hudi writer entry points use local storage without catalog/site settings;
-the runtime has been exercised with network activity denied. This is not an OS
-writer sandbox: upstream writers still use local paths, and concurrent local
-path manipulation remains a prototype limitation. Force termination can leave
-unpublished staging. Build-time downloads are checksum-verified and separate
-from offline runtime use; notices and dependency manifests ship with the helper.
+ADR-0147 removes the ORC C++ and Hudi JVM writer helpers. The retained six
+Rust writers run inside the Worker with no additional generator subprocess.
+Concurrent local path manipulation remains a prototype limitation; forced
+termination can leave unpublished staging.
 See [the generator contract](docs/DATA_GENERATOR.md) for verification and limits.
 
 ADR-0089's advanced controls are closed typed values, never a free-form writer
 property map. Unknown keys/enums, invalid values and incompatible settings are
 rejected before output creation. Conservative layout limits bound projected
-Parquet Row Groups/pages and table-file counts. Java protocol 2 requires an
-explicit marker and a strictly decoded options object, so an older helper
-cannot silently generate a different configuration.
+Parquet Row Groups/pages and table-file counts. ORC/Hudi writer options are no
+longer accepted; the two former helper protocols are historical.
 
 ## Supported versions
 

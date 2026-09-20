@@ -7,7 +7,7 @@ The Application Worker Cutover
 redirect the shipped application: one featureless `prisena-core`/Tauri host
 with `crates/prisena-core/src/host.rs` as its single Workbench composition, one
 `prisena-default-worker` package with all eight production format adapters,
-unconditional DataFusion and both helper closures, and one frontend that
+unconditional DataFusion and six Rust Generator writers, and one frontend that
 routes every native read by capability class from the live Format Capability
 Directory. The static `compatibility-all` kernel, the `selected-worker`
 feature, every `embeddedMigration` provider, every per-format Tauri command
@@ -84,8 +84,8 @@ complete default Worker containing DataFusion and all eight formats. Existing
 build planning keeps exact source/receipt/staging and per-worktree cache
 separation, but format selection, two cohorts, embedded providers, per-format
 cutovers and their old speed gates retire. Adapter features serve tests and a
-future split only; production always packages the complete Worker plus both
-owned Generator helper closures. The foundations landed first, #321
+future split only; the fixed production Worker now contains eight inspection
+adapters and six Rust Generate Functions under ADR-0147. The foundations landed first, #321
 implemented the fixed Application Build Plan with target-specific `.app`
 assembly, and #322 performed the one direct application cutover that removed
 the static graph.
@@ -104,18 +104,24 @@ evidence remains with #323.
 
 [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
 accepts Generate as a Worker Job with one local create-only output grant. The
-Default Format Worker owns all eight writers, one-shot ORC/Hudi helpers,
+Default Format Worker owns the six retained Rust writers,
 staging, validation, no-replace publication and cleanup. The host keeps the
 picker, current Window output binding, Finder Reveal and ordinary fresh Open.
-Cancellation reaches terminal state only after helper/staging drain; published
+Cancellation reaches terminal state only after staging drain; published
 output is never deleted by Tab/Window close, result expiry or Worker retry.
 Worker loss reports whether output is not published, published or unknown and
 never auto-retries/adopts it. #311 implements the common native grant,
 Worker-local staging/publication claim, bounded result/current binding and a
 non-shipping eight-format fake-writer/helper proof. The cutover delegates
-generation to the same Worker Job API with the production writers and both
-packaged helper closures; the native cancellation/presentation matrix remains
+generation to the same Worker Job API; the native cancellation/presentation matrix remains
 acceptance evidence for #323.
+
+[ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
+removes ORC and Hudi Generate Functions and their C++/JVM helper toolchains.
+Their inspection and Query paths remain, and the Default Worker keeps the six
+Rust writers. This is the first implementation step of the
+[configurable Rust plugin decision map](https://github.com/prisena/prisena/issues/346);
+build-time selection of the remaining capabilities is a later decision.
 
 ## Archived Format Plugin plan and implemented foundations
 

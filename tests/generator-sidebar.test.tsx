@@ -41,7 +41,7 @@ describe("Generator Activity", () => {
   test("keeps every step's controls mounted and defaults to the fixed TPC-H choices", () => {
     const markup = render(controller());
     expect(markup).toContain('value="0.01" selected=""');
-    expect(markup.match(/type="radio"/g)).toHaveLength(8);
+    expect(markup.match(/type="radio"/g)).toHaveLength(6);
     expect(markup.match(/<input(?=[^>]*name="generator-format")(?=[^>]*checked="")[^>]*>/g)).toHaveLength(1);
     expect(markup.match(/type="checkbox"/g)).toHaveLength(10);
     expect(markup).toContain('id="generator-format-options"');
@@ -66,7 +66,7 @@ describe("Generator Activity", () => {
     expect(markup).toContain("Current generation");
     expect(markup).toContain("Generating");
     expect(markup).toContain("tpch-0.01-20260904-1711");
-    expect(markup).toContain("nation · ORC");
+    expect(markup).toContain("nation · Parquet");
     expect(markup).toContain("Show generation");
     expect(markup).toContain("Cancel generation");
     expect(markup).not.toContain("generator-flow");

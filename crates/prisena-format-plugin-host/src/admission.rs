@@ -871,10 +871,8 @@ fn validate_artifacts(
                 &artifact.artifact_id,
             ));
         }
-        // Only the Worker executable is launched by the host. A Helper
-        // artifact is the closure manifest of a private helper tree the
-        // owning Worker verifies and launches itself (ADR-0146); the host
-        // never executes it, so it is a plain descriptor like a schema.
+        // Only the Worker executable is launched by the host. Schemas and
+        // resources are plain, non-executable package artifacts.
         match artifact.role {
             ArtifactFileRole::Worker if verified.unix_mode & 0o100 == 0 => {
                 return Err(diagnostic(
@@ -882,8 +880,7 @@ fn validate_artifacts(
                     &artifact.artifact_id,
                 ));
             }
-            ArtifactFileRole::Helper
-            | ArtifactFileRole::PrivateSchema
+            ArtifactFileRole::PrivateSchema
             | ArtifactFileRole::Resource
             | ArtifactFileRole::Notice
             | ArtifactFileRole::Provenance
@@ -1002,7 +999,6 @@ fn parse_unix_mode(value: &str) -> Option<u32> {
 fn artifact_role_name(role: ArtifactFileRole) -> &'static str {
     match role {
         ArtifactFileRole::Worker => "worker",
-        ArtifactFileRole::Helper => "helper",
         ArtifactFileRole::PrivateSchema => "privateSchema",
         ArtifactFileRole::Resource => "resource",
         ArtifactFileRole::Notice => "notice",

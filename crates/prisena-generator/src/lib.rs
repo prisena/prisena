@@ -7,29 +7,35 @@
 mod avro_generation;
 #[cfg(feature = "csv-writer")]
 mod csv_generation;
+#[cfg(any(
+    feature = "parquet-writer",
+    feature = "avro-writer",
+    feature = "csv-writer",
+    feature = "paimon-writer",
+    feature = "iceberg-writer",
+    feature = "delta-writer"
+))]
 mod dataset;
 #[cfg(feature = "delta-writer")]
 mod delta_generation;
 #[cfg(feature = "all-writers")]
 mod generation;
-#[cfg(feature = "hudi-writer")]
-mod hudi_generation;
-#[cfg(feature = "hudi-writer")]
-mod hudi_runtime;
 #[cfg(feature = "iceberg-writer")]
 mod iceberg_generation;
 pub mod options;
-#[cfg(feature = "orc-writer")]
-mod orc_generation;
-#[cfg(feature = "orc-writer")]
-mod orc_runtime;
 #[cfg(feature = "paimon-writer")]
 mod paimon_generation;
 #[cfg(feature = "parquet-writer")]
 mod parquet_generation;
-#[cfg(feature = "all-writers")]
-pub mod runtime;
 pub mod types;
+#[cfg(any(
+    feature = "parquet-writer",
+    feature = "avro-writer",
+    feature = "csv-writer",
+    feature = "paimon-writer",
+    feature = "iceberg-writer",
+    feature = "delta-writer"
+))]
 mod writers;
 
 #[cfg(feature = "avro-writer")]
@@ -40,17 +46,9 @@ pub use csv_generation::generate_csv;
 pub use delta_generation::generate_delta;
 #[cfg(feature = "all-writers")]
 pub use generation::generate;
-#[cfg(feature = "hudi-writer")]
-pub use hudi_generation::generate_hudi;
-#[cfg(feature = "hudi-writer")]
-pub use hudi_runtime::HudiRuntime;
 #[cfg(feature = "iceberg-writer")]
 pub use iceberg_generation::generate_iceberg;
 pub use options::*;
-#[cfg(feature = "orc-writer")]
-pub use orc_generation::generate_orc;
-#[cfg(feature = "orc-writer")]
-pub use orc_runtime::OrcRuntime;
 #[cfg(feature = "paimon-writer")]
 pub use paimon_generation::generate_paimon;
 #[cfg(feature = "parquet-writer")]

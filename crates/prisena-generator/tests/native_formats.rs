@@ -2,8 +2,8 @@ use arrow_array::{Array, Decimal128Array};
 use arrow_schema::DataType;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use prisena_generator::{
-    GenerationError, GenerationObserver, GenerationSpec, OutputFormat, ScaleFactor, TpchTable,
-    WriterProgress, generate,
+    FormatOptions, GenerationError, GenerationObserver, GenerationSpec, OutputFormat, ScaleFactor,
+    TpchTable, WriterProgress, generate,
 };
 use std::{
     fs,
@@ -52,7 +52,7 @@ fn six_native_formats_publish_all_eight_tables_with_exact_counts_and_types() {
         formats,
         format_options: Default::default(),
     };
-    let outputs = generate(&spec, &stage, &published, None, None, &Observer).unwrap();
+    let outputs = generate(&spec, &stage, &published, &Observer).unwrap();
     assert_eq!(outputs.len(), 48);
     fs::rename(&stage, &published).unwrap();
     for output in outputs {
@@ -189,5 +189,20 @@ fn six_native_formats_publish_all_eight_tables_with_exact_counts_and_types() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn removed_generator_formats_are_rejected_at_the_rust_wire_boundary() {
+    for format in ["orc", "hudi"] {
+        assert!(
+            serde_json::from_value::<GenerationSpec>(serde_json::json!({
+                "scaleFactor": "0.001",
+                "tables": ["region"],
+                "formats": [format],
+                "formatOptions": FormatOptions::default(),
+            }))
+            .is_err()
+        );
     }
 }

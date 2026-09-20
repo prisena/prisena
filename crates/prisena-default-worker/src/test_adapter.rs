@@ -26,30 +26,21 @@ use prisena_generator::{GenerationSpec, OutputFormat, ScaleFactor};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::adapter::DefaultFormatAdapter;
 use crate::catalog::{
     AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
     InspectionTargetKind, OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
 };
 use crate::query_engine::{DataFusionSettings, execute_query};
-use crate::{adapter::DefaultFormatAdapter, lifecycle_generation::LifecycleHelper};
 use prisena_query::ExecutionRetentionLimits;
 
 const MIB: u64 = 1024 * 1024;
 const MAX_TEST_STRUCTURE_ITEMS: u32 = 256;
 const MAX_PROJECTION_ITEMS: usize = 64;
 
+#[derive(Default)]
 pub(crate) struct LifecycleTestAdapter {
     sessions: Mutex<BTreeMap<String, LifecycleSession>>,
-    helper: LifecycleHelper,
-}
-
-impl Default for LifecycleTestAdapter {
-    fn default() -> Self {
-        Self {
-            sessions: Mutex::new(BTreeMap::new()),
-            helper: LifecycleHelper::default(),
-        }
-    }
 }
 
 struct LifecycleSession {
@@ -291,7 +282,6 @@ impl LifecycleTestAdapter {
                 })
                 .collect(),
         };
-        let helper = &self.helper;
         let scale_factor = spec.scale_factor;
         let executor = |plan: &GenerationPlan,
                         staging_root: &std::path::Path,
@@ -312,30 +302,6 @@ impl LifecycleTestAdapter {
                         .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
                 }
                 let byte_count = match output.format.as_str() {
-                    "orc" => helper.write(
-                        "orc",
-                        &output.table,
-                        &output_path,
-                        staging_root,
-                        rows,
-                        context,
-                    )?,
-                    "hudi" => {
-                        std::fs::create_dir_all(&output_path)
-                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
-                        let data = output_path.join("data.fake");
-                        let bytes = helper.write(
-                            "hudi",
-                            &output.table,
-                            &data,
-                            staging_root,
-                            rows,
-                            context,
-                        )?;
-                        std::fs::write(output_path.join(".hoodie.properties"), b"fake=true\n")
-                            .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
-                        bytes + 10
-                    }
                     "paimon" | "delta" => {
                         std::fs::create_dir_all(&output_path)
                             .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
@@ -820,11 +786,6 @@ fn lifecycle_output_identity(table: &str, format: OutputFormat) -> GenerationOut
             format!("parquet/{table}.parquet"),
             InspectionTargetKindV1::ParquetFile,
         ),
-        OutputFormat::Orc => (
-            format!("orc/{table}.orc"),
-            format!("orc/{table}.orc"),
-            InspectionTargetKindV1::OrcFile,
-        ),
         OutputFormat::Avro => (
             format!("avro/{table}.avro"),
             format!("avro/{table}.avro"),
@@ -849,11 +810,6 @@ fn lifecycle_output_identity(table: &str, format: OutputFormat) -> GenerationOut
             format!("delta/{table}"),
             format!("delta/{table}"),
             InspectionTargetKindV1::DeltaTable,
-        ),
-        OutputFormat::Hudi => (
-            format!("hudi/{table}"),
-            format!("hudi/{table}"),
-            InspectionTargetKindV1::HudiTable,
         ),
     };
     GenerationOutputIdentity {

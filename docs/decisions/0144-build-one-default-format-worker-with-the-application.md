@@ -1,5 +1,13 @@
 # ADR-0144: Build one default Format Worker with the application
 
+> [!WARNING]
+> **Generate/helper composition partially superseded by
+> [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md).**
+> The Worker still owns all eight inspection adapters. ORC and Hudi Generate
+> Functions and their bundled C++/JVM helpers leave the supported application;
+> the remaining six Rust writers stay. The fixed build, engine-free Host,
+> source manifest, atomic staging and receipt principles remain in force.
+
 > **Application Worker Cutover implemented on 2026-09-20 by
 > [#322](https://github.com/prisena/prisena/issues/322).** `prisena-core` and
 > the Tauri package carry no Cargo feature; `compatibility-all`,

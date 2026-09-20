@@ -7,8 +7,8 @@
 > the authoritative application build since the Application Worker Cutover
 > landed on 2026-09-20 by
 > [#322](https://github.com/prisena/prisena/issues/322).**
-> `bun run prisena:*` resolve one fixed plan, stage the all-format Default
-> Format Worker package with both helper closures and write phase-complete
+> `bun run prisena:*` resolve one fixed plan, stage the Default Format Worker
+> with eight inspection adapters and six Rust Generate Functions, and write phase-complete
 > receipts. They are the only way to build or run the application: the host
 > carries no Cargo feature of its own, the `tauri` package script and
 > `@tauri-apps/cli` are removed, and `./run-prototype.sh` executes
@@ -26,8 +26,8 @@ staged inventory at runtime; the
 | Command | Phase | Result |
 | --- | --- | --- |
 | `bun run prisena:plan` | none | Prints the deterministic `ApplicationBuildPlanV2` for the current macOS target and the `dev` profile without compiling |
-| `bun run prisena:prepare` | `prepared` | Builds the Worker, renders and admits its package, prepares and verifies both helper closures, atomically replaces the active tree and prints the receipt |
-| `bun run prisena:verify` | `prepared` | Rehashes current source and every active artifact, repeats startup admission and helper verification, prints the active receipt |
+| `bun run prisena:prepare` | `prepared` | Builds the Worker, renders and admits its package, atomically replaces the active tree and prints the receipt |
+| `bun run prisena:verify` | `prepared` | Rehashes current source and every active artifact, repeats startup admission, prints the active receipt |
 | `bun run prisena:dev` | `development` | `prepared` plus the frontend development server and the host executable; prints the receipt, then runs the host until it exits |
 | `bun run prisena:build` | `application` | `prepared` plus icon, frontend and host builds and the exact per-target `Prisena.app`; prints the receipt |
 | `bun run format-host:check` | gate | Resolves normal and build dependency edges of `prisena-core` and `prisena` for both macOS targets, rejects forbidden packages, then runs `cargo fmt --all -- --check` and `cargo check --locked` for both host crates |
@@ -50,8 +50,7 @@ host-graph` is the executable behind `format-host:check`.
 | --- | --- |
 | Host | Cargo package `prisena`, executable `prisena`, no development features and application features `["tauri/custom-protocol"]`, because Tauri embeds `frontendDist` only behind `custom-protocol`; neither `prisena-core` nor `prisena` declares a Cargo feature of its own |
 | Frontend | `bun run build:native` (build) or `bun run dev` (development), output root `dist`, generated constants `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`, the exact `packageManager` pin |
-| Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features --features all-formats`, worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch, all eight formats, every catalog Function, 24 coarse build groups, the eight frontend contract identities and both helper ids |
-| Helpers | `generator.hudi-jvm` (`scripts/prepare-generator-runtime.py`, `src-tauri/resources/generator-runtime`, contained file links materialized) and `generator.orc-native` (`scripts/prepare-orc-generator.py`, `src-tauri/resources/orc-generator`), each owned by the Worker's Generate Function |
+| Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features --features all-formats`, worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch, eight inspection formats, 107 catalog Functions, 22 coarse build groups and eight frontend contract identities. ORC and Hudi have no Generate Function. |
 | Application | Bundle `Prisena.app`; product name, identifier, version and minimum system version read from `src-tauri/tauri.conf.json`; `src-tauri/Info.plist` template; `bun run icon` output `src-tauri/icons/AppIcon.icns` and `Assets.car` |
 
 Input identities are the root `Cargo.lock`, `rust-toolchain.toml`,
@@ -59,7 +58,7 @@ Input identities are the root `Cargo.lock`, `rust-toolchain.toml`,
 the startup and operation contract identities for the target platform. The
 plan also lists the closed source-input roots and the verification lanes it
 requires (`source-manifest`, `worker-build`, `worker-declaration`,
-`startup-admission`, `helper-verify`, `active-tree`, `host-graph`,
+`startup-admission`, `active-tree`, `host-graph`,
 `frontend-catalog`). Only macOS `aarch64` and `x86_64` are accepted, and a
 plan is always resolved for the machine that runs it; a universal application
 is outside the contract.
@@ -92,9 +91,10 @@ Cache state and Cargo `Fresh` units are recorded as observations only.
 
 The source manifest enumerates every tracked and untracked non-ignored regular
 file below the plan's input roots through `git ls-files --cached --others
---exclude-standard`, recording path, mode, size and SHA-256. Symlinks, special
-files, oversized files and a tracked path that no longer exists fail the
-manifest. It is collected before any tool runs, compared again before the
+--exclude-standard`, excluding tracked working-tree deletions reported by
+`git ls-files --deleted`. It records path, mode, size and SHA-256. Symlinks,
+special files, oversized files and a path that disappears after the deletion
+observation fail the manifest. It is collected before any tool runs, compared again before the
 active tree is swapped and again after the host build, so a source change
 during a build fails the phase instead of producing a receipt.
 
@@ -107,10 +107,7 @@ during a build fails the phase instead of producing a receipt.
 2. The closed source manifest.
 3. The frontend-catalog lane: `prisena-format-plugin-assets check` built into
    the host target proves the tracked generated constants match the catalog.
-4. Both helper scripts without arguments; they materialize or verify their
-   trees below `src-tauri/resources/`. They run as `python3` from `PATH` and
-   require Python 3.12 or newer, exactly as the Tauri hooks did.
-5. The Worker: `cargo build --locked -p prisena-default-worker --bin
+4. The Worker: `cargo build --locked -p prisena-default-worker --bin
    prisena-default-worker --no-default-features --features all-formats` into
    the Worker target with `--timings` and JSON diagnostics. The executable must
    be a thin Mach-O object for the planned architecture. It is then run with
@@ -121,16 +118,13 @@ during a build fails the phase instead of producing a receipt.
    catalog that validates against the planned operation contract. The
    executable is measured before and after so a rebuild during the declaration
    fails closed.
-6. Package rendering below `format-plugins/<platform>/`:
+5. Package rendering below `format-plugins/<platform>/`:
    - `packages/prisena-default-worker-v1/prisena-default-worker` (mode `0700`,
      artifact `worker.main`, role `worker`);
    - `packages/prisena-default-worker-v1/operation-catalog.json` (artifact
      `worker.operation-catalog`, role `privateSchema`);
-   - `packages/prisena-default-worker-v1/helpers/<helper-id>.json`: the exact
-     `manifest.json` of each helper tree (artifact `<helper-id>`, role
-     `helper`), which binds the helper closure identity into the package;
    - `packages/prisena-default-worker-v1/manifest.json`: the
-     `FormatPackageManifestV1` with all eight `FormatContributionV1` entries
+     `FormatPackageManifestV1` with all eight inspection contributions
      (owned Functions, `localFd` and `remoteProxy` source modes and the fixed
      recognizers that mirror today's host discovery rules);
    - `inventory.json`: one `PluginInventoryV1` entry with the manifest and
@@ -138,21 +132,17 @@ during a build fails the phase instead of producing a receipt.
      `expectedWorker` declaration (formats, inspection target kinds, provided
      Functions, operations, artifact paths/count/bytes and recognition counts).
    The tracked generated frontend constants are copied to
-   `format-plugins/formatPluginStartup.generated.ts`, and both helper trees are
-   copied to `orc-generator/` and `generator-runtime/` beside `format-plugins/`
-   (only contained relative file links inside the JVM runtime are materialized;
-   any other link, special file or empty directory fails).
-7. Staging: the tree is written into a sibling `.active-stage-<pid>-<n>`, the
+   `format-plugins/formatPluginStartup.generated.ts`.
+6. Staging: the tree is written into a sibling `.active-stage-<pid>-<n>`, the
    `prepared` receipt is written as `receipt.json` (mode `0644`), the staged
    inventory is admitted through real startup (`start_inventory_with_operations`
-   launches the Worker, checks Hello and both lanes, then shuts it down), each
-   helper script verifies its copied tree with `--verify-copy`, the source
+   launches the Worker, checks Hello and both lanes, then shuts it down), the source
    manifest is re-collected, and only then the sibling atomically replaces
    `staging/active` (`renameatx_np` swap) and the old tree is removed.
-8. The activated tree is verified again exactly like `verify`, and the report
+7. The activated tree is verified again exactly like `verify`, and the report
    is archived.
 
-A Worker declaration mismatch, admission failure, helper failure or source
+A Worker declaration mismatch, admission failure or source
 change leaves the previous active tree untouched and removes the sibling.
 
 ## Receipts
@@ -164,12 +154,12 @@ constants digest, the frontend input identity and every artifact as `role`,
 worktree-relative `path`,
 `bytes`, `unixMode` and `sha256`. `receiptId` is a digest over all of those
 fields, so an edited or relocated receipt cannot verify. Artifact roles are
-`inventory`, `workerPackage`, `frontendConstants`, `helper`, `hostExecutable`,
+`inventory`, `workerPackage`, `frontendConstants`, `hostExecutable`,
 `frontendOutput` and `application`.
 
 | Phase | Artifacts | Location |
 | --- | --- | --- |
-| `prepared` | inventory, Worker package, frontend constants, both helper trees | `staging/active/receipt.json` |
+| `prepared` | inventory, Worker package and frontend constants | `staging/active/receipt.json` |
 | `development` | `prepared` plus the host executable | `development/<platform>/<profile>/receipt.json` |
 | `application` | `prepared` plus the host executable, every `dist/` file and every file of the assembled `Prisena.app` | `application/<platform>/<profile>/receipt.json` |
 
@@ -202,7 +192,6 @@ Prisena.app/Contents/PkgInfo               APPL????
 Prisena.app/Contents/MacOS/prisena         mode 0755, thin Mach-O of the planned architecture
 Prisena.app/Contents/Resources/AppIcon.icns, Assets.car
 Prisena.app/Contents/Resources/format-plugins/<platform>/**   exactly the active platform tree
-Prisena.app/Contents/Resources/orc-generator/**, generator-runtime/**
 ```
 
 The frontend bundle is reused instead of rebuilt when the previous
@@ -214,8 +203,7 @@ embedded-asset build script stays fresh for a private Worker edit; any changed
 frontend input or touched output rebuilds the bundle.
 
 Only the planned platform's package tree enters the bundle; the generated
-frontend constants and any other platform directory do not. Each helper script
-verifies its bundle copy with `--verify-copy`, the assembled tree is hashed as
+frontend constants and any other platform directory do not. The assembled tree is hashed as
 a whole, the previous bundle is replaced atomically and the `application`
 receipt is written beside it. The receipt therefore covers the host, the
 frontend and the complete unsigned `.app`.
@@ -253,7 +241,7 @@ Every operation archives an `ApplicationBuildReportV2`: the plan, source
 manifest and receipt; cache observations (`created`/`existing` per role);
 every command with its argv and wall time; Cargo compiler units with their
 `fresh` flag and the `cargo --timings` unit table per role; work states per
-role; logical artifact sizes per Worker package, helper closure, host
+role; logical artifact sizes per Worker package, host
 executable, frontend output and application; and wall/CPU/RSS counters. None
 of these are artifact truth or merge gates. The reference-machine baseline
 recorded with this implementation lives in

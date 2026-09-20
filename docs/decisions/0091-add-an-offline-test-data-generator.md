@@ -1,6 +1,12 @@
 # ADR-0091: Add an offline test-data Generator Activity
 
 > [!WARNING]
+> **Eight-format Generator scope partially superseded by
+> [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md).**
+> The Generator offers six Rust writer formats. ORC and Hudi inspection and
+> Query remain; their previous C++/JVM generation route is historical.
+
+> [!WARNING]
 > **Generator execution/output ownership partially superseded by
 > [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > The Default Format Worker now owns the Generate Job, rows/writers, staging,

@@ -19,13 +19,13 @@ describe("format-specific Generator options", () => {
 
   test("retains invalid raw drafts but only blocks selected formats", () => {
     const draft = createGenerationDraft();
-    draft.optionNumberInputs["orc.stripeMiB"] = "unfinished";
-    expect(generationRequest(draft, root)?.formatOptions.orc.stripeMiB).toBe(64);
-    expect(draft.optionNumberInputs["orc.stripeMiB"]).toBe("unfinished");
-    draft.format = "orc";
+    draft.optionNumberInputs["avro.blockKiB"] = "unfinished";
+    expect(generationRequest(draft, root)?.formatOptions.avro.blockKiB).toBe(16);
+    expect(draft.optionNumberInputs["avro.blockKiB"]).toBe("unfinished");
+    draft.format = "avro";
     expect(generationRequest(draft, root)).toBeNull();
-    draft.optionNumberInputs["orc.stripeMiB"] = "2";
-    expect(generationRequest(draft, root)?.formatOptions.orc.stripeMiB).toBe(2);
+    draft.optionNumberInputs["avro.blockKiB"] = "2";
+    expect(generationRequest(draft, root)?.formatOptions.avro.blockKiB).toBe(2);
   });
 
   test("empty, fractional and nonfinite row counts remain invalid instead of becoming defaults", () => {
@@ -47,23 +47,17 @@ describe("format-specific Generator options", () => {
       { ...options, parquet: { ...options.parquet, className: "writer" } },
       { ...options, iceberg: { dataFileRows: 10 } },
       { ...options, parquet: { ...options.parquet, dictionary: "true" } },
-      { ...options, orc: { ...options.orc, compression: "gzip" } },
+      { ...options, orc: { compression: "gzip" } },
       { ...options, csv: { ...options.csv, lineEnding: "cr" } },
-      { ...options, hudi: { ...options.hudi, indexType: "sql" } },
+      { ...options, hudi: { indexType: "sql" } },
     ]) expect(() => decodeGenerationFormatOptions(invalid)).toThrow();
   });
 
-  test("requires Offset Index for page statistics and Row Index for ORC Bloom", () => {
+  test("requires Offset Index for page statistics", () => {
     const options = createDefaultGenerationFormatOptions();
     options.parquet.offsetIndex = false;
     expect(() => decodeGenerationFormatOptions(options)).toThrow();
     options.parquet.statistics = "chunk";
-    expect(() => decodeGenerationFormatOptions(options)).not.toThrow();
-    options.orc.rowIndexStride = 0;
-    expect(() => decodeGenerationFormatOptions(options)).not.toThrow();
-    options.orc.bloomColumns = "keys";
-    expect(() => decodeGenerationFormatOptions(options)).toThrow();
-    options.orc.rowIndexStride = 1000;
     expect(() => decodeGenerationFormatOptions(options)).not.toThrow();
   });
 
@@ -71,7 +65,6 @@ describe("format-specific Generator options", () => {
     const options = createDefaultGenerationFormatOptions();
     for (const value of [0.0001, 0.1]) {
       options.parquet.bloomFpp = value;
-      options.orc.bloomFpp = value;
       expect(() => decodeGenerationFormatOptions(options)).not.toThrow();
     }
     for (const value of [0, 0.00001, 0.10001, 1]) {
@@ -87,17 +80,6 @@ describe("format-specific Generator options", () => {
     options.paimon.bucketCount = 0;
     expect(() => decodeGenerationFormatOptions(options)).toThrow();
     options.paimon.bucketCount = -1;
-    expect(() => decodeGenerationFormatOptions(options)).not.toThrow();
-  });
-
-  test("Hudi Row Group target cannot exceed its file target", () => {
-    const options = createDefaultGenerationFormatOptions();
-    options.hudi.rowGroupMiB = 8;
-    options.hudi.maxFileMiB = 4;
-    expect(() => decodeGenerationFormatOptions(options)).toThrow();
-    options.hudi.rowGroupMiB = 1;
-    options.hudi.pageKiB = 4;
-    options.hudi.indexType = "bloom";
     expect(() => decodeGenerationFormatOptions(options)).not.toThrow();
   });
 

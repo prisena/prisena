@@ -9,23 +9,17 @@ publish = false
 
 [features]
 default = ["all-writers"]
-# Compatibility core still composes the complete writer set. Format Workers
-# select only the writer closure owned by their adapter.
+# The all-writers development lane includes the six Rust writers. Format
+# Workers select only the writer closure owned by their adapter.
 all-writers = [
     "parquet-writer",
-    "orc-writer",
     "avro-writer",
     "csv-writer",
     "paimon-writer",
     "iceberg-writer",
     "delta-writer",
-    "hudi-writer",
-    "dep:getrandom",
-    "dep:rustix",
-    "dep:tempfile",
 ]
 parquet-writer = ["dep:arrow-array", "dep:arrow-schema", "dep:parquet"]
-orc-writer = ["dep:libc", "dep:sha2", "dep:tempfile"]
 avro-writer = ["dep:apache-avro"]
 csv-writer = ["dep:csv"]
 # Paimon's native writer consumes the same Arrow batches as the Parquet writer
@@ -37,9 +31,6 @@ iceberg-writer = ["parquet-writer", "dep:iceberg", "dep:tokio", "dep:url"]
 # Delta writes Parquet data files plus one exact JSON commit log through the
 # pinned delta-rs writer; the caller atomically renames the staged table root.
 delta-writer = ["parquet-writer", "dep:deltalake", "dep:tokio", "dep:url"]
-# Hudi streams rows into the exact admitted bundled JVM helper through the
-# shared one-shot child adapter; no Rust Parquet writer enters this closure.
-hudi-writer = ["dep:libc", "dep:sha2", "dep:tempfile"]
 
 [dependencies]
 apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"], optional = true }
@@ -48,17 +39,12 @@ arrow-schema = { workspace = true, optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 csv = { version = "1", optional = true }
 deltalake = { workspace = true, optional = true }
-getrandom = { version = "0.3.4", optional = true }
 iceberg = { workspace = true, optional = true }
-libc = { version = "0.2", optional = true }
 paimon = { workspace = true, optional = true }
 parquet = { workspace = true, optional = true }
-rustix = { version = "1.1.4", features = ["fs"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = { version = "0.10.9", optional = true }
-tempfile = { version = "3", optional = true }
-tokio = { version = "1", features = ["rt", "time", "net"], optional = true }
+tokio = { version = "1", features = ["rt", "time"], optional = true }
 # Core rows are independent of Arrow. Keep the reviewed Apache-2.0 release
 # exact instead of importing tpchgen-arrow's independent Arrow version policy.
 tpchgen = "=2.0.2"

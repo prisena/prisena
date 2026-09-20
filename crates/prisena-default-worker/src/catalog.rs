@@ -956,7 +956,9 @@ fn validate_production_closure(
                 ));
             }
         }
-        for suffix in ["recognize", "open", "query", "generate"] {
+        // Every format owns inspection and Query. Generate is supplied only by
+        // formats that declare it in the managed public catalog above.
+        for suffix in ["recognize", "open", "query"] {
             let function_id = format!("{}.{suffix}", format.as_str());
             if !functions.contains_key(&function_id)
                 || !operations

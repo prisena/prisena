@@ -47,7 +47,8 @@ Query implementations may reference one semantic Function without becoming
 duplicate frontend owners.
 
 Format modules retain their native DTOs, routes, Outline/Breadcrumb, Preview,
-Introspect/Detail, Quick Look, Generator and copy semantics. Shared Workbench
+Introspect/Detail, Quick Look, declared Generator and copy semantics. ORC and
+Hudi have no Generate Function under ADR-0147. Shared Workbench
 code does not introduce a universal Structure/evidence/plan DTO. Every native
 payload begins as `unknown` and passes the exact compiled decoder selected by
 the verified profile identity.
@@ -229,6 +230,10 @@ complete bounded Run snapshot remains navigable after Worker loss without a
 native call. Any untransferred optional data remains unavailable.
 
 ## Generation presentation
+
+The Generator offers the six declared Rust writer formats: Parquet, Avro,
+CSV, Paimon, Iceberg and Delta. ORC and Hudi remain format frontend modules
+for inspection and Query, without Generator choices.
 
 Generate Function Callability uses the same directory. One Window may own one
 unfinished Generation Request; its Tab appears at host acceptance before a

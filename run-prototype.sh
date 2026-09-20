@@ -5,11 +5,6 @@ set -euo pipefail
 prototype_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$prototype_dir"
 
-if [[ -x "$prototype_dir/.venv/bin/python3" ]]; then
-  export VIRTUAL_ENV="$prototype_dir/.venv"
-  export PATH="$VIRTUAL_ENV/bin:$PATH"
-fi
-
 if ! command -v bun >/dev/null 2>&1; then
   echo "Bun is required. Install it from https://bun.sh and retry." >&2
   exit 1
@@ -31,6 +26,6 @@ if [[ ! -d node_modules ]]; then
   fi
 fi
 
-# The fixed Application Build Plan prepares the Worker package and helpers,
+# The fixed Application Build Plan prepares the Worker package,
 # then runs the development host against the frontend development server.
 exec bun run prisena:dev -- "$@"

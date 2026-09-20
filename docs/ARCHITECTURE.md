@@ -28,8 +28,8 @@ Tauri package `prisena` carry no Cargo features,
 `crates/prisena-core/src/host.rs` is the single Workbench host, the static
 `compatibility-all` kernel, the `selected-worker` feature, every
 `embeddedMigration` provider and every per-format Tauri command are gone, and
-the one `prisena-default-worker` package with all eight production adapters
-and both helper closures is the only provider. The broader direction is
+the one `prisena-default-worker` package with all eight inspection adapters
+and six Rust Generate Functions is the only provider (ADR-0147). The broader direction is
 consolidated in the
 [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
@@ -89,7 +89,8 @@ remains unchanged.
 [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
 fixes the destination package graph: the featureless `prisena-core`/Tauri host,
 one `prisena-default-worker` executable with DataFusion and all eight format
-adapters, one frontend, and the ORC/Hudi helper resources owned by that Worker.
+adapters, six Rust writers and one frontend. ADR-0147 retires the ORC/Hudi
+C++/JVM helper resources.
 Eight format Cargo features are non-shipping library isolation checks; a future
 engine uses another Worker binary. The fixed Application Build Plan retains
 worktree-local cache separation, closed source manifests, exact phase-labelled
@@ -114,19 +115,19 @@ delivered File evidence and immutable Runs while making old Session references
 uncallable. This design is accepted and unimplemented.
 
 [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
-puts each Generation Attempt, typed writer, one-shot ORC/Hudi helper, hidden
+puts each Generation Attempt, typed writer, hidden
 staging tree, complete validation, publication claim and cleanup inside the
 Default Format Worker. The host delegates one picker/Root-authorized create-only
 local child and retains one current Window Published Generation Binding after
 result receipt. Finder Reveal and ordinary fresh Open use that binding and do
-not require a live completed Job. Explicit Cancel enforces helper/staging drain;
+not require a live completed Job. Explicit Cancel enforces staging drain;
 Window close requests background cancellation; published output is user-owned
 and never deleted by result expiry/restart. Unknown publication after Worker
 loss remains explicit. Issue #311 implements the common output authority,
 Worker Job/staging/publication transaction, bounded result and current host
 binding, plus a non-shipping eight-format fake-writer and one-shot-helper
-proof. The production writers, both packaged helper closures and the frontend
-Generation route landed with the cutover (#322).
+proof. The production writers and frontend Generation route landed with the
+cutover (#322); ADR-0147 retires the old ORC/Hudi helper route.
 
 ## Implemented baseline retained for regression
 
@@ -349,11 +350,9 @@ ADR-0089 adds a typed `FormatOptions` value to requests and retained snapshots.
 Each writer consumes its own settings; Delta and Iceberg have independent
 nested Parquet options. Native range/combination/structural admission precedes
 creation, and the accepted values remain immutable through progress/results.
-The child adapters' protocol 2 rejects old helpers rather than ignoring options.
-ADR-0093 separates the bundled Apache ORC C++ writer from Hudi's Java runtime.
-Both adapters share the bounded process owner; ORC-only admission and execution
-require no Java resources. Tauri resolves each exact bundle resource, while
-Rust retains staging, cancellation/drain and publication authority.
+ADR-0147 retires the old C++ ORC and JVM Hudi writers and their writer options.
+The six retained Rust writers use the Worker-owned staging, cancellation/drain
+and publication authority.
 
 See [the complete generator contract](DATA_GENERATOR.md) and ADR-0088, ADR-0089, ADR-0091 and ADR-0093
 for profiles, publication, subprocess and dependency decisions. Generation does
@@ -1345,10 +1344,10 @@ general window mutation commands.
 | --- | --- | --- |
 | Format-neutral host | Window/Workspace registries plus generic Worker/Job/Session/output handles in `prisena-core` and Tauri | Own host presentation, Connections, Settings, discovery, native pickers and bounded records; own no format, engine, writer or helper implementation. |
 | Format Plugin contract/host | Protobuf/catalog identities, fixed inventory, package admission, two inherited gRPC lanes and per-Worker supervisor | Own exact compatibility, Worker Availability/epochs and native routing/fencing without format evidence. |
-| Default Format Worker | Worker runtime plus `prisena-default-worker` `all-formats` binary | Own eight Inspection adapters, Sessions, DataFusion Query, Preview/Introspect, writers, helpers, staging and publication. |
+| Default Format Worker | Worker runtime plus `prisena-default-worker` `all-formats` binary | Own eight Inspection adapters, Sessions, DataFusion Query, Preview/Introspect, six Rust writers, staging and publication. |
 | Frontend Format Registry | Generated semantic Function/target/prerequisite/profile catalog and compiled format modules | Own format-native route/evidence/editor implementations, not live Worker state. |
 | Format Capability Directory | Revisioned native projection plus one observable store per realm | Derive Function Callability, Status Bar recovery and lost-Session presentation without granting authority. |
-| Application build orchestration | Fixed Application Build Plan, closed source manifest, per-role worktree caches, atomic staging and phase-complete receipt | Build/verify one host, frontend, complete Worker Package and target-matched helper resources with no format selection. |
+| Application build orchestration | Fixed Application Build Plan, closed source manifest, per-role worktree caches, atomic staging and phase-complete receipt | Build/verify one host, frontend and complete Worker Package with no format selection. |
 
 The [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
@@ -1398,7 +1397,7 @@ is the kernel's, so no frontend can widen discovery by handing over a string.
 `FormatBuildWorkspace` interface accepts one fixed request (profile and current
 macOS target) and owns the deterministic Application Build Plan, worktree-local
 cache cohorts, the closed tracked-plus-dirty source manifest, the all-format
-Default Format Worker build and package declaration, helper preparation,
+Default Format Worker build and package declaration,
 startup admission, atomic active staging, host and frontend builds, `.app`
 assembly, phase-complete receipts, execution reports and the engine-free host
 graph gate (see [the build plan](APPLICATION_BUILD_PLAN.md)). It depends on the
@@ -1432,7 +1431,7 @@ to the implementation.
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Format frontend registration | The generated catalog (`formatPluginStartup.generated.ts`), eight `FormatFrontendModule`s, strict directory decoder/admission, one `FormatCapabilityStore` per realm and the `FormatCapabilities` facade under `src/formats/frontend/` | Keep one frontend bundle; cross-check every compiled module against the generated eight-format catalog (one owner per Function, exact ownership, acyclic same-format prerequisites); strictly decode the native Format Capability Directory and admit it per root/Worker scope; derive Function Callability (`syncing` / `requestable` / `unavailable` with a reason) from live Worker state through one observable store per main/Editor realm; map actions through format-owned helpers, with `notProvided`, `notApplicable` and `unresolved` carrying no fabricated Function ID; keep table child routes parent-owned; perform no discovery, native authority or Workspace lifecycle transition beyond handing each applied directory to the owner reducer's epoch-loss transition |
-| Format build orchestration | `FormatBuildWorkspace`, `prisena-format-build` and `check_host_graph` in `crates/prisena-format-plugin-build` | Resolve the fixed Application Build Plan (one all-format Default Format Worker, one frontend, one host and both helper closures) for the current macOS target and profile; hash the closed current source closure; build the Worker into its own cache cohort, validate its printed package declaration and render manifest, operation catalog, helper manifests and inventory; prepare and verify helper closures; admit the staged tree through real startup; atomically replace one worktree-local active tree; build the host and frontend and assemble the exact per-platform `.app`; bind every phase to a prepared/development/application receipt; archive commands, cache state, Cargo units and timings, work, sizes and resource counters; and reject engine, format, Worker-runtime or helper packages in the host graph. Own no runtime format operation or Tauri lifecycle |
+| Format build orchestration | `FormatBuildWorkspace`, `prisena-format-build` and `check_host_graph` in `crates/prisena-format-plugin-build` | Resolve the fixed Application Build Plan (one all-format Default Format Worker, one frontend and one host) for the current macOS target and profile; hash the closed current source closure; build the Worker into its own cache cohort, validate its printed package declaration and render manifest, operation catalog and inventory; admit the staged tree through real startup; atomically replace one worktree-local active tree; build the host and frontend and assemble the exact per-platform `.app`; bind every phase to a prepared/development/application receipt; archive commands, cache state, Cargo units and timings, work, sizes and resource counters; and reject engine, format, Worker-runtime or helper packages in the host graph. Own no runtime format operation or Tauri lifecycle |
 | Format operation contract | Generated Protobuf descriptor, exact contract/catalog identities and fixed gRPC bounds in `crates/prisena-format-plugin-contract` | Define the two common gRPC services and typed identity/lifecycle/authority/policy/transfer messages; derive one platform/SDK-specific identity from the descriptor set, RPC modes, fixed bounds and semantic revisions; keep format-private JSON behind exact schema digests without defining a common evidence shape |
 | Format worker runtime | `run_native_worker_process`, `GrpcWorkerRuntime` and its private `JobRuntime` in `crates/prisena-format-worker-runtime` | Validate the cleared process envelope, exact three inherited Unix streams, startup Request/Hello/Stopped correlation and compiled catalog before serving two one-shot tonic connections; bind both lane Hellos to one artifact/catalog/epoch/bootstrap identity; own bounded submission retirement, oldest-eligible queues, class/Session/Window capacity, credential readiness, coalesced progress, cancel drain, repeatable result fetch/receipt/expiry, orphan Open Session release, retained projection admission, owner release and shutdown around one private adapter seam |
 | Default Format Worker package | Private adapter catalog and one `prisena-default-worker` executable in `crates/prisena-default-worker` | Own unconditional DataFusion and the eight exact internal format-feature closures; validate unique owners, prerequisite graphs, complete callable Functions and private profiles; bind the canonical private-catalog digest into Request/Hello; route every Session-bound Job/projection and Session/process cleanup through the publishing adapter. The `all-formats` binary with all eight production adapters is the shipped Worker; the non-shipping lifecycle adapter remains a test lane, and isolated-feature binaries cannot be staged as an application |

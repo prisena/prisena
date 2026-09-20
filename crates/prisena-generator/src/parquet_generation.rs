@@ -56,13 +56,12 @@ pub fn generate_parquet(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FormatOptions, OrcCompression, ScaleFactor, TpchTable};
+    use crate::{FormatOptions, ScaleFactor, TpchTable};
 
     #[test]
     fn parquet_validation_ignores_options_owned_by_absent_writers() {
         let mut format_options = FormatOptions::default();
-        format_options.orc.compression = OrcCompression::Zlib;
-        format_options.orc.stripe_mib = 0;
+        format_options.delta.data_file_rows = 0;
         let spec = GenerationSpec {
             scale_factor: ScaleFactor::Tiny,
             tables: vec![TpchTable::Region],

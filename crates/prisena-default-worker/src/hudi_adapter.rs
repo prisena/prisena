@@ -3,7 +3,6 @@
 //! The adapter binds one exact completed Instant through prisena-hudi, retains
 //! that revision's native evidence arena plus Parquet child evidence for every
 //! active base file, executes Query over the exact qualified provider, and
-//! generates COPY_ON_WRITE tables through the bundled JVM helper it owns.
 //! Remote tables are bound through a contained, revision-guarded object store
 //! whose credential-backed binding is severed once Open seals.
 
@@ -33,12 +32,7 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, AdapterSourceAccessError,
-    AdapterSourceAuthority, GenerationExecution, GenerationOutputIdentity, GenerationPlan,
-    GenerationWrittenOutput, JobExecutionContext, RetainedProjectionRequest,
-    execute_generation_job,
-};
-use prisena_generator::{
-    GenerationError, GenerationObserver, GenerationSpec, HudiRuntime, WriterProgress, generate_hudi,
+    AdapterSourceAuthority, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_hudi::{
     ActiveBaseFileSubject, HudiArena, HudiArenaRoot, HudiFailure, HudiOpenPolicy, HudiPageKind,
@@ -87,7 +81,6 @@ const REMOTE_ABSENCE_OBSERVATIONS: [&str; 2] = [
 pub(crate) struct HudiAdapter {
     sessions: Mutex<BTreeMap<String, HudiWorkerSession>>,
     admission: Arc<SessionAdmission>,
-    helper: Option<HudiRuntime>,
 }
 
 impl HudiAdapter {
@@ -95,16 +88,6 @@ impl HudiAdapter {
         Self {
             sessions: Mutex::new(BTreeMap::new()),
             admission,
-            helper: discover_hudi_resource_root()
-                .and_then(|root| HudiRuntime::admit_resource_root(root).ok()),
-        }
-    }
-
-    pub(crate) fn with_helper(admission: Arc<SessionAdmission>, helper: HudiRuntime) -> Self {
-        Self {
-            sessions: Mutex::new(BTreeMap::new()),
-            admission,
-            helper: Some(helper),
         }
     }
 }
@@ -197,10 +180,6 @@ impl DefaultFormatAdapter for HudiAdapter {
             "hudi.query.v1" => {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
-            }
-            "hudi.generate.v1" => {
-                let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
-                self.generate(job, spec, context)
             }
             "hudi.child.parquet.preview.v1" => {
                 let request = decode::<ParquetChildPreviewRequest>(
@@ -728,43 +707,6 @@ impl HudiAdapter {
             query_run: Some(query_run),
             generation_result: None,
         })
-    }
-
-    fn generate(
-        &self,
-        job: AdapterJob,
-        spec: GenerationSpec,
-        context: JobExecutionContext,
-    ) -> Result<AdapterResult, AdapterFailure> {
-        spec.validate_hudi()
-            .map_err(|_| AdapterFailure::new("invalidGenerationRequest", "generation"))?;
-        job.output_authority
-            .as_ref()
-            .ok_or_else(|| AdapterFailure::new("outputAuthorityMissing", "outputAuthority"))?;
-        let plan = GenerationPlan {
-            outputs: spec
-                .tables
-                .iter()
-                .map(|table| GenerationOutputIdentity {
-                    output_key: format!("{}-hudi", table.as_str()),
-                    table: table.as_str().into(),
-                    format: "hudi".into(),
-                    target_kind: InspectionTargetKindV1::HudiTable,
-                    relative_output_path: format!("hudi/{}", table.as_str()),
-                    relative_open_path: format!("hudi/{}", table.as_str()),
-                })
-                .collect(),
-        };
-        let helper = self
-            .helper
-            .clone()
-            .ok_or_else(|| AdapterFailure::new("runtimeUnavailable", "hudiHelper"))?;
-        execute_generation_job(
-            &job,
-            &context,
-            plan,
-            &HudiGenerationExecutor { spec, helper },
-        )
     }
 
     fn parquet_child_preview(
@@ -2132,297 +2074,6 @@ fn digest(bytes: &[u8]) -> Sha256Digest {
     Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
 }
 
-/// Resolve only the JVM helper closure copied beside the selected Format
-/// Plugin tree. The Worker never consults PATH, environment variables, an
-/// installed JVM or a source checkout for a generation runtime.
-fn discover_hudi_resource_root() -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
-    executable.ancestors().find_map(|ancestor| {
-        if ancestor.file_name()?.to_str()? == "format-plugins" {
-            ancestor
-                .parent()
-                .map(|parent| parent.join("generator-runtime"))
-        } else {
-            None
-        }
-    })
-}
-
-struct HudiGenerationExecutor {
-    spec: GenerationSpec,
-    helper: HudiRuntime,
-}
-
-impl prisena_format_worker_runtime::GenerationExecutor for HudiGenerationExecutor {
-    fn execute(
-        &self,
-        plan: &GenerationPlan,
-        staging_root: &Path,
-        context: &JobExecutionContext,
-    ) -> Result<GenerationExecution, AdapterFailure> {
-        let observer = WorkerGenerationObserver::new(context, plan.outputs.len() as u32);
-        let written = generate_hudi(&self.spec, staging_root, &self.helper, &observer)
-            .map_err(generation_failure)?;
-        if written.len() != plan.outputs.len() {
-            return Err(AdapterFailure::new(
-                "generationOutputMismatch",
-                "generation",
-            ));
-        }
-        let mut outputs = Vec::with_capacity(written.len());
-        let mut readbacks = Vec::with_capacity(written.len());
-        for target in written {
-            context.check_cancelled()?;
-            let output_key = format!("{}-hudi", target.table.as_str());
-            let declared = plan
-                .outputs
-                .iter()
-                .find(|output| output.output_key == output_key)
-                .ok_or_else(|| AdapterFailure::new("generationOutputMismatch", "generation"))?;
-            if target.relative_path != Path::new(&declared.relative_output_path)
-                || target.open_relative_path != Path::new(&declared.relative_open_path)
-            {
-                return Err(AdapterFailure::new(
-                    "generationOutputMismatch",
-                    "generation",
-                ));
-            }
-            let table_path = staging_root.join(&target.relative_path);
-            if directory_tree_bytes(&table_path)? != target.byte_count {
-                return Err(AdapterFailure::new(
-                    "generatedReadbackMismatch",
-                    "generation",
-                ));
-            }
-            let readback = read_back_generated_table(&table_path, target.row_count, context)?;
-            readbacks.push(serde_json::json!({
-                "outputKey": output_key,
-                "requestedTime": readback.requested_time,
-                "activeBaseFiles": readback.active_base_files,
-                "declaredRows": target.row_count,
-                "complete": true,
-            }));
-            outputs.push(GenerationWrittenOutput {
-                output_key,
-                table: target.table.as_str().into(),
-                format: target.format.as_str().into(),
-                target_kind: InspectionTargetKindV1::HudiTable,
-                row_count: target.row_count,
-                byte_count: target.byte_count,
-                relative_output_path: declared.relative_output_path.clone(),
-                relative_open_path: declared.relative_open_path.clone(),
-            });
-        }
-        Ok(GenerationExecution {
-            private_result: encode(&serde_json::json!({
-                "schemaVersion": "prisena-hudi-generation-result-v1",
-                "complete": true,
-                "outputCount": outputs.len(),
-                "formatOptions": self.spec.format_options.hudi,
-                "container": "hudiTable",
-                "readback": "boundCopyOnWriteInstant",
-                "helper": {
-                    "protocolVersion": self.helper.protocol_version(),
-                    "javaVersion": self.helper.java_version(),
-                    "architecture": self.helper.architecture(),
-                    "inputFingerprint": self.helper.input_fingerprint(),
-                },
-                "outputs": readbacks,
-            }))?,
-            outputs,
-        })
-    }
-}
-
-struct GeneratedTableReadback {
-    requested_time: String,
-    active_base_files: usize,
-}
-
-/// Reads one generated table back before publication through the same exact
-/// Open path a later Session uses: one completed COPY_ON_WRITE commit whose
-/// Parquet base files together hold exactly the rows the helper confirmed.
-fn read_back_generated_table(
-    table_path: &Path,
-    row_count: u64,
-    context: &JobExecutionContext,
-) -> Result<GeneratedTableReadback, AdapterFailure> {
-    let readback_failed = || AdapterFailure::new("generatedReadbackFailed", "generation");
-    let readback_mismatch = || AdapterFailure::new("generatedReadbackMismatch", "generation");
-    let canonical = table_path.canonicalize().map_err(|_| readback_failed())?;
-    let policy = OpenBudgetPolicy::default();
-    let max_entries = usize::try_from(policy.hudi.provider_paths).map_err(|_| readback_failed())?;
-    let store =
-        HudiLocalObjectStore::new(canonical.clone(), max_entries).map_err(|_| readback_failed())?;
-    let base_uri = url::Url::from_directory_path(&canonical)
-        .map_err(|_| readback_failed())?
-        .to_string();
-    let workbench = HudiWorkbench::new(base_uri, Arc::new(store), hudi_open_policy(&policy))
-        .map_err(|_| readback_failed())?;
-    let runtime = current_thread_runtime("generation-readback")?;
-    let arena = runtime.block_on(async {
-        let selection = workbench
-            .select_current()
-            .await
-            .map_err(|_| readback_mismatch())?;
-        context.check_cancelled()?;
-        workbench
-            .open_selected(selection.as_str())
-            .await
-            .map_err(|_| readback_mismatch())
-    })?;
-    if arena.table_contract.table_type != "COPY_ON_WRITE"
-        || !arena
-            .table_contract
-            .base_file_format
-            .eq_ignore_ascii_case("parquet")
-        || arena.bound_instant.action != "commit"
-        || arena.active_base_files.is_empty()
-        || !matches!(
-            arena.query_availability(),
-            HudiQueryAvailability::Available {
-                exact_instant: true,
-                mor_execution: false,
-                ..
-            }
-        )
-    {
-        return Err(readback_mismatch());
-    }
-    let mut decoded_rows = 0_u64;
-    for (ordinal, member) in arena.active_base_files.iter().enumerate() {
-        context.check_cancelled()?;
-        if !member.format.eq_ignore_ascii_case("parquet") {
-            return Err(readback_mismatch());
-        }
-        let path = canonical.join(&member.relative_path);
-        let metadata = std::fs::symlink_metadata(&path).map_err(|_| readback_failed())?;
-        if !metadata.is_file()
-            || metadata.file_type().is_symlink()
-            || !path
-                .canonicalize()
-                .map_err(|_| readback_failed())?
-                .starts_with(&canonical)
-        {
-            return Err(readback_mismatch());
-        }
-        let (_, overview) = inspect_parquet_file_with_policy(
-            &path,
-            session_number(&format!(
-                "generation-readback:{}:{ordinal}",
-                canonical.display()
-            )),
-            &policy.parquet,
-        )
-        .map_err(|_| readback_mismatch())?;
-        decoded_rows = decoded_rows
-            .checked_add(overview.row_count)
-            .ok_or_else(readback_mismatch)?;
-    }
-    if decoded_rows != row_count {
-        return Err(readback_mismatch());
-    }
-    Ok(GeneratedTableReadback {
-        requested_time: arena.bound_instant.requested_time.clone(),
-        active_base_files: arena.active_base_files.len(),
-    })
-}
-
-fn directory_tree_bytes(path: &Path) -> Result<u64, AdapterFailure> {
-    let metadata = std::fs::symlink_metadata(path)
-        .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
-    if metadata.file_type().is_symlink() {
-        return Err(AdapterFailure::new(
-            "generatedReadbackMismatch",
-            "generation",
-        ));
-    }
-    if metadata.is_file() {
-        return Ok(metadata.len());
-    }
-    if !metadata.is_dir() {
-        return Err(AdapterFailure::new(
-            "generatedReadbackMismatch",
-            "generation",
-        ));
-    }
-    std::fs::read_dir(path)
-        .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?
-        .try_fold(0_u64, |total, entry| {
-            let entry =
-                entry.map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
-            total
-                .checked_add(directory_tree_bytes(&entry.path())?)
-                .ok_or_else(|| AdapterFailure::new("generatedReadbackMismatch", "generation"))
-        })
-}
-
-struct WorkerGenerationObserver<'a> {
-    context: &'a JobExecutionContext,
-    total_outputs: u32,
-    acknowledged: Mutex<AcknowledgedRows>,
-}
-
-/// Writer progress restarts its row count for every table; the Job's
-/// acknowledged rows must stay monotonic across the whole batch, so the
-/// observer folds every finished output's final count into a running base.
-#[derive(Default)]
-struct AcknowledgedRows {
-    completed_outputs: u32,
-    completed_rows: u64,
-}
-
-impl<'a> WorkerGenerationObserver<'a> {
-    fn new(context: &'a JobExecutionContext, total_outputs: u32) -> Self {
-        Self {
-            context,
-            total_outputs,
-            acknowledged: Mutex::new(AcknowledgedRows::default()),
-        }
-    }
-}
-
-impl GenerationObserver for WorkerGenerationObserver<'_> {
-    fn checkpoint(&self) -> Result<(), GenerationError> {
-        self.context
-            .check_cancelled()
-            .map_err(|failure| GenerationError::new(&failure.code, failure.subject))
-    }
-
-    fn update(&self, progress: WriterProgress) {
-        let acknowledged_rows = {
-            let mut state = self
-                .acknowledged
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if progress.completed_outputs > state.completed_outputs {
-                // A completion report carries the finished output's final rows.
-                state.completed_rows = state.completed_rows.saturating_add(progress.rows_written);
-                state.completed_outputs = progress.completed_outputs;
-                state.completed_rows
-            } else {
-                state.completed_rows.saturating_add(progress.rows_written)
-            }
-        };
-        self.context.report_generation_progress(
-            "generating",
-            Some(progress.table.as_str()),
-            Some(progress.format.as_str()),
-            acknowledged_rows,
-            progress.completed_outputs,
-            self.total_outputs,
-        );
-    }
-}
-
-fn generation_failure(error: GenerationError) -> AdapterFailure {
-    if error.code == "canceled" {
-        AdapterFailure::canceled()
-    } else {
-        AdapterFailure::new(&error.code, "generation")
-    }
-}
-
 fn hudi_contribution() -> AdapterContribution {
     let frontend_digest = managed_frontend_contracts_v1()
         .into_iter()
@@ -2535,13 +2186,6 @@ fn hudi_contribution() -> AdapterContribution {
             source_authorities(),
         ),
         operation(
-            "hudi.generate.v1",
-            "hudi.generate",
-            OperationClassV1::Generation,
-            &[],
-            vec![OperationAuthorityKindV1::OutputTransaction],
-        ),
-        operation(
             "hudi.child.parquet.structure.v1",
             "hudi.child.parquet.structure",
             OperationClassV1::RetainedProjection,
@@ -2574,7 +2218,6 @@ fn hudi_contribution() -> AdapterContribution {
         ("hudi.provider-inventory", &["hudi.open"][..]),
         ("hudi.quick-look", &["hudi.open"][..]),
         ("hudi.query", &[][..]),
-        ("hudi.generate", &[][..]),
         ("hudi.child.parquet.structure", &["hudi.artifacts"][..]),
         (
             "hudi.child.parquet.preview",

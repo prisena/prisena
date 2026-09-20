@@ -108,8 +108,6 @@ cargo test --locked -p prisena-paimon
 cargo test --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer
 cargo test --locked -p prisena-generator --lib \
-  --no-default-features --features orc-writer
-cargo test --locked -p prisena-generator --lib \
   --no-default-features --features avro-writer
 cargo test --locked -p prisena-generator --lib \
   --no-default-features --features csv-writer
@@ -119,8 +117,6 @@ cargo test --locked -p prisena-generator --lib \
   --no-default-features --features iceberg-writer
 cargo test --locked -p prisena-generator --lib \
   --no-default-features --features delta-writer
-cargo test --locked -p prisena-generator --lib \
-  --no-default-features --features hudi-writer
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-parquet
 cargo test --locked -p prisena-default-worker --test parquet_worker \
@@ -188,8 +184,6 @@ cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features parquet-writer -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
-  --no-default-features --features orc-writer -- -D warnings
-cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features avro-writer -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features csv-writer -- -D warnings
@@ -199,8 +193,6 @@ cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features iceberg-writer -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \
   --no-default-features --features delta-writer -- -D warnings
-cargo clippy --locked -p prisena-generator --lib \
-  --no-default-features --features hudi-writer -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets \
   --no-default-features --features format-parquet -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets \

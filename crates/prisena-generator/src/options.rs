@@ -18,13 +18,11 @@ macro_rules! option_enum {
 option_enum!(ParquetCompression, Snappy, None => "none", Snappy => "snappy", Zstd => "zstd", Gzip => "gzip");
 option_enum!(StatisticsLevel, Page, None => "none", Chunk => "chunk", Page => "page");
 option_enum!(BloomColumns, None, None => "none", Keys => "keys", All => "all");
-option_enum!(OrcCompression, Zlib, None => "none", Zlib => "zlib", Snappy => "snappy", Zstd => "zstd");
 option_enum!(AvroCodec, Null, Null => "null", Deflate => "deflate", Snappy => "snappy", Zstandard => "zstandard");
 option_enum!(CsvLineEnding, Crlf, Lf => "lf", Crlf => "crlf");
 option_enum!(CsvQuoteStyle, Necessary, Necessary => "necessary", Always => "always");
 option_enum!(PaimonCompression, Zstd, None => "none", Snappy => "snappy", Zstd => "zstd", Gzip => "gzip", Lz4 => "lz4");
 option_enum!(MetadataStats, Full, None => "none", Counts => "counts", Full => "full");
-option_enum!(HudiIndexType, Simple, Simple => "simple", Bloom => "bloom");
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -53,32 +51,6 @@ impl Default for ParquetOptions {
             offset_index: true,
             bloom_columns: BloomColumns::None,
             bloom_fpp: 0.01,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct OrcOptions {
-    pub compression: OrcCompression,
-    #[serde(rename = "stripeMiB")]
-    pub stripe_mib: u32,
-    #[serde(rename = "bufferKiB")]
-    pub buffer_kib: u32,
-    pub row_index_stride: u32,
-    pub bloom_columns: BloomColumns,
-    pub bloom_fpp: f64,
-}
-
-impl Default for OrcOptions {
-    fn default() -> Self {
-        Self {
-            compression: OrcCompression::Zlib,
-            stripe_mib: 64,
-            buffer_kib: 256,
-            row_index_stride: 10_000,
-            bloom_columns: BloomColumns::None,
-            bloom_fpp: 0.05,
         }
     }
 }
@@ -147,64 +119,18 @@ impl Default for TableParquetOptions {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct HudiOptions {
-    pub index_type: HudiIndexType,
-    pub compression: ParquetCompression,
-    #[serde(rename = "rowGroupMiB")]
-    pub row_group_mib: u32,
-    #[serde(rename = "pageKiB")]
-    pub page_kib: u32,
-    #[serde(rename = "maxFileMiB")]
-    pub max_file_mib: u32,
-}
-
-impl Default for HudiOptions {
-    fn default() -> Self {
-        Self {
-            index_type: HudiIndexType::Simple,
-            compression: ParquetCompression::None,
-            row_group_mib: 8,
-            page_kib: 1024,
-            max_file_mib: 64,
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatOptions {
     pub parquet: ParquetOptions,
-    pub orc: OrcOptions,
     pub avro: AvroOptions,
     pub csv: CsvOptions,
     pub paimon: PaimonOptions,
     pub iceberg: TableParquetOptions,
     pub delta: TableParquetOptions,
-    pub hudi: HudiOptions,
 }
 
 impl FormatOptions {
-    pub(crate) fn validate_orc(&self) -> Result<(), GenerationError> {
-        range("ORC stripe size (MiB)", self.orc.stripe_mib, 1, 128)?;
-        range("ORC compression buffer (KiB)", self.orc.buffer_kib, 4, 1024)?;
-        if self.orc.row_index_stride != 0 {
-            range(
-                "ORC Row Index stride",
-                self.orc.row_index_stride,
-                1000,
-                1_000_000,
-            )?;
-        }
-        if self.orc.row_index_stride == 0 && self.orc.bloom_columns != BloomColumns::None {
-            return Err(invalid(
-                "ORC Bloom Filters require a nonzero Row Index stride.",
-            ));
-        }
-        fpp("ORC Bloom Filter", self.orc.bloom_fpp)
-    }
-
     pub(crate) fn validate_paimon(&self) -> Result<(), GenerationError> {
         range(
             "Paimon target file size (MiB)",
@@ -272,25 +198,6 @@ impl FormatOptions {
         Ok(())
     }
 
-    pub(crate) fn validate_hudi(&self) -> Result<(), GenerationError> {
-        range("Hudi Row Group size (MiB)", self.hudi.row_group_mib, 1, 64)?;
-        range("Hudi page size (KiB)", self.hudi.page_kib, 4, 1024)?;
-        range(
-            "Hudi maximum file size (MiB)",
-            self.hudi.max_file_mib,
-            1,
-            128,
-        )?;
-        if self.hudi.page_kib > self.hudi.row_group_mib * 1024
-            || self.hudi.row_group_mib > self.hudi.max_file_mib
-        {
-            return Err(invalid(
-                "Hudi page size must not exceed Row Group size, and Row Group size must not exceed maximum file size.",
-            ));
-        }
-        Ok(())
-    }
-
     pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
         validate_parquet("Parquet", &self.parquet)?;
         validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
@@ -307,10 +214,8 @@ impl FormatOptions {
             1,
             1_048_576,
         )?;
-        self.validate_orc()?;
         range("Avro block size (KiB)", self.avro.block_kib, 1, 1024)?;
         self.validate_paimon()?;
-        self.validate_hudi()?;
         for &format in &spec.formats {
             for &table in &spec.tables {
                 let rows = upper_rows(table, spec.scale_factor);

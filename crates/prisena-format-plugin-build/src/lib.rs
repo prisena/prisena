@@ -4,13 +4,12 @@
 //! Callers submit one [`BuildRequest`] (profile plus the current supported
 //! macOS target) to [`FormatBuildWorkspace`]. The module owns the deterministic
 //! plan, the closed source manifest, worktree-local cache cohorts, Worker
-//! package rendering, helper preparation, atomic active-tree replacement,
+//! package rendering, atomic active-tree replacement,
 //! application assembly, receipts and reports. It selects nothing, mutates no
 //! tracked resource and never treats a runtime inventory as a build selector.
 
 mod application;
 mod executor;
-mod helpers;
 mod host_graph;
 mod identity;
 mod model;
@@ -25,7 +24,7 @@ pub mod cli;
 
 pub use executor::{
     AdmissionRequest, BuildExecutor, BuildTrace, BunScriptRequest, CargoBuildRequest, DevServer,
-    HelperRequest, NativeExecutor,
+    NativeExecutor,
 };
 pub use host_graph::{
     ForbiddenDependencyKind, HOST_GRAPH_ROOTS, HOST_GRAPH_TARGETS, HostGraphReport,
@@ -40,7 +39,7 @@ pub use model::{
     BuildExecutionReportV2, BuildFailure, BuildFailureCode, BuildInputIdentitiesV2, BuildPhaseV2,
     BuildProfileV2, BuildRequest, BuildResourceUsageV2, BuildWorkReportV2, BuildWorkStateV2,
     CargoTimingUnitReportV2, CargoUnitReportV2, HOST_GRAPH_REPORT_SCHEMA_V2, PlannedApplicationV2,
-    PlannedFrontendContractV2, PlannedFrontendV2, PlannedHelperV2, PlannedHostV2, PlannedWorkerV2,
+    PlannedFrontendContractV2, PlannedFrontendV2, PlannedHostV2, PlannedWorkerV2,
     ReceiptIdentitiesV2, SourceEntryV2, SourceManifestV2,
 };
 pub use staging::{DevelopmentLaunch, FormatBuildWorkspace};

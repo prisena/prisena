@@ -81,7 +81,7 @@ describe("Generation snapshot decoding", () => {
     expect(decodeGenerationSnapshot(snapshot())).toEqual(snapshot());
     for (const mutation of [
       { extra: true }, { phase: "queued" }, { currentTable: undefined }, { currentFormat: null },
-      { tables: [] }, { tables: ["region", "region"] }, { formats: ["orc"] },
+      { tables: [] }, { tables: ["region", "region"] }, { formats: ["orc"] }, { formats: ["hudi"] },
       { rowsWritten: -1 }, { rowsWritten: 1.5 }, { rowsWritten: Number.MAX_SAFE_INTEGER + 1 },
       { completedOutputs: 2 }, { totalOutputs: 2 }, { error: { code: "newFailure", message: "x" } },
     ]) expect(() => decodeGenerationSnapshot({ ...snapshot(), ...mutation })).toThrow();
@@ -134,7 +134,7 @@ describe("Generation monitor", () => {
 });
 
 describe("Browser Mock generation lifecycle — presentation evidence", () => {
-  test("publishes all 64 output identities together and opens matching format sessions", () => {
+  test("publishes all 48 Rust output identities together and opens matching format sessions", () => {
     let time = 0;
     const browser = createBrowserGenerator({ now: () => time, workspacePath: () => "/Data" });
     const started = browser.start({ ...request(), formats: [...GENERATION_FORMATS] });
@@ -148,7 +148,7 @@ describe("Browser Mock generation lifecycle — presentation evidence", () => {
     time = 5000;
     const completed = decodeGenerationSnapshot(browser.read());
     expect(completed?.phase).toBe("completed");
-    expect(completed?.outputs).toHaveLength(64);
+    expect(completed?.outputs).toHaveLength(48);
     for (const output of completed?.outputs.filter((item) => item.table === "region") ?? []) {
       const opened = browser.open(started.jobId, output.outputId);
       expect(opened.targetKind).toBe(output.targetKind);

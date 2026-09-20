@@ -2,17 +2,17 @@
 // Run `cargo run -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write`.
 
 export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
-  "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce" as const;
+  "199833c01dc0e9b739f3a05c50a9f2f91a6f7d7fdf42c0dc256cc2b03c1fcb83" as const;
 
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
-    "functionCatalogSha256": "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce",
-    "startupContractDigestSha256": "4f1c68655bce76e8862d502287984393363568e478596728579bfeb220becd12",
+    "functionCatalogSha256": "199833c01dc0e9b739f3a05c50a9f2f91a6f7d7fdf42c0dc256cc2b03c1fcb83",
+    "startupContractDigestSha256": "47a1f448e10a7ba7c0a55d6ca1877db18b7899b2faac605bfcd24056afee6656",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
-    "functionCatalogSha256": "aee3ad5955bdb3940dd51655be9d6f8364d9290cb26d45a97351ef0633838dce",
-    "startupContractDigestSha256": "a970794dbf07ab18e8f3c7454362ed21c7a8a089bf48c89c97926562236c2edd",
+    "functionCatalogSha256": "199833c01dc0e9b739f3a05c50a9f2f91a6f7d7fdf42c0dc256cc2b03c1fcb83",
+    "startupContractDigestSha256": "eb33784550463e6a87fe212a17e66a844bd64c1a840744874329e6f6207af4e1",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -343,12 +343,6 @@ export const FORMAT_PLUGIN_FUNCTION_CATALOG = Object.freeze([
     ]
   },
   {
-    "buildGroup": "generate",
-    "functionId": "hudi.generate",
-    "ownerFormatId": "hudi",
-    "requires": []
-  },
-  {
     "buildGroup": "inspect",
     "functionId": "hudi.instant",
     "ownerFormatId": "hudi",
@@ -577,12 +571,6 @@ export const FORMAT_PLUGIN_FUNCTION_CATALOG = Object.freeze([
     "requires": [
       "iceberg.open"
     ]
-  },
-  {
-    "buildGroup": "generate",
-    "functionId": "orc.generate",
-    "ownerFormatId": "orc",
-    "requires": []
   },
   {
     "buildGroup": "inspect",

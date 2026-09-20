@@ -1,7 +1,7 @@
 //! Build the fixed default Worker executable, ask it for its package
 //! declaration, validate that declaration against the plan and render the
-//! package files (executable, operation catalog, helper manifests, package
-//! manifest) plus the inventory entry the host admits (ADR-0144).
+//! package files (executable, operation catalog and package manifest) plus
+//! the inventory entry the host admits (ADR-0144).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -24,12 +24,10 @@ use crate::model::{
 };
 use crate::plan::platform_directory;
 use crate::recognizers::{recognition_bounds, recognizers_for};
-use crate::tree::{measure_regular_file, read_small_regular_file, verify_macho_architecture};
+use crate::tree::{measure_regular_file, verify_macho_architecture};
 
 pub(crate) const FORMAT_TREE: &str = "format-plugins";
-pub(crate) const HELPER_MANIFEST_FILE: &str = "manifest.json";
 pub(crate) const WORKER_EXECUTABLE_ARTIFACT_ID: &str = "worker.main";
-const MAX_HELPER_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 
 /// One rendered Worker package: its inventory entry, the files to stage below
 /// `format-plugins/<platform>/`, and the operation catalog identity the
@@ -79,7 +77,6 @@ pub(crate) fn build_worker_package(
         ));
     }
     render_package(
-        repository_root,
         plan,
         worker,
         executable,
@@ -180,7 +177,6 @@ fn sorted_unique(values: &[String]) -> Result<Vec<String>, BuildFailure> {
 }
 
 fn render_package(
-    repository_root: &Path,
     plan: &ApplicationBuildPlanV2,
     worker: &PlannedWorkerV2,
     executable_path: PathBuf,
@@ -196,7 +192,7 @@ fn render_package(
 
     let operation_catalog_bytes = pretty_json(&declaration.operation_catalog)?;
     let operation_catalog_sha256 = sha256(&operation_catalog_bytes);
-    let mut artifact_files = vec![
+    let artifact_files = vec![
         ArtifactFileDeclarationV1 {
             artifact_id: WORKER_EXECUTABLE_ARTIFACT_ID.into(),
             role: ArtifactFileRole::Worker,
@@ -228,51 +224,6 @@ fn render_package(
             unix_mode: 0o644,
         },
     ];
-
-    // Every helper the Worker owns contributes its complete-tree manifest as
-    // one Helper artifact, binding the closure identity into the package.
-    for helper_id in &worker.helper_ids {
-        let helper = plan
-            .helpers
-            .iter()
-            .find(|helper| {
-                helper.helper_id == *helper_id
-                    && helper.owning_worker_group_id == worker.worker_group_id
-            })
-            .ok_or_else(|| {
-                BuildFailure::new(BuildFailureCode::InvalidCatalog, helper_id.as_str())
-            })?;
-        let manifest_path = repository_root
-            .join(&helper.source_root)
-            .join(HELPER_MANIFEST_FILE);
-        let manifest_bytes = read_small_regular_file(&manifest_path, MAX_HELPER_MANIFEST_BYTES)
-            .map_err(|_| BuildFailure::new(BuildFailureCode::StagingFailed, helper_id.as_str()))?;
-        if manifest_bytes.is_empty()
-            || serde_json::from_slice::<serde_json::Value>(&manifest_bytes).is_err()
-        {
-            return Err(BuildFailure::new(
-                BuildFailureCode::StagingFailed,
-                helper_id.as_str(),
-            ));
-        }
-        let relative = package_directory
-            .join("helpers")
-            .join(format!("{helper_id}.json"));
-        artifact_files.push(ArtifactFileDeclarationV1 {
-            artifact_id: helper_id.clone(),
-            role: ArtifactFileRole::Helper,
-            path: relative_string(&relative)?,
-            bytes: manifest_bytes.len().to_string(),
-            unix_mode: "0644".into(),
-            sha256: sha256(&manifest_bytes),
-        });
-        files.push(PreparedFile {
-            relative_path: platform_root.join(&relative),
-            role: BuildArtifactRoleV2::WorkerPackage,
-            content: PreparedFileContent::Bytes(manifest_bytes),
-            unix_mode: 0o644,
-        });
-    }
 
     let mut functions_by_format: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let catalog = managed_function_catalog_v1();

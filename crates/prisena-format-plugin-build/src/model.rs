@@ -155,21 +155,6 @@ pub struct PlannedWorkerV2 {
     pub function_ids: Vec<String>,
     pub build_groups: Vec<CoarseBuildGroup>,
     pub frontend_contracts: Vec<PlannedFrontendContractV2>,
-    pub helper_ids: Vec<String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PlannedHelperV2 {
-    pub helper_id: String,
-    pub owning_worker_group_id: String,
-    pub owning_function_ids: Vec<String>,
-    pub script: String,
-    pub source_root: String,
-    pub staging_root: String,
-    /// Contained relative file links (the JVM runtime's legal notices) are
-    /// copied as files; every other link is rejected.
-    pub materialize_file_symlinks: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -199,7 +184,6 @@ pub struct ApplicationBuildPlanV2 {
     pub frontend: PlannedFrontendV2,
     pub application: PlannedApplicationV2,
     pub workers: Vec<PlannedWorkerV2>,
-    pub helpers: Vec<PlannedHelperV2>,
     pub source_input_roots: Vec<String>,
     pub verification_lanes: Vec<String>,
     pub cache: BuildCacheLayoutV2,
@@ -228,7 +212,6 @@ pub enum BuildArtifactRoleV2 {
     Inventory,
     WorkerPackage,
     FrontendConstants,
-    Helper,
     HostExecutable,
     FrontendOutput,
     Application,
