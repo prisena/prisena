@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
 import type {
   AvroFileRoute,
   FileRoute,
@@ -1002,10 +1003,10 @@ function breadcrumbItems(
   if (session.data.targetKind === "paimonTable") {
     return paimonBreadcrumbItems(session, route, items, t);
   }
-  if (session.data.targetKind === "icebergTable") {
+  if (BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable") {
     return icebergBreadcrumbItems(session, route, items, t);
   }
-  if (session.data.targetKind === "deltaTable") {
+  if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
     if (route.file.kind !== "deltaTable" || route.file.page.page === "overview") return items;
     const page = route.file.page;
     // One label source with the page heading, so a Route cannot read two ways
@@ -1017,7 +1018,7 @@ function breadcrumbItems(
     if ((page.page === "active-file" || page.page === "cdf-file") && page.within) return [...base, ...parquetLevelBreadcrumbItems(page.within, session.data.nested ?? { rowGroups: [], rowGroupOffset: 0, rowGroupLimit: 0, rowGroupTotal: 0, columnPaths: {}, columnChunks: {}, pages: {} }, (within) => deltaRoute({ ...page, within }), t)];
     return base;
   }
-  if(session.data.targetKind==="hudiTable"){if(route.file.kind!=="hudiTable"||route.file.page.page==="overview")return items;const p=route.file.page,label=p.page==="active-base-file"?p.fileName??hudiRouteTitle(p,t):hudiRouteTitle(p,t);const base=[...items,{key:`hudi-${p.page}`,label,tone:p.page.includes("base-file")?"data-file"as const:"manifest"as const}];return p.page==="active-base-file"&&p.within?[...base,...parquetLevelBreadcrumbItems(p.within,session.data.nested??{rowGroups:[],rowGroupOffset:0,rowGroupLimit:0,rowGroupTotal:0,columnPaths:{},columnChunks:{},pages:{}},within=>hudiRoute({...p,within}),t)]:base}
+  if(BUILD_FORMAT_HUDI&&session.data.targetKind==="hudiTable"){if(route.file.kind!=="hudiTable"||route.file.page.page==="overview")return items;const p=route.file.page,label=p.page==="active-base-file"?p.fileName??hudiRouteTitle(p,t):hudiRouteTitle(p,t);const base=[...items,{key:`hudi-${p.page}`,label,tone:p.page.includes("base-file")?"data-file"as const:"manifest"as const}];return p.page==="active-base-file"&&p.within?[...base,...parquetLevelBreadcrumbItems(p.within,session.data.nested??{rowGroups:[],rowGroupOffset:0,rowGroupLimit:0,rowGroupTotal:0,columnPaths:{},columnChunks:{},pages:{}},within=>hudiRoute({...p,within}),t)]:base}
   if (session.data.targetKind === "orcFile") {
     if (route.file.kind !== "orcFile" || route.file.page.page === "overview") return items;
     const page = route.file.page;
@@ -1101,6 +1102,7 @@ function breadcrumbItems(
     if (route.file.kind !== "csvFile" || route.file.page.page === "overview") return items;
     return [...items, { key: "csv-contract", label: t("csv.readContract"), tone: "schema" }];
   }
+  if (session.data.targetKind !== "parquetFile") return items;
 
   const file = parquetRoutePage(route.file);
   if (!file) return items;

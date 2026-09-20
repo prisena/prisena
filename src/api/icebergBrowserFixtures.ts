@@ -137,7 +137,8 @@ export function mockIcebergRoot(
   return normalizeIcebergRevisionRoot(mockIcebergRootWire(queryAvailability, allParquet));
 }
 
-const rawItems = {
+function makeRawItems() {
+  return {
   snapshotSummary: [
     { kind: "snapshotSummary", key: "operation", value: "append" },
     { kind: "snapshotSummary", key: "added-data-files", value: "2" },
@@ -229,7 +230,11 @@ const rawItems = {
     byteLength: String(128 + ordinal),
     sha256: String.fromCharCode(99 + ordinal).repeat(64),
   })),
-} satisfies Record<IcebergPageRequest["kind"], unknown[]>;
+  } satisfies Record<IcebergPageRequest["kind"], unknown[]>;
+}
+
+let cachedRawItems: ReturnType<typeof makeRawItems> | null = null;
+const rawItems = (): ReturnType<typeof makeRawItems> => cachedRawItems ??= makeRawItems();
 
 function manifestEntry(
   ordinal: number,
@@ -315,7 +320,7 @@ function queryVariantItems(
   kind: IcebergPageRequest["kind"],
   allParquet: boolean,
 ): unknown[] {
-  const items = rawItems[kind];
+  const items = rawItems()[kind];
   if (!allParquet) return items;
   if (kind === "manifestEntries" || kind === "fileIdentities") return items.slice(0, 1);
   if (kind === "manifestArtifacts") {

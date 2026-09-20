@@ -49,15 +49,10 @@ export const ICEBERG_DESTINATIONS: readonly {
   { id: "iceberg-retained-values", page: null, kind: "retainedValues" },
 ];
 
-const STABLE_IDS: ReadonlySet<string> = new Set<string>([
-  "file",
-  ...ICEBERG_DESTINATIONS.map((destination) => destination.id),
-  "query",
-]);
-
 /** Stable route roots only; retained occurrence/identity rows belong to Outline. */
 export function isStableIcebergNavigationId(id: string): boolean {
-  return STABLE_IDS.has(id);
+  return id === "file" || id === "query"
+    || ICEBERG_DESTINATIONS.some((destination) => destination.id === id);
 }
 
 /** The stable destination a page belongs under, or null when it has no listing. */

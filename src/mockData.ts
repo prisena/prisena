@@ -23,6 +23,7 @@ import type {
   DataTypeFamily,
 } from "./types";
 import { defaultQueryForSchema } from "./queryDraft";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "./buildSelection";
 import { mockIcebergOverview } from "./api/icebergBrowserFixtures";
 import { mockDeltaOverview } from "./api/deltaBrowserFixtures";
 import { mockHudiOverview } from "./api/hudiBrowserFixtures";
@@ -627,12 +628,12 @@ const relativeToRoot = (sourcePath: string): string => sourcePath.slice(
   mockWorkspaceRoot.displayPath.length + 1,
 );
 const mockPaimonRelativePath = relativeToRoot(mockPaimonOverview.sourcePath);
-const mockIcebergOverviewTemplate = mockIcebergOverview();
-const mockDeltaOverviewTemplate = mockDeltaOverview();
-const mockHudiOverviewTemplate = mockHudiOverview();
-const mockIcebergRelativePath = relativeToRoot(mockIcebergOverviewTemplate.sourcePath);
-const mockDeltaRelativePath = relativeToRoot(mockDeltaOverviewTemplate.sourcePath);
-const mockHudiRelativePath = relativeToRoot(mockHudiOverviewTemplate.sourcePath);
+const mockIcebergOverviewTemplate = BUILD_FORMAT_ICEBERG ? mockIcebergOverview() : null;
+const mockDeltaOverviewTemplate = BUILD_FORMAT_DELTA ? mockDeltaOverview() : null;
+const mockHudiOverviewTemplate = BUILD_FORMAT_HUDI ? mockHudiOverview() : null;
+const mockIcebergRelativePath = mockIcebergOverviewTemplate === null ? "" : relativeToRoot(mockIcebergOverviewTemplate.sourcePath);
+const mockDeltaRelativePath = mockDeltaOverviewTemplate === null ? "" : relativeToRoot(mockDeltaOverviewTemplate.sourcePath);
+const mockHudiRelativePath = mockHudiOverviewTemplate === null ? "" : relativeToRoot(mockHudiOverviewTemplate.sourcePath);
 
 export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
   {
@@ -658,27 +659,27 @@ export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
   },
   // Iceberg is opened through an explicit metadata location rather than a
   // directory, because ADR-0082 forbids guessing the newest metadata file.
-  {
+  ...(mockIcebergOverviewTemplate === null ? [] : [{
     entryId: "mock-entry-iceberg-5c02",
     structuralKind: "file",
     recognition: { status: "candidate", targetKind: "iceberg" },
     name: mockIcebergOverviewTemplate.sourceName,
     relativeDisplayPath: mockIcebergRelativePath,
-  },
-  {
+  } satisfies WorkspaceEntry]),
+  ...(mockDeltaOverviewTemplate === null ? [] : [{
     entryId: "mock-entry-delta-5c03",
     structuralKind: "directory",
     recognition: { status: "candidate", targetKind: "delta" },
     name: mockDeltaOverviewTemplate.sourceName,
     relativeDisplayPath: mockDeltaRelativePath,
-  },
-  {
+  } satisfies WorkspaceEntry]),
+  ...(mockHudiOverviewTemplate === null ? [] : [{
     entryId: "mock-entry-hudi-5c04",
     structuralKind: "directory",
     recognition: { status: "candidate", targetKind: "hudi" },
     name: mockHudiOverviewTemplate.sourceName,
     relativeDisplayPath: mockHudiRelativePath,
-  },
+  } satisfies WorkspaceEntry]),
   {
     entryId: "mock-entry-orc-7a10",
     structuralKind: "file",
@@ -722,7 +723,7 @@ export const mockRemoteWorkspaceEntries: WorkspaceEntry[] = [
 export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
   // A table directory expands to its own on-disk layout, the same way any
   // other directory does.
-  "mock-entry-delta-5c03": [
+  ...(BUILD_FORMAT_DELTA ? { "mock-entry-delta-5c03": [
     {
       entryId: "mock-entry-delta-log",
       parentEntryId: "mock-entry-delta-5c03",
@@ -747,8 +748,8 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
       name: "part-000.parquet",
       relativeDisplayPath: `${mockDeltaRelativePath}/part-000.parquet`,
     },
-  ],
-  "mock-entry-hudi-5c04": [
+  ] } : {}),
+  ...(BUILD_FORMAT_HUDI ? { "mock-entry-hudi-5c04": [
     {
       entryId: "mock-entry-hudi-hoodie",
       parentEntryId: "mock-entry-hudi-5c04",
@@ -765,7 +766,7 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
       name: "region=west",
       relativeDisplayPath: `${mockHudiRelativePath}/region=west`,
     },
-  ],
+  ] } : {}),
   "mock-entry-paimon-4d71": [
     {
       entryId: "mock-entry-paimon-bucket-0",
@@ -859,9 +860,9 @@ export const mockWorkspaceOverviewByEntry: Record<string, FileOverview> = {
   "mock-entry-orc-7a10": mockOrcOverview,
   "mock-entry-avro-7a11": mockAvroOverview,
   "mock-entry-csv-7a12": mockCsvOverview,
-  "mock-entry-iceberg-5c02": mockIcebergOverviewTemplate,
-  "mock-entry-delta-5c03": mockDeltaOverviewTemplate,
-  "mock-entry-hudi-5c04": mockHudiOverviewTemplate,
+  ...(mockIcebergOverviewTemplate === null ? {} : { "mock-entry-iceberg-5c02": mockIcebergOverviewTemplate }),
+  ...(mockDeltaOverviewTemplate === null ? {} : { "mock-entry-delta-5c03": mockDeltaOverviewTemplate }),
+  ...(mockHudiOverviewTemplate === null ? {} : { "mock-entry-hudi-5c04": mockHudiOverviewTemplate }),
   "mock-remote-entry-parquet-01": mockRemoteOverview,
   // Opened from the Explorer, a data file is a standalone Parquet target with
   // no asserted relationship to the table it happens to sit inside.

@@ -326,7 +326,7 @@ function requireBrowserFormatSubject(
     && fileReference === mockPaimonOrcFileReference
   ) return;
   if (
-    overview.targetKind === "icebergTable"
+    BUILD_FORMAT_ICEBERG && overview.targetKind === "icebergTable"
     && fileReference !== undefined
     && browserIcebergOwnsFileReference(fileReference)
     && (
@@ -348,9 +348,28 @@ function requireBrowserFormatSubject(
  */
 const browserNonParquetMembers: ReadonlySet<string> = new Set([
   mockPaimonOrcFileReference,
-  mockIcebergOrcFileRef,
-  mockIcebergAvroFileRef,
+  ...(BUILD_FORMAT_ICEBERG ? [mockIcebergOrcFileRef, mockIcebergAvroFileRef] : []),
 ]);
+
+type BrowserTableMemberAdapter = {
+  owns(fileReference: string): boolean;
+  identity(fileReference: string): { relativePath: string; format: string } | null;
+};
+
+const browserTableMemberAdapters: Partial<Record<"icebergTable" | "deltaTable" | "hudiTable", BrowserTableMemberAdapter>> = {
+  ...(BUILD_FORMAT_ICEBERG ? { icebergTable: {
+    owns: browserIcebergOwnsFileReference,
+    identity: browserIcebergMemberIdentity,
+  } } : {}),
+  ...(BUILD_FORMAT_DELTA ? { deltaTable: {
+    owns: browserDeltaOwnsFileReference,
+    identity: browserDeltaMemberIdentity,
+  } } : {}),
+  ...(BUILD_FORMAT_HUDI ? { hudiTable: {
+    owns: browserHudiOwnsFileReference,
+    identity: browserHudiMemberIdentity,
+  } } : {}),
+};
 
 function browserQuickLookAccount(
   sessionId: string,
@@ -386,16 +405,16 @@ function browserQuickLookAccount(
     // Browser Mock, and it stays true after every phase.
     return browserCsvQuickLookAccount(request);
   }
-  if (overview.targetKind === "icebergTable") {
+  if (BUILD_FORMAT_ICEBERG && overview.targetKind === "icebergTable") {
     return browserIcebergQuickLookAccount(
       mockIcebergQuickLookFixture(overview),
       request,
     );
   }
-  if (overview.targetKind === "deltaTable") {
+  if (BUILD_FORMAT_DELTA && overview.targetKind === "deltaTable") {
     return browserDeltaQuickLookAccount(mockDeltaQuickLookFixture(overview), request);
   }
-  if (overview.targetKind === "hudiTable") {
+  if (BUILD_FORMAT_HUDI && overview.targetKind === "hudiTable") {
     return browserHudiQuickLookAccount(mockHudiQuickLookFixture(overview), request);
   }
   return browserAbsentQuickLookAccount(
@@ -1662,16 +1681,11 @@ export const inspectorApi = {
     if (!isTauri()) {
       return browserOpen(openRequestId, async () => {
       const source = browserSession(sessionId).overview;
-      if (!(
-        (source.targetKind === "icebergTable" && browserIcebergOwnsFileReference(fileReference))
-        || (source.targetKind === "deltaTable" && browserDeltaOwnsFileReference(fileReference))
-        || (source.targetKind === "hudiTable" && browserHudiOwnsFileReference(fileReference))
-      )) throw new Error("That File Reference is not owned by this table Session");
-      const member = source.targetKind === "icebergTable"
-        ? browserIcebergMemberIdentity(fileReference)
-        : source.targetKind === "deltaTable"
-          ? browserDeltaMemberIdentity(fileReference)
-          : browserHudiMemberIdentity(fileReference);
+      const adapter = source.targetKind === "icebergTable" || source.targetKind === "deltaTable" || source.targetKind === "hudiTable"
+        ? browserTableMemberAdapters[source.targetKind]
+        : undefined;
+      if (!adapter?.owns(fileReference)) throw new Error("That File Reference is not owned by this table Session");
+      const member = adapter.identity(fileReference);
       if (member && !isBuiltInspectionFormat(member.format)) {
         throw new Error("That member format has no standalone Open in this application build");
       }
@@ -1691,7 +1705,7 @@ export const inspectorApi = {
             // Iceberg's own path is its metadata file, not the table root, so
             // a member resolves against the table location the metadata names.
             sourcePath: `${
-              source.targetKind === "icebergTable" ? source.tableLocation : source.sourcePath
+              BUILD_FORMAT_ICEBERG && source.targetKind === "icebergTable" ? source.tableLocation : source.sourcePath
             }/${member.relativePath}`,
             sourceRevision: fileReference,
           }
@@ -1861,11 +1875,11 @@ export const inspectorApi = {
         ? fileReference === undefined
         : target.targetKind === "paimonTable"
           ? fileReference !== undefined && (mockPaimonFileReferences.has(fileReference) || browserPaimonOwnsFileReference(target, fileReference))
-          : target.targetKind === "icebergTable"
+          : BUILD_FORMAT_ICEBERG && target.targetKind === "icebergTable"
             ? fileReference !== undefined && browserIcebergOwnsFileReference(fileReference)
-            : target.targetKind === "deltaTable"
+            : BUILD_FORMAT_DELTA && target.targetKind === "deltaTable"
               ? fileReference !== undefined && browserDeltaOwnsFileReference(fileReference)
-            : target.targetKind === "hudiTable"
+            : BUILD_FORMAT_HUDI && target.targetKind === "hudiTable"
               ? fileReference !== undefined && browserHudiOwnsFileReference(fileReference)
               : false;
       if (!validSubject) {

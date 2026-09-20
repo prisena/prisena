@@ -1,4 +1,5 @@
 import { useMemo, useRef, type RefObject } from "react";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../buildSelection";
 import { inspectorApi } from "../api";
 import { deltaPageKindFromParentReference } from "../api/deltaDecode";
 import { quickLookKey } from "../api/quickLookDecode";
@@ -413,7 +414,7 @@ function createInspectionSessionIOCallbacks({
     // member pages delegate to Parquet exactly as Paimon's do. Each adapter
     // carries the member's File Reference back, so the key this module requests
     // is the key the member page mints.
-    if (route.root === "file" && route.file.kind === "icebergTable") {
+    if (BUILD_FORMAT_ICEBERG && route.root === "file" && route.file.kind === "icebergTable") {
       const asked = icebergQuickLookSubject(route.file.page);
       if (!asked) return Promise.resolve();
       return loadQuickLook(
@@ -422,7 +423,7 @@ function createInspectionSessionIOCallbacks({
         asked.fileReference,
       );
     }
-    if (route.root === "file" && route.file.kind === "deltaTable") {
+    if (BUILD_FORMAT_DELTA && route.root === "file" && route.file.kind === "deltaTable") {
       const asked = deltaQuickLookSubject(route.file.page);
       if (!asked) return Promise.resolve();
       return loadQuickLook(
@@ -431,7 +432,7 @@ function createInspectionSessionIOCallbacks({
         asked.fileReference,
       );
     }
-    if (route.root === "file" && route.file.kind === "hudiTable") {
+    if (BUILD_FORMAT_HUDI && route.root === "file" && route.file.kind === "hudiTable") {
       const asked = hudiQuickLookSubject(route.file.page);
       if (!asked) return Promise.resolve();
       return loadQuickLook(
@@ -2683,8 +2684,8 @@ function createInspectionSessionIOCallbacks({
       }
       return;
     }
-    const deltaPage = route.file.kind === "deltaTable" ? route.file.page : null;
-    const hudiPage=route.file.kind==="hudiTable"?route.file.page:null;if(hudiPage){const s=getSessionState(workspaceRef.current,sessionId);if(!s?.hudiRevision.root)await loadHudiRevisionRoot(sessionId);const request=hudiPageRequestForRoute(route),current=getSessionState(workspaceRef.current,sessionId)?.hudiRevision.routePage;if(request&&(!current?.committedRequest||!sameHudiPageRequest(current.committedRequest,request)))await loadHudiPage(sessionId,request);if(hudiPage.page==="raw-value")await loadHudiRaw(sessionId,{valueRef:hudiPage.valueRef,offset:0,length:65536});if(hudiPage.page!=="active-base-file")return;
+    const deltaPage = BUILD_FORMAT_DELTA && route.file.kind === "deltaTable" ? route.file.page : null;
+    const hudiPage=BUILD_FORMAT_HUDI&&route.file.kind==="hudiTable"?route.file.page:null;if(hudiPage){const s=getSessionState(workspaceRef.current,sessionId);if(!s?.hudiRevision.root)await loadHudiRevisionRoot(sessionId);const request=hudiPageRequestForRoute(route),current=getSessionState(workspaceRef.current,sessionId)?.hudiRevision.routePage;if(request&&(!current?.committedRequest||!sameHudiPageRequest(current.committedRequest,request)))await loadHudiPage(sessionId,request);if(hudiPage.page==="raw-value")await loadHudiRaw(sessionId,{valueRef:hudiPage.valueRef,offset:0,length:65536});if(hudiPage.page!=="active-base-file")return;
       if (
         !hudiPage.within
         || hudiPage.within.page === "schema"
@@ -2733,7 +2734,7 @@ function createInspectionSessionIOCallbacks({
         return;
       }
     }
-    const icebergPage = route.file.kind === "icebergTable" ? route.file.page : null;
+    const icebergPage = BUILD_FORMAT_ICEBERG && route.file.kind === "icebergTable" ? route.file.page : null;
     if (icebergPage) {
       const session = getSessionState(workspaceRef.current, sessionId);
       if (!session?.icebergRevision.root) await loadIcebergRevisionRoot(sessionId);
@@ -3179,17 +3180,17 @@ function createInspectionSessionIOCallbacks({
       await ensureRouteData(sessionId, route);
       return;
     }
-    if (targetKind === "icebergTable") {
+    if (BUILD_FORMAT_ICEBERG && targetKind === "icebergTable") {
       await loadIcebergRevisionRoot(sessionId);
       await ensureRouteData(sessionId, route);
       return;
     }
-    if (targetKind === "deltaTable") {
+    if (BUILD_FORMAT_DELTA && targetKind === "deltaTable") {
       await loadDeltaRevisionRoot(sessionId);
       await ensureRouteData(sessionId, route);
       return;
     }
-    if(targetKind==="hudiTable"){await loadHudiRevisionRoot(sessionId);await ensureRouteData(sessionId,route);return}
+    if(BUILD_FORMAT_HUDI&&targetKind==="hudiTable"){await loadHudiRevisionRoot(sessionId);await ensureRouteData(sessionId,route);return}
     if (targetKind === "orcFile") {
       await ensureRouteData(sessionId, route);
       return;

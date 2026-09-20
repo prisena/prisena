@@ -30,6 +30,7 @@
     "format-plugins:write": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write",
     "format-host:check": "scripts/check-host-graph.sh",
     "default-worker:check": "scripts/check-default-worker.sh",
+    "frontend-selection:check": "bun run scripts/check-selected-frontend-bundle.ts",
     "prisena:plan": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- plan",
     "prisena:prepare": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- prepare",
     "prisena:verify": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- verify",
