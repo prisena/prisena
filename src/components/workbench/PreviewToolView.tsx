@@ -88,6 +88,7 @@ export function PreviewToolView() {
           <DataInlinePreview
             state={context.preview}
             actions={session.actions}
+            targetKind={session.data.targetKind}
             height="fill"
             showRowGroupColumn={context.showRowGroupColumn}
             showMetadataColumns={metadataColumnsVisible}

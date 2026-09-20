@@ -12,6 +12,7 @@ import type {
   IcebergInspectorActions,
   DeltaInspectorActions,
   HudiInspectorActions,
+  InspectorData,
   InspectionPreviewState,
   OrcInspectorActions,
   ParquetInspectorActions,
@@ -242,6 +243,7 @@ export function ParquetPageTable({
 export function DataInlinePreview({
   state,
   actions,
+  targetKind,
   height = TABLE_HEIGHT.inlinePreview,
   showRowGroupColumn = false,
   showMetadataColumns = true,
@@ -253,6 +255,7 @@ export function DataInlinePreview({
 }: {
   state: InspectionPreviewState;
   actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions;
+  targetKind: InspectorData["targetKind"];
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
   showMetadataColumns?: boolean;
@@ -464,9 +467,11 @@ export function DataInlinePreview({
         <div className="data-inline-preview__bands">
           <RowsNotice
             title={t("paimon.physicalFileRows")}
-            description={t(BUILD_QUERY
-              ? "paimon.physicalFileRowsDetailWithQuery"
-              : "paimon.physicalFileRowsDetail")}
+            description={t(targetKind === "paimonTable"
+              ? BUILD_QUERY
+                ? "paimon.physicalFileRowsDetailWithQuery"
+                : "paimon.physicalFileRowsDetail"
+              : "preview.physicalFileRowsDetail")}
             dismissed={physicalRowsNoticeDismissed}
             dismissLabel={t("paimon.dismissPhysicalFileRowsNotice")}
             onDismiss={onDismissPhysicalRowsNotice

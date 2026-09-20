@@ -168,6 +168,46 @@ describe("Hudi Account Grid and Outline", () => {
     expect(markup).not.toContain("retainedStringBytes");
   });
 
+  test("offers row drills only when a Hudi detail route exists", () => {
+    const listing = (
+      kind: HudiPageRequest["kind"],
+      route: "timeline" | "instant-metadata" | "partitions" | "file-groups"
+        | "file-slices" | "log-blocks" | "active-base-files" | "artifacts" | "raw-values",
+    ) => {
+      const request: HudiPageRequest = { kind, parentRef: null, offset: 0, limit: 100 };
+      return renderToStaticMarkup(
+        <I18nProvider locale="en">
+          <HudiRoutePage
+            data={{ ...inspectorData(), currentPage: mockHudiPage(request), currentPageRequest: request }}
+            actions={{ targetKind: "hudiTable" } as HudiInspectorActions}
+            route={{ page: route, request }}
+            onNavigate={() => {}}
+          />
+        </I18nProvider>,
+      );
+    };
+
+    for (const [kind, route, evidence] of [
+      ["timelineOccurrences", "timeline", ".hoodie/20260830010101.commit"],
+      ["instantMetadata", "instant-metadata", "UPSERT"],
+      ["partitions", "partitions", "region=west"],
+      ["fileGroups", "file-groups", "file-1"],
+      ["fileSlices", "file-slices", "file-1 · 20260830010101"],
+      ["logBlocks", "log-blocks", "Ordinal 0 · avroData"],
+    ] as const) {
+      const markup = listing(kind, route);
+      expect(markup).toContain(evidence);
+      expect(markup).not.toContain(`aria-label="Open ${evidence}"`);
+    }
+    for (const [kind, route, evidence] of [
+      ["activeBaseFiles", "active-base-files", "region=west/base.parquet"],
+      ["artifacts", "artifacts", "region=west/base.parquet"],
+      ["rawValues", "raw-values", "commit metadata"],
+    ] as const) {
+      expect(listing(kind, route)).toContain(`aria-label="Open ${evidence}"`);
+    }
+  });
+
   test("keeps the complete tree default-collapsed and uses Outline paging", async () => {
     const loads: HudiPageRequest[] = [];
     const active = session({ root: "file", file: hudiRoute({ page: "overview" }) });

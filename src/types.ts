@@ -2097,9 +2097,9 @@ export type InspectionPreviewSemantics =
   | "columnValues"
   | "pageRows"
   /**
-   * The rows as one Paimon data file stores them, before merge, delete-marker
-   * application, deletion-vector masking, or schema-evolution mapping, and
-   * including Paimon system columns. Evidence about the file, not the table.
+   * Rows read directly from one table data file, before its parent table's
+   * row-level changes or schema interpretation. Evidence about the file, not
+   * resolved table rows; Paimon files can also expose Paimon system columns.
    */
   | "physicalFileRows";
 
