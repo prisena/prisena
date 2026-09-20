@@ -1,7 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,12 +18,8 @@ use prisena_format_plugin_contract::{
     managed_frontend_contracts_v1, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, GenerationExecution,
-    GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, JobExecutionContext,
-    RetainedProjectionRequest, execute_generation_job,
-};
-use prisena_generator::{
-    GenerationError, GenerationObserver, GenerationSpec, OrcRuntime, WriterProgress, generate_orc,
+    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest,
 };
 use prisena_model::quick_look::QuickLookRequest;
 use prisena_model::{
@@ -35,7 +28,7 @@ use prisena_model::{
 use prisena_orc::quick_look::quick_look_account;
 use prisena_orc::{
     OrcInput, OrcOpenPolicy, OrcOverview, OrcStreamDetailRequest, OrcSubject, checked_arrow_reader,
-    introspect_orc_stream, stage_orc_open,
+    introspect_orc_stream,
 };
 use prisena_query::ExecutionRetentionLimits;
 use serde::{Deserialize, Serialize};
@@ -59,7 +52,6 @@ const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 pub(crate) struct OrcAdapter {
     sessions: Mutex<BTreeMap<String, OrcSession>>,
     admission: Arc<SessionAdmission>,
-    helper: Option<OrcRuntime>,
 }
 
 impl OrcAdapter {
@@ -67,16 +59,6 @@ impl OrcAdapter {
         Self {
             sessions: Mutex::new(BTreeMap::new()),
             admission,
-            helper: discover_orc_resource_root()
-                .and_then(|root| OrcRuntime::admit_resource_root(root).ok()),
-        }
-    }
-
-    pub(crate) fn with_helper(admission: Arc<SessionAdmission>, helper: OrcRuntime) -> Self {
-        Self {
-            sessions: Mutex::new(BTreeMap::new()),
-            admission,
-            helper: Some(helper),
         }
     }
 }
@@ -133,10 +115,6 @@ impl DefaultFormatAdapter for OrcAdapter {
             "orc.query.v1" => {
                 let request = decode::<QueryRequest>(&job.private_request, "query")?;
                 self.query(&mut job, request, context)
-            }
-            "orc.generate.v1" => {
-                let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
-                self.generate(job, spec, context)
             }
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
@@ -553,40 +531,6 @@ impl OrcAdapter {
         })
     }
 
-    fn generate(
-        &self,
-        job: AdapterJob,
-        spec: GenerationSpec,
-        context: JobExecutionContext,
-    ) -> Result<AdapterResult, AdapterFailure> {
-        spec.validate_orc()
-            .map_err(|_| AdapterFailure::new("invalidGenerationRequest", "generation"))?;
-        let plan = GenerationPlan {
-            outputs: spec
-                .tables
-                .iter()
-                .map(|table| GenerationOutputIdentity {
-                    output_key: format!("{}-orc", table.as_str()),
-                    table: table.as_str().into(),
-                    format: "orc".into(),
-                    target_kind: InspectionTargetKindV1::OrcFile,
-                    relative_output_path: format!("orc/{}.orc", table.as_str()),
-                    relative_open_path: format!("orc/{}.orc", table.as_str()),
-                })
-                .collect(),
-        };
-        let helper = self
-            .helper
-            .clone()
-            .ok_or_else(|| AdapterFailure::new("runtimeUnavailable", "orcHelper"))?;
-        execute_generation_job(
-            &job,
-            &context,
-            plan,
-            &OrcGenerationExecutor { spec, helper },
-        )
-    }
-
     fn session(
         &self,
         session_id: &str,
@@ -729,215 +673,6 @@ fn truncate_chars(value: &str, maximum: usize) -> String {
         format!("{retained}…")
     } else {
         retained
-    }
-}
-
-struct OrcGenerationExecutor {
-    spec: GenerationSpec,
-    helper: OrcRuntime,
-}
-
-impl prisena_format_worker_runtime::GenerationExecutor for OrcGenerationExecutor {
-    fn execute(
-        &self,
-        plan: &GenerationPlan,
-        staging_root: &std::path::Path,
-        context: &JobExecutionContext,
-    ) -> Result<GenerationExecution, AdapterFailure> {
-        let observer = WorkerGenerationObserver {
-            context,
-            total_outputs: plan.outputs.len() as u32,
-        };
-        let written = generate_orc(&self.spec, staging_root, &self.helper, &observer)
-            .map_err(generation_failure)?;
-        if written.len() != plan.outputs.len() {
-            return Err(AdapterFailure::new(
-                "generationOutputMismatch",
-                "generation",
-            ));
-        }
-        let mut outputs = Vec::with_capacity(written.len());
-        for target in written {
-            context.check_cancelled()?;
-            let output_key = format!("{}-orc", target.table.as_str());
-            let declared = plan
-                .outputs
-                .iter()
-                .find(|output| output.output_key == output_key)
-                .ok_or_else(|| AdapterFailure::new("generationOutputMismatch", "generation"))?;
-            if target.relative_path != std::path::Path::new(&declared.relative_output_path)
-                || target.open_relative_path != std::path::Path::new(&declared.relative_open_path)
-            {
-                return Err(AdapterFailure::new(
-                    "generationOutputMismatch",
-                    "generation",
-                ));
-            }
-            let readback_path = staging_root.join(&target.open_relative_path);
-            let metadata = std::fs::symlink_metadata(&readback_path)
-                .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
-            if !metadata.is_file() || metadata.len() != target.byte_count {
-                return Err(AdapterFailure::new(
-                    "generatedReadbackMismatch",
-                    "generation",
-                ));
-            }
-            let structure_file = OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(&readback_path)
-                .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
-            let reader_file = OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(&readback_path)
-                .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
-            let budget = OpenBudgetPolicy::default().orc;
-            let policy = OrcOpenPolicy::from_budget(&budget)
-                .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
-            let capture = generation_capture_runtime()?;
-            let runtime = current_thread_runtime("generation-readback")?;
-            let (overview, decoded_rows) = runtime.block_on(async {
-                let staged = stage_orc_open(
-                    GeneratedOrcInput {
-                        file: tokio::fs::File::from_std(structure_file),
-                        length: target.byte_count,
-                        context: context.clone(),
-                    },
-                    &format!("generation-{}", target.table.as_str()),
-                    policy,
-                    &capture,
-                )
-                .await
-                .map_err(|_| generated_readback_failure(context))?;
-                let overview = staged.subject.overview().clone();
-                let mut reader = checked_arrow_reader(
-                    &staged.subject,
-                    GeneratedOrcInput {
-                        file: tokio::fs::File::from_std(reader_file),
-                        length: target.byte_count,
-                        context: context.clone(),
-                    },
-                    capture,
-                )
-                .await
-                .map_err(|_| generated_readback_failure(context))?;
-                let mut decoded_rows = 0_u64;
-                while let Some(batch) = reader.next().await {
-                    context.check_cancelled()?;
-                    let batch = batch.map_err(|_| generated_readback_failure(context))?;
-                    decoded_rows = decoded_rows
-                        .checked_add(batch.num_rows() as u64)
-                        .ok_or_else(|| {
-                            AdapterFailure::new("generatedReadbackMismatch", "generation")
-                        })?;
-                }
-                Ok::<_, AdapterFailure>((overview, decoded_rows))
-            })?;
-            validate_generated_orc_readback(
-                &overview,
-                &self.spec,
-                target.row_count,
-                target.byte_count,
-                decoded_rows,
-            )?;
-            outputs.push(GenerationWrittenOutput {
-                output_key,
-                table: target.table.as_str().into(),
-                format: target.format.as_str().into(),
-                target_kind: InspectionTargetKindV1::OrcFile,
-                row_count: target.row_count,
-                byte_count: target.byte_count,
-                relative_output_path: declared.relative_output_path.clone(),
-                relative_open_path: declared.relative_open_path.clone(),
-            });
-        }
-        Ok(GenerationExecution {
-            private_result: encode(&serde_json::json!({
-                "schemaVersion": "prisena-orc-generation-result-v1",
-                "complete": true,
-                "outputCount": outputs.len(),
-                "formatOptions": self.spec.format_options.orc,
-                "container": "orcFile",
-                "readback": "checkedOrcReader",
-                "helper": {
-                    "protocolVersion": self.helper.protocol_version(),
-                    "orcVersion": self.helper.orc_version(),
-                    "architecture": self.helper.architecture(),
-                    "inputFingerprint": self.helper.input_fingerprint(),
-                },
-            }))?,
-            outputs,
-        })
-    }
-}
-
-fn validate_generated_orc_readback(
-    overview: &OrcOverview,
-    spec: &GenerationSpec,
-    row_count: u64,
-    byte_count: u64,
-    decoded_rows: u64,
-) -> Result<(), AdapterFailure> {
-    if overview.source_bytes != byte_count
-        || overview.rows != row_count
-        || decoded_rows != row_count
-        || !overview
-            .compression
-            .eq_ignore_ascii_case(spec.format_options.orc.compression.as_str())
-        || (row_count > 0 && overview.stripe_count == 0)
-        || (row_count > 0
-            && spec.format_options.orc.row_index_stride > 0
-            && overview.row_index_streams == 0)
-        || (row_count > 0
-            && spec.format_options.orc.bloom_columns.as_str() != "none"
-            && overview.bloom_streams == 0)
-    {
-        return Err(AdapterFailure::new(
-            "generatedReadbackMismatch",
-            "generation",
-        ));
-    }
-    Ok(())
-}
-
-fn generated_readback_failure(context: &JobExecutionContext) -> AdapterFailure {
-    if context.is_cancelled() {
-        AdapterFailure::canceled()
-    } else {
-        AdapterFailure::new("generatedReadbackFailed", "generation")
-    }
-}
-
-struct WorkerGenerationObserver<'a> {
-    context: &'a JobExecutionContext,
-    total_outputs: u32,
-}
-
-impl GenerationObserver for WorkerGenerationObserver<'_> {
-    fn checkpoint(&self) -> Result<(), GenerationError> {
-        self.context
-            .check_cancelled()
-            .map_err(|failure| GenerationError::new(&failure.code, failure.subject))
-    }
-
-    fn update(&self, progress: WriterProgress) {
-        self.context.report_generation_progress(
-            "generating",
-            Some(progress.table.as_str()),
-            Some(progress.format.as_str()),
-            progress.rows_written,
-            progress.completed_outputs,
-            self.total_outputs,
-        );
-    }
-}
-
-fn generation_failure(error: GenerationError) -> AdapterFailure {
-    if error.code == "canceled" {
-        AdapterFailure::canceled()
-    } else {
-        AdapterFailure::new(&error.code, "generation")
     }
 }
 
@@ -1272,69 +1007,6 @@ fn capture_runtime(
     .map_err(|_| AdapterFailure::new("invalidOpenBudget", "capture"))
 }
 
-fn generation_capture_runtime() -> Result<CaptureRuntime, AdapterFailure> {
-    let policy = OpenBudgetPolicy::default();
-    CaptureRuntime::new(
-        "generation-readback-v1",
-        CaptureLimits {
-            retained_bytes: policy.common.session_retained_bytes,
-            accounted_high_water_bytes: policy.common.attempt_accounted_high_water_bytes,
-            metadata_source_read_bytes: policy.common.metadata_source_read_bytes,
-            witnessed_subjects: policy.common.witnessed_subjects,
-            provider_paths: policy.common.provider_paths,
-            opaque_handles: policy.common.opaque_handles,
-            deadline_millis: policy.common.deadline_millis,
-            max_blocking_tasks: policy.common.max_blocking_tasks,
-            max_open_subjects: policy.common.max_open_subjects,
-        },
-    )
-    .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))
-}
-
-struct GeneratedOrcInput {
-    file: tokio::fs::File,
-    length: u64,
-    context: JobExecutionContext,
-}
-
-#[async_trait::async_trait]
-impl OrcInput for GeneratedOrcInput {
-    async fn len(&mut self) -> std::io::Result<u64> {
-        Ok(self.length)
-    }
-
-    async fn read_exact(&mut self, offset: u64, length: usize) -> std::io::Result<bytes::Bytes> {
-        use tokio::io::{AsyncReadExt, AsyncSeekExt};
-        self.context.check_cancelled().map_err(|_| {
-            std::io::Error::new(std::io::ErrorKind::Interrupted, "Orc generation canceled")
-        })?;
-        let end = offset
-            .checked_add(u64::try_from(length).map_err(|_| std::io::ErrorKind::InvalidInput)?)
-            .ok_or(std::io::ErrorKind::InvalidInput)?;
-        if end > self.length {
-            return Err(std::io::ErrorKind::UnexpectedEof.into());
-        }
-        self.file.seek(std::io::SeekFrom::Start(offset)).await?;
-        let mut output = vec![0; length];
-        self.file.read_exact(&mut output).await?;
-        Ok(output.into())
-    }
-}
-
-/// Resolve only the helper sibling copied beside the selected Format Plugin
-/// tree. The Worker never consults PATH, environment variables, or a source
-/// checkout for a generation executable.
-fn discover_orc_resource_root() -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
-    executable.ancestors().find_map(|ancestor| {
-        if ancestor.file_name()?.to_str()? == "format-plugins" {
-            ancestor.parent().map(|parent| parent.join("orc-generator"))
-        } else {
-            None
-        }
-    })
-}
-
 fn result(private_result: Vec<u8>) -> AdapterResult {
     AdapterResult {
         private_result,
@@ -1468,13 +1140,6 @@ fn orc_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
-        operation(
-            "orc.generate.v1",
-            "orc.generate",
-            OperationClassV1::Generation,
-            &[],
-            vec![OperationAuthorityKindV1::OutputTransaction],
-        ),
     ];
     AdapterContribution {
         adapter_id: "adapter.orc.production.v1".into(),
@@ -1494,7 +1159,6 @@ fn orc_contribution() -> AdapterContribution {
                 &frontend.profile_id,
             ),
             function("orc.query", &[], &frontend.profile_id),
-            function("orc.generate", &[], &frontend.profile_id),
         ],
         profiles,
         operations,

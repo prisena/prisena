@@ -82,7 +82,9 @@ describe("generated format catalog", () => {
     expect([...MANAGED_FORMAT_TARGET_KINDS].sort()).toEqual([
       "avroFile", "csvFile", "deltaTable", "hudiTable", "icebergTable", "orcFile", "paimonTable", "parquetFile",
     ]);
-    expect(ALL_FORMAT_FUNCTION_IDS).toHaveLength(109);
+    expect(ALL_FORMAT_FUNCTION_IDS).toHaveLength(107);
+    expect(ALL_FORMAT_FUNCTION_IDS).not.toContain("orc.generate");
+    expect(ALL_FORMAT_FUNCTION_IDS).not.toContain("hudi.generate");
     expect(new Set(ALL_FORMAT_FUNCTION_IDS).size).toBe(ALL_FORMAT_FUNCTION_IDS.length);
     expect(FORMAT_FUNCTION_REQUIRES["parquet.page-introspect"]).toEqual(["parquet.pages"]);
     expect(formatFunctionClosure("parquet.page-introspect")).toEqual([
@@ -91,7 +93,11 @@ describe("generated format catalog", () => {
     for (const format of MANAGED_FORMAT_CATALOG) {
       const ids = catalogFunctionIdsForFormat(format.formatId);
       expect(ids).toContain(`${format.formatId}.query`);
-      expect(ids).toContain(`${format.formatId}.generate`);
+      if (format.formatId === "orc" || format.formatId === "hudi") {
+        expect(ids).not.toContain(`${format.formatId}.generate`);
+      } else {
+        expect(ids).toContain(`${format.formatId}.generate`);
+      }
       expect(ids).toContain(format.recognitionFunctionId);
     }
     const cyclic = {

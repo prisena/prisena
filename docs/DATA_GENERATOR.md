@@ -1,39 +1,29 @@
 # Offline test-data generator
 
-> **Worker generation foundation implemented; product cutover pending.**
-> [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
-> moves each Generate Job, writer, helper process, staging tree, validation,
-> publication claim and cleanup into the Default Format Worker. The host keeps
-> picker-authorized output grants, Window presentation, one current published
-> binding, Finder Reveal and ordinary Open. Issue #311 implements the common
-> authority/Job/publication/result/binding path and a non-shipping lifecycle
-> proof with all eight fake outputs and supervised fake ORC/Hudi helpers. Real
-> format writers and resource closures, frontend transitions, native product
-> acceptance and the application cutover remain pending. Existing behavior/test
-> results below describe the host-composed baseline and remain dated evidence
-> only.
+> [!IMPORTANT]
+> [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
+> removes the non-Rust ORC and Hudi Generate Functions. The Generator offers
+> Parquet, Avro OCF, CSV, Paimon, Iceberg and Delta Rust writers. ORC and Hudi
+> remain inspection and Query targets. The code cleanup is tracked by
+> [Remove non-Rust ORC and Hudi generation and helper toolchains](https://github.com/prisena/prisena/issues/352);
+> On 2026-09-20 the six Rust writers passed real-output and typed-validation
+> tests, the native Generator panel showed exactly six format choices, and
+> both dev and release unsigned `.app` receipts excluded the old helpers.
+> Signing, notarization and remote release acceptance remain separate.
+>
+> The dated ORC C++ and Hudi Java verification below is historical evidence
+> for the earlier product. It does not establish current generation support.
 
-Implemented baseline status: format-specific advanced controls are implemented under
-[ADR-0089](decisions/0089-expose-format-native-generation-options.md). Advanced
-physical-output, Browser Mock and complete core Open/Query checks pass with
-the corrected Java resource cohort and ADR-0090's checked Avro repair.
-Native Window interaction has partial coverage, including the focused native
-ORC replacement pass recorded below. The 2026-09-04 interaction refinement selects one format and
-shows its configuration directly; earlier multi-format UI and batch API
-checks are recorded separately from acceptance of that refinement. This
-remains part of the local macOS inspection prototype. The target preserves this
-product behavior through ADR-0146's single Default Worker rather than the
-archived per-format migration.
-[ADR-0091](decisions/0091-add-an-offline-test-data-generator.md)
-records the output authority and module decisions.
-[ADR-0093](decisions/0093-use-a-bundled-native-orc-generator-writer.md)
-replaces ORC generation with a separate bundled Apache C++ writer. Hudi retains
-the Java writer; the native ORC replacement's verification is recorded below.
-[ADR-0092](decisions/0092-show-a-generation-as-a-workbench-tab.md) turns the
-sidebar into a four-step flow and shows each accepted generation as its own
-Workbench Tab; that presentation is implemented behind the frontend gates and
-awaits native Window acceptance.
+The Default Format Worker owns Generate Jobs, one create-only output grant,
+the six writers, staging, validation, cancellation/drain and no-replace
+publication. The host owns the picker, Window presentation, Finder Reveal
+and ordinary fresh Open. Existing Sessions and SQL remain read-only.
+[ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
+records the retained Worker lifecycle and
+[ADR-0089](decisions/0089-expose-format-native-generation-options.md)
+records the retained format-native controls.
 
+## Use
 ## Use
 
 Select **Data generator** in the far-left Activity Bar. The Primary Sidebar
@@ -97,17 +87,13 @@ progress/results.
 | Format | Available parameters |
 | --- | --- |
 | Parquet | Row Group rows; target Page KiB and rows; none/snappy/zstd/gzip; dictionary; none/chunk/page statistics; Offset Index; no/key/all-column Bloom Filter and FPP |
-| ORC | none/zlib/snappy/zstd; target Stripe MiB; buffer KiB; Row Index stride (0 disables); no/key/all-column Bloom Filter and FPP |
 | Avro OCF | Block KiB; null/deflate/snappy/zstandard |
 | CSV | LF/CRLF; necessary/always quoting; UTF-8, comma and header remain fixed |
 | Paimon | Target file MiB; native Parquet buffer MiB; -1 unaware or fixed bucket count; codec; none/counts/full Manifest column statistics |
 | Iceberg / Delta | Data-file row limit and their own nested Parquet parameters |
-| Hudi | SIMPLE/BLOOM write index; codec; Parquet Row Group MiB; Page KiB; maximum file MiB |
 
-Parquet Page statistics include Column Index and require Offset Index. ORC
-Bloom Filters require a nonzero Row Index stride. Hudi's Bloom is record-key
-footer metadata used by its write index, not a Parquet column Bloom Filter or a
-universal SQL index. Paimon's pinned writer does not emit embedded indexes;
+Parquet Page statistics include Column Index and require Offset Index.
+Paimon's pinned writer does not emit embedded indexes;
 ignored index properties are not offered as working controls. Its Manifest
 column statistics are distinct from Parquet footer statistics.
 
@@ -115,7 +101,7 @@ Invalid numeric text stays editable and blocks generation. Native admission
 also checks ranges, dependent settings and conservative structural bounds:
 at most 8,192 projected Row Groups, 16,384 projected pages per column and 1,024
 Parquet-backed table files per selected target. Increase sizes or reduce scale
-when a layout exceeds that envelope. Page/Stripe/byte sizes are targets;
+when a layout exceeds that envelope. Page/file byte sizes are targets;
 normal Open budgets still apply. Paimon configured per-bucket buffers together
 are capped at 256 MiB.
 
@@ -127,13 +113,11 @@ Each selected logical table produces one file or complete table target beneath
 | Format | Default profile |
 | --- | --- |
 | Parquet | SNAPPY, 65,536-row groups, 1,024 KiB/20,000-row page targets, dictionary and Page statistics/Offset Index enabled, Bloom disabled |
-| ORC | ZLIB, 64 MiB Stripe target, 256 KiB buffer, Row Index stride 10,000, Bloom disabled |
 | Avro OCF | 16 KiB blocks, null codec, native logical date/decimal representations |
 | CSV | `csv-standard-v1`: UTF-8 header, standard quoting, CRLF, ISO dates and exact decimal text; Prisena exposes Utf8 columns |
 | Paimon | Nonpartitioned append, bucket -1, ZSTD Parquet, 32 MiB file target, 16 MiB native Parquet buffer, full Manifest column statistics |
 | Iceberg | v2 unpartitioned, 65,536 data rows per file, independent default Parquet settings, field IDs and one Snapshot; Open identifies exact metadata JSON |
 | Delta Lake | Nonpartitioned, 65,536 data rows per file, independent default Parquet settings, initial metadata and completed append version |
-| Hudi | COW v6/layout 1, nonpartitioned, SIMPLE index, uncompressed Parquet, 8 MiB Row Group/1,024 KiB Page/64 MiB file targets, no metadata table, one completed commit |
 
 The generator preserves `tpchgen` 2.0.2's logical rows across all supported formats.
 Dates remain calendar dates and decimals use exact scaled values rather than
@@ -147,51 +131,27 @@ Logical input is deterministic for the pinned generator/profile and choices.
 Table IDs, commit timestamps, physical files and compression bytes need not be
 identical across generations. Scale factor is not an encoded disk-size promise.
 The native generator's shared text pool is about 300 MiB, in addition to bounded
-row/writer buffers; Hudi's Java child uses a 512 MiB heap limit. The ORC child
-uses at most 8,192 input rows or about 8 MiB of text plus one bounded row per
-batch, alongside the native library's configured Stripe/codec buffers. These are component costs,
-not a hard total-process memory bound.
+row/writer buffers. This is a component observation, not a hard total-process
+memory bound.
 
 ## Runtime and build
 
-The application bundle includes an Apache ORC 2.3.1 C++ writer executable and
-the separate Java runtime/helper required by Hudi. ORC-only generation requires
-no Java runtime. Both use the shared bounded Rust child-process owner.
-First use requires no network, installed Java, Maven, Spark, Docker or Python.
-The exact resource layout, dependency checksums, notices and build preparation
-are in [the Hudi runtime module](../tools/generator-runtime/README.md) and
-[the native ORC module](../tools/orc-generator/README.md).
+The application bundles the Default Format Worker with the six Rust writers.
+It does not prepare, stage or ship the former ORC C++ writer or Hudi JVM.
+The [Application Build Plan](APPLICATION_BUILD_PLAN.md) verifies the exact
+Worker package, startup inventory and assembled application. A stale helper
+tree from an earlier build is removed when the active tree is replaced.
 
-Native dev/build hooks prepare and verify resources before the existing icon
-and frontend steps. A developer's first preparation needs Python 3.12+, CMake
-3.25+, the native Xcode compiler and network
-access for missing verified build inputs. Subsequent resource verification is
-offline:
+The generation Tab owns one non-durable snapshot; closing the Tab does not
+create saved history. Existing Worker Job, result receipt, cancellation/drain,
+Window binding and no-replace publication rules apply to the six supported
+writers.
 
-```sh
-python3 scripts/prepare-orc-generator.py --verify
-python3 scripts/prepare-generator-runtime.py --verify
-```
+## Verification and limits
 
-Rust-only checks create empty resource directories when the generator runtimes
-have not been prepared; they do not download or require Java or CMake. The native
-`beforeBundleCommand` requires complete runtime verification, including when
-`tauri bundle` is invoked separately, so that empty build directory cannot be
-packaged as a working generator runtime.
-
-An application bundle never falls back to a developer's source tree or helpers
-on PATH. Only an unbundled debug executable can use the fixed build-resource paths.
-The private helper receives a clean environment, owned temporary/home directory
-and unusable PATH. It operates only on generated local data through fixed
-writer entry points, not a shell, catalog or Connection.
-
-The generation Tab is Tab state, not durable job history: its snapshot dies
-with the Tab, and there is still no saved job list.
-
-Advanced settings use private protocol 2 with a required `--protocol=2` marker
-and exact schema/key/options header. The built helper and native binary must be
-updated together; an old helper rejects the new invocation instead of ignoring
-requested options.
+The following dated results are historical evidence for earlier Generator
+compositions. Re-run the relevant Rust writer, Worker, frontend and native
+application gates for the reduced six-writer build before claiming acceptance.
 
 ## Verification and limits
 

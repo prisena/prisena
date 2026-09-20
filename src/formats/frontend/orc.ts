@@ -22,7 +22,6 @@ export const ORC_FUNCTION_IDS = Object.freeze([
   "orc.preview",
   "orc.stream-introspect",
   "orc.query",
-  "orc.generate",
 ] satisfies readonly OrcFunctionId[]);
 
 /** The one Function that owns each standalone ORC Route. */

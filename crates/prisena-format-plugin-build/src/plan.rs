@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use prisena_format_plugin_contract::{
-    CoarseBuildGroup, CoarseBuildGroupKind, PlatformIdentity, Sha256Digest, WorkerLaunchPolicyV1,
+    CoarseBuildGroup, PlatformIdentity, Sha256Digest, WorkerLaunchPolicyV1,
     managed_function_catalog_sha256, managed_function_catalog_v1,
     managed_operation_contract_identity_v1, managed_startup_contract_identity_v1,
 };
@@ -12,7 +12,7 @@ use crate::identity::sha256;
 use crate::model::{
     APPLICATION_BUILD_PLAN_SCHEMA_V2, ApplicationBuildPlanV2, BuildCacheLayoutV2, BuildFailure,
     BuildFailureCode, BuildInputIdentitiesV2, BuildRequest, PlannedApplicationV2,
-    PlannedFrontendContractV2, PlannedFrontendV2, PlannedHelperV2, PlannedHostV2, PlannedWorkerV2,
+    PlannedFrontendContractV2, PlannedFrontendV2, PlannedHostV2, PlannedWorkerV2,
 };
 
 /// The fixed application composition (ADR-0144). Nothing here is selected by
@@ -63,20 +63,12 @@ pub(crate) const DEFAULT_WORKER_CARGO_PACKAGE: &str = "prisena-default-worker";
 pub(crate) const DEFAULT_WORKER_EXECUTABLE: &str = "prisena-default-worker";
 pub(crate) const DEFAULT_WORKER_CARGO_FEATURES: [&str; 1] = ["all-formats"];
 pub(crate) const DEFAULT_WORKER_PACKAGE_DIRECTORY: &str = "packages/prisena-default-worker-v1";
-pub(crate) const ORC_HELPER_ID: &str = "generator.orc-native";
-pub(crate) const ORC_HELPER_SCRIPT: &str = "scripts/prepare-orc-generator.py";
-pub(crate) const ORC_HELPER_SOURCE: &str = "src-tauri/resources/orc-generator";
-pub(crate) const ORC_HELPER_TREE: &str = "orc-generator";
-pub(crate) const HUDI_HELPER_ID: &str = "generator.hudi-jvm";
-pub(crate) const HUDI_HELPER_SCRIPT: &str = "scripts/prepare-generator-runtime.py";
-pub(crate) const HUDI_HELPER_SOURCE: &str = "src-tauri/resources/generator-runtime";
-pub(crate) const HUDI_HELPER_TREE: &str = "generator-runtime";
 pub(crate) const CACHE_ROOT: &str = ".scratch/format-build";
 
 /// Every root the closed source manifest enumerates. The fixed plan covers the
 /// whole actual composition instead of pretending an unselected format is
 /// irrelevant.
-pub(crate) const SOURCE_INPUT_ROOTS: [&str; 17] = [
+pub(crate) const SOURCE_INPUT_ROOTS: [&str; 15] = [
     "Cargo.lock",
     "Cargo.toml",
     "bun.lock",
@@ -88,20 +80,17 @@ pub(crate) const SOURCE_INPUT_ROOTS: [&str; 17] = [
     "src",
     "src-tauri",
     "third_party",
-    "tools/generator-runtime",
-    "tools/orc-generator",
     "tsconfig.app.json",
     "tsconfig.json",
     "tsconfig.node.json",
     "vite.config.ts",
 ];
 
-pub(crate) const VERIFICATION_LANES: [&str; 8] = [
+pub(crate) const VERIFICATION_LANES: [&str; 7] = [
     "source-manifest",
     "worker-build",
     "worker-declaration",
     "startup-admission",
-    "helper-verify",
     "active-tree",
     "host-graph",
     "frontend-catalog",
@@ -162,19 +151,16 @@ pub(crate) fn resolve_build_plan(
             "duplicate-function",
         ));
     }
-    let mut build_groups = Vec::new();
-    for format_id in &format_ids {
-        for kind in [
-            CoarseBuildGroupKind::Inspect,
-            CoarseBuildGroupKind::Query,
-            CoarseBuildGroupKind::Generate,
-        ] {
-            build_groups.push(CoarseBuildGroup {
-                format_id: format_id.clone(),
-                kind,
-            });
-        }
-    }
+    let build_groups = catalog
+        .functions
+        .iter()
+        .map(|function| CoarseBuildGroup {
+            format_id: function.owner_format_id.clone(),
+            kind: function.build_group,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let mut frontend_contracts = catalog
         .formats
         .iter()
@@ -185,17 +171,6 @@ pub(crate) fn resolve_build_plan(
         .collect::<Vec<_>>();
     frontend_contracts.sort_by(|left, right| left.format_id.cmp(&right.format_id));
 
-    let helpers = planned_helpers();
-    for helper in &helpers {
-        for function_id in &helper.owning_function_ids {
-            if !function_ids.contains(function_id) {
-                return Err(BuildFailure::new(
-                    BuildFailureCode::InvalidCatalog,
-                    format!("helper-function:{function_id}"),
-                ));
-            }
-        }
-    }
     let workers = vec![PlannedWorkerV2 {
         worker_group_id: DEFAULT_WORKER_GROUP_ID.into(),
         package_id: DEFAULT_WORKER_PACKAGE_ID.into(),
@@ -213,10 +188,6 @@ pub(crate) fn resolve_build_plan(
         function_ids,
         build_groups,
         frontend_contracts,
-        helper_ids: helpers
-            .iter()
-            .map(|helper| helper.helper_id.clone())
-            .collect(),
     }];
     let host = PlannedHostV2 {
         cargo_package: HOST_CARGO_PACKAGE.into(),
@@ -267,7 +238,6 @@ pub(crate) fn resolve_build_plan(
             assets_file: ASSETS_FILE.into(),
         },
         workers,
-        helpers,
         source_input_roots: SOURCE_INPUT_ROOTS
             .iter()
             .map(|root| (*root).to_owned())
@@ -282,29 +252,6 @@ pub(crate) fn resolve_build_plan(
         profile: request.profile,
         cache,
     })
-}
-
-pub(crate) fn planned_helpers() -> Vec<PlannedHelperV2> {
-    vec![
-        PlannedHelperV2 {
-            helper_id: HUDI_HELPER_ID.into(),
-            owning_worker_group_id: DEFAULT_WORKER_GROUP_ID.into(),
-            owning_function_ids: vec!["hudi.generate".into()],
-            script: HUDI_HELPER_SCRIPT.into(),
-            source_root: HUDI_HELPER_SOURCE.into(),
-            staging_root: HUDI_HELPER_TREE.into(),
-            materialize_file_symlinks: true,
-        },
-        PlannedHelperV2 {
-            helper_id: ORC_HELPER_ID.into(),
-            owning_worker_group_id: DEFAULT_WORKER_GROUP_ID.into(),
-            owning_function_ids: vec!["orc.generate".into()],
-            script: ORC_HELPER_SCRIPT.into(),
-            source_root: ORC_HELPER_SOURCE.into(),
-            staging_root: ORC_HELPER_TREE.into(),
-            materialize_file_symlinks: false,
-        },
-    ]
 }
 
 pub(crate) fn validate_platform(platform: &PlatformIdentity) -> Result<(), BuildFailure> {
@@ -445,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fixed_plan_names_one_complete_default_worker_and_both_helpers() {
+    fn the_fixed_plan_names_one_worker_and_supported_rust_capabilities() {
         let plan =
             resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &test_inputs()).unwrap();
         assert_eq!(plan.schema_version, APPLICATION_BUILD_PLAN_SCHEMA_V2);
@@ -460,16 +407,11 @@ mod tests {
                 "avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"
             ]
         );
-        assert_eq!(worker.function_ids.len(), 109);
-        assert_eq!(worker.build_groups.len(), 24);
+        assert_eq!(worker.function_ids.len(), 107);
+        assert_eq!(worker.build_groups.len(), 22);
         assert_eq!(worker.frontend_contracts.len(), 8);
-        assert_eq!(
-            worker.helper_ids,
-            ["generator.hudi-jvm", "generator.orc-native"]
-        );
-        assert_eq!(plan.helpers.len(), 2);
-        assert!(plan.helpers[0].materialize_file_symlinks);
-        assert!(!plan.helpers[1].materialize_file_symlinks);
+        assert!(!worker.function_ids.contains(&"orc.generate".to_owned()));
+        assert!(!worker.function_ids.contains(&"hudi.generate".to_owned()));
         assert!(plan.host.cargo_features.is_empty());
         assert_eq!(
             plan.host.application_cargo_features,
@@ -486,8 +428,10 @@ mod tests {
         assert_eq!(plan.application.bundle_identifier, "app.prisena.desktop");
         assert!(plan.source_input_roots.contains(&"third_party".to_owned()));
         assert!(
-            plan.source_input_roots
-                .contains(&"tools/generator-runtime".to_owned())
+            !plan
+                .source_input_roots
+                .iter()
+                .any(|root| root.starts_with("tools/"))
         );
         assert_eq!(plan.cache.worker_targets.len(), 1);
         assert!(plan.cache.active_staging_root.ends_with("staging/active"));

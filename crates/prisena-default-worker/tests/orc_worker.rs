@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,11 +14,10 @@ use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ConnectionDefaultRegion, CredentialAvailability, CredentialKind,
-    CredentialMaterial, CustomEndpoint, DelegatedOutputAuthority, GenerationOutputDisposition,
-    JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference, RemoteAddressing,
-    RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority,
-    RemoteTransportSecurity, ResultDisposition, SourceAuthority, SupplyCredentialsRequest,
-    remote_endpoint, remote_region_binding, source_authority,
+    CredentialMaterial, CustomEndpoint, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind,
+    OwnerReference, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind,
+    RemoteSourceAuthority, RemoteTransportSecurity, ResultDisposition, SourceAuthority,
+    SupplyCredentialsRequest, remote_endpoint, remote_region_binding, source_authority,
 };
 use prisena_format_plugin_contract::{
     ArtifactIdentity, PlatformIdentity, QueryRunEnvelopeV1, Sha256Digest, WorkerJobSettingsV1,
@@ -39,12 +36,9 @@ use prisena_format_worker_runtime::{
     feature = "format-avro"
 ))]
 use prisena_generator::{
-    AvroCodec, FormatOptions, OutputFormat, ScaleFactor, TpchTable, generate_avro, generate_parquet,
+    AvroCodec, FormatOptions, GenerationError, GenerationObserver, GenerationSpec, OutputFormat,
+    ScaleFactor, TpchTable, WriterProgress, generate_avro, generate_parquet,
 };
-use prisena_generator::{
-    GenerationError, GenerationObserver, GenerationSpec, OrcRuntime, WriterProgress, generate_orc,
-};
-use sha2::{Digest, Sha256};
 
 const WORKER_GROUP: &str = "prisena.default-worker.v1";
 const PROCESS_EPOCH: &str = "epoch-orc-test-1";
@@ -411,7 +405,6 @@ fn public_worker_runs_the_complete_local_orc_session() {
         .map(|operation| operation.operation_key.clone())
         .collect::<BTreeSet<_>>();
     let expected = [
-        "orc.generate.v1",
         "orc.open.v1",
         "orc.preview.v1",
         "orc.query.v1",
@@ -654,243 +647,6 @@ fn public_worker_uses_fresh_remote_credentials_and_rejects_revision_drift() {
         policy,
     );
     assert_failed_with(&unavailable, "credentialUnavailable");
-    worker.stop();
-}
-
-#[test]
-fn public_worker_owns_the_exact_native_helper_and_drains_cancel_and_failure() {
-    let resources = FakeOrcResources::new();
-    fs::write(resources.root.path().join("unexpected"), b"extra").unwrap();
-    assert_eq!(
-        OrcRuntime::admit_resource_root(resources.root.path())
-            .unwrap_err()
-            .code,
-        "runtimeIdentityMismatch"
-    );
-    fs::remove_file(resources.root.path().join("unexpected")).unwrap();
-    let helper = OrcRuntime::admit_resource_root(resources.root.path()).unwrap();
-    assert_eq!(helper.protocol_version(), 2);
-    assert_eq!(helper.orc_version(), "2.3.1");
-    let direct_output = tempfile::tempdir().unwrap();
-    let direct_spec: GenerationSpec = serde_json::from_value(serde_json::json!({
-        "scaleFactor": "0.001",
-        "tables": ["region", "nation"],
-        "formats": ["orc"]
-    }))
-    .unwrap();
-    let direct = generate_orc(&direct_spec, direct_output.path(), &helper, &Observer).unwrap();
-    assert_eq!(direct.len(), 2);
-    fs::remove_file(&resources.marker).unwrap();
-    let worker = ConnectedWorker::start_with_helper(helper);
-
-    let inspect_source = local_source("source-no-helper", &region_fixture());
-    let inspect_session = open_session(
-        &worker.connection,
-        "window-helper",
-        "open-no-helper",
-        inspect_source.clone(),
-        default_policy(),
-    );
-    let inspected = submit_session_job(
-        &worker.connection,
-        "orc.query.v1",
-        "window-helper",
-        &inspect_session,
-        &inspect_source,
-        serde_json::json!({"sql": "select count(*) from data"}),
-        default_policy(),
-    );
-    assert_succeeded(&inspected);
-    claim(&worker.connection, inspected);
-    assert!(
-        !resources.marker.exists(),
-        "inspect/query launched the helper"
-    );
-
-    let output_parent = tempfile::tempdir().unwrap();
-    let generation_id = "generation-orc-success";
-    let generated = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "orc.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-helper", generation_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["region"],
-                "formats": ["orc"]
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                output_parent.path(),
-                generation_id,
-                "tpch-orc",
-                "window-helper",
-            )),
-        },
-        default_policy(),
-    );
-    assert_succeeded(&generated);
-    assert_eq!(
-        GenerationOutputDisposition::try_from(generated.generation_output_disposition).unwrap(),
-        GenerationOutputDisposition::Published
-    );
-    let generated_reference = generated.result.unwrap();
-    let generated_result = worker
-        .connection
-        .fetch_result(generated_reference.clone())
-        .unwrap();
-    assert_eq!(
-        generated_result
-            .generation_result
-            .as_ref()
-            .unwrap()
-            .outputs
-            .len(),
-        1
-    );
-    let private: serde_json::Value =
-        serde_json::from_slice(&generated_result.private_result).unwrap();
-    assert_eq!(private["container"], "orcFile");
-    assert_eq!(private["readback"], "checkedOrcReader");
-    assert_eq!(private["helper"]["protocolVersion"], 2);
-    assert_eq!(private["helper"]["orcVersion"], "2.3.1");
-    assert_eq!(private["helper"]["inputFingerprint"], "a".repeat(64));
-    worker
-        .connection
-        .acknowledge_result(generated_reference)
-        .unwrap();
-    assert_eq!(
-        fs::read_to_string(&resources.marker)
-            .unwrap()
-            .lines()
-            .count(),
-        1
-    );
-    assert!(
-        output_parent
-            .path()
-            .join("tpch-orc/orc/region.orc")
-            .is_file()
-    );
-
-    let failed_id = "generation-orc-failure";
-    let failed = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "orc.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-helper", failed_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["supplier"],
-                "formats": ["orc"]
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                output_parent.path(),
-                failed_id,
-                "tpch-failed",
-                "window-helper",
-            )),
-        },
-        default_policy(),
-    );
-    assert_failed_with(&failed, "writeFailed");
-    assert!(!output_parent.path().join("tpch-failed").exists());
-
-    let cancel_id = "generation-orc-cancel";
-    let prepared = worker
-        .connection
-        .prepare_job_with_policy(
-            HostJobRequest {
-                operation_key: "orc.generate.v1".into(),
-                owner: owner(OwnerKind::Generation, "window-helper", cancel_id),
-                session_id: None,
-                private_request: serde_json::to_vec(&serde_json::json!({
-                    "scaleFactor": "1",
-                    "tables": ["lineitem"],
-                    "formats": ["orc"]
-                }))
-                .unwrap(),
-                source_reference: None,
-                connection_revision: None,
-                source_authority: None,
-                output_authority: Some(output_authority(
-                    output_parent.path(),
-                    cancel_id,
-                    "tpch-canceled",
-                    "window-helper",
-                )),
-            },
-            default_policy(),
-        )
-        .unwrap();
-    let job = worker
-        .connection
-        .submit_prepared(&prepared)
-        .unwrap()
-        .job
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while fs::read_to_string(&resources.marker).map_or(0, |value| value.lines().count()) < 3
-        && Instant::now() < deadline
-    {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert_eq!(
-        worker
-            .connection
-            .cancel_job(None, Some(job.clone()))
-            .unwrap(),
-        AckDisposition::Fenced
-    );
-    let canceled = worker.connection.wait_for_terminal(&job).unwrap();
-    assert_eq!(
-        JobState::try_from(canceled.state).unwrap(),
-        JobState::Canceled
-    );
-    assert!(!output_parent.path().join("tpch-canceled").exists());
-
-    fs::OpenOptions::new()
-        .append(true)
-        .open(resources.writer())
-        .unwrap()
-        .write_all(b"\n# changed\n")
-        .unwrap();
-    let tampered_id = "generation-orc-tampered";
-    let tampered = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "orc.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-helper", tampered_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["region"],
-                "formats": ["orc"]
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                output_parent.path(),
-                tampered_id,
-                "tpch-tampered",
-                "window-helper",
-            )),
-        },
-        default_policy(),
-    );
-    assert_failed_with(&tampered, "runtimeIdentityMismatch");
-    assert!(!output_parent.path().join("tpch-tampered").exists());
     worker.stop();
 }
 
@@ -1144,8 +900,18 @@ struct ConnectedWorker {
     thread: Option<JoinHandle<Result<(), GrpcRuntimeError>>>,
 }
 
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro"
+))]
 struct Observer;
 
+#[cfg(all(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro"
+))]
 impl GenerationObserver for Observer {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         Ok(())
@@ -1156,14 +922,6 @@ impl GenerationObserver for Observer {
 
 impl ConnectedWorker {
     fn start() -> Self {
-        Self::start_inner(None)
-    }
-
-    fn start_with_helper(helper: OrcRuntime) -> Self {
-        Self::start_inner(Some(helper))
-    }
-
-    fn start_inner(helper: Option<OrcRuntime>) -> Self {
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
         let abort = worker_control.try_clone().unwrap();
@@ -1176,26 +934,16 @@ impl ConnectedWorker {
             feature = "format-csv",
             feature = "format-avro"
         )))]
-        let (catalog, adapter) = if let Some(helper) = helper {
-            prisena_default_worker::orc_adapter_runtime_with_helper_for_tests(&platform, helper)
-                .unwrap()
-        } else {
-            prisena_default_worker::orc_adapter_runtime_for_tests(&platform).unwrap()
-        };
+        let (catalog, adapter) =
+            prisena_default_worker::orc_adapter_runtime_for_tests(&platform).unwrap();
         #[cfg(all(
             feature = "format-parquet",
             feature = "format-csv",
             feature = "format-avro"
         ))]
-        let (catalog, adapter) = if let Some(helper) = helper {
-            prisena_default_worker::parquet_csv_avro_orc_adapter_runtime_with_helper_for_tests(
-                &platform, helper,
-            )
-            .unwrap()
-        } else {
+        let (catalog, adapter) =
             prisena_default_worker::parquet_csv_avro_orc_adapter_runtime_for_tests(&platform)
-                .unwrap()
-        };
+                .unwrap();
         let artifact = ArtifactIdentity {
             manifest_sha256: Sha256Digest("a".repeat(64)),
             content_sha256: Sha256Digest("b".repeat(64)),
@@ -1613,29 +1361,6 @@ fn remote_source(
     }
 }
 
-fn output_authority(
-    parent: &Path,
-    generation_id: &str,
-    child_name: &str,
-    window_id: &str,
-) -> DelegatedOutputAuthority {
-    let canonical_parent = parent.canonicalize().unwrap();
-    let metadata = canonical_parent.metadata().unwrap();
-    DelegatedOutputAuthority {
-        authority_id: Some(format!("authority-{generation_id}")),
-        owner_window_id: Some(window_id.into()),
-        generation_id: Some(generation_id.into()),
-        worker_group_id: Some(WORKER_GROUP.into()),
-        process_epoch: Some(PROCESS_EPOCH.into()),
-        function_id: Some("orc.generate".into()),
-        operation_key: Some("orc.generate.v1".into()),
-        canonical_parent: canonical_parent.as_os_str().as_bytes().to_vec(),
-        parent_device: metadata.dev(),
-        parent_inode: metadata.ino(),
-        child_name: Some(child_name.into()),
-    }
-}
-
 fn region_fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../test-data/default-worker/region-zlib-index-bloom.orc")
@@ -1649,122 +1374,6 @@ fn nation_fixture() -> PathBuf {
 fn uncompressed_fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../test-data/default-worker/simple-none-index.orc")
-}
-
-struct FakeOrcResources {
-    root: tempfile::TempDir,
-    _state: tempfile::TempDir,
-    _inheritable_sentinel: OwnedFd,
-    marker: PathBuf,
-}
-
-impl FakeOrcResources {
-    fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let state = tempfile::tempdir().unwrap();
-        let marker = state.path().join("invocations");
-        let sentinel_path = state.path().join("inheritable-sentinel");
-        fs::write(&sentinel_path, b"must not reach the helper").unwrap();
-        let sentinel_source = fs::File::open(&sentinel_path).unwrap();
-        // SAFETY: F_DUPFD returns a new owned descriptor or a negative error.
-        let sentinel_fd = unsafe { libc::fcntl(sentinel_source.as_raw_fd(), libc::F_DUPFD, 64) };
-        assert!(sentinel_fd >= 64);
-        // SAFETY: the descriptor was just created above. Clearing CLOEXEC is
-        // deliberate test setup for the helper launcher's FD allowlist.
-        assert_eq!(unsafe { libc::fcntl(sentinel_fd, libc::F_SETFD, 0) }, 0);
-        // SAFETY: sentinel_fd is a fresh descriptor whose ownership transfers
-        // exactly once to OwnedFd.
-        let inheritable_sentinel = unsafe { OwnedFd::from_raw_fd(sentinel_fd) };
-        let writer = root.path().join("prisena-orc-writer");
-        let script = format!(
-            "#!/bin/sh\n\
-             if [ -e '/dev/fd/{}' ]; then echo 'inherited descriptor' >&2; exit 19; fi\n\
-             if [ \"$HOME\" != \"$TMPDIR\" ] || [ \"$PATH\" != '/nonexistent' ]; then exit 18; fi\n\
-             IFS= read -r header || exit 20\n\
-             printf '%s\\n' \"$3\" >> '{}'\n\
-             if [ \"$3\" = \"lineitem\" ]; then while :; do :; done; fi\n\
-             count=0\n\
-             while IFS= read -r row; do count=$((count + 1)); done\n\
-             case \"$3\" in\n\
-               region) source='{}' ;;\n\
-               nation) source='{}' ;;\n\
-               *) echo 'forced helper failure' >&2; exit 9 ;;\n\
-             esac\n\
-             /bin/cp \"$source\" \"$2\" || exit 10\n\
-             printf '{{\"rowsWritten\":%s}}\\n' \"$count\"\n",
-            sentinel_fd,
-            shell_path(&marker),
-            shell_path(&region_fixture()),
-            shell_path(&nation_fixture()),
-        );
-        fs::write(&writer, script).unwrap();
-        let mut permissions = fs::metadata(&writer).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&writer, permissions).unwrap();
-        fs::write(root.path().join("sources.lock.json"), b"{}\n").unwrap();
-        fs::write(
-            root.path().join("THIRD_PARTY_NOTICES.md"),
-            b"test-only notices\n",
-        )
-        .unwrap();
-        fs::create_dir(root.path().join("licenses")).unwrap();
-        fs::write(root.path().join("licenses/LICENSE.txt"), b"test license\n").unwrap();
-        let files = [
-            "prisena-orc-writer",
-            "sources.lock.json",
-            "THIRD_PARTY_NOTICES.md",
-            "licenses/LICENSE.txt",
-        ]
-        .into_iter()
-        .map(|relative| {
-            (
-                relative.to_owned(),
-                sha256_file(&root.path().join(relative)),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-        fs::write(
-            root.path().join("manifest.json"),
-            serde_json::to_vec_pretty(&serde_json::json!({
-                "version": 1,
-                "protocolVersion": 2,
-                "orcVersion": "2.3.1",
-                "architecture": resource_architecture(),
-                "inputFingerprint": "a".repeat(64),
-                "files": files,
-                "directories": ["licenses"]
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        Self {
-            root,
-            _state: state,
-            _inheritable_sentinel: inheritable_sentinel,
-            marker,
-        }
-    }
-
-    fn writer(&self) -> PathBuf {
-        self.root.path().join("prisena-orc-writer")
-    }
-}
-
-fn shell_path(path: &Path) -> String {
-    let value = path.to_str().unwrap();
-    assert!(!value.contains('\''));
-    value.to_owned()
-}
-
-fn resource_architecture() -> &'static str {
-    match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        value => value,
-    }
-}
-
-fn sha256_file(path: &Path) -> String {
-    format!("{:x}", Sha256::digest(fs::read(path).unwrap()))
 }
 
 struct RemoteFixture {

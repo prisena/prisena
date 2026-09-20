@@ -2,10 +2,9 @@ import type { FileOverview, GeneratedOutput, GenerationRequest, GenerationSnapsh
 import { GENERATION_TARGET_KINDS, generationIsActive } from "../generator/generationModel";
 import { browserSessions, browserWorkspaceRoots, freshMockOverview } from "./browserFixtures";
 import { mockOverview, mockPaimonOverview, mockWorkspaceRoot } from "../mockData";
-import { mockAvroOverview, mockCsvOverview, mockOrcOverview } from "./formatBrowserFixtures";
+import { mockAvroOverview, mockCsvOverview } from "./formatBrowserFixtures";
 import { mockQueryableIcebergOverview } from "./icebergBrowserFixtures";
 import { mockDeltaOverview } from "./deltaBrowserFixtures";
-import { mockHudiOverview } from "./hudiBrowserFixtures";
 
 /** Presentation fixture only: no generator, filesystem, runtime, or native acceptance. */
 export function createBrowserGenerator({
@@ -30,7 +29,7 @@ export function createBrowserGenerator({
     return Math.floor(({ supplier: 10000, customer: 150000, part: 200000, partsupp: 800000, orders: 1500000, lineitem: 6000000 }[table]) * scale);
   };
   const completeOutputs = (snapshot: GenerationSnapshot): GeneratedOutput[] => snapshot.formats.flatMap((format) => snapshot.tables.map((table) => {
-    const path = `${snapshot.destinationDisplayPath}/${format}/${table}${["parquet", "orc", "avro", "csv"].includes(format) ? `.${format}` : ""}`;
+    const path = `${snapshot.destinationDisplayPath}/${format}/${table}${["parquet", "avro", "csv"].includes(format) ? `.${format}` : ""}`;
     const rowCount = outputRows(table, Number(snapshot.scaleFactor));
     return { outputId: `${snapshot.jobId}.${format}.${table}`, table, format, rowCount, bytes: rowCount * 72, displayPath: path, targetKind: GENERATION_TARGET_KINDS[format] };
   }));
@@ -87,8 +86,8 @@ export function createBrowserGenerator({
       const output = current?.jobId === jobId && current.phase === "completed" ? current.outputs.find((item) => item.outputId === outputId) : null;
       if (!output) return fail("notFound", "The generated target is not available.");
       const templates: Record<GeneratedOutput["format"], FileOverview> = {
-        parquet: mockOverview, orc: mockOrcOverview, avro: mockAvroOverview, csv: mockCsvOverview,
-        paimon: mockPaimonOverview, iceberg: mockQueryableIcebergOverview(), delta: mockDeltaOverview(), hudi: mockHudiOverview(),
+        parquet: mockOverview, avro: mockAvroOverview, csv: mockCsvOverview,
+        paimon: mockPaimonOverview, iceberg: mockQueryableIcebergOverview(), delta: mockDeltaOverview(),
       };
       const opened = freshMockOverview(templates[output.format]);
       const overview = { ...opened, sourceName: output.displayPath.split("/").pop() ?? output.table, sourcePath: output.displayPath };

@@ -59,12 +59,12 @@ records.
 | Area | Current state |
 | --- | --- |
 | Platform | macOS development build |
-| Format Worker redirect | ADR-0139–ADR-0146 accept one featureless format/engine-free host, one complete DataFusion/all-format Worker, private tonic/prost gRPC Jobs, Worker-owned Sessions/generation and live per-Worker frontend availability. The exact Protobuf contract, dual inherited gRPC lanes and bounded common Job scheduler/result store are implemented. `prisena-default-worker` owns unconditional private DataFusion, one executable, eight exact internal format-feature closures and a catalog-validated adapter seam. Schema-v3 Settings persist and project all 20 Worker Job capacities, deadlines and result limits; selected Workers expose unresolved/saved-pending/applied policy state, acknowledge shared admission revisions, and retain connection-independent Job plus explicit call snapshots. Only the non-shipping lifecycle adapter can start, while the incomplete production catalog and isolated-feature binaries fail before Hello. The default application still runs the static core, and delegated authority, production Session arenas/adapters and cutover remain pending. See the target [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md), [startup](docs/FORMAT_PLUGIN_STARTUP.md), [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) and [Settings](docs/APPLICATION_SETTINGS.md) interfaces; archived selection/cutover documents are historical evidence |
+| Format Worker redirect | The 2026-09-20 cutover uses one featureless Host and one `prisena-default-worker` package over private tonic/prost gRPC Jobs. The Worker owns eight inspection adapters, DataFusion Query and six Rust Generate implementations; ORC/Hudi generation helpers are retired under [ADR-0147](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md). Settings schema v3 persists the 20 Worker Job policy values. See the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md), [startup](docs/FORMAT_PLUGIN_STARTUP.md), [frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) and [build](docs/APPLICATION_BUILD_PLAN.md) contracts. Native, remote and distribution acceptance remain separate. |
 | Editor Windows | Drag a Tab outside its window or choose **Move into New Window** in its context menu. Dropping it on another window of the same Workspace moves it there instead; **Move into Main Window** sends one Tab back and the Tab strip's menu sends them all. A newly opened file or table appears in the window you are working in, and its file picker opens on the window you asked from. Each Editor Window is managed independently by macOS through its title bar and Window menu; minimizing the main window leaves it usable. The editor retains the same Session and query state; closing it returns its Tabs to the main window. See [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0120](docs/decisions/0120-use-native-title-bars-for-editor-windows.md) [ADR-0121](docs/decisions/0121-open-new-tabs-in-the-focused-window-and-move-tabs-between-existing-ones.md) and [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md) for the current independent-window design and verification status |
 | Sources | User-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and recognizes the same guarded file targets plus snapshot-backed Paimon directories; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
 | Open lifecycle | One non-queued foreground Open Attempt captures, finally validates, admits, and atomically publishes a complete Structure Snapshot plus Retained Account; progress/cancellation are bounded, and Open Budget Policy V2 supplies versioned future-settings defaults. Remote operations additionally freeze Remote Read Budget Policy V2 |
-| Test-data generator | Far-left sidebar for TPC-H table multi-selection and one output format per generation, four scales and new local output directories; selecting a format immediately shows its Row Group/Page, compression, statistics, index and file controls. Rust writers, a bundled native Apache ORC writer, and the bundled Hudi Java writer create the outputs. See [generator behavior and verification](docs/DATA_GENERATOR.md) for the working-tree gate status |
+| Test-data generator | Far-left sidebar for TPC-H table selection and one output format per generation, four scales and new local output directories. Six Rust writers cover Parquet, Avro, CSV, Paimon, Iceberg and Delta. ORC and Hudi remain inspection and Query targets. See [generator behavior and verification](docs/DATA_GENERATOR.md) for the working-tree gate status |
 | Parquet inspection | Open retains Footer, nested Schema, every Row Group and Column Chunk, and the complete admitted physical Page inventory; those paged structure routes perform no later source I/O. Bounded logical Preview, explicit-click-only Page Detail, and the direct `Page > Stored payload` depth remain live reads |
 | Paimon inspection | A local table directory selects one latest `main` Snapshot then its exact Schema and publishes one immutable Current Revision Account. It preserves Manifest occurrence/shared-artifact/entry/data-identity layers, exact active/inactive/conflict membership, typed partition/bucket/layout, changelog, Index, DV, statistics, and provider cross-check evidence, and captures every admitted active Parquet, ORC, or Avro child. The Current Revision-to-format-native route chain then performs no source reread. The implementation is not yet native/release accepted |
 | Quick Look | Every Overview and layer page leads with one bounded, zero-I/O picture of the subject's own structure crossed by load (ADR-0087): Parquet Row Groups × leaf Columns and Column Chunks × page positions, ORC stripes × columns and columns × stream kinds, Avro block ranges × size bands, Paimon partitions × buckets and buckets × LSM levels, Iceberg/Delta partition tuples × file classes or size bands, Hudi partition paths × file roles, and CSV as a stated `not applicable`. Colour reads each cell's skew against its even share — the layer's load spread over the member crossings that declare it, so yellow is even, green lighter and red heavier, in a range the reader picks (2× / 4× / 8×) — rather than against the heaviest cell. Heads and cells drill through the app's own routes and ring the Outline. Each picture has two states: folded, where a long axis is drawn as at most 24 row ranges or 48 column ranges with nothing capped beneath, and all, where one "Load all" draws every member un-elided for the Tab's life (bounded at 2,048 rows × 256 columns; beyond that the folded picture stands and says so). The native Quick Look smoke step (AGENTS.md step 14) passed on 2026-09-04 |
@@ -81,19 +81,16 @@ See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
 
 The **Data generator** Activity creates TPC-H-derived inspection data in
-Parquet, ORC, Avro OCF, CSV, Paimon, Iceberg, Delta Lake and Hudi. Select the
+Parquet, Avro OCF, CSV, Paimon, Iceberg and Delta Lake. Select the
 current local Workspace or choose another output folder; each generation gets
 a new child directory and never overwrites existing data. The application
-includes its generation environment for first-use offline operation. Native
-development/build prepares verified resources first; developers need Python
-3.12+ and network access for missing build inputs. Application users need no
-installed Java, Spark, Docker or Python. See [Offline test-data generator](docs/DATA_GENERATOR.md).
+includes its Rust writers for first-use offline operation. Native builds need
+no ORC C++ or Hudi JVM preparation. See [Offline test-data generator](docs/DATA_GENERATOR.md).
 
 Select one output format to show its configuration directly below the format
 selector. Tables remain multi-select, and switching formats preserves each
 format's draft settings. Controls retain their native meanings: Parquet Row
-Groups and Page indexes, ORC Stripes and Row Indexes/Bloom Filters, Hudi write
-indexes, Avro blocks, Paimon buckets/Manifest statistics, and independent
+Groups and Page indexes, Avro blocks, Paimon buckets/Manifest statistics, and independent
 Iceberg/Delta Parquet file settings.
 
 The implemented remote file slice deliberately covers only the S3
@@ -490,7 +487,6 @@ and runs DataFusion.
   `rust-toolchain.toml` pins it, so a checkout selects the right toolchain
   without you choosing one;
 - Protobuf compiler (`protoc`) 33.4 for the exact Format Worker descriptor set;
-- Python 3.12+ and CMake 3.25+ for native Generator resource preparation;
 - network access to the JavaScript and crates.io registries on the first build,
   or an already populated local dependency cache.
 
@@ -504,9 +500,8 @@ Apache Paimon table inspection pins the `paimon` and `paimon-datafusion`
 `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8`. They use DataFusion `54.1.0`
 under the workspace dependency policy and keep their default features.
 
-The first native build also prepares the checksum-locked ORC C++ helper and
-Hudi Java runtime from their build inputs. See the [native ORC build contract](tools/orc-generator/README.md)
-and [Hudi build contract](tools/generator-runtime/README.md). Build caches can
+The native build composes six Rust generators inside the Default Format Worker.
+It no longer prepares or bundles ORC C++ and Hudi Java writer helpers. Build caches can
 occupy several gigabytes under `target/` and `.scratch/`.
 
 ## Quick start
@@ -516,10 +511,6 @@ From the repository root:
 ```bash
 ./run-prototype.sh
 ```
-
-For a repository-local Python environment, create it with a Python 3.12+
-interpreter (for example, `python3.13 -m venv .venv`). The startup script
-automatically uses `.venv` when present.
 
 The script verifies Bun and Cargo, installs frontend dependencies when
 `node_modules` is absent, and starts `bun run prisena:dev`, the fixed

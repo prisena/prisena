@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,11 +14,10 @@ use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ConnectionDefaultRegion, CredentialAvailability, CredentialKind,
-    CredentialMaterial, CustomEndpoint, DelegatedOutputAuthority, GenerationOutputDisposition,
-    JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference, RemoteAddressing,
-    RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority,
-    RemoteTransportSecurity, SourceAuthority, SupplyCredentialsRequest, remote_endpoint,
-    remote_region_binding, source_authority,
+    CredentialMaterial, CustomEndpoint, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind,
+    OwnerReference, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind,
+    RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority, SupplyCredentialsRequest,
+    remote_endpoint, remote_region_binding, source_authority,
 };
 use prisena_format_plugin_contract::{
     ArtifactIdentity, OperationCatalogV1, PlatformIdentity, QueryRunEnvelopeV1, Sha256Digest,
@@ -33,10 +30,6 @@ use prisena_format_plugin_host::{
 use prisena_format_worker_runtime::{
     GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobRuntimePolicy,
 };
-use prisena_generator::{
-    GenerationError, GenerationObserver, GenerationSpec, HudiRuntime, WriterProgress, generate_hudi,
-};
-use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
 const WORKER_GROUP: &str = "prisena.default-worker.v1";
@@ -55,14 +48,14 @@ fn public_worker_publishes_the_exact_hudi_catalog_and_local_bound_instant() {
         .iter()
         .filter(|operation| operation.operation_key.starts_with("hudi."))
         .collect::<Vec<_>>();
-    assert_eq!(operations.len(), 14);
+    assert_eq!(operations.len(), 13);
     assert_eq!(
         operations
             .iter()
             .map(|operation| operation.function_id.as_str())
             .collect::<BTreeSet<_>>()
             .len(),
-        14
+        13
     );
 
     let (_fixture, table) = materialize_fixture(COW_FIXTURE);
@@ -532,402 +525,6 @@ fn public_worker_freezes_remote_closure_and_revalidates_fresh_credentials() {
 }
 
 #[test]
-fn public_worker_owns_the_exact_jvm_helper_and_drains_cancel_failure_and_tamper() {
-    let resources = FakeHudiResources::new();
-    fs::write(resources.root.path().join("unexpected"), b"extra").unwrap();
-    assert_eq!(
-        HudiRuntime::admit_resource_root(resources.root.path())
-            .unwrap_err()
-            .code,
-        "runtimeIdentityMismatch"
-    );
-    fs::remove_file(resources.root.path().join("unexpected")).unwrap();
-    let helper = HudiRuntime::admit_resource_root(resources.root.path()).unwrap();
-    assert_eq!(helper.protocol_version(), 2);
-    assert_eq!(helper.java_version(), "17.0.20.1+1");
-    assert!(helper.is_available());
-    let direct_output = tempfile::tempdir().unwrap();
-    let direct_spec: GenerationSpec = serde_json::from_value(serde_json::json!({
-        "scaleFactor": "0.001",
-        "tables": ["region", "nation"],
-        "formats": ["hudi"]
-    }))
-    .unwrap();
-    let direct = generate_hudi(&direct_spec, direct_output.path(), &helper, &NoopObserver).unwrap();
-    assert_eq!(direct.len(), 2);
-    assert_eq!(direct[0].row_count, 5);
-    assert_eq!(direct[1].row_count, 25);
-    assert_eq!(
-        fs::read_to_string(&resources.marker)
-            .unwrap()
-            .lines()
-            .collect::<Vec<_>>(),
-        ["region", "nation"]
-    );
-    fs::remove_file(&resources.marker).unwrap();
-    let worker = ConnectedWorker::start_with_helper(helper);
-
-    let (_fixture, table) = materialize_fixture(COW_FIXTURE);
-    let inspect_source = local_table_source("source-no-helper", &table);
-    let (inspect_session, _) = open_local_session(
-        &worker.connection,
-        "window-helper",
-        "open-no-helper",
-        inspect_source.clone(),
-    );
-    let inspected = submit_session_job(
-        &worker.connection,
-        "hudi.query.v1",
-        "window-helper",
-        &inspect_session,
-        &inspect_source,
-        serde_json::json!({"sql": "SELECT COUNT(*) FROM data"}),
-        default_policy(),
-    );
-    assert_succeeded(&inspected);
-    claim_json(&worker.connection, inspected);
-    assert!(
-        !resources.marker.exists(),
-        "inspect/query launched the helper"
-    );
-
-    let output_parent = tempfile::tempdir().unwrap();
-    let generation_id = "generation-hudi-success";
-    let options = serde_json::json!({
-        "indexType": "bloom",
-        "compression": "snappy",
-        "rowGroupMiB": 4,
-        "pageKiB": 256,
-        "maxFileMiB": 32
-    });
-    let generated = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "hudi.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-helper", generation_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["region"],
-                "formats": ["hudi"],
-                "formatOptions": {"hudi": options}
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                output_parent.path(),
-                generation_id,
-                "tpch-hudi",
-                "window-helper",
-            )),
-        },
-        default_policy(),
-    );
-    assert_succeeded(&generated);
-    assert_eq!(
-        GenerationOutputDisposition::try_from(generated.generation_output_disposition).unwrap(),
-        GenerationOutputDisposition::Published
-    );
-    let generated_reference = generated.result.unwrap();
-    let generated_result = worker
-        .connection
-        .fetch_result(generated_reference.clone())
-        .unwrap();
-    let envelope = generated_result.generation_result.as_ref().unwrap();
-    assert_eq!(envelope.outputs.len(), 1);
-    assert_eq!(envelope.outputs[0].format, "hudi");
-    assert_eq!(envelope.outputs[0].row_count, 5);
-    assert_eq!(envelope.outputs[0].relative_open_path, "hudi/region");
-    let private: serde_json::Value =
-        serde_json::from_slice(&generated_result.private_result).unwrap();
-    assert_eq!(
-        private["schemaVersion"],
-        "prisena-hudi-generation-result-v1"
-    );
-    assert_eq!(private["container"], "hudiTable");
-    assert_eq!(private["readback"], "boundCopyOnWriteInstant");
-    assert_eq!(private["formatOptions"], options);
-    assert_eq!(private["helper"]["protocolVersion"], 2);
-    assert_eq!(private["helper"]["javaVersion"], "17.0.20.1+1");
-    assert_eq!(private["helper"]["inputFingerprint"], "a".repeat(64));
-    assert_eq!(private["outputs"][0]["activeBaseFiles"], 1);
-    assert_eq!(private["outputs"][0]["declaredRows"], 5);
-    worker
-        .connection
-        .acknowledge_result(generated_reference)
-        .unwrap();
-    assert_eq!(
-        fs::read_to_string(&resources.marker)
-            .unwrap()
-            .lines()
-            .count(),
-        1
-    );
-    let published = output_parent.path().join("tpch-hudi/hudi/region");
-    assert!(published.join(PROPERTIES_RELATIVE).is_file());
-
-    let published_source = local_table_source("source-published-hudi", &published);
-    let (published_session, published_opened) = open_local_session(
-        &worker.connection,
-        "window-helper",
-        "open-published-hudi",
-        published_source.clone(),
-    );
-    assert_eq!(
-        published_opened["overview"]["format"]["tableContract"]["tableType"],
-        "COPY_ON_WRITE"
-    );
-    let readback = claim_query(
-        &worker.connection,
-        submit_session_job(
-            &worker.connection,
-            "hudi.query.v1",
-            "window-helper",
-            &published_session,
-            &published_source,
-            serde_json::json!({"sql": "SELECT COUNT(*) AS rows FROM data"}),
-            default_policy(),
-        ),
-    );
-    assert_eq!(readback.private["output"]["execution"]["rows"][0][0], "5");
-
-    let failed_id = "generation-hudi-failure";
-    let failed = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "hudi.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-helper", failed_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["supplier"],
-                "formats": ["hudi"]
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                output_parent.path(),
-                failed_id,
-                "tpch-failed",
-                "window-helper",
-            )),
-        },
-        default_policy(),
-    );
-    assert_failed_with(&failed, "writeFailed");
-    assert!(!output_parent.path().join("tpch-failed").exists());
-
-    let cancel_id = "generation-hudi-cancel";
-    let prepared = worker
-        .connection
-        .prepare_job_with_policy(
-            HostJobRequest {
-                operation_key: "hudi.generate.v1".into(),
-                owner: owner(OwnerKind::Generation, "window-helper", cancel_id),
-                session_id: None,
-                private_request: serde_json::to_vec(&serde_json::json!({
-                    "scaleFactor": "1",
-                    "tables": ["lineitem"],
-                    "formats": ["hudi"]
-                }))
-                .unwrap(),
-                source_reference: None,
-                connection_revision: None,
-                source_authority: None,
-                output_authority: Some(output_authority(
-                    output_parent.path(),
-                    cancel_id,
-                    "tpch-canceled",
-                    "window-helper",
-                )),
-            },
-            default_policy(),
-        )
-        .unwrap();
-    let job = worker
-        .connection
-        .submit_prepared(&prepared)
-        .unwrap()
-        .job
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while fs::read_to_string(&resources.marker).map_or(0, |value| value.lines().count()) < 3
-        && Instant::now() < deadline
-    {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert_eq!(
-        worker
-            .connection
-            .cancel_job(None, Some(job.clone()))
-            .unwrap(),
-        AckDisposition::Fenced
-    );
-    let canceled = worker.connection.wait_for_terminal(&job).unwrap();
-    assert_eq!(
-        JobState::try_from(canceled.state).unwrap(),
-        JobState::Canceled
-    );
-    assert!(!output_parent.path().join("tpch-canceled").exists());
-
-    fs::OpenOptions::new()
-        .append(true)
-        .open(resources.jar())
-        .unwrap()
-        .write_all(b"\n# changed\n")
-        .unwrap();
-    let tampered_id = "generation-hudi-tampered";
-    let tampered = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "hudi.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-helper", tampered_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["region"],
-                "formats": ["hudi"]
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                output_parent.path(),
-                tampered_id,
-                "tpch-tampered",
-                "window-helper",
-            )),
-        },
-        default_policy(),
-    );
-    assert_failed_with(&tampered, "runtimeIdentityMismatch");
-    assert!(!output_parent.path().join("tpch-tampered").exists());
-    worker.stop();
-}
-
-#[test]
-fn public_worker_without_a_helper_types_generation_and_surfaces_worker_loss() {
-    let mut worker = ConnectedWorker::start();
-    let parent = tempfile::tempdir().unwrap();
-    let generation_id = "generation-hudi-no-helper";
-    let terminal = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "hudi.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-generation", generation_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["region"],
-                "formats": ["hudi"]
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                parent.path(),
-                generation_id,
-                "tpch-hudi-no-helper",
-                "window-generation",
-            )),
-        },
-        default_policy(),
-    );
-    assert_failed_with(&terminal, "runtimeUnavailable");
-    assert!(!parent.path().join("tpch-hudi-no-helper").exists());
-
-    let (_fixture, table) = materialize_fixture(COW_FIXTURE);
-    let source = local_table_source("source-hudi-loss", &table);
-    let (session_id, _) =
-        open_local_session(&worker.connection, "window-generation", "open-loss", source);
-    worker.kill();
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while worker.connection.is_live() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(!worker.connection.is_live());
-    assert_eq!(
-        worker
-            .connection
-            .project_retained("hudi.instant.v1", session_id, br#"{}"#.to_vec())
-            .unwrap_err(),
-        WorkerConnectionError::WorkerLost
-    );
-    worker.stop();
-}
-
-#[test]
-#[ignore = "requires the prepared generator runtime under src-tauri/resources"]
-fn bundled_jvm_helper_generates_a_table_the_worker_reopens_and_queries() {
-    let resources = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../src-tauri/resources/generator-runtime");
-    let helper = HudiRuntime::admit_resource_root(&resources).unwrap();
-    let worker = ConnectedWorker::start_with_helper(helper);
-    let output_parent = tempfile::tempdir().unwrap();
-    let generation_id = "generation-hudi-bundled";
-    let generated = submit(
-        &worker.connection,
-        HostJobRequest {
-            operation_key: "hudi.generate.v1".into(),
-            owner: owner(OwnerKind::Generation, "window-bundled", generation_id),
-            session_id: None,
-            private_request: serde_json::to_vec(&serde_json::json!({
-                "scaleFactor": "0.001",
-                "tables": ["region", "nation"],
-                "formats": ["hudi"]
-            }))
-            .unwrap(),
-            source_reference: None,
-            connection_revision: None,
-            source_authority: None,
-            output_authority: Some(output_authority(
-                output_parent.path(),
-                generation_id,
-                "tpch-hudi-bundled",
-                "window-bundled",
-            )),
-        },
-        default_policy(),
-    );
-    assert_succeeded(&generated);
-    let reference = generated.result.unwrap();
-    let result = worker.connection.fetch_result(reference.clone()).unwrap();
-    let envelope = result.generation_result.unwrap();
-    assert_eq!(envelope.outputs.len(), 2);
-    assert_eq!(envelope.outputs[1].row_count, 25);
-    worker.connection.acknowledge_result(reference).unwrap();
-
-    let nation = output_parent.path().join("tpch-hudi-bundled/hudi/nation");
-    let source = local_table_source("source-bundled-nation", &nation);
-    let (session_id, _) = open_local_session(
-        &worker.connection,
-        "window-bundled",
-        "open-bundled-nation",
-        source.clone(),
-    );
-    let query = claim_query(
-        &worker.connection,
-        submit_session_job(
-            &worker.connection,
-            "hudi.query.v1",
-            "window-bundled",
-            &session_id,
-            &source,
-            serde_json::json!({"sql": "SELECT COUNT(*) AS rows FROM data"}),
-            default_policy(),
-        ),
-    );
-    assert_eq!(query.private["output"]["execution"]["rows"][0][0], "25");
-    worker.stop();
-}
-
-#[test]
 #[ignore = "requires the pinned Silo controller environment"]
 fn silo_default_worker_hudi_round_trip() {
     let worker = ConnectedWorker::start();
@@ -1042,14 +639,6 @@ struct ConnectedWorker {
 
 impl ConnectedWorker {
     fn start() -> Self {
-        Self::start_inner(None)
-    }
-
-    fn start_with_helper(helper: HudiRuntime) -> Self {
-        Self::start_inner(Some(helper))
-    }
-
-    fn start_inner(helper: Option<HudiRuntime>) -> Self {
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
         let abort = worker_control.try_clone().unwrap();
@@ -1066,12 +655,8 @@ impl ConnectedWorker {
             feature = "format-iceberg",
             feature = "format-delta"
         )))]
-        let (catalog, adapter) = if let Some(helper) = helper {
-            prisena_default_worker::hudi_adapter_runtime_with_helper_for_tests(&platform, helper)
-                .unwrap()
-        } else {
-            prisena_default_worker::hudi_adapter_runtime_for_tests(&platform).unwrap()
-        };
+        let (catalog, adapter) =
+            prisena_default_worker::hudi_adapter_runtime_for_tests(&platform).unwrap();
         #[cfg(all(
             feature = "format-parquet",
             feature = "format-csv",
@@ -1081,17 +666,9 @@ impl ConnectedWorker {
             feature = "format-iceberg",
             feature = "format-delta"
         ))]
-        let (catalog, adapter) = if let Some(helper) = helper {
-            prisena_default_worker::parquet_csv_avro_orc_paimon_iceberg_delta_hudi_adapter_runtime_with_helper_for_tests(
-                &platform, helper,
-            )
-            .unwrap()
-        } else {
-            prisena_default_worker::parquet_csv_avro_orc_paimon_iceberg_delta_hudi_adapter_runtime_for_tests(
-                &platform,
-            )
-            .unwrap()
-        };
+        let (catalog, adapter) =
+            prisena_default_worker::parquet_csv_avro_orc_paimon_iceberg_delta_hudi_adapter_runtime_for_tests(&platform)
+                .unwrap();
         let artifact = ArtifactIdentity {
             manifest_sha256: Sha256Digest("a".repeat(64)),
             content_sha256: Sha256Digest("b".repeat(64)),
@@ -1432,25 +1009,6 @@ fn assert_succeeded(terminal: &prisena_format_plugin_contract::grpc_wire::Submis
     );
 }
 
-fn assert_failed_with(
-    terminal: &prisena_format_plugin_contract::grpc_wire::SubmissionSnapshot,
-    code: &str,
-) {
-    assert_eq!(
-        JobState::try_from(terminal.state).unwrap(),
-        JobState::Failed,
-        "{:?}",
-        terminal.failure
-    );
-    assert_eq!(
-        terminal
-            .failure
-            .as_ref()
-            .and_then(|failure| failure.code.as_deref()),
-        Some(code)
-    );
-}
-
 fn default_policy() -> FrozenHostJobPolicy {
     FrozenHostJobPolicy::new(
         0,
@@ -1561,39 +1119,6 @@ fn required_env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))
 }
 
-fn output_authority(
-    parent: &Path,
-    generation_id: &str,
-    child_name: &str,
-    window_id: &str,
-) -> DelegatedOutputAuthority {
-    let canonical_parent = parent.canonicalize().unwrap();
-    let metadata = canonical_parent.metadata().unwrap();
-    DelegatedOutputAuthority {
-        authority_id: Some(format!("authority-{generation_id}")),
-        owner_window_id: Some(window_id.into()),
-        generation_id: Some(generation_id.into()),
-        worker_group_id: Some(WORKER_GROUP.into()),
-        process_epoch: Some(PROCESS_EPOCH.into()),
-        function_id: Some("hudi.generate".into()),
-        operation_key: Some("hudi.generate.v1".into()),
-        canonical_parent: canonical_parent.as_os_str().as_bytes().to_vec(),
-        parent_device: metadata.dev(),
-        parent_inode: metadata.ino(),
-        child_name: Some(child_name.into()),
-    }
-}
-
-struct NoopObserver;
-
-impl GenerationObserver for NoopObserver {
-    fn checkpoint(&self) -> Result<(), GenerationError> {
-        Ok(())
-    }
-
-    fn update(&self, _progress: WriterProgress) {}
-}
-
 fn fixture_archive(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../test-data/hudi")
@@ -1627,155 +1152,6 @@ fn materialize_fixture(name: &str) -> (tempfile::TempDir, PathBuf) {
         fs::write(destination, payload).unwrap();
     }
     (temp, table)
-}
-
-fn generated_fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test-data/default-worker")
-        .join(name)
-        .canonicalize()
-        .unwrap()
-}
-
-/// A complete fake JVM helper closure: the launcher validates the process
-/// hygiene the Worker promises, records every launch, streams the protocol,
-/// and copies a table the pinned bundled helper generated once.
-struct FakeHudiResources {
-    root: tempfile::TempDir,
-    _state: tempfile::TempDir,
-    _inheritable_sentinel: OwnedFd,
-    marker: PathBuf,
-}
-
-impl FakeHudiResources {
-    fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let state = tempfile::tempdir().unwrap();
-        let marker = state.path().join("invocations");
-        let sentinel_path = state.path().join("inheritable-sentinel");
-        fs::write(&sentinel_path, b"must not reach the helper").unwrap();
-        let sentinel_source = fs::File::open(&sentinel_path).unwrap();
-        // SAFETY: F_DUPFD returns a new owned descriptor or a negative error.
-        let sentinel_fd = unsafe { libc::fcntl(sentinel_source.as_raw_fd(), libc::F_DUPFD, 64) };
-        assert!(sentinel_fd >= 64);
-        // SAFETY: the descriptor was just created above. Clearing CLOEXEC is
-        // deliberate test setup for the helper launcher's FD allowlist.
-        assert_eq!(unsafe { libc::fcntl(sentinel_fd, libc::F_SETFD, 0) }, 0);
-        // SAFETY: sentinel_fd is a fresh descriptor whose ownership transfers
-        // exactly once to OwnedFd.
-        let inheritable_sentinel = unsafe { OwnedFd::from_raw_fd(sentinel_fd) };
-        for directory in ["licenses", "runtime", "runtime/bin", "runtime/lib"] {
-            fs::create_dir(root.path().join(directory)).unwrap();
-        }
-        let launcher = root.path().join("runtime/bin/java");
-        let script = format!(
-            "#!/bin/sh\n\
-             if [ -e '/dev/fd/{}' ]; then echo 'inherited descriptor' >&2; exit 19; fi\n\
-             if [ \"$HOME\" != \"$TMPDIR\" ] || [ \"$PATH\" != '/nonexistent' ]; then exit 18; fi\n\
-             while [ $# -gt 0 ] && [ \"$1\" != '-jar' ]; do shift; done\n\
-             [ \"$1\" = '-jar' ] || exit 21\n\
-             [ \"$3\" = 'hudi' ] || exit 22\n\
-             [ \"$6\" = '--protocol=2' ] || exit 23\n\
-             output=\"$4\"\n\
-             table=\"$5\"\n\
-             IFS= read -r header || exit 20\n\
-             printf '%s\\n' \"$table\" >> '{}'\n\
-             if [ \"$table\" = 'lineitem' ]; then while :; do :; done; fi\n\
-             count=0\n\
-             while IFS= read -r row; do count=$((count + 1)); done\n\
-             case \"$table\" in\n\
-               region) source='{}' ;;\n\
-               nation) source='{}' ;;\n\
-               *) echo 'forced helper failure' >&2; exit 9 ;;\n\
-             esac\n\
-             /bin/cp -R \"$source\" \"$output\" || exit 10\n\
-             printf '{{\"rowsWritten\":%s}}\\n' \"$count\"\n",
-            sentinel_fd,
-            shell_path(&marker),
-            shell_path(&generated_fixture("hudi-cow-region")),
-            shell_path(&generated_fixture("hudi-cow-nation")),
-        );
-        fs::write(&launcher, script).unwrap();
-        let mut permissions = fs::metadata(&launcher).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&launcher, permissions).unwrap();
-        fs::write(root.path().join("runtime/lib/modules"), b"fake jimage\n").unwrap();
-        fs::write(
-            root.path().join("generator-writers.jar"),
-            b"fake helper jar\n",
-        )
-        .unwrap();
-        fs::write(root.path().join("dependencies.lock.json"), b"{}\n").unwrap();
-        fs::write(
-            root.path().join("THIRD_PARTY_NOTICES.md"),
-            b"test-only notices\n",
-        )
-        .unwrap();
-        fs::write(root.path().join("licenses/LICENSE.txt"), b"test license\n").unwrap();
-        let files = [
-            "THIRD_PARTY_NOTICES.md",
-            "dependencies.lock.json",
-            "generator-writers.jar",
-            "licenses/LICENSE.txt",
-            "runtime/bin/java",
-            "runtime/lib/modules",
-        ]
-        .into_iter()
-        .map(|relative| {
-            serde_json::json!({
-                "path": relative,
-                "kind": "file",
-                "sha256": sha256_file(&root.path().join(relative)),
-            })
-        })
-        .collect::<Vec<_>>();
-        fs::write(
-            root.path().join("manifest.json"),
-            serde_json::to_vec_pretty(&serde_json::json!({
-                "version": 2,
-                "protocolVersion": 2,
-                "architecture": resource_architecture(),
-                "inputFingerprint": "a".repeat(64),
-                "javaVersion": "17.0.20.1+1",
-                "javaSource": "https://example.invalid/OpenJDK17U-jdk.tar.gz",
-                "javaSourceSha256": "b".repeat(64),
-                "mavenVersion": "3.9.11",
-                "mavenSourceSha512": "c".repeat(128),
-                "runtimeModules": ["java.se", "jdk.unsupported"],
-                "files": files,
-                "directories": ["licenses", "runtime", "runtime/bin", "runtime/lib"]
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        Self {
-            root,
-            _state: state,
-            _inheritable_sentinel: inheritable_sentinel,
-            marker,
-        }
-    }
-
-    fn jar(&self) -> PathBuf {
-        self.root.path().join("generator-writers.jar")
-    }
-}
-
-fn shell_path(path: &Path) -> String {
-    let value = path.to_str().unwrap();
-    assert!(!value.contains('\''));
-    value.to_owned()
-}
-
-fn resource_architecture() -> &'static str {
-    match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        value => value,
-    }
-}
-
-fn sha256_file(path: &Path) -> String {
-    format!("{:x}", Sha256::digest(fs::read(path).unwrap()))
 }
 
 struct RemoteTableFixture {

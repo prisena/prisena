@@ -552,7 +552,6 @@ pub struct FormatContributionV1 {
 #[serde(rename_all = "camelCase")]
 pub enum ArtifactFileRole {
     Worker,
-    Helper,
     PrivateSchema,
     Resource,
     Notice,
@@ -982,7 +981,6 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             CoarseBuildGroupKind::Inspect,
         ),
         function("hudi.query", "hudi", &[], CoarseBuildGroupKind::Query),
-        function("hudi.generate", "hudi", &[], CoarseBuildGroupKind::Generate),
         function(
             "hudi.child.parquet.structure",
             "hudi",
@@ -1166,7 +1164,6 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
             CoarseBuildGroupKind::Inspect,
         ),
         function("orc.query", "orc", &[], CoarseBuildGroupKind::Query),
-        function("orc.generate", "orc", &[], CoarseBuildGroupKind::Generate),
         function(
             "parquet.recognize",
             "parquet",
@@ -1358,18 +1355,6 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
     ];
     for function in &mut functions {
         function.uses = managed_private_uses(&function.function_id);
-        if function.function_id == "orc.generate" {
-            function.required_artifacts = vec![RequiredArtifactV1 {
-                artifact_id: "generator.orc-native".into(),
-                role: ArtifactFileRole::Helper,
-            }];
-        }
-        if function.function_id == "hudi.generate" {
-            function.required_artifacts = vec![RequiredArtifactV1 {
-                artifact_id: "generator.hudi-jvm".into(),
-                role: ArtifactFileRole::Helper,
-            }];
-        }
     }
     functions.sort_by(|left, right| left.function_id.cmp(&right.function_id));
     FunctionCatalogV1 {
@@ -1410,7 +1395,6 @@ fn managed_private_uses(function_id: &str) -> Vec<String> {
             "hudi.reader",
             "shared.query-engine",
         ],
-        "hudi.generate" => &["hudi.helper-client", "hudi.tpch", "hudi.writer"],
         value if value.starts_with("hudi.child.parquet.") => {
             &["hudi.child.parquet-reader", "hudi.reader"]
         }
@@ -1439,7 +1423,6 @@ fn managed_private_uses(function_id: &str) -> Vec<String> {
         value if value.starts_with("iceberg.") => &["iceberg.reader"],
         "orc.recognize" => &["orc.recognizer"],
         "orc.query" => &["orc.provider", "orc.reader", "shared.query-engine"],
-        "orc.generate" => &["orc.helper-client", "orc.tpch", "orc.writer"],
         value if value.starts_with("orc.") => &["orc.reader"],
         "parquet.recognize" => &["parquet.recognizer"],
         "parquet.query" => &["parquet.reader", "shared.query-engine"],

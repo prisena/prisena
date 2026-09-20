@@ -1,6 +1,13 @@
 # ADR-0089: Expose format-native generation options
 
 > [!WARNING]
+> **ORC/Hudi option scope superseded by
+> [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md).**
+> Their Generate Functions and writer controls are removed. The six retained
+> Rust writers keep their format-native options; the body below preserves
+> historical profile evidence.
+
+> [!WARNING]
 > **Worker ownership follow-up accepted in
 > [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > Every typed option/default/dependency and single-format Activity interaction

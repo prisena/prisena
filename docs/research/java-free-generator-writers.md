@@ -1,5 +1,10 @@
 # Java-free Generator writer options
 
+> Historical research for a parity-preserving replacement. ADR-0147 instead
+> removes ORC/Hudi generation from the supported application. Links to the
+> former helper sources below use the pre-removal commit so their evidence
+> remains readable.
+
 Research checked on 2026-09-04. This note evaluates replacement candidates;
 it does not change the accepted Generator profiles, dependency policy or
 verification status.
@@ -32,8 +37,8 @@ size, optional Row Index with configurable stride, and no/key/all-column
 Bloom Filters with configurable FPP. These are implemented controls with
 physical-output checks, rather than prospective features.
 [Generator contract](../DATA_GENERATOR.md#format-specific-controls),
-[Java writer](../../tools/generator-runtime/src/main/java/app/prisena/generator/GeneratorWriters.java),
-[physical-output checks](../../tools/generator-runtime/src/test/java/app/prisena/generator/AdvancedWriterSmoke.java).
+[former Java writer](https://github.com/prisena/prisena/blob/16ba4714342aa59e762ff7a00149083972ca1fcf/tools/generator-runtime/src/main/java/app/prisena/generator/GeneratorWriters.java),
+[historical physical-output checks](https://github.com/prisena/prisena/blob/16ba4714342aa59e762ff7a00149083972ca1fcf/tools/generator-runtime/src/test/java/app/prisena/generator/AdvancedWriterSmoke.java).
 
 | Current requirement | Published `orc-rust` 0.9.0 writer | Evidence |
 | --- | --- | --- |
@@ -106,7 +111,7 @@ commit. Its configuration retains SIMPLE/BLOOM record-key indexing, exact dates
 and decimals, all TPC-H primary keys, codec selection, and Parquet Row Group,
 Page and maximum-file targets. It streams bounded batches and preserves input
 duplicates. This is the scope to replace, not the entire Hudi write engine.
-See [the current writer](../../tools/generator-runtime/src/main/java/app/prisena/generator/GeneratorWriters.java)
+See [the former writer](https://github.com/prisena/prisena/blob/16ba4714342aa59e762ff7a00149083972ca1fcf/tools/generator-runtime/src/main/java/app/prisena/generator/GeneratorWriters.java)
 and [the generator contract](../DATA_GENERATOR.md).
 
 ### Released/mainline API and proposed writers

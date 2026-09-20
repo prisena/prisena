@@ -490,7 +490,7 @@ The first-party native process that owns its Inspection Sessions and execution e
 _Avoid_: Per-format process requirement, Per-Session process, plugin sandbox, host-owned Session arena
 
 **Default Format Worker**:
-The accepted first-party Worker package for the target application, owning all eight supported format adapters, DataFusion execution and generation. Its complete composition is fixed at build time; lazy process start does not select formats or capabilities.
+The accepted first-party Rust Worker package for the target application, owning all eight inspection adapters, DataFusion execution and six Rust Generate implementations. Its complete composition is fixed at build time; lazy process start does not select formats or capabilities.
 _Avoid_: fallback host, selected-format build, one Worker per format, future external engine
 
 **Worker Package**:

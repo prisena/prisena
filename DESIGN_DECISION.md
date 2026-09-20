@@ -123,7 +123,7 @@ Decision records:
   via #322. Fixes one engine-free host, one DataFusion/all-format Worker and
   one frontend; retains exact build receipts/caches/staging while removing
   selection, cohorts, per-format cutovers, embedded providers and obsolete
-  performance gates.
+  performance gates. ADR-0147 later removes the two non-Rust Generate closures.
 
 - [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
   — accepted on 2026-09-16; implementation pending. Separates the compiled
@@ -133,9 +133,13 @@ Decision records:
 
 - [ADR-0146: Own generation, publication and helpers in the Worker](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
   — accepted on 2026-09-16; implementation pending. Delegates one create-only
-  output scope per Job, puts writers/helpers/staging/publication in the Worker,
+  output scope per Job, puts writers/staging/publication in the Worker,
   retains host Reveal/Open bindings, and keeps cancel/result expiry distinct
-  from user-owned published files.
+  from user-owned published files. ADR-0147 retires the ORC/Hudi helpers.
+
+- [ADR-0147: Retire non-Rust ORC and Hudi generation](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
+  — accepted on 2026-09-20; removes the C++/JVM writer Functions and resources
+  while retaining all eight inspection adapters and six Rust generators.
 
 Implementation follows the [native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup contract](docs/FORMAT_PLUGIN_STARTUP.md) and
@@ -157,18 +161,18 @@ describe the accepted target and label the current implementation baseline.
   their top-level adapters from static core dispatch into the Default Worker.
 
 - [ADR-0089: Expose format-native generation options](docs/decisions/0089-expose-format-native-generation-options.md)
-  — profiles and typed validation remain; ADR-0146 moves their application and
-  complete writer execution into the owning Worker Job.
+  — typed validation for six Rust writers remains; ADR-0146 moves execution
+  into Worker Jobs, and ADR-0147 removes ORC/Hudi writer options.
 - [ADR-0091: Add an offline test-data Generator Activity](docs/decisions/0091-add-an-offline-test-data-generator.md)
   — ADR-0146 replaces host-composed execution/staging/helper ownership with
   Worker generation and leaves picker, Window, Reveal/Open presentation in the
-  host.
+  host. ADR-0147 reduces the Generator to six Rust formats.
 - [ADR-0092: Show a generation as a Workbench Tab](docs/decisions/0092-show-a-generation-as-a-workbench-tab.md)
   — ADR-0146 binds the Tab from host request through Worker Job/result and adds
   honest publication disposition; its layout and terminal snapshot remain.
 - [ADR-0093: Use a bundled native ORC Generator writer](docs/decisions/0093-use-a-bundled-native-orc-generator-writer.md)
-  — the helper/protocol remains while ADR-0146 transfers launch/reap and all
-  pipes from Tauri/core to the Worker.
+  — historical C++ helper choice, superseded by ADR-0147 after ADR-0146 moved
+  its launch/reap responsibility to the Worker.
 
 - [ADR-0050: Publish structure snapshots at one validated boundary](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md)
   — publication moves from core to the Worker under ADR-0141; completeness and

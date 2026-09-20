@@ -26,21 +26,17 @@ Required tools:
 - Bun 1.4.0;
 - Rust 1.94 or newer and Cargo — `rust-toolchain.toml` selects it for you;
 - Protobuf compiler (`protoc`) 33.4 for the exact checked gRPC descriptor set;
-- Python 3.12+ for verified offline-generator resource preparation;
-- CMake 3.25+ for the native ORC Generator helper;
 - registry access on the first build, or a populated local dependency cache.
 
 Remote-access changes additionally require Docker and the GitHub CLI for the
 explicit digest-pinned Silo lane. Ordinary local development and tests never
 start that service.
 
-Native dev/build hooks prepare the bundled Generator runtime and writer helper
-from pinned, checksum-verified inputs. The first preparation needs network
-access; installed application users require no external runtime or download.
-See [the Hudi runtime build contract](tools/generator-runtime/README.md),
-[the native ORC build contract](tools/orc-generator/README.md), and
-[the 64-output integration gate](docs/DATA_GENERATOR.md). Build caches stay
-in project scratch and generated bundle resources stay untracked.
+The Default Format Worker contains six Rust Generator writers. ORC and Hudi
+remain inspection and Query targets, but their former C++/JVM generation
+helpers are no longer prepared or bundled. See the
+[Generator contract and verification](docs/DATA_GENERATOR.md). Build caches
+stay in project scratch and generated bundle resources stay untracked.
 
 ## Format Worker redirect
 
@@ -97,8 +93,8 @@ cargo test --locked -p prisena --lib
 
 `bun run prisena:plan|prepare|verify|dev|build` take no selection or migration
 input. They resolve one fixed Application Build Plan, use worktree-local
-host/Worker/frontend/helper caches, hash closed current source, atomically
-stage the exact all-format Worker Package with both helper closures and write
+host/Worker/frontend caches, hash closed current source, atomically
+stage the exact all-format Worker Package with six Rust Generate Functions and write
 phase-complete `prepared`/`development`/`application` receipts. A receipt
 proves only its named phase; the application receipt covers the host, the
 frontend and the assembled unsigned `.app`.
@@ -106,7 +102,7 @@ frontend and the assembled unsigned `.app`.
 Every redirect PR runs the checks assigned by its implementation issue plus the
 relevant existing behavior matrix. The product routing evidence that remains
 with #323 covers all eight local/contained-remote Open/Query routes,
-Generator/helper resources, multi-Window lifecycle, Worker loss/retry,
+Generator resources, multi-Window lifecycle, Worker loss/retry,
 Settings, native UI and exact bundle assembly. Browser Mock and the old
 lifecycle Worker are supporting evidence, not native acceptance.
 
@@ -119,8 +115,7 @@ overrides by name, so `bun run prisena:dev` always uses the tracked profile.
 Assertions, overflow checks, and release profiles retain Cargo's
 defaults; changing debug information once invalidates the build cache. The
 `sha2` package alone is optimized in the development profile because active
-tree admission rehashes worker and helper artifacts, including the bounded Hudi
-runtime, on every verification.
+tree admission rehashes the Worker artifacts on every verification.
 
 The current macOS desktop executable consumes `prisena_lib` as an `rlib`.
 The Tauri package emits only that Rust library instead of also producing unused
@@ -144,8 +139,8 @@ DataFusion checkout.
 | --- | --- | --- |
 | `./run-prototype.sh` | Native development app; runs `bun run prisena:dev` | Real local inspection and DataFusion execution in the Default Format Worker |
 | `bun run prisena:plan` | Fixed Application Build Plan | Prints the deterministic plan for the current macOS target and profile without compiling; no selection or migration input exists |
-| `bun run prisena:prepare` | Prepared phase | Builds the all-format Default Format Worker, validates its printed package declaration, renders and admits its package, prepares and verifies both helper closures and atomically replaces the active tree with a `prepared` receipt |
-| `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission and helper verification against the `prepared` receipt |
+| `bun run prisena:prepare` | Prepared phase | Builds the all-format Default Format Worker with six Rust Generate Functions, validates its printed package declaration, renders and admits its package, then atomically replaces the active tree with a `prepared` receipt |
+| `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission against the `prepared` receipt |
 | `bun run prisena:dev` | Development phase | Prepared phase plus the frontend dev server and the featureless host executable with a `development` receipt; arguments after a second `--` reach the host |
 | `bun run prisena:build` | Application phase | Prepared phase plus icon, frontend and release host builds and the exact per-target unsigned `Prisena.app` with an `application` receipt |
 | `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the `cargo fmt` and `cargo check` steps |

@@ -8,8 +8,9 @@
 > lazy Workers, publishes the bounded revisioned capability directory, keeps
 > offline recognition, isolates epoch loss and supports exact-revision retry.
 > The fixed inventory names exactly one provider for each of the eight
-> formats, the `prisena-default-worker` package staged with both helper
-> closures; no `compatibility-all` or `selected-worker` composition and no
+> formats, the `prisena-default-worker` package with six Rust Generate
+> Functions under [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md);
+> no `compatibility-all` or `selected-worker` composition and no
 > `embeddedMigration` entry exists in the source tree. The observable frontend
 > store, Status Bar recovery surface and lost-Session presentation exist in
 > the frontend.
@@ -31,7 +32,7 @@ directory scan, PATH lookup, renderer selection, runtime install/update or
 
 The host reads only its fixed development staging path or packaged Resources
 path. It never falls back from a packaged app to repository resources. macOS
-aarch64/x86_64 builds contain only their matching Worker/helper artifacts; a
+aarch64/x86_64 builds contain only their matching Worker artifacts; a
 universal app is outside the accepted contract.
 
 The trusted inventory gives every Worker an entry identity independent from its
@@ -59,7 +60,7 @@ Verify every inventory entry independently before launch:
   content digests;
 - unique Inspection ownership, semantic Function declarations, prerequisites,
   Worker-qualified operations and private/frontend profile identities; and
-- complete helper/resource/provenance/notice closure.
+- complete resource/provenance/notice closure.
 
 Unverified manifest names, Functions, recognizers, paths and errors never enter
 trusted output. Missing/malformed/mismatched package fails only that entry;
@@ -236,7 +237,7 @@ work has drained or the Worker is failed, send Shutdown on the control lane.
 
 The two-second graceful-shutdown deadline begins per Worker at that request.
 After it, terminate the supervised process group and reap the direct Worker
-child. Helpers remain direct children in that group. A forced exit can leave an
+child. A forced exit can leave an
 unpublished generation staging directory; never claim otherwise or scan/delete
 it on restart.
 
@@ -244,13 +245,11 @@ it on restart.
 
 `bun run prisena:prepare/dev/build/verify` implement the fixed
 [Application Build Plan](APPLICATION_BUILD_PLAN.md). Preparation builds and
-admits one current-platform Worker Package with both generator helper closures
+admits one current-platform Worker Package with six Rust writers
 in an atomic worktree-local active tree. Unbundled development reads only that
 fixed tree. Application build copies exactly the matching Worker/resource
-subtree into the `.app` and writes a phase-complete receipt. A package's
-`helper` artifacts are the closure manifests of the helper trees staged beside
-`format-plugins/`; the host verifies them as plain descriptors and never
-executes them, because only the owning Worker launches helpers (ADR-0146).
+subtree into the `.app` and writes a phase-complete receipt. The former C++
+ORC and JVM Hudi helper trees are absent from staging and the bundle.
 
 `format-host:check` (`scripts/check-host-graph.sh`) proves that the
 featureless core/Tauri normal/build dependency graphs contain no Worker
@@ -274,7 +273,7 @@ by name.
   and rejection of old replies/Sessions/Jobs.
 - Full revisioned multi-realm directory/status UI, root installation failure and
   host usability under real package/process faults.
-- Application exit during verification/startup/Job/helper/retry, bounded
+- Application exit during verification/startup/Job/retry, bounded
   cancellation/shutdown and honest forced-cleanup limitation.
 - Exact development/application resource copy and both macOS architecture
   build matrices. Browser Mock cannot close native startup/loss gates.

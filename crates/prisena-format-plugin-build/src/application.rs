@@ -1,14 +1,12 @@
 //! Assemble the macOS application from the verified active tree and the built
 //! host executable. The orchestrator, not `tauri.conf.json`, owns every copy:
-//! exactly one platform's Worker package and helper closures enter the
+//! exactly one platform's Worker package enters the
 //! bundle, nothing is selected through the environment, and the assembled
 //! tree is hashed as a whole before the application receipt exists
 //! (ADR-0144).
 
 use std::path::{Path, PathBuf};
 
-use crate::executor::{BuildExecutor, BuildTrace};
-use crate::helpers::verify_helper_copies;
 use crate::model::{
     ApplicationBuildPlanV2, BuildArtifactRoleV2, BuildArtifactV2, BuildFailure, BuildFailureCode,
     PlannedApplicationV2, PreparedFile, PreparedFileContent, PreparedTree,
@@ -33,8 +31,6 @@ pub(crate) fn assemble_application(
     plan: &ApplicationBuildPlanV2,
     active_root: &Path,
     host_executable: &Path,
-    executor: &dyn BuildExecutor,
-    trace: &mut BuildTrace,
 ) -> Result<AssembledApplication, BuildFailure> {
     verify_macho_architecture(host_executable, &plan.platform)?;
     let application_root = Path::new(&plan.cache.application_root);
@@ -63,14 +59,6 @@ pub(crate) fn assemble_application(
             })?;
             write_prepared_file(&destination, file)?;
         }
-        verify_helper_copies(
-            repository_root,
-            &bundle_staging.join(RESOURCES),
-            plan,
-            "application-verify",
-            executor,
-            trace,
-        )?;
         let measured = measure_tree(&bundle_staging)?;
         if measured.len() != tree.files.len() {
             return Err(BuildFailure::new(
@@ -157,26 +145,22 @@ fn render_bundle_tree(
 
     // Exactly the current platform's package tree, never the other slice.
     let platform_tree = Path::new(FORMAT_TREE).join(platform_directory(&plan.platform)?);
-    let mut copied_roots = vec![platform_tree];
-    copied_roots.extend(
-        plan.helpers
-            .iter()
-            .map(|helper| PathBuf::from(&helper.staging_root)),
-    );
-    for root in copied_roots {
-        let sources = collect_tree_sources(&active_root.join(&root)).map_err(|failure| {
-            BuildFailure::new(
-                BuildFailureCode::ApplicationAssemblyFailed,
-                format!("{}:{}", root.to_string_lossy(), failure.subject),
-            )
-        })?;
-        files.extend(sources.into_iter().map(|source| PreparedFile {
-            relative_path: Path::new(RESOURCES).join(&root).join(source.relative_path),
+    let sources = collect_tree_sources(&active_root.join(&platform_tree)).map_err(|failure| {
+        BuildFailure::new(
+            BuildFailureCode::ApplicationAssemblyFailed,
+            format!("{}:{}", platform_tree.to_string_lossy(), failure.subject),
+        )
+    })?;
+    files.extend(sources.into_iter().map(|source| {
+        PreparedFile {
+            relative_path: Path::new(RESOURCES)
+                .join(&platform_tree)
+                .join(source.relative_path),
             role: BuildArtifactRoleV2::Application,
             content: PreparedFileContent::Copy(source.source_path),
             unix_mode: source.measurement.unix_mode & 0o7777,
-        }));
-    }
+        }
+    }));
     Ok(PreparedTree { files })
 }
 

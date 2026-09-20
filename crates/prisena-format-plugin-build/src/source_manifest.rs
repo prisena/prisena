@@ -143,6 +143,34 @@ pub(crate) fn collect_source_manifest(
         ));
     }
 
+    // The source closure is the current working tree, including intentional
+    // unstaged deletions. A tracked path that disappears after this observation
+    // still fails when opened; a change between build phases changes the
+    // re-collected manifest and prevents activation.
+    let deleted_output = Command::new("git")
+        .arg("-C")
+        .arg(repository_root)
+        .args(["ls-files", "-z", "--deleted", "--"])
+        .args(roots)
+        .output()
+        .map_err(|_| BuildFailure::new(BuildFailureCode::CommandFailed, "git-ls-files"))?;
+    if !deleted_output.status.success() || !deleted_output.stderr.is_empty() {
+        return Err(BuildFailure::new(
+            BuildFailureCode::CommandFailed,
+            "git-ls-files",
+        ));
+    }
+    let mut deleted = BTreeSet::new();
+    for raw in deleted_output.stdout.split(|byte| *byte == 0) {
+        if raw.is_empty() {
+            continue;
+        }
+        let path = std::str::from_utf8(raw)
+            .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "utf8-path"))?;
+        validate_relative_path(path)?;
+        deleted.insert(path.to_owned());
+    }
+
     let mut paths = BTreeSet::new();
     for raw in output.stdout.split(|byte| *byte == 0) {
         if raw.is_empty() {
@@ -151,6 +179,9 @@ pub(crate) fn collect_source_manifest(
         let path = std::str::from_utf8(raw)
             .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "utf8-path"))?;
         validate_relative_path(path)?;
+        if deleted.contains(path) {
+            continue;
+        }
         paths.insert(path.to_owned());
         if paths.len() > MAX_SOURCE_FILES {
             return Err(BuildFailure::new(
@@ -403,6 +434,15 @@ mod tests {
         );
         let repeated = collect_source_manifest(temp.path(), &["src".into()]).unwrap();
         assert_eq!(manifest.content_sha256, repeated.content_sha256);
+
+        std::fs::remove_file(temp.path().join("src/a.rs")).unwrap();
+        let removed = collect_source_manifest(temp.path(), &["src".into()]).unwrap();
+        assert_eq!(removed.entries.len(), 1);
+        assert_eq!(removed.entries[0].path, "src/b.rs");
+        assert_ne!(manifest.content_sha256, removed.content_sha256);
+        git(temp.path(), &["add", "-u"]);
+        let staged = collect_source_manifest(temp.path(), &["src".into()]).unwrap();
+        assert_eq!(removed.content_sha256, staged.content_sha256);
     }
 
     #[test]

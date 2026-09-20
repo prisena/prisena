@@ -30,8 +30,10 @@
 > returns a bounded relative-path envelope. The host installs one current
 > Window binding before receipt and resolves its opaque Open/Reveal actions
 > after Worker loss. The non-shipping lifecycle adapter proves all eight fake
-> output shapes and sequential direct fake ORC/Hudi helpers; the production
-> adapters own the real writers and the two packaged helper closures.
+> output shapes and sequential direct fake ORC/Hudi helpers as dated foundation
+> evidence. [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
+> retires the production ORC/Hudi Generate Functions and helper closures;
+> six Rust writers remain.
 > The host and runtime implement exact local/remote source grants,
 > post-capacity credential request/supply, expiry/read gates and correlated
 > Connection Revision revocation with epoch failure on a missing
@@ -61,7 +63,7 @@ configurable Job policy.
 | Format Plugin contract | Protobuf descriptors, catalog schemas and exact identities | Own common native messages, fixed safety bounds and semantic revisions. |
 | Format Plugin host | Package admission, supervision and the two gRPC connections | Own Worker Availability, epochs, process groups, request routing and failure fencing. |
 | Format Worker runtime | Common Worker-side Job/Session/authority machinery | Own bounded scheduling, result retention, cancellation/drain and adapter dispatch without format semantics. |
-| `prisena-default-worker` | Eight feature-gated format adapters with `all-formats` production binary | Own Inspection Sessions, DataFusion, Preview/Introspect, all writers and ORC/Hudi helpers. |
+| `prisena-default-worker` | Eight feature-gated inspection adapters with `all-formats` production binary | Own Inspection Sessions, DataFusion, Preview/Introspect and six Rust writers. |
 
 The host never owns a format arena, provider, query engine, writer, helper pipe
 or universal Structure DTO. Private format evidence remains bounded JSON
@@ -72,7 +74,7 @@ carry only identity, lifecycle, authority, policy and bounded payload envelopes.
 
 The [Application Build Plan](decisions/0144-build-one-default-format-worker-with-the-application.md)
 stages one platform-matched production Worker Package with all eight current
-formats, one frontend and the ORC/Hudi resource closures. There is no runtime
+inspection formats, six Generate Functions and one frontend. There is no runtime
 directory scan, format selection, `embeddedMigration` provider or host fallback.
 A later engine is a separate Worker package under a separate decision.
 
@@ -340,9 +342,8 @@ staging cleanup and a no-replace publication claim; and the host validates the
 bounded result before installing its current binding. Tauri owns the picker,
 Finder command and conversion of an opaque output reference into an ordinary
 fresh Open source. The default lifecycle adapter is deliberately non-shipping:
-its fake writers and self-hosted fake helpers prove process/pipe/publication
-behavior but do not claim production format output or packaged ORC/Hudi
-resources.
+its historical fake writers and self-hosted fake helpers proved the common
+publication path, but do not represent the current six-writer composition.
 
 The host turns an opaque local Root/picker selection into Delegated Output
 Authority for exactly one normal child name under a canonical parent. The
@@ -351,13 +352,10 @@ staging child, runs all selected writers, validates the exact complete output
 set and publishes once by same-parent no-replace rename. Output authority grants
 no opened-table write or remote credential access.
 
-ORC/Hudi are one-shot direct helper children, one per table output and
-sequential inside a Job. The Worker verifies the admitted resource closure,
-launches without shell/PATH, clears environment, limits inherited descriptors,
-uses owned temp/home and bounded protocol/pipes, then kills/reaps/drains before
-staging cleanup on cancel/failure. Helpers remain in the supervised Worker
-process group and may not detach or spawn subprocesses. `HelperPort` does not
-exist.
+The six retained writers execute inside the Rust Worker and obey the generic
+Job cancellation, drain, bounded result and publication rules. ORC/Hudi
+generation and their former one-shot C++/JVM children are absent. The historical
+helper protocol and fake-helper gates do not establish current capability.
 
 Cancellation/owner release and publication compete at one Worker-local claim.
 An accepted fence prevents later rename; a winning no-replace rename makes the
@@ -401,7 +399,7 @@ streams/buffers, at most 64 MiB and 4,096 chunks per transferred object, 32
 Worker entries, 512 Functions, 64 diagnostics and a 1 MiB frontend
 capability-directory projection. Credential components retain their 8 KiB
 access-key, 16 KiB secret and 32 KiB token ceilings. Format decoders, generation
-profiles, helper protocols and cleanup retain their own documented safety
+profiles and cleanup retain their own documented safety
 ceilings.
 
 Configurable capacity/result/deadline values remain finite, typed and within
@@ -430,11 +428,11 @@ budgets plus the acknowledged control deadline.
 
 ## Implementation and acceptance
 
-The replacement implementation must cover the complete gates named in
-ADR-0139 through ADR-0146: exact dual-lane/epoch admission; package and protocol
+The current implementation must cover the retained gates in ADR-0139 through
+ADR-0147: exact dual-lane/epoch admission; package and protocol
 faults; source/credential/revocation; Session publication/receipt/expiry;
 cross-Window scheduling and cancellation; Query engine/evidence/settings;
-generation/helper/publication; per-Worker frontend availability; manual retry;
+six-writer generation/publication; per-Worker frontend availability; manual retry;
 owner/process teardown; and every local/contained-remote/native resource matrix.
 
 The [Application Worker Cutover](decisions/0144-build-one-default-format-worker-with-the-application.md)
@@ -447,6 +445,7 @@ or falls back to static execution; rollback is an exact source revert plus a
 rebuilt prior artifact/receipt through the build plan, never an in-process
 fallback.
 
-Browser Mock and isolated gRPC/helper tests are supporting evidence only.
+Browser Mock and isolated gRPC tests are supporting evidence only. Earlier
+helper tests are historical and do not prove current ORC/Hudi generation.
 Prisena remains a local macOS inspection prototype; signing, notarization and
 remote/distribution acceptance remain separate and unclaimed.

@@ -23,7 +23,6 @@ export const HUDI_FUNCTION_IDS = Object.freeze([
   "hudi.provider-inventory",
   "hudi.quick-look",
   "hudi.query",
-  "hudi.generate",
   "hudi.child.parquet.structure",
   "hudi.child.parquet.preview",
   "hudi.child.parquet.page-introspect",

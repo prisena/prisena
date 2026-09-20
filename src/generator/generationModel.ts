@@ -5,11 +5,11 @@ import type {
 import { createDefaultGenerationFormatOptions, resolveGenerationFormatOptions, sameGenerationFormatOptions } from "./formatOptions";
 
 export const GENERATION_TABLES = ["region", "nation", "supplier", "customer", "part", "partsupp", "orders", "lineitem"] as const satisfies readonly GenerationTable[];
-export const GENERATION_FORMATS = ["parquet", "orc", "avro", "csv", "paimon", "iceberg", "delta", "hudi"] as const satisfies readonly GenerationFormat[];
+export const GENERATION_FORMATS = ["parquet", "avro", "csv", "paimon", "iceberg", "delta"] as const satisfies readonly GenerationFormat[];
 export const GENERATION_SCALES = ["0.001", "0.01", "0.1", "1"] as const satisfies readonly GenerationScaleFactor[];
 export const GENERATION_TARGET_KINDS = {
-  parquet: "parquetFile", orc: "orcFile", avro: "avroFile", csv: "csvFile",
-  paimon: "paimonTable", iceberg: "icebergTable", delta: "deltaTable", hudi: "hudiTable",
+  parquet: "parquetFile", avro: "avroFile", csv: "csvFile",
+  paimon: "paimonTable", iceberg: "icebergTable", delta: "deltaTable",
 } as const;
 
 export interface GenerationDraft {

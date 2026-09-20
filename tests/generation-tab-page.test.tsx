@@ -38,7 +38,7 @@ describe("generation Tab page", () => {
   test("shows progress and the way to cancel while the walk is on, and no outputs", () => {
     const markup = render(generationJob("generating"));
     expect(markup).toContain("Progress");
-    expect(markup).toContain("nation · ORC");
+    expect(markup).toContain("nation · Parquet");
     expect(markup).toContain("Cancel generation");
     expect(markup).toContain("Writer configuration");
     expect(markup).not.toContain("Published outputs");
@@ -50,9 +50,9 @@ describe("generation Tab page", () => {
     expect(markup).toContain('class="generation-flow is-complete"');
     expect(markup.match(/generation-flow__step is-done/g)).toHaveLength(4);
     expect(markup).toContain("Published outputs");
-    expect(markup).toContain('aria-label="Open region · ORC"');
-    expect(markup).toContain('aria-label="Open nation · ORC"');
-    expect(markup).toContain("/Data/tpch-0.01-20260904-1711/orc/nation.orc");
+    expect(markup).toContain('aria-label="Open region · Parquet"');
+    expect(markup).toContain('aria-label="Open nation · Parquet"');
+    expect(markup).toContain("/Data/tpch-0.01-20260904-1711/parquet/nation.parquet");
     expect(markup).toContain("1.10 KiB published");
     expect(markup).toContain("Reveal in Finder");
     expect(markup).toContain("New batch");
@@ -89,8 +89,9 @@ describe("generation Tab page", () => {
   });
   test("freezes the accepted writer settings with their full precision", () => {
     const snapshot = generationJob("completed");
-    snapshot.formatOptions.orc.bloomColumns = "keys";
-    snapshot.formatOptions.orc.bloomFpp = 0.00010001;
+    snapshot.formatOptions.parquet.bloomColumns = "keys";
+    snapshot.formatOptions.parquet.bloomFpp = 0.00010001;
+    snapshot.formatOptions.parquet.pageRows = 10_000;
     const markup = render(snapshot);
     expect(markup).toContain("0.00010001");
     expect(markup).toContain("TPC-H key columns");

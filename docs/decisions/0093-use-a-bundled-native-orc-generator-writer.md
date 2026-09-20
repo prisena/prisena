@@ -1,6 +1,13 @@
 # ADR-0093: Use a bundled native ORC Generator writer
 
 > [!WARNING]
+> **Writer selection superseded by
+> [ADR-0147](0147-retire-non-rust-orc-and-hudi-generation.md).**
+> ORC generation is removed from the supported application. The C++ helper,
+> its preparation and the dated gates below are historical; ORC inspection
+> and Query remain supported by the Rust reader.
+
+> [!WARNING]
 > **Helper ownership superseded by
 > [ADR-0146](0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > The ORC writer remains one exact bundled one-shot native helper, but the

@@ -1,5 +1,5 @@
 //! The one seam between the orchestrator and the tools it drives. Production
-//! runs real Cargo, Bun, Python and the freshly built Worker; tests substitute
+//! runs real Cargo, Bun and the freshly built Worker; tests substitute
 //! deterministic fakes that write the same artifact shapes. The seam carries no
 //! selection: every request already comes from the fixed plan.
 
@@ -44,15 +44,6 @@ pub struct CargoBuildRequest {
     pub extra_arguments: Vec<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HelperRequest {
-    pub helper_id: String,
-    pub script: String,
-    /// `None` prepares; `Some(copy)` verifies an exact copied tree.
-    pub verify_copy: Option<PathBuf>,
-    pub phase: String,
-}
-
 /// One root `package.json` script run through the pinned package manager.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BunScriptRequest {
@@ -85,13 +76,6 @@ pub trait BuildExecutor: Send + Sync {
         executable: &Path,
         trace: &mut BuildTrace,
     ) -> Result<Vec<u8>, BuildFailure>;
-    /// Run one helper preparation or verification script.
-    fn helper(
-        &self,
-        repository_root: &Path,
-        request: &HelperRequest,
-        trace: &mut BuildTrace,
-    ) -> Result<(), BuildFailure>;
     /// Run one root package script (frontend build, icon compilation).
     fn bun_script(
         &self,
@@ -203,25 +187,6 @@ impl BuildExecutor for NativeExecutor {
             wall_milliseconds: started.elapsed().as_millis().to_string(),
         });
         Ok(bytes)
-    }
-
-    fn helper(
-        &self,
-        repository_root: &Path,
-        request: &HelperRequest,
-        trace: &mut BuildTrace,
-    ) -> Result<(), BuildFailure> {
-        let mut command = Command::new("python3");
-        command.current_dir(repository_root).arg(&request.script);
-        if let Some(copy) = &request.verify_copy {
-            command.arg("--verify-copy").arg(copy);
-        }
-        run_logged_command(
-            command,
-            &format!("helper:{}:{}", request.helper_id, request.phase),
-            &request.helper_id,
-            trace,
-        )
     }
 
     fn bun_script(

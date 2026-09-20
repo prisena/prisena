@@ -2,8 +2,8 @@ import type { MessageKey } from "../i18n";
 import type { GenerationFormat, GenerationFormatOptions, GenerationParquetOptions } from "../types";
 
 export const GENERATION_FORMAT_LABELS: Record<GenerationFormat, MessageKey> = {
-  parquet: "generator.formatParquet", orc: "generator.formatOrc", avro: "generator.formatAvro", csv: "generator.formatCsv",
-  paimon: "generator.formatPaimon", iceberg: "generator.formatIceberg", delta: "generator.formatDelta", hudi: "generator.formatHudi",
+  parquet: "generator.formatParquet", avro: "generator.formatAvro", csv: "generator.formatCsv",
+  paimon: "generator.formatPaimon", iceberg: "generator.formatIceberg", delta: "generator.formatDelta",
 };
 
 export function createDefaultGenerationFormatOptions(): GenerationFormatOptions {
@@ -13,13 +13,11 @@ export function createDefaultGenerationFormatOptions(): GenerationFormatOptions 
   });
   return {
     parquet: parquet(),
-    orc: { compression: "zlib", stripeMiB: 64, bufferKiB: 256, rowIndexStride: 10000, bloomColumns: "none", bloomFpp: 0.05 },
     avro: { blockKiB: 16, codec: "null" },
     csv: { lineEnding: "crlf", quoteStyle: "necessary" },
     paimon: { targetFileMiB: 32, parquetBufferMiB: 16, bucketCount: -1, compression: "zstd", metadataStats: "full" },
     iceberg: { dataFileRows: 65536, parquet: parquet() },
     delta: { dataFileRows: 65536, parquet: parquet() },
-    hudi: { indexType: "simple", compression: "none", rowGroupMiB: 8, pageKiB: 1024, maxFileMiB: 64 },
   };
 }
 
@@ -56,12 +54,6 @@ const tableFields = (): GenerationOptionField[] => [
 /** Only these statically declared native options can be edited or projected. */
 export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly GenerationOptionField[]> = {
   parquet: parquetFields,
-  orc: [
-    choiceField("compression", "generator.options.compression", [["none", "generator.options.uncompressed"], ["zlib", "generator.options.zlib"], ["snappy", "generator.options.snappy"], ["zstd", "generator.options.zstd"]]),
-    numberField("stripeMiB", "generator.options.stripeMiB", 1, 128),
-    numberField("bufferKiB", "generator.options.bufferKiB", 4, 1024),
-    numberField("rowIndexStride", "generator.options.rowIndexStride", 1000, 1000000, 0), bloomField, bloomFpp,
-  ],
   avro: [
     numberField("blockKiB", "generator.options.blockKiB", 1, 1024),
     choiceField("codec", "generator.options.codec", [["null", "generator.options.uncompressed"], ["deflate", "generator.options.deflate"], ["snappy", "generator.options.snappy"], ["zstandard", "generator.options.zstd"]]),
@@ -79,18 +71,11 @@ export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly Generat
   ],
   iceberg: tableFields(),
   delta: tableFields(),
-  hudi: [
-    choiceField("indexType", "generator.options.hudiIndexType", [["simple", "generator.options.simpleIndex"], ["bloom", "generator.options.bloomIndex"]]),
-    choiceField("compression", "generator.options.compression", compressionChoices),
-    numberField("rowGroupMiB", "generator.options.rowGroupMiB", 1, 64),
-    numberField("pageKiB", "generator.options.pageKiB", 4, 1024),
-    numberField("maxFileMiB", "generator.options.maxFileMiB", 1, 128),
-  ],
 };
 
 export const GENERATION_OPTION_NOTES: Record<GenerationFormat, MessageKey> = {
-  parquet: "generator.options.parquetNote", orc: "generator.options.orcNote", avro: "generator.options.avroNote", csv: "generator.options.csvNote",
-  paimon: "generator.options.paimonNote", iceberg: "generator.options.icebergNote", delta: "generator.options.deltaNote", hudi: "generator.options.hudiNote",
+  parquet: "generator.options.parquetNote", avro: "generator.options.avroNote", csv: "generator.options.csvNote",
+  paimon: "generator.options.paimonNote", iceberg: "generator.options.icebergNote", delta: "generator.options.deltaNote",
 };
 
 export function generationOptionId(format: GenerationFormat, key: string): string { return `${format}.${key}`; }
@@ -146,12 +131,7 @@ export function generationOptionProblems(options: GenerationFormatOptions, selec
       const parquet = format === "parquet" ? options.parquet : options[format].parquet;
       if (parquet.statistics === "page" && !parquet.offsetIndex) problems.push({ format, key: format === "parquet" ? "offsetIndex" : "parquet.offsetIndex", message: "generator.options.pageRequiresOffsets" });
     }
-    if (format === "orc" && options.orc.rowIndexStride === 0 && options.orc.bloomColumns !== "none") problems.push({ format, key: "rowIndexStride", message: "generator.options.bloomRequiresRowIndex" });
     if (format === "paimon" && Math.max(1, options.paimon.bucketCount) * options.paimon.parquetBufferMiB > 256) problems.push({ format, key: "parquetBufferMiB", message: "generator.options.bucketBufferLimit" });
-    if (format === "hudi") {
-      if (options.hudi.pageKiB > options.hudi.rowGroupMiB * 1024) problems.push({ format, key: "pageKiB", message: "generator.options.pageExceedsGroup" });
-      if (options.hudi.rowGroupMiB > options.hudi.maxFileMiB) problems.push({ format, key: "rowGroupMiB", message: "generator.options.groupExceedsFile" });
-    }
   }
   return problems;
 }

@@ -1,6 +1,6 @@
 //! Bounded tree walking, copying, measuring and atomic replacement shared by
 //! staging, application assembly and verification. Every walk rejects
-//! symlinks (except the contained helper symlinks it materializes), special
+//! symlinks, special
 //! files and empty directories; every write creates a new file and re-measures
 //! it so a race during copy cannot leave a mismeasured artifact behind.
 
@@ -131,18 +131,9 @@ pub(crate) fn ensure_workspace_directory(
 }
 
 pub(crate) fn collect_tree_sources(root: &Path) -> Result<Vec<TreeSource>, BuildFailure> {
-    collect_tree_sources_with_options(root, false)
-}
-
-pub(crate) fn collect_tree_sources_with_options(
-    root: &Path,
-    materialize_file_symlinks: bool,
-) -> Result<Vec<TreeSource>, BuildFailure> {
     fn visit(
         root: &Path,
-        boundary: &Path,
         directory: &Path,
-        materialize_file_symlinks: bool,
         files: &mut Vec<TreeSource>,
         total: &mut u64,
     ) -> Result<bool, BuildFailure> {
@@ -166,14 +157,7 @@ pub(crate) fn collect_tree_sources_with_options(
             let metadata = fs::symlink_metadata(&path)
                 .map_err(|_| BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree"))?;
             if metadata.is_dir() && !metadata.file_type().is_symlink() {
-                if !visit(
-                    root,
-                    boundary,
-                    &path,
-                    materialize_file_symlinks,
-                    files,
-                    total,
-                )? {
+                if !visit(root, &path, files, total)? {
                     return Err(BuildFailure::new(
                         BuildFailureCode::ActiveTreeMismatch,
                         "empty-directory",
@@ -205,44 +189,6 @@ pub(crate) fn collect_tree_sources_with_options(
                     source_path: path,
                     measurement,
                 });
-            } else if metadata.file_type().is_symlink() && materialize_file_symlinks {
-                let target = fs::read_link(&path).map_err(|_| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-symlink")
-                })?;
-                if target.is_absolute() {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "tree-symlink",
-                    ));
-                }
-                let source_path = path.canonicalize().map_err(|_| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-symlink")
-                })?;
-                if !source_path.starts_with(boundary) {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "tree-symlink-boundary",
-                    ));
-                }
-                let measurement = measure_regular_file(&source_path, MAX_ARTIFACT_FILE_BYTES)?;
-                *total = total.checked_add(measurement.bytes).ok_or_else(|| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-bytes")
-                })?;
-                if files.len() >= MAX_STAGED_FILES || *total > MAX_STAGED_BYTES {
-                    return Err(BuildFailure::new(
-                        BuildFailureCode::ActiveTreeMismatch,
-                        "tree-bound",
-                    ));
-                }
-                let relative = path.strip_prefix(root).map_err(|_| {
-                    BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree-path")
-                })?;
-                validate_relative_path(relative)?;
-                files.push(TreeSource {
-                    relative_path: relative.to_path_buf(),
-                    source_path,
-                    measurement,
-                });
             } else {
                 return Err(BuildFailure::new(
                     BuildFailureCode::ActiveTreeMismatch,
@@ -253,19 +199,9 @@ pub(crate) fn collect_tree_sources_with_options(
         Ok(nonempty)
     }
 
-    let boundary = root
-        .canonicalize()
-        .map_err(|_| BuildFailure::new(BuildFailureCode::ActiveTreeMismatch, "tree"))?;
     let mut files = Vec::new();
     let mut total = 0;
-    if !visit(
-        root,
-        &boundary,
-        root,
-        materialize_file_symlinks,
-        &mut files,
-        &mut total,
-    )? {
+    if !visit(root, root, &mut files, &mut total)? {
         return Err(BuildFailure::new(
             BuildFailureCode::ActiveTreeMismatch,
             "empty-tree",

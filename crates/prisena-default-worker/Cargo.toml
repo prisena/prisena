@@ -11,7 +11,7 @@ publish = false
 # Workspace development exercises only the explicitly non-shipping adapter.
 # Production always uses `--no-default-features --features all-formats`.
 default = ["lifecycle-test-adapter"]
-lifecycle-test-adapter = ["dep:prisena-generator", "prisena-generator/all-writers"]
+lifecycle-test-adapter = ["dep:prisena-generator"]
 format-parquet = [
     "dep:async-trait",
     "dep:bytes",
@@ -34,12 +34,10 @@ format-orc = [
     "dep:http",
     "dep:object_store",
     "dep:prisena-capture",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:prisena-orc",
     "dep:reqwest",
     "dep:url",
-    "prisena-generator/orc-writer",
 ]
 format-avro = [
     "dep:async-trait",
@@ -132,14 +130,12 @@ format-hudi = [
     "dep:http",
     "dep:object_store",
     "dep:prisena-capture",
-    "dep:prisena-generator",
     "dep:prisena-model",
     "dep:prisena-hudi",
     "dep:prisena-parquet",
     "dep:reqwest",
     "dep:rustix",
     "dep:url",
-    "prisena-generator/hudi-writer",
 ]
 all-formats = [
     "format-parquet",

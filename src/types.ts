@@ -3301,7 +3301,7 @@ export interface WorkspaceRootRemoteFacts {
 /** Window-owned test-data generation. IDs authorize native operations; paths are display-only. */
 export type GenerationScaleFactor = "0.001" | "0.01" | "0.1" | "1";
 export type GenerationTable = "region" | "nation" | "supplier" | "customer" | "part" | "partsupp" | "orders" | "lineitem";
-export type GenerationFormat = "parquet" | "orc" | "avro" | "csv" | "paimon" | "iceberg" | "delta" | "hudi";
+export type GenerationFormat = "parquet" | "avro" | "csv" | "paimon" | "iceberg" | "delta";
 export type GenerationPhase = "preparing" | "generating" | "finalizing" | "completed" | "canceling" | "canceled" | "failed";
 export type GenerationDestination =
   | { kind: "workspace"; rootId: string }
@@ -3320,14 +3320,6 @@ export interface GenerationParquetOptions {
   bloomColumns: GenerationBloomColumns;
   bloomFpp: number;
 }
-export interface GenerationOrcOptions {
-  compression: "none" | "zlib" | "snappy" | "zstd";
-  stripeMiB: number;
-  bufferKiB: number;
-  rowIndexStride: number;
-  bloomColumns: GenerationBloomColumns;
-  bloomFpp: number;
-}
 export interface GenerationAvroOptions { blockKiB: number; codec: "null" | "deflate" | "snappy" | "zstandard" }
 export interface GenerationCsvOptions { lineEnding: "lf" | "crlf"; quoteStyle: "necessary" | "always" }
 export interface GenerationPaimonOptions {
@@ -3338,22 +3330,13 @@ export interface GenerationPaimonOptions {
   metadataStats: "none" | "counts" | "full";
 }
 export interface GenerationTableParquetOptions { dataFileRows: number; parquet: GenerationParquetOptions }
-export interface GenerationHudiOptions {
-  indexType: "simple" | "bloom";
-  compression: GenerationParquetCompression;
-  rowGroupMiB: number;
-  pageKiB: number;
-  maxFileMiB: number;
-}
 export interface GenerationFormatOptions {
   parquet: GenerationParquetOptions;
-  orc: GenerationOrcOptions;
   avro: GenerationAvroOptions;
   csv: GenerationCsvOptions;
   paimon: GenerationPaimonOptions;
   iceberg: GenerationTableParquetOptions;
   delta: GenerationTableParquetOptions;
-  hudi: GenerationHudiOptions;
 }
 export interface GenerationRequest {
   destination: GenerationDestination;

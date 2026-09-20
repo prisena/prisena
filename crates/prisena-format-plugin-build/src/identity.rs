@@ -120,7 +120,6 @@ pub(crate) fn artifact_content_identity(artifacts: &[ArtifactFileDeclarationV1])
 fn artifact_role_name(role: ArtifactFileRole) -> &'static str {
     match role {
         ArtifactFileRole::Worker => "worker",
-        ArtifactFileRole::Helper => "helper",
         ArtifactFileRole::PrivateSchema => "privateSchema",
         ArtifactFileRole::Resource => "resource",
         ArtifactFileRole::Notice => "notice",

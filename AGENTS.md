@@ -30,7 +30,8 @@ source repository.
   (`scripts/check-host-graph.sh`) rejects every engine, format, Worker-runtime
   and helper package on both macOS targets. The shipped application is that
   host plus the one `prisena-default-worker` package with all eight production
-  format adapters, unconditional DataFusion and both helper closures, staged
+  format adapters, unconditional DataFusion and six Rust Generator writers,
+  with ORC/Hudi Generate and their C++/JVM helpers retired by ADR-0147, staged
   by the fixed Application Build Plan (`bun run prisena:dev|build`; the
   `tauri` package script no longer exists). Open, live reads, Query and
   Generate run as Worker Jobs over the private tonic/prost gRPC lanes;
@@ -113,9 +114,9 @@ Use a single-context layout with `CONTEXT.md` at the repository root and archite
 
 ## Product scope
 
-For Generator Activity, output authority, cancellation/publication, bundled
-Java resources, or generated-output verification, read `docs/DATA_GENERATOR.md`
-and ADR-0091/ADR-0089. ADR-0088 records the audited Hudi file-URI conversion patch.
+For Generator Activity, output authority, cancellation/publication or
+generated-output verification, read `docs/DATA_GENERATOR.md` and
+ADR-0147/ADR-0091/ADR-0089. ADR-0088 records the audited Hudi file-URI conversion patch.
 Generation creates only new local output trees; existing Session providers,
 SQL, remote transports and opened tables remain read-only.
 
@@ -991,7 +992,7 @@ changes the canonical fixture.
 | Rust metadata or query code | Rust format, unit tests, and Clippy |
 | Tauri command, payload, or capability | All frontend and Rust checks plus native smoke test |
 | Fixture generator or tracked Parquet | Generate and smoke-query a disposable fixture; run Rust checks |
-| Offline Generator | Run generator lifecycle/writer tests, the prepared-resource 64-output core Open/Query and real Java cancellation matrix in `docs/DATA_GENERATOR.md`, resource verification, frontend/native gates and offline `.app` smoke |
+| Offline Generator | Run the six Rust writer tests, Worker Job/cancellation/publication gates, frontend/native Generator checks, and offline `.app` smoke; verify ORC/Hudi Generate Functions and helper resources are absent while their Open/Query tests still pass |
 | Paimon table inspection, containment, or query code | Rust format, unit tests including the containment and adversarial-fixture cases, and Clippy; native smoke test (below) before any release claims Paimon support |
 | Iceberg, Delta, or Hudi table inspection/query code | Format-leaf and core deterministic matrices, Rust format/locked workspace tests/Clippy, strict frontend decoder and Account Grid tests, and Browser Mock; additionally require that format's real Silo, native WKWebView, signing/notarization, and shipping-exclusion gates to pass before a remote or release claim |
 | Tracked fixtures under `test-data/paimon/` | Regenerate only through the reference Java Paimon/Spark pipeline in `docs/research/paimon-snapshot-correctness-verification.md`; do not hand-edit tracked Avro/ORC bytes |
