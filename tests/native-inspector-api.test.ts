@@ -5,7 +5,7 @@ import { completeNativeCapabilities, createFakeHost, parquetOpenResult, type Fak
 
 const capabilities = completeNativeCapabilities();
 
-const root = { kind: "localDirectory", rootId: "root-1", displayName: "workspace", displayPath: "/workspace" };
+const root = { kind: "localDirectory", rootId: "root-1", displayName: "workspace", displayPath: "/workspace" } as const;
 const entries: WorkspaceEntry[] = [
   { entryId: "entry-1", structuralKind: "file", recognition: { status: "candidate", targetKind: "parquet" }, name: "orders.parquet", relativeDisplayPath: "orders.parquet" },
   { entryId: "entry-2", structuralKind: "directory", recognition: { status: "candidate", targetKind: "paimon" }, name: "orders_paimon", relativeDisplayPath: "orders_paimon" },
@@ -48,6 +48,80 @@ async function listWorkspace(native: ReturnType<typeof api>["native"]) {
 }
 
 describe("native inspector data layer", () => {
+  test("a picked Root is immediately usable and removal releases only discovery", async () => {
+    const { host, native } = api({
+      job: () => ({ privatePayload: parquetOpenResult() }),
+      command: (command, args) => {
+        if (command === "pick_local_workspace_root") return { kind: "boundCaller", root };
+        if (command === "remove_workspace_root") return true;
+        return workspaceCommands(command, args);
+      },
+    });
+    expect(await native.pickWorkspaceRoot()).toEqual({ kind: "boundCaller", root });
+    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
+    const opened = await native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-picked");
+    if (opened.kind !== "opened") throw new Error("expected a new Session");
+    expect(host.commands()).not.toContain("get_window_workspace_root");
+    expect(await native.removeWorkspaceRoot(root.rootId)).toBe(true);
+    expect(native.hasSession(opened.overview.sessionId)).toBe(true);
+    await expect(native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-removed"))
+      .rejects.toThrow("not listed in this Window");
+    expect(host.commands()).not.toContain("close_format_session");
+  });
+
+  for (const entrypoint of ["pickWorkspaceRoot", "openMountedRoot"] as const) {
+    test.each(["focusedExisting", "openedWindow"] as const)(`${entrypoint} leaves a %s Root with its other Window`, async (kind) => {
+      const foreignRoot = { ...root, rootId: "root-other" };
+      const { host, native } = api({
+        job: () => ({ privatePayload: parquetOpenResult() }),
+        command: (command, args) => {
+          if (command === "pick_local_workspace_root" || command === "open_mounted_root") {
+            return { kind, windowId: "window-other", root: foreignRoot };
+          }
+          if (command === "list_workspace_entries" && args?.rootId === foreignRoot.rootId) {
+            return { rootId: foreignRoot.rootId, generation: 1, truncated: false, items: [entries[0]] };
+          }
+          return workspaceCommands(command, args);
+        },
+      });
+      await listWorkspace(native);
+      const result = entrypoint === "pickWorkspaceRoot"
+        ? await native.pickWorkspaceRoot()
+        : await native.openMountedRoot("mount-other", "newWindow");
+      expect(result).toEqual({ kind, windowId: "window-other" });
+      await native.listWorkspaceEntries(foreignRoot.rootId, undefined, undefined, 100);
+      await expect(native.activateWorkspaceEntry(foreignRoot.rootId, "entry-1", "fresh", "open-foreign"))
+        .rejects.toThrow("not listed in this Window");
+      expect(host.commands()).not.toContain("accept_workspace_entry_source");
+      const own = await native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-own");
+      expect(own.kind).toBe("opened");
+    });
+  }
+
+  test("invalid or failed mounts publish no Root and a later retry can bind it", async () => {
+    let fail = true;
+    const { host, native } = api({
+      job: () => ({ privatePayload: parquetOpenResult() }),
+      command: (command, args) => {
+        if (command === "open_mounted_root") {
+          if (fail) throw new Error("Connection unavailable");
+          return { kind: "boundCaller", root };
+        }
+        return workspaceCommands(command, args);
+      },
+    });
+    await expect(native.openMountedRoot("")).rejects.toThrow("identity is required");
+    expect(host.commands()).toEqual([]);
+    await expect(native.openMountedRoot("mount-1")).rejects.toThrow("Connection unavailable");
+    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
+    await expect(native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-failed"))
+      .rejects.toThrow("not listed in this Window");
+    fail = false;
+    await native.openMountedRoot("mount-1");
+    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
+    expect((await native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-retried")).kind).toBe("opened");
+  });
+
   test("opens a Workspace entry through source acceptance and the Job protocol, folding the attachment into the Overview", async () => {
     const readings: string[] = [];
     const { host, native } = api({

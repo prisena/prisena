@@ -1,6 +1,101 @@
 import { describe, expect, test } from "bun:test";
 import { inspectorApi } from "../src/api";
-import { mockOverview } from "../src/mockData";
+import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
+import { mockOverview, mockPaimonOverview } from "../src/mockData";
+import { completeNativeCapabilities, createFakeHost, parquetOpenResult, tableOpenResult } from "./nativeHostFake";
+
+describe("Workspace discovery native facade", () => {
+  test.each(["paimon", "parquet"] as const)("opens a newly mounted %s entry without a separate Root synchronization", async (format) => {
+    const root = {
+      kind: "objectStore",
+      rootId: `root.mounted.${format}`,
+      displayName: "Warehouse",
+      displayPath: "s3://warehouse/tables/",
+      remote: {
+        mountId: "mount.warehouse",
+        connectionId: "connection.warehouse",
+        connectionName: "Warehouse",
+        connectionRevision: "revision.warehouse.1",
+        transport: "httpsSystemTrust",
+      },
+    } as const;
+    const entry = {
+      entryId: `entry.mounted.${format}`,
+      structuralKind: format === "paimon" ? "directory" : "file",
+      name: format === "paimon" ? "orders" : "orders.parquet",
+      relativeDisplayPath: format === "paimon" ? "orders" : "orders.parquet",
+    };
+    const host = createFakeHost({
+      job: () => ({
+        privatePayload: format === "paimon"
+          ? tableOpenResult("paimon", { ...mockPaimonOverview })
+          : parquetOpenResult(),
+        progress: [],
+      }),
+      command: (command) => {
+        if (command === "open_mounted_root") return { kind: "boundCaller", root };
+        if (command === "list_workspace_entries") return {
+          rootId: root.rootId, generation: 1, truncated: false,
+          items: [{ ...entry, recognition: { status: "checking" } }],
+        };
+        if (command === "recognize_workspace_entries") return {
+          rootId: root.rootId, generation: 1, remaining: 0,
+          items: [{ ...entry, recognition: { status: "candidate", targetKind: format } }],
+        };
+        if (command === "remove_workspace_root") return true;
+        // The normal mount flow must not depend on a later registry-change
+        // event or get_window_workspace_root call to seed its own cache.
+        throw new Error(`unexpected command ${command}`);
+      },
+    });
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: { __TAURI_INTERNALS__: { invoke: host.transport } },
+    });
+    const capabilities = completeNativeCapabilities();
+    bindNativeFormatCapabilities(() => capabilities);
+
+    try {
+      const opened = await inspectorApi.openMountedRoot(root.remote.mountId);
+      expect(opened).toEqual({ kind: "boundCaller", root });
+      const page = await inspectorApi.listWorkspaceEntries(root.rootId);
+      await inspectorApi.recognizeWorkspaceEntries(root.rootId, page.generation);
+      const activation = await inspectorApi.activateWorkspaceEntry(
+        root.rootId, entry.entryId, "focusOrOpen", `open.mounted.${format}`,
+      );
+      if (activation.kind !== "opened") throw new Error("expected a new Session");
+      expect(activation.overview.targetKind).toBe(format === "paimon" ? "paimonTable" : "parquetFile");
+      expect(activation.overview.sourceAccess).toMatchObject({
+        kind: "remote", connectionId: root.remote.connectionId,
+        connectionRevision: root.remote.connectionRevision,
+      });
+      expect(host.calls.find((call) => call.command === "accept_workspace_entry_source")?.args).toEqual({
+        request: {
+          operationKey: `${format}.open.v1`, openRequestId: `open.mounted.${format}`,
+          selection: {
+            kind: format === "paimon" ? "tableRoot" : "standaloneFile",
+            rootId: root.rootId, entryId: entry.entryId,
+          },
+        },
+      });
+      expect(host.commands()).toContain("acknowledge_format_job_result");
+      expect(host.commands()).not.toContain("get_window_workspace_root");
+
+      // Discovery removal forgets the Root but keeps an already-open Session.
+      await inspectorApi.removeWorkspaceRoot(root.rootId);
+      await expect(inspectorApi.activateWorkspaceEntry(
+        root.rootId, entry.entryId, "fresh", `open.removed.${format}`,
+      )).rejects.toThrow("not listed in this Window");
+      expect(host.commands()).not.toContain("close_format_session");
+      await inspectorApi.closeInspectionSession(activation.overview.sessionId);
+    } finally {
+      await inspectorApi.removeWorkspaceRoot(root.rootId);
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+});
 
 describe("Workspace discovery browser adapter", () => {
   test("accepts an explicit empty relative path only for a mounted-root Paimon target", async () => {
