@@ -14,6 +14,7 @@ import type {
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
 import { PaimonFileRouteView } from "../../components/paimon/PaimonFileRouteView";
+import { projectPaimonNavigation } from "./paimonNavigation";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -606,6 +607,7 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
     );
   },
   projectData: projectPaimonData,
+  projectNavigation: projectPaimonNavigation,
   renderFile(input: FormatFilePresentationInput) {
     if (
       input.route.kind !== "paimonTable"
