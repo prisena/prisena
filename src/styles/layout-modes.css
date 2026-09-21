@@ -297,7 +297,6 @@
 }
 
 @media (max-width: 1180px) {
-  .prototype-label { display: none; }
   .app-chrome { gap: 8px; }
   .app-chrome__identity > div { gap: 0; }
   .plan-structured-view { grid-template-columns: minmax(0, 1fr); }

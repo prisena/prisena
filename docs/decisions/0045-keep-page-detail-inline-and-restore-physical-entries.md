@@ -240,4 +240,4 @@ Introspect as native structure.
 - [ADR-0043: Separate Physical entries from Preview](0043-separate-physical-entries-from-preview.md)
 - [ADR-0044: Move physical Page introspection into the Editor](0044-move-page-introspection-into-the-editor.md)
 - [Issue #93: Explore upstream parquet-rs decoded-value provenance](https://github.com/prisena/prisena/issues/93)
-- [Local Prototype Acceptance](../LOCAL_PROTOTYPE_ACCEPTANCE.md)
+- [Local Acceptance](../LOCAL_ACCEPTANCE.md)

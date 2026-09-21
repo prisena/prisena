@@ -198,4 +198,4 @@ structural addressing and forbidding caller-selected paths or byte ranges.
 - [ADR-0040: Split Preview and Run Result into contextual Tool Views](0040-split-preview-and-run-result-tool-views.md)
 - [ADR-0041: Add bounded Parquet Page Detail evidence](0041-add-bounded-parquet-page-detail-evidence.md)
 - [ADR-0042: Project Page Detail through Overview and Preview](0042-project-page-detail-through-overview-and-preview.md)
-- [Local Prototype Acceptance](../LOCAL_PROTOTYPE_ACCEPTANCE.md)
+- [Local Acceptance](../LOCAL_ACCEPTANCE.md)

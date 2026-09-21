@@ -100,4 +100,4 @@ reacceptance remain separate gates.
 - [ADR-0032: Reuse bounded Code-OSS visual primitives through Prisena adapters](0032-reuse-bounded-code-oss-visual-primitives.md)
 - [ADR-0035: Refine Tool regions and active-context projections](0035-refine-tool-regions-and-active-context-projections.md)
 - [VS Code 1.132 upstream reuse manifest](../UPSTREAM_VSCODE.md)
-- [Local Prototype Acceptance](../LOCAL_PROTOTYPE_ACCEPTANCE.md)
+- [Local Acceptance](../LOCAL_ACCEPTANCE.md)

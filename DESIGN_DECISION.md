@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-This index replaces the prototype's original one-page UI decision note. Its
+This index replaces the project's original one-page UI decision note. Its
 decision and rationale are preserved in ADR-0002.
 
 Decision records:

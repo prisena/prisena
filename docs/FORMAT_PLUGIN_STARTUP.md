@@ -290,6 +290,6 @@ The complete dated gate matrix, CI Silo result and rollback limit are in
 - Exact development/application resource copy and both macOS architecture
   build matrices. Browser Mock cannot close native startup/loss gates.
 
-Prisena remains a local inspection prototype. This contract makes no claim of
+Prisena remains a local inspection application under development. This contract makes no claim of
 runtime third-party plugins, another-language SDK, signed/notarized distribution
 or remote release acceptance.

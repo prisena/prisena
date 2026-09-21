@@ -1,6 +1,6 @@
 # Connection-based S3-compatible remote reading
 
-- **Status:** Implemented prototype paths for guarded remote Parquet, ORC,
+- **Status:** Implemented development paths for guarded remote Parquet, ORC,
   Avro, CSV, Paimon, Iceberg, Delta, and Hudi, including core composition and
   deterministic authority/lifecycle matrices. On 2026-08-30 the exact pinned
   arm64 Silo lane passed signed discovery; Parquet, Paimon, Iceberg, Delta, and

@@ -458,7 +458,7 @@ function PrototypeWorkbench({ variant }: { variant: VariantKey }) {
   };
 
   return (
-    <div ref={rootRef} className="prototype-root pdi-prototype-root">
+    <div ref={rootRef} className="app-root pdi-prototype-root">
       <div className="inspector-workbench pdi-workbench" data-variant={variant}>
         <AppChrome
           center={(

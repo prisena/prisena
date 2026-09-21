@@ -478,5 +478,5 @@ acceptance.
 
 Browser Mock and isolated gRPC tests are supporting evidence only. Earlier
 helper tests are historical and do not prove current ORC/Hudi generation.
-Prisena remains a local macOS inspection prototype; signing, notarization and
+Prisena remains a local macOS inspection application under development; signing, notarization and
 remote/distribution acceptance remain separate and unclaimed.

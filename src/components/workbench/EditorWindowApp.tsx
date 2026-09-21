@@ -84,7 +84,7 @@ export function EditorWindowApp({ id }: { id: string }) {
     // owner already revealed for it (ADR-0125).
     if (props) parentEditorWindowHost()?.didRender(id, window, props);
   }, [id, props, t]);
-  return <div className="prototype-root editor-window-root">
+  return <div className="app-root editor-window-root">
     {props ? <InspectorWorkbench {...props} auxiliaryWindow />
       : explaining ? <div className="empty-table" role="status">{t(failed ? "workspace.editorWindowUnavailable" : "workspace.editorWindowLoading")}</div>
       : null}

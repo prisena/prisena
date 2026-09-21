@@ -214,7 +214,7 @@ wrong results.
 ### 5.3 What is not defended
 
 - **Symlinks.** A validated plain name may still be a symlink out of the subtree.
-  Path-based containment is an existing documented prototype limitation and
+  Path-based containment is an existing documented application limitation and
   release blocker; its fix is descriptor-relative, no-follow traversal across the
   whole native layer.
 - **Denial of service.** Manifest Avro decoding is unbounded in decompressed size

@@ -138,13 +138,20 @@ Unchanged from ADR-0047 and reproduced here because it is easy to erode:
   source**, edited directly or through Icon Composer, which opens the format.
   Nothing generates it.
 - `src-tauri/icons/` stays **entirely ignored**. No un-ignored subpath.
-- `bun run icon` compiles only — run `actool` against the tracked document, copy
-  `Assets.car` and `AppIcon.icns` into `src-tauri/icons/`.
-- `beforeDevCommand` and `beforeBuildCommand` both run `bun run icon` before
-  starting Vite/build work. A clean worktree therefore recreates the ignored
-  resources before Tauri codegen embeds the development `.icns` or the bundler
-  copies release resources. ADR-0072 records this lifecycle fix.
-- `bundle.icon` lists the `.icns` alone.
+- `bun run icon` compiles the tracked document with `actool`, then derives
+  `AppIcon.png` from the compiled ICNS using `sips`. It publishes `Assets.car`,
+  `AppIcon.icns`, and `AppIcon.png` under `src-tauri/icons/`, preserving existing
+  files when their bytes match, and removes the old generated icon outputs.
+- The Application Build Plan runs `bun run icon` before host compilation in
+  both `dev` and `build`. It owns the lifecycle; Tauri has no build hooks and
+  its bundler stays disabled. This restores ADR-0072's icon-before-codegen
+  guarantee after the ADR-0144 build cutover.
+- `bundle.icon` names `icons/AppIcon.icns` and `icons/AppIcon.png` explicitly.
+  Tauri uses the ICNS as its macOS development app icon and the PNG as its
+  default window icon. Application assembly copies only the ICNS and CAR
+  resources into `Prisena.app`.
+- The native build script tracks both generated icon files as Cargo inputs,
+  so an artwork change refreshes Tauri's cached context on the next build.
 - `--minimum-deployment-target` is `26.0`.
 
 `actool` matches the document by filename: compiling a document not named
@@ -157,7 +164,7 @@ partial `Info.plist`, with no `Assets.car` and no error.
 machine and taste stays with the user. Every assertion below was replayed against
 a deliberate regression and confirmed to fail it.
 
-1. **Artefacts exist.** `Assets.car` and `AppIcon.icns` are present and
+1. **Artefacts exist.** `Assets.car`, `AppIcon.icns`, and `AppIcon.png` are present and
    non-empty. Never trust `actool`'s exit code.
 2. **Four groups, front to back**, with the declared specular and translucency
    values.
@@ -225,7 +232,7 @@ Anyone revisiting this should know the exchange rate rather than rediscover it:
   edge profile, frosting, forward scattering. None of it ships. Apple's guidance
   is that the system draws specular, shadow, bevel, blur and glow, and ADR-0047
   exists because a previous icon drew them itself. The prototype survives under
-  `src/prototypes/icon-glass/` as the design record.
+  `prototypes/icon-glass/` as the design record.
 - **A superellipse corner.** Better in the abstract — a circular arc meeting a
   straight edge leaves a curvature discontinuity a lit rim reveals — but not what
   the artwork does, and measurably so.

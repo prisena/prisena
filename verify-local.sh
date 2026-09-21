@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repository_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-smoke_dir="$(mktemp -d "${TMPDIR:-/tmp}/prisena-local-prototype.XXXXXX")"
+smoke_dir="$(mktemp -d "${TMPDIR:-/tmp}/prisena-local-checks.XXXXXX")"
 trap 'rm -rf "$smoke_dir"' EXIT
 
 if ! command -v bun >/dev/null 2>&1; then
@@ -33,12 +33,12 @@ echo "== Rust tests =="
 echo "== Rust Clippy =="
 (cd "$repository_dir" && cargo clippy --workspace --all-targets --locked -- -D warnings)
 
-echo "== Disposable native fixture and query smoke =="
-(cd "$repository_dir" && cargo run -p prisena-core --locked --example generate_demo_parquet -- "$smoke_dir/prisena-demo.parquet")
+echo "== Disposable Parquet fixture verification =="
+(cd "$repository_dir" && cargo run -p prisena-parquet --locked --example generate_demo_parquet -- "$smoke_dir/prisena-demo.parquet")
 
 echo "== Diff check =="
 (cd "$repository_dir" && git diff --check)
 
 echo
-echo "Automated local prototype checks passed."
-echo "Manual GUI smoke remains required: ./run-prototype.sh"
+echo "Automated local checks passed."
+echo "Manual GUI smoke remains required: bun run dev"

@@ -1,6 +1,6 @@
 /** Compile the tracked Icon Composer document into ignored bundle resources. */
 
-import { copyFileSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,10 +22,41 @@ const result = spawnSync("xcrun", [
 if (result.error) throw result.error;
 if (result.status !== 0) throw new Error(`actool exited with ${result.status}`);
 
-for (const name of ["Assets.car", "AppIcon.icns"]) {
+// Tauri codegen requires a PNG window icon even on macOS. Derive it from
+// the same compiled ICNS used by the Dock, never from a legacy raster asset.
+const png = spawnSync("sips", [
+  "-s", "format", "png", join(compiled, "AppIcon.icns"),
+  "--out", join(compiled, "AppIcon.png"),
+], { cwd: root, stdio: "inherit" });
+if (png.error) throw png.error;
+if (png.status !== 0) throw new Error(`sips exited with ${png.status}`);
+
+const artifacts = ["Assets.car", "AppIcon.icns", "AppIcon.png"];
+for (const name of artifacts) {
+  if (statSync(join(compiled, name)).size === 0) throw new Error(`empty ${name}`);
+}
+for (const name of artifacts) {
   const source = join(compiled, name);
-  if (statSync(source).size === 0) throw new Error(`actool emitted an empty ${name}`);
-  copyFileSync(source, join(output, name));
+  const destination = join(output, name);
+  // Preserve identical codegen inputs so a Worker-only edit keeps the host
+  // build fresh. Assets.car may change under actool; the host never embeds it.
+  if (!existsSync(destination) || !readFileSync(source).equals(readFileSync(destination))) {
+    copyFileSync(source, destination);
+  }
+}
+
+// Retire generated outputs of the old icon pipeline in existing checkouts.
+// The editable source lives outside this ignored directory: ../AppIcon.icon.
+for (const name of [
+  "icon.png", "icon.icns", "icon.ico", "AppIcon.icon",
+  "app-icon-default.svg", "app-icon-dark.svg",
+  "32x32.png", "64x64.png", "128x128.png", "128x128@2x.png",
+  "Square30x30Logo.png", "Square44x44Logo.png", "Square71x71Logo.png",
+  "Square89x89Logo.png", "Square107x107Logo.png", "Square142x142Logo.png",
+  "Square150x150Logo.png", "Square284x284Logo.png", "Square310x310Logo.png",
+  "StoreLogo.png", "android", "ios", "preview",
+]) {
+  rmSync(join(output, name), { recursive: true, force: true });
 }
 
 console.log("compiled src-tauri/AppIcon.icon for macOS 26+");

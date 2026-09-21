@@ -105,4 +105,4 @@ local navigation hierarchy.
 - [ADR-0015: Add Parquet Page inspection and inline current-data preview](0015-add-parquet-page-inspection-and-inline-data-preview.md)
 - [ADR-0040: Split Preview and Run Result into contextual Tool Views](0040-split-preview-and-run-result-tool-views.md)
 - [ADR-0041: Add bounded Parquet Page Detail evidence](0041-add-bounded-parquet-page-detail-evidence.md)
-- [Local Prototype Acceptance](../LOCAL_PROTOTYPE_ACCEPTANCE.md)
+- [Local Acceptance](../LOCAL_ACCEPTANCE.md)

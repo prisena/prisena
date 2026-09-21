@@ -413,7 +413,7 @@ scripts/ci/run-silo-integration.sh
 ```
 
 The required-size Browser matrix and native WKWebView lifecycle are dated
-interaction evidence in `LOCAL_PROTOTYPE_ACCEPTANCE.md`; no repository command
+interaction evidence in `LOCAL_ACCEPTANCE.md`; no repository command
 is presented as a substitute for those observed gates.
 
 ## Original estimate and delivered sequencing

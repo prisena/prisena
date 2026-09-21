@@ -35,7 +35,7 @@ pub(crate) const ICON_FILE: &str = "src-tauri/icons/AppIcon.icns";
 pub(crate) const ASSETS_FILE: &str = "src-tauri/icons/Assets.car";
 pub(crate) const FRONTEND_PACKAGE_MANAGER_KEY: &str = "packageManager";
 pub(crate) const FRONTEND_BUILD_SCRIPT: &str = "build:native";
-pub(crate) const FRONTEND_DEV_SCRIPT: &str = "dev";
+pub(crate) const FRONTEND_DEV_SCRIPT: &str = "dev:browser";
 pub(crate) const FRONTEND_OUTPUT_ROOT: &str = "dist";
 pub(crate) const FRONTEND_CONSTANTS_SOURCE: &str =
     "src-tauri/resources/format-plugins/formatPluginStartup.generated.ts";

@@ -143,4 +143,4 @@ Center-only behavior or introduces another explicit Prisena deviation.
 - [ADR-0037: Move the Panel and Editor Groups by drag](0037-move-the-panel-and-editor-groups-by-drag.md)
 - [Code-OSS 1.132 Panel research](../research/code-oss-1.132-panel-tabs-and-tree-icons.md)
 - [VS Code 1.132 upstream reuse manifest](../UPSTREAM_VSCODE.md)
-- [Local Prototype Acceptance](../LOCAL_PROTOTYPE_ACCEPTANCE.md)
+- [Local Acceptance](../LOCAL_ACCEPTANCE.md)

@@ -334,7 +334,7 @@ and scopes; they do not authorize credential reuse in the native facade.
 The local debug WKWebView smoke on 2026-09-08 exercised overlapping real Parquet
 Opens, a third queued Tab, automatic advancement, queued cancellation, independent
 close, picker dismissal and Window close during capture. Required-size light/dark
-Browser Mock checks cover presentation only. This is prototype acceptance, not
+Browser Mock checks cover presentation only. This is development acceptance, not
 remote distribution, signing or notarization acceptance.
 
 ## Offline generation module
@@ -380,7 +380,7 @@ for profiles, publication, subprocess and dependency decisions. Generation does
 not relax any read-only SQL, remote transport or opened-table interface.
 
 - **Status:** Describes the accepted File/Run Tab Session Workspace in
-  prototype `0.1.0`; ADR-0045's frontend/Rust, production-build, and focused
+  development build `0.1.0`; ADR-0045's frontend/Rust, production-build, and focused
   1280×720 Browser Mock gates pass, while the complete required-size matrix and
   native WKWebView acceptance remain pending. The Apache Paimon
   Table Format Target (ADR-0021 through ADR-0028) is likewise implemented
@@ -479,7 +479,7 @@ not relax any read-only SQL, remote transport or opened-table interface.
   focus, and Panel maximize/restore for all three. Computer Use capture still
   emits three pairs of Tauri-shell-level AppKit negative-geometry faults, and signed
   credential, signing/notarization, delivered-artifact, and shipping-exclusion
-  acceptance remain open. This is still a prototype and the supported release
+  acceptance remain open. The application is still under development and the supported release
   claim remains local-only.
 - **Remote Paimon logical Preview:** ADR-0114 extends the same File-Tab Preview
   command to a remote Session's frozen object closure. Core owns the execution
@@ -528,7 +528,7 @@ real native file selection plus the pre-ADR-0018 GUI workflow received manual
 acceptance on 2026-08-04. The current Tab lifecycle remains a distinct native
 manual acceptance boundary.
 
-## Accepted Connection and remote architecture — implemented prototype, release acceptance pending
+## Accepted Connection and remote architecture — implemented, release acceptance pending
 
 The final target ownership is specified in
 [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) and recorded by ADR-0053 through
@@ -786,7 +786,7 @@ with a centred 32px square selection, and a three-step corner ramp of
 The ADR-0034 pure transition tests, complete frontend suite/build, and 1440×920 /
 1080×700 light/dark Browser Mock geometry and interaction checks passed on
 2026-08-08. Native acceptance remains pending until the separate macOS
-WKWebView checklist in [Local Prototype Acceptance](LOCAL_PROTOTYPE_ACCEPTANCE.md)
+WKWebView checklist in [Local Acceptance](LOCAL_ACCEPTANCE.md)
 is completed; Browser evidence does not stand in for title-drag, real pointer,
 or Session/native lifecycle evidence. ADR-0035's separate automated/build and
 1440×920 / 1080×700 light/dark Browser Mock gates also passed on 2026-08-08;
@@ -1748,7 +1748,7 @@ Iceberg Rust revision `1203f2c43166fbc3c0b28114aaec8a927e2a706e` for both
 `iceberg` and `iceberg-datafusion`. ADR-0085/ADR-0086 admit the indivisible,
 checksum-audited Hudi snapshot under `third_party/hudi-rs/` with default
 features disabled. All three stay on the workspace's single DataFusion 54.1,
-Arrow/Parquet 58.4, and object_store 0.13 cohort. They are prototype dependency
+Arrow/Parquet 58.4, and object_store 0.13 cohort. They are development dependency
 identities with explicit replacement, license/notice, and release gates; no
 branch range, opportunistic patch, or silent provider fallback is permitted.
 
@@ -2532,7 +2532,7 @@ and Avro Open use guarded exact ranges; remote CSV Open uses a bounded 1 MiB
 sequential reader and never stages the complete object. Active Paimon ORC and
 Avro files mint File References, retain table-owned format arenas, project
 native hierarchy and Preview in the Table Tab, and may open independent leaf
-Targets from the frozen closure. These paths are implemented prototype
+Targets from the frozen closure. These paths are implemented development
 capability, not remote release acceptance; ADR-0066 and ADR-0071 retain the
 remaining family and shipping gates.
 
@@ -3088,7 +3088,7 @@ The filesystem can therefore change between validation and `read_dir` or file
 open, including the Open-time Page-inventory scan and later Live Source Reads;
 same-size/same-mtime replacement or a change restored before a witness check
 can also evade the current `FileStamp`. The
-prototype does not eliminate that TOCTOU race and assumes the trusted local
+application does not eliminate that TOCTOU race and assumes the trusted local
 user is not racing authorized paths. A production implementation must
 traverse and open components with descriptor-relative no-follow semantics and
 derive containment, type, and stamp from the same opened descriptors. Until

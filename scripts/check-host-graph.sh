@@ -16,6 +16,8 @@ if ! cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-for
 fi
 
 cargo fmt --all -- --check
+# Native codegen reads the generated icon on a fresh checkout as well.
+bun run icon
 cargo check --locked -p prisena-core
 cargo check --locked -p prisena
 

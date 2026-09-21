@@ -1,7 +1,7 @@
 [package]
 name = "prisena"
 version = "0.1.0"
-description = "Prisena local DataFusion, Arrow, and Parquet inspection prototype"
+description = "A macOS workbench for data format inspection, read-only DataFusion SQL, and Arrow analysis"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"

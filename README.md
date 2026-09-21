@@ -1,42 +1,29 @@
 # Prisena
 
 Prisena is a local-first macOS data-engineering workbench for examining local
-Parquet, ORC, Avro OCF, and `csv-standard-v1` files plus Apache Paimon table
-directories, executing read-only SQL with Apache DataFusion, and inspecting the
+Parquet, ORC, Avro OCF, and CSV files plus Paimon, Iceberg, Delta Lake, and Hudi
+tables, executing read-only SQL with Apache DataFusion, and inspecting the
 resulting plans and Arrow batch summaries.
 
 > [!IMPORTANT]
-> This repository is an experimental, single-user prototype. It is not a
+> Prisena is under active development for a single local user. It is not a
 > production release and is not an official Apache Software Foundation
 > project.
 
 ## Visual direction
 
-![Prisena optical-layer brand foundation](docs/assets/prisena-optical-layer-concept.png)
-
-Prisena is organized around successive inspection layers—from a local file and
-its metadata to query plans and a focused result. The editable visual asset is
-available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend);
-the image is the 1024px rendered brand foundation.
-
-The shipped application icon is the same idea reduced to three overlapping glass
+The application icon represents successive inspection layers as three overlapping glass
 plates, each tilted a little further than the one in front of it. Its editable
 source is the tracked [`AppIcon.icon`](src-tauri/AppIcon.icon/) document: flat,
 full-bleed SVG layers let macOS supply the enclosure and material, while authored
 Default and Dark artwork lets the external Dock/Finder icon follow the system
 appearance. `bun run icon` compiles that source into the ignored bundle
-resources; both `tauri dev` and `tauri build` run it before compiling so a clean
-worktree never launches with Tauri's generic development icon.
+resources. Both `bun run dev` and `bun run prisena:build` compile the icon before
+the native host. Tauri explicitly uses the generated `AppIcon.icns` and its PNG
+window rendition, so a clean or existing checkout uses the current artwork.
 [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md)
 records the decision and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md) owns
 the exact geometry and acceptance gate.
-
-The mark was designed in the browser first, and that reconstruction is kept at
-[`prototypes/icon-glass/`](prototypes/icon-glass/) — a pure-SVG glass
-renderer with real refraction, run with `bun run prototype:icon-glass`. It is the
-design record and a way to view the mark off macOS. None of its glass ships:
-specular, shadow, blur and refraction belong to the system, and only the geometry
-and palette crossed over.
 
 Every other mark the application draws — the eight Target Icons (Parquet's
 herringbone parquet tile, Paimon's LSM tree of sorted runs, and a framed
@@ -75,7 +62,7 @@ records.
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
 | Implemented, not release-accepted remote slice | Named Connections, non-secret persisted Mounts, Keychain-backed native credentials, optional bounded Bucket Discovery plus manual Mount, and zero/one path per native Window are wired through the Connections Activity and Tauri commands. One guarded `object_store` S3 data plane opens remote Parquet, ORC, Avro OCF, `csv-standard-v1`, and remote Paimon through the ordinary Root/Session seam under Remote Read Budget Policy V2. Remote Paimon transactionally freezes a table-rooted read-only positive/negative object closure, audits its retained bytes, retains Manifest plus Parquet/ORC/Avro child structure, and performs guarded Preview/Query/Open Latest without Paimon `storage-s3`. Six-fixture deterministic HTTP and digest-pinned Silo query matrices pass for append-only, PK merge, deletion vectors, schema evolution and ORC, including exact logical values and local SQL execution. Broader provider/adversarial coverage, signed native macOS/WKWebView acceptance, distribution signing/notarization, and the final delivered-artifact audit remain blocked, so the supported product claim stays local-only. See [Connection-based S3-compatible remote reading](docs/S3_REMOTE_READING.md) |
 | Semantic marks | Every in-application mark — Target, Structure, Storage and the Shell's own — is drawn from the compiled Semantic Mark Registry (145 marks, per-surface derived colour, ADR-0098 through ADR-0105) behind the one `WorkbenchIcon` seam, whose 84 names are the registry's binding table; no literal character stands for a mark, no module holds a path or an icon table of its own, and every type, encoding and codec tag resolves a typed fact the Format Adapter reported rather than a regular expression over the label. The macOS Document Icon profile waits on the Document Association decision — see the handoff in [`docs/SEMANTIC_MARK_SYSTEM.md`](docs/SEMANTIC_MARK_SYSTEM.md) |
-| Distribution | `tauri build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
+| Distribution | `bun run prisena:build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
@@ -454,12 +441,11 @@ compiles and starts without a logged error. Real native file selection and the
 pre-ADR-0018 GUI workflow received manual acceptance on 2026-08-04. The newer
 File/Run Tab, drag, and final-reference lifecycle has Browser Mock coverage but still
 needs its own native manual recheck; the record is in
-[Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md).
+[Local Acceptance](docs/LOCAL_ACCEPTANCE.md).
 
 ## Why this exists
 
-The prototype tests whether a dense, native-feeling workbench is an effective
-way to move through this investigation path:
+The workbench connects each step of this investigation path:
 
 ```text
 local format target
@@ -482,12 +468,13 @@ DataFusion.
 
 ## Requirements
 
-- macOS with Xcode Command Line Tools;
+- macOS 26 or newer with Xcode 26.4 or newer selected by `xcode-select`;
 - [Bun](https://bun.sh/) 1.4.0, pinned by `packageManager` and checked before a run;
 - Rust and Cargo compatible with the crate's minimum Rust version, 1.94 —
   `rust-toolchain.toml` pins it, so a checkout selects the right toolchain
   without you choosing one;
-- Protobuf compiler (`protoc`) 33.4 for the exact Format Worker descriptor set;
+- Protobuf compiler (`protoc`) that generates the checked Format Worker
+  descriptor set (33.4 is the reference version; 36.2 is also verified);
 - network access to the JavaScript and crates.io registries on the first build,
   or an already populated local dependency cache.
 
@@ -511,19 +498,24 @@ occupy several gigabytes under `target/` and `.scratch/`.
 From the repository root:
 
 ```bash
-./run-prototype.sh
+bun install --frozen-lockfile
+bun run dev
 ```
 
-The script verifies Bun and Cargo, installs frontend dependencies when
-`node_modules` is absent, and starts `bun run prisena:dev`, the configuration-bound
-Application Build Plan's development phase.
+`bun run dev` starts the native application through `./run-dev.sh`. The launcher
+verifies Bun and Cargo, installs frontend dependencies when `node_modules` is
+absent, and runs the Application Build Plan's development phase. The plan
+prepares the selected Worker, compiles the current app icon, starts Vite, builds
+the host, and launches it with a verified development receipt.
 
-To install exactly the locked frontend dependencies before starting:
+The launcher can also be called directly:
 
 ```bash
-bun install --frozen-lockfile
-bun run prisena:dev
+./run-dev.sh
 ```
+
+For browser-only UI work with mock data, use `bun run dev:browser`. Build the
+local macOS application with `bun run prisena:build`.
 
 ## Use the workbench
 
@@ -807,8 +799,8 @@ File/Run Tab lifecycle and the Paimon Current Revision slice still need their
 own native recheck. The focused Browser Mock evidence does not replace the
 complete required-size light/dark/four-Panel-Alignment matrix. The complete
 local delivery gate is documented in
-[Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) and the
-repeatable checks are available through `./verify-local-prototype.sh`.
+[Local Acceptance](docs/LOCAL_ACCEPTANCE.md) and the
+repeatable checks are available through `./verify-local.sh`.
 
 ## Appearance and language
 
@@ -933,7 +925,7 @@ All static UI copy comes from the typed English catalog. The i18n module owns
 interpolation, document language, and locale-aware number, byte, and duration
 formatting. English is the only catalog today. Raw source paths, Parquet values,
 plans, metrics, warnings, and backend errors remain untranslated evidence.
-ADR-0020 records this as an explicit prototype contract rather than incomplete
+ADR-0020 records this as an explicit language contract rather than incomplete
 multilingual support. Application appearance now persists through the
 versioned Settings seam (ADR-0102); ADR-0019 still defers Workspace layout,
 Session and recent-source persistence.
@@ -1067,7 +1059,7 @@ Session and recent-source persistence.
 - Tauri can build an unsigned local application bundle, but signed/notarized
   distribution is not accepted and the development configuration has no CSP.
 
-These limitations are intentional prototype boundaries, not supported behavior
+These limitations are current product boundaries, not supported behavior
 waiting behind hidden flags.
 
 ## Repository layout
@@ -1102,7 +1094,7 @@ waiting behind hidden flags.
 |-- docs/                        architecture, product map, and decisions
 |-- AGENTS.md                    project instructions for coding agents
 |-- CONTRIBUTING.md              development and review workflow
-|-- SECURITY.md                  prototype threat model and reporting
+|-- SECURITY.md                  application threat model and reporting
 `-- CHANGELOG.md                 notable changes by release
 ```
 
@@ -1129,10 +1121,10 @@ waiting behind hidden flags.
 
 ## Release and license
 
-Version `0.1.0` is a development prototype. There is no compatibility promise,
+Version `0.1.0` is a development build. There is no compatibility promise,
 installer, updater, code signature, notarization, or supported release channel.
 
 No license file has been selected. Do not redistribute or present this project
 as open source until the repository owner explicitly chooses and adds a
-license. Third-party material used by the development prototype retains its
+license. Third-party material used by the application retains its
 own licenses and attribution in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

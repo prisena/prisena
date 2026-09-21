@@ -1141,7 +1141,7 @@ export function App() {
   }, [editorWindows, makeSessionActions, workbenchProps, workspace, workspaceActions]);
 
   return (
-    <div className="prototype-root">
+    <div className="app-root">
       <InspectorWorkbench {...workbenchProps} />
     </div>
   );
