@@ -135,8 +135,8 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").outlineLoadIsAvailable).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectBreadcrumbs).toBeFunction();
-    expect(bundledFormatFrontendModule("orcFile").renderFile).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").projectData).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").renderFile).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").projectData).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectPreview).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").readPreview).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeUndefined();
@@ -145,12 +145,12 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").bindActions).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectOutline).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").outlineAncestorIds).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").outlineLoadIsAvailable).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").outlineRouteAllowsExpansion).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeFunction();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());

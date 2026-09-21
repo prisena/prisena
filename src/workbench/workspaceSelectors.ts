@@ -292,20 +292,7 @@ export function projectSessionState(
   } else if (session.overview.targetKind === "parquetFile") {
     throw new Error("Selected Parquet frontend has no Session data projector");
   } else if (session.overview.targetKind === "orcFile") {
-    data = {
-      targetKind: "orcFile",
-      overview: session.overview,
-      quickLook,
-      schema: session.metadata.orcSchema,
-      stripes: session.metadata.orcStripes,
-      columns: session.metadata.orcColumns,
-      streams: session.metadata.orcStreams,
-      streamDetails: session.metadata.orcStreamDetails,
-      streamDetail: session.metadata.orcStreamDetail,
-      preview,
-      pageDetail: null,
-      query,
-    };
+    throw new Error("Selected ORC frontend has no Session data projector");
   } else if (session.overview.targetKind === "avroFile") {
     data = {
       targetKind: "avroFile",

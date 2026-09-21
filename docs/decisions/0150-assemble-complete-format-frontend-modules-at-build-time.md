@@ -9,7 +9,9 @@
   Quick Access route labels and Query draft are module-owned too. A separate
   generated Parquet Generator entry owns its selected options. Other formats,
   private table-child migration and the extension gate remain; the standalone
-  Parquet bounded full-Outline is module-owned.
+  Parquet bounded full-Outline is module-owned. The standalone ORC renderer,
+  Session data, Quick Navigation and Breadcrumb projection have begun Step 4
+  through the same seam.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly
