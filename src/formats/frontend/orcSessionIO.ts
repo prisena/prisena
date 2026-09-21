@@ -1,8 +1,12 @@
 import { inspectorApi } from "../../api";
 import { errorMessage } from "../../shared/errors";
 import type { InspectionRoute } from "../../types";
+import { addressedOrcStream } from "../../workbench/inspectionRoute";
 import { structureWindowRows } from "../../workbench/inspectionPaging";
-import { getSessionState } from "../../workbench/workspaceSelectors";
+import {
+  getSessionState,
+  getTabState,
+} from "../../workbench/workspaceSelectors";
 import { sessionIsLive } from "../../workbench/workspaceState";
 import {
   FormatFrontendError,
@@ -16,6 +20,13 @@ export interface OrcSessionIO extends FormatSessionIOContribution {
   loadOrcStripePage(sessionId: string, offset: number): Promise<void>;
   loadOrcColumnPage(sessionId: string, stripe: number, offset: number): Promise<void>;
   loadOrcStreamPage(sessionId: string, stripe: number, column: number): Promise<void>;
+  introspectOrcStream(
+    sessionId: string,
+    tabId: string,
+    stripe: number,
+    stream: number,
+    offset?: number,
+  ): Promise<void>;
 }
 
 function requireFunction(
@@ -235,11 +246,95 @@ export function createOrcSessionIO(runtime: FormatSessionIORuntime): OrcSessionI
     }
   };
 
+  const introspectOrcStream = async (
+    sessionId: string,
+    tabId: string,
+    stripe: number,
+    stream: number,
+    offset = 0,
+  ) => {
+    if (
+      !ownsLiveSession(runtime, sessionId)
+      || !requireFunction(runtime, "orc.stream-introspect")
+    ) return;
+    const tab = getTabState(runtime.getWorkspace(), tabId);
+    const addressed = tab?.kind === "file" && tab.sessionId === sessionId
+      ? addressedOrcStream(tab.route)
+      : null;
+    if (!addressed || addressed.stripe !== stripe || addressed.stream !== stream) return;
+
+    const subjectKey = "session";
+    const key = `${stripe}:${stream}`;
+    const requestId = runtime.nextDetailRequestId();
+    const retained = getSessionState(runtime.getWorkspace(), sessionId)?.metadata;
+    const retainedDetail = retained?.formatSubjectKey === subjectKey
+      && retained.orcStreamDetails[key]?.storageEntries.offset === offset
+      ? retained.orcStreamDetails[key]
+      : undefined;
+    const started = runtime.dispatch({
+      type: "orc/stream-detail-started",
+      sessionId,
+      tabId,
+      requestId,
+      subjectKey,
+      stripe,
+      stream,
+      offset,
+      limit: structureWindowRows(),
+    });
+    if (!started) return;
+    if (retainedDetail) {
+      runtime.dispatch({
+        type: "orc/stream-detail-loaded",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        key,
+        detail: retainedDetail,
+      });
+      return;
+    }
+    try {
+      const detail = await inspectorApi.introspectOrcStream(
+        sessionId,
+        stripe,
+        stream,
+        undefined,
+        offset,
+        structureWindowRows(),
+      );
+      runtime.dispatch({
+        type: "orc/stream-detail-loaded",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        key,
+        detail,
+      });
+    } catch (error) {
+      runtime.dispatch({
+        type: "orc/stream-detail-failed",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        stripe,
+        stream,
+        offset,
+        limit: structureWindowRows(),
+        error: errorMessage(error),
+      });
+    }
+  };
+
   return {
     loadOrcSchemaPage,
     loadOrcStripePage,
     loadOrcColumnPage,
     loadOrcStreamPage,
+    introspectOrcStream,
     ensureRouteData,
     initializeSession: ensureRouteData,
   };

@@ -17,8 +17,13 @@
 > its selected options. The standalone ORC renderer, Session data, Quick
 > Navigation, Breadcrumb and bounded full-Outline projection now use the same
 > module seam. Its Preview/Quick Look adapters and standalone structure-read
-> plan now cross it too; actions and Tools remain in migration. Other formats
-> and V4 proof remain pending.
+> plan now cross it too. Action binding, Stream Introspect admission/I/O,
+> Physical entries Tool capability, Quick Access labels and the initial SQL
+> draft are also module-owned; the shared private-child Tool renderer remains
+> in migration. The bundle gate now includes an ORC-only inspection profile:
+> it excludes every other standalone format module and generator while
+> recording the exact shared Parquet helper set that Step 5 still has to
+> remove. Other formats and V4 proof remain pending.
 
 ## Outcome and scope
 

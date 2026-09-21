@@ -2834,6 +2834,22 @@ function createInspectionSessionIOCallbacks({
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session || !sessionIsLive(session)) return;
+    const standalone = standaloneOrcIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone ORC Introspect cannot use a private file reference",
+        );
+      }
+      return standalone.introspectOrcStream(
+        sessionId,
+        tabId,
+        stripe,
+        stream,
+        offset,
+      );
+    }
     if (BUILD_FORMAT_PAIMON && session.overview.targetKind === "paimonTable") {
       const tab = getTabState(workspaceRef.current, tabId);
       if (

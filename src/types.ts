@@ -3107,8 +3107,7 @@ export interface ParquetInspectorActions
   pickFile(): Promise<void>;
 }
 
-export interface OrcInspectorActions extends SharedInspectorActions {
-  targetKind: "orcFile";
+export interface OrcLevelActions {
   loadSchemaPage(offset: number): Promise<void>;
   loadStripePage(offset: number): Promise<void>;
   /**
@@ -3125,6 +3124,10 @@ export interface OrcInspectorActions extends SharedInspectorActions {
   selectOrcStream(stream: OrcStream): void;
   introspectOrcStream(stripe: number, stream: number, offset?: number): Promise<void>;
   dismissOrcStreamDetail(): void;
+}
+
+export interface OrcInspectorActions extends SharedInspectorActions, OrcLevelActions {
+  targetKind: "orcFile";
 }
 
 export interface AvroInspectorActions extends SharedInspectorActions {

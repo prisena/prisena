@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import type {
+  FileOverview,
   FileRoute,
   OrcFileRoute,
   OrcInspectorData,
@@ -28,8 +29,10 @@ import {
   type FormatFilePresentationInput,
   type FormatNativeActionProjection,
   type FormatPreviewReadInput,
+  type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
   type OrcFunctionId,
+  type Translate,
 } from "./types";
 
 export const ORC_FUNCTION_IDS = Object.freeze([
@@ -192,7 +195,67 @@ export const orcFrontendModule: FormatFrontendModule = Object.freeze({
         : Object.freeze({ subject, detail: "folded" as const }),
     });
   },
+  projectStreamIntrospect(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "orcFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "ORC Stream Introspect cannot project another format's File Route",
+      );
+    }
+    const page = route.page.page === "stream-entries"
+      || route.page.page === "stream-stored-payload"
+      ? {
+          page: "stream" as const,
+          stripe: route.page.stripe,
+          stream: route.page.stream,
+        }
+      : route.page;
+    return projectOrcStreamIntrospect(capabilities, page);
+  },
   createSessionIO: createOrcSessionIO,
+  bindActions(input: FormatSessionActionBindingInput) {
+    if (input.targetKind !== "orcFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "ORC actions cannot bind another target kind",
+      );
+    }
+    return Object.freeze({
+      ...input.sharedActions,
+      ...input.orcLevelActions,
+      targetKind: "orcFile" as const,
+    });
+  },
+  routeLabel(route: FileRoute, t: Translate) {
+    if (route.kind !== "orcFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "ORC route label cannot name another format's File Route",
+      );
+    }
+    switch (route.page.page) {
+      case "overview": return t("nav.overview");
+      case "schema": return t("nav.schema");
+      case "stripes": return t("orc.stripes");
+      case "stripe": return t("orc.stripeLabel", { stripe: route.page.stripe });
+      case "column": return t("orc.columnLabel", { column: route.page.column });
+      case "stream": return t("orc.streamLabel", { stream: route.page.stream });
+      case "stripe-streams": return t("orc.streamsTitle");
+      case "stream-entries": return t(route.page.family === "rowIndex"
+        ? "orc.rowIndexEntries"
+        : "orc.bloomEntries");
+      case "stream-stored-payload": return t("pages.byteViewerStoredLayer");
+    }
+  },
+  defaultQuery(overview: FileOverview) {
+    if (overview.targetKind !== "orcFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "ORC Query draft cannot use another target's overview",
+      );
+    }
+    return "SELECT\n  *\nFROM data";
+  },
   projectNavigation: projectOrcNavigation,
   projectOutline: projectOrcOutline,
   outlineAncestorIds: orcOutlineAncestorIds,

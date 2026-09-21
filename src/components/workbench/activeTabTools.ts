@@ -253,6 +253,19 @@ export function projectActiveOrcStreamDetailContext(
   const addressed = addressedOrcStream(session.route);
   const subjectKey = addressedOrcSubjectKey(session.route);
   if (!addressed || !subjectKey) return null;
+  if (session.data.targetKind === "orcFile") {
+    const action = session.route.root === "file"
+      && session.route.file.kind === "orcFile"
+      ? bundledFormatFrontendModule("orcFile").projectStreamIntrospect?.(
+          session.route.file,
+          formatCapabilities,
+        )
+      : undefined;
+    if (
+      action?.kind !== "function"
+      || !isRequestableCallability(action.callability)
+    ) return null;
+  }
   if (
     session.data.targetKind === "paimonTable"
     && !formatFunctionIsRequestable(formatCapabilities, "paimon.child.orc.stream-introspect")
@@ -336,14 +349,13 @@ function projectFormatPreviewAvailability(
   session: InspectionSessionBinding,
   formatCapabilities: FormatCapabilities,
 ): boolean {
-  if (session.data.targetKind === "parquetFile") {
+  const formatModule = bundledFormatFrontendModule(session.data.targetKind);
+  if (formatModule.projectPreview) {
     const route = session.route.root === "file"
-      && session.route.file.kind === "parquetFile"
+      && session.route.file.kind === session.data.targetKind
       ? session.route.file
       : overviewFileRoute(session.data.targetKind);
-    const action = bundledFormatFrontendModule(
-      session.data.targetKind,
-    ).projectPreview?.(route, formatCapabilities);
+    const action = formatModule.projectPreview(route, formatCapabilities);
     return action ? actionKeepsFixedPreviewTool(action) : false;
   }
   if (

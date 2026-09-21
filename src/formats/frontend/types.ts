@@ -10,6 +10,7 @@ import type {
   InspectionSessionBinding,
   InspectorActions,
   InspectorData,
+  OrcLevelActions,
   ParquetLevelActions,
   QueryResult,
   QuickLookRequest,
@@ -217,6 +218,10 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatNativeActionProjection<"pageIntrospect">;
+  projectStreamIntrospect?(
+    route: FileRoute,
+    capabilities: FormatCapabilities,
+  ): FormatNativeActionProjection<"streamIntrospect">;
   /** Optional during migration; complete modules own their Session read plan. */
   createSessionIO?(
     runtime: FormatSessionIORuntime,
@@ -314,6 +319,7 @@ export interface FormatSessionActionBindingInput {
   readonly targetKind: ManagedFormatTargetKind;
   readonly sharedActions: SharedInspectorActions;
   readonly parquetLevelActions: ParquetLevelActions;
+  readonly orcLevelActions: OrcLevelActions;
   readonly openTarget: () => Promise<void>;
 }
 

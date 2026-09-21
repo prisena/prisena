@@ -11,7 +11,7 @@ import {
   formatFileRouteIsRequestable,
   type FormatCapabilities,
   type FormatNativeActionProjection,
-} from "../../formats/frontend";
+} from "../../formats/frontend/types";
 import type { AccountRead } from "../primitives/accountEvidence";
 import { useQuickLookPicture } from "../quicklook/useQuickLookPicture";
 import {
