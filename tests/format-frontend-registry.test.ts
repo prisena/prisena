@@ -153,6 +153,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").outlineLoadIsAvailable).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeFunction();
+    expect(bundledFormatFrontendModule("paimonTable").projectData).toBeFunction();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());
