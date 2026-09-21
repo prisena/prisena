@@ -103,6 +103,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
 
   const requiredSources = profile.format === "parquet" ? [
     "src/formats/frontend/parquet.ts",
+    "src/formats/generator/parquet.ts",
     "src/components/parquet/ParquetStructureViews.tsx",
   ] : [
     "src/formats/frontend/paimon.ts",
@@ -120,6 +121,13 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     "src/formats/frontend/avro.ts",
   ]) {
     assert.equal(rendered.get(source) ?? 0, 0, `${profile.name}: unselected standalone ${source} was rendered`);
+  }
+  if (profile.format !== "parquet") {
+    assert.equal(
+      rendered.get("src/formats/generator/parquet.ts") ?? 0,
+      0,
+      `${profile.name}: unselected Parquet Generator contribution was rendered`,
+    );
   }
 
   const generatorSource = "src/api/generatorBrowserFixtures.ts";
