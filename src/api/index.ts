@@ -81,7 +81,6 @@ import {
   normalizeWorkspaceActivation,
   normalizeWorkspaceEntryPage,
   normalizeWorkspaceEntryRecognitionBatch,
-  normalizeWorkspaceRoot,
   number,
   record,
   requiredNonNegativeInteger,
@@ -659,20 +658,7 @@ export const inspectorApi = {
       browserMountedWorkspaceRoots.set(root.rootId, root);
       return mockDelay({ kind: "boundCaller", root }, 220);
     }
-    const envelope = record(await invoke<unknown>("open_mounted_root", {
-      mountId,
-      disposition,
-    }));
-    if (envelope.kind === "boundCaller" && envelope.root != null) {
-      return { kind: "boundCaller", root: normalizeWorkspaceRoot(envelope.root) };
-    }
-    if (envelope.kind === "focusedExisting") {
-      return { kind: "focusedExisting", windowId: requiredText(envelope.windowId, "windowId") };
-    }
-    if (envelope.kind === "openedWindow") {
-      return { kind: "openedWindow", windowId: requiredText(envelope.windowId, "windowId") };
-    }
-    throw new Error("Native Mounted Root open returned an invalid response");
+    return native.openMountedRoot(mountId, disposition);
   },
 
   async discoverBuckets(

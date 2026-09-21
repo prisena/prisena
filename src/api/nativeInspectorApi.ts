@@ -82,7 +82,7 @@ import type {
   WorkspaceRoot,
   WorkspaceRootRemoteFacts,
 } from "../types";
-import type { Page, PickResult, WorkspaceRootPickResult } from "./types";
+import type { MountedRootOpenResult, OpenRootDisposition, Page, PickResult, WorkspaceRootPickResult } from "./types";
 import {
   DEFAULT_PARQUET_PAGE_LIMIT,
   MAX_PARQUET_PAGE_LIMIT,
@@ -187,7 +187,9 @@ import { runTargetBindingForOverview } from "./runTargetBinding";
  * fixtures are held to. What this module owns is the correlation the host
  * refuses to keep for the frontend: which Session Handle belongs to which
  * opened source, which Opening is still in flight, and which published
- * generation this Window started.
+ * generation this Window started. Local selection, remote mounting and
+ * Window synchronization also enter here so each caller-bound Root is known
+ * before its discovery pages and source activations arrive.
  */
 
 export type ManagedFormatId =
@@ -675,6 +677,19 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     if (!workspaces.has(root.rootId)) workspaces.set(root.rootId, { root, entries: new Map() });
   }
 
+  /** Register a caller-bound Root before discovery can return its entries. */
+  function workspaceRootOpenResult(envelope: Record<string, unknown>): MountedRootOpenResult {
+    if (envelope.kind === "boundCaller" && envelope.root != null) {
+      const root = normalizeWorkspaceRoot(envelope.root);
+      rememberRoot(root);
+      return { kind: "boundCaller", root };
+    }
+    if (envelope.kind === "focusedExisting" || envelope.kind === "openedWindow") {
+      return { kind: envelope.kind, windowId: requiredText(envelope.windowId, "windowId") };
+    }
+    throw new Error("Native Workspace Root open returned an invalid response");
+  }
+
   /** Open one member of a table Session as its own standalone Target. */
   async function openMember(
     owner: SessionRecord,
@@ -934,18 +949,12 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
       const envelope = record(await host<unknown>("pick_local_workspace_root"));
       if (envelope.kind === "canceled") return { kind: "canceled" };
-      if (envelope.kind === "boundCaller" && envelope.root != null) {
-        const root = normalizeWorkspaceRoot(envelope.root);
-        rememberRoot(root);
-        return { kind: "boundCaller", root };
-      }
-      if (envelope.kind === "focusedExisting") {
-        return { kind: "focusedExisting", windowId: text(envelope.windowId) };
-      }
-      if (envelope.kind === "openedWindow") {
-        return { kind: "openedWindow", windowId: text(envelope.windowId) };
-      }
-      throw new Error("Native Workspace Root picker returned an invalid response");
+      return workspaceRootOpenResult(envelope);
+    },
+
+    async openMountedRoot(mountId: string, disposition: OpenRootDisposition = "focusOrOpen"): Promise<MountedRootOpenResult> {
+      if (mountId.length === 0) throw new Error("Mounted Root identity is required");
+      return workspaceRootOpenResult(record(await host<unknown>("open_mounted_root", { mountId, disposition })));
     },
 
     async getWindowWorkspaceRoot(): Promise<WorkspaceRoot | null> {
