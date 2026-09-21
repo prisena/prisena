@@ -20,7 +20,6 @@ import type {
   ParquetInspectorData,
   ParquetFileRoute,
   ParquetLevels,
-  SchemaField,
 } from "../../types";
 import {
   inspectionRouteKey,
@@ -71,6 +70,7 @@ import {
   OUTLINE_DIRECT_CHILD_LIMIT as DIRECT_CHILD_LIMIT,
 } from "../../shared/paging";
 import {
+  bundledFormatFrontendModule,
   formatFunctionIsRequestable,
   isRequestableCallability,
   paimonAccountFunctionId,
@@ -80,6 +80,9 @@ import {
   type FormatFunctionId,
   type ManagedFormatTargetKind,
 } from "../../formats/frontend";
+import {
+  type ParquetAddressProjection,
+} from "../../formats/frontend/parquetOutlineSupport";
 
 /**
  * Row Groups list fewer direct children than anything else, because a Row Group
@@ -316,55 +319,20 @@ export function projectInspectionOutline(
     );
   }
 
-  if (session.data.targetKind !== "parquetFile") return rows;
-
-  const overview = session.data.overview;
-  const projection = standaloneParquetProjection(
-    session.data,
-    session.ui.busy === "pages",
-    session.outline,
-  );
-  const fileRoute: InspectionRoute = {
-    root: "file",
-    file: parquetRoute({ page: "overview" }),
-  };
-  append("file", labels.fileOverview, fileRoute, 0, true);
-  if (expandedIds.has("file")) {
-    const schemaRoute: InspectionRoute = {
-      root: "file",
-      file: parquetRoute({ page: "schema" }),
-    };
-    const schema = overview?.schema ?? [];
-    append("schema", labels.schema, schemaRoute, 1, schema.length > 0);
-    if (expandedIds.has("schema")) {
-      appendSchemaCollection(schema, 2, expandedIds, currentKey, rows, labels);
-    }
-
-    const rowGroupCount = overview?.rowGroupCount
-      ?? session.data.rowGroupTotal;
-    const rowGroupsRoute: InspectionRoute = {
-      root: "file",
-      file: parquetRoute({ page: "row-groups" }),
-    };
-    append("row-groups", labels.rowGroups, rowGroupsRoute, 1, rowGroupCount > 0);
-    if (expandedIds.has("row-groups")) {
-      appendAddressCollection({
-        kind: "row-group",
-        total: rowGroupCount,
-        depth: 2,
-        expandedIds,
-        rows,
-        labels,
-        projection,
-        currentKey,
-      });
-    }
+  const moduleRows = bundledFormatFrontendModule(
+    session.data.targetKind,
+  ).projectOutline?.(session, labels, expandedIds);
+  if (moduleRows) {
+    return admitManagedOutlineRows(
+      [...moduleRows],
+      session,
+      formatCapabilities,
+    );
   }
-  // The standalone Parquet branch composes its own rows rather than walking the
-  // navigation model, so the two roots beside the file are appended here.
-  append("revision", labels.revision, { root: "revision" }, 0, false);
-  if (BUILD_QUERY) append("query", labels.query, { root: "query" }, 0, false);
-  return admitManagedOutlineRows(rows, session, formatCapabilities);
+  if (session.data.targetKind === "parquetFile") {
+    throw new Error("Selected Parquet frontend has no full Outline projection");
+  }
+  return rows;
 }
 
 interface OutlineRowTreeNode {
@@ -500,15 +468,10 @@ function outlineLoadIsAvailable(
   targetKind: ManagedFormatTargetKind,
   formatCapabilities: FormatCapabilities,
 ): boolean {
-  if (targetKind === "parquetFile") {
-    if (load.kind === "parquetColumnChunks") {
-      return formatFunctionIsAvailable("parquet.column-chunks", formatCapabilities);
-    }
-    if (load.kind === "parquetPages") {
-      return formatFunctionIsAvailable("parquet.pages", formatCapabilities);
-    }
-    return true;
-  }
+  const moduleDecision = bundledFormatFrontendModule(
+    targetKind,
+  ).outlineLoadIsAvailable?.(load, formatCapabilities);
+  if (moduleDecision !== undefined) return moduleDecision;
 
   switch (load.kind) {
     case "manifests":
@@ -549,27 +512,11 @@ function managedRouteAllowsExpansion(
   session: InspectionSessionBinding,
   formatCapabilities: FormatCapabilities,
 ): boolean {
+  const moduleDecision = bundledFormatFrontendModule(
+    session.data.targetKind,
+  ).outlineRouteAllowsExpansion?.(route, formatCapabilities);
+  if (moduleDecision !== undefined) return moduleDecision;
   if (route?.root !== "file") return true;
-  if (route.file.kind === "parquetFile") {
-    switch (route.file.page.page) {
-      case "overview":
-        return formatFunctionIsAvailable("parquet.schema", formatCapabilities)
-          || formatFunctionIsAvailable("parquet.row-groups", formatCapabilities);
-      case "schema":
-      case "schema-field":
-        return formatFunctionIsAvailable("parquet.schema", formatCapabilities);
-      case "row-groups":
-        return formatFunctionIsAvailable("parquet.row-groups", formatCapabilities);
-      case "row-group":
-        return formatFunctionIsAvailable("parquet.column-chunks", formatCapabilities);
-      case "column-chunk":
-        return formatFunctionIsAvailable("parquet.pages", formatCapabilities);
-      case "page":
-        return formatFunctionIsAvailable("parquet.page-introspect", formatCapabilities);
-      case "page-stored-payload":
-        return false;
-    }
-  }
   if (!BUILD_FORMAT_PAIMON || route.file.kind !== "paimonTable") return true;
   const page = route.file.page;
   if (page.page !== "data-file") return true;
@@ -756,63 +703,14 @@ export function inspectionOutlineAncestorIds(
     }
     return stable;
   }
-  if (session.data.targetKind !== "parquetFile") return [];
-  if (session.route.root !== "file") return [];
-  const page = parquetRoutePage(session.route.file);
-  if (!page || page.page === "overview") return [];
-  if (page.page === "schema") return ["file"];
-  if (page.page === "schema-field") {
-    return [
-      "file",
-      "schema",
-      ...(schemaFieldAncestorIds(
-        session.data.overview?.schema ?? [],
-        page.fieldId,
-      ) ?? []),
-    ];
+  const moduleAncestors = bundledFormatFrontendModule(
+    session.data.targetKind,
+  ).outlineAncestorIds?.(session);
+  if (moduleAncestors) return moduleAncestors;
+  if (session.data.targetKind === "parquetFile") {
+    throw new Error("Selected Parquet frontend has no Outline ancestor projection");
   }
-  const ancestors = ["file", "row-groups"];
-  if (page.page === "row-groups") return ["file"];
-  ancestors.push(...addressRangeAncestorIds(
-    standaloneParquetProjection(session.data),
-    "row-group",
-    page.rowGroup,
-    session.data.overview?.rowGroupCount ?? 0,
-  ));
-  if (page.page === "row-group") return ancestors;
-  ancestors.push(`row-group:${page.rowGroup}`);
-  const columnTotal = session.data.columnChunks[page.rowGroup]?.total
-    ?? session.data.overview?.leafColumnCount
-    ?? 0;
-  ancestors.push(...addressRangeAncestorIds(
-    standaloneParquetProjection(session.data),
-    "column",
-    page.column,
-    columnTotal,
-    [page.rowGroup],
-  ));
-  if (page.page === "column-chunk") return ancestors;
-  ancestors.push(`column:${page.rowGroup}:${page.column}`);
-  const pageTotal = session.data.pages[
-    parquetPageCollectionKey(page.rowGroup, page.column)
-  ]?.total ?? 0;
-  ancestors.push(...addressRangeAncestorIds(
-    standaloneParquetProjection(session.data),
-    "page",
-    page.parquetPage,
-    pageTotal,
-    [page.rowGroup, page.column],
-  ));
-  if (page.page === "page-stored-payload") {
-    ancestors.push(addressNodeId(
-      standaloneParquetProjection(session.data),
-      "page",
-      page.rowGroup,
-      page.column,
-      page.parquetPage,
-    ));
-  }
-  return ancestors;
+  return [];
 }
 
 function currentPaimonDataFileAncestorIds(
@@ -1794,94 +1692,6 @@ function appendBoundedKnownItems<T>(
   }
 }
 
-function appendSchemaCollection(
-  fields: readonly SchemaField[],
-  depth: number,
-  expandedIds: ReadonlySet<string>,
-  currentKey: string,
-  rows: InspectionOutlineRow[],
-  labels: InspectionNavigationLabels,
-  context: readonly string[] = [],
-) {
-  appendBoundedKnownItems(fields, {
-    idPrefix: "schema-range",
-    context,
-    depth,
-    expandedIds,
-    rows,
-    level: "schema",
-    rangeLabel: labels.columnRange,
-    appendItem: (field, _index, itemDepth) => {
-      const id = `schema-field:${field.id}`;
-      const route: InspectionRoute = {
-        root: "file",
-        file: parquetRoute({ page: "schema-field", fieldId: field.id }),
-      };
-      const expandable = Boolean(field.children?.length);
-      rows.push({
-        id,
-        label: field.name,
-        depth: itemDepth,
-        route,
-        current: inspectionRouteKey(route) === currentKey,
-        expandable,
-        expanded: expandable && expandedIds.has(id),
-      });
-      if (expandable && expandedIds.has(id)) {
-        appendSchemaCollection(
-          field.children ?? [],
-          itemDepth + 1,
-          expandedIds,
-          currentKey,
-          rows,
-          labels,
-          [...context, field.id],
-        );
-      }
-    },
-  });
-}
-
-interface ParquetAddressProjection {
-  readonly levels: ParquetLevels;
-  readonly outline: InspectionSessionBinding["outline"];
-  readonly idPrefix: string;
-  readonly idContext: readonly (string | number)[];
-  readonly fallbackColumnTotal: number;
-  readonly pagesLoading: boolean;
-  buildRoute(page: ParquetFileRoute): InspectionRoute;
-  loadRowGroups?(offset: number): InspectionOutlineLoad;
-  loadColumnChunks(rowGroup: number, offset: number): InspectionOutlineLoad;
-  loadPages(rowGroup: number, column: number, offset: number): InspectionOutlineLoad;
-}
-
-function standaloneParquetProjection(
-  data: ParquetInspectorData,
-  pagesLoading = false,
-  outline?: InspectionSessionBinding["outline"],
-): ParquetAddressProjection {
-  return {
-    levels: data,
-    outline,
-    idPrefix: "",
-    idContext: [],
-    fallbackColumnTotal: data.overview?.leafColumnCount ?? 0,
-    pagesLoading,
-    buildRoute: (page) => ({ root: "file", file: parquetRoute(page) }),
-    loadColumnChunks: (rowGroup, offset) => ({
-      kind: "parquetColumnChunks",
-      rowGroup,
-      offset,
-    }),
-    loadPages: (rowGroup, column, offset) => ({
-      kind: "parquetPages",
-      rowGroup,
-      column,
-      offset,
-    }),
-  };
-}
-
 function nestedParquetProjection(
   levels: ParquetLevels,
   dataFile: LegacyPaimonDataFileRoute,
@@ -2538,54 +2348,6 @@ function pagedAncestorIds(
     Math.min(total, offset + pageSize) - 1,
   ));
   return ids;
-}
-
-function knownRangeAncestorIds(
-  prefix: string,
-  context: readonly (string | number)[],
-  ordinal: number,
-  total: number,
-): string[] {
-  const ids: string[] = [];
-  let scopeStart = 0;
-  let scopeEnd = total;
-  while (scopeEnd - scopeStart > DIRECT_CHILD_LIMIT) {
-    const span = boundedRangeSpan(scopeEnd - scopeStart);
-    const start = windowOffsetFor(ordinal, span, scopeStart);
-    const end = Math.min(scopeEnd, start + span);
-    ids.push(knownRangeId(prefix, context, start, end - 1));
-    scopeStart = start;
-    scopeEnd = end;
-  }
-  return ids;
-}
-
-function schemaFieldAncestorIds(
-  fields: readonly SchemaField[],
-  targetId: string,
-  context: readonly string[] = [],
-): string[] | null {
-  for (let index = 0; index < fields.length; index += 1) {
-    const field = fields[index];
-    const ranges = knownRangeAncestorIds(
-      "schema-range",
-      context,
-      index,
-      fields.length,
-    );
-    // An exact match can legitimately have no range ancestors. Keep `null` as
-    // the not-found sentinel so a direct child is not mistaken for a miss.
-    if (field.id === targetId) return ranges;
-    const child = schemaFieldAncestorIds(
-      field.children ?? [],
-      targetId,
-      [...context, field.id],
-    );
-    if (child !== null) {
-      return [...ranges, `schema-field:${field.id}`, ...child];
-    }
-  }
-  return null;
 }
 
 function addressNodeId(

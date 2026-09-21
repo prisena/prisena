@@ -20,10 +20,10 @@ Standalone Parquet File pages, Session data, Preview/Quick Look, structure and
 Page Detail I/O, initialization, Outline and Breadcrumb projections now cross
 the format module interface. Its action binding, fixed Tool capability, Quick
 Access route labels and initial Query draft cross it as well. Generic Generator
-controls/runtime, bounded full-Outline and remaining-format
-page/state/navigation/I/O branches remain shared; the independently selected
-Parquet Generator entry owns its option defaults, fields, copy and cross-field
-validation. The default is still Parquet.
+controls/runtime and remaining-format page/state/navigation/I/O branches remain
+shared; the independently selected Parquet Generator entry owns its option
+defaults, fields, copy and cross-field validation, and the Parquet frontend owns
+its bounded full-Outline projection. The default is still Parquet.
 No runtime plugin loader or universal evidence DTO is introduced by the design.
 
 ## Accepted Format Worker redirect

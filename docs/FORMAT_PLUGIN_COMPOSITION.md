@@ -375,8 +375,9 @@ crossed the Step 3 module seam. Common lifecycle and table-child authority stay
 host-owned. Parquet action binding, fixed Tool capability, Quick Access route
 labels and its initial Query draft now cross too. The separately selected
 Parquet Generator contribution owns defaults, fields, labels, notes and
-cross-field validation. The remaining bounded full-Outline projection and a
-fresh native Generate/output-readback gate keep Step 3 incomplete.
+cross-field validation. Its bounded full-Outline projection, lazy loads,
+capability pruning and ancestor expansion now cross the module seam too. A
+fresh native Generate/output-readback gate keeps Step 3 acceptance incomplete.
 Step 3 is a Parquet milestone, not completion of the architectural change.
 Deleting branches without exercising explicit non-default configurations is
 not acceptable. Existing reader/containment/provider tests remain; replace

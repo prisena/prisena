@@ -28,6 +28,10 @@ import type {
   InspectionNavigationNode,
 } from "../../components/workbench/inspectionNavigationModel";
 import type {
+  InspectionOutlineLoad,
+  InspectionOutlineRow,
+} from "../../components/workbench/inspectionOutlineModel";
+import type {
   BreadcrumbItem,
   Translate,
 } from "../../components/workbench/PaneNavigation";
@@ -228,6 +232,20 @@ export interface FormatFrontendModule {
     session: InspectionSessionBinding,
     labels: InspectionNavigationLabels,
   ): InspectionNavigationNode;
+  projectOutline?(
+    session: InspectionSessionBinding,
+    labels: InspectionNavigationLabels,
+    expandedIds: ReadonlySet<string>,
+  ): readonly InspectionOutlineRow[];
+  outlineAncestorIds?(session: InspectionSessionBinding): readonly string[];
+  outlineLoadIsAvailable?(
+    load: InspectionOutlineLoad,
+    capabilities: FormatCapabilities,
+  ): boolean;
+  outlineRouteAllowsExpansion?(
+    route: InspectionRoute | null,
+    capabilities: FormatCapabilities,
+  ): boolean;
   projectBreadcrumbs?(
     session: InspectionSessionBinding,
     items: readonly BreadcrumbItem[],
