@@ -1433,6 +1433,38 @@ describe("Inspection Session ORC structure paging", () => {
       detailSpy.mockRestore();
     }
   });
+
+  test("stops standalone Stream Introspect when its ORC function is not selected", async () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: orcRoute({ page: "stream", stripe: 0, stream: 0 }),
+    };
+    const harness = createHarness(
+      orcSeed(route),
+      createReducedFormatFrontendsForTest({
+        declared: [
+          "orc.recognize",
+          "orc.open",
+          "orc.stripes",
+          "orc.streams",
+        ],
+      }),
+    );
+    const detailSpy = spyOn(inspectorApi, "introspectOrcStream");
+    try {
+      await harness.io.introspectOrcStream(
+        "session-orc-io",
+        "session-orc-io",
+        0,
+        0,
+      );
+      expect(detailSpy).not.toHaveBeenCalled();
+      expect(harness.state.sessions["session-orc-io"].metadata.orcStreamDetail)
+        .toBeNull();
+    } finally {
+      detailSpy.mockRestore();
+    }
+  });
 });
 
 describe("Paimon data-file route hydration", () => {

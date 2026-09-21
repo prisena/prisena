@@ -725,19 +725,7 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
   ).routeLabel?.(route.file, t);
   if (moduleLabel) return moduleLabel;
   if (route.file.kind === "orcFile") {
-    switch (route.file.page.page) {
-      case "overview": return t("nav.overview");
-      case "schema": return t("nav.schema");
-      case "stripes": return t("orc.stripes");
-      case "stripe": return t("orc.stripeLabel", { stripe: route.file.page.stripe });
-      case "column": return t("orc.columnLabel", { column: route.file.page.column });
-      case "stream": return t("orc.streamLabel", { stream: route.file.page.stream });
-      case "stripe-streams": return t("orc.streamsTitle");
-      case "stream-entries": return t(route.file.page.family === "rowIndex"
-        ? "orc.rowIndexEntries"
-        : "orc.bloomEntries");
-      case "stream-stored-payload": return t("pages.byteViewerStoredLayer");
-    }
+    throw new Error("Selected ORC frontend has no Quick Access route labels");
   }
   if (route.file.kind === "avroFile") {
     switch (route.file.page.page) {

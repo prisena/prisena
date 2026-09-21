@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { defaultQueryForSchema } from "../src/queryDraft";
+import { mockOrcOverview } from "../src/api/formatBrowserFixtures";
+import {
+  defaultQueryForOverview,
+  defaultQueryForSchema,
+} from "../src/queryDraft";
 import type { SchemaField } from "../src/types";
 
 describe("default Parquet query draft", () => {
@@ -18,6 +22,12 @@ describe("default Parquet query draft", () => {
   test("keeps a valid wildcard-free fallback when metadata reports no fields", () => {
     expect(defaultQueryForSchema([])).toBe(
       'SELECT\n  1 AS "no_columns_reported"\nFROM data\nLIMIT 0',
+    );
+  });
+
+  test("asks the ORC module for its format-native initial draft", () => {
+    expect(defaultQueryForOverview(mockOrcOverview)).toBe(
+      "SELECT\n  *\nFROM data",
     );
   });
 });

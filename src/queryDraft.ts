@@ -19,6 +19,9 @@ export function defaultQueryForOverview(overview: FileOverview): string {
     overview.targetKind,
   ).defaultQuery?.(overview);
   if (moduleQuery) return moduleQuery;
+  if (overview.targetKind === "orcFile") {
+    throw new Error("Selected ORC frontend has no initial Query draft");
+  }
   if (overview.targetKind === "paimonTable") {
     return defaultQueryForColumns(overview.fields.map((field) => field.name));
   }

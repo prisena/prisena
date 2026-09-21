@@ -17,11 +17,24 @@ import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plug
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const unselectedFormatRoot = /^src\/(?:api\/(?:iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:iceberg|delta|hudi)\.ts|components\/(?:iceberg|delta|hudi)\/)/;
 const nonParquetFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\.ts|components\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\/)/;
+const nonOrcFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet(?:Actions|Breadcrumbs|Navigation|Outline|OutlineSupport|SessionIO)?|avro|csv|paimon|iceberg|delta|hudi)\.ts|components\/(?:avro|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
+// Step 4 still composes these Parquet helpers through shared Workbench code.
+// Keep the allowance exact: the ORC profile must not acquire the standalone
+// Parquet module, generator, or any additional Parquet implementation source.
+const orcSharedParquetTransition = new Set([
+  "src/components/parquet/quickLookParquet.ts",
+  "src/components/parquet/parquetModel.ts",
+  "src/components/parquet/ParquetDetailInspector.tsx",
+  "src/components/parquet/ParquetPageViews.tsx",
+  "src/formats/frontend/parquetBreadcrumbs.ts",
+  "src/formats/frontend/parquetActions.ts",
+  "src/formats/frontend/parquetSessionIO.ts",
+]);
 
 interface Profile {
   name: string;
   configPath?: string;
-  format: "parquet" | "paimon";
+  format: "parquet" | "orc" | "paimon";
   query: boolean;
   generate: boolean;
 }
@@ -95,31 +108,49 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
 
   assert(checkedConfig, `${profile.name}: Vite did not resolve the selected build configuration`);
   assert(rendered.size > 0, `${profile.name}: Rollup rendered no source modules`);
-  const excludedRoots = profile.format === "parquet" ? nonParquetFormatRoot : unselectedFormatRoot;
+  const excludedRoots = profile.format === "parquet"
+    ? nonParquetFormatRoot
+    : profile.format === "orc"
+      ? nonOrcFormatRoot
+      : unselectedFormatRoot;
   const unwanted = [...rendered]
-    .filter(([source, bytes]) => bytes > 0 && excludedRoots.test(source) && !provenanceOnly.has(source))
+    .filter(([source, bytes]) => (
+      bytes > 0
+      && excludedRoots.test(source)
+      && !provenanceOnly.has(source)
+      && !(profile.format === "orc" && orcSharedParquetTransition.has(source))
+    ))
     .map(([source, bytes]) => `${source} (${bytes} bytes)`);
   assert.deepEqual(unwanted, [], `${profile.name}: unselected format code entered the bundle`);
 
-  const requiredSources = profile.format === "parquet" ? [
-    "src/formats/frontend/parquet.ts",
-    "src/formats/generator/parquet.ts",
-    "src/components/parquet/ParquetStructureViews.tsx",
-  ] : [
-    "src/formats/frontend/paimon.ts",
-    "src/api/paimonDecode.ts",
-    "src/components/paimon/PaimonStructureViews.tsx",
-    // Paimon child formats remain usable without standalone ORC/Avro Open.
-    "src/components/orc/OrcStructureViews.tsx",
-    "src/components/avro/AvroStructureViews.tsx",
-  ];
+  const requiredSources = profile.format === "parquet"
+    ? [
+        "src/formats/frontend/parquet.ts",
+        "src/formats/generator/parquet.ts",
+        "src/components/parquet/ParquetStructureViews.tsx",
+      ]
+    : profile.format === "orc"
+      ? [
+          "src/formats/frontend/orc.ts",
+          "src/formats/frontend/orcSessionIO.ts",
+          "src/formats/frontend/orcOutline.ts",
+          "src/components/orc/OrcFileRouteView.tsx",
+          "src/components/orc/OrcStructureViews.tsx",
+        ]
+      : [
+          "src/formats/frontend/paimon.ts",
+          "src/api/paimonDecode.ts",
+          "src/components/paimon/PaimonStructureViews.tsx",
+          // Paimon child formats remain usable without standalone ORC/Avro Open.
+          "src/components/orc/OrcStructureViews.tsx",
+          "src/components/avro/AvroStructureViews.tsx",
+        ];
   for (const source of requiredSources) {
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
   }
-  for (const source of [
-    "src/formats/frontend/orc.ts",
-    "src/formats/frontend/avro.ts",
-  ]) {
+  for (const source of sourceFormatIds
+    .filter((format) => format !== profile.format)
+    .map((format) => `src/formats/frontend/${format}.ts`)) {
     assert.equal(rendered.get(source) ?? 0, 0, `${profile.name}: unselected standalone ${source} was rendered`);
   }
   if (profile.format !== "parquet") {
@@ -145,11 +176,18 @@ async function main(): Promise<void> {
   const outputRoot = await mkdtemp(join(tmpdir(), "prisena-selected-frontend-"));
   try {
     const generateConfig = join(outputRoot, "paimon-generate.json");
+    const orcConfig = join(outputRoot, "orc-inspect.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["paimon"],
       query: false,
       generate: ["paimon"],
+    }));
+    await writeFile(orcConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["orc"],
+      query: true,
+      generate: [],
     }));
     const profiles: Profile[] = [
       {
@@ -157,6 +195,13 @@ async function main(): Promise<void> {
         format: "parquet",
         query: true,
         generate: true,
+      },
+      {
+        name: "orc-inspect",
+        configPath: orcConfig,
+        format: "orc",
+        query: true,
+        generate: false,
       },
       {
         name: "paimon-inspect-only",

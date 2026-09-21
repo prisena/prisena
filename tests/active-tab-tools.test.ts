@@ -445,5 +445,45 @@ describe("active Tab Tool availability", () => {
       ],
       physicalEntries: null,
     });
+
+    active.route = route;
+    const withoutIntrospection = createReducedFormatFrontendsForTest({
+      declared: [
+        "orc.recognize",
+        "orc.open",
+        "orc.stripes",
+        "orc.streams",
+        "orc.preview",
+      ],
+    });
+    expect(projectActiveTabTools(active, withoutIntrospection)).toMatchObject({
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+      ],
+      physicalEntries: null,
+    });
+
+    const withoutPreview = createReducedFormatFrontendsForTest({
+      declared: [
+        "orc.recognize",
+        "orc.open",
+        "orc.stripes",
+        "orc.streams",
+        "orc.stream-introspect",
+      ],
+    });
+    expect(projectActiveTabTools(active, withoutPreview)).toMatchObject({
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "physicalEntries",
+      ],
+      preview: null,
+      physicalEntries: { kind: "orcStreamDetail" },
+    });
   });
 });

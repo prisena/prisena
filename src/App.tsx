@@ -31,6 +31,7 @@ import type {
   InspectorWorkspaceActions,
   OrcColumn,
   OrcFileRoute,
+  OrcLevelActions,
   OrcStream,
   OrcStripe,
   PaimonManifestEntry,
@@ -483,12 +484,59 @@ export function App() {
       dispatch({ type: "quick-look/row-filter", tabId, key, text });
     },
     };
+    const orcLevelActions: OrcLevelActions = {
+      loadSchemaPage(offset: number) {
+        return loadOrcSchemaPage(sessionId, offset);
+      },
+      loadStripePage(offset: number) {
+        return loadOrcStripePage(sessionId, offset);
+      },
+      loadOrcColumnPage(stripe: number, offset: number) {
+        return loadOrcColumnPage(sessionId, stripe, offset);
+      },
+      loadOrcStreamPage(stripe: number, column: number) {
+        return loadOrcStreamPage(sessionId, stripe, column);
+      },
+      selectStripe(stripe: OrcStripe) {
+        navigate(tabId, {
+          root: "file",
+          file: orcRoute({ page: "stripe", stripe: stripe.ordinal }),
+        });
+        return Promise.resolve();
+      },
+      selectOrcColumn(column: OrcColumn) {
+        navigate(tabId, {
+          root: "file",
+          file: orcRoute({
+            page: "column",
+            stripe: column.stripeOrdinal,
+            column: column.columnId,
+          }),
+        });
+        return Promise.resolve();
+      },
+      selectOrcStream(stream: OrcStream) {
+        navigate(tabId, {
+          root: "file",
+          file: orcRoute({
+            page: "stream",
+            stripe: stream.stripeOrdinal,
+            stream: stream.streamOrdinal,
+          }),
+        });
+      },
+      introspectOrcStream(stripe: number, stream: number, offset = 0) {
+        return introspectOrcStream(sessionId, tabId, stripe, stream, undefined, offset);
+      },
+      dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
+    };
 
     const formatModule = bundledFormatFrontendModule(targetKind);
     const boundActions = formatModule.bindActions?.({
       targetKind,
       sharedActions: shared,
       parquetLevelActions: shared,
+      orcLevelActions,
       openTarget: () => openFormat(formatModule.descriptor.formatId),
     });
     if (boundActions) return boundActions;
@@ -496,54 +544,7 @@ export function App() {
       throw new Error("Selected Parquet frontend has no action binding");
     }
     if (targetKind === "orcFile") {
-      return {
-        targetKind,
-        ...shared,
-        loadSchemaPage(offset: number) {
-          return loadOrcSchemaPage(sessionId, offset);
-        },
-        loadStripePage(offset: number) {
-          return loadOrcStripePage(sessionId, offset);
-        },
-        loadOrcColumnPage(stripe: number, offset: number) {
-          return loadOrcColumnPage(sessionId, stripe, offset);
-        },
-        loadOrcStreamPage(stripe: number, column: number) {
-          return loadOrcStreamPage(sessionId, stripe, column);
-        },
-        selectStripe(stripe: OrcStripe) {
-          navigate(tabId, {
-            root: "file",
-            file: orcRoute({ page: "stripe", stripe: stripe.ordinal }),
-          });
-          return Promise.resolve();
-        },
-        selectOrcColumn(column: OrcColumn) {
-          navigate(tabId, {
-            root: "file",
-            file: orcRoute({
-              page: "column",
-              stripe: column.stripeOrdinal,
-              column: column.columnId,
-            }),
-          });
-          return Promise.resolve();
-        },
-        selectOrcStream(stream: OrcStream) {
-          navigate(tabId, {
-            root: "file",
-            file: orcRoute({
-              page: "stream",
-              stripe: stream.stripeOrdinal,
-              stream: stream.streamOrdinal,
-            }),
-          });
-        },
-        introspectOrcStream(stripe: number, stream: number, offset = 0) {
-          return introspectOrcStream(sessionId, tabId, stripe, stream, undefined, offset);
-        },
-        dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
-      };
+      throw new Error("Selected ORC frontend has no action binding");
     }
     if (targetKind === "avroFile") {
       return {

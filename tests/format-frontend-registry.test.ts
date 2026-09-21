@@ -125,6 +125,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").readPreview).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectQuickLook).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectPageIntrospect).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectStreamIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("parquetFile").createSessionIO).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").routeLabel).toBeFunction();
@@ -141,10 +142,11 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").readPreview).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectPageIntrospect).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectStreamIntrospect).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").createSessionIO).toBeFunction();
-    expect(bundledFormatFrontendModule("orcFile").bindActions).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").bindActions).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectOutline).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").outlineAncestorIds).toBeFunction();
@@ -198,6 +200,7 @@ describe("format frontend registry", () => {
       "readPreview",
       "projectQuickLook",
       "projectPageIntrospect",
+      "projectStreamIntrospect",
       "createSessionIO",
       "bindActions",
       "routeLabel",
