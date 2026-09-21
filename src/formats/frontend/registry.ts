@@ -89,6 +89,10 @@ export function validateFormatFrontendRegistry(
       || typeof moduleValue.projectRoute !== "function"
       || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
       || (moduleValue.projectData !== undefined && typeof moduleValue.projectData !== "function")
+      || (moduleValue.projectPreview !== undefined && typeof moduleValue.projectPreview !== "function")
+      || (moduleValue.readPreview !== undefined && typeof moduleValue.readPreview !== "function")
+      || (moduleValue.projectQuickLook !== undefined && typeof moduleValue.projectQuickLook !== "function")
+      || (moduleValue.createSessionIO !== undefined && typeof moduleValue.createSessionIO !== "function")
       || (moduleValue.projectNavigation !== undefined
         && typeof moduleValue.projectNavigation !== "function")
       || (moduleValue.projectBreadcrumbs !== undefined
@@ -166,6 +170,10 @@ export function validateFormatFrontendRegistry(
       ),
       renderFile: moduleValue.renderFile as FormatFrontendModule["renderFile"],
       projectData: moduleValue.projectData as FormatFrontendModule["projectData"],
+      projectPreview: moduleValue.projectPreview as FormatFrontendModule["projectPreview"],
+      readPreview: moduleValue.readPreview as FormatFrontendModule["readPreview"],
+      projectQuickLook: moduleValue.projectQuickLook as FormatFrontendModule["projectQuickLook"],
+      createSessionIO: moduleValue.createSessionIO as FormatFrontendModule["createSessionIO"],
       projectNavigation: moduleValue.projectNavigation as FormatFrontendModule["projectNavigation"],
       projectBreadcrumbs: moduleValue.projectBreadcrumbs as FormatFrontendModule["projectBreadcrumbs"],
     }));

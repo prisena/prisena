@@ -30,8 +30,9 @@ frontend interface, generated build proof, six migration checkpoints and
 behavioral acceptance matrix. Source manifests now generate selection,
 frontend registration and generic Welcome/Open contributions. Page/state/I/O
 migration now covers standalone Parquet rendering, Session data, Outline and
-Breadcrumbs; I/O/generator options, other formats and the unknown-format gate remain. No complete extension
-or native acceptance claim follows from this foundation.
+Breadcrumbs, plus Preview/Quick Look and structure/Page Detail reads. Shared
+action/generator wiring, other formats and the unknown-format gate remain. No
+complete extension or native acceptance claim follows from this foundation.
 
 The first implementation milestone is the complete Parquet frontend module.
 Architectural completion additionally requires different format structures,

@@ -2,16 +2,24 @@ import type { ReactNode } from "react";
 import type {
   FileOverview,
   FileRoute,
+  InspectionDataPreview,
   InspectionPageDetailState,
   InspectionPreviewState,
+  InspectionPreviewScope,
   InspectionRoute,
   InspectionSessionBinding,
   InspectorData,
   QueryResult,
+  QuickLookRequest,
   QuickLookState,
   TargetKind,
 } from "../../types";
-import type { InspectionSessionMetadataState } from "../../workbench/workspaceState";
+import type {
+  InspectionSessionMetadataState,
+  InspectorWorkspaceState,
+} from "../../workbench/workspaceState";
+import type { MetadataRequestCoordinator } from "../../workbench/metadataRequestCoordinator";
+import type { WorkspaceDispatch } from "../../workbench/useWorkspaceReducer";
 import type {
   InspectionNavigationLabels,
   InspectionNavigationNode,
@@ -187,6 +195,20 @@ export interface FormatFrontendModule {
   renderFile?(input: FormatFilePresentationInput): ReactNode;
   /** Optional during migration; complete modules project their typed Session data. */
   projectData?(input: FormatSessionDataProjectionInput): InspectorData;
+  /** Optional during migration; complete modules own Preview admission and reading. */
+  projectPreview?(
+    route: FileRoute,
+    capabilities: FormatCapabilities,
+  ): FormatNativeActionProjection<"preview">;
+  readPreview?(input: FormatPreviewReadInput): Promise<InspectionDataPreview>;
+  projectQuickLook?(
+    route: FileRoute,
+    capabilities: FormatCapabilities,
+  ): FormatQuickLookProjection;
+  /** Optional during migration; complete modules own their Session read plan. */
+  createSessionIO?(
+    runtime: FormatSessionIORuntime,
+  ): FormatSessionIOContribution;
   /** Optional during migration; complete modules own their format-native tree. */
   projectNavigation?(
     session: InspectionSessionBinding,
@@ -215,6 +237,45 @@ export interface FormatSessionDataProjectionInput {
   readonly preview: InspectionPreviewState | null;
   readonly pageDetail: InspectionPageDetailState | null;
   readonly query: QueryResult | null;
+}
+
+export interface FormatPreviewReadInput {
+  readonly sessionId: string;
+  readonly route: FileRoute;
+  readonly scope: InspectionPreviewScope;
+  readonly offset: number;
+  readonly limit: number;
+}
+
+export interface FormatQuickLookProjection {
+  readonly action: FormatNativeActionProjection<"quickLook">;
+  readonly request: QuickLookRequest | null;
+  readonly fileReference?: string;
+}
+
+/** Common lifecycle services available to one statically linked format module. */
+export interface FormatSessionIORuntime {
+  readonly getWorkspace: () => InspectorWorkspaceState;
+  readonly dispatch: WorkspaceDispatch;
+  readonly formatFunctions: FormatCapabilities;
+  readonly metadataRequests: MetadataRequestCoordinator;
+  readonly nextMetadataRequestId: () => string;
+  readonly nextDetailRequestId: () => string;
+  readonly routeIsOpen: (sessionId: string, route: InspectionRoute) => boolean;
+  readonly ensureQuickLook: (sessionId: string, route: InspectionRoute) => Promise<void>;
+  readonly admitPrivateFileReference: (
+    sessionId: string,
+    fileReference: string | undefined,
+  ) => Promise<boolean>;
+  readonly admitNestedDetail: (
+    sessionId: string,
+    route: InspectionRoute,
+  ) => Promise<boolean>;
+}
+
+export interface FormatSessionIOContribution {
+  ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void>;
+  initializeSession(sessionId: string, route: InspectionRoute): Promise<void>;
 }
 
 export type FormatFrontendErrorCode =

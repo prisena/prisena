@@ -10,9 +10,9 @@
 > [build](APPLICATION_BUILD_PLAN.md) interfaces. The working tree implements
 > the V1 source manifests, strict catalog cross-checks, generated build
 > selection/frontend imports and catalog-driven Welcome/Open dispatch. The
-> standalone Parquet File renderer also crosses the module interface. Complete
-> Parquet Session data, Outline and Breadcrumb projection now cross it too.
-> Plugin-owned I/O/generator options, other formats and V4 proof remain pending.
+> standalone Parquet File renderer, Session data, Preview/Quick Look,
+> structure/Page Detail I/O, initialization, Outline and Breadcrumb projection
+> cross it too. Shared action/generator wiring, other formats and V4 proof remain pending.
 
 ## Outcome and scope
 
@@ -367,8 +367,11 @@ not add runtime fallback, migration cohorts or a second registry authority.
 | 6. Prove extension and exclusion | Insert/remove an unknown synthetic format in a disposable test checkout; assemble both selected and omitted variants | No hand-written shared code changes; real operation/lifecycle and bundle/dependency/receipt checks |
 
 The standalone Parquet File renderer, page-local helpers, Session data,
-Outline/Quick Navigation and Breadcrumbs have crossed the Step 3 module seam.
-Its request planning/execution and generator options have not, so Step 3 is not complete.
+Preview/Quick Look admission and reading, structure/Page Detail request
+execution, initialization, Outline/Quick Navigation and Breadcrumbs have
+crossed the Step 3 module seam. Common lifecycle and table-child authority stay
+host-owned. Parquet action binding, Tool/copy contributions and generator
+options have not crossed, so Step 3 is not complete.
 Step 3 is a Parquet milestone, not completion of the architectural change.
 Deleting branches without exercising explicit non-default configurations is
 not acceptable. Existing reader/containment/provider tests remain; replace
