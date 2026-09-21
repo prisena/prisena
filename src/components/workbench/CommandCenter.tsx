@@ -39,7 +39,10 @@ import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
 import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
 import { deltaRouteTitle } from "../delta/DeltaStructureViews";
 import { hudiRouteTitle } from "../hudi/HudiStructureViews";
-import { useFormatCapabilities } from "../../formats/frontend";
+import {
+  bundledFormatFrontendModule,
+  useFormatCapabilities,
+} from "../../formats/frontend";
 
 type CommandGroup = "connections" | "tabs" | "routes" | "actions";
 type QuickAccessMode = "all" | "connections";
@@ -717,18 +720,10 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
     if (route.page === "results") return t("nav.results");
     return t("nav.arrow");
   }
-  if (route.file.kind === "parquetFile") {
-    switch (route.file.page.page) {
-      case "overview": return t("nav.overview");
-      case "schema": return t("nav.schema");
-      case "schema-field": return t("nav.schema");
-      case "row-groups": return t("nav.rowGroups");
-      case "row-group": return t("workspace.outlineRowGroup", { rowGroup: route.file.page.rowGroup });
-      case "column-chunk": return t("workspace.outlineColumnChunk", { column: route.file.page.column });
-      case "page": return t("workspace.outlinePage", { ordinal: route.file.page.parquetPage });
-      case "page-stored-payload": return t("pages.byteViewerStoredLayer");
-    }
-  }
+  const moduleLabel = bundledFormatFrontendModule(
+    route.file.kind,
+  ).routeLabel?.(route.file, t);
+  if (moduleLabel) return moduleLabel;
   if (route.file.kind === "orcFile") {
     switch (route.file.page.page) {
       case "overview": return t("nav.overview");

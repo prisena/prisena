@@ -124,7 +124,11 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").projectPreview).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").readPreview).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectQuickLook).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectPageIntrospect).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").createSessionIO).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").bindActions).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").routeLabel).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").defaultQuery).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").renderFile).toBeUndefined();
@@ -132,7 +136,11 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").projectPreview).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").readPreview).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectPageIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").createSessionIO).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").bindActions).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeUndefined();
     for (const module of modules.values()) {
@@ -181,7 +189,11 @@ describe("format frontend registry", () => {
       "projectPreview",
       "readPreview",
       "projectQuickLook",
+      "projectPageIntrospect",
       "createSessionIO",
+      "bindActions",
+      "routeLabel",
+      "defaultQuery",
       "projectNavigation",
       "projectBreadcrumbs",
     ] as const) {

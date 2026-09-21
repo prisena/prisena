@@ -14,6 +14,7 @@ import {
   addressedParquetPage,
   addressedPhysicalPage,
   addressedParquetSubjectKey,
+  overviewFileRoute,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import type { WorkbenchViewId } from "../../workbenchLayout";
@@ -22,10 +23,10 @@ import {
   type ActiveRunContext,
 } from "./activeRunContext";
 import {
+  bundledFormatFrontendModule,
   formatFunctionIsRequestable,
   isRequestableCallability,
   projectPaimonPreview,
-  projectParquetPreview,
   resolvePaimonChildFormat,
   type FormatCapabilities,
   type FormatNativeActionProjection,
@@ -196,8 +197,19 @@ export function projectActivePageDetailContext(
   ) return null;
   if (
     session.data.targetKind === "parquetFile"
-    && !formatFunctionIsRequestable(formatCapabilities, "parquet.page-introspect")
-  ) return null;
+  ) {
+    const action = session.route.root === "file"
+      && session.route.file.kind === "parquetFile"
+      ? bundledFormatFrontendModule("parquetFile").projectPageIntrospect?.(
+          session.route.file,
+          formatCapabilities,
+        )
+      : undefined;
+    if (
+      action?.kind !== "function"
+      || !isRequestableCallability(action.callability)
+    ) return null;
+  }
   if (
     session.data.targetKind === "paimonTable"
     && !formatFunctionIsRequestable(formatCapabilities, "paimon.child.parquet.page-introspect")
@@ -327,12 +339,12 @@ function projectFormatPreviewAvailability(
   if (session.data.targetKind === "parquetFile") {
     const route = session.route.root === "file"
       && session.route.file.kind === "parquetFile"
-      ? session.route.file.page
-      : { page: "overview" as const };
-    return actionKeepsFixedPreviewTool(projectParquetPreview(
-      formatCapabilities,
-      route,
-    ));
+      ? session.route.file
+      : overviewFileRoute(session.data.targetKind);
+    const action = bundledFormatFrontendModule(
+      session.data.targetKind,
+    ).projectPreview?.(route, formatCapabilities);
+    return action ? actionKeepsFixedPreviewTool(action) : false;
   }
   if (
     !BUILD_FORMAT_PAIMON

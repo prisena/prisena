@@ -1,4 +1,11 @@
-import type { FileOverview, SchemaField } from "./types";
+import type { FileOverview } from "./types";
+import { bundledFormatFrontendModule } from "./formats/frontend";
+import { defaultQueryForColumns } from "./queryDraftBase";
+
+export {
+  defaultQueryForColumns,
+  defaultQueryForSchema,
+} from "./queryDraftBase";
 
 /**
  * The first editable query for a target, listing the columns its query surface
@@ -8,28 +15,14 @@ import type { FileOverview, SchemaField } from "./types";
  * table's.
  */
 export function defaultQueryForOverview(overview: FileOverview): string {
-  if (overview.targetKind === "parquetFile") return defaultQueryForSchema(overview.schema);
+  const moduleQuery = bundledFormatFrontendModule(
+    overview.targetKind,
+  ).defaultQuery?.(overview);
+  if (moduleQuery) return moduleQuery;
   if (overview.targetKind === "paimonTable") {
     return defaultQueryForColumns(overview.fields.map((field) => field.name));
   }
   if (overview.targetKind === "avroFile") return "SELECT\n  *\nFROM data";
   if (overview.targetKind === "csvFile") return defaultQueryForColumns(overview.fields);
   return "SELECT\n  *\nFROM data";
-}
-
-/** Build the first editable query from the logical top-level Parquet schema. */
-export function defaultQueryForSchema(schema: SchemaField[]): string {
-  return defaultQueryForColumns(schema.map((field) => field.name));
-}
-
-export function defaultQueryForColumns(names: readonly string[]): string {
-  if (names.length === 0) {
-    return 'SELECT\n  1 AS "no_columns_reported"\nFROM data\nLIMIT 0';
-  }
-  const fields = names.map((name) => `  ${quoteIdentifier(name)}`);
-  return `SELECT\n${fields.join(",\n")}\nFROM data`;
-}
-
-function quoteIdentifier(identifier: string): string {
-  return `"${identifier.replaceAll('"', '""')}"`;
 }
