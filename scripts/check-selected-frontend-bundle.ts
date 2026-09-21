@@ -140,6 +140,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       : [
           "src/formats/frontend/paimon.ts",
           "src/api/paimonDecode.ts",
+          "src/components/paimon/PaimonFileRouteView.tsx",
           "src/components/paimon/PaimonStructureViews.tsx",
           // Paimon child formats remain usable without standalone ORC/Avro Open.
           "src/components/orc/OrcStructureViews.tsx",

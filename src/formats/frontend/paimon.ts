@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import type {
   AvroFileRoute,
   InspectionSessionBinding,
@@ -12,6 +13,7 @@ import type {
 } from "../../types";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
+import { PaimonFileRouteView } from "../../components/paimon/PaimonFileRouteView";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -20,6 +22,7 @@ import {
   projectedFunction,
   unresolvedChildFormatAction,
   type FormatCapabilities,
+  type FormatFilePresentationInput,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
   type FormatSessionDataProjectionInput,
@@ -603,4 +606,33 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
     );
   },
   projectData: projectPaimonData,
+  renderFile(input: FormatFilePresentationInput) {
+    if (
+      input.route.kind !== "paimonTable"
+      || input.session.data.targetKind !== "paimonTable"
+      || input.session.actions.targetKind !== "paimonTable"
+    ) {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Paimon presentation cannot render another format's File Route",
+      );
+    }
+    return createElement(PaimonFileRouteView, {
+      session: input.session,
+      formatCapabilities: input.capabilities,
+      data: input.session.data,
+      actions: input.session.actions,
+      tableScroll: input.tableScroll,
+      rememberTableScroll: input.rememberTableScroll,
+      onNavigate: input.onNavigate,
+      frontend: {
+        projectPreview: projectPaimonPreview,
+        projectQuickLook: projectPaimonQuickLook,
+        projectParquetPageIntrospect: projectPaimonParquetPageIntrospect,
+        projectOrcStreamIntrospect: projectPaimonOrcStreamIntrospect,
+        projectAvroBlockDetail: projectPaimonAvroBlockDetail,
+        resolveChildFormat: resolvePaimonChildFormat,
+      },
+    });
+  },
 });
