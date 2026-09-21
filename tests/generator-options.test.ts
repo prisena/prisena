@@ -1,12 +1,38 @@
 import { describe, expect, test } from "bun:test";
 import { decodeGenerationFormatOptions } from "../src/api/generatorOptionsDecode";
 import { createBrowserGenerator } from "../src/api/generatorBrowserFixtures";
+import { bundledFormatGeneratorContribution } from "../src/formats/generator/registry";
 import { acceptGenerationSnapshot, createGenerationDraft, generationRequest } from "../src/generator/generationModel";
-import { createDefaultGenerationFormatOptions, resolveGenerationFormatOptions, sameGenerationFormatOptions } from "../src/generator/formatOptions";
+import {
+  createDefaultGenerationFormatOptions,
+  GENERATION_FORMAT_LABELS,
+  GENERATION_OPTION_FIELDS,
+  GENERATION_OPTION_NOTES,
+  resolveGenerationFormatOptions,
+  sameGenerationFormatOptions,
+} from "../src/generator/formatOptions";
 
 const root = { kind: "localDirectory" as const, rootId: "test-root", displayName: "Test", displayPath: "/Test" };
 
 describe("format-specific Generator options", () => {
+  test("uses the build-selected Parquet Generator contribution", () => {
+    const contribution = bundledFormatGeneratorContribution("parquet");
+    expect(contribution?.format).toBe("parquet");
+    expect(contribution?.fields).toBe(GENERATION_OPTION_FIELDS.parquet);
+    expect(contribution?.label).toBe(GENERATION_FORMAT_LABELS.parquet);
+    expect(contribution?.note).toBe(GENERATION_OPTION_NOTES.parquet);
+    expect(contribution?.createDefaultOptions()).toEqual(
+      createDefaultGenerationFormatOptions().parquet,
+    );
+    expect(contribution?.validate({
+      ...createDefaultGenerationFormatOptions().parquet,
+      offsetIndex: false,
+    })).toEqual([{
+      key: "offsetIndex",
+      message: "generator.options.pageRequiresOffsets",
+    }]);
+  });
+
   test("standalone, Iceberg and Delta Parquet options are independent objects", () => {
     const options = createDefaultGenerationFormatOptions();
     options.iceberg.parquet.rowGroupRows = 128;

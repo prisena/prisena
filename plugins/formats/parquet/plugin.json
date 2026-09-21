@@ -6,6 +6,10 @@
     "entry": "src/formats/frontend/parquet.ts",
     "moduleExport": "parquetFrontendModule"
   },
+  "generator": {
+    "entry": "src/formats/generator/parquet.ts",
+    "moduleExport": "parquetGeneratorContribution"
+  },
   "native": {
     "inspectionFeature": "format-parquet",
     "queryFeature": "query",

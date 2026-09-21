@@ -1,8 +1,18 @@
 import type { MessageKey } from "../i18n";
 import type { GenerationFormat, GenerationFormatOptions, GenerationParquetOptions } from "../types";
+import { bundledFormatGeneratorContribution } from "../formats/generator/registry";
+import {
+  choiceField,
+  numberField,
+  type GenerationOptionField,
+} from "../formats/generator/types";
+
+export type { GenerationOptionField } from "../formats/generator/types";
+
+const parquetGenerator = bundledFormatGeneratorContribution("parquet");
 
 export const GENERATION_FORMAT_LABELS: Record<GenerationFormat, MessageKey> = {
-  parquet: "generator.formatParquet", avro: "generator.formatAvro", csv: "generator.formatCsv",
+  parquet: parquetGenerator?.label ?? "generator.formatParquet", avro: "generator.formatAvro", csv: "generator.formatCsv",
   paimon: "generator.formatPaimon", iceberg: "generator.formatIceberg", delta: "generator.formatDelta",
 };
 
@@ -11,24 +21,19 @@ export function createDefaultGenerationFormatOptions(): GenerationFormatOptions 
     rowGroupRows: 65536, pageKiB: 1024, pageRows: 20000, compression: "snappy", dictionary: true,
     statistics: "page", offsetIndex: true, bloomColumns: "none", bloomFpp: 0.01,
   });
+  const selectedParquet = (): GenerationParquetOptions => (
+    parquetGenerator?.createDefaultOptions() ?? parquet()
+  );
   return {
-    parquet: parquet(),
+    parquet: selectedParquet(),
     avro: { blockKiB: 16, codec: "null" },
     csv: { lineEnding: "crlf", quoteStyle: "necessary" },
     paimon: { targetFileMiB: 32, parquetBufferMiB: 16, bucketCount: -1, compression: "zstd", metadataStats: "full" },
-    iceberg: { dataFileRows: 65536, parquet: parquet() },
-    delta: { dataFileRows: 65536, parquet: parquet() },
+    iceberg: { dataFileRows: 65536, parquet: selectedParquet() },
+    delta: { dataFileRows: 65536, parquet: selectedParquet() },
   };
 }
 
-interface FieldBase { key: string; label: MessageKey }
-export type GenerationOptionField = FieldBase & (
-  | { kind: "number"; min: number; max: number; integer: boolean; special?: number }
-  | { kind: "choice"; choices: readonly { value: string; label: MessageKey }[] }
-  | { kind: "toggle" }
-);
-const numberField = (key: string, label: MessageKey, min: number, max: number, special?: number): GenerationOptionField => ({ key, label, kind: "number", min, max, integer: true, special });
-const choiceField = (key: string, label: MessageKey, values: readonly (readonly [string, MessageKey])[]): GenerationOptionField => ({ key, label, kind: "choice", choices: values.map(([value, choiceLabel]) => ({ value, label: choiceLabel })) });
 const compressionChoices = [
   ["none", "generator.options.uncompressed"], ["snappy", "generator.options.snappy"], ["zstd", "generator.options.zstd"], ["gzip", "generator.options.gzip"],
 ] as const;
@@ -53,7 +58,7 @@ const tableFields = (): GenerationOptionField[] => [
 
 /** Only these statically declared native options can be edited or projected. */
 export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly GenerationOptionField[]> = {
-  parquet: parquetFields,
+  parquet: parquetGenerator?.fields ?? parquetFields,
   avro: [
     numberField("blockKiB", "generator.options.blockKiB", 1, 1024),
     choiceField("codec", "generator.options.codec", [["null", "generator.options.uncompressed"], ["deflate", "generator.options.deflate"], ["snappy", "generator.options.snappy"], ["zstandard", "generator.options.zstd"]]),
@@ -74,7 +79,7 @@ export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly Generat
 };
 
 export const GENERATION_OPTION_NOTES: Record<GenerationFormat, MessageKey> = {
-  parquet: "generator.options.parquetNote", avro: "generator.options.avroNote", csv: "generator.options.csvNote",
+  parquet: parquetGenerator?.note ?? "generator.options.parquetNote", avro: "generator.options.avroNote", csv: "generator.options.csvNote",
   paimon: "generator.options.paimonNote", iceberg: "generator.options.icebergNote", delta: "generator.options.deltaNote",
 };
 
@@ -127,9 +132,16 @@ export function generationOptionProblems(options: GenerationFormatOptions, selec
         problems.push({ format, key: field.key, message: "generator.options.invalidChoice" });
       }
     }
-    if (format === "parquet" || format === "iceberg" || format === "delta") {
-      const parquet = format === "parquet" ? options.parquet : options[format].parquet;
-      if (parquet.statistics === "page" && !parquet.offsetIndex) problems.push({ format, key: format === "parquet" ? "offsetIndex" : "parquet.offsetIndex", message: "generator.options.pageRequiresOffsets" });
+    if (format === "parquet") {
+      const contributed = parquetGenerator?.validate(options.parquet) ?? [];
+      if (parquetGenerator) {
+        problems.push(...contributed.map((problem) => ({ format, ...problem })));
+      } else if (options.parquet.statistics === "page" && !options.parquet.offsetIndex) {
+        problems.push({ format, key: "offsetIndex", message: "generator.options.pageRequiresOffsets" });
+      }
+    } else if (format === "iceberg" || format === "delta") {
+      const parquet = options[format].parquet;
+      if (parquet.statistics === "page" && !parquet.offsetIndex) problems.push({ format, key: "parquet.offsetIndex", message: "generator.options.pageRequiresOffsets" });
     }
     if (format === "paimon" && Math.max(1, options.paimon.bucketCount) * options.paimon.parquetBufferMiB > 256) problems.push({ format, key: "parquetBufferMiB", message: "generator.options.bucketBufferLimit" });
   }

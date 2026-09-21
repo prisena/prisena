@@ -67,8 +67,10 @@ source repository.
   routes standalone Parquet File rendering, Session data, Preview/Quick Look,
   structure/Page Detail I/O, initialization, Outline and Breadcrumbs through
   its module. Parquet action binding, Tool capability, Quick Access labels and
-  Query draft are module-owned too. Generator options, bounded full-Outline
-  expansion and other-format page/state/navigation/I/O switches remain shared.
+  Query draft are module-owned too. The independently selected Parquet
+  Generator contribution owns its defaults, fields, copy and cross-field
+  validation. Bounded full-Outline expansion and other-format page/state/
+  navigation/I/O/Generator switches remain shared.
   Do not describe the new extension interface or V4 composition receipts as
   implemented. Preserve the existing native authority/lifetime contracts and
   Parquet default while following its staged migration and acceptance gates.

@@ -82,8 +82,10 @@ interface. Its Session data, Preview/Quick Look admission and reading,
 module-created structure/Page Detail reader, initialization, Outline/Quick
 Navigation and Breadcrumbs use the same module. Its action binding, fixed Tool
 capability, Quick Access route labels and initial Query draft use that module
-too. Generator options, bounded full-Outline expansion and all other format
-pages have not yet crossed the complete module interface.
+too. A separately generated Parquet Generator entry owns its selected defaults,
+fields, labels, notes and cross-field validation. Bounded full-Outline expansion
+and all other format pages/Generator contributions have not yet crossed the
+complete module interface.
 
 The `frontend-selection:check` build gate compiles the default Parquet frontend
 and Paimon-only inspection/generation development profiles, then inspects
